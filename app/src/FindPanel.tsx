@@ -24,7 +24,7 @@ import { useLibraryFacets } from "./libraryFacets";
 import { categoryTitle, editorId, FilterGroup, FilterRow, GROUP_TITLE, rowId, summarize } from "./FindFilters";
 
 export function FindPanel({ state, onChange, images, immichAvailable, count, total, busy, notes, saved, savedLine,
-                            onSaveNew, pin, smart, clipTip, panelExpanded = true, onPanelToggle }: {
+                            onSaveNew, smart, clipTip, panelExpanded = true, onPanelToggle }: {
   state: FindState;
   // `now`: run at once (ticks, selects, Enter); otherwise App runs it after 400 ms (typing)
   onChange: (next: FindState, now?: boolean) => void;
@@ -39,7 +39,6 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
   savedLine?: React.ReactNode;  // the saved-filter name line, in the search header
   onSaveNew?: () => void;       // footer Save filter…
   clipTip?: { onSetUp: () => void; onDismiss: () => void };   // the tip about the CLIP model; none to hide it
-  pin?: React.ReactNode;        // the right panel's pin button (auto-hide), in the title row
   panelExpanded?: boolean;
   onPanelToggle?: (alt: boolean) => void;
 }) {
@@ -167,7 +166,6 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
       <div className="panel-head"><button type="button" className="panel-title panel-title-toggle" aria-expanded={panelExpanded}
         onClick={(e) => onPanelToggle?.(e.altKey)}>{t("library.find.title")}<Chevron open={panelExpanded} /></button>
         <div className="head-tools">
-          {pin}
           <button type="button" className="tool find-clear" disabled={!active.length && !s.text} onClick={() => send(clearAll(state))}
                   aria-label={t("library.find.clearAll")} title={t("library.find.clearAll")}><ResetIcon /></button>
         </div></div>

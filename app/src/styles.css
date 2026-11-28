@@ -97,7 +97,7 @@ button { font: inherit; color: inherit; }
 .panel-head h1 { margin: 0; font-size: var(--fs-title); font-weight: 700; }
 .panel-title-toggle { flex: 1; gap: 8px; margin: 0; border: 0; background: none; text-align: start; }
 .library-right-panels .panel-head { position: relative; padding: 0; }
-.library-right-panels .head-tools { position: absolute; inset-inline-end: 40px; }
+.library-right-panels .find-pop .head-tools { position: absolute; inset-inline-end: 40px; }
 .panel-title-toggle:hover { color: var(--text-2); }
 .panel-head .subtitle { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; margin-top: 1px; }
 
@@ -745,7 +745,7 @@ button.thumb-type.thumb-stack-toggle:focus-visible {
   container: bottom-toolbar / inline-size;
   align-items: center;
   gap: 8px;
-  margin: 0 8px 8px;
+  margin: 0 8px;
   padding: 4px 6px;
   background: var(--ui-panel-1c1c1c, #1c1c1c);
   border-radius: var(--radius-card);
@@ -2317,7 +2317,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .saved-manage .saved-rows .row input[type="text"] { flex: 1; min-width: 0; }
 .saved-manage .saved-move { display: inline-grid; place-items: center; flex: none; padding-inline: 5px; }
 
-/* Saved Filters card */
+/* Collections card */
 .saved-filters-panel .panel-title {
   width: 100%; border: 0; border-radius: inherit; background: none; color: var(--text);
 }

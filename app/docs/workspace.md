@@ -6,7 +6,7 @@ right, and the rail down the right edge.
 
 **If you've used another editor:** there are no separate library and
 develop modes. The filmstrip and grid browse a folder, and the right side
-edits the open photo (in the grid it holds Find). The rail stands in for a module picker.
+edits the open photo (in the grid it shows Library with Culling and Find). The rail stands in for a module picker.
 
 <a href="images/workspace.png"><img src="images/workspace.png" width="960" alt="Immage editing a RAW photo, with Library on the left, the viewer and filmstrip in the middle, and Adjustments and the tool rail on the right"></a>
 
@@ -18,7 +18,7 @@ in, edit them, send them out.
 | Button | What it opens |
 | --- | --- |
 | **Import** | the importer (⇧⌘I). See [Import](import.md). |
-| **Library** | the grid view of the folder (G); click again to return to the filmstrip. In the grid, Find fills the right-hand panel. See [Library](library.md). |
+| **Library** | the grid view of the folder (G); click again to return to the filmstrip. In the grid, the right sidebar shows Library with Culling and Find. See [Library](library.md). |
 | **Adjustments** | the develop panels. See [Adjustments](adjustments.md). |
 | **Crop** | the crop tool (R); a second click applies it. See [Crop](crop.md). |
 | **Masks** | local adjustments. See [Masks](masks.md). |
@@ -59,7 +59,7 @@ Down the left side, under the **Navigator**:
 - **Metadata**: title, caption, rating, label and the camera's settings
 - **Keywording**: the photo's keywords
 - **Folders**: the folders you have added, as a tree
-- **Saved Filters**: apply, rename, reorder, or delete saved Find filters
+- **Collections**: apply, rename, reorder, or delete saved Find filters
 - **History**: every step of the edit
 
 Use **Mark** in the bottom bar to assign stars, color labels, Pick
@@ -183,9 +183,10 @@ the photo:
   a dark surround, or **White**, which shows the photo as on a print. L
   steps through them.
 
-The toolbar under the filmstrip groups panel visibility in three adjacent
-buttons: Library, filmstrip, and Find in Grid view or Adjustments in the
-photo editing view. Each button independently shows or hides its panel; the
+The toolbar sits at the bottom edge of the center pane. Its three adjacent
+buttons control the left sidebar, the filmstrip, and the right sidebar.
+In Grid view, the right sidebar shows Library. In the photo editing view,
+it shows the active editing panel. Each button independently shows or hides its panel; the
 highlight reflects whether the panel is visible. Hover to see whether the
 button will show or hide that panel. Immage remembers each panel's width and
 whether it is open when you switch views or relaunch. If you use auto-hide,

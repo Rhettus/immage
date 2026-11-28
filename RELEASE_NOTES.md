@@ -9,18 +9,18 @@ Improvements
 
 - The bottom toolbar no longer has Undo, Redo or Culling Preview buttons.
   Use their existing Edit or View menu commands and shortcuts. Culling Preview
-  is also available in the Library sidebar, where Culling and Find have
-  separate cards styled like Adjustments. In Focus mode, expanding Culling or
-  Find collapses the other. Alt-click keeps both open. Compare, Survey, Auto Cull and Scenes are marked Coming soon.
-  Panel visibility
-  buttons are grouped together and show whether Library, filmstrip and the
-  current right panel are visible; each can be toggled independently.
+  is also available in the right sidebar in Grid view. Culling and Find sit
+  under the Library heading, which holds the sidebar’s pin when auto-hide
+  is enabled. In Focus mode, expanding Culling or Find collapses the other.
+  Alt-click keeps both open. Compare, Survey, Auto Cull and Scenes are marked
+  Coming soon. The toolbar sits flush with the bottom of the center pane and
+  groups the visibility buttons for the two sidebars and filmstrip.
 - Use Mark in the bottom bar to assign stars, color labels, Pick
   and Reject. Mark individual grid tiles from their thumbnail controls.
   The zoom slider is centered in the bottom bar. Open Library for Find,
   where Rating & flags centers the stars and color swatches above Picked and
   Rejected. Rejected opens a menu and shows the active filter.
-- Open Saved Filters above History to apply a filter with one click, rename
+- Open Collections above History to apply a filter with one click, rename
   it with a double-click, drag it into order, or delete it after confirmation.
 - Click × on a drive heading in Library and confirm in Immage to remove all
   its listed folders at once, including when the drive is offline.

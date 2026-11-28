@@ -560,9 +560,9 @@ export async function savedFiltersSidebar(t) {
     await until(async () => JSON.stringify(await readRows()) === JSON.stringify(expected), message);
   };
   const showSidebar = async () => {
-    await until(() => present(t, title), 'left sidebar Saved Filters title');
+    await until(() => present(t, title), 'left sidebar Collections title');
     if (!await present(t, '.saved-filter-rows')) await click(t, title);
-    await until(() => present(t, '.saved-filter-rows'), 'Saved Filters rows');
+    await until(() => present(t, '.saved-filter-rows'), 'Collections rows');
   };
   const readMenu = () => t.driver.observe(() => [...document.querySelectorAll('.saved-list .saved-item')]
     .map(e => [e.querySelector('.name').textContent, e.querySelector('.tag').textContent, e.getAttribute('aria-checked') === 'true']));

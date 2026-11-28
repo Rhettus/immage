@@ -659,18 +659,17 @@ when you switch back to a search that uses them.
 
 ![The Find column in the grid, with a rating and a file type filter on](images/library-find.png)
 
-Find is part of the grid. It fills the right-hand panel, titled **Find** like
-the other panels (with auto-hide on, the pin is at the end of the title row). It
-cannot be moved or undocked and has no close button, and Esc does not close it.
-Esc in its search box leaves the box; Esc again leaves the grid, as it does
-anywhere else.
+In the grid, **Culling** and **Find** sit under the **Library** heading in
+the right sidebar. When auto-hide is enabled, the pin in the Library heading
+keeps the whole sidebar open. Press Esc in Find’s search box to leave the
+box, then press Esc again to leave the grid.
 
 The **Library** button opens the grid. In the grid, it returns the right-hand
-column from Print to Find. Use the right-panel icon beside the filmstrip
-button to show or hide Find, and drag the panel’s inner edge to resize it.
-Find remembers its width and visibility independently of Adjustments, even
-after you relaunch Immage. Filters stay active when you hide Find or leave
-the grid.
+column from Print to Library. Use the right-panel icon beside the filmstrip
+button to show or hide the sidebar, and drag its inner edge to resize it.
+The Library sidebar remembers its width and visibility independently of
+Adjustments, even after you relaunch Immage. Filters stay active when you
+hide the sidebar or leave the grid.
 
 ### Saved filters
 
@@ -678,7 +677,7 @@ the grid.
 searches and every filter. A saved filter that says **This folder** follows
 whatever folder is open, so one filter can serve any folder.
 
-The **Saved Filters** card sits above **History** in the left sidebar. Click
+The **Collections** card sits above **History** in the left sidebar. Click
 a filter to apply it, double-click its name to rename it, or drag it up or
 down to reorder the list. Press Enter or click away to save the new name,
 or press Escape to cancel the rename. Click **×** beside a filter and confirm to delete

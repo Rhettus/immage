@@ -5395,6 +5395,7 @@
   "library.find.saved.saveTitle": "Enregistrer le filtre",
   "library.find.saved.name": "Nom",
   "library.find.saved.save": "Enregistrer",
+  "library.find.saved.collectionsTitle": "Collections",
   "library.find.saved.manageTitle": "Filtres enregistrés",
   "library.find.saved.rename": "Renommer",
   "library.find.saved.moveUp": "Monter",

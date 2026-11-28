@@ -5395,6 +5395,7 @@
   "library.find.saved.saveTitle": "Save filter",
   "library.find.saved.name": "Name",
   "library.find.saved.save": "Save",
+  "library.find.saved.collectionsTitle": "Collections",
   "library.find.saved.manageTitle": "Saved filters",
   "library.find.saved.rename": "Rename",
   "library.find.saved.moveUp": "Move up",

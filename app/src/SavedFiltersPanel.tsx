@@ -27,7 +27,7 @@ export function SavedFiltersPanel({ current, open, onToggle, onApply }: {
   }}>
     <button ref={title} type="button" className={`panel-title${open ? " open" : ""}`}
             aria-expanded={open} aria-controls={open ? listId : undefined} onClick={(e) => onToggle(e.altKey)}>
-      <span>{t("library.find.saved.manageTitle")}</span>
+      <span>{t("library.find.saved.collectionsTitle")}</span>
       <ChevronUp className={`chevron${open ? " open" : ""}`} aria-hidden="true" />
     </button>
     {open && <SavedFilterRows id={listId} current={current} onApply={onApply} focusTitle={() => title.current?.focus()} />}

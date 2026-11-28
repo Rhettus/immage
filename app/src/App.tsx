@@ -630,7 +630,7 @@ export default function App() {
   useEffect(() => {
     const el = toolbar.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setToolbarSpace(el.offsetHeight + 8));
+    const ro = new ResizeObserver(() => setToolbarSpace(el.offsetHeight));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -7399,27 +7399,33 @@ export default function App() {
     if (!allPartners.size) return images.length;
     return buildStackView(images, allPartners, expandedStacks).shown.length;
   }, [immich, reading, allPartners, expandedStacks, images]);
-  const renderFind = () => <div className="library-right-panels">
-    <CullingPanel disabled={!hasCullingPhotos}
-      onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))}
-      expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)} pin={pinButton("find")} />
-    <FindPanel state={find} onChange={changeFind} images={images} immichAvailable={!!immichBase}
-              smart={smartAvailable(clipReady, !!immichBase, remoteClip)}
-              clipTip={clipTipVisible(clipKnown, clipReady, clipTipGone, allRemoteClip) ? {
-                onSetUp: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
-                onDismiss: () => { setClipTipGone(true); try { settings.set("immage.findClipTipDismissed", "1"); } catch { /* kept for this session */ } },
-              } : undefined}
-              count={immich?.busy ? null : cells.length} total={folderTotal} busy={!!immich?.busy}
-              notes={[skipShown ? skippedNote(reach(immichForm, !!immichBase)) : null].filter((k): k is string => !!k).map((k) => t(k))}
-              saved={<SavedMenu current={checkedSavedId} onApply={applySaved}
-                                button={<>{t("library.find.saved.load")}<ChevronDown size={12} strokeWidth={1.8} /></>}
-                                onManage={() => setManageSaved(true)} />}
-              savedLine={savedNow ? <SavedLine saved={savedNow} state={find}
-                                               onUpdate={() => updateSaved(savedNow.id, find)}
-                                               onSaveNew={() => setSaveDialog(true)} onDetach={() => setSavedId(null)} /> : undefined}
-              onSaveNew={() => setSaveDialog(true)}
-              panelExpanded={findPanelExpanded} onPanelToggle={(alt) => toggleLibraryPanel("find", alt)} />
-  </div>;
+  const renderFind = () => <>
+    <div className="panel-head">
+      <h1>{t("app.library.title")}</h1>
+      <div className="head-tools">{pinButton("find")}</div>
+    </div>
+    <div className="library-right-panels">
+      <CullingPanel disabled={!hasCullingPhotos}
+        onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))}
+        expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)} />
+      <FindPanel state={find} onChange={changeFind} images={images} immichAvailable={!!immichBase}
+                smart={smartAvailable(clipReady, !!immichBase, remoteClip)}
+                clipTip={clipTipVisible(clipKnown, clipReady, clipTipGone, allRemoteClip) ? {
+                  onSetUp: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
+                  onDismiss: () => { setClipTipGone(true); try { settings.set("immage.findClipTipDismissed", "1"); } catch { /* kept for this session */ } },
+                } : undefined}
+                count={immich?.busy ? null : cells.length} total={folderTotal} busy={!!immich?.busy}
+                notes={[skipShown ? skippedNote(reach(immichForm, !!immichBase)) : null].filter((k): k is string => !!k).map((k) => t(k))}
+                saved={<SavedMenu current={checkedSavedId} onApply={applySaved}
+                                  button={<>{t("library.find.saved.load")}<ChevronDown size={12} strokeWidth={1.8} /></>}
+                                  onManage={() => setManageSaved(true)} />}
+                savedLine={savedNow ? <SavedLine saved={savedNow} state={find}
+                                                 onUpdate={() => updateSaved(savedNow.id, find)}
+                                                 onSaveNew={() => setSaveDialog(true)} onDetach={() => setSavedId(null)} /> : undefined}
+                onSaveNew={() => setSaveDialog(true)}
+                panelExpanded={findPanelExpanded} onPanelToggle={(alt) => toggleLibraryPanel("find", alt)} />
+    </div>
+  </>;
   const docked = { left: layout.left && !floating.left, right: rightPanelOpen && !floating.right };
 
   // the selection follows the open photo when it moves outside it (the
