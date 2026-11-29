@@ -7,6 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- Type `{` in an export file-name pattern to see every available photo-info
+  token. Keep typing to filter the list and insert a suggestion with the
+  keyboard or mouse.
 - Browse and cull supported videos from folders, Immich results and morfPhoto
   catalogs. Hover in the grid for a muted loop. Double-click for muted
   autoplay with audio and seek controls in Culling Preview. Use Find to filter

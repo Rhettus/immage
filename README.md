@@ -80,7 +80,7 @@ and Linux. **All builds are alpha; bugs are expected.**
   Preferences → Immage Accelerator (Experimental) shows NAS photo and video
   counts and lets you start a full library rescan.
 - [Export](app/docs/export.md) to a folder or an Immich album, with custom
-  dimensions, borders and file-name templates.
+  dimensions, borders and file-name templates with token autocomplete.
 - Use [Edit In](app/docs/edit-in.md#open-photos-as-layers-in-photocraft) to open
   edited photos as full-size 16-bit ProPhoto RGB layers in PhotoCraft.
   Continue editing the composite of a layered TIFF in Immage.

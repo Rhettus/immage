@@ -17,6 +17,7 @@ import { Aperture, Archive, BookOpen, Briefcase, Camera, CloudUpload, FileDown, 
          MessageCircle, Monitor, Mountain, Palette, Proportions, Plus, Printer, Save, Share, Smartphone, Star, Tag, Trash, Users,
          type LucideIcon } from "lucide-react";
 import { ColorPick, FrameEditor } from "./ExportFrame";
+import { ExportFilenamePattern } from "./ExportFilenamePattern";
 import { NumberField } from "./NumberField";
 import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
@@ -682,9 +683,11 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               )}
               {s.naming === "template" && (
                 <>
-                  <div className="row">
+                  <div className="row export-pattern-row">
                     <span className="k">{t("dialogs.export.pattern")}</span>
-                    <input className="field" value={s.template} onChange={(e) => set("template", e.target.value)} />
+                    <ExportFilenamePattern value={s.template} onChange={(value) => set("template", value)}
+                                           label={t("dialogs.export.pattern")} suggestionsLabel={t("dialogs.export.insertPhotoInfo")}
+                                           tokenNames={tokenNames} />
                   </div>
                   <div className="row">
                     <span className="k" />

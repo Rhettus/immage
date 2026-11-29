@@ -2563,6 +2563,22 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
                                      text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .export-section-body { padding: 0 2px 12px; }
 .export-section-body .folder { flex: 1; min-width: 0; }
+.modal-body .export-pattern-row { align-items: baseline; }
+.export-filename-pattern { flex: 1; min-width: 0; }
+.export-filename-pattern .field { width: 100%; box-sizing: border-box; }
+.export-token-suggestions {
+  max-height: 12rem; overflow-y: auto; overscroll-behavior: contain;
+  list-style: none; margin: 4px 0 0; padding: 3px;
+  background: var(--inset); border: 1px solid var(--border); border-radius: 6px;
+}
+.export-token-suggestions li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px;
+  padding: 4px 6px; border-radius: 4px; cursor: pointer;
+  color: var(--text-2); font-size: var(--fs-small);
+}
+.export-token-suggestions li[aria-selected="true"], .export-token-suggestions li:hover {
+  background: var(--hover); color: var(--text);
+}
 .export-preview { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px; background: var(--window); }
 /* a definite track: in an auto one the image's max-height: 100% resolves
    against its own height, and a portrait preview spills over the buttons */
