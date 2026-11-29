@@ -83,12 +83,17 @@ export function CachePrefs() {
   // what the cache holds of its limit, then what it is for
   const tip = (which: Which, hint: string) =>
     `${usage ? t("cache.usage", { used: size(usage[which] - (which === "thumbs" ? usage.morfphotoThumbs : 0)), limit: size(limits[which]) }) : t("cache.measuring")}. ${hint}`;
+  const breakdown = usage && [
+    t("cache.standard", { size: size(Math.max(0, usage.thumbs - usage.thumbsEdited - usage.morfphotoThumbs)) }),
+    t("cache.edited", { size: size(usage.thumbsEdited) }),
+    t("cache.morfphoto", { size: size(usage.morfphotoThumbs) }),
+  ];
   return (
     <PrefCard title={t("cache.title")}>
       <div className="cache-rows">
         {ROWS.map(([which, id, label, hint]) => (
-          <PrefRow key={which} id={id} label={label} summary={usage ? t("cache.usage", { used: size(usage[which] - (which === "thumbs" ? usage.morfphotoThumbs : 0)), limit: size(limits[which]) }) : t("cache.measuring")} hint={hint}>
-            <UsageBar used={usage?.[which] ?? null} limit={limits[which]} title={tip(which, hint)}
+          <PrefRow key={which} id={id} label={label} summary={usage ? t("cache.usage", { used: size(usage[which] - (which === "thumbs" ? usage.morfphotoThumbs : 0)), limit: size(limits[which]) }) : t("cache.measuring")} hint={which === "thumbs" && breakdown ? <>{breakdown.map((line) => <div key={line}>{line}</div>)}<div style={{ marginTop: 8 }}>{hint}</div></> : hint}>
+            <UsageBar used={usage?.[which] ?? null} limit={limits[which]} title={which === "thumbs" ? breakdown?.join("\n") ?? t("cache.measuring") : tip(which, hint)}
                       edited={which === "thumbs" ? usage?.thumbsEdited : 0}
                       morfphoto={which === "thumbs" ? usage?.morfphotoThumbs : 0} />
             <select className="field cache-size" value={limits[which]} onChange={(e) => choose(which, Number(e.target.value))}>
@@ -100,16 +105,6 @@ export function CachePrefs() {
               <Trash className="icon" strokeWidth={1.8} /></button>
           </PrefRow>
         ))}
-        {usage && usage.thumbsEdited > 0 && (
-          <div className="cache-edited-note" title={t("cache.edited.hint")}>
-            <span className="cache-edited-swatch" />{t("cache.edited", { size: size(usage.thumbsEdited) })}
-          </div>
-        )}
-        {usage && usage.morfphotoThumbs > 0 && (
-          <div className="cache-morfphoto-note" title={t("cache.morfphoto.hint")}>
-            <span className="cache-morfphoto-swatch" />{t("cache.morfphoto", { size: size(usage.morfphotoThumbs) })}
-          </div>
-        )}
       </div>
     </PrefCard>
   );

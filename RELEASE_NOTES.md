@@ -25,8 +25,9 @@ Improvements
 - Opt in to **Sync thumbnails for offline browsing** in Immage Accelerator to
   automatically save the preference and download mapped-catalog thumbnails
   in the background. Previously synced previews remain available when the share
-  is offline. The Cache panel marks synced thumbnails in purple and keeps them
-  outside the normal eviction limit.
+  is offline. In the Cache panel, hover over Library thumbnails to see the
+  space used by standard thumbnails, edited previews, and synced morfPhoto
+  thumbnails. Synced thumbnails are kept outside the normal eviction limit.
 - The bottom toolbar no longer has Undo, Redo or Culling Preview buttons.
   Use their existing Edit or View menu commands and shortcuts. Culling Preview
   is also available in the right sidebar in Grid view. Culling and Find sit
