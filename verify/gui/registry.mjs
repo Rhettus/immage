@@ -1,5 +1,6 @@
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
+import { batchDenoise } from './specs/batch-denoise.mjs';
 import { colorRange } from './specs/color-range.mjs';
 import { colorProfiles } from "./specs/color-profiles.mjs";
 import { maskFold } from './specs/mask-fold.mjs';
@@ -96,6 +97,7 @@ import { justifiedLayout } from './specs/justified-layout.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
+  'batch-denoise': batchDenoise,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,
   'history-paint': historyPaint,

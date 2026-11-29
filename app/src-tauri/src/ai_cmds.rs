@@ -473,19 +473,19 @@ fn denoise_destination(path: &str, cache: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// AI Denoise of the open raw at `strength` (0-1): a new DNG beside it with
+// AI Denoise of the selected raw at `strength` (0-1): a new DNG beside it with
 // its edit, which the folder view then shows after it, as an Edit In
 // result. replies { path, original, image }; the engine takes the edit,
 // then denoises on a thread of its own
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn ai_denoise(state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
-                               caches: State<'_, crate::cache::Caches>, path: String, strength: Number)
+                               caches: State<'_, crate::cache::Caches>, path: String, strength: Number, imgid: i64)
     -> Result<GeneratedReply, String> {
     let cache = caches.immich_originals.dir().to_path_buf();
     tauri::async_runtime::spawn_blocking(move || denoise_destination(&path, &cache))
         .await.map_err(|e| e.to_string())??;
-    let reply = on_engine_thread(&state, json!({ "cmd": "ai_denoise", "strength": strength })).await?;
+    let reply = on_engine_thread(&state, json!({ "cmd": "ai_denoise", "strength": strength, "imgid": imgid })).await?;
     let (Some(original), Some(result)) = (reply["original"].as_str(), reply["path"].as_str()) else {
         return Err("the engine gave no DNG".into());
     };
@@ -501,23 +501,28 @@ pub(crate) async fn ai_denoise(state: State<'_, AppState>, plugins: State<'_, pl
 // RGB without and with the denoise, for the dialog to mix at its Amount
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn ai_denoise_preview(state: State<'_, AppState>, u: Number, v: Number, size: u32) -> Result<bindings::Frame, String> {
-    let mut engine = state.engine("ai_denoise_preview");
-    let reply = engine.request(json!({
-        "cmd": "ai_denoise_preview", "u": u, "v": v, "size": size, "out": state.denoise_path,
-    }))?;
-    let mut out = Vec::new();
-    for k in ["width", "height"] {
-        out.extend_from_slice(&(reply[k].as_u64().unwrap_or(0) as u32).to_le_bytes());
+pub(crate) async fn ai_denoise_preview(state: State<'_, AppState>, caches: State<'_, crate::cache::Caches>,
+                                       u: Number, v: Number, size: u32, imgid: i64, path: Option<String>)
+    -> Result<bindings::Frame, String> {
+    if let Some(path) = path {
+        let cache = caches.immich_originals.dir().to_path_buf();
+        tauri::async_runtime::spawn_blocking(move || denoise_destination(&path, &cache))
+            .await.map_err(|e| e.to_string())??;
     }
-    for k in ["rect_w", "rect_h"] {
-        out.extend_from_slice(&(reply[k].as_f64().unwrap_or(0.0) as f32).to_le_bytes());
-    }
-    // read while the engine is still ours, so no other preview overwrites it
-    frame_output::FrameOutput::append(&state.denoise_path, &mut out)
-        .map_err(|e| format!("denoise preview: {e}"))?;
-    drop(engine);
-    Ok(bindings::Frame(Response::new(out)))
+    state.request_then("ai_denoise_preview", json!({
+        "cmd": "ai_denoise_preview", "u": u, "v": v, "size": size, "imgid": imgid, "out": state.denoise_path,
+    }), |reply| {
+        let mut out = Vec::new();
+        for k in ["width", "height"] {
+            out.extend_from_slice(&(reply[k].as_u64().unwrap_or(0) as u32).to_le_bytes());
+        }
+        for k in ["rect_w", "rect_h"] {
+            out.extend_from_slice(&(reply[k].as_f64().unwrap_or(0.0) as f32).to_le_bytes());
+        }
+        frame_output::FrameOutput::append(&state.denoise_path, &mut out)
+            .map_err(|e| format!("denoise preview: {e}"))?;
+        Ok(bindings::Frame(Response::new(out)))
+    })
 }
 
 // the GPU execution providers this computer can use for AI, with their

@@ -308,9 +308,9 @@ const COMMANDS = {
     cpSync(join(models.source, id), join(models.dir, id), { recursive: true });
   },
   // the main loop takes the edit and answers, then the denoise thread
-  ai_denoise: ({ strength }) => onEngineThread({ cmd: "ai_denoise", strength }),
-  ai_denoise_preview: ({ u, v, size }) =>
-    request({ cmd: "ai_denoise_preview", u, v, size, out: denoised }),
+  ai_denoise: ({ strength, imgid }) => onEngineThread({ cmd: "ai_denoise", strength, imgid }),
+  ai_denoise_preview: ({ u, v, size, imgid }) =>
+    request({ cmd: "ai_denoise_preview", u, v, size, imgid, out: denoised }),
   // the main loop renders the model's input and answers, then the AI thread
   ai_object: ({ points, box, inset, backdrop }) =>
     aiOutline({ cmd: "ai_object", points, ...(box ? { box } : {}), ...(inset === false ? { inset } : {}) }, backdrop),

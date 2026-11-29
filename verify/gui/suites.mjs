@@ -35,6 +35,8 @@ export const cases = {
   'slider-input': { scope: 'Exposure keyboard, inline editor, focus and reset', liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK 2.54.2, Wayland, DPR 2; run 2026-11-01T23-39-31.087Z_f8f31aa_bc0fb5a5. Remaining controls suite stopped at history.' },
   'slider-click': { scope: 'a click on Exposure/Shadows/Contrast tracks, without moving, jumps the value and the settled photo follows (user report: no change until dragged)', liveValidated: false },
+  'batch-denoise': { scope: 'Preview a selected Library RAW, skip the selected JPEG, and verify batch progress and both DNGs in the refreshed grid.', fixture: 'configured Bayer RAW, sample JPEG and installed RawNIND model', liveValidated: true,
+    verification: 'Linux arm64, WebKitGTK 2.54.2 at 2556 × 1251, two copied ORFs and pinned CPU model. Run 2026-11-29T22-20-35.379Z_223de46_d6fd498b.' },
   'ai-mask-paste': { scope: 'Select Object recipe creation, batch paste, Previous, local adjustments, undo/redo, XMP persistence and reopen', liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK, Wayland DPR 2, dedicated floating workspace with maximized window; real SAM2 inference using installed ONNX Runtime. Passed with the regular paste regression in run 2026-11-09T05-41-10.782Z_cb9772b_1707b308.',
     limitation: 'Copied JPEG fixtures and installed SAM2 model. Semantic/depth command routing is covered by logic tests; their inference models were not run in the GUI.' },

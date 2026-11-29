@@ -1150,7 +1150,8 @@ static gboolean _cmd_ai_object(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_ai_denoise(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
-  if(!ai_denoise(json_object_get_double_member_with_default(req, "strength", 1.0),
+  if(!ai_denoise(json_object_get_int_member_with_default(req, "imgid", 0),
+                  json_object_get_double_member_with_default(req, "strength", 1.0),
                   json_object_get_int_member_with_default(req, "tag", 0), b, err))
     return FALSE;
 #else
@@ -1163,7 +1164,8 @@ static gboolean _cmd_ai_denoise(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_ai_denoise_preview(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
-  if(!ai_denoise_preview(json_object_get_double_member_with_default(req, "u", 0.5),
+  if(!ai_denoise_preview(json_object_get_int_member_with_default(req, "imgid", 0),
+                          json_object_get_double_member_with_default(req, "u", 0.5),
                           json_object_get_double_member_with_default(req, "v", 0.5),
                           json_object_get_int_member_with_default(req, "size", 512),
                           json_object_get_string_member_with_default(req, "out", NULL), b, err))
@@ -1438,8 +1440,8 @@ static const eng_cmd_t _commands[] =
   { "upright", _cmd_upright, _CMD_NEEDS_OPEN },
   { "points", _cmd_points, _CMD_NEEDS_OPEN },
   { "ai_object", _cmd_ai_object, _CMD_NEEDS_OPEN },
-  { "ai_denoise", _cmd_ai_denoise, _CMD_NEEDS_OPEN },
-  { "ai_denoise_preview", _cmd_ai_denoise_preview, _CMD_NEEDS_OPEN },
+  { "ai_denoise", _cmd_ai_denoise, 0 },
+  { "ai_denoise_preview", _cmd_ai_denoise_preview, 0 },
   { "ai_depth", _cmd_ai_depth, _CMD_NEEDS_OPEN },
   { "ai_mask", _cmd_ai_mask, _CMD_NEEDS_OPEN },
   { "range_map", _cmd_range_map, _CMD_NEEDS_OPEN },

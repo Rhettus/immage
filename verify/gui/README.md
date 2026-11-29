@@ -41,6 +41,11 @@ batch paste, Previous, undo/redo and saved-mask reopening. When using a developm
 engine, set `DT_ORT_LIBRARY` to its installed ONNX Runtime library if that library
 is outside the engine's normal search path. The report records this selection.
 
+The `batch-denoise` case uses a configured Bayer RAW and the installed model in
+`build/ai-models/rawdenoise-nind/`. It copies two RAWs and the bundled JPEG,
+previews a RAW through the Library menu, and checks that batch progress and both
+generated DNGs appear in the Library while the JPEG is skipped.
+
 Exposure includes startup as its prerequisite. A comma list runs several cases
 in one launch, after startup. The runner launches a new driver and app, dismisses
 the tour with Escape, and uses the app's supported file argument to open the copy.

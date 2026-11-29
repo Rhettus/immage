@@ -38,6 +38,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   with a one-time data download from GitHub, convert film negatives with input
   and working color profiles, merge HDR photos, and preview panorama projection
   and crop before merging.
+- Apply [AI Denoise](app/docs/adjustments.md#ai-denoise) to selected RAW photos
+  from the Library grid and let Immage write the DNGs in the background.
 - Save [Develop presets](app/docs/presets-and-looks.md) with optional Film Simulation,
   apply film looks, and compare edits. Copy settings across photos, including RAW
   tone mappers and optional automatic white balance for each destination.

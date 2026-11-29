@@ -69,7 +69,7 @@ import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
-import { nextJobId, runInBackground, runMerge, runMove, runRenderedEditIn, useJobs } from "./background";
+import { nextJobId, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { withModel } from "./aiModel";
 import { invert, pixelAt, setProbe, type RGB } from "./probe";
 import { anchored, neutralize, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
@@ -91,7 +91,7 @@ import { kindOf, loadPlugins, loadReturns, returnValues, storePlugins, unfit, ty
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
 import { baseName, parentDir, within } from "./paths";
-import { isEngineExit, reopenPlan, reopening, START as ENGINE_START, step as engineStep, wait as engineWait,
+import { engineText, isEngineExit, reopenPlan, reopening, START as ENGINE_START, step as engineStep, wait as engineWait,
          type EngineEvent, type EngineState, type Notice as EngineNotice } from "./engineState";
 import { ImportView } from "./ImportView";
 import type { ImportResult } from "@immporter/embed";
@@ -696,21 +696,20 @@ export default function App() {
     return message;
   };
   const [renameGroups, setRenameGroups] = useState<ImageEntry[][] | null>(null);
-  const [fileMenu, setFileMenu] = useState<{ x: number; y: number; imgid: number | null; targets: ImageEntry[] } | null>(null);
+  const [fileMenu, setFileMenu] = useState<{ x: number; y: number; imgid: number | null; targets: ImageEntry[]; selected: ImageEntry[] } | null>(null);
   // right-click on the Immich card or the results' empty space: the search
   // in Immich's web app
   const showResultsMenu = (e: React.MouseEvent) => {
     if (!canShowResultsMenu(immichBaseRef.current, immichRef.current?.search)) return;
     e.preventDefault();
-    setFileMenu({ x: e.clientX, y: e.clientY, imgid: null, targets: [] });
+    setFileMenu({ x: e.clientX, y: e.clientY, imgid: null, targets: [], selected: [] });
   };
   const showFileMenu = (e: React.MouseEvent, imgid: number) => {
     e.preventDefault();
     const sel = selectionRef.current;
     const hit = imagesRef.current.find((i) => i.imgid === imgid);
-    const targets = withPartners(hit && sel.size > 1 && sel.has(hit.imgid) ? imagesRef.current.filter((i) => sel.has(i.imgid))
-      : hit ? [hit] : []);
-    setFileMenu({ x: e.clientX, y: e.clientY, imgid, targets });
+    const selected = hit && sel.has(hit.imgid) ? imagesRef.current.filter((i) => sel.has(i.imgid)) : hit ? [hit] : [];
+    setFileMenu({ x: e.clientX, y: e.clientY, imgid, targets: withPartners(selected), selected });
   };
   // the photos a thumbnail drags, as its menu takes them: the selection it
   // is in, or itself, with its stacked partners
@@ -1342,8 +1341,10 @@ export default function App() {
   // the folder as an Edit In result. it runs in the background, one at a
   // time, and the DNG first opens with noise reduction off, as the model
   // did that (openFile)
-  const [denoising, setDenoising] = useState(false);
+  const [denoising, setDenoising] = useState<Pick<ImageEntry, "path" | "imgid"> | null>(null);
   const [denoiseRunning, setDenoiseRunning] = useState(false);
+  const denoiseRunningRef = useRef(false);
+  const [batchDenoise, setBatchDenoise] = useState<{ preview: ImageEntry; photos: ImageEntry[]; skipped: number } | null>(null);
   // the brackets Merge to HDR's dialog is asking about
   const [hdrMerging, setHdrMerging] = useState<ImageEntry[] | null>(null);
   // the photos Panorama Merge's dialog is asking about
@@ -1391,34 +1392,59 @@ export default function App() {
     }
     return { label: "Open", run: () => openResult(path, imgid) };
   };
-  const runDenoise = (amount: number) => {
-    const from = currentRef.current?.path;
-    if (!session.current || !from || denoiseRunning) return;
+  const denoisePhoto = async ({ path, imgid }: Pick<ImageEntry, "path" | "imgid">, amount: number) => {
+    try {
+      const result = await commands.aiDenoise(path, amount / 100, imgid);
+      returns.current.set(result.path, { original: result.original, result: result.path, plugin: "ai-denoise", applied: false });
+      return result;
+    } catch (e) {
+      const code = String(e);
+      if (code === "cached-original") throw t("app.denoise.localOnly");
+      if (code.startsWith("not-answering:")) throw t("app.denoise.notAnswering", { dir: code.slice(14) });
+      throw e;
+    }
+  };
+  const runDenoise = (photos: Pick<ImageEntry, "path" | "imgid">[], amount: number, batch = false) => {
+    if (!photos.length || denoiseRunningRef.current) return;
+    denoiseRunningRef.current = true;
     setDenoiseRunning(true);
-    void runInBackground(`AI Denoise: ${baseName(from)}`, async () => {
-      const stop = await listen<{ stage: string; mb?: number }>("ai-model", (e) => {
-        const p = e.payload;
-        setStatus(p.stage === "downloading" ? t("app.status.modelDownload", { size: p.mb ?? "?" })
-                : p.stage === "installing" ? t("app.status.modelInstall") : "");
-      });
-      try {
-        return await withModel("rawdenoise-nind", () => commands.aiDenoise(from, amount / 100));
-      } catch (e) {
-        const code = String(e);
-        if (code === "cached-original") throw new Error(t("app.denoise.localOnly"));
-        if (code.startsWith("not-answering:")) throw new Error(t("app.denoise.notAnswering", { dir: code.slice(14) }));
-        throw e;
-      } finally {
-        stop();
+    const title = t("dialogs.denoise.title");
+    const refresh = (dirs: Set<string>) => {
+      const folder = folderRef.current;
+      if (folder && !immichRef.current && dirs.has(folder)) void showFolder(folder, true);
+    };
+    const job = batch ? runPhotoBatch(title, photos.length, async (advance) => {
+      const dirs = new Set<string>();
+      const errors: string[] = [];
+      await denoiseModel();
+      for (const [index, photo] of photos.entries()) {
+        try {
+          const result = await withModel("rawdenoise-nind", () => denoisePhoto(photo, amount));
+          dirs.add(parentDir(result.path));
+        } catch (error) {
+          errors.push(`${baseName(photo.path)}: ${engineText(error)}`);
+        }
+        advance(index + 1);
       }
-    }, (r) => {
-      returns.current.set(r.path, { original: r.original, result: r.path, plugin: "ai-denoise", applied: false });
-      // in the folder after the raw, if that is still the one shown
-      if (folderRef.current && !immichRef.current && parentDir(r.path) === folderRef.current)
-        void showFolder(folderRef.current, true);
-      return { text: `AI Denoise: wrote ${baseName(r.path)}`, ok: true,
-               action: generatedAction(r.path, r.image.imgid) };
-    }, "AI Denoise").finally(() => setDenoiseRunning(false));
+      refresh(dirs);
+      return errors;
+    }, (errors) => {
+      const summary = t("app.denoise.batchDone", {
+        done: formatNumber(photos.length - errors.length), total: formatNumber(photos.length),
+      });
+      return { text: [summary, ...errors].join(" · "), ok: !errors.length };
+    }) : runInBackground(`${title}: ${baseName(photos[0].path)}`, async () => {
+      await denoiseModel();
+      return withModel("rawdenoise-nind", () => denoisePhoto(photos[0], amount));
+    }, (result) => {
+      refresh(new Set([parentDir(result.path)]));
+      return { text: t("app.denoise.wrote", { name: baseName(result.path) }), ok: true,
+               action: generatedAction(result.path, result.image.imgid) };
+    }, title);
+    void job.finally(() => {
+      denoiseRunningRef.current = false;
+      setDenoiseRunning(false);
+    });
   };
   // Export to Library in the Negative and Film Simulation panels: the edit
   // baked into a positive beside the photo (positive_export in main.rs)
@@ -8567,7 +8593,7 @@ export default function App() {
                            <div className="denoise-tools">
                              <button className="btn small" disabled={!current || aiBusy || denoiseRunning}
                                      title={denoiseRunning ? t("app.denoise.running") : undefined}
-                                     onClick={() => setDenoising(true)}>{t("app.denoise.action")}</button>
+                                     onClick={() => { if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid }); }}>{t("app.denoise.action")}</button>
                              <span className="note-plain">{t("app.denoise.sidecarHint")}</span>
                            </div>
                          )
@@ -8699,6 +8725,8 @@ export default function App() {
       const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
       const sources = local.filter((i) => !behindRaw.has(i.imgid));
       const markable = fileMenu.targets.filter(canMark);
+      const denoiseTargets = fileMenu.selected.filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW");
+      const denoisePreview = denoiseTargets.find((i) => i.imgid === hit?.imgid) ?? denoiseTargets[0];
       const copies = local.filter((i) => i.copy);
       const resettable = grid ? resetTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
       const jumpTarget = showInLibraryTarget(hit, { activeSearch: !!immich, currentFolder: folder, grid, roots: folders });
@@ -8730,6 +8758,9 @@ export default function App() {
                   onCopy={() => void createCopies(sources)} onRemoveCopies={() => void removeCopies(copies)}
                   mergeable={hdrBrackets(local).length} onMergeHdr={() => setHdrMerging(hdrBrackets(local))}
                   stitchable={panoFrames(sources).length} onMergePano={() => setPanoMerging(panoFrames(sources))}
+                  onDenoise={grid && denoisePreview ? () => setBatchDenoise({
+                    preview: denoisePreview, photos: denoiseTargets, skipped: fileMenu.selected.length - denoiseTargets.length,
+                  }) : undefined} denoiseBusy={denoiseRunning}
                   onShowInLibrary={jumpTarget ? () => showInLibrary(jumpTarget) : undefined}
                   reveal={!hit ? null : hit.remote ? hit.remote.localPath ?? (isRemote(hit) ? null : hit.path) : hit.path}
                   rejected={hit && localPhoto(hit) ? local.filter((i) => i.rejected).length : null}
@@ -8821,8 +8852,13 @@ export default function App() {
     {panoMerging && <PanoDialog photos={panoMerging}
                                 onRun={(projection, crop) => runPanoMerge(panoMerging, projection, crop)}
                                 onClose={() => setPanoMerging(null)} />}
-    {denoising && <DenoiseDialog thumb={navThumb} center={viewCenter()} prepare={denoiseModel}
-                                 onRun={(a) => void runDenoise(a)} onClose={() => setDenoising(false)} />}
+    {denoising && <DenoiseDialog thumb={navThumb} imgid={denoising.imgid}
+      center={viewCenter()} prepare={denoiseModel}
+      onRun={(amount) => runDenoise([denoising], amount)} onClose={() => setDenoising(null)} />}
+    {batchDenoise && <DenoiseDialog imgid={batchDenoise.preview.imgid} center={{ u: 0.5, v: 0.5 }}
+      batch={{ preview: batchDenoise.preview, count: batchDenoise.photos.length, skipped: batchDenoise.skipped }}
+      prepare={denoiseModel} onRun={(amount) => runDenoise(batchDenoise.photos, amount, true)}
+      onClose={() => setBatchDenoise(null)} />}
     {negWarning && (
       <div className="modal-backdrop">
         <div className="modal neg-warn">

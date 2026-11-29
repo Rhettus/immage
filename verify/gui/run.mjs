@@ -311,6 +311,21 @@ try {
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
   }
+  if (selectedCases.includes('batch-denoise')) {
+    const ext = extname(copiedFixture);
+    if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
+      throw new Blocked('batch-denoise needs a configured Bayer RAW fixture');
+    const { cp } = await import('node:fs/promises');
+    const model = 'rawdenoise-nind';
+    await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', model),
+      { recursive: true, dereference: true });
+    for (const stem of ['denoise-first', 'denoise-second'])
+      await copyFile(copiedFixture, join(fixtures, stem + ext));
+    await rm(copiedFixture);
+    copiedFixture = join(fixtures, 'denoise-skip.jpg');
+    await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
+    report.batchDenoiseFixture = { extension: ext, model };
+  }
   if (selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste')) {
     if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('batch-paste requires a JPEG fixture');
     for (const name of ['batch-target-1.jpg', 'batch-target-2.jpg', 'batch-untouched.jpg'])

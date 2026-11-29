@@ -9,7 +9,8 @@
 // small photo beside it moves the piece, as the Navigator moves the view
 import { useEffect, useRef, useState } from "react";
 import { commands } from "./commands";
-import { t } from "./i18n";
+import { fetchThumb, type ImageEntry } from "./library";
+import { formatNumber, t } from "./i18n";
 import { settings } from "./settings";
 
 const AMOUNT_KEY = "immage.denoiseAmount";
@@ -37,8 +38,10 @@ const TO_SRGB = (() => {
   return t;
 })();
 
-export function DenoiseDialog({ thumb, center, prepare, onRun, onClose }: {
-  thumb: React.RefObject<HTMLCanvasElement | null>;
+export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onClose }: {
+  thumb?: React.RefObject<HTMLCanvasElement | null>;
+  imgid: number;
+  batch?: { preview: ImageEntry; count: number; skipped: number };
   center: { u: number; v: number };          // where the piece starts: the view's center
   prepare: () => Promise<void>;              // the model, downloaded on first use
   onRun: (amount: number) => void;
@@ -64,8 +67,9 @@ export function DenoiseDialog({ thumb, center, prepare, onRun, onClose }: {
     try {
       ready.current ??= prepare();
       await ready.current;
+      if (n !== seq.current) return;
       const size = Math.round(BOX * (window.devicePixelRatio || 1));
-      const buf = await commands.aiDenoisePreview(u, v, size);
+      const buf = await commands.aiDenoisePreview(u, v, size, imgid, batch?.preview.path ?? null);
       if (n !== seq.current) return;
       const head = new DataView(buf, 0, 16);
       const width = head.getUint32(0, true), height = head.getUint32(4, true);
@@ -81,16 +85,31 @@ export function DenoiseDialog({ thumb, center, prepare, onRun, onClose }: {
       if (n === seq.current) setBusy(false);
     }
   };
-  useEffect(() => { void fetchPiece(center.u, center.v); }, []);
-
-  // the small photo: the Navigator's
   useEffect(() => {
-    const src = thumb.current, dst = overview.current;
-    if (!src || !dst || !src.width) return;
-    dst.width = src.width;
-    dst.height = src.height;
-    dst.getContext("2d")?.drawImage(src, 0, 0);
-  }, [thumb]);
+    void fetchPiece(center.u, center.v);
+    return () => { ++seq.current; };
+  }, []);
+
+  const previewPhoto = batch?.preview;
+  // Use the Navigator image in the editor or a thumbnail of the selected RAW.
+  useEffect(() => {
+    const dst = overview.current;
+    if (!dst) return;
+    const draw = (src: HTMLCanvasElement | ImageBitmap) => {
+      if (!src.width) return;
+      dst.width = src.width;
+      dst.height = src.height;
+      dst.getContext("2d")?.drawImage(src, 0, 0);
+    };
+    if (thumb?.current) draw(thumb.current);
+    if (!previewPhoto) return;
+    let active = true;
+    void fetchThumb(previewPhoto.imgid, 256, previewPhoto).then((bitmap) => {
+      if (active) draw(bitmap);
+      bitmap.close();
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [thumb, previewPhoto]);
 
   // the mix, redrawn as Amount moves; held, the piece without the denoise
   useEffect(() => {
@@ -188,7 +207,14 @@ export function DenoiseDialog({ thumb, center, prepare, onRun, onClose }: {
                      onChange={(e) => setAmount(Number(e.target.value))} />
               <span className="num">{amount}</span>
             </div>
-            <p className="note-plain">{t("dialogs.denoise.rawExplanation")}</p>
+            {batch ? <>
+              <p className="note-plain">{t("dialogs.denoise.batchCount", {
+                n: batch.count, count: formatNumber(batch.count),
+              })}</p>
+              {batch.skipped > 0 && <p className="note-plain">{t("dialogs.denoise.skipped", {
+                n: batch.skipped, count: formatNumber(batch.skipped),
+              })}</p>}
+            </> : <p className="note-plain">{t("dialogs.denoise.rawExplanation")}</p>}
           </div>
         </div>
         <div className="modal-foot">

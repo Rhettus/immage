@@ -607,12 +607,12 @@ void ai_wait(void);
 gboolean ai_select(JsonObject *req, JsonBuilder *b, char **err);
 void ai_denoise_forget(void);
 void ai_forget_image(const dt_imgid_t imgid);
-gboolean ai_denoise_preview(const float u, const float v, const int size, const char *out,
+gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
                             JsonBuilder *b, char **err);
 extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);
-gboolean ai_denoise(const float strength, const gint64 tag, JsonBuilder *b, char **err);
+gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err);
 #endif
 
 // device.c

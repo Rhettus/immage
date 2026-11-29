@@ -1170,12 +1170,13 @@ static void _denoise_inherit(const dt_imgid_t src, const dt_imgid_t dst)
   dt_history_copy_and_paste_on_image(src, dst, FALSE, NULL, TRUE, FALSE, FALSE);
 }
 
-// the open raw, saved, described and classified, with its model loaded.
+// the requested raw, described and classified, with its model loaded.
 // both the DNG and the preview start from the edit as the client sees it,
 // and the preview's pipe reads it from the library
-static gboolean _denoise_source(dt_image_t *meta, dt_restore_sensor_class_t *cls, char **err)
+static gboolean _denoise_source(dt_imgid_t imgid, dt_image_t *meta, dt_restore_sensor_class_t *cls, char **err)
 {
-  if(!_s.open)
+  if(!imgid && _s.open) imgid = _s.imgid;
+  if(!dt_is_valid_imgid(imgid))
   {
     *err = g_strdup("no image open");
     return FALSE;
@@ -1185,13 +1186,13 @@ static gboolean _denoise_source(dt_image_t *meta, dt_restore_sensor_class_t *cls
     *err = g_strdup("AI Denoise is still writing a DNG");
     return FALSE;
   }
-  if(_s.unsaved && !_s.before && !session_save(err)) return FALSE;
+  if(_s.open && imgid == _s.imgid && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
   // load the raw so that buf_dsc describes the sensor
   dt_mipmap_buffer_t warm;
-  dt_mipmap_cache_get(&warm, _s.imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  dt_mipmap_cache_get(&warm, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
   const gboolean loaded = warm.buf != NULL;
   dt_mipmap_cache_release(&warm);
-  const dt_image_t *img = loaded ? dt_image_cache_get(_s.imgid, 'r') : NULL;
+  const dt_image_t *img = loaded ? dt_image_cache_get(imgid, 'r') : NULL;
   if(!img)
   {
     *err = g_strdup("cannot load the photo");
@@ -1213,7 +1214,7 @@ static gboolean _denoise_source(dt_image_t *meta, dt_restore_sensor_class_t *cls
 // (u, v) of the edited photo, rendered through the edit from the raw and
 // from the raw denoised at full strength. both go to `out` as float linear
 // Rec.709 RGB, before then after; the client mixes them at the Amount
-gboolean ai_denoise_preview(const float u, const float v, const int size, const char *out,
+gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
                             JsonBuilder *b, char **err)
 {
   if(!out)
@@ -1223,7 +1224,7 @@ gboolean ai_denoise_preview(const float u, const float v, const int size, const 
   }
   dt_image_t meta;
   dt_restore_sensor_class_t cls;
-  if(!_denoise_source(&meta, &cls, err)) return FALSE;
+  if(!_denoise_source(imgid, &meta, &cls, err)) return FALSE;
   const gboolean linear = cls != DT_RESTORE_SENSOR_CLASS_BAYER;
   if(_dn.imgid != meta.id || _dn.linear != linear || !_dn.full)
   {
@@ -1321,10 +1322,17 @@ gboolean ai_denoise_preview(const float u, const float v, const int size, const 
   json_builder_set_member_name(b, "height");
   json_builder_add_int_value(b, h);
   // its share of the edited photo, for the client's rectangle
+  int full_w = 0, full_h = 0;
+  if(_s.open && meta.id == _s.imgid)
+  {
+    full_w = _s.pipe.processed_width;
+    full_h = _s.pipe.processed_height;
+  }
+  if(full_w <= 0 || full_h <= 0) dt_image_get_final_size(meta.id, &full_w, &full_h);
   json_builder_set_member_name(b, "rect_w");
-  json_builder_add_double_value(b, _s.pipe.processed_width > 0 ? (double)w / _s.pipe.processed_width : 0.0);
+  json_builder_add_double_value(b, full_w > 0 ? MIN(1.0, (double)w / full_w) : 0.0);
   json_builder_set_member_name(b, "rect_h");
-  json_builder_add_double_value(b, _s.pipe.processed_height > 0 ? (double)h / _s.pipe.processed_height : 0.0);
+  json_builder_add_double_value(b, full_h > 0 ? MIN(1.0, (double)h / full_h) : 0.0);
   return TRUE;
 }
 
@@ -1432,12 +1440,12 @@ void ai_denoise_wait(void)
 // beside it, darktable's default name (neural_restore/output_pattern), or
 // _1, _2... when taken. with a `tag`, the denoise goes to its thread and
 // this replies at once; the DNG's reply then comes with the tag
-gboolean ai_denoise(const float strength, const gint64 tag, JsonBuilder *b, char **err)
+gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err)
 {
   _denoise_job_t *job = g_new0(_denoise_job_t, 1);
   job->tag = tag;
   job->strength = CLAMP(strength, 0.0f, 1.0f);
-  if(!_denoise_source(&job->meta, &job->cls, err))
+  if(!_denoise_source(imgid, &job->meta, &job->cls, err))
   {
     g_free(job);
     return FALSE;

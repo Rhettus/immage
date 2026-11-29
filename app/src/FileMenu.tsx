@@ -51,7 +51,7 @@ export function useMenuClose(onClose: () => void) {
 // whole search in Immich's web app. any click elsewhere, a scroll or Escape
 // closes it
 export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
-                    onRemoveCopies, onMergeHdr, onMergePano, onDelete, onEditIn, onSetUpPlugins, onShowInLibrary, onClose }: {
+                    onRemoveCopies, onMergeHdr, onMergePano, onDenoise, denoiseBusy, onDelete, onEditIn, onSetUpPlugins, onShowInLibrary, onClose }: {
   onSimilar?: () => void;
   onKeywords?: () => void;
   onRename?: () => void;
@@ -77,6 +77,7 @@ export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, capt
   editIn: { action: EditInAction; label: string; why: string | null }[] | null;  // the plugins, and why one cannot take the photos
   onEditIn: (action: EditInAction) => void; onSetUpPlugins: () => void;
   onCopy: () => void; onRemoveCopies: () => void; onMergeHdr: () => void; onMergePano: () => void;
+  onDenoise?: () => void; denoiseBusy?: boolean;
   onDelete: () => void; onShowInLibrary?: () => void; onClose: () => void;
 }) {
   const ref = useMenuClose(onClose);
@@ -171,8 +172,10 @@ export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, capt
           {copies > 1 ? t("library.menu.removeCopies", { count: copies }) : t("library.menu.removeCopy")}</button>}
         {(onShowInLibrary || reveal || photo || results || rejected !== null) && <div className="menu-sep" />}
       </>}
-      {(mergeable > 1 || stitchable > 1) && <>
+      {(mergeable > 1 || stitchable > 1 || onDenoise) && <>
         {mergeable > 1 && <button onClick={() => { onClose(); onMergeHdr(); }}>{t("library.menu.hdr")}</button>}
+        {onDenoise && <button disabled={denoiseBusy} onClick={() => { onClose(); onDenoise(); }}>
+          {t("library.menu.aiDenoise")}</button>}
         {stitchable > 1 && <button onClick={() => { onClose(); onMergePano(); }}>{t("library.menu.panorama")}</button>}
         <div className="menu-sep" />
       </>}

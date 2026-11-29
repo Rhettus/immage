@@ -312,7 +312,7 @@ picks diffuse or sharpen, and each shows its own sliders:
 - **Masking**, on either: 0-100. Sharpens only the edges as it rises;
   ⌥-drag shows where. Raws only.
 
-**AI Denoise** (darktable's raw denoise)
+#### AI Denoise
 
 Click **Denoise…**, pick an **Amount** (1-100) and click **Denoise**.
 The dialog previews a piece of the photo at 1:1, starting where you are
@@ -328,12 +328,19 @@ there opens the DNG. The DNG starts with the raw's edit as it was when
 you clicked Denoise, and the first time it opens, Profiled Denoise's
 Luminance and Color go to 0, since the AI took the noise out. It is a
 photo of its own and sits after the raw in the folder; the raw itself
-isn't changed. Raws only, one at a time, for photos in a folder on this
-computer. That includes photos opened from Find results and Immich photos
+isn't changed. AI Denoise works on RAWs in a folder on this computer.
+That includes photos opened from Find results and Immich photos
 that open from a mapped external library, whose DNG lands in the library's
 folder, where Immich finds it at its next library scan. An Immich photo
 that was downloaded has no folder to write to, so AI Denoise is not offered
 for it; map the library or download the photo to a folder first.
+To denoise several photos, select them in the Library grid, right-click a
+selected photo and choose **AI Denoise…**. The dialog previews the clicked
+RAW or another eligible RAW in the selection and shows how many photos will
+run. Choose one **Amount** for the selection. Immage processes the RAWs one
+at a time in the background and reports progress and any failures in the
+activity area. Each DNG keeps the edits from its own source photo.
+
 To try another Amount, run it again on the raw; the next DNG is
 `<name>_raw-denoise_1.dng`.
 
