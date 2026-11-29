@@ -751,9 +751,7 @@ export type Licenses = {
 };
 
 export type Limits = {
-	thumbs: number,
-	immichThumbs: number,
-	immichOriginals: number,
+	total: number,
 };
 
 export type LocalHit = {

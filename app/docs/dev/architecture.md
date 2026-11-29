@@ -779,9 +779,8 @@ darktable is, and it has AI features when darktable is configured with
 | Frames, thumbnails, previews, maps | `frame.rgba`, `thumb-<tag>.rgba`, `preview.rgba`, `range.bin` in `/dev/shm/immage-engine-XXXXXX` on Linux (the runtime folder if it can't be made; shared-memory objects on the Mac and Windows) | overwritten per request; a thumbnail's deleted once read; the folder goes when the app quits, and one a killed app left (no lock held on its `owner.lock`) at the next start |
 | Frames handed to the page (Linux) | `/dev/shm/immage-frame-<token>-<id>` | until the page reads it; left over past a minute, deleted at the next start |
 | AI models | `build/ai-models` (dev) or `<app data>/models` | until deleted |
-| Library thumbnails | `cache/thumbs`: a JPEG named for the photo, its sidecar and their times; a `.last` beside, by path alone, naming the newest | cache |
+| Library and Immich thumbnails and originals | `cache/thumbs`, `cache/immich-thumbs`, `cache/immich-originals`: separate directories retain their existing formats and edited Immich originals stay protected; one shared byte budget evicts the oldest eligible entries across all three | cache |
 | Folder snapshots | `folders/` in the runtime folder: each folder's photos as its last whole read found them | permanent; written again at each read |
-| Immich thumbnails and originals | `cache/immich-thumbs`, `cache/immich-originals` | cache |
 | Import catalog, Immich key | the immporter's SQLite catalog under the app data folder (`immporter/`); the key in the system keychain | permanent |
 | spektrafilm data packs | `<user data>/darktable/spektrafilm/packs/<hash>/` (`~/.local/share` on Linux), downloaded by darktable's `spektra_fetch.c` from darktable-org/darktable-spektrafilm; a hand-installed pack in `<user data>/darktable/spektrafilm` wins | permanent, shared with darktable |
 | Benchmark results | `benchmarking/results/` (see [benchmarking guide](../../../benchmarking/README.md)) (GUI reports under `gui/` in a dev build, `<app data>/benchmarks` in a release) | permanent, tracked |

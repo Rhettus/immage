@@ -1631,17 +1631,13 @@ pub(crate) async fn thumb_known(state: State<'_, AppState>, caches: State<'_, Ca
     Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
 }
 
-// Preferences' size limits for the caches, in bytes; lowering one evicts at once
+// Preferences' shared disk cache limit, in bytes
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cache_limits(caches: State<'_, Caches>, limits: cache::Limits) -> Result<(), String> {
-    let list = [(caches.thumbs.clone(), limits.thumbs), (caches.immich_thumbs.clone(), limits.immich_thumbs),
-                (caches.immich_originals.clone(), limits.immich_originals)];
-    tauri::async_runtime::spawn_blocking(move || {
-        for (c, l) in list {
-            c.set_limit(l);
-        }
-    }).await.map_err(|e| e.to_string())
+    let thumbs = caches.thumbs.clone();
+    tauri::async_runtime::spawn_blocking(move || thumbs.set_limit(limits.total))
+        .await.map_err(|e| e.to_string())
 }
 
 // how much each cache holds, in bytes
@@ -1663,21 +1659,25 @@ pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usag
     }).await.map_err(|e| e.to_string())
 }
 
-// empties one cache ("thumbs", "immichThumbs" or "immichOriginals"); an
-// edited original stays
+// Clear the shared disk cache and morfPhoto thumbnails. Edited originals stay.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cache_clear(state: State<'_, AppState>, caches: State<'_, Caches>, which: String) -> Result<(), String> {
-    let c = caches.by_name(&which).ok_or_else(|| format!("no cache {which}"))?.clone();
-    let morf = (which == "thumbs").then(|| (caches.morfphoto_thumbs.clone(), caches.morfphoto_offline.clone()));
+    let mut clear = if which == "all" {
+        vec![caches.thumbs.clone(), caches.immich_thumbs.clone(), caches.immich_originals.clone()]
+    } else {
+        vec![caches.by_name(&which).ok_or_else(|| format!("no cache {which}"))?.clone()]
+    };
+    let clear_morfphoto = matches!(which.as_str(), "all" | "thumbs");
+    if clear_morfphoto {
+        clear.extend([caches.morfphoto_thumbs.clone(), caches.morfphoto_offline.clone()]);
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        c.clear();
-        if let Some((morf, offline)) = morf {
-            morf.clear();
-            offline.clear();
+        for cache in clear {
+            cache.clear();
         }
     }).await.map_err(|e| e.to_string())?;
-    if which == "thumbs" {
+    if clear_morfphoto {
         state.mirror.kick();
     }
     Ok(())

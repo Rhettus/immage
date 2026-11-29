@@ -153,7 +153,6 @@ export function MorfPhotoPrefs() {
 
   return <>
     <p className="prefs-lead">{t("morfphoto.lead")}</p>
-    <p className="pref-hint">{t("morfphoto.credit")}</p>
     <PrefCard title={t("morfphoto.server")}>
       <PrefRow id="Use morfPhoto" label={t("morfphoto.enable")}>
         <PrefSwitch checked={form.enabled} onChange={enabled => update({ enabled })} disabled={!!busy}
@@ -215,5 +214,6 @@ export function MorfPhotoPrefs() {
     {saved.settings.enabled && <MorfPhotoMirror key={saved.settings.url} />}
     {saved.settings.enabled && <MorfPhotoMetrics key={saved.settings.url} />}
     {message && <div role="status" className={`prefs-status${message.error ? " warn" : ""}`}>{message.text}</div>}
+    <p className="pref-hint">{t("morfphoto.credit")}</p>
   </>;
 }

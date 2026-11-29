@@ -489,28 +489,26 @@ scale**; zoomed-in frames still use the full webview resolution.
 
 **Cache**
 
-How much disk each cache may take, with what it holds now. **Clear**
-empties one.
+The cache shows disk use against one shared size limit. The default is
+11.5 GB. If you set individual limits in an earlier version, Immage uses
+their sum. Hover over the usage bar to see the space used by each color.
 
-- **Library thumbnails**: so a folder seen before opens at once. 1 GB by
-  default.
-- **Library thumbnails** also shows, as a second segment on its bar and a
-  caption below the rows, how much of it is previews of edited photos. Those
-  are kept longest when the cache is trimmed, up to half the limit; beyond that
-  they go with the other thumbnails, oldest first. Raise the limit to keep more.
-  **Clear** empties them too.
-- When **Sync thumbnails for offline browsing** is enabled in **Immage
-  Accelerator (Experimental)**, the bar marks synced morfPhoto thumbnails with
-  a separate color. They are retained separately from the configurable
-  library-thumbnail eviction limit and are removed by its **Clear** button or
-  by **Forget** in the Accelerator preferences. If cleared while syncing is enabled,
-  the background sync downloads them again.
-- **Immich thumbnails**: search results scrolled through. 512 MB by
-  default.
-- **Immich originals**: photos opened from Immich. One you have edited is
-  kept whatever the limit, as its edit is beside it. 10 GB by default.
+- **Standard thumbnails** help previously viewed folders open quickly.
+- **Edited previews** are kept longest when the cache is trimmed, up to half
+  the limit. Older edited previews beyond that share are trimmed along with
+  the other entries, oldest first.
+- **Synced morfPhoto thumbnails** are downloaded when **Sync thumbnails for
+  offline browsing** is enabled in **Immage Accelerator**. They are kept
+  outside the shared limit. The cache’s **Clear** button and **Forget** in the
+  Accelerator preferences both remove them. If syncing stays enabled after
+  you clear the cache, the background sync downloads them again.
+- **Immich thumbnails** are previews of browsed Immich results.
+- **Immich originals** are photos opened from Immich. An original with a
+  saved edit is kept so its edit stays with it.
 
-The thumbnail caches keep nothing while the disk has under 5 GB free.
+**Clear** removes cached entries across these categories and keeps Immich
+originals with saved edits. The cache skips writing new thumbnails while the
+disk has under 5 GB free.
 
 **Local photo cache** (below Cache)
 
@@ -721,8 +719,8 @@ mapped catalog in the background. You can browse previously synced photos
 when the share is disconnected.
 Opening the original still requires the share. Use **Rescan library now** to
 start a full scan on the NAS and expand **NAS activity** for catalog counts and
-scan progress. See [Immage Accelerator](immage-accelerator.md) for setup and
-fallback behavior.
+scan progress. The morfPhoto credit appears at the bottom of this tab. See
+[Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
 
 ## Immich
 

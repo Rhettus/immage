@@ -21,15 +21,14 @@ Improvements
   catalogs. Hover in the grid for a muted loop. Double-click for muted
   autoplay with audio and seek controls in Culling Preview. Use Find to filter
   all videos or individual extensions. Playback depends on the system decoder.
-- The Preferences tab is labeled **Immage Accelerator**.
+- The Preferences tab is labeled **Immage Accelerator**, with the morfPhoto
+  credit at the bottom.
 - Start a full morfPhoto library rescan from Immage Accelerator preferences.
 - NAS activity shows separate counts for indexed photos and videos.
 - Opt in to **Sync thumbnails for offline browsing** in Immage Accelerator to
   automatically save the preference and download mapped-catalog thumbnails
   in the background. Previously synced previews remain available when the share
-  is offline. In the Cache panel, hover over Library thumbnails to see the
-  space used by standard thumbnails, edited previews, and synced morfPhoto
-  thumbnails. Synced thumbnails are kept outside the normal eviction limit.
+  is offline. Synced thumbnails are kept outside the cache’s eviction limit.
 - The bottom toolbar no longer has Undo, Redo or Culling Preview buttons.
   Use their existing Edit or View menu commands and shortcuts. Culling Preview
   is also available in the right sidebar in Grid view. Culling and Find sit
@@ -72,6 +71,9 @@ Improvements
 
 Performance
 
+- The disk cache in Performance preferences uses a shared limit and shows
+  separate colors for standard thumbnails, edited previews, synced morfPhoto
+  thumbnails, Immich thumbnails, and Immich originals.
 - SD card scans group local catalog lookups, reuse verified library hashes
   and read less from photos with embedded previews near the start of the file.
   With **Use Immich** off, scanning uses only local duplicate checks.

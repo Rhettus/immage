@@ -2491,16 +2491,17 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* a keyword list as a setting, the Keywording card's chips and box */
 .pref-keywords { width: 100%; font-size: var(--fs-small); }
 .pref-value { color: var(--text-2); font-size: var(--fs-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* a cache's usage of its limit, red once full (CachePrefs.tsx, FULL) */
+/* A shared cache usage bar and the matching swatches in its breakdown. */
 .cache-bar { flex: 1; align-self: center; height: 6px; margin-inline-end: 12px; background: var(--inset); border-radius: 3px; overflow: hidden; }
-.cache-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
-.cache-bar.full > span { background: #e5484d; }
-.cache-bar > span { display: flex; }
-.cache-bar .cache-edited { height: 100%; background: #43b9a5; }
-.cache-bar .cache-morfphoto { height: 100%; background: #8b7cf6; }
-/* the size menus a fixed width, so the bars and trash cans line up down the card */
+.cache-bar.full { outline: 1px solid #e5484d; outline-offset: 1px; }
+.cache-bar > span { display: flex; height: 100%; transition: width 0.2s; }
+.cache-swatch { display: inline-block; width: 0.65em; height: 0.65em; margin-inline-end: 0.45em; border-radius: 2px; }
+.cache-standard { background: var(--accent); }
+.cache-edited { background: #43b9a5; }
+.cache-morfphoto { background: #8b7cf6; }
+.cache-immich-thumbs { background: #eda74d; }
+.cache-immich-originals { background: #e278a3; }
 .pref-control > select.cache-size { flex: 0 0 104px; width: 104px; }
-/* the names' column only as wide as the longest, "Immich thumbnails", so the bars have the room */
 .cache-rows .pref-label { flex-basis: 140px; }
 .btn.danger { color: #ff6b6b; }
 /* Plugins: Add Plugin and the kinds it offers, under it */

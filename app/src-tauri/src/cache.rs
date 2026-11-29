@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// what Immage keeps on disk to show again quickly: library thumbnails,
-// Immich's thumbnails and the Immich originals opened here. each folder has
-// a size limit of its own, so one big download does not flush every
-// thumbnail; over it, the entries read least recently go. reading an entry
+// What Immage keeps on disk to show again quickly: library thumbnails,
+// Immich's thumbnails and the Immich originals opened here. These three
+// directories share one size limit; over it, the entries read least recently
+// go across all three. Reading an entry
 // refreshes its time at most once a minute, so a folder opened every day
 // stays however long ago it was first cached. Eviction recency has minute precision
 
@@ -32,6 +32,41 @@ pub struct DiskCache {
     // needed to open the photo, so is written regardless
     guard_space: bool,
     space: Mutex<Option<(Instant, bool)>>,
+    shared: Option<Arc<SharedQuota>>,
+}
+
+struct SharedQuota {
+    dirs: [PathBuf; 3],
+    limit: AtomicU64,
+    // Initialize the unknown total lazily on a disk worker.
+    used: AtomicU64,
+}
+
+impl SharedQuota {
+    fn initialize_usage(&self) {
+        if self.used.load(Ordering::Relaxed) == u64::MAX {
+            let total = self.dirs.iter().flat_map(|dir| scan(dir)).map(|entry| entry.size).sum();
+            let _ = self.used.compare_exchange(u64::MAX, total, Ordering::Relaxed, Ordering::Relaxed);
+        }
+    }
+
+    fn evict(&self, spare: Option<&Path>) {
+        let before = self.used.load(Ordering::Relaxed);
+        let limit = self.limit.load(Ordering::Relaxed);
+        if before <= limit {
+            return;
+        }
+        let entries: Vec<_> = self.dirs.iter().flat_map(|dir| scan(dir)).collect();
+        let total = entries.iter().map(|entry| entry.size).sum();
+        let remaining = if total > limit {
+            trim_entries(entries, total, limit, spare)
+        } else {
+            total
+        };
+        // Keep increments from concurrent writes. The next trim reconciles
+        // any overcount left by a scan overlapping one of those writes.
+        let _ = self.used.compare_exchange(before, remaining, Ordering::Relaxed, Ordering::Relaxed);
+    }
 }
 
 // one entry: a file, or a folder of them (an original and its sidecar),
@@ -49,7 +84,12 @@ struct Entry {
 impl DiskCache {
     pub fn new(dir: PathBuf, limit: u64, guard_space: bool) -> Arc<Self> {
         Arc::new(Self { dir, limit: AtomicU64::new(limit), used: Mutex::new(None), guard_space,
-                        space: Mutex::new(None) })
+                        space: Mutex::new(None), shared: None })
+    }
+
+    fn new_shared(dir: PathBuf, limit: u64, guard_space: bool, shared: Arc<SharedQuota>) -> Arc<Self> {
+        Arc::new(Self { dir, limit: AtomicU64::new(limit), used: Mutex::new(None), guard_space,
+                        space: Mutex::new(None), shared: Some(shared) })
     }
 
     pub fn dir(&self) -> &Path {
@@ -147,6 +187,13 @@ impl DiskCache {
     // it directly): counted, and the limit kept
     pub fn added(&self, name: &str) {
         let Some(path) = self.path(name) else { return };
+        if let Some(shared) = &self.shared {
+            shared.initialize_usage();
+            let size = entry(&path).map_or(0, |e| e.size);
+            shared.used.fetch_add(size, Ordering::Relaxed);
+            shared.evict(Some(&path));
+            return;
+        }
         let mut used = self.used.lock().unwrap();
         let total = match *used {
             Some(n) => n + entry(&path).map_or(0, |e| e.size),
@@ -161,39 +208,19 @@ impl DiskCache {
     // down to nine tenths of the limit, so the next few writes do not each
     // count the folder again
     fn evict(&self, used: &mut Option<u64>, spare: Option<&Path>) {
-        let target = self.limit.load(Ordering::Relaxed) / 10 * 9;
-        let mut list = scan(&self.dir);
-        let mut total: u64 = list.iter().map(|e| e.size).sum();
-        list.retain(|e| !e.keep && Some(e.path.as_path()) != spare);
-        list.sort_by_key(|e| e.time);
-        // edited previews are kept longest, but only up to half the limit:
-        // the oldest beyond that share are evicted with the ordinary entries
-        let mut share: u64 = list.iter().filter(|e| e.edited).map(|e| e.size).sum();
-        let protected = self.limit.load(Ordering::Relaxed) / 2;
-        let (mut first, mut last) = (Vec::new(), Vec::new());
-        for e in list {
-            if e.edited && share <= protected {
-                last.push(e);
-            } else {
-                if e.edited {
-                    share -= e.size;
-                }
-                first.push(e);
-            }
-        }
-        for e in first.into_iter().chain(last) {
-            if total <= target {
-                break;
-            }
-            if remove(&e.path).is_ok() {
-                total -= e.size;
-            }
-        }
-        *used = Some(total);
+        let entries = scan(&self.dir);
+        let total = entries.iter().map(|entry| entry.size).sum();
+        *used = Some(trim_entries(entries, total, self.limit.load(Ordering::Relaxed), spare));
     }
 
     pub fn set_limit(&self, limit: u64) {
         self.limit.store(limit, Ordering::Relaxed);
+        if let Some(shared) = &self.shared {
+            shared.limit.store(limit, Ordering::Relaxed);
+            shared.initialize_usage();
+            shared.evict(None);
+            return;
+        }
         let mut used = self.used.lock().unwrap();
         let total = used.unwrap_or_else(|| scan(&self.dir).iter().map(|e| e.size).sum());
         if total > limit {
@@ -228,6 +255,8 @@ impl DiskCache {
             }
         }
         *used = Some(total);
+        // Leave shared accounting conservative: writes can race a clear, and
+        // a stale overcount is reconciled by the next over-limit eviction.
     }
 
     // whether the disk has room to spare; asked of the system at most once
@@ -243,6 +272,36 @@ impl DiskCache {
         *space = Some((Instant::now(), ok));
         ok
     }
+}
+
+fn trim_entries(mut list: Vec<Entry>, mut total: u64, limit: u64, spare: Option<&Path>) -> u64 {
+    let target = limit / 10 * 9;
+    list.retain(|e| !e.keep && Some(e.path.as_path()) != spare);
+    list.sort_by_key(|e| e.time);
+    // edited previews are kept longest, but only up to half the limit:
+    // the oldest beyond that share are evicted with the ordinary entries
+    let mut share: u64 = list.iter().filter(|e| e.edited).map(|e| e.size).sum();
+    let protected = limit / 2;
+    let (mut first, mut last) = (Vec::new(), Vec::new());
+    for e in list {
+        if e.edited && share <= protected {
+            last.push(e);
+        } else {
+            if e.edited {
+                share -= e.size;
+            }
+            first.push(e);
+        }
+    }
+    for e in first.into_iter().chain(last) {
+        if total <= target {
+            break;
+        }
+        if remove(&e.path).is_ok() {
+            total -= e.size;
+        }
+    }
+    total
 }
 
 fn touch(path: &Path) {
@@ -643,14 +702,12 @@ pub struct Caches {
 }
 
 // the limits until Preferences sends its own, the same as its defaults
-pub const DEFAULT_LIMITS: Limits = Limits { thumbs: GB, immich_thumbs: 512 * MB, immich_originals: 10 * GB };
+pub const DEFAULT_LIMITS: Limits = Limits { total: 11 * GB + 512 * MB };
 
 #[derive(Clone, Copy, Serialize, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Limits {
-    pub thumbs: u64,
-    pub immich_thumbs: u64,
-    pub immich_originals: u64,
+    pub total: u64,
 }
 
 // how much the caches hold, in bytes; the edited share is part of thumbs
@@ -667,11 +724,14 @@ pub struct Usage {
 impl Caches {
     pub fn new(root: &Path) -> Self {
         let l = DEFAULT_LIMITS;
+        let dirs = ["thumbs", "immich-thumbs", "immich-originals"].map(|name| root.join(name));
+        let shared_quota = Arc::new(SharedQuota { dirs: dirs.clone(), limit: AtomicU64::new(l.total),
+            used: AtomicU64::new(u64::MAX) });
         Self {
-            thumbs: DiskCache::new(root.join("thumbs"), l.thumbs, true),
+            thumbs: DiskCache::new_shared(dirs[0].clone(), l.total, true, shared_quota.clone()),
             listed: Arc::default(),
-            immich_thumbs: DiskCache::new(root.join("immich-thumbs"), l.immich_thumbs, true),
-            immich_originals: DiskCache::new(root.join("immich-originals"), l.immich_originals, false),
+            immich_thumbs: DiskCache::new_shared(dirs[1].clone(), l.total, true, shared_quota.clone()),
+            immich_originals: DiskCache::new_shared(dirs[2].clone(), l.total, false, shared_quota.clone()),
             morfphoto_thumbs: DiskCache::new(root.join("morfphoto-thumbs"), 256 * MB, true),
             // A complete offline collection must survive LRU eviction.
             morfphoto_offline: DiskCache::new(root.join("morfphoto-offline"), u64::MAX, true),
@@ -719,6 +779,30 @@ mod tests {
         assert!(dir.join("c").exists() && dir.join("d").exists());
         assert_eq!(c.usage(), 900);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shared_budget_evicts_across_directories_and_clear_keeps_edited_originals() {
+        let dirs = [test_dir("cache-shared-a"), test_dir("cache-shared-b"), test_dir("cache-shared-c")];
+        let quota = Arc::new(SharedQuota { dirs: dirs.clone(), limit: AtomicU64::new(900), used: AtomicU64::new(u64::MAX) });
+        let a = DiskCache::new_shared(dirs[0].clone(), 900, false, quota.clone());
+        let b = DiskCache::new_shared(dirs[1].clone(), 900, false, quota.clone());
+        let c = DiskCache::new_shared(dirs[2].clone(), 900, false, quota);
+        for (cache, dir, name, secs) in [(&a, &dirs[0], "old", 300), (&b, &dirs[1], "middle", 200), (&c, &dirs[2], "new", 100)] {
+            cache.write(name, &[0; 300]).unwrap();
+            age(&dir.join(name), secs);
+        }
+        c.write("trigger", &[0; 300]).unwrap();
+        assert!(!dirs[0].join("old").exists());
+        assert!(dirs[2].join("trigger").exists());
+
+        std::fs::create_dir_all(dirs[2].join("edited-original")).unwrap();
+        std::fs::write(dirs[2].join("edited-original/photo.raw"), b"raw").unwrap();
+        std::fs::write(dirs[2].join("edited-original/photo.raw.xmp"), b"edit").unwrap();
+        c.clear();
+        assert!(dirs[2].join("edited-original/photo.raw.xmp").exists());
+        assert!(dirs[2].join("edited-original/photo.raw").exists());
+        for dir in dirs { let _ = std::fs::remove_dir_all(dir); }
     }
 
     #[test]

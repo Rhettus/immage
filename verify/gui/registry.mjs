@@ -73,6 +73,7 @@ import { folderMenu } from './specs/folder-menu.mjs';
 import { removeDrive } from './specs/remove-drive.mjs';
 import { libraryMenuRate } from './specs/library-menu-rate.mjs';
 import { immichPrefs } from './specs/immich-prefs.mjs';
+import { sharedCachePrefs } from './specs/shared-cache-prefs.mjs';
 import { morfphotoPrefs } from './specs/morfphoto-prefs.mjs';
 import { morfphotoMirror } from './specs/morfphoto-mirror.mjs';
 import { detailGroup } from './specs/detail-group.mjs';
@@ -143,6 +144,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'remove-drive': removeDrive,
   'library-menu-rate': libraryMenuRate,
   'immich-prefs': immichPrefs,
+  'shared-cache-prefs': sharedCachePrefs,
   'morfphoto-prefs': morfphotoPrefs,
   'morfphoto-mirror': morfphotoMirror,
   'detail-group': detailGroup,

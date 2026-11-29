@@ -4,7 +4,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, truncate } from 'node:fs/promises';
 import { constants, rmSync, readFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, resolve, join, basename, extname } from 'node:path';
@@ -230,6 +230,27 @@ try {
   await mkdir(fixtures);
   for (const part of ['data', 'config', 'cache', 'state']) await mkdir(join(profile, part), { recursive: true });
   let copiedFixture = join(fixtures, basename(fixture));
+  if (selectedCases.includes('shared-cache-prefs')) {
+    const { LOCAL_STORAGE_FILE } = await import('./specs/settings-store.mjs');
+    const values = join(out, 'seed-cache-limits.json');
+    await writeFile(values, JSON.stringify({ 'immage.cacheLimits': JSON.stringify({
+      thumbs: 2 * 1024 ** 3, immichThumbs: 512 * 1024 ** 2, immichOriginals: 5 * 1024 ** 3,
+    }) }));
+    execFileSync('python3', ['-I', join(root, 'verify/gui/support/seed-localstorage.py'),
+      join(profile, 'data', 'app.immage', 'localstorage', LOCAL_STORAGE_FILE), values], { stdio: 'pipe' });
+    const cache = join(profile, 'cache', 'app.immage');
+    for (const [file, mib] of [
+      ['thumbs/plain.jpg', 2], ['thumbs/edit-fixture.jpg', 3],
+      ['morfphoto-offline/offline.jpg', 4], ['immich-thumbs/remote.jpg', 5],
+      ['immich-originals/edited/photo.raw', 6], ['immich-originals/edited/photo.raw.xmp', 0],
+      ['immich-originals/unedited/photo.raw', 7],
+    ]) {
+      const path = join(cache, file);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, "");
+      await truncate(path, mib * 64 * 1024 ** 2);
+    }
+  }
   if (selectedCases.includes('startup-restore')) {
     copiedFixture = join(fixtures, 'stairs-to-mountain.jpg');
     await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
