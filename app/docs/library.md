@@ -707,8 +707,8 @@ box, then press Esc again to leave the grid.
 The **Library** button opens the grid. In the grid, it returns the right-hand
 column from Print to Library. Use the right-panel icon beside the filmstrip
 button to show or hide the sidebar, and drag its inner edge to resize it.
-The Library sidebar remembers its width and visibility independently of
-Adjustments, even after you relaunch Immage. Filters stay active when you
+Library and Adjustments share a sidebar width and remember their own
+visibility, even after you relaunch Immage. Filters stay active when you
 hide the sidebar or leave the grid.
 
 ### Saved filters

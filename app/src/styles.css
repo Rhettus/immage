@@ -190,14 +190,16 @@ button { font: inherit; color: inherit; }
 
 /* ------------------------------------------------------------ center */
 
+.viewer, .filmstrip.grid {
+  margin: 8px 4px;
+  border-radius: var(--radius-card);
+}
 .viewer {
   position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
-  margin: 8px 8px 8px;
   background: #121212;
-  border-radius: var(--radius-card);
   overflow: hidden;
   touch-action: none;
 }
@@ -760,15 +762,17 @@ button.thumb-type.thumb-stack-toggle:focus-visible {
   align-items: center;
   gap: 8px;
   margin: 0 8px;
-  padding: 4px 6px;
+  padding: 1px 6px;
   background: var(--ui-panel-1c1c1c, #1c1c1c);
   border-radius: var(--radius-card);
   overflow-x: auto;
+  scrollbar-width: none;
 }
 .tool-group { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; }
+.toolbar .tool-group { padding-block: 1px; }
 .toolbar .mark-selection { justify-self: start; }
 .toolbar .view-tools { justify-self: end; }
-.toolbar .panel-toggles { display: flex; align-items: center; gap: 1px; padding: 2px; }
+.toolbar .panel-toggles { display: flex; align-items: center; gap: 1px; padding-inline: 2px; }
 .toolbar .panel-toggle { --panel-icon-color: var(--text-2); border-radius: 7px; }
 .toolbar .panel-toggle.on { --panel-icon-color: var(--text); }
 .toolbar .panel-toggle, .toolbar .panel-toggle:hover:not(:disabled) {
@@ -1405,22 +1409,27 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 /* Lightroom's Grid: the filmstrip over the editing area, in rows */
 .strip-slot > div { position: relative; }
-/* under a revealed floating side panel (41), over the photo */
-.strip-slot.grid { position: absolute; left: 0; right: 0; top: 0; z-index: 25; grid-template-rows: 1fr; }
-.strip-slot.grid > div { height: 100%; }
+/* The Library grid covers the viewer's row and ends above the toolbar. */
+.center.library-grid { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+.library-grid > .viewer, .library-grid > .strip-slot.grid { grid-area: 1 / 1; }
+/* Release the covered canvas layers so WebKit presents them again on return. */
+.library-grid > .viewer .layer { display: none; }
+.library-grid > .toolbar { grid-area: 2 / 1; }
+.strip-slot.grid { z-index: 25; min-height: 0; background: var(--panel); }
 /* as many columns as fit at the chosen size (--grid-column, from Filmstrip),
    each exactly that wide and the rows centered: stretched to fill the row,
    a landscape photo's width would only change when a column came or went,
    so a smooth zoom looked like steps */
 .filmstrip.grid {
+  --grid-padding: 6px;
   display: grid; grid-template-columns: repeat(auto-fill, var(--grid-column, 230px));
   justify-content: center;
   flex: 1; height: auto; align-content: start; gap: 6px;
-  margin: 0 8px; padding: 10px; overflow-x: hidden; overflow-y: auto; background: var(--ui-window-161616, #161616);
+  padding: var(--grid-padding); overflow-x: hidden; overflow-y: auto; background: var(--ui-window-161616, #161616);
 }
 .filmstrip.grid.empty { display: flex; align-items: center; justify-content: center; }
 .filmstrip.grid.justified {
-  --justified-padding: 10px;
+  --justified-padding: var(--grid-padding);
   position: relative;
   display: block;
   padding: var(--justified-padding);
@@ -1709,7 +1718,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* the toolbar's zoom bar */
 .zoom-bar { display: grid; grid-template-columns: 38px auto 38px; gap: 8px; padding: 0 8px; }
-.zoom-bar input[type="range"] { grid-column: 2; width: 120px; accent-color: var(--accent); }
+.zoom-bar input[type="range"] { grid-column: 2; width: 120px; height: 18px; accent-color: var(--accent); }
 .zoom-bar .zoom-label { min-width: 38px; color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 @container bottom-toolbar (max-width: 1020px) {
   .toolbar .tool-group { gap: 1px; }

@@ -92,6 +92,7 @@ import { historyPaint, historyRowActions } from './specs/history-paint.mjs';
 import { libraryVideo } from './specs/library-video.mjs';
 import { cullingPanel } from './specs/culling-panel.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
+import { fitPreview } from './specs/fit-preview.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
   'panel-scroll': panelScroll,
@@ -106,6 +107,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'grid-culling': gridCulling,
   'library-video': libraryVideo,
   'justified-layout': justifiedLayout,
+  'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,
   'culling-panel': cullingPanel,
   'grid-culling-priority': gridCullingPriority,

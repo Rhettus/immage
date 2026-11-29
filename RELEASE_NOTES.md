@@ -35,6 +35,10 @@ Improvements
   Alt-click keeps both open. Compare, Survey, Auto Cull and Scenes are marked
   Coming soon. The toolbar sits flush with the bottom of the center pane and
   uses icon color to indicate which sidebars and filmstrip are visible.
+- The bottom toolbar is shorter, leaving more room for the photo. The
+  rounded content areas in Library and Adjustments use matching side margins,
+  and both views share the same right sidebar width. The toolbar keeps its
+  height when controls overflow in a narrow window.
 - Use Mark in the bottom bar to assign stars, color labels, Pick
   and Reject. The controls share the toolbar background and indicate state
   through the stars, swatches and flag icons. Mark individual grid tiles from their thumbnail controls.
@@ -80,6 +84,9 @@ Performance
 
 Bug fixes
 
+- Restore the visible photo preview when returning from Library to Adjustments,
+  including when double-clicking the photo already open in the editor.
+  Newly opened photos start at fit even if the previous photo was still zooming.
 - Advanced mode’s Module order dialog shows a name for every module, including
   modules without an Advanced editing card.
 - Switching photos clears the previous image and its outline before checking

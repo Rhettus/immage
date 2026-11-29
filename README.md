@@ -55,8 +55,9 @@ and Linux. **All builds are alpha; bugs are expected.**
 - Remove all listed folders on a drive at once from its heading in
   [Library](app/docs/library.md#folders). Photos and sidecars stay on the drive.
 - [Mark selected photos](app/docs/library.md#rating-rejecting-and-labels) with stars,
-  color labels, Pick and Reject from the bottom bar, or mark one grid tile from
-  its thumbnail controls.
+  color labels, Pick and Reject from the compact bottom bar, or mark one grid
+  tile from its thumbnail controls. Library and Adjustments share the same
+  toolbar height and content margins.
 - Browse and cull videos from folders, Immich search or morfPhoto catalogs.
   Grid previews loop muted, and Culling Preview provides playback controls.
   Find filters can match all videos or individual extensions.
@@ -68,8 +69,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   The Find card in the Grid’s Library sidebar
   filters by capture date and time, GPS availability, image dimensions,
   descriptive metadata, and camera settings. It keeps filters active across
-  folder changes and remembers its own width and visibility separately from
-  the editing panel. Use the left sidebar’s [Collections](app/docs/library.md#saved-filters)
+  folder changes. Library and Adjustments share a sidebar width and remember
+  their own visibility. Use the left sidebar’s [Collections](app/docs/library.md#saved-filters)
   card to apply, rename, drag to reorder, or delete saved Find filters.
 - In Grid, use the **Culling** card above **Find** in the right-hand **Library** sidebar to open **Culling Preview** (or press **F** / use **View > Culling Preview**), then use ratings, color labels and keywords. In Focus mode, expanding Culling collapses Find; Alt-click keeps both open. Click the tag icon or press **K** to keyword the photo in the lightbox. Use **×** beside a recent keyword to remove it from the recent list and hide it from autocomplete.
 - Remove a photo keyword from a selection with **×** on its chip in the **Keywording** card.

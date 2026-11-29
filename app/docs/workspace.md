@@ -62,8 +62,9 @@ Down the left side, under the **Navigator**:
 - **Collections**: apply, rename, reorder, or delete saved Find filters
 - **History**: every step of the edit
 
-Use **Mark** in the bottom bar to assign stars, color labels, Pick
-and Reject in either the grid or the editor. Open **Library** to find search
+Use **Mark** in the compact bottom bar to assign stars, color labels, Pick
+and Reject in either the grid or the editor. The Library grid and Adjustments
+viewer use matching side margins and toolbar height. Open **Library** to find search
 and filters in the grid’s right-hand panel, including Immich search when set
 up. Find’s footer shows the result count, and its reset icon clears the
 search and filters.
@@ -75,6 +76,8 @@ Click a card's title to fold or unfold it. See [Library](library.md) and
 
 **Zoom**
 
+- A newly opened photo starts fitted. Returning from Library refreshes the
+  photo preview for the current viewer size.
 - The slider in the center of the bottom bar controls photo zoom in the
   editor and thumbnail size in the grid.
 - Click the photo to zoom to 100% at that point; click again to fit.
@@ -188,8 +191,8 @@ buttons control the left sidebar, the filmstrip, and the right sidebar.
 In Grid view, the right sidebar shows Library. In the photo editing view,
 it shows the active editing panel. Each button independently shows or hides its panel; the
 highlight reflects whether the panel is visible. Hover to see whether the
-button will show or hide that panel. Immage remembers each panel's width and
-whether it is open when you switch views or relaunch. If you use auto-hide,
+button will show or hide that panel. Library and Adjustments share the
+right sidebar width and each remember whether it is open. If you use auto-hide,
 each panel also remembers its own pin. Click its toolbar toggle to reopen a
 closed panel, or hover over the right rail to reveal one that has slid away.
 Undo, Redo and Culling Preview remain available from their existing menus and

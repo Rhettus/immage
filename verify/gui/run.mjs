@@ -330,6 +330,10 @@ try {
     for (const name of justifiedFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.justifiedFixtures = justifiedFixtures.length;
   }
+  if (selectedCases.includes('fit-preview')) {
+    const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');
+    for (const name of fitPreviewFixtures) await copyFile(copiedFixture, join(fixtures, name + extname(copiedFixture)));
+  }
   // a folder of 20,000 photos: hard links to the run's own copy, never the original
   if (selectedCases.includes('large-folder')) {
     const { largeFolderCount, largeFolderName } = await import('./specs/large-folder.mjs');

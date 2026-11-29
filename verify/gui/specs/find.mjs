@@ -357,7 +357,7 @@ export async function findPanelMemory(t) {
   await t.evidence('adjustments-resized');
 
   await openFind(t);
-  const gridPanel = await findPanel(true);
+  const gridPanel = await findPanel(true, 390);
   assert.notEqual(gridPanel.title, editPanel.title, 'Find and Adjustments have distinct tooltips');
   assert(!await adjustmentsVisible(t), 'Adjustments is hidden in the grid');
   await resize(500, findPanel);
@@ -366,14 +366,14 @@ export async function findPanelMemory(t) {
   await click(t, find);
   await findPanel(false);
   await click(t, library);
-  await adjustments(true, 390);
+  await adjustments(true, 500);
   await click(t, library);
   await findPanel(false);
   await click(t, find);
   await findPanel(true, 500);
 
   await click(t, library);
-  await adjustments(true, 390);
+  await adjustments(true, 500);
   await click(t, adjust);
   await adjustments(false);
   await click(t, library);
@@ -381,7 +381,7 @@ export async function findPanelMemory(t) {
   await click(t, adjustRail);
   await adjustments(false);
   await click(t, adjust);
-  await adjustments(true, 390);
+  await adjustments(true, 500);
   await click(t, library);
   await findPanel(true, 500);
   await click(t, find);
@@ -398,7 +398,7 @@ export async function findPanelMemory(t) {
   await t.driver.move(rail.left + rail.width / 2, rail.top + rail.height * 0.6);
   await reveal(t, `${pop} .find-text`);
   await preference(t, 'Auto-hide panels', false);
-  t.measure({ name: 'find-panel-memory', adjustmentsWidth: 390, findWidth: 500 });
+  t.measure({ name: 'find-panel-memory', adjustmentsWidth: 500, findWidth: 500 });
 }
 
 // Save filter… and its name line, "changed" and Update, Alt+1 on a cleared

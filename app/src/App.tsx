@@ -818,8 +818,7 @@ export default function App() {
   // in the grid the right-hand column holds Find, locked in place, in the tools' stead
   const findLocked = grid && rightMode !== "print";
   const rightPanel = findLocked ? "find" : "right";
-  const rightWidthKey = findLocked ? "findWidth" : "rightWidth";
-  const rightWidth = layout[rightWidthKey];
+  const rightWidth = layout.rightWidth;
   const rightPanelOpen = layout[rightPanel];
   const rightPanelRef = useRef<"find" | "right">(rightPanel);
   rightPanelRef.current = rightPanel;
@@ -4913,6 +4912,10 @@ export default function App() {
       if (reload) setRightMode((m) => (m === "presets" ? m : "adjust"));
       else { setRightMode("adjust"); setOpenPanels(new Set(["basic"])); }
       // a new image opens fitted, as in Lightroom, with both layers cleared
+      const zoomAnimation = anim.current;
+      if (zoomAnimation.raf !== null) cancelAnimationFrame(zoomAnimation.raf);
+      zoomAnimation.raf = null;
+      zoomAnimation.end = zoomAnimation.asked = null;
       zoomRef.current = "fit";
       setZoomState("fit");
       center.current = { x: 0.5, y: 0.5 };
@@ -7212,11 +7215,18 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // a resize keeps the view; a fitted image refits, then all renders again
+  // Refit when the editor is revealed, even if the covered pane kept its size.
   useEffect(() => {
+    // A cached frame may have the same pixels while its composited layer
+    // needs a fresh upload after the Library grid uncovers the viewer.
+    if (!grid) canvasFrames.clear();
     let t: number | undefined;
     const ro = new ResizeObserver(() => {
-      if ((zoomRef.current === "fit" || zoomRef.current === "half") && full.current) { viewZ.current = scaleFor(zoomRef.current); placeLayers(); }
+      if (full.current) {
+        if (zoomRef.current === "fit" || zoomRef.current === "half") viewZ.current = scaleFor(zoomRef.current);
+        placeLayers();
+        updatePlacement();
+      }
       window.clearTimeout(t);
       t = window.setTimeout(() => {
         baseStale.current = true;
@@ -7224,8 +7234,11 @@ export default function App() {
       }, 150);
     });
     ro.observe(pane.current!);
-    return () => ro.disconnect();
-  }, []);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [grid]);
 
   // stacked pairs: a raw's JPEG or HEIF hides behind it, unless the
   // filters leave the raw out or the stack is expanded
@@ -7716,7 +7729,7 @@ export default function App() {
 
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
-      <section className="center">
+      <section className={grid ? "center library-grid" : "center"}>
         <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => { if (onSpacePanDown(e)) return; if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e); }}
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
@@ -8031,14 +8044,13 @@ export default function App() {
           </div>
         </main>
         <div data-tour="filmstrip" ref={stripSlot}
-             style={floating.strip || grid ? {
-               bottom: toolbarSpace,
+             style={grid ? {
                // the grid makes way for a floating side panel shown over it, which
                // would hide its first or last column (the panels' edges are the
                // viewer's, styles.css: auto-hide), and covers the photo in the gap
-               ...(grid && floating.left && revealed.left ? { left: layout.leftWidth, background: "var(--window)" } : {}),
-               ...(grid && floating.right && revealed.right ? { right: rightWidth, background: "var(--window)" } : {}),
-             } : undefined}
+               ...(floating.left && revealed.left ? { marginLeft: layout.leftWidth } : {}),
+               ...(floating.right && revealed.right ? { marginRight: rightWidth } : {}),
+             } : floating.strip ? { bottom: toolbarSpace } : undefined}
              className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
           <div>
@@ -8120,7 +8132,7 @@ export default function App() {
       </section>
 
       <Splitter axis="x" value={rightWidth} min={280} max={620} invert hidden={!docked.right}
-                onChange={(v) => setLayout((l) => ({ ...l, [rightWidthKey]: v }))} />
+                onChange={(v) => setLayout((l) => ({ ...l, rightWidth: v }))} />
       <div className={`slot right-slot${rightPanelOpen ? "" : " closed"}${floating.right ? " floating" : ""}`
                       + `${floating.right && revealed.right ? " revealed" : ""}`}>
       <aside className="right" ref={rightAside} style={{ width: rightWidth }}>
