@@ -8,6 +8,7 @@ import { listen } from "@tauri-apps/api/event";
 import { fetchImmichThumb } from "./immich";
 import { settings } from "./settings";
 import type { FolderSource } from "./folderSource";
+import { bitmapAspectRatio } from "./aspectRatio";
 
 export type Exif = {
   maker: string; model: string; lens: string;
@@ -312,12 +313,35 @@ export class ThumbLoader {
   // that cell rather than the window
   private watchers = new Map<Id, Set<() => void>>();
   private progressWatchers = new Set<() => void>();
+  // Ratios survive bitmap eviction so scrolling back does not perturb geometry.
+  private aspectRatios = new Map<Id, number>();
+  private aspectWatchers = new Set<(id: Id | null) => void>();
 
   constructor(private entryOf: (imgid: number) => ImageEntry | undefined,
               private limit: () => number,
               private onFailed?: (imgid: number, error: unknown) => void) {}
 
   get(imgid: Id) { return this.cache.get(imgid); }
+
+  // Reads only observed in-memory dimensions; this does not touch bitmap LRU.
+  aspectRatio(id: Id, fallback = 1) {
+    const ratio = this.aspectRatios.get(id);
+    return ratio ?? (Number.isFinite(fallback) && fallback > 0 ? fallback : 1);
+  }
+
+  // `null` means clear() discarded every known ratio.
+  watchAspects(on: (id: Id | null) => void) {
+    this.aspectWatchers.add(on);
+    return () => { this.aspectWatchers.delete(on); };
+  }
+
+  private aspectChanged(id: Id, ratio: number) {
+    const old = this.aspectRatios.get(id);
+    // Ignore sub-half-percent changes from thumbnail pixel rounding.
+    if (old !== undefined && Math.abs(old - ratio) <= Math.max(old, ratio) * 0.005) return;
+    this.aspectRatios.set(id, ratio);
+    this.aspectWatchers.forEach((on) => on(id));
+  }
 
   // `on` is called when the image's thumbnail arrives or is let go
   watch(imgid: Id, on: () => void) {
@@ -393,6 +417,11 @@ export class ThumbLoader {
     const key = knownKey(entry);
     this.adopted.add(key);
     this.visible.delete(key);
+    const ratio = this.aspectRatios.get(key);
+    if (ratio !== undefined) {
+      this.aspectRatios.delete(key);
+      this.aspectChanged(id, ratio);
+    }
     const bitmap = this.cache.get(key);
     if (!bitmap) return;
     this.cache.delete(key);
@@ -441,6 +470,8 @@ export class ThumbLoader {
     this.done.clear();
     this.cache.forEach((b) => b.close());
     this.cache.clear();
+    this.aspectRatios.clear();
+    this.aspectWatchers.forEach((on) => on(null));
     this.bytes = 0;
     this.visible.clear();
     this.seen.clear();
@@ -498,6 +529,8 @@ export class ThumbLoader {
     const old = this.cache.get(id);
     if (old) this.bytes -= old.width * old.height * 4;
     this.cache.set(id, bitmap);
+    const ratio = bitmapAspectRatio(bitmap);
+    if (ratio !== undefined) this.aspectChanged(id, ratio);
     if (old && old !== bitmap) old.close();
     this.bytes += bitmap.width * bitmap.height * 4;
     if (typeof id === "number" && this.asked.has(id)) this.done.add(id);

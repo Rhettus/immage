@@ -324,6 +324,12 @@ try {
     for (const name of gridZoomFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.gridZoomFixtures = gridZoomFixtures.length;
   }
+  if (selectedCases.includes('justified-layout')) {
+    const { justifiedFixtures } = await import('./specs/justified-layout.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of justifiedFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
+    report.justifiedFixtures = justifiedFixtures.length;
+  }
   // a folder of 20,000 photos: hard links to the run's own copy, never the original
   if (selectedCases.includes('large-folder')) {
     const { largeFolderCount, largeFolderName } = await import('./specs/large-folder.mjs');

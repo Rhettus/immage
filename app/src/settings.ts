@@ -104,6 +104,17 @@ async function init() {
 
 export const ready: Promise<void> = init();
 
+export type LibraryLayoutMode = "grid" | "justified";
+const LIBRARY_LAYOUT_KEY = "immage.library.layout";
+
+export function getLibraryLayout(): LibraryLayoutMode {
+  return settings.get(LIBRARY_LAYOUT_KEY) === "justified" ? "justified" : "grid";
+}
+
+export function setLibraryLayout(mode: LibraryLayoutMode): void {
+  settings.set(LIBRARY_LAYOUT_KEY, mode);
+}
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   // best effort: the request may not finish as the page goes away
   window.addEventListener("pagehide", () => { void flush(); });

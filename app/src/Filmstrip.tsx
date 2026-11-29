@@ -11,7 +11,9 @@ import { baseName } from "./paths";
 import { captureDate, known, shutter } from "./MetadataPanel";
 import { end } from "./activity";
 import { isRemote } from "./immich";
-import { settings } from "./settings";
+import { settings, type LibraryLayoutMode } from "./settings";
+import { findRowAtY } from "./justifiedLayout";
+import { justifiedDestination, justifiedWindow, useJustifiedFilmstrip, type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { SecondaryClickGuard } from "./secondaryClick";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -27,7 +29,7 @@ export const pairedRaws = (files: string[]) => new Set(files.filter((p) => isPri
 // each with the file's name and type above its thumbnail, and its reject
 // flag and stars below, shown on hover or once it has a rating
 export function Filmstrip({ images, stackBadges, pending, empty, current, loader, height, grid, gridSize = 200, onGridZoom, selection, candidate, onPick, onDouble,
-                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null }: {
+                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation }: {
   // photos, and those known from the folder's last read (library.ts)
   images: (ImageEntry | Known)[]; current: number | null; loader: ThumbLoader; height: number;
   pending: string[];                      // files not yet read, shown as empty cells
@@ -50,6 +52,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   onBackMenu: (e: React.MouseEvent) => void; // right-click beside the photos
   onToggleStack?: (badge: StackBadge) => void; // expand or collapse stack
   revealThumb?: number;
+  libraryLayout?: LibraryLayoutMode;
+  navigation?: React.RefObject<LibraryNavigation | null>;
   source?: FolderSource | null;           // the morfPhoto folder's drive: photos on it offline get a red dot
 }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -85,6 +89,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // the cells in view and a few lines either side are drawn, the rest stand
   // as two spacers (filmWindow.ts). `more`'s cell after the last is one of them
   const count = images.length + pending.length + (more ? 1 : 0);
+  const { layout: justified, indices } = useJustifiedFilmstrip(
+    grid && libraryLayout === "justified", strip, images, pending, !!more, loader, gridSize,
+  );
+  const padding = (root: HTMLElement) => parseFloat(getComputedStyle(root).paddingTop) || 0;
   const geometry = (root: HTMLElement) => {
     const css = getComputedStyle(root);
     const gap = parseFloat(grid ? css.rowGap : css.columnGap) || 0;
@@ -102,6 +110,53 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (grid) root.scrollTop = pos;
     else root.scrollLeft = getComputedStyle(root).direction === "rtl" ? -pos : pos;
   };
+  const rowStart = (root: HTMLElement, index: number) => justified
+    ? padding(root) + justified.y[index]
+    : cellStart(geometry(root), index);
+  const reveal = (root: HTMLElement, index: number, center: boolean) => {
+    let to: number | null;
+    if (justified) {
+      const top = rowStart(root, index);
+      const bottom = top + justified.rowHeights[justified.rowByIndex[index]];
+      const view = root.clientHeight;
+      to = center ? (top + bottom - view) / 2
+        : top < root.scrollTop || bottom - top > view ? top
+        : bottom > root.scrollTop + view ? bottom - view : null;
+    } else to = revealAt(geometry(root), index, scrollPos(root), viewLength(root), center);
+    if (to !== null) { scrollTo(root, to); measure.current(); }
+  };
+  // Keep the previous visible row and selected photo across geometry changes.
+  const reflowAnchor = useRef<{ first?: number | string; selected?: number; firstOffset: number; selectedOffset: number } | null>(null);
+  const anchorKey = (index: number) => {
+    const image = images[index];
+    return image ? ("imgid" in image ? image.imgid : knownKey(image)) : pending[index - images.length];
+  };
+  const rememberView = (root: HTMLElement) => {
+    if (!grid || !count) { reflowAnchor.current = null; return; }
+    const top = root.scrollTop;
+    const pad = padding(root);
+    const fixed = justified ? null : geometry(root);
+    const first = justified
+      ? justified.rowStarts[findRowAtY(justified, top - pad)]
+      : Math.min(Math.floor((count - 1) / fixed!.cols), Math.max(0, Math.floor((top - pad) / fixed!.step))) * fixed!.cols;
+    const start = (index: number) => justified ? pad + justified.y[index] : cellStart(fixed!, index);
+    const bottom = top + root.clientHeight;
+    let chosen: number | undefined;
+    let selected: number | undefined;
+    for (let index = first; index < images.length && start(index) < bottom; index++) {
+      const image = images[index];
+      if (!("imgid" in image)) continue;
+      if (image.imgid === current || (chosen === undefined && selection.has(image.imgid))) {
+        chosen = index;
+        selected = image.imgid;
+        if (image.imgid === current) break;
+      }
+    }
+    reflowAnchor.current = {
+      first: anchorKey(first), firstOffset: start(first) - top,
+      selected, selectedOffset: chosen === undefined ? 0 : start(chosen) - top,
+    };
+  };
   const [win, setWin] = useState<FilmWindow>({ first: 0, last: Math.min(count, 60), before: 0, after: 0 });
   const winRef = useRef(win);
   winRef.current = win;
@@ -109,11 +164,51 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   measure.current = () => {
     const root = strip.current;
     if (!root) return;
-    const next = filmWindow(geometry(root), count, scrollPos(root), viewLength(root), grid ? 3 : 12);
+    const next = justified
+      ? justifiedWindow(justified, root.scrollTop - padding(root), root.clientHeight)
+      : filmWindow(geometry(root), count, scrollPos(root), viewLength(root), grid ? 3 : 12);
+    rememberView(root);
     setWin((w) => (w.first === next.first && w.last === next.last && w.before === next.before && w.after === next.after
       ? w : next));
   };
-  useLayoutEffect(() => { measure.current(); }, [count, grid, gridSize, height]);
+  const previousLayout = useRef(justified);
+  useLayoutEffect(() => {
+    const old = previousLayout.current;
+    previousLayout.current = justified;
+    const root = strip.current;
+    if (grid && root && old !== justified) {
+      const a = reflowAnchor.current;
+      if (a) {
+        const locate = (key: number | string | undefined) => {
+          if (typeof key === "number") return indices?.get(key) ?? images.findIndex((image) => "imgid" in image && image.imgid === key);
+          return key === undefined ? -1 : indices?.get(key) ?? images.findIndex((image) => knownKey(image) === key);
+        };
+        // The selected thumbnail takes precedence on a mode switch. During
+        // reflow keep the first visible photo to minimize loading-induced shifts.
+        const chosen = !!old !== !!justified ? locate(a.selected) : -1;
+        const first = chosen < 0 ? locate(a.first) : -1;
+        const ghost = first < 0 && chosen < 0 && typeof a.first === "string" ? pending.indexOf(a.first) : -1;
+        const index = chosen >= 0 ? chosen : first >= 0 ? first : ghost >= 0 ? images.length + ghost : -1;
+        if (index >= 0) scrollTo(root, rowStart(root, index) - (chosen >= 0 ? a.selectedOffset : a.firstOffset));
+      }
+    }
+    measure.current();
+  }, [count, images, grid, gridSize, height, justified]);
+
+  // Refresh the switch anchor when selection changes without scrolling.
+  useLayoutEffect(() => { if (strip.current) rememberView(strip.current); }, [current, selection]);
+
+  useLayoutEffect(() => {
+    if (!navigation || !justified || !indices) return;
+    navigation.current = { move: (id, code) => {
+      const root = strip.current;
+      if (!root) return null;
+      const next = justifiedDestination(justified, images, id === null ? -1 : indices.get(id) ?? -1, code, root.clientHeight);
+      if (next !== null) reveal(root, indices.get(next)!, false);
+      return next;
+    } };
+    return () => { navigation.current = null; };
+  }, [navigation, justified, indices, images]);
   useEffect(() => {
     const root = strip.current;
     if (!root) return;
@@ -140,7 +235,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     return () => seen.disconnect();
   }, [more, images, grid, win.last]);
   // the open photo's index, to scroll to: its cell may not be drawn
-  const activeIndex = () => current === null ? -1 : images.findIndex((i) => "imgid" in i && i.imgid === current);
+  const activeIndex = () => current === null ? -1 : indices?.get(current) ?? images.findIndex((i) => "imgid" in i && i.imgid === current);
   // keep the open image in view as the arrows step through the folder.
   // the strip alone scrolls: scrollIntoView would also scroll its
   // ancestors, and a hidden floating strip, parked below the center
@@ -149,8 +244,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const root = strip.current;
     const index = activeIndex();
     if (!root || index < 0) return;
-    const to = revealAt(geometry(root), index, scrollPos(root), viewLength(root), false);
-    if (to !== null) { scrollTo(root, to); measure.current(); }
+    reveal(root, index, false);
   }, [current, grid]);
   // explicit jump ("Show in Library"): center the active thumbnail inside the
   // strip even if its numeric imgid did not change across folder reload
@@ -161,8 +255,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const index = activeIndex();
     if (!root || index < 0) return;
     lastReveal.current = revealThumb;
-    const to = revealAt(geometry(root), index, scrollPos(root), viewLength(root), grid);
-    if (to !== null) { scrollTo(root, to); measure.current(); }
+    reveal(root, index, grid);
   }, [revealThumb, current, grid, images]);
   // a grid resized keeps one photo where it was: the one under the pointer
   // for a pinch, otherwise the open photo when it shows, or the top left one.
@@ -199,12 +292,12 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       if (!(e.ctrlKey || e.metaKey) || !zoom.current) return;
       e.preventDefault();
       const delta = Math.max(-50, Math.min(50, e.deltaY));
-      takeAnchor(e.clientX, e.clientY);
+      if (libraryLayout === "grid") takeAnchor(e.clientX, e.clientY);
       zoom.current(Math.exp(-delta * 0.006));
     };
     const scroll = () => {
       const a = anchor.current;
-      if (!a || Math.abs(root.scrollTop - a.set) > 1) takeAnchor();
+      if (libraryLayout === "grid" && (!a || Math.abs(root.scrollTop - a.set) > 1)) takeAnchor();
     };
     takeAnchor();
     root.addEventListener("wheel", wheel, { passive: false });
@@ -213,10 +306,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       root.removeEventListener("wheel", wheel);
       root.removeEventListener("scroll", scroll);
     };
-  }, [grid]);
+  }, [grid, libraryLayout]);
   useLayoutEffect(() => {
     const root = strip.current;
-    if (!root || !grid) return;
+    if (!root || !grid || libraryLayout === "justified") return;
     if (!anchor.current) takeAnchor();
     const a = anchor.current;
     if (!a) return;
@@ -250,7 +343,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       seen.disconnect();
       loader.show([...visible], false);
     };
-  }, [images, loader, grid, win.first, win.last]);
+  }, [images, loader, grid, justified, win.first, win.last]);
   // the cells are memoized, and call through this, so a folder's next
   // batch or a new selection redraws only the cells that changed
   const on = useRef({ onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack, hoverVideo });
@@ -262,24 +355,36 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     return grid ? <div className="filmstrip grid empty" onContextMenu={onBackMenu}><div className="grid-empty">{empty}</div></div>
       : null;
   }
+  const tile = (index: number): React.CSSProperties => justified && index < justified.ids.length
+    ? {
+        position: "absolute",
+        insetInlineStart: `calc(var(--justified-padding) + ${justified.x[index]}px)`,
+        top: `calc(var(--justified-padding) + ${justified.y[index]}px)`,
+        width: justified.photoWidth[index],
+        height: justified.rowHeights[justified.rowByIndex[index]],
+      }
+    : cell;
+  const first = Math.min(win.first, count);
+  const last = Math.min(win.last, count);
   return (
-    <div className={`filmstrip${grid ? " grid" : ""}`} ref={strip}
+    <div className={`filmstrip${grid ? " grid" : ""}${justified ? " justified" : ""}`} ref={strip}
          style={grid ? { "--grid-column": `${gridColumn}px` } as React.CSSProperties : { height }}
          onContextMenu={onBackMenu}
          onScrollCapture={() => hoverVideo(null)}
          onWheel={(e) => { if (strip.current && !grid) strip.current.scrollLeft += e.deltaY + e.deltaX; }}>
-      {win.before > 0 && <div className="film-spacer" style={grid ? { height: win.before } : { width: win.before }} />}
-      {images.slice(win.first, win.last).map((i) => !("imgid" in i)
-        ? <KnownCell key={`k${knownKey(i)}`} entry={i} loader={loader} cell={cell} open={openKnown} doubleOpens={grid}
+      {justified && <div aria-hidden="true" style={{ height: justified.contentHeight }} />}
+      {!justified && win.before > 0 && <div className="film-spacer" style={grid ? { height: win.before } : { width: win.before }} />}
+      {images.slice(first, last).map((i, offset) => !("imgid" in i)
+        ? <KnownCell key={`k${knownKey(i)}`} entry={i} loader={loader} cell={tile(first + offset)} open={openKnown} doubleOpens={grid}
                      offline={isOffline(i.path, source)} />
         : (
         (() => {
           const stack = stackBadges.get(i.imgid);
           const types = stack ? stack.types : (i.filename.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase();
           return (
-            <FilmCell key={i.imgid} entry={i} loader={loader} cell={cell} on={on}
+            <FilmCell key={i.imgid} entry={i} loader={loader} cell={tile(first + offset)} on={on}
                       hoverPreview={grid && hoveredVideo === i.imgid}
-                      stack={stack} types={types} grid={grid} compactMarks={gridColumn < 176}
+                      stack={stack} types={types} grid={grid} compactMarks={(justified?.photoWidth[first + offset] ?? gridColumn) < 176}
                       markPartners={grid ? markPartners.get(i.imgid) : undefined}
                       active={i.imgid === current} selected={selection.size > 1 && selection.has(i.imgid)}
                       candidate={i.imgid === candidate} doubleOpens={grid || candidate !== null}
@@ -287,10 +392,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
           );
         })()
       ))}
-      {pending.slice(Math.max(0, win.first - images.length), Math.max(0, win.last - images.length))
-        .map((p) => <GhostCell key={p} path={p} cell={cell} />)}
-      {more && win.last === count && <div ref={end} className="thumb ghost more" style={cell} />}
-      {win.after > 0 && <div className="film-spacer" style={grid ? { height: win.after } : { width: win.after }} />}
+      {pending.slice(Math.max(0, first - images.length), Math.max(0, last - images.length))
+        .map((p, offset) => <GhostCell key={p} path={p} cell={tile(Math.max(first, images.length) + offset)} />)}
+      {more && last === count && <div ref={end} className="thumb ghost more" style={tile(count - 1)} />}
+      {!justified && win.after > 0 && <div className="film-spacer" style={grid ? { height: win.after } : { width: win.after }} />}
     </div>
   );
 }

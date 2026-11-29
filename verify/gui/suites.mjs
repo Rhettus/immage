@@ -60,6 +60,9 @@ export const cases = {
   'library-video': { scope: 'grid hover starts muted video and releases playback on exit, click selects, double-click opens muted playback with controls, the latest rating persists to a sidecar, and the lightbox navigates to a photo', fixture: 'any photo and a generated H.264 MP4 (requires ffmpeg)', liveValidated: true,
     verification: 'Linux ARM64 WebKitGTK, maximized 1706x911 on empty workspace 8. Run 2026-11-29T01-25-46.889Z_67af85c_62d3e1bc passed on the rebuild with ordered metadata saves, using isolated GStreamer playback plugins. Original workspace restored.',
     limitation: 'Exercises a local fixture with the installed decoder. Remote providers and native player control interactions require separate verification.' },
+  'justified-layout': { scope: 'Library panel layout toggle, selection retention, completed-row alignment, Home and adjacent-row navigation, and persistence after an isolated app restart', fixture: 'any photo (12 copies made)', liveValidated: false,
+    verification: 'Linux ARM64 WebKitGTK, maximized on empty workspace 9. Run 2026-11-29T06-46-21.401Z_4b46b70_45788866 passed with the prior toolbar control. The panel toggle awaits a live run.',
+    limitation: 'The copied photos share an aspect ratio. Mixed dimensions and extreme shapes are covered by geometry tests. Throughput on live libraries is outside this case.' },
   'grid-culling-controls': { scope: 'the Culling panel opens the lightbox on the selected photo and a thumbnail footer icon opens that photo even when another is selected; the camera icon toggles and highlights, the tag icon opens Keywords, Escape closes the lightbox, and the sliders icon opens the editor', fixture: 'any (three copies made)', liveValidated: false,
     limitation: 'The native View menu and the rendered effect of Camera previews on edited RAWs are outside this case.' },
   'culling-panel': { scope: 'Culling above Find in Grid, Focus mode panel collapsing, panel open/close and pinning, selection preservation, disabled placeholders, preview through the panel, F and View menu, and the panel colors in Dark, Darktable Grey and Light', fixture: 'any (three copies made)', liveValidated: true, verification: 'Linux WebKitGTK, maximized 2556x1251. Run 2026-11-28T16-43-59.687Z_158ada9_6b54ca41 passed.' },
@@ -324,6 +327,7 @@ export const cases = {
   ...generated,
 };
 export const suites = {
+  library: ['startup', 'justified-layout'],
   smoke: ['startup', 'exposure'],
   search: ['startup', 'local-search'],
   find: ['startup', 'find-live', 'find-sizes', 'find-saved', 'find-panel-memory', 'find-no-clip'],

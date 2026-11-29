@@ -7,6 +7,10 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- Switch between Grid and Justified with the layout icon above Culling in
+  the right-hand Library panel. Justified rows fill the available width while
+  preserving photo proportions, and Immage remembers your layout across restarts.
+- The left panel starts with the Navigator, which includes the left panel pin.
 - Type `{` in an export file-name pattern to see every available photo-info
   token. Keep typing to filter the list and insert a suggestion with the
   keyboard or mouse.
@@ -23,9 +27,10 @@ Improvements
   is enabled. In Focus mode, expanding Culling or Find collapses the other.
   Alt-click keeps both open. Compare, Survey, Auto Cull and Scenes are marked
   Coming soon. The toolbar sits flush with the bottom of the center pane and
-  groups the visibility buttons for the two sidebars and filmstrip.
+  uses icon color to indicate which sidebars and filmstrip are visible.
 - Use Mark in the bottom bar to assign stars, color labels, Pick
-  and Reject. Mark individual grid tiles from their thumbnail controls.
+  and Reject. The controls share the toolbar background and indicate state
+  through the stars, swatches and flag icons. Mark individual grid tiles from their thumbnail controls.
   The zoom slider is centered in the bottom bar. Open Library for Find,
   where Rating & flags centers the stars and color swatches above Picked and
   Rejected. Rejected opens a menu and shows the active filter.

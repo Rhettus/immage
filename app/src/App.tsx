@@ -1,6 +1,8 @@
 
 import { AgxPresetLoader } from "./AgxPresetDialog";
-import { settings } from "./settings";
+import { getLibraryLayout, setLibraryLayout, settings } from "./settings";
+import { LibraryLayoutToggle } from "./LibraryLayoutToggle";
+import { type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { FOLDER_PATTERN, folderPath } from "./exportTokens";
 import { FolderEdits } from "./folderEdits";
 import { useAgxProfiles } from "./agxProfiles";
@@ -613,6 +615,9 @@ export default function App() {
   selectionRef.current = selection;
   // Lightroom's Grid (G): the filmstrip spread over the editing area
   const [grid, setGrid] = useState(false);
+  const [libraryLayout, changeLibraryLayout] = useState(getLibraryLayout);
+  const libraryNavigation = useRef<LibraryNavigation | null>(null);
+  const keyboardFocus = useRef<number | null>(null);
   const gridRef = useRef(false);
   gridRef.current = grid;
   // Lightroom's Auto Hide & Show: with it on, an open side panel or the
@@ -4155,6 +4160,7 @@ export default function App() {
     // Secondary-button clicks belong to the context menu and must not change
     // selection before showFileMenu captures its targets.
     if (e.button !== 0) return;
+    keyboardFocus.current = null;
     const baseAnchor = gridRef.current
       ? (gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current)?.imgid ?? listedEntry?.imgid ?? null)
       : (listedEntry?.imgid ?? null);
@@ -7158,6 +7164,31 @@ export default function App() {
         if (k === at) k += step;
         if (k >= 0 && k < list.length && localPhoto(list[k])) setCompareRef.current(list[k].imgid);
       }
+      else if (gridRef.current && libraryNavigation.current && !cmd(e) && !e.altKey &&
+          ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.code)) {
+        e.preventDefault();
+        const focused = keyboardFocus.current;
+        const active = focused !== null && selectionRef.current.has(focused)
+          ? focused : gridActivePhoto(list, selectionRef.current, pickAnchor.current)?.imgid ?? cur?.imgid ?? null;
+        const next = libraryNavigation.current.move(active, e.code);
+        if (next === null) return;
+        keyboardFocus.current = next;
+        if (e.shiftKey) {
+          const from = pickAnchor.current ?? active ?? next;
+          const a = list.findIndex((i) => i.imgid === from);
+          const b = list.findIndex((i) => i.imgid === next);
+          if (b >= 0 && a >= 0) {
+            pickAnchor.current = from;
+            setSelection(new Set(list.slice(Math.min(a, b), Math.max(a, b) + 1).map((i) => i.imgid)));
+          } else {
+            pickAnchor.current = next;
+            setSelection(new Set([next]));
+          }
+        } else {
+          pickAnchor.current = next;
+          setSelection(new Set([next]));
+        }
+      }
       else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         stepDir.current = e.key === "ArrowRight" ? 1 : -1;
         if (gridRef.current) {
@@ -7200,7 +7231,10 @@ export default function App() {
   // filters leave the raw out or the stack is expanded
   const allPartners = useMemo(() => stackPairs ? pairPartners(images) : new Map<number, ImageEntry[]>(), [stackPairs, images]);
   // results show through the filter their search used: an Immich-only search hides the folder lists
-  const passing = images.filter((i) => immich ? passesSearch(i, effectiveFilter(find, !!immichBase)) : passes(i, filter));
+  const passing = useMemo(() => {
+    const searchFilter = immich ? effectiveFilter(find, !!immichBase) : null;
+    return images.filter((i) => searchFilter ? passesSearch(i, searchFilter) : passes(i, filter));
+  }, [images, immich, find, immichBase, filter]);
   // the photos the folder's last read found that this one has not reached:
   // shown as they were, through the filters, until they are read. once the
   // folder is listed, those no longer in it go
@@ -7215,14 +7249,19 @@ export default function App() {
     };
   }, [reading, stackPairs]);
   const { knownPaths, listedPaths } = readingSets;
-  const readPaths = knownPaths && new Set(images.map((i) => i.path));
-  const unread = !readPaths ? []
-    : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
-  // a raw not yet read stacks its companions too, read or not
-  const stackRaw = (i: Known) => !i.copy && isPrimaryRaw(i.filename);
-  const unreadRaws = stackPairs ? new Set(unread.filter(stackRaw).map((k) => pairKey(k.path))) : null;
-  const stacked = (i: Known) => !i.copy && isCompanion(i.filename) && !!unreadRaws?.has(pairKey(i.path));
-  const { shown, collapsedPartners: partners, badges: stackBadges } = buildStackView(passing, allPartners, expandedStacks, stacked);
+  const { shown, collapsedPartners: partners, badges: stackBadges, allCells } = useMemo(() => {
+    const readPaths = knownPaths && new Set(images.map((i) => i.path));
+    const unread = !readPaths ? []
+      : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
+    const stackRaw = (i: Known) => !i.copy && isPrimaryRaw(i.filename);
+    const unreadRaws = stackPairs ? new Set(unread.filter(stackRaw).map((k) => pairKey(k.path))) : null;
+    const stacked = (i: Known) => !i.copy && isCompanion(i.filename) && !!unreadRaws?.has(pairKey(i.path));
+    const view = buildStackView(passing, allPartners, expandedStacks, stacked);
+    const passingRaws = stackPairs ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
+    const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
+    const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
+    return { ...view, allCells };
+  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -7242,19 +7281,16 @@ export default function App() {
   useEffect(() => {
     if (IS_MAC) void commands.menuSet(nativeSpec(MENUS, disabledMenuActions)).catch(() => {});
   }, [disabledMenuActions]);
-  const passingRaws = stackPairs ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
-  const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
-  const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(shown, provisional) : shown;
-  const cells = grid ? allCells : allCells.filter(i => !isVideo(i));
+  const cells = useMemo(() => grid ? allCells : allCells.filter(i => !isVideo(i)), [grid, allCells]);
   // the files still to be read and not known, as empty cells after the
   // photos: unless the filters ask for what only reading tells (ratings,
   // labels, rejects)
   const { rawNames } = readingSets;
-  const pending = !reading || needsRead(filter) ? []
+  const pending = useMemo(() => !reading || needsRead(filter) ? []
     : reading.files.slice(reading.done).filter((p) => grid || fileKind(p) !== "VIDEO").filter((p) => kindsInclude(filter.kinds, p))
         .filter((p) => !knownPaths?.has(p))
         // a raw's companions, stacked behind it
-        .filter((p) => !rawNames?.has(pairKey(p)) || !isCompanion(p));
+        .filter((p) => !rawNames?.has(pairKey(p)) || !isCompanion(p)), [reading, filter, grid, knownPaths, rawNames]);
   const shownRef = useRef<ImageEntry[]>([]);
   shownRef.current = shown;
   // the open photo's cell in the filmstrip, if the filmstrip shows it, and
@@ -7473,7 +7509,13 @@ export default function App() {
   const renderFind = () => <>
     <div className="panel-head">
       <h1>{t("app.library.title")}</h1>
-      <div className="head-tools">{pinButton("find")}</div>
+      <div className="head-tools">
+        <LibraryLayoutToggle value={libraryLayout} onChange={(mode) => {
+          changeLibraryLayout(mode);
+          setLibraryLayout(mode);
+        }} />
+        {pinButton("find")}
+      </div>
     </div>
     <div className="library-right-panels">
       <CullingPanel disabled={!hasCullingPhotos}
@@ -7568,8 +7610,7 @@ export default function App() {
       <div className={`slot left-slot${layout.left ? "" : " closed"}${floating.left ? " floating" : ""}`
                       + `${floating.left && revealed.left ? " revealed" : ""}`}>
       <aside className="left" ref={leftAside} style={{ width: layout.leftWidth }}>
-        <div className="panel-head"><h1>{t("app.library.title")}</h1>{pinButton("left")}</div>
-        <Navigator thumb={navThumb} zoom={zoom} placement={placement} disabled={!current}
+        <Navigator thumb={navThumb} zoom={zoom} placement={placement} disabled={!current} pin={pinButton("left")}
                    onZoom={(z) => { if (z !== "fit" && z !== "half") navZoom.current = z; setZoom(z); }}
                    onPan={(x, y, done) => {
                      center.current = { x: clamp01(x), y: clamp01(y) };
@@ -8012,6 +8053,7 @@ export default function App() {
                               : folder ? `no photos in this folder${includeSub ? "" : " (Include subfolders shows its subfolders' photos)"}`
                               : "add a folder to start"} current={inspectedEntry?.imgid ?? null} loader={loader.current!} onMenu={showFileMenu}
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
+                       libraryLayout={libraryLayout} navigation={libraryNavigation}
                        revealThumb={thumbRevealKey} source={folderSource}
                        onPress={(i, e) => pressPhoto(e, {
                          count: () => dragSet(i).filter(photoOnly).length,

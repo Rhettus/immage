@@ -390,6 +390,23 @@ at the destination.
 
 ## The filmstrip and the grid
 
+Click the layout icon in the right-hand Library panel header above Culling
+to switch between **Grid** and **Justified**. The icon shows the current
+layout, and its tooltip describes the layout you can switch to. The left
+panel starts with the Navigator, with its pin at the top right when panel
+auto-hide is enabled.
+Grid uses fixed-size tiles. Justified arranges photos in rows that use the
+available width while preserving each photo's displayed proportions. The last row can end before the viewport edge, and
+panoramas can have a row of their own. Immage remembers your choice across
+restarts. Grid is the default. Videos remain available in both layouts.
+
+In Justified, the thumbnail-size slider sets the target image height for
+each row. Left and Right follow the current sort order. Up and Down move
+to the closest photo horizontally in the adjacent row. Hold Shift to
+extend the selection, or use Home, End, Page Up and Page Down to jump
+through the collection. Switching layouts keeps the selection and keeps
+the view near the selected or first visible photo.
+
 The filmstrip under the photo shows the open folder, in the order the
 photos were taken. Photos taken at the same moment, such as a raw and its
 virtual copies, follow by file name. A photo whose camera recorded no
