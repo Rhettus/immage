@@ -398,8 +398,10 @@ layout, and its tooltip describes the layout you can switch to. The left
 panel starts with the Navigator, with its pin at the top right when panel
 auto-hide is enabled.
 Grid uses fixed-size tiles. Justified arranges photos in rows that use the
-available width while preserving each photo's displayed proportions. The last row can end before the viewport edge, and
-panoramas can have a row of their own. Immage remembers your choice across
+available width while preserving each photo's displayed proportions. The last
+row can end before the viewport edge. Panoramas can share a row with nearby
+photos. A photo that starts a row and spans the available width at the target
+height gets its own row. Immage remembers your choice across
 restarts. Grid is the default. Videos remain available in both layouts.
 
 In Justified, the thumbnail-size slider sets the target image height for

@@ -85,6 +85,7 @@ Performance
 
 Bug fixes
 
+- Let panoramas share Justified rows when there is room for nearby photos.
 - Align Pick and Clear pick with Reject in the photo context menu.
 - Refresh previously synced morfPhoto RAW thumbnails to correct sideways previews.
 - Justified loads sharper thumbnails for visible panoramas and other large

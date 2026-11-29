@@ -42,14 +42,31 @@ test("completed rows edge-align after pixel rounding; last row is left aligned",
   assert.ok(layout.contentHeight >= layout.rowHeights[0]);
 });
 
-test("ultra-wide panoramas stand alone and invalid dimensions use the fallback", () => {
-  const layout = calculateJustifiedLayout(items([17 / 6, 17 / 6, 0, NaN, -1]), {
-    width: 900, targetHeight: 240, gapX: 8, gapY: 10, fallbackAspectRatio: 1.5,
+test("a panorama at the start of a row can share it with neighboring photos", () => {
+  const layout = calculateJustifiedLayout(items([2.65, 4 / 3, 0.75, 4 / 3, 4 / 3, 1]), {
+    width: 1500, targetHeight: 200, gapX: 5, gapY: 10,
+  });
+  assert.deepEqual([...layout.rowCounts], [5, 1]);
+  assert.equal(layout.x[4] + layout.photoWidth[4], 1500);
+  assert.ok(Math.abs(layout.photoWidth[0] / layout.photoHeight[0] - 2.65) < 1e-9);
+});
+
+test("panoramas wider than the viewport at target height stand alone", () => {
+  const layout = calculateJustifiedLayout(items([5, 1.5, 1.5]), {
+    width: 900, targetHeight: 240, gapX: 8, gapY: 10,
   });
   assert.equal(layout.rowCounts[0], 1);
-  assert.equal(layout.photoWidth[0], 680);
-  assert.equal(layout.photoHeight[0], 240);
-  assert.equal(layout.photoWidth[2] / layout.photoHeight[2], 1.5);
+  assert.equal(layout.photoWidth[0], 900);
+  assert.equal(layout.photoHeight[0], 180);
+});
+
+test("invalid dimensions use the fallback aspect ratio", () => {
+  const layout = calculateJustifiedLayout(items([0, NaN, -1]), {
+    width: 900, targetHeight: 240, gapX: 8, gapY: 10, fallbackAspectRatio: 1.5,
+  });
+  for (let i = 0; i < layout.ids.length; i++) {
+    assert.ok(Math.abs(layout.photoWidth[i] / layout.photoHeight[i] - 1.5) < 1e-9);
+  }
 });
 
 test("EXIF orientation is represented by supplying the displayed ratio", () => {

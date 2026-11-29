@@ -81,9 +81,8 @@ export function calculateJustifiedLayout(
   while (start < n) {
     let end = start + 1;
     let sum = aspect(start);
-    const panorama = sum >= 2.5;
-    // A single panorama would be much shorter than target; keep it on its own.
-    if (sum * target <= width && !panorama) {
+    // Keep a photo on its own if it already fills the row at target height.
+    if (sum * target < width) {
       while (end < n) {
         const candidateCount = end - start + 1;
         if (innerWidthFor(candidateCount) <= 0) break;
@@ -91,8 +90,6 @@ export function calculateJustifiedLayout(
         const currentError = Math.abs(heightFor(sum, end - start) - target);
         const candidateError = Math.abs(heightFor(candidateSum, end - start + 1) - target);
         if (candidateError > currentError && end > start + 1) break;
-        // Don't add to a too-short panorama row: it is already a sensible singleton.
-        if (end === start + 1 && heightFor(sum, 1) < target * 0.65) break;
         sum = candidateSum;
         end++;
         if (heightFor(sum, end - start) <= target) {
@@ -108,7 +105,7 @@ export function calculateJustifiedLayout(
     const count = end - start;
     const justifiedHeight = heightFor(sum, count);
     const exactFinalRow = end === n && Math.abs(justifiedHeight - target) <= 1;
-    const complete = (end < n || exactFinalRow) && !panorama && justifiedHeight <= target * 1.35;
+    const complete = (end < n || exactFinalRow) && justifiedHeight <= target * 1.35;
     let imageHeight = complete ? justifiedHeight : Math.min(target, justifiedHeight);
     // Panoramas and extreme input ratios can lead to sub-pixel heights; retain
     // their true ratio and width while preventing non-finite geometry.
