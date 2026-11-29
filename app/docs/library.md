@@ -11,9 +11,24 @@ don't exist; [Immich](immich.md) can do that job, and
 [saved filters](#saved-filters) in Find remember a search and its filters, so
 a folder's "smart collection" is one click away.
 
-The grid and filmstrip list photo formats only, including while a folder is
-loading. Non-photo files such as `.ACR` and XMP sidecars, documents and videos
-do not get placeholder cells. The scan checks whether each photo can be read.
+## Videos
+
+The Library grid lists supported photos and videos. Supported video extensions
+are MOV, MP4, M4V, MTS, M2TS, AVI, WebM and MKV. Playback depends on the codecs
+available to your operating system's media decoder.
+
+On Linux, WebKitGTK uses GStreamer. For MP4 playback with H.264 video and AAC
+audio, install your distribution's GStreamer base, good, and libav plugins.
+On Arch Linux ARM these packages are `gst-plugins-base`, `gst-plugins-good`,
+and `gst-libav`.
+
+Hover a video tile for a muted loop. Single-click to select the clip, or
+double-click to open it in Culling Preview. Playback starts muted. Use the
+player controls to pause, seek, or turn on audio.
+Ratings, rejection, color labels, Pick and keywords work as they do for photos.
+On mounted, writable folders, Immage saves these marks in
+`<filename>.<ext>.xmp` beside the video. For Immich-only results or folders that
+cannot be written, marks are kept in Immage's local catalog instead.
 
 ## Folders
 
@@ -575,16 +590,15 @@ list the server's values.
   shows your shortlist. Click the circle-slash button to choose **All photos**,
   **Hide rejected**, or **Only rejected**. Each option shows a photo count,
   and the button shows the active filter. Color labels, Picked, and Rejected
-  apply to photos on this computer.
+  apply to local photos and to videos that Immage can mark.
 - **Edit status**: **Any**, **Edited** or **Unedited**, for photos on this
   computer. A photo counts as edited once it has been changed in the editor,
   beyond the automatic starting edits.
-- **File type**: lists each extension the search holds (DNG, ORF, CR3, JPG,
-  TIFF and so on) with how many photos of each. **All RAW** comes first and
-  stands for every raw format; the raw extensions are indented below it, so
-  you can tick **ORF** alone or **All RAW**. Tick several to show any of them.
-  A saved filter made before extensions were listed, with **RAW** or **JPEG**,
-  still matches the same photos.
+- **File type** lists each extension in the search with a count. Choose
+  **All RAW** for all raw files, **Videos** for all videos, or an individual
+  extension such as **ORF**, **MOV**, or **MP4**. Tick several to show any of
+  them. These choices can be saved with the rest of a Find filter. Older saved
+  filters with **RAW** or **JPEG** still match the same photos.
 - **Image dimensions**: choose an orientation or aspect ratio, enter an exact
   pixel width or height, or enter a megapixel range. These filters use the
   source pixel dimensions before applying rotation or crop. Aspect ratios apply in both orientations and
@@ -615,8 +629,8 @@ list the server's values.
   the minute for photos on this computer, including those indexed through
   morfPhoto. Times use the clock recorded with the photo, and the end time
   includes the full minute. A time bound requires a recorded capture time.
-  In folder browsing, a date-only filter can use a photo's file date when
-  its capture date is missing.
+  Date-only filters can use a video's file date when its capture date is
+  missing. Folder browsing uses the same fallback for photos.
 - **GPS coordinates**: select **With GPS** or **Without GPS**. This applies
   to photos on this computer, including those indexed through morfPhoto.
 - **Exposure**: tabs for ISO, aperture, focal length and shutter speed; a dot

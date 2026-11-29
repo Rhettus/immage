@@ -432,7 +432,8 @@ pub fn retrieve_with_provider(
             if cancelled() {
                 return Err("Search cancelled".into());
             }
-            if exclude == Some(row.asset_id)
+            if (vector.is_some() && crate::typed_library::video_candidate(Path::new(&row.path)))
+                || exclude == Some(row.asset_id)
                 || !in_scope(Path::new(&row.path), args, roots, hidden)
                 || (vector.is_some() && provider.vector_excluded(Path::new(&row.path)))
             {

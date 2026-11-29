@@ -619,7 +619,7 @@ impl Config {
                 }
                 return Err("morfPhoto returned a path outside the requested folder".into());
             }
-            if !crate::library_cmds::photo_candidate(&mapped) {
+            if !crate::library_cmds::library_candidate(&mapped) {
                 continue;
             }
             page_images.extend(item.images(&mapped)?);
@@ -1592,6 +1592,7 @@ pub(crate) struct ExifFields {
     pub(crate) focal: f64,
     pub(crate) bias: f64,
     pub(crate) mtime: Option<i64>,
+    pub(crate) size: Option<i64>,
     pub(crate) width: u32,
     pub(crate) height: u32,
 }
@@ -1615,6 +1616,7 @@ impl ExifFields {
             focal: number("focal_length"),
             bias: number("exposure_compensation"),
             mtime: exif.get("mtime").and_then(Value::as_i64),
+            size: exif.get("size").and_then(Value::as_i64),
             width: Self::dimension(exif, "original_width"),
             height: Self::dimension(exif, "original_height"),
         }
@@ -1747,8 +1749,12 @@ pub(crate) fn library_image(
     // ExifTool's spelling of the camera and lens, as darktable spells them
     let (maker, model) = crate::camera_names::make_model(&exif.maker, &exif.model);
     let lens = crate::camera_names::lens(&exif.lens);
+    let video = crate::typed_library::video_candidate(path);
+    let fingerprint = if video { exif.mtime.zip(exif.size).map(|(time, size)| format!("{time}:{size}")) } else { None };
     serde_json::from_value(json!({
         "imgid": 0, "path": path, "filename": filename,
+        "media_kind": video.then_some("video"),
+        "video_fingerprint": fingerprint,
         "rating": version.rating.min(5), "rejected": version.rejected,
         "labels": version.labels & 31, "edited": version.edited.unwrap_or(false),
         "width": 0, "height": 0, "location": location, "keywords": version.keywords,

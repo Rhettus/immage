@@ -30,7 +30,7 @@ macro_rules! pending_analysis_from {
         "FROM variants v JOIN assets a ON a.id=v.asset_id
           LEFT JOIN analyses e ON e.variant_id=v.id AND e.subject='edited' AND e.analysis_version=?3 AND e.model_version=?4
           LEFT JOIN render_failures fe ON fe.subject='edited' AND fe.owner_id=v.id AND fe.fingerprint=v.edited_fingerprint AND fe.analysis_version=?3 AND fe.model_version=?4 AND fe.app_version=?5 AND fe.failed_at>unixepoch()-?6
-          WHERE v.id>?1 AND (v.metadata_json IS NULL OR v.metadata_refresh OR (e.embedding IS NULL AND fe.owner_id IS NULL))"
+          WHERE v.id>?1 AND (CASE WHEN json_valid(v.metadata_json) THEN json_extract(v.metadata_json, '$.media_kind') END) IS NOT 'video' AND (v.metadata_json IS NULL OR v.metadata_refresh OR (e.embedding IS NULL AND fe.owner_id IS NULL))"
     };
 }
 

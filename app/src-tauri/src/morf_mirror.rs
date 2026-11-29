@@ -1128,7 +1128,7 @@ fn upsert_file(
         keys[5],
         keys[6],
         keys[7],
-        crate::library_cmds::photo_candidate(Path::new(&filename)),
+        crate::library_cmds::library_candidate(Path::new(&filename)),
         versions.len() as i64,
         ExifFields::dimension(fields, "original_width"),
         ExifFields::dimension(fields, "original_height"),
@@ -1146,6 +1146,11 @@ fn upsert_file(
     let mut insert_keyword = tx.prepare_cached(
         "INSERT OR IGNORE INTO keywords (photo_id, version, keyword) VALUES (?1, ?2, ?3)",
     )?;
+    let video_file_day = (keys[1] == "VIDEO").then(|| {
+        int(fields, "mtime").filter(|mtime| *mtime > 0)
+            .and_then(|mtime| chrono::DateTime::from_timestamp(mtime, 0))
+            .map(|mtime| mtime.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
+    }).flatten();
     for version in versions {
         insert_version.execute(params![
             id,
@@ -1156,7 +1161,7 @@ fn upsert_file(
             version.labels & 31,
             version.edited.unwrap_or(false),
             version.taken_at,
-            version.taken_at.as_deref().and_then(sf::capture_day),
+            version.taken_at.as_deref().and_then(sf::capture_day).or_else(|| video_file_day.clone()),
             version.latitude,
             version.longitude,
             version.text.title,
@@ -1794,6 +1799,7 @@ pub(crate) fn apply_to_images(
             focal: 0.0,
             bias: 0.0,
             mtime: None,
+            size: None,
             width: 0,
             height: 0,
         };
@@ -1842,7 +1848,7 @@ fn added_images(config: &Config, overrides: &Overrides, server: &str, in_scope: 
     let Some(photo) = overrides.effective(server, None) else { return Vec::new() };
     let Ok(path) = config.local_file(server) else { return Vec::new() };
     let Some(filename) = path.file_name().and_then(|n| n.to_str()) else { return Vec::new() };
-    if !crate::library_cmds::photo_candidate(&path) || !in_scope(&path) {
+    if !crate::library_cmds::library_candidate(&path) || !in_scope(&path) {
         return Vec::new();
     }
     photo
@@ -1874,7 +1880,7 @@ pub(crate) const ROW_COLUMNS: &str = "p.id, p.server_path, p.make, p.model, p.le
     p.iso, p.aperture, p.focal, p.shutter_s, p.exp_bias, p.mtime,
     v.version, v.copy, v.rating, v.rejected, v.labels, v.edited, v.taken_at,
     v.latitude, v.longitude, p.original_width, p.original_height,
-    v.title, v.description, v.creator, v.publisher, v.rights, v.notes, v.version_name";
+    v.title, v.description, v.creator, v.publisher, v.rights, v.notes, v.version_name, p.size";
 
 pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
     let text = |i: usize| -> Result<String, rusqlite::Error> {
@@ -1897,6 +1903,7 @@ pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
             shutter: real(9)?,
             bias: real(10)?,
             mtime: r.get(11)?,
+            size: r.get(30)?,
             width: r.get(21)?,
             height: r.get(22)?,
         },
@@ -1993,7 +2000,7 @@ fn build_images(
         if !path.starts_with(local) || (!recursive && path.parent() != Some(local)) {
             continue;
         }
-        if !crate::library_cmds::photo_candidate(&path) {
+        if !crate::library_cmds::library_candidate(&path) {
             continue;
         }
         if fold_case {

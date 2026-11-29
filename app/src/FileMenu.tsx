@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 import { FILE_MANAGER } from "./ExportDialog";
-import { type ImageEntry, LABEL_COLORS, fileKind } from "./library";
+import { type ImageEntry, LABEL_COLORS, fileKind, isVideo } from "./library";
 import { type EditInAction } from "./plugins";
 import { isRemote } from "./immich";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -22,7 +22,7 @@ export const hdrBrackets = (list: ImageEntry[]) => {
 // Panorama Merge takes local photos, each source file once.
 export const panoFrames = (list: ImageEntry[]) => {
   const seen = new Set<string>();
-  return list.filter((i) => !isRemote(i) && !seen.has(i.path) && !!seen.add(i.path));
+  return list.filter((i) => !isRemote(i) && !isVideo(i) && !seen.has(i.path) && !!seen.add(i.path));
 };
 
 // a right-click menu's ref: any click outside it, a scroll, Escape or the

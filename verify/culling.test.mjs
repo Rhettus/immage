@@ -46,7 +46,7 @@ const createHandler = new Function('env', `with(env) { ${body}; return key; }`);
 function fixture(overrides = {}) {
   const calls = [];
   const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0 }, { imgid: 3, labels: 0 }];
-  const env = { writing: false, targets: [], photo: null, current: null, images, allImages: images,
+  const env = { video: false, remotePhoto: false, writing: false, targets: [], photo: null, current: null, images, allImages: images,
     selection: new Set([1,2]), anchor: 2, keywordTargets, cullingKey, pickCullingTarget, direction: {current:1},
     zoomRef: {current:null}, zoomAnchor: {current:null},
     document: { querySelector: selector => selector.includes(':hover') ? {getAttribute: () => '3'} : null },
@@ -163,6 +163,33 @@ test('lightbox rating, color and rejection keys match the regular photo shortcut
   assert.deepEqual(f.calls[10], ['meta',2,{rejected:false}]);
 });
 
+test('video playback owns Space and disables photo zoom while leaving marking and navigation active', () => {
+  const f = fixture({ photo: 2, video: true });
+  f.env.current = f.env.images[1];
+  const player = {
+    paused: true,
+    async play() { this.paused = false; },
+    pause() { this.paused = true; },
+  };
+  f.env.viewport = { current: { querySelector: () => player } };
+  f.press(' ', {}, { code: 'Space' });
+  assert.equal(player.paused, false);
+  f.press(' ', {}, { code: 'Space', repeat: true });
+  assert.equal(player.paused, false);
+  f.press(' ', {}, { code: 'Space' });
+  assert.equal(player.paused, true);
+  f.press('z'); f.press('4'); f.press('ArrowRight');
+  assert.deepEqual(f.calls, [['meta', 2, { rating: 4, rejected: false }], ['photo', 3]]);
+});
+
+test('an unresolved Immich photo can be browsed without writing photo metadata', () => {
+  const f = fixture({ photo: 2, remotePhoto: true });
+  f.env.current = f.env.images[1];
+  f.press('z'); f.press('4'); f.press('k'); f.press('x'); f.press('p', {}, { code: 'KeyP' });
+  f.press('ArrowRight');
+  assert.deepEqual(f.calls, [['photo', 3]]);
+});
+
 test('Space in the lightbox arms panning and leaves photo/metadata unchanged', () => {
   const f = fixture({photo:2});
   f.press(' ');
@@ -178,7 +205,7 @@ const createClick = new Function('env', `with(env) { return (${clickSource}); }`
 test('single click toggles Fit and 100%, second click of double-click does not toggle again', () => {
   let zoom=null, count=0;
   const zoomRef={current:null};
-  const env = {panClick:{current:false},space:{current:false},zoomAnchor:{current:null},
+  const env = {remotePhoto:false,panClick:{current:false},space:{current:false},zoomAnchor:{current:null},
     zoomRef,
     canvas:{current:{getBoundingClientRect:()=>({left:0,top:0,width:400,height:300})}},
     setZoom(value) { zoom=zoomRef.current=value; count++; }};
@@ -191,7 +218,7 @@ test('single click toggles Fit and 100%, second click of double-click does not t
   assert.equal(count,1);
 });
 test('Space-click and a pan-release click never toggle zoom', () => {
-  const env={panClick:{current:true},space:{current:false},setZoom(){throw Error('unexpected zoom');}};
+  const env={remotePhoto:false,panClick:{current:true},space:{current:false},setZoom(){throw Error('unexpected zoom');}};
   const click=createClick(env);
   click({detail:1});
   assert.equal(env.panClick.current,false);
@@ -324,7 +351,7 @@ test('cached foreground draws immediately even while native speculative work is 
   const pixels={}; const calls=[];
   const current={imgid:2};
   const next={imgid:3,edited:true};
-  const env={current,images:[current,next],direction:{current:1},size:800,key:()=> 'second',
+  const env={remotePhoto:false,isVideo:()=>false,current,images:[current,next],direction:{current:1},size:800,key:()=> 'second',
     previews:{current:new Map([['second',pixels]])},stale:false,detailed:false,
     q:{enqueue(){throw Error('cached foreground must bypass native queue');}},
     draw:b=>calls.push(b),setDetail(){},setBusy(){},

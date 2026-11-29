@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 import { isRemote } from "./immich";
-import { isPicked, LABEL_COLORS, type ImageEntry } from "./library";
+import { isPicked, isVideo, LABEL_COLORS, type ImageEntry } from "./library";
 
 export const MARK_STARS = [1, 2, 3, 4, 5];
 export type PhotoMark = { type: "rating" | "label"; value: number } | { type: "pick" } | { type: "reject" };
@@ -14,7 +14,7 @@ export function markTargets(
 ) {
   const targets = new Map<number, ImageEntry>();
   for (const photo of photos) {
-    if (isRemote(photo)) continue;
+    if (isRemote(photo) && !isVideo(photo)) continue;
     targets.set(photo.imgid, photo);
     for (const partner of companions.get(photo.imgid) ?? []) {
       if (!isRemote(partner)) targets.set(partner.imgid, partner);

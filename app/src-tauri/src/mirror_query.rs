@@ -516,7 +516,7 @@ impl Source {
     // not map to a local photo path
     fn image(&self, row: mm::Row) -> Option<LibraryImage> {
         let path = self.config.local_file(&row.path).ok()?;
-        if !crate::library_cmds::photo_candidate(&path) {
+        if !crate::library_cmds::library_candidate(&path) {
             return None;
         }
         let filename = path.file_name()?.to_str()?.to_owned();
@@ -1268,7 +1268,7 @@ pub(crate) mod tests {
         let mut images = Vec::new();
         for (path, row) in &model {
             let Ok(local) = config().local_file(path) else { continue };
-            if !crate::library_cmds::photo_candidate(&local) { continue; }
+            if !crate::library_cmds::library_candidate(&local) { continue; }
             let name = local.file_name().unwrap().to_str().unwrap().to_owned();
             for version in &row.versions {
                 let version: VersionFields = version.clone();

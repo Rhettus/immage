@@ -302,7 +302,13 @@ fn run_local_query(
                 return Err("Search cancelled".into());
             }
             match result {
-                Ok((images, cache_write)) => {
+                Ok((mut images, cache_write)) => {
+                    if metadata_only {
+                        for image in &mut images {
+                            if cancelled() { return Err("Search cancelled".into()); }
+                            crate::library_cmds::apply_video_metadata(runtime, image);
+                        }
+                    }
                     provider.add(scope, recursive, images);
                     if let Some(write) = cache_write {
                         tauri::async_runtime::spawn_blocking(move || write.persist());
@@ -319,7 +325,8 @@ fn run_local_query(
                 runtime: runtime.to_owned(),
                 config: morf_config.clone(),
                 scopes: from_copy,
-                overrides: app.state::<AppState>().mirror.snapshot(),
+                overrides: crate::library_cmds::with_video_mirror_overrides(
+                    runtime, morf_config, app.state::<AppState>().mirror.snapshot()),
             });
             // the copy may be behind the server: ask for a sync, which never
             // blocks this search
@@ -329,7 +336,7 @@ fn run_local_query(
     let mut page =
         local_search::retrieve_with_provider(cache, args, roots, hidden, vector, &provider, cancelled)?;
     for hit in &mut page.items {
-        hit.image.imgid = engine.cached_photo(&hit.image.path, i64::from(hit.image.version));
+        crate::library_cmds::identify_library_image(engine, &mut hit.image);
     }
     Ok(page)
 }

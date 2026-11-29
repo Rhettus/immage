@@ -82,7 +82,9 @@ fn next_day(day: &str) -> Option<String> {
 // same object, so Show Results in Immich uses it too
 pub fn filter(a: &SearchArgs) -> Value {
     let mut f = Map::new();
-    f.insert("type".into(), json!({ "eq": "IMAGE" }));
+    if a.smart() || a.raw_only {
+        f.insert("type".into(), json!({ "eq": "IMAGE" }));
+    }
     // search includes the trash, where Immich puts external-library photos
     // that are gone from disk; they cannot be opened
     f.insert("trashedAt".into(), json!({ "eq": null }));
@@ -289,6 +291,8 @@ fn asset(a: &Value, map: &PathMap) -> Asset {
         id: a["id"].as_str().unwrap_or("").into(),
         name: a["originalFileName"].as_str().unwrap_or("").into(),
         path: path.into(),
+        media_kind: (a["type"] == "VIDEO").then_some(crate::typed_library::MediaKind::Video),
+        video_metadata: None,
         local_path: local_path(path, map).map(|p| p.to_string_lossy().into_owned()),
         date: text(&a["localDateTime"]),
         rating: x["rating"].as_i64().unwrap_or(0).max(0),
@@ -760,6 +764,8 @@ fn asset_to_library_image(local_path: &str, a: &Asset) -> crate::typed_library::
     let zero = || serde_json::Number::from(0);
     crate::typed_library::LibraryImage {
         imgid: 0,
+        media_kind: a.media_kind,
+        video_fingerprint: None,
         path: local_path.to_string(),
         filename,
         rating: a.rating.clamp(0, 5) as u8,
@@ -855,7 +861,7 @@ mod tests {
     #[test]
     fn filter_defaults_to_external_photos() {
         let f = filter(&SearchArgs::default());
-        assert_eq!(f, json!({ "type": { "eq": "IMAGE" }, "trashedAt": { "eq": null }, "libraryId": { "ne": null } }));
+        assert_eq!(f, json!({ "trashedAt": { "eq": null }, "libraryId": { "ne": null } }));
         let f = filter(&SearchArgs { library: "all".into(), ..Default::default() });
         assert!(f.get("libraryId").is_none());
     }
@@ -964,6 +970,18 @@ mod tests {
         assert_eq!(local_path("mnt/photos/a.jpg", &map), None);
         let map = PathMap { immich: "/mnt/photos".into(), local: "photos".into() };
         assert_eq!(local_path("/mnt/photos/a.jpg", &map), None);
+    }
+
+    #[test]
+    fn structured_search_includes_videos_and_smart_search_selects_only_photos() {
+        let all = SearchArgs { mode: "filename".into(), ..Default::default() };
+        assert!(filter(&all).get("type").is_none());
+        let smart = SearchArgs { mode: "smart".into(), text: "sunrise".into(), ..Default::default() };
+        assert_eq!(filter(&smart)["type"]["eq"], "IMAGE");
+        let response = asset(&json!({
+            "type": "VIDEO", "id": "ab-12", "originalFileName": "clip.MOV",
+        }), &PathMap::default());
+        assert!(response.media_kind == Some(crate::typed_library::MediaKind::Video));
     }
 
     #[test]

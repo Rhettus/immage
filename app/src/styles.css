@@ -633,6 +633,14 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 .thumb-offline { position: absolute; inset-block-start: 26px; inset-inline-end: 9px; width: 7px; height: 7px;
                 border-radius: 50%; background: #ff6b6b; pointer-events: auto; }
 .thumb-image canvas { display: block; max-width: 100%; max-height: 100%; }
+.video-thumb { position: relative; display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; }
+.video-thumb canvas[hidden] { display: none; }
+.video-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none; }
+.video-thumb video.playing { opacity: 1; }
+.video-badge { position: absolute; inset-block-end: 4px; inset-inline-end: 4px; display: grid; place-items: center;
+  padding: 4px; border-radius: 4px; color: #fff; background: #000b; pointer-events: none; }
+.thumb.known .thumb-image .video-badge { position: static; }
+
 .thumb.active .thumb-image canvas { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
 .thumb.candidate .thumb-image canvas { outline: 2px solid var(--accent); outline-offset: 1px; }
 .thumb .placeholder {
@@ -644,7 +652,7 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 /* a file not read yet: no rating to show, nothing to click */
 .thumb.ghost { cursor: default; }
 .thumb.ghost .thumb-head { opacity: 0.6; }
-.thumb.rejected .thumb-image canvas { opacity: 0.35; }
+.thumb.rejected .thumb-image canvas, .thumb.rejected .video-thumb video.playing { opacity: 0.35; }
 /* the flag and stars, on hover, and always once there is a rating */
 .thumb-foot { margin-bottom: 3px; visibility: hidden; }
 .thumb:hover .thumb-foot, .thumb.rated .thumb-foot { visibility: visible; }
@@ -3140,6 +3148,13 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   padding: 12px;
   box-sizing: border-box;
 }
+.culling-video-viewport { flex: 1; min-height: 0; }
+.culling-video { position: relative; width: 100%; height: 100%; background: #000; }
+.culling-video > video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.video-loading { position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--text-2); pointer-events: none; }
+.video-error { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  gap: 12px; flex-wrap: wrap; align-content: center; padding: 16px; background: var(--bg); }
 .culling-toolbar {
   display: flex;
   flex-wrap: wrap;

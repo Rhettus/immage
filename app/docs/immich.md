@@ -16,6 +16,12 @@ no catalog.
 
 Immage works with Immich 3.2 or newer.
 
+Immich search results can include videos. Immage can preview and cull them,
+with the same decoder-dependent playback and culling controls as local videos.
+Video marks from Immich-only results are kept in Immage's local catalog. For
+mounted, writable external-library folders, marks can be written to a video
+XMP sidecar.
+
 ## Setting it up
 
 ### 1. Make an API key in Immich

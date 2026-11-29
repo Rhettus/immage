@@ -202,9 +202,14 @@ impl Tallies {
         let is_raw = |ext: &str| sf::kind(&format!("x.{ext}")) == "RAW";
         let exts = self.by_name(List::Kinds);
         let raw: u32 = exts.iter().filter(|(e, _)| is_raw(e)).map(|(_, n)| n).sum();
-        let mut out = Vec::with_capacity(exts.len() + 1);
+        let video: u32 = exts.iter().filter(|(e, _)| sf::kind(&format!("x.{e}")) == "VIDEO")
+            .map(|(_, count)| count).sum();
+        let mut out = Vec::with_capacity(exts.len() + 2);
         if raw > 0 {
             out.push(("RAW".to_owned(), raw));
+        }
+        if video > 0 {
+            out.push(("VIDEO".to_owned(), video));
         }
         out.extend(exts.iter().filter(|(e, _)| is_raw(e)).cloned());
         out.extend(exts.into_iter().filter(|(e, _)| !is_raw(e)));
@@ -362,7 +367,7 @@ pub(crate) fn facets(
                 runtime: runtime.to_owned(),
                 config: morf.clone(),
                 scopes,
-                overrides: overrides.clone(),
+                overrides: crate::library_cmds::with_video_mirror_overrides(runtime, &morf, overrides.clone()),
             });
         }
     }
@@ -468,15 +473,18 @@ mod tests {
     }
 
     #[test]
-    fn kinds_list_the_raw_group_then_raw_then_other_extensions() {
+    fn kinds_list_groups_and_individual_extensions() {
         let mut t = Tallies::new();
-        for (ext, n) in [("JPG", 4), ("ARW", 2), ("CR2", 1), ("DNG", 3), ("PNG", 1)] {
+        for (ext, n) in [("JPG", 4), ("ARW", 2), ("CR2", 1), ("DNG", 3), ("PNG", 1), ("MOV", 3), ("MP4", 2)] {
             t.add(List::Kinds, ext.into(), n, 0.0);
         }
         let kinds: Vec<_> = t.kinds();
         assert_eq!(
             kinds,
-            vec![("RAW".into(), 6), ("ARW".into(), 2), ("CR2".into(), 1), ("DNG".into(), 3), ("JPG".into(), 4), ("PNG".into(), 1)]
+            vec![
+                ("RAW".into(), 6), ("VIDEO".into(), 5), ("ARW".into(), 2), ("CR2".into(), 1),
+                ("DNG".into(), 3), ("JPG".into(), 4), ("MOV".into(), 3), ("MP4".into(), 2), ("PNG".into(), 1)
+            ]
         );
     }
 

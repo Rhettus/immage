@@ -5,7 +5,7 @@
 // flags and labels, and the Filters popup's fields. Immich results are
 // narrowed by the server instead (immich.ts), all but the stars and type
 import { shutter } from "./exportTokens";
-import { fileExt, fileKind, kindsInclude, takenAt, type ImageEntry, type Known } from "./library";
+import { fileExt, fileKind, kindsInclude, isVideo, takenAt, type ImageEntry, type Known } from "./library";
 
 export const EXPOSURE = ["iso", "aperture", "focal", "shutter"] as const;
 export type ExposureKey = typeof EXPOSURE[number];
@@ -138,7 +138,7 @@ function passesText(i: Known, f: Filter): boolean {
 export const passes = (i: Known, f: Filter) =>
   (f.rejected === "all" || (f.rejected === "only") === i.rejected)
   && (f.edited === "all" || (f.edited === "edited") === i.edited)
-  && kindsInclude(f.kinds, i.filename)
+  && kindsInclude(f.kinds, i.filename, isVideo(i) ? "VIDEO" : undefined)
   && (f.minRating === 0 || (!i.rejected && i.rating >= f.minRating))
   // label filters admit an image carrying any of the chosen labels
   && ((!f.labels && !f.unlabeled) || (i.labels & f.labels) !== 0 || (f.unlabeled && i.labels === 0))
@@ -163,14 +163,13 @@ export function rejectedOptions(images: Known[], f: Filter) {
   ] as const;
 }
 
-// Search results have capture-date metadata, but no search result should use
-// the file's modified time to satisfy a capture-date filter. Retain the more
-// precise source text only when it agrees with the EXIF timestamp it refines.
+// Photo results require a recorded capture date. Videos may use the file date
+// for day filters. Keep precise capture text when it agrees with EXIF.
 export function passesSearch(i: ImageEntry, f: Filter): boolean {
   const datetime = i.exif.datetime || "";
   const raw = i.exif.capture_time_raw || "";
   const capture = datetime && raw.slice(0, 19) === datetime.slice(0, 19) ? raw : datetime;
-  return passes({ ...i, exif: { ...i.exif, datetime: capture, file_datetime: "" } }, f);
+  return passes({ ...i, exif: { ...i.exif, datetime: capture, file_datetime: isVideo(i) ? i.exif.file_datetime : "" } }, f);
 }
 
 // the popup's fields in use, one each, for its button and the toolbar
@@ -204,9 +203,14 @@ export function facets(images: ImageEntry[]): Facets {
   // other extensions, each by name
   const exts = counted(images.map((i) => fileExt(i.filename)));
   const isRaw = (ext: string) => fileKind(`.${ext}`) === "RAW";
-  const rawCount = [...exts].reduce((n, [e, c]) => n + (isRaw(e) ? c : 0), 0);
+  const rawCount = images.filter(i => !isVideo(i) && fileKind(i.filename) === "RAW").length;
   const byExt = (raw: boolean) => [...exts].filter(([e]) => isRaw(e) === raw).sort(([a], [b]) => a.localeCompare(b));
-  const kinds: [string, number][] = [...(rawCount ? [["RAW", rawCount] as [string, number]] : []), ...byExt(true), ...byExt(false)];
+  const videoCount = images.filter(isVideo).length;
+  const kinds: [string, number][] = [
+    ...(rawCount ? [["RAW", rawCount] as [string, number]] : []),
+    ...(videoCount ? [["VIDEO", videoCount] as [string, number]] : []),
+    ...byExt(true), ...byExt(false),
+  ];
   // a keyword counts its photo once, and each level above it counts it too
   const keywords = counted(images.flatMap((i) => [...new Set((i.keywords ?? []).flatMap((k) =>
     k.split("|").map((_, n, parts) => parts.slice(0, n + 1).join("|"))))]));

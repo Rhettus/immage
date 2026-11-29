@@ -158,6 +158,11 @@ The worker starts from the saved catalog and reuses thumbnails when available.
 3. Select **Test**, turn on **Enable Immage Accelerator**, and select **Save**.
    Add the mounted folder to your [Library](library.md).
 
+Video catalog entries require a morfPhoto server build with video catalog
+support. Mount the matching share to play videos. Immage saves culling marks
+in `<filename>.<ext>.xmp` beside the video on writable shares. On read-only
+or unmounted shares, marks stay in Immage's local catalog.
+
 Use **Replace** to enter a new key. **Forget** removes the stored key and
 disables the integration. To keep the key while using file-based browsing,
 turn off **Enable Immage Accelerator** and save. Refresh the Library folders to apply the

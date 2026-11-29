@@ -67,6 +67,9 @@ mod print_cmds;
 mod edit_cmds;
 mod ai_cmds;
 mod app_cmds;
+mod video;
+mod video_metadata;
+mod video_transport;
 
 use cache::Caches;
 use engine::{BaseCancel, Engine, Tagged, Timing};

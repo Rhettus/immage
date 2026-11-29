@@ -29,6 +29,8 @@ export const takenAt = (i: Known) => i.exif.datetime || i.exif.file_datetime || 
 export type ImageEntry = {
   localIndex?: { assetId: string; variantId: string; subject: string };
   imgid: number;
+  media_kind?: "photo" | "video" | null;
+  video_fingerprint?: string | null;
   location?: { latitude: number; longitude: number } | null;
   path: string;
   filename: string;
@@ -129,9 +131,13 @@ const NOT_RAW: Record<string, string> = {
   png: "PNG", avif: "AVIF", webp: "WEBP", jxl: "JXL", exr: "EXR", pfm: "PFM", ppm: "PNM", pgm: "PNM",
   pnm: "PNM", gif: "GIF", j2k: "JPEG 2000", jp2: "JPEG 2000", qoi: "QOI", bmp: "BMP",
 };
+const VIDEO_EXTENSIONS = new Set(["mov", "mp4", "m4v", "mts", "m2ts", "avi", "webm", "mkv"]);
+export const isVideo = (item: Pick<Known, "media_kind" | "filename">) =>
+  item.media_kind ? item.media_kind === "video" : fileKind(item.filename) === "VIDEO";
+
 export const fileKind = (filename: string) => {
   const ext = filename.match(/\.([^.]+)$/)?.[1].toLowerCase() ?? "";
-  return NOT_RAW[ext] ?? "RAW";
+  return VIDEO_EXTENSIONS.has(ext) ? "VIDEO" : NOT_RAW[ext] ?? "RAW";
 };
 
 // the file's extension as Find's File type lists it, upper case: ORF, DNG,
@@ -143,8 +149,8 @@ export const fileExt = (filename: string) => {
 };
 // whether a file passes a list of ticked types: one of its extension, its
 // kind ("RAW" is every raw format) or, from older saved filters, its kind name
-export const kindsInclude = (kinds: string[], filename: string) =>
-  !kinds.length || kinds.includes(fileExt(filename)) || kinds.includes(fileKind(filename));
+export const kindsInclude = (kinds: string[], filename: string, kind = fileKind(filename)) =>
+  !kinds.length || kinds.includes(fileExt(filename)) || kinds.includes(kind);
 
 // a camera's RAW+JPEG (or RAW+HEIF) pair shares its folder and name; this
 // is that shared part, the same for both files
@@ -340,8 +346,13 @@ export class ThumbLoader {
 
   // load these, in this order, after anything already asked for first
   request(ids: Id[], first = false) {
-    for (const id of ids) if (typeof id === "number") this.adopt(id);
-    const wanted = ids.filter((id) => !this.rendering.has(id) &&
+    const imageThumbnails = ids.filter(id => {
+      if (typeof id === "string") return fileKind(id) !== "VIDEO";
+      const entry = this.entryOf(id);
+      return !entry || !!entry.remote || !isVideo(entry);
+    });
+    for (const id of imageThumbnails) if (typeof id === "number") this.adopt(id);
+    const wanted = imageThumbnails.filter((id) => !this.rendering.has(id) &&
       (!this.cache.has(id) || (typeof id === "number" && this.unverified.has(id))));
     const queued: Id[] = [];
     for (const id of wanted) {

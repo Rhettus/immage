@@ -59,7 +59,7 @@ import { AUTO_TONE_IDS, autoExposure, autoTone, type SceneKey } from "./autoTone
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
-import { PICK_KEYWORD, isPicked, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, knownKey, withKnown, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, knownKey, withKnown, type ImageEntry, type Known } from "./library";
 import { buildStackView, movedCompanions, selectionAfterCollapse, stackKey, toggleStackKey, type StackBadge } from "./stacking";
 import { known, MetadataPanel, type TextFields } from "./MetadataPanel";
 import { HistoryPanel, stepName } from "./HistoryPanel";
@@ -119,6 +119,7 @@ import { chordAction } from "./actions";
 import { MenuBar } from "./MenuBar";
 import { disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
 import { followRename, followSelection, NO_FOLLOW, type Followed } from "./selectionIdentity";
+import { videoIdentity } from "./VideoMedia";
 import { gridActivePhoto, photoToOpenOnLeaveGrid, shouldOpenOnPick, stepGridSelection } from "./gridSelection";
 import { perf } from "./perf";
 import { renderDimensions } from "./renderDimensions";
@@ -208,6 +209,12 @@ const storeMoveSubfolders = (pattern: string | null) => {
     if (pattern !== null) settings.set(MOVE_PATTERN, pattern);
   } catch { /* not kept */ }
 };
+
+const photoOnly = (item: ImageEntry) => !isVideo(item);
+const localPhoto = (item: ImageEntry) => photoOnly(item) && !isRemote(item);
+const canMark = (item: ImageEntry) => !isRemote(item) || isVideo(item);
+const openCulling = (imgid: number) =>
+  window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid } }));
 
 export default function App() {
   useAgxProfiles();
@@ -432,6 +439,7 @@ export default function App() {
   // a rail button: switch the right-hand panel to its mode, or, already
   // showing it, slide the panel shut
   const showRight = (mode: RightMode, alt = false) => {
+    if (mode !== "culling" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
     // leaving the crop tool for the mode it was opened over is not a second click
     const wasCropping = croppingRef.current;
     if (wasCropping) leaveCrop(true);
@@ -652,7 +660,7 @@ export default function App() {
   const [captureDialog, setCaptureDialog] = useState<{ targets: ImageEntry[]; reference: ImageEntry; undo?: CaptureTimeEntry[] } | null>(null);
   const [captureUndo, setCaptureUndo] = useState<CaptureTimeEntry[]>([]);
   const startCaptureAdjustment = (targets: ImageEntry[], preferred?: ImageEntry) => {
-    const local = targets.filter((i) => !isRemote(i));
+    const local = targets.filter(localPhoto);
     const valid = (i: ImageEntry) => Number.isFinite(captureMillis(i.exif.datetime));
     const reference = preferred && local.some((i) => i.imgid === preferred.imgid) && valid(preferred)
       ? preferred : local.find(valid);
@@ -3648,6 +3656,7 @@ export default function App() {
   // first; from then on the cell is that file, the engine's like any other
   const resolving = useRef(new Set<number>());
   const openEntry = async (i: ImageEntry) => {
+    if (isVideo(i)) return false;
     // a photo on an offline drive is listed from the local copy of the
     // catalog, not opened
     if (!isRemote(i) && isOffline(i.path, folderSourceRef.current)) {
@@ -4100,10 +4109,10 @@ export default function App() {
   // all of them or, when `from` has it, taken off all of them
   const rateSelection = (from: ImageEntry, fields: Partial<ImageEntry>) => {
     // an Immich result keeps Immich's rating until it is opened
-    if (isRemote(from)) return;
+    if (!canMark(from)) return;
     const sel = selectionRef.current;
     const targets = withPartners(sel.size > 1 && sel.has(from.imgid)
-      ? imagesRef.current.filter((i) => sel.has(i.imgid)) : [from]).filter((i) => !isRemote(i));
+      ? imagesRef.current.filter((i) => sel.has(i.imgid)) : [from]).filter(canMark);
     for (const i of targets) {
       if (fields.labels !== undefined) {
         const bit = fields.labels, on = !(from.labels & bit);
@@ -4150,16 +4159,19 @@ export default function App() {
     }
     // comparing, a click picks the candidate; the open photo stays
     if (compareRef.current !== null) {
-      if (!isOpen(i) && !isRemote(i)) setCompare(i.imgid);
+      if (!isOpen(i) && localPhoto(i)) setCompare(i.imgid);
       return;
     }
     setSelection(new Set([i.imgid]));
-    if (shouldOpenOnPick(gridRef.current)) void openEntry(i);
+    if (!isVideo(i) && shouldOpenOnPick(gridRef.current)) void openEntry(i);
   };
   const setMeta = async (imgid: number, fields: Partial<ImageEntry> & Record<string, unknown>, patch: Partial<ImageEntry> | null = fields) => {
     if (patch) patchImage(imgid, patch);
     try {
-      const saved = commands.metaSet(imgid, fields as { [key in string]: Value });
+      const entry = entryOf(imgid);
+      const saved = entry && isVideo(entry) ? commands.videoMetadataSet(...videoIdentity(entry), {
+        rating: fields.rating, rejected: fields.rejected, labels: fields.labels,
+      }) : commands.metaSet(imgid, fields as { [key in string]: Value });
       pendingSearchMetadata.current.add(saved);
       try { await saved; } finally { pendingSearchMetadata.current.delete(saved); }
     } catch (e) {
@@ -4175,7 +4187,7 @@ export default function App() {
   const leavePhoto = async (gone: (i: ImageEntry) => boolean) => {
     const shownNow = shownRef.current, at = shownNow.findIndex((i) => isOpen(i));
     const next = [...shownNow.slice(at + 1), ...shownNow.slice(0, Math.max(0, at)).reverse()]
-      .find((i) => !gone(i));
+      .find((i) => !gone(i) && localPhoto(i));
     if (next) {
       if (!await openFile(next.path, next.imgid)) throw new Error("could not leave the open photo");
     } else await closePhoto();
@@ -4185,6 +4197,7 @@ export default function App() {
   // a stack's JPEG or HEIF goes with its raw unless the file-type filter
   // leaves it out; the confirmation can change that
   const askMove = async (all: ImageEntry[], dest: string, copy: boolean) => {
+    all = all.filter(photoOnly);
     if (!all.length || moveDialog || folderMoveDialog) return;
     const kinds = filterRef.current.kinds;
     const { companions, include } = movedCompanions(all, partnersRef.current, (c) => kindsInclude(kinds, c.filename));
@@ -4219,7 +4232,7 @@ export default function App() {
   const moveToFolder = async (copy: boolean, list?: ImageEntry[]) => {
     if (moveDialog || folderMoveDialog) return;
     const sel = selectionRef.current, all = imagesRef.current;
-    const picked = withPartners(list ?? (sel.size ? all.filter((i) => sel.has(i.imgid)) : all.filter((i) => isOpen(i))));
+    const picked = withPartners(list ?? (sel.size ? all.filter((i) => sel.has(i.imgid)) : all.filter((i) => isOpen(i)))).filter(photoOnly);
     if (!picked.length) { setStatus(t("app.status.moveNothing")); return; }
     let start = folderRef.current ?? "";
     try { start = settings.get(LAST_MOVE_FOLDER) || start; } catch { /* the current folder */ }
@@ -4505,7 +4518,7 @@ export default function App() {
   // the last one made opens, as in Lightroom
   const createCopies = async (list: ImageEntry[]) => {
     let made: ImageEntry | null = null;
-    for (const src of list.filter((i) => !isRemote(i))) {
+    for (const src of list.filter(localPhoto)) {
       try {
         // the engine saves the open photo's edit first, which its thumbnail then shows
         const copy = await commands.createVirtualCopy(src.imgid);
@@ -4746,7 +4759,7 @@ export default function App() {
     for (const dir of both ? [stepDir.current, -stepDir.current] : [stepDir.current]) {
       for (let k = 1; k <= count; k++) {
         const e = list[at + dir * k];
-        if (e && !isRemote(e)) ids.push(e.imgid);
+        if (e && localPhoto(e)) ids.push(e.imgid);
       }
     }
     if (ids.join() === prefetched.current) return;
@@ -4781,6 +4794,7 @@ export default function App() {
   const openChain = useRef<Promise<unknown>>(Promise.resolve());
   const openFile = (path: string, imgid: number | null = null, reload = false,
                     onFirstFrame?: () => void): Promise<boolean> => {
+    if (fileKind(path) === "VIDEO") return Promise.resolve(false);
     const gen = ++openGen.current;
     const run = openChain.current.then(() => gen !== openGen.current && !reload
       ? false : openFileNow(path, imgid, reload, onFirstFrame));
@@ -5233,6 +5247,7 @@ export default function App() {
   };
   const copySettings = async (on: Set<string>) => {
     const gridSource = gridRef.current ? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current) : null;
+    if (gridSource && isVideo(gridSource)) return;
     if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
       // Read the selected grid photo's settings in a background session without
       // rendering it into the hidden viewer or writing any sidecar.
@@ -5300,7 +5315,7 @@ export default function App() {
     const entry = gridRef.current
       ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? openCell)
       : (imagesRef.current.find(i => isOpen(i, active)) ?? openCell);
-    const { targets, skipped } = pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, isRemote);
+    const { targets, skipped } = pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
     if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
     const frozen = structuredClone(c);
     const defaults = newPhotoDefaults();
@@ -5351,7 +5366,7 @@ export default function App() {
     const active = currentRef.current;
     if (!active || !session.current || croppingRef.current || pastingRef.current || aiBusy) return;
     const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
-    const [target] = pasteTargets(imagesRef.current, new Set<number>(), entry, isRemote).targets;
+    const [target] = pasteTargets(imagesRef.current, new Set<number>(), entry, (i) => !localPhoto(i)).targets;
     if (!target) { setStatus(t("app.status.discardRemoteHistory")); return; }
     const defaults = newPhotoDefaults();
     const before = snapshot(session.current, "Discard history");
@@ -6153,7 +6168,7 @@ export default function App() {
     if (compareRef.current !== null) { setCompare(null); return; }
     const list = shownRef.current;
     const sel = selectionRef.current;
-    const local = (i: ImageEntry) => !isRemote(i);
+    const local = localPhoto;
     const picked = list.filter((i) => sel.has(i.imgid) && local(i));
     if (picked.length >= 2 && !picked.some((i) => isOpen(i))) {
       setCompare(picked[1].imgid);
@@ -6855,10 +6870,11 @@ export default function App() {
         setPerfHud(!perf.enabled);
         perf.enable(!perf.enabled);
       },
-      "export": () => { setExporting(true); },
-      "print": () => { showRightRef.current("print"); },
+      "export": () => { if (!gridRef.current || !inspectedRef.current || photoOnly(inspectedRef.current)) setExporting(true); },
+      "print": () => { if (!gridRef.current || !inspectedRef.current || photoOnly(inspectedRef.current)) showRightRef.current("print"); },
       "copy-settings": () => {
-        if (session.current || (gridRef.current && inspectedRef.current && !isRemote(inspectedRef.current))) setCopying(true);
+        if (gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
+        if (session.current || (gridRef.current && inspectedRef.current && localPhoto(inspectedRef.current))) setCopying(true);
       },
       "paste-settings": () => { pasteSettingsRef.current(); },
       "paste-previous": () => { pastePreviousRef.current(); },
@@ -6987,7 +7003,7 @@ export default function App() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === "KeyP") {
         const photo = !e.shiftKey && !e.repeat && !croppingRef.current ? keyPhoto() : null;
-        if (photo && !isRemote(photo)) {
+        if (photo && canMark(photo)) {
           e.preventDefault();
           togglePickRef.current(photo);
         }
@@ -7082,7 +7098,7 @@ export default function App() {
       if (e.key === "m" || e.key === "M") { pickToolRef.current(e.shiftKey ? "ellipse" : "gradient"); return; }
       if (e.key === "r" || e.key === "R") { run("crop"); return; }
       if ((e.key === "q" || e.key === "Q") && session.current) { run("heal"); return; }
-      const list = shownRef.current;
+      const list = gridRef.current ? shownRef.current : shownRef.current.filter(photoOnly);
       const at = list.findIndex((i) => isOpen(i));
       const cur = at >= 0 ? list[at] : null;
       if (e.key === "z" || e.key === "Z") run("zoom-toggle");
@@ -7092,7 +7108,7 @@ export default function App() {
         const step = e.key === "ArrowRight" ? 1 : -1;
         let k = list.findIndex((i) => i.imgid === compareRef.current) + step;
         if (k === at) k += step;
-        if (k >= 0 && k < list.length && !isRemote(list[k])) setCompareRef.current(list[k].imgid);
+        if (k >= 0 && k < list.length && localPhoto(list[k])) setCompareRef.current(list[k].imgid);
       }
       else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         stepDir.current = e.key === "ArrowRight" ? 1 : -1;
@@ -7168,7 +7184,7 @@ export default function App() {
     }
     setExpandedStacks((prev) => toggleStackKey(prev, badge.key));
   };
-  const hasCullingPhotos = grid && shown.some((i) => !isRemote(i));
+  const hasCullingPhotos = grid && shown.length > 0;
   const hasPhoto = current !== null;
   const disabledMenuActions = useMemo(
     () => disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview),
@@ -7180,13 +7196,14 @@ export default function App() {
   }, [disabledMenuActions]);
   const passingRaws = stackPairs ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
   const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
-  const cells: (ImageEntry | Known)[] = provisional.length ? withKnown(shown, provisional) : shown;
+  const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(shown, provisional) : shown;
+  const cells = grid ? allCells : allCells.filter(i => !isVideo(i));
   // the files still to be read and not known, as empty cells after the
   // photos: unless the filters ask for what only reading tells (ratings,
   // labels, rejects)
   const { rawNames } = readingSets;
   const pending = !reading || needsRead(filter) ? []
-    : reading.files.slice(reading.done).filter((p) => kindsInclude(filter.kinds, p))
+    : reading.files.slice(reading.done).filter((p) => grid || fileKind(p) !== "VIDEO").filter((p) => kindsInclude(filter.kinds, p))
         .filter((p) => !knownPaths?.has(p))
         // a raw's companions, stacked behind it
         .filter((p) => !rawNames?.has(pairKey(p)) || !isCompanion(p));
@@ -7201,15 +7218,16 @@ export default function App() {
   const gridEntry = grid ? gridActivePhoto(shown, selection, pickAnchor.current) : null;
   const inspectedEntry = gridEntry ?? currentEntry;
   inspectedRef.current = inspectedEntry;
+  const videoSelected = !!gridEntry && isVideo(gridEntry);
   leaveGridRef.current = () => {
     const target = photoToOpenOnLeaveGrid(gridRef.current, shownRef.current, selectionRef.current, pickAnchor.current, (i) => isOpen(i));
     setGrid(false);
-    if (target) void openEntry(target);
+    if (target && photoOnly(target)) void openEntry(target);
   };
   // the Print panel's Cells layout prints the photos selected, in the filmstrip's order, else the open one
   const sheetPhotos: SheetPhoto[] = (() => {
     if (!printOpen || printSettings.layout !== "cells") return [];
-    const picked = shown.filter((i) => selection.has(i.imgid) && !isRemote(i));
+    const picked = shown.filter((i) => selection.has(i.imgid) && localPhoto(i));
     const list: ImageEntry[] = picked.length ? picked
       : currentEntry && "imgid" in currentEntry && !isRemote(currentEntry as ImageEntry) ? [currentEntry as ImageEntry] : [];
     return list.map((i) => ({ imgid: i.imgid, name: `${i.filename}${copyName(i)}` }));
@@ -7243,7 +7261,7 @@ export default function App() {
 
   // the inspected image's text fields come from the engine, which read them from
   // the sidecar on import (lightweight metadata read, no RAW decode)
-  const inspectedId = inspectedEntry && !isRemote(inspectedEntry) ? inspectedEntry.imgid : undefined;
+  const inspectedId = inspectedEntry && canMark(inspectedEntry) ? inspectedEntry.imgid : undefined;
   const inspectedIdRef = useRef(inspectedId);
   inspectedIdRef.current = inspectedId;
   useEffect(() => {
@@ -7251,20 +7269,22 @@ export default function App() {
     setKeywords(null);
     if (inspectedId === undefined) return;
     let stale = false;
-    commands.meta(inspectedId)
-      .then((r) => {
-        if (stale) return;
-        setMetaText(r.image.metadata);
-        setKeywords(r.image.keywords);
-      })
-      .catch((e) => setStatus(t("app.status.error", { error: e })));
+    const entry = entryOf(inspectedId);
+    const read = entry && isVideo(entry) ? commands.videoMetadata(...videoIdentity(entry)).then((metadata) => ({
+      metadata: null, keywords: metadata.keywords,
+    })) : commands.meta(inspectedId).then((r) => r.image);
+    read.then((metadata) => {
+      if (stale) return;
+      setMetaText(metadata.metadata);
+      setKeywords(metadata.keywords);
+    }).catch((e) => setStatus(t("app.status.error", { error: e })));
     commands.keywords().then((k) => { if (!stale) setKnownKeywords(k); }).catch(() => {});
     return () => { stale = true; };
   }, [inspectedId]);
   // keywords added by something other than the Keywording card: an export
   // that adds its keywords to the originals
   const reloadKeywords = () => {
-    if (inspectedId !== undefined)
+    if (inspectedId !== undefined && inspectedEntry && localPhoto(inspectedEntry))
       commands.meta(inspectedId)
         .then((r) => setKeywords(r.image.keywords)).catch(() => {});
     commands.keywords().then(setKnownKeywords).catch(() => {});
@@ -7333,12 +7353,15 @@ export default function App() {
     const selected = selectionRef.current;
     // Keep the original targets even as the keyword filter drops updated photos.
     const targets = remove.length && selected.has(inspectedId)
-      ? [...selected].filter((id) => id >= 0) : [inspectedId];
+      ? [...selected].filter((id) => { const entry = entryOf(id); return !!entry && canMark(entry); }) : [inspectedId];
     return writeKeywords(targets, add, remove);
   };
   const writeKeywords = async (targets: number[], add: string[], remove: string[]) => {
     const saved = Promise.allSettled(targets.map(async (id) => {
-      const list = await commands.keywordsSet(id, add, remove);
+      const entry = entryOf(id);
+      const list = entry && isVideo(entry)
+        ? (await commands.videoMetadataSet(...videoIdentity(entry), { add_keywords: add, remove_keywords: remove })).keywords
+        : await commands.keywordsSet(id, add, remove);
       return [id, list] as const;
     }));
     pendingSearchMetadata.current.add(saved);
@@ -7365,7 +7388,7 @@ export default function App() {
 
   const pendingPicks = useRef(new Set<number>());
   const togglePick = async (photos: ImageEntry[]) => {
-    const local = photos.filter((photo) => !isRemote(photo));
+    const local = photos.filter(canMark);
     const pending = pendingPicks.current;
     if (!local.length || local.some((photo) => pending.has(photo.imgid))) return;
     const picked = local.every(isPicked);
@@ -7475,7 +7498,7 @@ export default function App() {
       onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()}>
       <div className="modal"><div className="modal-head"><h2>{pasting}</h2></div></div>
     </div>}
-    {grid && <GridCulling key={folder ?? "remote"} images={shown.filter(i => !isRemote(i))} allImages={images} selection={selection}
+    {grid && <GridCulling key={folder ?? "remote"} images={shown} allImages={images} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}
       activeEditorId={session.current?.imgid}
@@ -7506,16 +7529,16 @@ export default function App() {
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />
         <MetadataPanel image={inspectedEntry} text={metaText}
-                       onLocationSaved={(location) => inspectedEntry && !isRemote(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
-                       onCaptureTime={() => { if (inspectedEntry && !isRemote(inspectedEntry)) {
+                       onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
+                       onCaptureTime={() => { if (inspectedEntry && localPhoto(inspectedEntry)) {
                          const sel = selectionRef.current;
                          startCaptureAdjustment(withPartners(sel.size > 1 && sel.has(inspectedEntry.imgid)
                            ? imagesRef.current.filter((i) => sel.has(i.imgid)) : [inspectedEntry]), inspectedEntry);
                        } }}
                        open={leftOpen.has("metadata")} onToggle={(alt) => toggleLeft("metadata", alt)}
-                       onMeta={(fields) => inspectedEntry && !isRemote(inspectedEntry) && setMeta(inspectedEntry.imgid, fields)}
+                       onMeta={(fields) => inspectedEntry && canMark(inspectedEntry) && setMeta(inspectedEntry.imgid, fields)}
                        onText={(field, value) => {
-                         if (!inspectedEntry || isRemote(inspectedEntry)) return;
+                         if (!inspectedEntry || !localPhoto(inspectedEntry)) return;
                          setMetaText((t) => (t ? { ...t, [field]: value } : t));
                          const metadata = imagesRef.current.find((i) => i.imgid === inspectedEntry.imgid)?.metadata
                            ?? inspectedEntry.metadata ?? metaText;
@@ -7943,16 +7966,24 @@ export default function App() {
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
                        revealThumb={thumbRevealKey} source={folderSource}
                        onPress={(i, e) => pressPhoto(e, {
-                         count: () => dragSet(i).length,
-                         from: () => [...new Set(dragSet(i).filter((p) => !isRemote(p)).map((p) => parentDir(p.path)))],
+                         count: () => dragSet(i).filter(photoOnly).length,
+                         from: () => [...new Set(dragSet(i).filter(localPhoto).map((p) => parentDir(p.path)))],
                          drop: (to, copy) => void askMove(dragSet(i), to, copy),
                        })}
                        candidate={compare}
-                       onDouble={(i) => { setCompare(null); void openEntry(i); setGrid(false); }}
+                       onDouble={(i) => {
+                         if (isVideo(i)) { openCulling(i.imgid); return; }
+                         setCompare(null); void openEntry(i); setGrid(false);
+                       }}
                        onOpenKnown={(k, double) => {
                          // a comparison's candidate waits for its photo to be read, and so
                          // does a virtual copy: by its path alone, the original would open
                          if ((compare !== null && !double) || k.copy) return;
+                         if (isVideo(k)) {
+                           const resolved = imagesRef.current.find(i => i.path === k.path && isVideo(i));
+                           if (double && resolved) openCulling(resolved.imgid);
+                           return;
+                         }
                          if (isOffline(k.path, folderSource)) { setStatus(t("app.status.photoOffline", { name: k.filename })); return; }
                          if (double) { setCompare(null); setGrid(false); }
                          setSelection(new Set());
@@ -8463,11 +8494,11 @@ export default function App() {
         )}
         </div>
         <div className="right-foot">
-          <button className="btn small" disabled={(!current && inspectedId === undefined) || cropping} onClick={() => setCopying(true)}
+          <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping} onClick={() => setCopying(true)}
                   data-action="copy-settings" title={keys(t("app.action.copyHint"))}>{t("app.action.copy")}</button>
-          <button className="btn small" disabled={(!current && inspectedId === undefined) || cropping || !hasClip} onClick={() => void pasteSettings()}
+          <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping || !hasClip} onClick={() => void pasteSettings()}
                   data-action="paste-settings" title={keys(t("app.action.pasteHint"))}>{t("app.action.paste")}</button>
-          <button className="btn small" disabled={(!current && inspectedId === undefined) || cropping || !previous.current} onClick={pastePrevious}
+          <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping || !previous.current} onClick={pastePrevious}
                   data-action="paste-previous" title={keys(t("app.action.previousHint"))}>{t("app.action.previous")}</button>
         </div>
       </aside>
@@ -8497,31 +8528,31 @@ export default function App() {
         {/* the tools work on the open photo, not its cell: one opened before
             its folder listed it, or from elsewhere, has none */}
         <button className={`tool${rightOpen && !cropping && rightMode === "adjust" ? " on" : ""}`} title={t("app.rail.adjustments")}
-                data-tour="adjust" onClick={() => showRight("adjust")}>
+                data-tour="adjust" disabled={videoSelected} onClick={() => showRight("adjust")}>
           <SlidersIcon /></button>
-        <button className={`tool${cropping ? " on" : ""}`} title={t("app.rail.crop")} data-tour="crop" disabled={!current}
+        <button className={`tool${cropping ? " on" : ""}`} title={t("app.rail.crop")} data-tour="crop" disabled={videoSelected || !current}
                 onClick={() => (cropping ? leaveCrop(true) : enterCrop())}><CropIcon /></button>
         <button className={`tool${rightOpen && !cropping && masksMode ? " on" : ""}`} title={t("app.rail.masks")} data-tour="masks"
-                disabled={!current} onClick={() => showRight("masks")}><LayersIcon /></button>
+                disabled={videoSelected || !current} onClick={() => showRight("masks")}><LayersIcon /></button>
         <button className={`tool${rightOpen && !cropping && healMode ? " on" : ""}`} title={t("app.rail.heal")}
                 data-tour="heal"
-                disabled={!current} onClick={() => showRight("heal")}><HealIcon /></button>
+                disabled={videoSelected || !current} onClick={() => showRight("heal")}><HealIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "zones" ? " on" : ""}`} title={t("app.rail.zones")}
-                data-tour="zones" disabled={!current} onClick={() => showRight("zones")}><ZonesIcon /></button>
+                data-tour="zones" disabled={videoSelected || !current} onClick={() => showRight("zones")}><ZonesIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "film" ? " on" : ""}`}
-                title={t("app.rail.filmSimulation")} data-tour="film" disabled={!current} onClick={() => showRight("film")}><FilmSimIcon /></button>
+                title={t("app.rail.filmSimulation")} data-tour="film" disabled={videoSelected || !current} onClick={() => showRight("film")}><FilmSimIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "negative" ? " on" : ""}`}
-                title={t("app.rail.filmNegative")} data-tour="negative" disabled={!current} onClick={openNegative}><FilmIcon /></button>
-        <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("app.rail.presets")} data-tour="presets"
+                title={t("app.rail.filmNegative")} data-tour="negative" disabled={videoSelected || !current} onClick={openNegative}><FilmIcon /></button>
+        <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("app.rail.presets")} data-tour="presets" disabled={videoSelected}
                 onClick={() => showRight("presets")}><PresetsIcon /></button>
         <button className={`tool${(grid ? rightPanelOpen : rightOpen) && rightMode === "culling" ? " on" : ""}`} title={t("app.rail.culling")} data-tour="culling"
                 onClick={(e) => showRight("culling", e.altKey)}><StackedImagesIcon /></button>
         </div>
         <div className="rail-sep" />
         <div className="rail-group" data-tour="send-out">
-        <button className="tool" title={keys(t("app.rail.export"))} data-tour="export" onClick={() => setExporting(true)}><ExportIcon /></button>
+        <button className="tool" title={keys(t("app.rail.export"))} data-tour="export" disabled={videoSelected} onClick={() => setExporting(true)}><ExportIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "print" ? " on" : ""}`} title={keys(t("app.rail.print"))}
-                data-tour="print" onClick={() => showRight("print")}><PrintIcon /></button>
+                data-tour="print" disabled={videoSelected} onClick={() => showRight("print")}><PrintIcon /></button>
         </div>
         <div className="rail-fill" />
         <button className="tool" title={t("app.rail.guide")} onClick={() => setTouring(true)}><HelpIcon /></button>
@@ -8555,31 +8586,32 @@ export default function App() {
     {captureDialog && <CaptureTimeDialog {...captureDialog} onApply={applyCaptureTimes} onClose={() => setCaptureDialog(null)} />}
     {fileMenu && (() => {
       const hit = images.find((i) => i.imgid === fileMenu.imgid);
-      const local = fileMenu.targets.filter((i) => !isRemote(i));
+      const local = fileMenu.targets.filter(localPhoto);
       // a stacked JPEG or HEIF gets no virtual copy of its own; its raw does
       const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
       const sources = local.filter((i) => !behindRaw.has(i.imgid));
+      const markable = fileMenu.targets.filter(canMark);
       const copies = local.filter((i) => i.copy);
-      const resettable = grid ? resetTargets(fileMenu.targets, behindRaw, isRemote) : [];
+      const resettable = grid ? resetTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
       const jumpTarget = showInLibraryTarget(hit, { activeSearch: !!immich, currentFolder: folder, grid, roots: folders });
       const immichItems = immichMenuState({ immichBase, immichSearch: immich?.search, hit, photoUrl, searchUrl });
       return (
         <FileMenu x={fileMenu.x} y={fileMenu.y}
-                  onSimilar={grid && hit && !isRemote(hit) && clipReady ? () => void showSimilar(hit) : undefined}
-                  rate={hit && !isRemote(hit) && local.length ? {
-                    rating: local.every((i) => i.rating === local[0].rating && !i.rejected) ? local[0].rating : null,
-                    labels: local.reduce((m, i) => m & i.labels, 31),
-                    rejected: local.every((i) => i.rejected),
-                    picked: local.every(isPicked),
-                    togglePick: () => void togglePick(local),
+                  onSimilar={grid && hit && localPhoto(hit) && clipReady ? () => void showSimilar(hit) : undefined}
+                  rate={hit && canMark(hit) && markable.length ? {
+                    rating: markable.every((i) => i.rating === markable[0].rating && !i.rejected) ? markable[0].rating : null,
+                    labels: markable.reduce((m, i) => m & i.labels, 31),
+                    rejected: markable.every((i) => i.rejected),
+                    picked: markable.every(isPicked),
+                    togglePick: () => void togglePick(markable),
                     setRating: (n) => rateSelection(hit, { rating: n, rejected: false }),
                     toggleLabel: (bit) => rateSelection(hit, { labels: bit }),
-                    toggleReject: () => rateSelection(hit, { rejected: !local.every((i) => i.rejected) }),
+                    toggleReject: () => rateSelection(hit, { rejected: !markable.every((i) => i.rejected) }),
                   } : null}
-                  onKeywords={grid && local.length ? () => window.dispatchEvent(new CustomEvent("grid-keywords", {
-                    detail: local.map(i => i.imgid),
+                  onKeywords={grid && markable.length ? () => window.dispatchEvent(new CustomEvent("grid-keywords", {
+                    detail: markable.map(i => i.imgid),
                   })) : undefined}
-                  onMoveTo={fileMenu.targets.length ? (copy) => void moveToFolder(copy, fileMenu.targets) : undefined}
+                  onMoveTo={fileMenu.targets.some(photoOnly) ? (copy) => void moveToFolder(copy, fileMenu.targets) : undefined}
                   onRename={grid && local.length > 0 && local.length === fileMenu.targets.length
                     ? () => startRename(local) : undefined}
                   captureCount={local.length} onCaptureTime={() => startCaptureAdjustment(local, hit)}
@@ -8592,13 +8624,13 @@ export default function App() {
                   stitchable={panoFrames(sources).length} onMergePano={() => setPanoMerging(panoFrames(sources))}
                   onShowInLibrary={jumpTarget ? () => showInLibrary(jumpTarget) : undefined}
                   reveal={!hit ? null : hit.remote ? hit.remote.localPath ?? (isRemote(hit) ? null : hit.path) : hit.path}
-                  rejected={hit && !isRemote(hit) ? local.filter((i) => i.rejected).length : null}
+                  rejected={hit && localPhoto(hit) ? local.filter((i) => i.rejected).length : null}
                   photo={immichItems.photo}
                   results={immichItems.results}
                   parentFolder={immichItems.parentFolder}
                   onImportParent={importImmichParent}
                   onDelete={() => void deleteRejected(local.filter((i) => i.rejected))}
-                  editIn={hit && !isRemote(hit) ? plugins.flatMap((cfg) => {
+                  editIn={hit && localPhoto(hit) ? plugins.flatMap((cfg) => {
                     const kind = kindOf(cfg.kind);
                     const choices: EditInAction[] = kind?.handoff === "helicon"
                       ? [{ cfg, mode: "raw" }, { cfg, mode: "tiff" }, { cfg, mode: "auto-dng" }]
@@ -8736,8 +8768,8 @@ export default function App() {
         </div>
       </div>
     )}
-    {exporting && <ExportDialog current={inspectedEntry && !isRemote(inspectedEntry) ? inspectedEntry : currentEntry} shown={shown.filter((i) => !isRemote(i))} canUpscale={!!accel?.length}
-                                selected={shown.filter((i) => selection.has(i.imgid) && !isRemote(i))}
+    {exporting && <ExportDialog current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : currentEntry} shown={shown.filter(localPhoto)} canUpscale={!!accel?.length}
+                                selected={shown.filter((i) => selection.has(i.imgid) && localPhoto(i))}
                                 onClose={() => setExporting(false)} onKeywordsChanged={reloadKeywords} />}
     </div>
     </CheckerViewer.Provider>

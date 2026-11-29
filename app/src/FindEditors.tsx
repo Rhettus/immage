@@ -487,7 +487,7 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
                    onChange={(e) => send(setRawOnly(state, e.target.checked))} />
           </div>
         : <Ticks items={list("kinds", { kinds: [] })} chosen={f.kinds} onChange={(kinds) => send(setKinds(state, pickKinds(f.kinds, kinds)))}
-                 show={(v) => v === "RAW" ? t("library.find.allRaw") : v} indent={(v) => v !== "RAW" && fileKind(`.${v}`) === "RAW"}
+                 show={(v) => v === "RAW" ? t("library.find.allRaw") : v === "VIDEO" ? t("library.video.plural") : v} indent={(v) => v !== "RAW" && fileKind(`.${v}`) === "RAW"}
                  empty={t("library.filters.noPhotos")} />;
     case "keywords": {
       if (server) return ids(tags, s.tagIds, (tagIds) => patchSearch({ tagIds }), t("library.filters.noTags"));

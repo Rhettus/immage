@@ -215,6 +215,7 @@ pub(crate) fn kind(name: &str) -> &'static str {
         "j2k" | "jp2" => "JPEG 2000",
         "qoi" => "QOI",
         "bmp" => "BMP",
+        "mov" | "mp4" | "m4v" | "mts" | "m2ts" | "avi" | "webm" | "mkv" => "VIDEO",
         _ => "RAW",
     }
 }
@@ -300,8 +301,7 @@ pub(crate) fn shutter_key(v: f64) -> String {
         format!("1/{}", (1.0 / v).round())
     }
 }
-// The capture day of a photo: the precise raw text where there is one, else
-// EXIF's, never the file's time.
+// Photos require a capture date. For videos, a file date can supply the day.
 pub(crate) fn date_of(i: &LibraryImage, capture: Option<&str>) -> Option<NaiveDate> {
     capture_text(i, capture).and_then(day)
 }
@@ -312,6 +312,8 @@ fn capture_text<'a>(i: &'a LibraryImage, capture: Option<&'a str>) -> Option<&'a
             i.exif.datetime.is_empty() || raw.get(..19) == i.exif.datetime.get(..19)
         }),
         Some(i.exif.datetime.as_str()),
+        (i.media_kind == Some(crate::typed_library::MediaKind::Video))
+            .then(|| i.exif.file_datetime.get(..10)).flatten(),
     ]
         .into_iter()
         .flatten()
@@ -376,7 +378,6 @@ pub fn passes(i: &LibraryImage, capture: Option<&str>, f: &GridFilter, r: &Searc
     }) {
         return false;
     }
-    // Capture dates never fall back to filesystem modification dates here.
     let date = capture_text(i, capture);
     if !date_range(date, &f.taken_from, &f.taken_to)
         || !date_range(

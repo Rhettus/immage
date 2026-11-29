@@ -34,6 +34,9 @@ fn queue_refresh_off_thread(app: AppHandle, photo: crate::library_ids::Photo) {
 #[specta::specta]
 pub(crate) async fn open_image(state: State<'_, AppState>, path: String, imgid: Option<i64>,
                                edit_only: Option<String>) -> Result<OpenReply, String> {
+    if crate::typed_library::video_candidate(std::path::Path::new(&path)) {
+        return Err("This command requires a photo".into());
+    }
     let mut req = json!({ "cmd": "open", "path": path, "imgid": imgid.unwrap_or(-1) });
     match edit_only.as_deref() {
         None => {}

@@ -340,6 +340,14 @@ try {
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
     report.cullingFixtures = 3;
   }
+  if (selectedCases.includes('library-video')) {
+    const { videoFixtureName } = await import('./specs/library-video.mjs');
+    execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-filter_threads', '1',
+      '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=5',
+      '-f', 'lavfi', '-i', 'sine=frequency=220:duration=5',
+      '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+      '-movflags', '+faststart', join(fixtures, videoFixtureName)], { stdio: 'pipe', timeout: 30000 });
+  }
   if (selectedCases.includes('photo-marks')) {
     const ext = extname(copiedFixture);
     for (const name of ['mark-a', 'mark-b']) await copyFile(copiedFixture, join(fixtures, name + ext));
@@ -557,6 +565,16 @@ try {
     await writeFile(join(runtime, 'presets.json'), JSON.stringify({ version: 3, presets: [{ id: 'seed:agx-default',
       name: 'Seeded AgX', group: 'Import', rawOnly: true, values: { profile: 0, lens_profile: 1, lens_ca: 1 } }] }, null, 2));
     report.newPhotoDefaultsSeed = 'Profile Standard (1); New photos preset with profile AgX Default (0)';
+  }
+  if (selectedCases.includes('library-video')) {
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    const settings = join(runtime, 'settings.json');
+    const existing = await readFile(settings, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return '{}';
+    });
+    await writeFile(settings, JSON.stringify({ ...JSON.parse(existing), 'immage.tour.done': '1' }, null, 2));
   }
   const port = await freePort(); let nativePort = await freePort(); while (nativePort === port) nativePort = await freePort();
   const env = { ...process.env,

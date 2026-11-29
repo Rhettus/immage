@@ -198,6 +198,10 @@ export const commands = {
 	immichTags: () => __TAURI_INVOKE<Named[]>("immich_tags"),
 	immichThumb: (id: string) => __TAURI_INVOKE<ArrayBuffer>("immich_thumb", { id }),
 	immichResolve: (id: string, name: string, path: string, map: PathMap | null) => __TAURI_INVOKE<Resolved>("immich_resolve", { id, name, path, map }),
+	videoOpen: (imgid: number | null, assetId: string | null) => __TAURI_INVOKE<string>("video_open", { imgid, assetId }),
+	videoClose: (url: string) => __TAURI_INVOKE<null>("video_close", { url }),
+	videoMetadata: (imgid: number | null, assetId: string | null) => __TAURI_INVOKE<VideoMetadata>("video_metadata", { imgid, assetId }),
+	videoMetadataSet: (imgid: number | null, assetId: string | null, fields: VideoMetadataPatch) => __TAURI_INVOKE<VideoMetadata>("video_metadata_set", { imgid, assetId, fields }),
 	morfPhotoStatus: () => __TAURI_INVOKE<MorfPhotoStatus>("morf_photo_status"),
 	morfPhotoMetrics: () => __TAURI_INVOKE<Value | null>("morf_photo_metrics"),
 	morfPhotoThumbnail: (path: string) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path }),
@@ -286,6 +290,8 @@ export type Asset = {
 	name: string,
 	path: string,
 	localPath: string | null,
+	mediaKind?: MediaKind | null,
+	videoMetadata?: VideoMetadata | null,
 	date: string | null,
 	rating: number,
 	favorite: boolean,
@@ -711,6 +717,8 @@ export type LensMenu = {
 
 export type LibraryImage = {
 	imgid: number,
+	media_kind?: MediaKind | null,
+	video_fingerprint?: string | null,
 	path: string,
 	filename: string,
 	rating: number,
@@ -817,6 +825,8 @@ export type MaskInstance = {
 	state: ModuleState,
 	params: { [key in string]: number },
 };
+
+export type MediaKind = "photo" | "video";
 
 export type MemoryBudget = {
 	totalMb: number,
@@ -1538,6 +1548,22 @@ export type Usage = {
 };
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
+
+export type VideoMetadata = {
+	rating: number,
+	rejected: boolean,
+	labels: number,
+	keywords: string[],
+};
+
+export type VideoMetadataPatch = {
+	rating?: number | null,
+	rejected?: boolean | null,
+	labels?: number | null,
+	keywords?: string[] | null,
+	add_keywords?: string[] | null,
+	remove_keywords?: string[] | null,
+};
 
 export type Volume = {
 	path: string,

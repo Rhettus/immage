@@ -385,6 +385,7 @@ pub(crate) mod tests {
             focal: 0.0,
             bias: 0.0,
             mtime: None,
+            size: None,
             width: 0,
             height: 0,
         }

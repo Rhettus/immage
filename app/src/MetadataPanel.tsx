@@ -8,7 +8,7 @@ import { Pencil } from "lucide-react";
 import { t } from "./i18n";
 import { LocationEditor } from "./LocationEditor";
 import { baseName } from "./paths";
-import { LABEL_COLORS, type Exif, type ImageEntry } from "./library";
+import { LABEL_COLORS, isVideo, type Exif, type ImageEntry } from "./library";
 
 
 export type TextFields = { title: string; description: string; rights: string; creator: string };
@@ -63,6 +63,7 @@ export function MetadataPanel({ image, text, onText, onMeta, onLocationSaved, on
   onToggle: (alt: boolean) => void;
 }) {
   if (!image) return null;
+  const video = isVideo(image);
   const e = image.exif as FullExif;
   const folder = image.path.slice(0, image.path.length - image.filename.length - 1);
   const mp = e.file_width * e.file_height / 1e6;
@@ -100,10 +101,10 @@ export function MetadataPanel({ image, text, onText, onMeta, onLocationSaved, on
           <span className="k">{t("dialogs.metadata.folder")}</span><span className="v" title={folder}>{baseName(folder)}</span>
           <span className="k">{t("dialogs.metadata.captureDate")}</span><span className="v">
             {e.datetime ? captureDate(e.datetime) : ""}{" "}
-            {image.imgid > 0 ? <button className="tool" onClick={onCaptureTime}
+            {!video && image.imgid > 0 ? <button className="tool" onClick={onCaptureTime}
               title={t("dialogs.metadata.adjustCaptureTimeHint")} aria-label={t("dialogs.metadata.adjustCaptureTime")}><Pencil size={13} /></button> : null}
           </span>
-          {EDITABLE.map(([field, label]) => (
+          {!video && EDITABLE.map(([field, label]) => (
             <TextRow key={`${image.imgid}-${field}`} label={label} value={text?.[field] ?? ""}
                      disabled={!text} onCommit={(v) => onText(field, v)} />
           ))}
@@ -127,7 +128,7 @@ export function MetadataPanel({ image, text, onText, onMeta, onLocationSaved, on
             <Row key={k} k={k} v={v} />
           ))}
         </div>
-        <LocationEditor key={image.imgid} image={image} onSaved={onLocationSaved} />
+        {!video && <LocationEditor key={image.imgid} image={image} onSaved={onLocationSaved} />}
         </>
       )}
     </div>

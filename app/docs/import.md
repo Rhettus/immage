@@ -26,6 +26,9 @@ the current card or folder so newly added photos and thumbnails appear.
   narrow what is shown. If you cull in FastRawViewer first, pick its
   `_Selected` folder.
 
+When **Include videos** is on, the importer copies videos into the destination
+folder. Play and cull the copied clips in the Library grid after import.
+
 The grid fills as the card is checked. For photo thumbnails, the importer
 looks for a camera preview near the start of the file and reads farther
 only when needed. A JPEG without a usable embedded preview is decoded

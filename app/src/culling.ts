@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Pure targeting and bounded work scheduling shared by grid culling.
-export function keywordTargets<T extends { imgid: number; remote?: unknown }>(
+export function keywordTargets<T extends { imgid: number; remote?: unknown; media_kind?: string | null }>(
   images: T[], selection: Set<number>, hovered?: number,
 ): T[] {
-  const selected = images.filter(i => selection.has(i.imgid) && !i.remote);
-  return selected.length ? selected : images.filter(i => i.imgid === hovered && !i.remote);
+  const selected = images.filter(i => selection.has(i.imgid) && (!i.remote || i.media_kind === "video"));
+  return selected.length ? selected : images.filter(i => i.imgid === hovered && (!i.remote || i.media_kind === "video"));
 }
 
 // One active operation, one replaceable foreground request, and a bounded list of neighbors.

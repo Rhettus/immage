@@ -7,6 +7,10 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- Browse and cull supported videos from folders, Immich results and morfPhoto
+  catalogs. Hover in the grid for a muted loop. Double-click for muted
+  autoplay with audio and seek controls in Culling Preview. Use Find to filter
+  all videos or individual extensions. Playback depends on the system decoder.
 - The bottom toolbar no longer has Undo, Redo or Culling Preview buttons.
   Use their existing Edit or View menu commands and shortcuts. Culling Preview
   is also available in the right sidebar in Grid view. Culling and Find sit

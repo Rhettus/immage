@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 import { ActivityBar } from "./ActivityBar";
-import { type ImageEntry, type Known, LABEL_COLORS, ThumbLoader, fetchThumb, isPrimaryRaw, knownKey, pairKey } from "./library";
+import { type ImageEntry, type Known, LABEL_COLORS, ThumbLoader, fetchThumb, isPrimaryRaw, isVideo, knownKey, pairKey } from "./library";
 import { type StackBadge } from "./stacking";
 import { ThumbnailMarks } from "./PhotoMarkControls";
 import { summarizeMarks, type PhotoMark } from "./photoMarks";
@@ -17,6 +17,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { open } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n";
 import { isOffline, type FolderSource } from "./folderSource";
+import { VideoBadge, VideoThumb } from "./VideoMedia";
 import { type FilmWindow, cellStart, filmGeometry, filmWindow, revealAt } from "./filmWindow";
 
 // the pair names (pairKey()) that have a raw among these files
@@ -52,6 +53,30 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   source?: FolderSource | null;           // the morfPhoto folder's drive: photos on it offline get a red dot
 }) {
   const strip = useRef<HTMLDivElement>(null);
+  const [hoveredVideo, setHoveredVideo] = useState<number | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hoverVideo = (id: number | null, tile?: HTMLDivElement) => {
+    clearTimeout(hoverTimer.current);
+    setHoveredVideo(null);
+    if (id !== null) hoverTimer.current = setTimeout(() => {
+      if (tile?.matches(":hover") && !document.querySelector(".modal-backdrop")) setHoveredVideo(id);
+    }, 140);
+  };
+  useEffect(() => {
+    const stop = () => hoverVideo(null);
+    window.addEventListener("blur", stop);
+    window.addEventListener("grid-culling-open", stop);
+    window.addEventListener("grid-video-hover-stop", stop);
+    document.addEventListener("visibilitychange", stop);
+    return () => {
+      clearTimeout(hoverTimer.current);
+      window.removeEventListener("blur", stop);
+      window.removeEventListener("grid-culling-open", stop);
+      window.removeEventListener("grid-video-hover-stop", stop);
+      document.removeEventListener("visibilitychange", stop);
+    };
+  }, []);
+  useEffect(() => { hoverVideo(null); }, [grid]);
   // a grid's cells are a fixed height, and share each row's width
   // (styles.css, .filmstrip.grid); the strip's follow its height
   const gridColumn = Math.round(gridSize * 1.15);
@@ -218,7 +243,9 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       loader.show(hidden, false);
       if (ids.length) loader.request(ids, true);
     }, { root });
-    root.querySelectorAll<HTMLElement>(".thumb[data-imgid], .thumb[data-known]").forEach((el) => seen.observe(el));
+    root.querySelectorAll<HTMLElement>(".thumb[data-imgid], .thumb[data-known]").forEach((el) => {
+      if (el.dataset.mediaKind !== "video" || Number(el.dataset.imgid) < 0) seen.observe(el);
+    });
     return () => {
       seen.disconnect();
       loader.show([...visible], false);
@@ -226,8 +253,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   }, [images, loader, grid, win.first, win.last]);
   // the cells are memoized, and call through this, so a folder's next
   // batch or a new selection redraws only the cells that changed
-  const on = useRef({ onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack });
-  on.current = { onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack };
+  const on = useRef({ onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack, hoverVideo });
+  on.current = { onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack, hoverVideo };
   const openKnown = useRef(onOpenKnown);
   openKnown.current = onOpenKnown;
   // an empty grid still covers the photo, and says why it is empty
@@ -239,6 +266,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     <div className={`filmstrip${grid ? " grid" : ""}`} ref={strip}
          style={grid ? { "--grid-column": `${gridColumn}px` } as React.CSSProperties : { height }}
          onContextMenu={onBackMenu}
+         onScrollCapture={() => hoverVideo(null)}
          onWheel={(e) => { if (strip.current && !grid) strip.current.scrollLeft += e.deltaY + e.deltaX; }}>
       {win.before > 0 && <div className="film-spacer" style={grid ? { height: win.before } : { width: win.before }} />}
       {images.slice(win.first, win.last).map((i) => !("imgid" in i)
@@ -250,6 +278,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
           const types = stack ? stack.types : (i.filename.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase();
           return (
             <FilmCell key={i.imgid} entry={i} loader={loader} cell={cell} on={on}
+                      hoverPreview={grid && hoveredVideo === i.imgid}
                       stack={stack} types={types} grid={grid} compactMarks={gridColumn < 176}
                       markPartners={grid ? markPartners.get(i.imgid) : undefined}
                       active={i.imgid === current} selected={selection.size > 1 && selection.has(i.imgid)}
@@ -275,16 +304,18 @@ function OfflineDot() {
 // `dogEar` turns the bottom left corner over, as Lightroom marks a virtual
 // copy: drawn on the thumbnail, which the cell fits, so it sits on the
 // photo's own corner whatever its shape
-export type CellHandlers = Pick<Parameters<typeof Filmstrip>[0], "onPick" | "onDouble" | "onMenu" | "onMeta" | "onMark" | "onPress" | "onToggleStack">;
+export type CellHandlers = Pick<Parameters<typeof Filmstrip>[0], "onPick" | "onDouble" | "onMenu" | "onMeta" | "onMark" | "onPress" | "onToggleStack"> & { hoverVideo?: (id: number | null, tile?: HTMLDivElement) => void };
 
 // one photo's filmstrip cell
-export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, stack, types, active, selected, candidate, doubleOpens, grid, compactMarks, markPartners, offline = false }: {
+export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, stack, types, active, selected, candidate, doubleOpens, grid, compactMarks, markPartners, hoverPreview = false, offline = false }: {
   entry: ImageEntry; loader: ThumbLoader; cell: React.CSSProperties; on: React.RefObject<CellHandlers>;
   stack?: StackBadge; types: string; active: boolean; selected: boolean; candidate: boolean; doubleOpens: boolean;
   grid?: boolean; compactMarks?: boolean; markPartners?: ImageEntry[];
-  offline?: boolean;
+  offline?: boolean; hoverPreview?: boolean;
 }) {
-  const gridMarks = grid && !isRemote(i);
+  const video = isVideo(i);
+  const readOnly = isRemote(i) && !video;
+  const gridMarks = grid && !readOnly;
   const footerPress = useRef(false);
   const clickGuard = useRef(new SecondaryClickGuard());
   return (
@@ -293,7 +324,11 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
                     + `${candidate ? " candidate" : ""}`
                     + `${stack ? (stack.expanded ? ` stack-expanded stack-${stack.position}` : " stack-collapsed") : ""}`}
          style={cell}
-         title={i.filename} data-imgid={i.imgid}
+         title={i.filename} data-imgid={i.imgid} data-media-kind={video ? "video" : undefined}
+         onPointerEnter={grid && video && !offline ? (e) => {
+           if (e.pointerType === "mouse" && !e.buttons) on.current?.hoverVideo?.(i.imgid, e.currentTarget);
+         } : undefined}
+         onPointerLeave={grid && video ? () => on.current?.hoverVideo?.(null) : undefined}
          data-stack-count={stack && !stack.expanded ? (stack.count >= 3 ? "3" : "2") : undefined}
          onPointerDownCapture={(e) => {
            // A release outside a control can retarget the resulting click to the tile.
@@ -304,8 +339,9 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
            on.current!.onPick(i, e);
          }}
          onPointerDown={(e) => {
+           if (video && e.button !== 0) on.current?.hoverVideo?.(null);
            if (clickGuard.current.pointerDown(e.button)) return;
-           if (!(e.target as Element).closest(".thumb-foot, .thumb-stack-toggle, .photo-mark-menu")) on.current!.onPress?.(i, e);
+           if (!video && !(e.target as Element).closest(".thumb-foot, .thumb-stack-toggle, .photo-mark-menu")) on.current!.onPress?.(i, e);
          }}
          onDoubleClick={() => { if (doubleOpens && !footerPress.current) on.current!.onDouble(i); }}
          onContextMenu={(e) => { clickGuard.current.contextMenu(e.button); e.stopPropagation(); on.current!.onMenu(e, i.imgid); }}>
@@ -326,20 +362,25 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
           <span className="thumb-type">{types}{copyName(i)}</span>
         )}
       </div>
-      <div className="thumb-image"><ThumbCanvas loader={loader} imgid={i.imgid} dogEar={!!i.copy} />{offline && <OfflineDot />}</div>
+      <div className="thumb-image">
+        {video ? <VideoThumb entry={i} hover={hoverPreview} offline={offline}>
+          <ThumbCanvas loader={loader} imgid={i.imgid} />
+        </VideoThumb> : <ThumbCanvas loader={loader} imgid={i.imgid} dogEar={!!i.copy} />}
+        {offline && <OfflineDot />}
+      </div>
       {/* rated without opening the photo, as Lightroom's filmstrip does;
           an Immich result shows Immich's rating, set only once opened */}
-      <div className={`thumb-foot${isRemote(i) ? " read-only" : ""}${gridMarks ? " grid-marks" : ""}`}
+      <div className={`thumb-foot${readOnly ? " read-only" : ""}${gridMarks ? " grid-marks" : ""}`}
            onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         {gridMarks ? <ThumbnailMarks compact={!!compactMarks} summary={summarizeMarks([i, ...(markPartners ?? [])])}
           onMark={(mark) => on.current!.onMark(i, mark)} /> : <>
-        {!isRemote(i) && <button className={`thumb-reject${i.rejected ? " on" : ""}`} title={t("library.filmstrip.reject")}
+        {!readOnly && <button className={`thumb-reject${i.rejected ? " on" : ""}`} title={t("library.filmstrip.reject")}
                 onClick={() => on.current!.onMeta(i, { rejected: !i.rejected })}>✕</button>}
         <span className="thumb-stars">
           {[1, 2, 3, 4, 5].map((n) => (
             <button key={n} className={!i.rejected && i.rating >= n ? "on" : ""}
-                    title={isRemote(i) ? t("library.filmstrip.immichRating") : t("library.filmstrip.stars", { count: n })}
-                    disabled={isRemote(i)}
+                    title={readOnly ? t("library.filmstrip.immichRating") : t("library.filmstrip.stars", { count: n })}
+                    disabled={readOnly}
                     onClick={() => on.current!.onMeta(i, { rating: i.rating === n ? 0 : n, rejected: false })}>★</button>
           ))}
         </span>
@@ -349,7 +390,7 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
         </span>
         </>}
         {/* grid only (styles.css): the culling lightbox on this photo */}
-        {!isRemote(i) && <button className="thumb-cull" title={t("library.filmstrip.culling")}
+        {grid && <button className="thumb-cull" title={t("library.filmstrip.culling")}
                 onClick={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid: i.imgid } }))}><CullingIcon /></button>}
       </div>
     </div>
@@ -364,14 +405,14 @@ export const KnownCell = memo(function KnownCell({ entry: i, loader, cell, open,
 }) {
   return (
     <div className={`thumb known${i.rejected ? " rejected" : ""}${i.rating || i.rejected ? " rated" : ""}`} style={cell}
-         title={i.filename} data-known={knownKey(i)} onClick={() => { if (!doubleOpens) open.current!(i, false); }}
+         title={i.filename} data-known={knownKey(i)} data-media-kind={isVideo(i) ? "video" : undefined} onClick={() => { if (!doubleOpens) open.current!(i, false); }}
          onDoubleClick={() => { if (doubleOpens) open.current!(i, true); }}>
       <div className="thumb-head">
         <span className="thumb-name">{i.filename.replace(/\.[^.]+$/, "")}</span>
         {i.edited && <span className="thumb-edited" title={t("library.filmstrip.edited")}><SlidersIcon /></span>}
         <span className="thumb-type">{(i.filename.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase()}{copyName(i)}</span>
       </div>
-      <div className="thumb-image"><ThumbCanvas loader={loader} imgid={knownKey(i)} dogEar={!!i.copy} />{offline && <OfflineDot />}</div>
+      <div className="thumb-image">{isVideo(i) ? <VideoBadge /> : <ThumbCanvas loader={loader} imgid={knownKey(i)} dogEar={!!i.copy} />}{offline && <OfflineDot />}</div>
       <div className="thumb-foot read-only">
         {i.rejected && <button className="thumb-reject on" disabled>✕</button>}
         <span className="thumb-stars">

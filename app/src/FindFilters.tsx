@@ -60,7 +60,7 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
                 : labels ? t("library.find.labelsCount", { n: labels, count: formatNumber(labels) }) : ""].filter(Boolean).join(" · ");
     }
     case "edits": return v.edited === "edited" ? t("library.find.editedOnly") : v.edited === "unedited" ? t("library.find.uneditedOnly") : "";
-    case "kinds": return v.flags?.includes("raw") ? "RAW" : chosen(list);
+    case "kinds": return v.flags?.includes("raw") ? "RAW" : chosen(list, (kind) => kind === "VIDEO" ? t("library.video.plural") : kind);
     case "keywords": return chosen(list, server ? nameOf(names.tags) : keyword);
     case "cameras": return list.length ? chosen(list) : [v.make, v.model].filter(Boolean).join(" ");
     case "bodies": return chosen(list, bodyLabel);

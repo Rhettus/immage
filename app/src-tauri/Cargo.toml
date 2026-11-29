@@ -56,6 +56,8 @@ zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"] }
 tempfile = "3"
+httparse = "1"
+quick-xml = "0.42"
 
 # the main dispatch queue, to act after tao's own work there (preview_fullscreen;
 # already in the tree, via tao)

@@ -72,6 +72,14 @@ Failed assertions also exit 1. Signals clean up only the run's own process group
 reports and copied fixtures remain available. No automatic retries or reference
 acceptance are provided.
 
+## Video playback case
+
+Run `--case library-video` with approval and `ffmpeg` available. The runner
+generates a short H.264 MP4 in the copied fixture folder. The case checks muted
+hover playback and cleanup, single-click selection, double-click playback
+controls, rating persistence in a video sidecar, and navigation to a photo in
+the same lightbox.
+
 ## Local search and Find cases
 
 Find exists only in the grid, in the right-hand column (`.find-pop` in `aside.right`,

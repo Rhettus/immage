@@ -78,6 +78,10 @@ pub struct Asset {
     pub name: String,
     pub path: String,
     pub local_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_kind: Option<crate::typed_library::MediaKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video_metadata: Option<crate::video::VideoMetadata>,
     pub date: Option<String>,
     pub rating: i64,
     pub favorite: bool,

@@ -56,6 +56,10 @@ and Linux. **All builds are alpha; bugs are expected.**
 - [Mark selected photos](app/docs/library.md#rating-rejecting-and-labels) with stars,
   color labels, Pick and Reject from the bottom bar, or mark one grid tile from
   its thumbnail controls.
+- Browse and cull videos from folders, Immich search or morfPhoto catalogs.
+  Grid previews loop muted, and Culling Preview provides playback controls.
+  Find filters can match all videos or individual extensions.
+  [Library guide](app/docs/library.md#videos)
 - Open Library to [find photos](app/docs/library.md#find) with filters or
   optional Smart search. Use **Rating & flags → Picked** to find your shortlist
   or the adjacent **Rejected** button to hide or isolate rejects.

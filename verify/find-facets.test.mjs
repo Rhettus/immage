@@ -36,7 +36,8 @@ registerHooks({
   },
 });
 
-const { NO_FILTER, passes, facetsWithin, EXPOSURE } = await import('../app/src/filter.ts');
+const { NO_FILTER, passes, facets, facetsWithin, EXPOSURE } = await import('../app/src/filter.ts');
+const { fileExt, fileKind, kindsInclude } = await import('../app/src/library.ts');
 const { shownValues, MOST_USED } = await import('../app/src/libraryFacets.ts');
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/find-facets.json', import.meta.url));
@@ -120,6 +121,22 @@ test('the fixture the Rust tests read is what filter.ts gives', () => {
   assert.ok(want.cases[0].lists.kinds[0][0] === 'RAW');
   assert.ok(want.cases[0].lists.months.length > 3);
   assert.deepEqual(EXPOSURE, ['iso', 'aperture', 'focal', 'shutter']);
+});
+
+test('video file types aggregate and match both video and individual extension filters', () => {
+  const photos = build().slice(0, 8);
+  const extensions = ['MOV', 'MP4', 'M4V', 'MTS', 'M2TS', 'AVI', 'WebM', 'MKV'];
+  photos.forEach((photo, i) => { photo.filename = `clip.${extensions[i]}`; });
+
+  assert.deepEqual(photos.map((photo) => fileKind(photo.filename)), Array(8).fill('VIDEO'));
+  assert.deepEqual(photos.map((photo) => fileExt(photo.filename)), extensions.map((ext) => ext.toUpperCase()));
+  assert.ok(photos.every((photo) => kindsInclude(['VIDEO'], photo.filename)));
+  assert.ok(photos.every((photo) => passes(photo, { ...NO_FILTER, kinds: ['VIDEO'] })));
+  for (const photo of photos) {
+    assert.ok(kindsInclude([fileExt(photo.filename)], photo.filename));
+    assert.ok(passes(photo, { ...NO_FILTER, kinds: [fileExt(photo.filename)] }));
+  }
+  assert.deepEqual(facets(photos).kinds, [['VIDEO', 8], ...extensions.map((ext) => ext.toUpperCase()).sort((a, b) => a.localeCompare(b)).map((ext) => [ext, 1])]);
 });
 
 const items = (n) => Array.from({ length: n }, (_, i) => [`v${String(i).padStart(4, '0')}`, i % 7 + 1]);
