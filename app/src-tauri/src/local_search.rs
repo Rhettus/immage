@@ -223,7 +223,7 @@ impl ProviderMetadata {
         })
     }
 
-    fn vector_excluded(&self, path: &Path) -> bool {
+    pub(crate) fn vector_excluded(&self, path: &Path) -> bool {
         self.excluded_vector_scopes
             .iter()
             .any(|scope| path.starts_with(scope))

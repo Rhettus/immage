@@ -563,7 +563,9 @@ Find clears the search words and filters.
   **Set up in Preferences**, which opens Preferences > General at the Smart
   search (CLIP) card, and a close button that dismisses the tip for good. The
   tip also goes away by itself once the model is installed or all folders are
-  served by morfPhoto or Immich.
+  served by morfPhoto or Immich. When **All folders** combines remote and
+  local Smart Search, Immage skips reloading the morfPhoto catalog for folders
+  already covered by remote search.
 - **Analysis icon**: the icon at the end of the search box shows Smart
   search's background analysis of your photos, with the number of photos still
   waiting beside it (the exact number is in its tooltip; from 10,000 it is

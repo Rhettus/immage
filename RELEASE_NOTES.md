@@ -71,6 +71,9 @@ Improvements
 
 Performance
 
+- All folders Smart Search loads faster when morfPhoto and local CLIP serve
+  different folders. Immage skips reloading the NAS catalog for folders already
+  covered by remote search.
 - The disk cache in Performance preferences uses a shared limit and shows
   separate colors for standard thumbnails, edited previews, synced morfPhoto
   thumbnails, Immich thumbnails, and Immich originals.
