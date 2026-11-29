@@ -11,6 +11,8 @@ Improvements
   catalogs. Hover in the grid for a muted loop. Double-click for muted
   autoplay with audio and seek controls in Culling Preview. Use Find to filter
   all videos or individual extensions. Playback depends on the system decoder.
+- Start a full morfPhoto library rescan from Immage Accelerator preferences.
+- NAS activity shows separate counts for indexed photos and videos.
 - The bottom toolbar no longer has Undo, Redo or Culling Preview buttons.
   Use their existing Edit or View menu commands and shortcuts. Culling Preview
   is also available in the right sidebar in Grid view. Culling and Find sit
@@ -63,6 +65,8 @@ Performance
 
 Bug fixes
 
+- NAS activity distinguishes library totals from the file counts for individual
+  scan passes, including scans limited to recently changed folders.
 - Long History labels shorten with an ellipsis, and hover buttons stay
   inside the History card at the end of the row.
 - Centered the up and down arrows on the reorder buttons in Manage saved filters.

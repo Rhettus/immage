@@ -204,6 +204,7 @@ export const commands = {
 	videoMetadataSet: (imgid: number | null, assetId: string | null, fields: VideoMetadataPatch) => __TAURI_INVOKE<VideoMetadata>("video_metadata_set", { imgid, assetId, fields }),
 	morfPhotoStatus: () => __TAURI_INVOKE<MorfPhotoStatus>("morf_photo_status"),
 	morfPhotoMetrics: () => __TAURI_INVOKE<Value | null>("morf_photo_metrics"),
+	morfPhotoRescan: () => __TAURI_INVOKE<boolean>("morf_photo_rescan"),
 	morfPhotoThumbnail: (path: string) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path }),
 	morfPhotoSave: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_save", { settings, key }),
 	morfPhotoTest: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_test", { settings, key }),

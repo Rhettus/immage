@@ -36,6 +36,22 @@ pub(crate) async fn morf_photo_metrics(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn morf_photo_rescan(
+    state: State<'_, crate::AppState>,
+) -> Result<bool, String> {
+    let runtime = state.runtime.clone();
+    worker(move || {
+        let config = morf_photo::load(&runtime);
+        if !config.enabled {
+            return Err("Immage Accelerator is disabled".into());
+        }
+        config.rescan()
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn morf_photo_thumbnail(
     state: State<'_, crate::AppState>,
     caches: State<'_, crate::cache::Caches>,

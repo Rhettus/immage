@@ -708,8 +708,10 @@ chromatic aberrations: darktable deprecates its older defringe module.
 
 ## Immage Accelerator (Experimental)
 
-Set the server URL, key, and path mapping for indexed photos on a network
-share. See [Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
+Set the server URL, key, and path mapping for indexed photos and videos on a
+network share. Use **Rescan library now** to start a full scan on the NAS and
+expand **NAS activity** for catalog counts and scan progress. See
+[Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
 
 ## Immich
 

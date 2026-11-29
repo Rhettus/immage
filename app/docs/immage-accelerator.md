@@ -334,11 +334,18 @@ and Nikkor, Tamron and Viltrox names, which are spelled as darktable spells them
 
 ## Monitor NAS activity
 
-Open **Preferences → Immage Accelerator (Experimental)** and expand
-**NAS activity** to see scan progress, thumbnail counts, and CLIP coverage
-and failures. The panel refreshes about every 10 seconds while expanded. Each
-metric has its own row, with counts and statuses aligned at the end of the value
-column. The on-disk thumbnail count
+With Immage Accelerator enabled and saved, select **Rescan library now** in its
+Preferences tab to ask morfPhoto to recheck files and reread metadata across
+its configured library. The scan runs on the NAS in the background. If a scan
+is already running, wait for it to finish before requesting a full rescan.
+
+Expand **NAS activity** to see **Photos indexed** and **Videos indexed**, scan
+progress, thumbnail counts, and CLIP coverage and failures. The indexed counts
+cover files still present across the whole server library and require an updated
+morfPhoto server.
+Scan progress covers the files visited in the current or most recent pass,
+which can be a subset of the library. The panel refreshes about every 10 seconds
+while expanded. The on-disk thumbnail count
 is measured about every 30 seconds while thumbnail warming is available and
 includes files written before the last restart. The generated and checked counts
 reset on restart. Older servers may omit some counters.

@@ -211,6 +211,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::video::video_metadata_set,
         crate::morf_photo_cmds::morf_photo_status,
         crate::morf_photo_cmds::morf_photo_metrics,
+        crate::morf_photo_cmds::morf_photo_rescan,
         crate::morf_photo_cmds::morf_photo_thumbnail,
         crate::morf_photo_cmds::morf_photo_save,
         crate::morf_photo_cmds::morf_photo_test,

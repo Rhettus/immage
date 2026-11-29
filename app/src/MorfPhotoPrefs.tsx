@@ -31,8 +31,9 @@ export function MorfPhotoPrefs() {
   const [form, setForm] = useState<Settings | null>(null);
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(false);
-  const [busy, setBusy] = useState<"save" | "test" | "forget" | "choose" | null>(null);
+  const [busy, setBusy] = useState<"save" | "test" | "forget" | "choose" | "rescan" | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [rescanMessage, setRescanMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -80,7 +81,7 @@ export function MorfPhotoPrefs() {
     update({ url });
   }
 
-  async function run(action: NonNullable<typeof busy>) {
+  async function run(action: "save" | "test" | "forget" | "choose") {
     setBusy(action);
     setMessage(null);
     try {
@@ -110,6 +111,22 @@ export function MorfPhotoPrefs() {
           : action === "forget" ? "morfphoto.forgetFailed" : "morfphoto.saveFailed"),
         error: true,
       });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function rescanLibrary() {
+    setBusy("rescan");
+    setRescanMessage({ text: t("morfphoto.rescan.starting") });
+    try {
+      const accepted = await commands.morfPhotoRescan();
+      setRescanMessage({
+        text: t(accepted ? "morfphoto.rescan.accepted" : "morfphoto.rescan.alreadyRunning"),
+        error: !accepted,
+      });
+    } catch {
+      setRescanMessage({ text: t("morfphoto.rescan.failed"), error: true });
     } finally {
       setBusy(null);
     }
@@ -164,6 +181,14 @@ export function MorfPhotoPrefs() {
         </div>
       </PrefRow>
     </PrefCard>
+    {saved.settings.enabled && <PrefCard title={t("morfphoto.rescan.title")}>
+      <PrefRow label={t("morfphoto.rescan.label")} hint={t("morfphoto.rescan.hint")}>
+        <button className="btn" disabled={!!busy || changed} onClick={() => void rescanLibrary()}>
+          {busy === "rescan" ? t("morfphoto.rescan.starting") : t("morfphoto.rescan.button")}
+        </button>
+      </PrefRow>
+      {rescanMessage && <p role="status" className={`pref-hint${rescanMessage.error ? " warn" : ""}`}>{rescanMessage.text}</p>}
+    </PrefCard>}
     {saved.settings.enabled && <MorfPhotoMirror key={saved.settings.url} />}
     {saved.settings.enabled && <MorfPhotoMetrics key={saved.settings.url} />}
     {message && <div role="status" className={`prefs-status${message.error ? " warn" : ""}`}>{message.text}</div>}

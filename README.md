@@ -76,8 +76,9 @@ and Linux. **All builds are alpha; bugs are expected.**
 - Drag photos or [whole folders](app/docs/library.md#moving-and-copying-folders) onto another folder, including a mounted SMB share, to move or copy them along with their sidecars. Folder copies skip Finder’s `.DS_Store` and Windows Explorer’s `Thumbs.db`. See [macOS SMB troubleshooting](app/docs/library.md#troubleshooting-macos-smb-transfers) to capture transfer errors.
 - Browse indexed photos on mapped network shares with experimental
   [Immage Accelerator](app/docs/immage-accelerator.md) support, including camera thumbnails up
-  to 400 × 400 pixels for unedited originals, optional NAS Smart Search, and NAS progress in
-  Preferences → Immage Accelerator (Experimental).
+  to 400 × 400 pixels for unedited originals and optional NAS Smart Search.
+  Preferences → Immage Accelerator (Experimental) shows NAS photo and video
+  counts and lets you start a full library rescan.
 - [Export](app/docs/export.md) to a folder or an Immich album, with custom
   dimensions, borders and file-name templates.
 - Use [Edit In](app/docs/edit-in.md#open-photos-as-layers-in-photocraft) to open

@@ -1068,6 +1068,41 @@ impl Config {
         self.metrics_with_api(&mut api)
     }
 
+    pub(crate) fn rescan(&self) -> Result<bool, String> {
+        let mut api = self.client(None)?;
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid morfPhoto endpoint")?
+            .pop()
+            .extend(["index"]);
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .post(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .header(CONTENT_TYPE, "application/json")
+                    .timeout(REQUEST_TIMEOUT)
+                    .json(&json!({ "mode": "full" }))
+            })
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "morfPhoto rescan request timed out"
+                } else {
+                    "Could not reach morfPhoto to start a rescan"
+                }
+            })?;
+        if response.status() == StatusCode::CONFLICT {
+            return Ok(false);
+        }
+        if !response.status().is_success() {
+            return Err(format!(
+                "morfPhoto could not start a rescan (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+        Ok(true)
+    }
+
     fn metrics_with_api(&self, api: &mut Api) -> Result<Value, String> {
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
