@@ -42,6 +42,9 @@ Improvements
   save the film, paper and every film setting. Applying the preset turns the
   simulation on or off as the Film Simulation panel does, and Amount blends
   the film's sliders.
+- Use **Show overlay** or **O** in Heal to toggle coverage tint and yellow
+  controls for the spots shown on the photo. The tint stays visible after painting
+  while the overlay is on. Immage remembers the setting. **Shift+O** toggles the Fill and Blur color range overlay.
 
 Performance
 

@@ -18,9 +18,11 @@ const MODES = ["heal", "clone", "fill", "blur"] as const;
 const swatch = (c: [number, number, number] | null | undefined) =>
   c ? `rgb(${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(",")})` : "transparent";
 
-export function HealPanel({ tool, spots, selection, onSelect, show, visualize, disabled, fill, picking, renderSlider,
+export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay, onShowOverlay, visualize, disabled, fill, picking, renderSlider,
                             onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
+  showOverlay: boolean;
+  onShowOverlay: (show: boolean) => void;
   fill: FillSettings;                       // what the photo's fill and blur spots share
   picking: "color" | "range" | null;        // the eyedropper that is on, for a spot's color or the color range
   renderSlider: (c: Control, value: number, onChange: (v: number) => void) => React.ReactNode;
@@ -205,6 +207,11 @@ export function HealPanel({ tool, spots, selection, onSelect, show, visualize, d
             ))}
           </div>
         </div>
+        <label className="toggle">
+          <span>{t("fields.heal.showOverlay")}</span>
+          <input type="checkbox" className="switch" checked={show !== "never" && showOverlay}
+                 disabled={disabled || show === "never"} onChange={(e) => onShowOverlay(e.target.checked)} />
+        </label>
         <label className="toggle">
           <span>{t("fields.heal.visualize")}</span>
           <input type="checkbox" className="switch" checked={visualize !== null} disabled={disabled}

@@ -922,6 +922,11 @@ export default function App() {
     setShowSpotsState(v);
     settings.set("immage.healShowSpots", v);
   };
+  const [showSpotOverlay, setShowSpotOverlayState] = useState(() => settings.get("immage.healShowOverlay") !== "false");
+  const setShowSpotOverlay = (show: boolean) => {
+    setShowSpotOverlayState(show);
+    settings.set("immage.healShowOverlay", String(show));
+  };
   // bumped when the whole-image base is redrawn, for Visualize Spots
   const [baseTick, setBaseTick] = useState(0);
   const syncSpots = () => {
@@ -1894,13 +1899,21 @@ export default function App() {
   const zonesModeRef = useRef(false);
   zonesModeRef.current = rightMode === "zones" && !cropping;
   // the Heal panel's keys: Escape deselects, Delete removes the spot, [ and ]
-  // size the brush, A toggles Visualize Spots, H hides or shows the spots;
+  // size the brush, A toggles Visualize Spots, H toggles pins, and O toggles outlines;
   // true when the key was used
   const healModeRef = useRef(false);
   healModeRef.current = healMode && !cropping;
   const healKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
   healKeyRef.current = (e) => {
-    if (e.code === "KeyO" && rightOpen && spotRangeAvailable) { if (!e.repeat) toggleSpotRange(); return true; }
+    if (e.code === "KeyO") {
+      if (e.shiftKey) {
+        if (!rightOpen || !spotRangeAvailable) return false;
+        if (!e.repeat) toggleSpotRange();
+      } else if (!e.repeat && current && showSpots !== "never") {
+        setShowSpotOverlay(!showSpotOverlay);
+      }
+      return true;
+    }
     if (e.key === "Escape" && spotPick) { setSpotPick(null); return true; }
     if (e.key === "Escape" && spotSel !== null) { setSpotSel(null); return true; }
     if ((e.key === "Delete" || e.key === "Backspace") && spotSel !== null) { deleteSpot(); return true; }
@@ -7769,7 +7782,7 @@ export default function App() {
             {healMode && current && !cropping && !preview && full.current && (
               <div className="mask-box" ref={maskBox}>
                 <SpotOverlay boxRef={maskBox} image={full.current} region={shownRegion} spots={spots} selected={spotSel} selection={spotSelection} tool={spotTool}
-                             show={showSpots} visualize={visualize} base={baseCanvas} baseTick={baseTick} overlayColor={maskOverlayRgb(overlayColor)}
+                             show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} base={baseCanvas} baseTick={baseTick} overlayColor={maskOverlayRgb(overlayColor)}
                              picking={spotPick !== null} onPickPoint={(x, y) => void pickSpotPoint(x, y)}
                              onSelect={setSpotSel} onCreate={(sp) => void createSpot(sp)}
                              onChange={(next) => editSpots(next, "spot:drag")} />
@@ -8159,7 +8172,7 @@ export default function App() {
                         }} />
           )}
           {healMode && !cropping && (
-            <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={toggleSpotSelection} show={showSpots} visualize={visualize} disabled={!current}
+            <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={toggleSpotSelection} show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} disabled={!current}
                        fill={spotFill} picking={spotPick} onFill={editFill} onPick={setSpotPick}
                        fillHidden={fillHidden} onFillHidden={(hidden) => {
                          setFillHidden(hidden);
@@ -8167,7 +8180,7 @@ export default function App() {
                          session.current?.setFillPreviewHidden(hidden);
                        }}
                        rangePreviewPinned={spotRangePinned} onRangePreviewToggle={toggleSpotRange} onRangeHover={hoverSpotRange}
-                       onDeselect={() => setSpotSel(null)}
+                       onShowOverlay={setShowSpotOverlay} onDeselect={() => setSpotSel(null)}
                        renderSlider={(c, v, onChange) => (
                          <Slider key={c.id} control={c} value={v} neutral={c.neutral ?? 0} disabled={!current}
                                  values={values} onChange={onChange} />

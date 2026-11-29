@@ -21,11 +21,13 @@ circle where its feather starts, and the dot its center.
 
 While you press and drag, the area being healed shows in the mask overlay
 color, with the brush's outer circle guide following the pointer so you can
-see the brush size while painting. The overlay disappears when you release;
-the outer circle remains as the pointer guide while it is over the photo.
+see the brush size while painting. After you release, **Show overlay**
+keeps the visible spots’ coverage tinted. The outer circle continues to
+follow the pointer over the photo.
 
 Immage finds a source for the patch: the area that best matches the
-spot's surroundings. It shows as an outline linked to the spot.
+spot's surroundings. With **Show overlay** on, it shows as an outline
+linked to the spot.
 
 - Drag the spot to move it.
 - Drag the source to move just the source.
@@ -97,7 +99,7 @@ heal or clone spots. They apply to every fill and blur spot on the photo.
 - Hover over the **Limit to color** controls to see a yellow overlay across
   the photo. A stronger tint shows a stronger match. Click the eye to keep
   the overlay visible while you use the eyedropper or adjust the range.
-  Press **O** to show or hide the overlay.
+  Press **Shift+O** to show or hide the color range overlay.
   The preview shows where the colors match, even outside your spots. The
   fill or blur itself still applies only inside the spots.
 
@@ -117,12 +119,19 @@ spot.
 **Show spots** chooses which spots appear on the photo:
 
 - **Always**: every spot, each as a pin you can click to select.
-- **Selected**: only the selected spots and the active spot’s source.
+- **Selected**: only the selected spots.
 - **Never**: no spots, to judge the retouch, such as on skin.
 
 H hides the spots, and pressing it again brings back your earlier choice.
 A hidden spot can't be clicked, so clicking there heals a new spot. The
 choice is remembered.
+
+**Show overlay** is on by default. It shows the coverage tint and size
+outlines for every spot under **Always**, or for each selected spot under
+**Selected**. The active spot also shows its source and destination controls.
+Press **O** to hide these overlays while keeping visible pins selectable. The brush cursor and painting preview stay visible.
+**Show overlay** is unavailable while **Show spots** is set to **Never**.
+Immage remembers your overlay setting and uses it when you show spots again.
 
 ## Visualize Spots
 
@@ -139,5 +148,7 @@ out. **Threshold** sets how much shows.
 | Space-drag | Pan a zoomed-in photo, without moving a spot |
 | A | Visualize spots |
 | H | Hide the spots, or show them again |
+| O | Toggle the spot overlay |
+| Shift+O | Toggle the Fill and Blur color range overlay |
 | Delete | Remove the selected spots |
 | Esc | Cancel the eyedropper or clear the selection |
