@@ -594,7 +594,7 @@ impl Mirror {
         cursor: &mut String,
         should_yield: impl Fn() -> bool,
     ) -> Result<(), String> {
-        use crate::morf_photo::{offline_thumbnail_name, sha256_hex, ThumbnailOutcome};
+        use crate::morf_photo::{offline_thumbnail_name, offline_thumbnail_stamp, ThumbnailOutcome};
 
         let Some(scope) = config.offline_thumbnail_scope() else { return Ok(()) };
         let catalog = meta_get(conn, "catalog_id").map_err(|e| e.to_string())?.unwrap_or_default();
@@ -614,7 +614,10 @@ impl Mirror {
                     return Ok(());
                 }
                 let name = offline_thumbnail_name(&scope, &path);
-                let stamp = sha256_hex(&format!("{catalog}\0{size:?}\0{mtime:?}\0{sidecar:?}"));
+                let stamp = offline_thumbnail_stamp(
+                    &path,
+                    &format!("{catalog}\0{size:?}\0{mtime:?}\0{sidecar:?}"),
+                );
                 let stamp: &[u8; 64] = stamp.as_bytes().try_into().expect("SHA-256 hex length");
                 if !cache.prefix_matches(&name, stamp) {
                     match api.thumbnail_with_etag(&path, None) {
@@ -2507,11 +2510,20 @@ mod tests {
             item(2, 2, "/photos/sub/b.jpg", vec![version(0, 0, &[])]),
         ], (10, i64::MAX), true);
 
+        let raw = Path::new(&config.local_path).join("a.ARW");
+        let scope = config.offline_thumbnail_scope().unwrap();
+        let old_name = crate::morf_photo::offline_thumbnail_name(&scope, "/photos/a.ARW");
+        let mut old_thumbnail = vec![b'a'; 64];
+        old_thumbnail.extend_from_slice(&jpeg);
+        cache.write(&old_name, &old_thumbnail).unwrap();
+        assert!(config.offline_thumbnail(&raw, &cache).is_none());
+
         let mut api = config.client(Some("key")).unwrap();
         let mut cursor = String::new();
         for _ in 0..2 {
             m.sync_thumbnails(&w.conn, &config, &mut api, &cache, &mut cursor, || false).unwrap();
         }
+        assert_eq!(config.offline_thumbnail(&raw, &cache).as_deref(), Some(&jpeg[..]));
         first.assert();
         second.assert();
         drop(server);

@@ -80,6 +80,15 @@ pub(crate) fn offline_thumbnail_name(scope: &str, server_path: &str) -> String {
     format!("{}.thumb", sha256_hex(&format!("{scope}\0{server_path}")))
 }
 
+// Older RAW previews can be sideways even when their source metadata is unchanged.
+pub(crate) fn offline_thumbnail_stamp(server_path: &str, key: &str) -> String {
+    let mut stamp = sha256_hex(key);
+    if crate::search_filters::is_raw_file(server_path) {
+        stamp.replace_range(..1, "r");
+    }
+    stamp
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Credential {
     pub origin: String,
@@ -571,6 +580,9 @@ impl Config {
         let scope = self.offline_thumbnail_scope()?;
         let server_path = self.server_folder(path).ok()?;
         let mut bytes = cache.read(&offline_thumbnail_name(&scope, &server_path))?;
+        if crate::search_filters::is_raw_file(&server_path) && !bytes.starts_with(b"r") {
+            return None;
+        }
         let jpeg = bytes.get(64..)?;
         if !jpeg.starts_with(&[0xff, 0xd8]) {
             return None;

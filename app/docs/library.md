@@ -415,7 +415,9 @@ displays. The existing thumbnail stays visible while a larger one loads.
 Larger thumbnails are cached automatically, so existing libraries need
 no cache reset or rescan. Photos served by morfPhoto use larger previews
 when the server supports them. Older servers and offline browsing can
-continue to show the standard thumbnail.
+continue to show the standard thumbnail. With offline thumbnail sync enabled,
+Immage refreshes older RAW previews in the background to pick up corrected
+orientation from morfPhoto.
 
 The filmstrip under the photo shows the open folder, in the order the
 photos were taken. Photos taken at the same moment, such as a raw and its
