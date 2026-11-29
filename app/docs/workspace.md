@@ -237,6 +237,9 @@ settings](history-and-sync.md).
 
 ## Messages in the corners of the photo
 
+Opening or refreshing a folder finishes quietly. If Immage falls back to a
+local copy of the catalog, a notice appears at the bottom right.
+
 The status text at the bottom right and the notices at the bottom left (a
 finished export, a save error, "The engine keeps stopping") fade away after 15
 seconds. Rest the pointer on one to keep it; it fades 15 seconds after you move

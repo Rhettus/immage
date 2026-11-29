@@ -3581,11 +3581,11 @@ export default function App() {
       updateImages(sorted);
       // the server did not answer: say the photos are the local copy
       const shown = source as FolderSource | null;
-      const localCopy = shown?.localCopy ? shown : null;
-      setStatus(localCopy
-        ? t("app.status.localCatalog", {
-            time: localCopy.syncedAt ? formatDate(localCopy.syncedAt * 1000, { dateStyle: "medium", timeStyle: "short" }) : "-" })
-        : t("app.status.photoCount", { count: list.length }));
+      if (shown?.localCopy) {
+        setStatus(t("app.status.localCatalog", {
+          time: shown.syncedAt ? formatDate(shown.syncedAt * 1000, { dateStyle: "medium", timeStyle: "short" }) : "-",
+        }));
+      }
       if (!again) saveLibrary({ recent: [dir, ...(loadLibrary().recent ?? []).filter((d) => d !== dir)].slice(0, 10) });
       return sorted;
     } catch (e) {

@@ -94,6 +94,7 @@ Performance
 
 Bug fixes
 
+- Remove the photo-count pop-up after opening or refreshing a folder.
 - Let panoramas share Justified rows when there is room for nearby photos.
 - Align Pick and Clear pick with Reject in the photo context menu.
 - Refresh previously synced morfPhoto RAW thumbnails to correct sideways previews.
