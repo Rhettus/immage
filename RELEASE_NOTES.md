@@ -20,6 +20,10 @@ Improvements
   all videos or individual extensions. Playback depends on the system decoder.
 - Start a full morfPhoto library rescan from Immage Accelerator preferences.
 - NAS activity shows separate counts for indexed photos and videos.
+- Opt in to **Sync thumbnails for offline browsing** in Immage Accelerator to
+  download mapped-catalog thumbnails in the background. Previously synced
+  previews remain available when the share is offline. The Cache panel marks
+  synced thumbnails in purple and keeps them outside the normal eviction limit.
 - The bottom toolbar no longer has Undo, Redo or Culling Preview buttons.
   Use their existing Edit or View menu commands and shortcuts. Culling Preview
   is also available in the right sidebar in Grid view. Culling and Find sit

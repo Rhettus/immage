@@ -790,6 +790,7 @@ pub(crate) mod tests {
     pub(crate) fn config() -> Config {
         Config {
             enabled: true,
+            sync_thumbnails: false,
             url: "http://nas.example:8080".into(),
             server_path: "/photos".into(),
             local_path: "/mnt/photos".into(),

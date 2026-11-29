@@ -11,6 +11,7 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -66,6 +67,13 @@ impl DiskCache {
         let bytes = std::fs::read(&path).ok()?;
         touch(&path);
         Some(bytes)
+    }
+
+    pub(crate) fn prefix_matches(&self, name: &str, prefix: &[u8; 64]) -> bool {
+        let Some(path) = self.path(name) else { return false };
+        let mut stored = [0; 64];
+        std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut stored)).is_ok()
+            && &stored == prefix
     }
 
     // `name` becomes the photo's known thumbnail (known_name()); written
@@ -631,6 +639,7 @@ pub struct Caches {
     pub immich_thumbs: Arc<DiskCache>,
     pub immich_originals: Arc<DiskCache>,
     pub morfphoto_thumbs: Arc<DiskCache>,
+    pub morfphoto_offline: Arc<DiskCache>,
 }
 
 // the limits until Preferences sends its own, the same as its defaults
@@ -650,6 +659,7 @@ pub struct Limits {
 pub struct Usage {
     pub thumbs: u64,
     pub thumbs_edited: u64,
+    pub morfphoto_thumbs: u64,
     pub immich_thumbs: u64,
     pub immich_originals: u64,
 }
@@ -663,6 +673,8 @@ impl Caches {
             immich_thumbs: DiskCache::new(root.join("immich-thumbs"), l.immich_thumbs, true),
             immich_originals: DiskCache::new(root.join("immich-originals"), l.immich_originals, false),
             morfphoto_thumbs: DiskCache::new(root.join("morfphoto-thumbs"), 256 * MB, true),
+            // A complete offline collection must survive LRU eviction.
+            morfphoto_offline: DiskCache::new(root.join("morfphoto-offline"), u64::MAX, true),
         }
     }
 

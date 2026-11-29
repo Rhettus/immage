@@ -9,7 +9,7 @@ import { commands, type Limits, type Usage } from "./commands";
 import { Trash } from "lucide-react";
 import { PrefCard, PrefRow } from "./PrefsUI";
 import { settings } from "./settings";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 
 type Which = keyof Limits;
 
@@ -44,7 +44,9 @@ export function applyCacheLimits(limits = loadLimits()) {
   commands.cacheLimits(limits).catch(() => {});
 }
 
-const size = (n: number) => (n >= GB ? `${+(n / GB).toFixed(1)} ${t("unit.gb")}` : `${Math.round(n / MB)} ${t("unit.mb")}`);
+const size = (n: number) => n >= GB
+  ? `${formatNumber(n / GB, { maximumFractionDigits: 1 })} ${t("unit.gb")}`
+  : `${formatNumber(Math.round(n / MB))} ${t("unit.mb")}`;
 
 // a cache past nine tenths is full and letting its oldest entries go to
 // make room: cache.rs evicts down to that, so one in use sits above it
@@ -52,13 +54,15 @@ const FULL = 0.9;
 
 // `edited` is the part of `used` that is edited photos' previews, drawn as
 // a second segment at the start of the bar
-function UsageBar({ used, limit, title, edited = 0 }: { used: number | null; limit: number; title: string; edited?: number }) {
-  const part = used === null ? 0 : Math.min(1, used / limit);
+function UsageBar({ used, limit, title, edited = 0, morfphoto = 0 }: { used: number | null; limit: number; title: string; edited?: number; morfphoto?: number }) {
+  const part = used === null ? 0 : Math.min(1, used / (limit + morfphoto));
   const share = used ? Math.min(1, edited / used) : 0;
+  const morfphotoShare = used ? Math.min(1, morfphoto / used) : 0;
   return (
-    <span className={`cache-bar${used !== null && used >= FULL * limit ? " full" : ""}`} title={title}>
+    <span className={`cache-bar${used !== null && used - morfphoto >= FULL * limit ? " full" : ""}`} title={title}>
       <span style={{ width: `${part * 100}%` }}>
         {share > 0 && <span className="cache-edited" style={{ width: `${share * 100}%` }} />}
+        {morfphotoShare > 0 && <span className="cache-morfphoto" style={{ width: `${morfphotoShare * 100}%` }} />}
       </span>
     </span>
   );
@@ -78,14 +82,15 @@ export function CachePrefs() {
   };
   // what the cache holds of its limit, then what it is for
   const tip = (which: Which, hint: string) =>
-    `${usage ? t("cache.usage", { used: size(usage[which]), limit: size(limits[which]) }) : t("cache.measuring")}. ${hint}`;
+    `${usage ? t("cache.usage", { used: size(usage[which] - (which === "thumbs" ? usage.morfphotoThumbs : 0)), limit: size(limits[which]) }) : t("cache.measuring")}. ${hint}`;
   return (
     <PrefCard title={t("cache.title")}>
       <div className="cache-rows">
         {ROWS.map(([which, id, label, hint]) => (
-          <PrefRow key={which} id={id} label={label} summary={usage ? t("cache.usage", { used: size(usage[which]), limit: size(limits[which]) }) : t("cache.measuring")} hint={hint}>
+          <PrefRow key={which} id={id} label={label} summary={usage ? t("cache.usage", { used: size(usage[which] - (which === "thumbs" ? usage.morfphotoThumbs : 0)), limit: size(limits[which]) }) : t("cache.measuring")} hint={hint}>
             <UsageBar used={usage?.[which] ?? null} limit={limits[which]} title={tip(which, hint)}
-                      edited={which === "thumbs" ? usage?.thumbsEdited : 0} />
+                      edited={which === "thumbs" ? usage?.thumbsEdited : 0}
+                      morfphoto={which === "thumbs" ? usage?.morfphotoThumbs : 0} />
             <select className="field cache-size" value={limits[which]} onChange={(e) => choose(which, Number(e.target.value))}>
               {[...new Set([...SIZES[which], limits[which]])].sort((a, b) => a - b)
                 .map((v) => <option key={v} value={v}>{size(v)}</option>)}
@@ -98,6 +103,11 @@ export function CachePrefs() {
         {usage && usage.thumbsEdited > 0 && (
           <div className="cache-edited-note" title={t("cache.edited.hint")}>
             <span className="cache-edited-swatch" />{t("cache.edited", { size: size(usage.thumbsEdited) })}
+          </div>
+        )}
+        {usage && usage.morfphotoThumbs > 0 && (
+          <div className="cache-morfphoto-note" title={t("cache.morfphoto.hint")}>
+            <span className="cache-morfphoto-swatch" />{t("cache.morfphoto", { size: size(usage.morfphotoThumbs) })}
           </div>
         )}
       </div>

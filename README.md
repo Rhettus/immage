@@ -78,6 +78,8 @@ and Linux. **All builds are alpha; bugs are expected.**
 - Browse indexed photos on mapped network shares with experimental
   [Immage Accelerator](app/docs/immage-accelerator.md) support, including camera thumbnails up
   to 400 × 400 pixels for unedited originals and optional NAS Smart Search.
+  Opt in to background thumbnail syncing to browse previously synced previews
+  while the share is offline. Opening the original still requires the share.
   Preferences → Immage Accelerator (Experimental) shows NAS photo and video
   counts and lets you start a full library rescan.
 - [Export](app/docs/export.md) to a folder or an Immich album, with custom

@@ -93,7 +93,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     let Early { known, listing, scope, config } = early;
     if let Some(known) = known {
         let _ = app.emit("folder-progress", json!({ "token": token, "done": 0, "total": 0, "images": [],
-                                                    "known": known }));
+                                                    "known": known, "syncedThumbnails": config.sync_thumbnails }));
     }
     // the copy served this read, or will stand in for it: have the sync catch up
     let mut mirror = listing.zip(scope);
@@ -1614,10 +1614,20 @@ pub(crate) async fn thumb_cached(state: State<'_, AppState>, caches: State<'_, C
 // may be of the photo as it was. thumb_cached() is the one to trust
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn thumb_known(caches: State<'_, Caches>, path: String, version: i64, size: u32) -> Result<bindings::Frame, String> {
+pub(crate) async fn thumb_known(state: State<'_, AppState>, caches: State<'_, Caches>,
+    path: String, version: i64, size: u32, morfphoto: Option<bool>) -> Result<bindings::Frame, String> {
     let thumbs = caches.thumbs.clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || thumbs.read_known(Path::new(&path), version, size))
-        .await.map_err(|e| e.to_string())?;
+    let offline = caches.morfphoto_offline.clone();
+    let runtime = state.runtime.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        if version == 0 && morfphoto.unwrap_or(false) {
+            if let Some(jpeg) = crate::morf_photo::load(&runtime).offline_thumbnail(path, &offline) {
+                return Some(jpeg);
+            }
+        }
+        thumbs.read_known(path, version, size)
+    }).await.map_err(|e| e.to_string())?;
     Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
 }
 
@@ -1639,9 +1649,17 @@ pub(crate) async fn cache_limits(caches: State<'_, Caches>, limits: cache::Limit
 #[specta::specta]
 pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usage, String> {
     let (a, b, c) = (caches.thumbs.clone(), caches.immich_thumbs.clone(), caches.immich_originals.clone());
+    let offline = caches.morfphoto_offline.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (thumbs, thumbs_edited) = a.usage_split();
-        cache::Usage { thumbs, thumbs_edited, immich_thumbs: b.usage(), immich_originals: c.usage() }
+        let morfphoto_thumbs = offline.usage();
+        cache::Usage {
+            thumbs: thumbs + morfphoto_thumbs,
+            thumbs_edited,
+            morfphoto_thumbs,
+            immich_thumbs: b.usage(),
+            immich_originals: c.usage(),
+        }
     }).await.map_err(|e| e.to_string())
 }
 
@@ -1649,15 +1667,20 @@ pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usag
 // edited original stays
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn cache_clear(caches: State<'_, Caches>, which: String) -> Result<(), String> {
+pub(crate) async fn cache_clear(state: State<'_, AppState>, caches: State<'_, Caches>, which: String) -> Result<(), String> {
     let c = caches.by_name(&which).ok_or_else(|| format!("no cache {which}"))?.clone();
-    let morf = (which == "thumbs").then(|| caches.morfphoto_thumbs.clone());
+    let morf = (which == "thumbs").then(|| (caches.morfphoto_thumbs.clone(), caches.morfphoto_offline.clone()));
     tauri::async_runtime::spawn_blocking(move || {
         c.clear();
-        if let Some(morf) = morf {
+        if let Some((morf, offline)) = morf {
             morf.clear();
+            offline.clear();
         }
-    }).await.map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?;
+    if which == "thumbs" {
+        state.mirror.kick();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1793,6 +1816,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let config = crate::morf_photo::Config {
             enabled: false,
+            sync_thumbnails: false,
             server_path: "/srv/photos/".into(),
             local_path: temp.path().to_str().unwrap().into(),
             ..crate::morf_photo::Config::default()
@@ -2195,6 +2219,7 @@ mod tests {
         use crate::mirror_overrides::{FieldOverride, Overrides};
         let config = crate::morf_photo::Config {
             enabled: true,
+            sync_thumbnails: false,
             url: "http://nas.example:8080".into(),
             server_path: "/photos/".into(),
             local_path: "/mnt/photos".into(),

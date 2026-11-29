@@ -68,9 +68,15 @@ struct CachedSubfolders {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Config {
     pub enabled: bool,
+    #[serde(default)]
+    pub sync_thumbnails: bool,
     pub url: String,
     pub server_path: String,
     pub local_path: String,
+}
+
+pub(crate) fn offline_thumbnail_name(scope: &str, server_path: &str) -> String {
+    format!("{}.thumb", sha256_hex(&format!("{scope}\0{server_path}")))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -256,7 +262,7 @@ pub(crate) fn encode_plus_query(url: &mut Url) {
     }
 }
 
-fn sha256_hex(input: &str) -> String {
+pub(crate) fn sha256_hex(input: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(input.as_bytes());
     hasher
@@ -534,6 +540,26 @@ impl Config {
         }
         let mut api = self.client(None).ok()?;
         self.thumbnail_cached_with_api(path, cache, &mut api)
+    }
+
+    pub(crate) fn offline_thumbnail_scope(&self) -> Option<String> {
+        let endpoint = self.endpoint().ok()?;
+        Some(format!("{endpoint}\0{}", self.server_root()))
+    }
+
+    pub(crate) fn offline_thumbnail(&self, path: &Path, cache: &DiskCache) -> Option<Vec<u8>> {
+        if !(self.enabled && self.sync_thumbnails && clean_local(path)) {
+            return None;
+        }
+        let scope = self.offline_thumbnail_scope()?;
+        let server_path = self.server_folder(path).ok()?;
+        let mut bytes = cache.read(&offline_thumbnail_name(&scope, &server_path))?;
+        let jpeg = bytes.get(64..)?;
+        if !jpeg.starts_with(&[0xff, 0xd8]) {
+            return None;
+        }
+        bytes.drain(..64);
+        Some(bytes)
     }
 
     fn thumbnail_cached_with_api(
@@ -1311,7 +1337,7 @@ pub(crate) enum PageOutcome {
     },
 }
 
-enum ThumbnailOutcome {
+pub(crate) enum ThumbnailOutcome {
     NotModified,
     // the request did not get through: the copy kept here stands in
     Unreachable,
@@ -1360,7 +1386,7 @@ impl Api {
         }
     }
 
-    fn thumbnail_with_etag(
+    pub(crate) fn thumbnail_with_etag(
         &mut self,
         server_path: &str,
         if_none_match: Option<&str>,
@@ -1973,6 +1999,7 @@ mod tests {
             server_path: "/srv/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         // No physical directory or original is needed to construct the listing.
         let folder = temp.path().join("June + July");
@@ -2033,6 +2060,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let list = |config: &Config| {
             config.list_with_api(
@@ -2116,6 +2144,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let gzipped = config
             .list_with_api(
@@ -2201,6 +2230,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("key")).unwrap();
         config.catalog_available_with_api(temp.path(), &mut api).unwrap();
@@ -2263,6 +2293,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: photos_dir.to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
 
         // 1. Cold miss writes cache
@@ -2425,6 +2456,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
         let mut batches = Vec::new();
@@ -2503,6 +2535,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
         let err = config
@@ -2564,6 +2597,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
         let mut totals = Vec::new();
@@ -2609,6 +2643,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         clear_caches(None);
         let mut api = config.client(Some("k")).unwrap();
@@ -2659,6 +2694,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().join("mount").to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
 
@@ -2716,6 +2752,7 @@ mod tests {
             server_path: "/srv/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
         config.catalog_available_with_api(temp.path(), &mut api).unwrap();

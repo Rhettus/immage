@@ -12,8 +12,8 @@ import { MorfPhotoMirror } from "./MorfPhotoMirror";
 type Status = Awaited<ReturnType<typeof commands.morfPhotoStatus>>;
 type Settings = Required<Status["settings"]>;
 
-function formSettings({ enabled = false, url = "", serverPath = "", localPath = "" }: Status["settings"]): Settings {
-  return { enabled, url, serverPath, localPath };
+function formSettings({ enabled = false, url = "", serverPath = "", localPath = "", syncThumbnails = false }: Status["settings"]): Settings {
+  return { enabled, url, serverPath, localPath, syncThumbnails };
 }
 
 function origin(url: string) {
@@ -139,6 +139,10 @@ export function MorfPhotoPrefs() {
       <PrefRow id="Use morfPhoto" label={t("morfphoto.enable")}>
         <PrefSwitch checked={form.enabled} onChange={enabled => update({ enabled })} disabled={!!busy}
                     aria-label={t("morfphoto.enable")} />
+      </PrefRow>
+      <PrefRow label={t("morfphoto.syncThumbnails")} hint={t("morfphoto.syncThumbnailsHint")}>
+        <PrefSwitch checked={form.syncThumbnails} onChange={syncThumbnails => update({ syncThumbnails })} disabled={!!busy}
+                    aria-label={t("morfphoto.syncThumbnails")} />
       </PrefRow>
       <PrefRow label={t("immich.row.url")} hint={/^http:\/\//i.test(settings.url)
         ? <span className="warn">{t("immich.row.url.hint")}</span> : undefined}>

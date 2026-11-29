@@ -76,9 +76,11 @@ Open the **Folders** card in the **Library** panel.
   gets a red dot and its folders can't be opened or browsed, and nothing in
   them is changed. The dot turns green and the folders are read again once the
   share is mounted. With morfPhoto and Immage Accelerator on, the folders
-  instead list their photos from Immage's local copy of the morfPhoto catalog,
-  each with a small red dot; those photos can't be opened until the share is
-  mounted (see [Immage Accelerator](immage-accelerator.md#local-catalog)).
+  instead list their photos from Immage's local copy of the morfPhoto catalog.
+  Photos on the disconnected share show a small red dot. Enable **Sync
+  thumbnails for offline browsing** in Immage Accelerator preferences to see
+  previously synced previews in these folders. Mount the share to open the
+  originals. See [Offline thumbnail browsing](immage-accelerator.md#offline-thumbnail-browsing).
 - A folder on a slow share fills in gradually. Opening another folder, or a
   photo from your own drive, doesn't wait for it: the share's reading stops
   after the file it is on. Photos you opened before appear straight away from

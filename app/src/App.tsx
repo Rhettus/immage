@@ -3520,13 +3520,13 @@ export default function App() {
     folderEdits.current.add(edits);
     try {
       setReading({ done: 0, total: 0, files, listed, known });
-      const list = await openFolder(dir, includeSubRef.current, [...hiddenRef.current], (batch, done, total, all, last) => {
+      const list = await openFolder(dir, includeSubRef.current, [...hiddenRef.current], (batch, done, total, all, last, syncedThumbnails) => {
         // an Immich search took the filmstrip while this was read
         if (immichRef.current) return;
         // a refresh's photos are on show already
         if (last && !again) {
           known = last;
-          loader.current!.request(byCaptureTime(known).map(knownKey));
+          loader.current!.requestKnown(byCaptureTime(known), syncedThumbnails);
         }
         if (all) {
           files = all;

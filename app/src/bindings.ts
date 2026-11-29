@@ -62,7 +62,7 @@ export const commands = {
 	thumb: (imgid: number, size: number, path: string | null, version: number | null, proof: boolean | null, foreground: boolean | null, preview: PreviewKinds | null, background: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb", { imgid, size, path, version, proof, foreground, preview, background }),
 	thumbThreads: (threads: number) => __TAURI_INVOKE<null>("thumb_threads", { threads }),
 	thumbCached: (path: string, version: number, size: number, preferSource: boolean | null, cameraPreview: boolean | null, editedPreview: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_cached", { path, version, size, preferSource, cameraPreview, editedPreview }),
-	thumbKnown: (path: string, version: number, size: number) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size }),
+	thumbKnown: (path: string, version: number, size: number, morfphoto: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size, morfphoto }),
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
@@ -424,6 +424,7 @@ export type CombineMember = {
 
 export type Config = {
 	enabled: boolean,
+	syncThumbnails?: boolean,
 	url: string,
 	serverPath: string,
 	localPath: string,
@@ -1544,6 +1545,7 @@ export type UprightReply = {
 export type Usage = {
 	thumbs: number,
 	thumbsEdited: number,
+	morfphotoThumbs: number,
 	immichThumbs: number,
 	immichOriginals: number,
 };

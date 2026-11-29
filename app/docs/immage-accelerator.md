@@ -22,6 +22,30 @@ exporting, and renders thumbnails for edits and virtual copies locally.
 Optional server-side CLIP lets clients share an analysis index for Smart
 Search, too.
 
+### Offline thumbnail browsing
+
+In **Preferences → Immage Accelerator (Experimental)**, turn on **Sync
+thumbnails for offline browsing** to keep the server's thumbnails for the
+photos in the mapped catalog on this computer. The switch is off by default
+and is remembered when you restart Immage. Save the setting to start syncing.
+Thumbnails are downloaded and refreshed in the background as the catalog syncs; this can use
+additional disk space and network bandwidth. The cache's usage bar marks this
+thumbnail data separately from other library thumbnails. Immage uses the JPEGs
+the server has available, so some catalog items may not have a synced preview.
+Downloads pause when the thumbnail cache's disk runs low on free space.
+Use **Clear** in Cache preferences or **Forget** in the Accelerator preferences
+to remove the offline copies. Clearing them while the switch remains on lets
+background sync refill the cache. Changing servers or the mapped server folder
+starts syncing thumbnails for the new mapping.
+
+When the mapped share is disconnected, Immage can still show the catalog and
+the thumbnails already synced for offline browsing. The originals still require
+the mapped photo source to be mounted, and edits or virtual copies need that
+source unless their rendered thumbnail is already cached locally. Selecting an
+offline photo does not open it. Reconnect the share to open or edit the photo.
+Turning the switch off stops future thumbnail syncing; it does not remove
+thumbnails until the relevant cache is cleared.
+
 ## Where your photo data lives
 
 Your original photos stay on the photo share, and their XMP sidecars remain
@@ -313,9 +337,11 @@ server's values.
 While the mapped share is not mounted or is not answering, its photos still
 show from the local copy, each with a small red dot (the red of the drive's
 offline dot) and the tooltip **Photo's drive is offline**. Their thumbnails
-come from Immage's or morfPhoto's caches, or stay empty. Clicking such a photo
-selects it but does not open it, and the status bar says the photo is on an
-offline drive. Open it once the share is connected again.
+come from the offline-browsing cache when that option is enabled and a synced
+thumbnail exists; otherwise they come from Immage's or morfPhoto's existing
+caches, or stay empty. Clicking such a photo selects it but does not open it,
+and the status bar says the photo is on an offline drive. Open it once the
+share is connected again.
 
 ### Find reads the local copy
 

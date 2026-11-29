@@ -499,6 +499,12 @@ empties one.
   are kept longest when the cache is trimmed, up to half the limit; beyond that
   they go with the other thumbnails, oldest first. Raise the limit to keep more.
   **Clear** empties them too.
+- When **Sync thumbnails for offline browsing** is enabled in **Immage
+  Accelerator (Experimental)**, the bar marks synced morfPhoto thumbnails with
+  a separate color. They are retained separately from the configurable
+  library-thumbnail eviction limit and are removed by its **Clear** button or
+  by **Forget** in the Accelerator preferences. If cleared while syncing is enabled,
+  the background sync downloads them again.
 - **Immich thumbnails**: search results scrolled through. 512 MB by
   default.
 - **Immich originals**: photos opened from Immich. One you have edited is
@@ -709,9 +715,13 @@ chromatic aberrations: darktable deprecates its older defringe module.
 ## Immage Accelerator (Experimental)
 
 Set the server URL, key, and path mapping for indexed photos and videos on a
-network share. Use **Rescan library now** to start a full scan on the NAS and
-expand **NAS activity** for catalog counts and scan progress. See
-[Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
+network share. **Sync thumbnails for offline browsing** is off by default;
+turn it on to download thumbnails for the mapped catalog in the background so
+previously synced photos can still be browsed when the share is disconnected.
+Opening the original still requires the share. Use **Rescan library now** to
+start a full scan on the NAS and expand **NAS activity** for catalog counts and
+scan progress. See [Immage Accelerator](immage-accelerator.md) for setup and
+fallback behavior.
 
 ## Immich
 

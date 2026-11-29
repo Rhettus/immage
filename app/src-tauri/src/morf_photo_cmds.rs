@@ -61,9 +61,12 @@ pub(crate) async fn morf_photo_thumbnail(
     state.tagged.mark_active();
     let runtime = state.runtime.clone();
     let cache = caches.morfphoto_thumbs.clone();
+    let offline = caches.morfphoto_offline.clone();
     let jpeg = worker(move || {
-        Ok(morf_photo::load(&runtime)
-            .thumbnail_cached(Path::new(&path), &cache)
+        let config = morf_photo::load(&runtime);
+        let path = Path::new(&path);
+        Ok(config.offline_thumbnail(path, &offline)
+            .or_else(|| config.thumbnail_cached(path, &cache))
             .unwrap_or_default())
     })
     .await?;
@@ -187,6 +190,7 @@ pub(crate) async fn morf_photo_forget(
 ) -> Result<(), String> {
     let runtime = state.runtime.clone();
     let thumbs = caches.morfphoto_thumbs.clone();
+    let offline = caches.morfphoto_offline.clone();
     worker(move || {
         let mut settings = morf_photo::load(&runtime);
         settings.enabled = false;
@@ -194,9 +198,10 @@ pub(crate) async fn morf_photo_forget(
         app.state::<crate::settings::Settings>()
             .set(SETTINGS, &saved)?;
         morf_photo::clear_caches(Some(&runtime));
-        thumbs.clear();
-        // the local catalog goes with the key; the sync thread empties it
+        // The local catalog goes with the key; the sync thread empties it.
         app.state::<crate::AppState>().mirror.request_reset();
+        thumbs.clear();
+        offline.clear();
         app.state::<crate::AppState>().clip_providers.invalidate_morfphoto();
         crate::clip_providers::refresh_share_roots(&app, &runtime);
         match morf_photo::entry()?.delete_credential() {

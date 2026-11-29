@@ -367,9 +367,10 @@ fn main() {
             let clip_models = Arc::new(clip_models::Models::new(runtime.join("clip-models")));
             let clip_providers = Arc::new(clip_providers::ProbeCache::new());
             // yields to the user's photo work (Tagged::quiet_for); the thread opens the file
+            let caches = Caches::new(&app.path().app_cache_dir()?);
             let mirror = {
                 let tagged = engine.tagged();
-                morf_mirror::Mirror::start(&runtime, move || tagged.quiet_for())
+                morf_mirror::Mirror::start(&runtime, caches.morfphoto_offline.clone(), move || tagged.quiet_for())
             };
             {
                 // the sync thread calls this with no lock held
@@ -433,7 +434,7 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::spawn(move || handle.state::<plugins::Plugins>().drain_jobs());
             app.manage(support_bundle::BundleState::default());
-            app.manage(Caches::new(&app.path().app_cache_dir()?));
+            app.manage(caches);
             // Build the configured pages only after every command dependency
             // is managed, including on platforms where Tauri normally creates
             // windows before setup.

@@ -39,6 +39,7 @@
 //! what they need first (`snapshot`) and query without it. Debug builds assert
 //! the two are never nested.
 
+use crate::cache::DiskCache;
 use crate::morf_photo::{
     encode_plus_query, header_str, library_image, read_response_body, Api, Config, ExifFields,
     PageOutcome, Version, VersionFields, MAX_PAGE_BYTES, PAGE_SIZE, REQUEST_TIMEOUT,
@@ -273,6 +274,19 @@ impl From<rusqlite::Error> for Fail {
     }
 }
 
+type ThumbnailRow = (String, Option<i64>, Option<i64>, Option<String>);
+
+fn thumbnail_rows(conn: &Connection, after: &str) -> rusqlite::Result<Vec<ThumbnailRow>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT server_path, size, mtime, sidecar_fp FROM photos
+         WHERE server_path > ?1 AND f_photo = 1 ORDER BY server_path LIMIT 128",
+    )?;
+    let rows = stmt.query_map([after], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    rows.collect()
+}
+
 fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -283,6 +297,7 @@ impl Mirror {
     // starts the sync thread; nothing here touches a file on the caller's thread
     pub(crate) fn start(
         runtime: &Path,
+        thumbnails: Arc<DiskCache>,
         quiet: impl Fn() -> Duration + Send + Sync + 'static,
     ) -> Arc<Mirror> {
         let mirror = Arc::new(Mirror::new(runtime.to_path_buf(), quiet));
@@ -290,7 +305,7 @@ impl Mirror {
         let runtime = runtime.to_path_buf();
         if std::thread::Builder::new()
             .name("morfphoto-mirror".into())
-            .spawn(move || thread.run(&runtime))
+            .spawn(move || thread.run(&runtime, &thumbnails))
             .is_err()
         {
             mirror.with_state(|s| s.phase = Phase::Unavailable);
@@ -427,7 +442,7 @@ impl Mirror {
         }
     }
 
-    fn run(self: Arc<Self>, runtime: &Path) {
+    fn run(self: Arc<Self>, runtime: &Path, thumbnails: &DiskCache) {
         let _ = std::fs::create_dir_all(runtime);
         // held until the thread ends; the lock goes with the file handle
         let lock = take_writer_lock(&runtime.join(LOCK));
@@ -452,17 +467,19 @@ impl Mirror {
         if let Some(w) = &worker {
             self.load_summary(&w.conn);
         }
+        let mut thumbnail_cursor = String::new();
         loop {
             if self.stopping.load(Ordering::Acquire) {
                 return;
             }
+            let next = Instant::now() + TICK;
             self.kicked.store(false, Ordering::Release);
             match worker.as_mut() {
-                Some(w) => self.cycle(runtime, w),
+                Some(w) => self.cycle(runtime, w, thumbnails, &mut thumbnail_cursor, next),
                 None if lock.is_none() => self.read_only_summary(&path),
                 None => {}
             }
-            self.wait_for_work(Instant::now() + TICK);
+            self.wait_for_work(next);
         }
     }
 
@@ -493,12 +510,15 @@ impl Mirror {
         }
     }
 
-    fn cycle(&self, runtime: &Path, w: &mut Worker) {
+    fn cycle(
+        &self, runtime: &Path, w: &mut Worker, thumbnails: &DiskCache, cursor: &mut String, deadline: Instant,
+    ) {
         self.with_overrides(|o| o.expire_age(Instant::now()));
         let reset = self.reset.swap(false, Ordering::AcqRel);
         let generation = self.generation.load(Ordering::Acquire);
         let config = crate::morf_photo::load(runtime);
         if reset {
+            cursor.clear();
             w.retry_at = None;
             w.failures = 0;
             w.status_etag = None;
@@ -542,6 +562,13 @@ impl Mirror {
                     s.error = None;
                     s.disk_full = false;
                 });
+                if config.sync_thumbnails {
+                    if let Err(error) = self.sync_thumbnails(&w.conn, &config, &mut api, thumbnails, cursor, || {
+                        self.aborted(generation) || self.kicked.load(Ordering::Acquire) || Instant::now() >= deadline
+                    }) {
+                        eprintln!("morfPhoto thumbnail sync: {error}");
+                    }
+                }
             }
             Err(Fail::Aborted) => {
                 self.with_state(|s| s.phase = Phase::Idle);
@@ -554,6 +581,60 @@ impl Mirror {
             }
             Err(fail) => self.record_failure(w, fail),
         }
+    }
+
+    // The catalog gets the next turn at TICK. Within a turn, only one JPEG
+    // request is in flight and foreground photo work takes precedence.
+    fn sync_thumbnails(
+        &self,
+        conn: &Connection,
+        config: &Config,
+        api: &mut Api,
+        cache: &DiskCache,
+        cursor: &mut String,
+        should_yield: impl Fn() -> bool,
+    ) -> Result<(), String> {
+        use crate::morf_photo::{offline_thumbnail_name, sha256_hex, ThumbnailOutcome};
+
+        let Some(scope) = config.offline_thumbnail_scope() else { return Ok(()) };
+        let catalog = meta_get(conn, "catalog_id").map_err(|e| e.to_string())?.unwrap_or_default();
+        // Make the cache directory available for its free-space check.
+        std::fs::create_dir_all(cache.dir()).map_err(|e| e.to_string())?;
+        while !should_yield() {
+            let rows = thumbnail_rows(conn, cursor).map_err(|e| e.to_string())?;
+            if rows.is_empty() {
+                cursor.clear();
+                break;
+            }
+            for (path, size, mtime, sidecar) in rows {
+                while (self.quiet)() < QUIET && !should_yield() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                if should_yield() {
+                    return Ok(());
+                }
+                let name = offline_thumbnail_name(&scope, &path);
+                let stamp = sha256_hex(&format!("{catalog}\0{size:?}\0{mtime:?}\0{sidecar:?}"));
+                let stamp: &[u8; 64] = stamp.as_bytes().try_into().expect("SHA-256 hex length");
+                if !cache.prefix_matches(&name, stamp) {
+                    match api.thumbnail_with_etag(&path, None) {
+                        Some(ThumbnailOutcome::Ok { bytes, .. }) => {
+                            if should_yield() {
+                                return Ok(());
+                            }
+                            let mut stored = Vec::with_capacity(stamp.len() + bytes.len());
+                            stored.extend_from_slice(stamp);
+                            stored.extend_from_slice(&bytes);
+                            cache.write(&name, &stored)?;
+                        }
+                        Some(ThumbnailOutcome::Unreachable) => return Ok(()),
+                        _ => {}
+                    }
+                }
+                *cursor = path;
+            }
+        }
+        Ok(())
     }
 
     fn record_failure(&self, w: &mut Worker, fail: Fail) {
@@ -2386,10 +2467,49 @@ mod tests {
     fn config(url: &str) -> Config {
         Config {
             enabled: true,
+            sync_thumbnails: false,
             url: url.into(),
             server_path: "/photos/".into(),
             local_path: "/mnt/photos".into(),
         }
+    }
+
+    #[test]
+    fn thumbnail_sweep_downloads_unvisited_photos_and_reuses_them_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = mirror();
+        let mut w = worker(dir.path());
+        let cache = DiskCache::new(dir.path().join("thumbs"), u64::MAX, false);
+        let jpeg = [0xff, 0xd8, 0xff, 0xd9];
+        let mut server = mockito::Server::new();
+        let first = server.mock("GET", "/api/v1/thumbnail/cached?path=%2Fphotos%2Fa.ARW")
+            .with_header("Content-Type", "image/jpeg")
+            .with_body(jpeg)
+            .create();
+        let second = server.mock("GET", "/api/v1/thumbnail/cached?path=%2Fphotos%2Fsub%2Fb.jpg")
+            .with_header("Content-Type", "image/jpeg")
+            .with_body(jpeg)
+            .create();
+        let mut config = config(&server.url());
+        config.sync_thumbnails = true;
+        config.local_path = dir.path().join("disconnected").to_string_lossy().into_owned();
+        apply(&m, &mut w.conn, vec![
+            item(1, 1, "/photos/a.ARW", vec![version(0, 0, &[])]),
+            item(2, 2, "/photos/sub/b.jpg", vec![version(0, 0, &[])]),
+        ], (10, i64::MAX), true);
+
+        let mut api = config.client(Some("key")).unwrap();
+        let mut cursor = String::new();
+        for _ in 0..2 {
+            m.sync_thumbnails(&w.conn, &config, &mut api, &cache, &mut cursor, || false).unwrap();
+        }
+        first.assert();
+        second.assert();
+        drop(server);
+        let path = Path::new(&config.local_path).join("sub/b.jpg");
+        assert_eq!(config.offline_thumbnail(&path, &cache).as_deref(), Some(&jpeg[..]));
+        config.sync_thumbnails = false;
+        assert!(config.offline_thumbnail(&path, &cache).is_none());
     }
 
     fn run_sync(m: &Mirror, w: &mut Worker, config: &Config) -> Result<(), Fail> {

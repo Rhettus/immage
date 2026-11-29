@@ -80,14 +80,14 @@ export const LABEL_COLORS = ["#e5484d", "#f5c518", "#46a758", "#3e7bfa", "#9b5de
 let folderToken = 0;
 export async function openFolder(path: string, recursive = false, skip: string[] = [],
                                  onBatch?: (images: ImageEntry[], done: number, total: number, files?: string[],
-                                            known?: Known[]) => void,
+                                            known?: Known[], syncedThumbnails?: boolean) => void,
                                  onSource?: (source: FolderSource) => void,
 ): Promise<ImageEntry[]> {
   const token = ++folderToken;
-  type Progress = { token: number; done: number; total: number; images: ImageEntry[]; files?: string[]; known?: Known[] };
+  type Progress = { token: number; done: number; total: number; images: ImageEntry[]; files?: string[]; known?: Known[]; syncedThumbnails?: boolean };
   const off = await listen<Progress>("folder-progress", (e) => {
     const p = e.payload;
-    if (p.token === token && token === folderToken) onBatch?.(p.images, p.done, p.total, p.files, p.known);
+    if (p.token === token && token === folderToken) onBatch?.(p.images, p.done, p.total, p.files, p.known, p.syncedThumbnails);
   });
   const offSource = await listen<FolderSource & { token: number }>("folder-source", (e) => {
     const { token: from, ...source } = e.payload;
@@ -219,11 +219,10 @@ export async function fetchCachedThumb(entry: ImageEntry, size: number, preferSo
 // the one to show, and asking for it reads nothing on the share, where the
 // disk cache's check (fetchCachedThumb) looks at the file and the engine
 // reads it. edits and virtual copies are Immage's to render
-const serverThumb = (entry: ImageEntry) =>
+const serverThumb = (entry: Known) =>
   !!entry.morfphotoPreview && !entry.edited && !entry.copy && (entry.version ?? 0) === 0;
 
-// morfPhoto's thumbnail, revalidated with the server, or the copy kept
-// here when the server does not answer; null when it has none
+// Prefer the offline copy, then the server thumbnail or its on-demand cache.
 async function fetchMorfPhotoThumb(path: string): Promise<ImageBitmap | null> {
   try {
     const jpeg = await commands.morfPhotoThumbnail(path);
@@ -236,9 +235,9 @@ async function fetchMorfPhotoThumb(path: string): Promise<ImageBitmap | null> {
 // the thumbnail last made of the file, found by its path alone, which on
 // a network share is quicker than looking at the file; it may be of the file
 // as it was, so it stands in until fetchCachedThumb() or the engine says
-async function fetchKnownThumb(key: string, size: number): Promise<ImageBitmap | null> {
+async function fetchKnownThumb(key: string, size: number, morfphoto: boolean): Promise<ImageBitmap | null> {
   const at = key.indexOf(":");
-  const buf = await commands.thumbKnown(key.slice(at + 1), Number(key.slice(0, at)), size);
+  const buf = await commands.thumbKnown(key.slice(at + 1), Number(key.slice(0, at)), size, morfphoto);
   return buf.byteLength ? createImageBitmap(new Blob([buf], { type: "image/jpeg" })) : null;
 }
 
@@ -301,6 +300,7 @@ export class ThumbLoader {
   private unverified = new Set<number>();
   // known thumbnails whose images have been read: theirs now go by imgid
   private adopted = new Set<string>();
+  private knownServerThumbs = new Set<string>();
   // the folder's thumbnails asked for since it opened, and those done
   // (loaded, or found to have none), for the progress shown
   private asked = new Set<number>();
@@ -366,6 +366,15 @@ export class ThumbLoader {
 
   private progressed() {
     this.progressWatchers.forEach((on) => on());
+  }
+
+  requestKnown(images: Known[], syncedThumbnails = false) {
+    const ids = images.map(image => {
+      const id = knownKey(image);
+      if (syncedThumbnails && serverThumb(image)) this.knownServerThumbs.add(id);
+      return id;
+    });
+    this.request(ids);
   }
 
   // load these, in this order, after anything already asked for first
@@ -481,6 +490,7 @@ export class ThumbLoader {
     this.stale.clear();
     this.unverified.clear();
     this.adopted.clear();
+    this.knownServerThumbs.clear();
     this.refreshTimers.forEach((t) => window.clearTimeout(t));
     this.refreshTimers.clear();
     [...this.watchers.keys()].forEach((id) => this.changed(id));
@@ -582,10 +592,19 @@ export class ThumbLoader {
         }
         if (disk.length) {
           const generation = this.generation;
-          const got = await Promise.all(disk.map(([id, entry]) =>
-            (!entry ? fetchKnownThumb(id as string, THUMB_SIZE)
-              : serverThumb(entry) ? fetchMorfPhotoThumb(entry.path)
-              : fetchCachedThumb(entry, THUMB_SIZE)).catch(() => null)));
+          const got = await Promise.all(disk.map(async ([id, entry]) => {
+            try {
+              if (entry) {
+                return serverThumb(entry)
+                  ? await fetchMorfPhotoThumb(entry.path) ?? await fetchKnownThumb(knownKey(entry), THUMB_SIZE, false)
+                  : await fetchCachedThumb(entry, THUMB_SIZE);
+              }
+              const key = id as string;
+              return await fetchKnownThumb(key, THUMB_SIZE, this.knownServerThumbs.has(key));
+            } catch {
+              return null;
+            }
+          }));
           if (generation !== this.generation) continue;
           let any = false;
           disk.forEach(([id], k) => {
