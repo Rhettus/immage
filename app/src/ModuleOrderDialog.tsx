@@ -16,7 +16,10 @@ import { t, formatNumber } from "./i18n";
 
 const keyOf = (m: { op: string; priority: number }) => `${m.op}#${m.priority}`;
 const layoutTitle = new Map(LAYOUTS.map((l) => [l.op, l.title]));
-const nameOf = (m: OrderModule) => { const title = layoutTitle.get(m.op); return title ? fieldText(title) : m.name; };
+function nameOf(m: OrderModule): string {
+  const title = layoutTitle.get(m.op)?.trim() || m.name.trim();
+  return fieldText(title).trim() || m.op;
+}
 
 // the full list with `m` moved to sit in visible slot `slot` (before the
 // slot-th other visible module), after its visible predecessor

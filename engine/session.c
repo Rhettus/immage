@@ -2157,7 +2157,7 @@ static void _order_modules(JsonBuilder *b)
     json_builder_begin_object(b);
     engine_add_string(b, "op", m->op);
     engine_add_int(b, "priority", m->multi_priority);
-    engine_add_string(b, "name", m->multi_name_hand_edited ? m->multi_name : "");
+    engine_add_string(b, "name", m->name());
     const gboolean labeled = m->multi_name[0] && g_strcmp0(m->multi_name, "0");
     gchar *label = !labeled ? g_strdup("") : m->multi_name_hand_edited ? g_strdup(m->multi_name)
                    : dt_util_localize_segmented_name(m->multi_name, FALSE);

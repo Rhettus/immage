@@ -73,6 +73,8 @@ Performance
 
 Bug fixes
 
+- Advanced mode’s Module order dialog shows a name for every module, including
+  modules without an Advanced editing card.
 - Switching photos clears the previous image and its outline before checking
   or downloading the new file.
 - NAS activity distinguishes library totals from the file counts for individual

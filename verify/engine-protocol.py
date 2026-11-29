@@ -656,6 +656,9 @@ class Run:
             return [{'op': m['op'], 'priority': m['priority']} for m in mods]
 
         start = listing('order_info before moves')
+        assert all(m['name'].strip() for m in start if m['enabled']), start
+        display = next(m for m in start if m['op'] == 'gamma' and m['enabled'])
+        assert display['name'] != display['label'], display
         ops = names(start)
         i = ops.index(('colorbalancergb', 0))
         assert start[i]['hi'] > i and not start[i]['locked'], start[i]

@@ -52,9 +52,10 @@ picked, as in Add module. With no photo open, every row is greyed out.
 
 The **Module order** button (up and down arrows) at the end of the module search
 box opens the order the photo's enabled modules run in, from the top down. Each
-row shows its position number. darktable runs the modules in this order, so
-moving one can change the result; the order is saved with the photo, in its
-sidecar like other edits.
+row shows its position, module name and any instance label. Modules without an
+Advanced editing card use their darktable name, or their operation identifier
+if a name is unavailable. Moving a module can change the result. The order is
+saved with the photo in its sidecar, like other edits.
 
 Drag a module by its grip to move it. While you drag, a line shows where it can
 go, and rows it cannot pass are dimmed. Or select a row and press **Alt+Up** or

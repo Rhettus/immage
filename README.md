@@ -20,6 +20,7 @@ and Linux. **All builds are alpha; bugs are expected.**
 
 - Edit with familiar tone, color, detail and lens correction tools.
 - Switch to [Advanced mode](app/docs/advanced-mode.md) to work with darktable's own modules.
+  Open Module order to see each enabled module by name and change the processing order.
   When the mode button has a green dot, hover over it to see which active
   module edits require Advanced mode.
 - Calibrate colors from a photographed ColorChecker or SpyderCheckr in Advanced mode.
