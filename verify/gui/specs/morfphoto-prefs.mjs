@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { click } from '../support/controls.mjs';
+import { click, reveal } from '../support/controls.mjs';
 import { until } from '../support/webdriver.mjs';
 
 const field = label => `.prefs input[aria-label=${JSON.stringify(label)}]`;
+const thumbnails = field('Sync thumbnails for offline browsing');
 const testButton = '.prefs [data-pref-label="Connection"] button:first-child';
 
 async function typeInto(t, label, value) {
@@ -28,20 +29,36 @@ export async function morfphotoPrefs(t) {
   try {
     await once(server, 'listening');
     await click(t, 'button[data-tour="prefs"]');
-    const tab = await until(() => t.driver.observe(() => {
-      const button = [...document.querySelectorAll('.prefs-tabs button')]
-        .find(node => node.textContent.trim() === 'Immage Accelerator (Experimental)');
-      if (!button) return null;
-      const { x, y, width, height } = button.getBoundingClientRect();
-      return { x: x + width / 2, y: y + height / 2 };
-    }), 'morfPhoto preferences tab');
-    await t.driver.point(tab.x, tab.y);
+    const openAccelerator = async () => {
+      const tab = await reveal(t, '.prefs-tabs button', 'Immage Accelerator');
+      await t.driver.point(tab.x, tab.y);
+    };
+    await openAccelerator();
     const disabledByDefault = await until(() => t.driver.observe((enable, test) => {
       const toggle = document.querySelector(enable);
       const button = document.querySelector(test);
       return toggle && button ? { enabled: toggle.checked, canTest: !button.disabled } : null;
     }, field('Enable Immage Accelerator'), testButton), 'morfPhoto settings loaded');
     assert.deepEqual(disabledByDefault, { enabled: false, canTest: false });
+
+    const waitForThumbnails = checked => until(() => t.driver.observe((selector, value) => {
+      const toggle = document.querySelector(selector);
+      return toggle && !toggle.disabled && toggle.checked === value;
+    }, thumbnails, checked), `thumbnail sync is ${checked ? 'on' : 'off'}`);
+    const otherTab = '.prefs-tabs button:not(.on)';
+    await waitForThumbnails(false);
+    await typeInto(t, 'Server URL', 'http://localhost:8793');
+    for (const checked of [true, false]) {
+      await click(t, thumbnails);
+      await waitForThumbnails(checked);
+      await click(t, otherTab);
+      await until(() => t.driver.observe(selector => !document.querySelector(selector), thumbnails),
+        'Accelerator settings unmounted');
+      await openAccelerator();
+      await waitForThumbnails(checked);
+      assert.equal(await t.driver.observe(selector => document.querySelector(selector)?.value,
+        field('Server URL')), '');
+    }
 
     await typeInto(t, 'Server URL', `http://127.0.0.1:${server.address().port}`);
     await typeInto(t, 'Folder on the server', '/photos');

@@ -206,6 +206,7 @@ export const commands = {
 	morfPhotoMetrics: () => __TAURI_INVOKE<Value | null>("morf_photo_metrics"),
 	morfPhotoRescan: () => __TAURI_INVOKE<boolean>("morf_photo_rescan"),
 	morfPhotoThumbnail: (path: string) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path }),
+	morfPhotoSetSyncThumbnails: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_sync_thumbnails", { enabled }),
 	morfPhotoSave: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_save", { settings, key }),
 	morfPhotoTest: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_test", { settings, key }),
 	morfPhotoForget: () => __TAURI_INVOKE<null>("morf_photo_forget"),

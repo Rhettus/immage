@@ -12,6 +12,8 @@ import { MorfPhotoMirror } from "./MorfPhotoMirror";
 type Status = Awaited<ReturnType<typeof commands.morfPhotoStatus>>;
 type Settings = Required<Status["settings"]>;
 
+let thumbnailSave: ReturnType<typeof commands.morfPhotoSetSyncThumbnails> | undefined;
+
 function formSettings({ enabled = false, url = "", serverPath = "", localPath = "", syncThumbnails = false }: Status["settings"]): Settings {
   return { enabled, url, serverPath, localPath, syncThumbnails };
 }
@@ -31,13 +33,14 @@ export function MorfPhotoPrefs() {
   const [form, setForm] = useState<Settings | null>(null);
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(false);
-  const [busy, setBusy] = useState<"save" | "test" | "forget" | "choose" | "rescan" | null>(null);
+  const [busy, setBusy] = useState<"save" | "test" | "forget" | "choose" | "rescan" | "thumbnails" | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [rescanMessage, setRescanMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   useEffect(() => {
     let mounted = true;
-    void commands.morfPhotoStatus().then(status => {
+    // This tab can be reopened while its previous save is still in flight.
+    void Promise.resolve(thumbnailSave).catch(() => {}).then(commands.morfPhotoStatus).then(status => {
       if (!mounted) return;
       setSaved(status);
       setForm(formSettings(status.settings));
@@ -116,6 +119,22 @@ export function MorfPhotoPrefs() {
     }
   }
 
+  async function setSyncThumbnails(syncThumbnails: boolean) {
+    setBusy("thumbnails");
+    update({ syncThumbnails });
+    try {
+      thumbnailSave = commands.morfPhotoSetSyncThumbnails(syncThumbnails);
+      await thumbnailSave;
+      setSaved(current => current && ({ ...current, settings: { ...current.settings, syncThumbnails } }));
+    } catch {
+      update({ syncThumbnails: savedSettings.syncThumbnails });
+      setMessage({ text: t("morfphoto.syncThumbnailsFailed"), error: true });
+    } finally {
+      thumbnailSave = undefined;
+      setBusy(null);
+    }
+  }
+
   async function rescanLibrary() {
     setBusy("rescan");
     setRescanMessage({ text: t("morfphoto.rescan.starting") });
@@ -141,7 +160,7 @@ export function MorfPhotoPrefs() {
                     aria-label={t("morfphoto.enable")} />
       </PrefRow>
       <PrefRow label={t("morfphoto.syncThumbnails")} hint={t("morfphoto.syncThumbnailsHint")}>
-        <PrefSwitch checked={form.syncThumbnails} onChange={syncThumbnails => update({ syncThumbnails })} disabled={!!busy}
+        <PrefSwitch checked={form.syncThumbnails} onChange={value => void setSyncThumbnails(value)} disabled={!!busy}
                     aria-label={t("morfphoto.syncThumbnails")} />
       </PrefRow>
       <PrefRow label={t("immich.row.url")} hint={/^http:\/\//i.test(settings.url)

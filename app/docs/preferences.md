@@ -712,12 +712,13 @@ module chosen here. See [Adjustments](adjustments.md#contrast-equalizer)
 for the equalizer graph. Defringe, global and in masks, always uses
 chromatic aberrations: darktable deprecates its older defringe module.
 
-## Immage Accelerator (Experimental)
+## Immage Accelerator
 
 Set the server URL, key, and path mapping for indexed photos and videos on a
 network share. **Sync thumbnails for offline browsing** is off by default;
-turn it on to download thumbnails for the mapped catalog in the background so
-previously synced photos can still be browsed when the share is disconnected.
+turn it on to save the preference immediately and download thumbnails for the
+mapped catalog in the background. You can browse previously synced photos
+when the share is disconnected.
 Opening the original still requires the share. Use **Rescan library now** to
 start a full scan on the NAS and expand **NAS activity** for catalog counts and
 scan progress. See [Immage Accelerator](immage-accelerator.md) for setup and

@@ -76,12 +76,9 @@ pub(crate) async fn morf_photo_thumbnail(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn morf_photo_status(app: AppHandle) -> Result<MorfPhotoStatus, String> {
+    let runtime = app.state::<crate::AppState>().runtime.clone();
     worker(move || {
-        let settings = app
-            .state::<crate::settings::Settings>()
-            .get(SETTINGS)
-            .and_then(|raw| serde_json::from_str::<Config>(&raw).ok())
-            .unwrap_or_default();
+        let settings = morf_photo::load(&runtime);
         let credential = morf_photo::entry()
             .and_then(|entry| morf_photo::credential(&entry))
             .ok()
@@ -101,9 +98,24 @@ pub(crate) async fn morf_photo_status(app: AppHandle) -> Result<MorfPhotoStatus,
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn morf_photo_set_sync_thumbnails(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    worker(move || {
+        app.state::<crate::settings::Settings>()
+            .set(morf_photo::SYNC_THUMBNAILS, if enabled { "true" } else { "false" })?;
+        app.state::<crate::AppState>().mirror.kick();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn morf_photo_save(
     app: AppHandle,
-    settings: Config,
+    mut settings: Config,
     key: Option<String>,
 ) -> Result<(), String> {
     let runtime = app.state::<crate::AppState>().runtime.clone();
@@ -112,6 +124,7 @@ pub(crate) async fn morf_photo_save(
             settings.validate_mapping()?;
         }
         let previous_settings = morf_photo::load(&runtime);
+        settings.sync_thumbnails = previous_settings.sync_thumbnails;
         let mapping_changed = previous_settings.url.trim() != settings.url.trim()
             || previous_settings.server_path.trim() != settings.server_path.trim()
             || previous_settings.local_path.trim() != settings.local_path.trim();

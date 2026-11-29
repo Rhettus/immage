@@ -24,10 +24,11 @@ Search, too.
 
 ### Offline thumbnail browsing
 
-In **Preferences → Immage Accelerator (Experimental)**, turn on **Sync
+In **Preferences → Immage Accelerator**, turn on **Sync
 thumbnails for offline browsing** to keep the server's thumbnails for the
 photos in the mapped catalog on this computer. The switch is off by default
-and is remembered when you restart Immage. Save the setting to start syncing.
+and is saved automatically when you change it. Connection settings still use
+the **Save** button.
 Thumbnails are downloaded and refreshed in the background as the catalog syncs; this can use
 additional disk space and network bandwidth. The cache's usage bar marks this
 thumbnail data separately from other library thumbnails. Immage uses the JPEGs
@@ -167,7 +168,7 @@ The worker starts from the saved catalog and reuses thumbnails when available.
 
 ## Connect the server
 
-1. In **Preferences → Immage Accelerator (Experimental)**, enter the server
+1. In **Preferences → Immage Accelerator**, enter the server
    URL and API key. For example, use `http://nas-hostname:8793` on your local
    network, or your HTTPS URL if you have set up a reverse proxy. Immage
    stores the key in the OS keychain when you save.
@@ -222,7 +223,7 @@ staying compatible with older morfPhoto servers:
   with no server preview at all is rendered from the mounted file. Edited
   photos and virtual copies always use Immage's rendered thumbnails. Clearing
   **Library thumbnails** in **Preferences → Performance** or selecting
-  **Forget** in **Preferences → Immage Accelerator (Experimental)** also clears
+  **Forget** in **Preferences → Immage Accelerator** also clears
   the local morfPhoto thumbnail cache.
 
 While morfPhoto is turned on, Immage never reads a mapped folder's files from
@@ -271,7 +272,7 @@ a morfPhoto server that offers the change feed, only what changed is
 downloaded. Older servers are read in full at most every ten minutes. The sync
 pauses while you open, edit or browse photos, so it never slows your work.
 
-Open **Preferences → Immage Accelerator (Experimental)** and look at **Local
+Open **Preferences → Immage Accelerator** and look at **Local
 catalog**:
 
 - **Last synced** is when the copy last matched the server.

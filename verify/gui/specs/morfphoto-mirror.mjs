@@ -211,7 +211,7 @@ async function replaceInto(t, label, text) {
 async function openAcceleratorTab(t) {
   if (!await present(t, '.prefs')) await click(t, 'button[data-tour="prefs"]');
   const tab = await until(() => t.driver.observe(() => {
-    const e = [...document.querySelectorAll('.prefs-tabs button')].find(b => b.textContent.trim() === 'Immage Accelerator (Experimental)');
+    const e = [...document.querySelectorAll('.prefs-tabs button')].find(b => b.textContent.trim() === 'Immage Accelerator');
     if (!e) return null;
     const r = e.getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };

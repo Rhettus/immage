@@ -24,6 +24,7 @@ use std::{
 };
 
 pub(crate) const SETTINGS: &str = "native.morfphoto";
+pub(crate) const SYNC_THUMBNAILS: &str = "native.morfphoto.syncThumbnails";
 pub(crate) const PAGE_SIZE: usize = 500;
 pub(crate) const MAX_PAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_INDEX_STATUS_BYTES: u64 = 65536;
@@ -142,9 +143,17 @@ impl CatalogCacheWrite {
 }
 
 pub(crate) fn load(runtime: &Path) -> Config {
-    crate::settings::read_key(runtime, SETTINGS)
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+    let Some(settings) = crate::settings::read_persisted(runtime) else {
+        return Config::default();
+    };
+    let mut config: Config = settings.get(SETTINGS)
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
+    // Older settings stored the thumbnail preference with the connection.
+    if let Some(enabled) = settings.get(SYNC_THUMBNAILS).and_then(|raw| raw.parse().ok()) {
+        config.sync_thumbnails = enabled;
+    }
+    config
 }
 
 pub(crate) fn entry() -> Result<keyring::Entry, String> {
@@ -1867,6 +1876,28 @@ mod tests {
         sync::Arc,
         thread,
     };
+
+    #[test]
+    fn thumbnail_preference_survives_connection_saves() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::settings::Settings::load(temp.path());
+        let mut connection = Config {
+            sync_thumbnails: true,
+            local_path: "/photos".into(),
+            ..Config::default()
+        };
+        store.set(SETTINGS, &serde_json::to_string(&connection).unwrap()).unwrap();
+        assert!(load(temp.path()).sync_thumbnails);
+
+        store.set(SYNC_THUMBNAILS, "false").unwrap();
+        assert!(!load(temp.path()).sync_thumbnails);
+        assert_eq!(load(temp.path()).local_path, "/photos");
+
+        connection.local_path = "/new-photos".into();
+        store.set(SETTINGS, &serde_json::to_string(&connection).unwrap()).unwrap();
+        assert!(!load(temp.path()).sync_thumbnails);
+        assert_eq!(load(temp.path()).local_path, "/new-photos");
+    }
 
     #[test]
     fn maps_components_in_both_directions() {
