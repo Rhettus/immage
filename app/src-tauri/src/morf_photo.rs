@@ -551,6 +551,14 @@ impl Config {
         self.thumbnail_cached_with_api(path, cache, &mut api)
     }
 
+    pub(crate) fn thumbnail_variant(&self, path: &Path, cache: &DiskCache, edge: u32) -> Option<Vec<u8>> {
+        if !matches!(edge, 800 | 1600 | 2400) || !(self.covers(path) || self.covers_local_copy(path)) {
+            return None;
+        }
+        let mut api = self.client(None).ok()?;
+        self.thumbnail_cached_at_size(path, cache, &mut api, Some(edge))
+    }
+
     pub(crate) fn offline_thumbnail_scope(&self) -> Option<String> {
         let endpoint = self.endpoint().ok()?;
         Some(format!("{endpoint}\0{}", self.server_root()))
@@ -577,9 +585,22 @@ impl Config {
         cache: &DiskCache,
         api: &mut Api,
     ) -> Option<Vec<u8>> {
+        self.thumbnail_cached_at_size(path, cache, api, None)
+    }
+
+    fn thumbnail_cached_at_size(
+        &self,
+        path: &Path,
+        cache: &DiskCache,
+        api: &mut Api,
+        edge: Option<u32>,
+    ) -> Option<Vec<u8>> {
         let server_path = self.server_folder(path).ok()?;
         let origin = self.origin().ok()?;
-        let stem = sha256_hex(&format!("{origin}\0{server_path}"));
+        let stem = match edge {
+            Some(edge) => sha256_hex(&format!("{origin}\0{server_path}\0{edge}")),
+            None => sha256_hex(&format!("{origin}\0{server_path}")),
+        };
         let jpg_name = format!("{stem}.jpg");
         let etag_name = format!("{stem}.etag");
         let cached_jpg = cache.read(&jpg_name);
@@ -589,7 +610,7 @@ impl Config {
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
         let send_etag = cached_jpg.as_ref().and(cached_etag.as_deref());
-        match api.thumbnail_with_etag(&server_path, send_etag)? {
+        match api.thumbnail_at_size(&server_path, send_etag, edge)? {
             ThumbnailOutcome::NotModified | ThumbnailOutcome::Unreachable => cached_jpg,
             ThumbnailOutcome::Ok { bytes, etag } => {
                 let _ = cache.write(&jpg_name, &bytes);
@@ -1400,12 +1421,24 @@ impl Api {
         server_path: &str,
         if_none_match: Option<&str>,
     ) -> Option<ThumbnailOutcome> {
+        self.thumbnail_at_size(server_path, if_none_match, None)
+    }
+
+    fn thumbnail_at_size(
+        &mut self,
+        server_path: &str,
+        if_none_match: Option<&str>,
+        edge: Option<u32>,
+    ) -> Option<ThumbnailOutcome> {
         let mut url = self.endpoint.clone();
         url.path_segments_mut()
             .ok()?
             .pop()
-            .extend(["thumbnail", "cached"]);
+            .extend(["thumbnail", if edge.is_some() { "variant" } else { "cached" }]);
         url.query_pairs_mut().append_pair("path", server_path);
+        if let Some(edge) = edge {
+            url.query_pairs_mut().append_pair("edge", &edge.to_string());
+        }
         encode_plus_query(&mut url);
         let response = self
             .send_authed(|api| {
@@ -1413,7 +1446,7 @@ impl Api {
                     .client
                     .get(url.clone())
                     .header(AUTHORIZATION, api.auth.clone())
-                    .timeout(THUMBNAIL_TIMEOUT);
+                    .timeout(if edge.is_some() { Duration::from_secs(12) } else { THUMBNAIL_TIMEOUT });
                 if let Some(etag) = if_none_match {
                     if let Ok(value) = HeaderValue::from_str(etag) {
                         req = req.header(IF_NONE_MATCH, value);
@@ -2777,6 +2810,37 @@ mod tests {
             config.thumbnail_cached_with_api(&photo_path, &caches.morfphoto_thumbs, &mut api),
             Some(jpg2)
         );
+    }
+
+    #[test]
+    fn thumbnail_variant_keeps_the_standard_cache_and_etag_separate() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = Caches::new(&temp.path().join("cache")).morfphoto_thumbs;
+        let mount = temp.path().join("mount");
+        let photo = mount.join("pano.jpg");
+        let standard = vec![0xff, 0xd8, 1];
+        let larger = vec![0xff, 0xd8, 2];
+        let (url, server) = mock_raw(vec![
+            (200, vec![("Content-Type", "image/jpeg".into()), ("ETag", "\"standard\"".into())], standard.clone()),
+            (200, vec![("Content-Type", "image/jpeg".into()), ("ETag", "\"larger\"".into())], larger.clone()),
+            (304, vec![], vec![]),
+        ]);
+        let config = Config {
+            url,
+            local_path: mount.to_string_lossy().into_owned(),
+            server_path: "/photos".into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("k")).unwrap();
+
+        assert_eq!(config.thumbnail_cached_at_size(&photo, &cache, &mut api, None), Some(standard));
+        assert_eq!(config.thumbnail_cached_at_size(&photo, &cache, &mut api, Some(800)), Some(larger.clone()));
+        assert_eq!(config.thumbnail_cached_at_size(&photo, &cache, &mut api, Some(800)), Some(larger));
+
+        let requests = server.join().unwrap();
+        assert!(requests[1].starts_with("GET /api/v1/thumbnail/variant?path=%2Fphotos%2Fpano.jpg&edge=800 "));
+        assert!(!requests[1].contains("if-none-match:"));
+        assert!(requests[2].contains("if-none-match: \"larger\""));
     }
 
     #[test]

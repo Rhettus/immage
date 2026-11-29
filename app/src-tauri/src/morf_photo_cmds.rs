@@ -56,6 +56,7 @@ pub(crate) async fn morf_photo_thumbnail(
     state: State<'_, crate::AppState>,
     caches: State<'_, crate::cache::Caches>,
     path: String,
+    edge: Option<u32>,
 ) -> Result<crate::bindings::Frame, String> {
     // browsing: Smart search waits, as for thumb_cached
     state.tagged.mark_active();
@@ -65,9 +66,12 @@ pub(crate) async fn morf_photo_thumbnail(
     let jpeg = worker(move || {
         let config = morf_photo::load(&runtime);
         let path = Path::new(&path);
-        Ok(config.offline_thumbnail(path, &offline)
-            .or_else(|| config.thumbnail_cached(path, &cache))
-            .unwrap_or_default())
+        let jpeg = match edge {
+            Some(edge) => config.thumbnail_variant(path, &cache, edge),
+            None => config.offline_thumbnail(path, &offline)
+                .or_else(|| config.thumbnail_cached(path, &cache)),
+        };
+        Ok(jpeg.unwrap_or_default())
     })
     .await?;
     Ok(crate::bindings::Frame(tauri::ipc::Response::new(jpeg)))

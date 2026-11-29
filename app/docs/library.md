@@ -409,6 +409,14 @@ extend the selection, or use Home, End, Page Up and Page Down to jump
 through the collection. Switching layouts keeps the selection and keeps
 the view near the selected or first visible photo.
 
+As you scroll in Justified, Immage loads sharper thumbnails for visible
+photos that need them, including wide panoramas and tiles on high-DPI
+displays. The existing thumbnail stays visible while a larger one loads.
+Larger thumbnails are cached automatically, so existing libraries need
+no cache reset or rescan. Photos served by morfPhoto use larger previews
+when the server supports them. Older servers and offline browsing can
+continue to show the standard thumbnail.
+
 The filmstrip under the photo shows the open folder, in the order the
 photos were taken. Photos taken at the same moment, such as a raw and its
 virtual copies, follow by file name. A photo whose camera recorded no

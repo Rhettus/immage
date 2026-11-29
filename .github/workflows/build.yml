@@ -137,6 +137,7 @@ jobs:
             verify/grid-size.test.mjs \
             app/tests/aspectRatio.test.mjs \
             app/tests/justifiedLayout.test.mjs \
+            app/tests/justifiedThumbnails.test.mjs \
             verify/import-view.test.mjs \
             verify/menus.test.mjs \
             verify/mask-module-flags.test.mjs \

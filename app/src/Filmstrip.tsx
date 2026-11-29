@@ -334,6 +334,15 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       hidden.forEach((id) => visible.delete(id));
       loader.show(ids, true);
       loader.show(hidden, false);
+      if (justified) {
+        for (const entry of entries) {
+          const index = Number((entry.target as HTMLElement).dataset.justifiedIndex);
+          const imgid = id(entry);
+          if (entry.isIntersecting && typeof imgid === "number" && Number.isInteger(index)) {
+            loader.requestDisplaySize(imgid, Math.max(justified.photoWidth[index], justified.photoHeight[index]) * window.devicePixelRatio);
+          }
+        }
+      }
       if (ids.length) loader.request(ids, true);
     }, { root });
     root.querySelectorAll<HTMLElement>(".thumb[data-imgid], .thumb[data-known]").forEach((el) => {
@@ -384,6 +393,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
           return (
             <FilmCell key={i.imgid} entry={i} loader={loader} cell={tile(first + offset)} on={on}
                       hoverPreview={grid && hoveredVideo === i.imgid}
+                      justifiedIndex={justified ? first + offset : undefined}
                       stack={stack} types={types} grid={grid} compactMarks={(justified?.photoWidth[first + offset] ?? gridColumn) < 176}
                       markPartners={grid ? markPartners.get(i.imgid) : undefined}
                       active={i.imgid === current} selected={selection.size > 1 && selection.has(i.imgid)}
@@ -412,11 +422,11 @@ function OfflineDot() {
 export type CellHandlers = Pick<Parameters<typeof Filmstrip>[0], "onPick" | "onDouble" | "onMenu" | "onMeta" | "onMark" | "onPress" | "onToggleStack"> & { hoverVideo?: (id: number | null, tile?: HTMLDivElement) => void };
 
 // one photo's filmstrip cell
-export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, stack, types, active, selected, candidate, doubleOpens, grid, compactMarks, markPartners, hoverPreview = false, offline = false }: {
+export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, stack, types, active, selected, candidate, doubleOpens, grid, compactMarks, markPartners, hoverPreview = false, offline = false, justifiedIndex }: {
   entry: ImageEntry; loader: ThumbLoader; cell: React.CSSProperties; on: React.RefObject<CellHandlers>;
   stack?: StackBadge; types: string; active: boolean; selected: boolean; candidate: boolean; doubleOpens: boolean;
   grid?: boolean; compactMarks?: boolean; markPartners?: ImageEntry[];
-  offline?: boolean; hoverPreview?: boolean;
+  offline?: boolean; hoverPreview?: boolean; justifiedIndex?: number;
 }) {
   const video = isVideo(i);
   const readOnly = isRemote(i) && !video;
@@ -429,7 +439,7 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
                     + `${candidate ? " candidate" : ""}`
                     + `${stack ? (stack.expanded ? ` stack-expanded stack-${stack.position}` : " stack-collapsed") : ""}`}
          style={cell}
-         title={i.filename} data-imgid={i.imgid} data-media-kind={video ? "video" : undefined}
+         title={i.filename} data-imgid={i.imgid} data-justified-index={justifiedIndex} data-media-kind={video ? "video" : undefined}
          onPointerEnter={grid && video && !offline ? (e) => {
            if (e.pointerType === "mouse" && !e.buttons) on.current?.hoverVideo?.(i.imgid, e.currentTarget);
          } : undefined}

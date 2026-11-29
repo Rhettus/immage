@@ -84,6 +84,9 @@ Performance
 
 Bug fixes
 
+- Justified loads sharper thumbnails for visible panoramas and other large
+  tiles, including previews from updated morfPhoto servers. Existing thumbnails
+  upgrade as you browse, with no cache reset or rescan.
 - Restore the visible photo preview when returning from Library to Adjustments,
   including when double-clicking the photo already open in the editor.
   Newly opened photos start at fit even if the previous photo was still zooming.
