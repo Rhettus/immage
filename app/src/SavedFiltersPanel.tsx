@@ -2,8 +2,9 @@
 // Copyright (C) 2026 the Immage authors
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { ChevronUp, X } from "lucide-react";
-import type { SavedFilter } from "./findModel";
+import { ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
+import { commands, type Album } from "./commands";
+import { immichAlbumFind, sameFind, type FindState, type SavedFilter } from "./findModel";
 import { deleteSaved, loadSaved, moveSaved, renameSaved, useSaved } from "./savedFilters";
 import { t } from "./i18n";
 
@@ -14,13 +15,20 @@ const DRAG_SLOP = 6;
 type Drop = { id: string; after: boolean };
 type Press = { id: string; pointerId: number; x: number; y: number; dragging: boolean };
 
-export function SavedFiltersPanel({ current, open, onToggle, onApply }: {
+export function SavedFiltersPanel({ current, open, onToggle, onApply, immichServer, prefsOpen, find, onAlbum }: {
   current: string | null; open: boolean;
   onToggle: (alt: boolean) => void;
   onApply: (filter: SavedFilter) => void;
+  immichServer: string | null; prefsOpen: boolean; find: FindState;
+  onAlbum: (id: string) => void;
 }) {
   const title = useRef<HTMLButtonElement>(null);
+  const localTitle = useRef<HTMLButtonElement>(null);
+  const [localOpen, setLocalOpen] = useState(true);
+  const [immichOpen, setImmichOpen] = useState(true);
   const listId = useId();
+  const localId = useId();
+  const immichId = useId();
   return <div className="panel saved-filters-panel" onKeyDown={(e) => {
     // Keep button navigation and activation inside the card.
     if (e.code === "Tab" || e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter") e.stopPropagation();
@@ -30,7 +38,63 @@ export function SavedFiltersPanel({ current, open, onToggle, onApply }: {
       <span>{t("library.find.saved.collectionsTitle")}</span>
       <ChevronUp className={`chevron${open ? " open" : ""}`} aria-hidden="true" />
     </button>
-    {open && <SavedFilterRows id={listId} current={current} onApply={onApply} focusTitle={() => title.current?.focus()} />}
+    {open && !immichServer && <SavedFilterRows id={listId} current={current} onApply={onApply}
+                                                focusTitle={() => title.current?.focus()} />}
+    {open && immichServer && <div id={listId} className="collections-groups">
+      <button ref={localTitle} type="button" className="collections-group" aria-expanded={localOpen}
+              aria-controls={localOpen ? localId : undefined} onClick={() => setLocalOpen(!localOpen)}>
+        <CollectionChevron open={localOpen} />{t("library.cache.provider.local")}
+      </button>
+      {localOpen && <SavedFilterRows id={localId} current={current} onApply={onApply}
+                                    focusTitle={() => localTitle.current?.focus()} />}
+      <button type="button" className="collections-group" aria-expanded={immichOpen}
+              aria-controls={immichOpen ? immichId : undefined} onClick={() => setImmichOpen(!immichOpen)}>
+        <CollectionChevron open={immichOpen} />{t("prefs.tab.immich")}
+      </button>
+      {immichOpen && <ImmichAlbumRows key={immichServer} id={immichId} prefsOpen={prefsOpen}
+                                     find={find} onAlbum={onAlbum} />}
+    </div>}
+  </div>;
+}
+
+function CollectionChevron({ open }: { open: boolean }) {
+  const Icon = open ? ChevronDown : ChevronRight;
+  return <Icon size={14} aria-hidden="true" />;
+}
+
+function ImmichAlbumRows({ id, prefsOpen, find, onAlbum }: {
+  id: string; prefsOpen: boolean; find: FindState; onAlbum: (id: string) => void;
+}) {
+  const [albums, setAlbums] = useState<Album[] | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (prefsOpen) return;
+    let active = true;
+    commands.immichAlbums().then((rows) => {
+      if (!active) return;
+      setAlbums(rows);
+      setError(false);
+    }).catch(() => {
+      if (active) setError(true);
+    });
+    return () => { active = false; };
+  }, [prefsOpen]);
+
+  const [albumId] = find.search.albumIds;
+  const current = albumId && sameFind(find, immichAlbumFind(albumId)) ? albumId : null;
+  return <div id={id} className="saved-filter-body">
+    {error ? <p role="status">{t("library.collections.albumError")}</p>
+      : albums === null ? <p role="status">{t("library.collections.albumLoading")}</p>
+      : albums.length === 0 ? <p>{t("library.collections.albumEmpty")}</p>
+      : <ul className="saved-filter-rows">
+        {albums.map((album) => <li key={album.id}>
+          <button type="button" className="saved-filter-name" title={album.name}
+                  aria-pressed={current === album.id} onClick={() => onAlbum(album.id)}>
+            <span className="saved-filter-check" aria-hidden="true">{current === album.id ? "✓" : ""}</span>
+            <span className="saved-filter-label">{album.name}</span>
+          </button>
+        </li>)}
+      </ul>}
   </div>;
 }
 

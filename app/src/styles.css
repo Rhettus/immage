@@ -2373,7 +2373,16 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .saved-filters-panel .panel-title {
   width: 100%; border: 0; border-radius: inherit; background: none; color: var(--text);
 }
+.collections-groups { padding: 0 8px 8px; }
+.collections-group {
+  display: flex; align-items: center; gap: 5px; width: 100%; min-height: 28px;
+  padding: 2px 5px; border: 0; border-radius: 5px; background: none;
+  color: var(--text); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer;
+}
+.collections-group:hover { background: var(--hover); }
+.collections-group[aria-expanded="false"]:dir(rtl) svg { transform: scaleX(-1); }
 .saved-filter-body { padding: 0 8px 8px; }
+.collections-groups .saved-filter-body { padding: 0 0 4px; padding-inline-start: 10px; }
 .saved-filter-body p { margin: 0; padding: 4px 6px; color: var(--text-3); font-size: var(--fs-small); }
 .saved-filter-rows {
   list-style: none; margin: 0; padding: 2px; max-block-size: 220px; overflow-y: auto;

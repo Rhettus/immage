@@ -59,7 +59,8 @@ Down the left side, under the **Navigator**:
 - **Metadata**: title, caption, rating, label and the camera's settings
 - **Keywording**: the photo's keywords
 - **Folders**: the folders you have added, as a tree
-- **Collections**: apply, rename, reorder, or delete saved Find filters
+- **Collections**: manage saved Find filters and, when Immich is enabled and
+  configured, browse albums in the expandable **Immich** group
 - **History**: every step of the edit
 
 Use **Mark** in the compact bottom bar to assign stars, color labels, Pick

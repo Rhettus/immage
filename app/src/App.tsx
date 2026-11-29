@@ -138,7 +138,7 @@ import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
 import { markEdits, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
-import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, needsSearch, normalizeFind, reach, sameFind, smartAvailable, type FindState } from "./findModel";
+import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, needsSearch, normalizeFind, reach, sameFind, smartAvailable, type FindState } from "./findModel";
 import { loadClipState } from "./clipStatus";
 import { ManageSavedDialog, SaveDialog, SavedLine, SavedMenu } from "./SavedFilterMenus";
 import { SavedFiltersPanel } from "./SavedFiltersPanel";
@@ -7708,7 +7708,13 @@ export default function App() {
           )}
         </div>
         <SavedFiltersPanel current={checkedSavedId} open={leftOpen.has("savedFilters")}
-                           onToggle={(alt) => toggleLeft("savedFilters", alt)} onApply={applySaved} />
+                           onToggle={(alt) => toggleLeft("savedFilters", alt)} onApply={applySaved}
+                           immichServer={immichBase} prefsOpen={!!prefsOpen} find={find}
+                           onAlbum={(id) => {
+                             setSavedId(null);
+                             setGrid(true);
+                             changeFind(immichAlbumFind(id), true);
+                           }} />
         <HistoryPanel base={historyBase.filter((h) => !session.current?.deleted.has(instanceKey(h)))
                              .map((h) => {
                                const st = session.current?.moduleStates.get(instanceKey(h));

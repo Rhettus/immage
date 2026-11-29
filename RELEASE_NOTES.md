@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- With Immich enabled and configured, expand Local or Immich in Collections.
+  Click an Immich album to browse its photos and videos in the Library grid.
 - Find unrated photos and photos without keywords or descriptive metadata text.
 - Switch between Grid and Justified with the layout icon above Culling in
   the right-hand Library panel. Justified rows fill the available width while

@@ -19,6 +19,10 @@ export type FindState = { search: ImmichSearch; filter: Filter };
 
 export const NO_FIND: FindState = { search: NO_SEARCH, filter: NO_FILTER };
 
+export function immichAlbumFind(id: string): FindState {
+  return { ...NO_FIND, search: { ...NO_SEARCH, source: "immich", library: "all", albumIds: [id] } };
+}
+
 // the Search in choice: the open folder, every indexed folder, the server, or both
 export type SearchIn = "folder" | "library" | "immich" | "both";
 

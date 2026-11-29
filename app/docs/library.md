@@ -734,9 +734,17 @@ hide the sidebar or leave the grid.
 searches and every filter. A saved filter that says **This folder** follows
 whatever folder is open, so one filter can serve any folder.
 
-The **Collections** card sits above **History** in the left sidebar. Click
-a filter to apply it, double-click its name to rename it, or drag it up or
-down to reorder the list. Press Enter or click away to save the new name,
+The **Collections** card sits above **History** in the left sidebar. It shows
+saved Find filters directly when Immich is unconfigured. When the integration
+is enabled and configured, use the chevrons to expand **Local** or **Immich**.
+**Local** holds your saved Find filters, including searches across local
+folders and Immage Accelerator catalogs.
+Click an album to open its photos and videos in the Library grid across all
+Immich libraries. Opening an album replaces the current Find search and
+filters.
+
+Click a saved filter to apply it, double-click its name to rename it,
+or drag it up or down to reorder the list. Press Enter or click away to save the new name,
 or press Escape to cancel the rename. Click **×** beside a filter and confirm to delete
 it. With the filter name focused, Enter applies it, F2 renames it, and Delete
 opens the confirmation.

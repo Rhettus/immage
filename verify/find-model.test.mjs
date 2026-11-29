@@ -55,6 +55,15 @@ test('folderSearch returns to the open folder with no words, keeping filters and
   assert.equal(needsSearch({ search: q, filter: NO_FILTER }, true), false);
 });
 
+test('opening an Immich album searches all server libraries with no other filters', () => {
+  const album = M.immichAlbumFind('album-id');
+  assert.deepEqual(album, st({ source: 'immich', library: 'all', albumIds: ['album-id'] }));
+  assert.deepEqual(reach(album.search, true), { local: false, immich: true, skipped: false });
+  assert.equal(needsSearch(album, true), true);
+  assert.equal(sameFind(album, M.immichAlbumFind('other-album')), false);
+  assert.equal(sameFind(album, { ...album, search: { ...album.search, text: 'sunset' } }), false);
+});
+
 test('reach', () => {
   for (const source of ['immich', 'both']) {
     assert.deepEqual(reach({ ...NO_SEARCH, source }, false), { local: true, immich: false, skipped: true });

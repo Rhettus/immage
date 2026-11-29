@@ -35,7 +35,7 @@ key. Give it the permissions for what you want to do:
 | `asset.view` | thumbnails of search results |
 | `asset.download` | downloading a result's original to edit it |
 | `asset.upload` | exporting to Immich |
-| `album.read` | listing albums to export to, and the Albums search filter |
+| `album.read` | listing albums in Collections, Find, and Export |
 | `album.create` | creating an album from the Export dialog |
 | `albumAsset.create` | adding exported photos to an album |
 | `person.read`, `tag.read` | the People and Tags search filters (optional) |
