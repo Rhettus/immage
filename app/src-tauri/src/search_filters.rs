@@ -5,6 +5,9 @@ use chrono::{NaiveDate, NaiveTime};
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct GridFilter {
+    pub unrated: bool,
+    pub no_keywords: bool,
+    pub no_metadata_text: bool,
     pub min_rating: u8,
     pub rejected: String,
     pub edited: String,
@@ -30,6 +33,17 @@ pub struct GridFilter {
     pub height: u32,
     pub min_megapixels: f64,
     pub max_megapixels: f64,
+}
+
+pub(crate) const PICK_KEYWORD: &str = "Pick";
+
+pub(crate) const DESCRIPTIVE_TEXT_FIELDS: [&str; 6] = [
+    "title", "description", "creator", "publisher", "rights", "notes",
+];
+
+pub(crate) fn descriptive_text_blank(value: &str) -> bool {
+    // Match String.trim() in the folder filter.
+    value.chars().all(|ch| ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}'))
 }
 
 pub(crate) const TEXT_FIELDS: [&str; 7] = [
@@ -338,7 +352,14 @@ pub fn passes(i: &LibraryImage, capture: Option<&str>, f: &GridFilter, r: &Searc
         return false;
     }
     let rating = f.min_rating.max(r.min_rating.unwrap_or(0));
-    if (rating > 0 && (i.rejected || i.rating < rating))
+    if (f.unrated && (i.rejected || i.rating != 0))
+        || (f.no_keywords && i.keywords.iter().any(|keyword| keyword != PICK_KEYWORD))
+        || (f.no_metadata_text && !i.metadata.as_ref().is_some_and(|text| {
+            [&text.title, &text.description, &text.creator, &text.publisher, &text.rights, &text.notes]
+                .iter()
+                .all(|value| descriptive_text_blank(value))
+        }))
+        || (rating > 0 && (i.rejected || i.rating < rating))
         || (f.rejected == "hide" && i.rejected)
         || (f.rejected == "only" && !i.rejected)
         || (f.edited == "edited" && !i.edited)

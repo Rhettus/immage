@@ -1677,6 +1677,15 @@ pub(crate) fn open_reader(runtime: &Path) -> Option<Connection> {
         },
     ).ok()?;
     conn.create_scalar_function(
+        "find_text_blank",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let text: Option<String> = context.get(0)?;
+            Ok(text.as_deref().is_some_and(sf::descriptive_text_blank))
+        },
+    ).ok()?;
+    conn.create_scalar_function(
         "find_megapixels",
         2,
         rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,

@@ -2252,6 +2252,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 .fe-stars button:hover { background: var(--hover); }
 .fe-stars button.on { color: #e8b93c; }
+.fe-stars button.fe-unrated { width: auto; padding-inline: 6px; font: inherit; }
+.fe-stars button.fe-unrated[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.fe-missing { display: flex; align-items: center; gap: 6px; margin-block-end: 8px; cursor: pointer; }
 .fe-swatches { display: flex; justify-content: center; gap: 3px; margin-block-start: 6px; }
 .fe-swatches button {
   width: 28px; height: 28px; display: grid; place-items: center; padding: 0; background: none; border: 2px solid transparent;

@@ -124,7 +124,10 @@ pub(crate) fn provider_scopes(
 
 fn supports_morfphoto_filters(args: &LocalSearchArgs) -> bool {
     let remote = &args.remote;
-    args.filters.edited != "edited"
+    !args.filters.unrated
+        && !args.filters.no_keywords
+        && !args.filters.no_metadata_text
+        && args.filters.edited != "edited"
         && matches!(args.filters.gps.as_str(), "" | "any")
         && args.filters.taken_from.len() <= 10
         && args.filters.taken_to.len() <= 10

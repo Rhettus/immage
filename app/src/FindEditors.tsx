@@ -386,6 +386,10 @@ function Rating({ state, send, images, local }: {
   return (
     <>
       <div className="fe-stars" role="group" aria-label={t("library.find.minRating")}>
+        {local && <button type="button" className="fe-unrated" aria-pressed={f.unrated}
+                          onClick={() => send({ ...setStars(state, 0), filter: { ...f, minRating: 0, unrated: !f.unrated } })}>
+          {t("library.find.unrated")}
+        </button>}
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} className={stars >= n ? "on" : ""} aria-label={t("library.toolbar.starsAndUp", { count: n })}
                   title={t("library.toolbar.starsAndUp", { count: n })} aria-pressed={stars === n}
@@ -491,11 +495,19 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
                  empty={t("library.filters.noPhotos")} />;
     case "keywords": {
       if (server) return ids(tags, s.tagIds, (tagIds) => patchSearch({ tagIds }), t("library.filters.noTags"));
-      const items = list("keywords", { keywords: [] });
       const picked = f.keywords.includes(PICK_KEYWORD);
-      return <Ticks items={items.filter(([value]) => value !== PICK_KEYWORD)} chosen={f.keywords.filter((value) => value !== PICK_KEYWORD)}
-                    onChange={(keywords) => patchFilter({ keywords: picked ? [...keywords, PICK_KEYWORD] : keywords })}
-                    show={keyword} empty={t("library.keywording.none")} find={t("library.filters.findKeyword")} byName={byName} busy={busy} />;
+      const pickedOnly = picked ? [PICK_KEYWORD] : [];
+      const items = list("keywords", { keywords: pickedOnly, noKeywords: false });
+      return <>
+        <label className="fe-missing">
+          <input type="checkbox" checked={f.noKeywords}
+                 onChange={(e) => patchFilter({ noKeywords: e.target.checked, keywords: pickedOnly })} />
+          {t("library.find.noKeywords")}
+        </label>
+        <Ticks items={items.filter(([value]) => value !== PICK_KEYWORD)} chosen={f.keywords.filter((value) => value !== PICK_KEYWORD)}
+                    onChange={(keywords) => patchFilter({ noKeywords: false, keywords: [...keywords, ...pickedOnly] })}
+                    show={keyword} empty={t("library.keywording.none")} find={t("library.filters.findKeyword")} byName={byName} busy={busy} />
+      </>;
     }
     case "cameras":
       return server
@@ -534,20 +546,27 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
       return <Geometry filter={f} set={patchFilter} />;
     case "metadata":
       return (
-        <div className="meta-grid filter-text-meta">
-          <label className="filter-field-pair">
-            <span>{t("library.filters.textField")}</span>
-            <select className="field" value={f.textField} onChange={(e) => patchFilter({ textField: e.target.value as TextField })}>
-              {TEXT_FIELDS.map((field) => <option key={field} value={field}>{textFieldLabel(field)}</option>)}
-            </select>
+        <>
+          <label className="fe-missing">
+            <input type="checkbox" checked={f.noMetadataText}
+                   onChange={(e) => patchFilter({ noMetadataText: e.target.checked, textQuery: "" })} />
+            {t("library.find.noMetadataText")}
           </label>
-          <label className="filter-field-pair">
-            <span>{t("library.filters.textContains")}</span>
-            <input className="field" type="search" value={f.textQuery}
-                   onChange={(e) => patchFilter({ textQuery: e.target.value }, false)}
-                   onKeyDown={(e) => { if (e.code === "Enter" || e.code === "NumpadEnter") send(state); }} />
-          </label>
-        </div>
+          <div className="meta-grid filter-text-meta">
+            <label className="filter-field-pair">
+              <span>{t("library.filters.textField")}</span>
+              <select className="field" value={f.textField} disabled={f.noMetadataText} onChange={(e) => patchFilter({ textField: e.target.value as TextField })}>
+                {TEXT_FIELDS.map((field) => <option key={field} value={field}>{textFieldLabel(field)}</option>)}
+              </select>
+            </label>
+            <label className="filter-field-pair">
+              <span>{t("library.filters.textContains")}</span>
+              <input className="field" type="search" value={f.textQuery} disabled={f.noMetadataText}
+                     onChange={(e) => patchFilter({ textQuery: e.target.value }, false)}
+                     onKeyDown={(e) => { if (e.code === "Enter" || e.code === "NumpadEnter") send(state); }} />
+            </label>
+          </div>
+        </>
       );
     case "place":
       return <Place v={s} set={patchSearch} />;

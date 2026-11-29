@@ -11,7 +11,7 @@ export function searchIdentity(source: "local" | "immich", image: ImageEntry): s
   return image.copy ? `variant:${image.localIndex.variantId}` : `path:${image.path}`;
 }
 export function remoteFieldsKnown(f: Filter): boolean {
-  return f.rejected === "all" && f.edited === "all" && f.labels === 0 && !f.unlabeled
+  return !f.unrated && !f.noKeywords && !f.noMetadataText && f.rejected === "all" && f.edited === "all" && f.labels === 0 && !f.unlabeled
     && f.bodies.length === 0 && f.keywords.length === 0;
 }
 

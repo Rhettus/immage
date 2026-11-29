@@ -284,3 +284,32 @@ test('File type ticks: All RAW, one raw extension, legacy kinds', async () => {
   assert.equal(setKinds(st(), ['RAW']).search.rawOnly, true);
   assert.equal(setKinds(st(), ['ORF']).search.rawOnly, false);
 });
+
+test('missing information filters use known local metadata and round-trip as Find choices', async () => {
+  const { passes, passesSearch, needsRead } = await import('../app/src/filter.ts');
+  const filter = { ...NO_FILTER, unrated: true, noKeywords: true, noMetadataText: true };
+  const image = {
+    filename: 'photo.jpg', rating: 0, rejected: false, edited: false, labels: 0, exif: {},
+    keywords: ['Pick'], version_name: 'Copy', metadata: {
+      title: '\u00a0', description: '', creator: '', publisher: '', rights: '', notes: '\t',
+    },
+  };
+  for (const matches of [passes, passesSearch]) {
+    assert.equal(matches(image, filter), true);
+    for (const change of [
+      { rating: 1 }, { rejected: true }, { keywords: ['Pick', 'Trip'] }, { keywords: undefined },
+      { metadata: undefined }, { metadata: { title: '' } }, { metadata: { ...image.metadata, notes: 'Trip' } },
+    ]) assert.equal(matches({ ...image, ...change }, filter), false);
+  }
+  assert.equal(needsRead(filter), true);
+  const saved = normalizeFind(JSON.parse(JSON.stringify({ ...NO_FIND, filter })));
+  assert.deepEqual(chips(saved, false).map((chip) => chip.key), ['rating', 'keywords', 'metadata']);
+  assert.equal(setStars(saved, 3).filter.unrated, false);
+  assert.equal(clearCategory({ ...saved, filter: { ...filter, keywords: ['Pick'] } }, 'keywords').filter.keywords[0], 'Pick');
+  assert.deepEqual(clearAll(saved).filter, NO_FILTER);
+  const both = { ...saved, search: withSearchIn(saved.search, 'both') };
+  assert.ok(chips(both, true).every((chip) => chip.excludes === 'immich'));
+  const immich = { ...saved, search: withSearchIn(saved.search, 'immich') };
+  assert.deepEqual(effectiveFilter(immich, true), NO_FILTER);
+  assert.equal(normalizeFind({ filter: {} }).filter.noMetadataText, false);
+});

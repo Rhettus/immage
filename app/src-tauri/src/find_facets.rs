@@ -145,7 +145,10 @@ pub(crate) fn without(list: List, f: &GridFilter, r: &SearchArgs) -> (GridFilter
             f.kinds.clear();
             r.raw_only = false;
         }
-        List::Keywords => f.keywords.clear(),
+        List::Keywords => {
+            f.keywords.retain(|keyword| keyword == crate::search_filters::PICK_KEYWORD);
+            f.no_keywords = false;
+        }
         List::Cameras => f.cameras.clear(),
         List::Bodies => f.bodies.clear(),
         List::Lenses => f.lenses.clear(),

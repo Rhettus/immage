@@ -150,6 +150,7 @@ const RAW_ONLY = (kinds: string[]) => kinds.length === 1 && kinds[0] === "RAW";
 // server's), `flags` the named switches. Empty when unset
 export type Setting = {
   stars?: number;
+  unrated?: boolean; noKeywords?: boolean; noMetadataText?: boolean;
   picked?: boolean;
   rejected?: Filter["rejected"]; edited?: Filter["edited"]; labels?: number; unlabeled?: boolean;
   values?: string[];
@@ -170,8 +171,9 @@ export function settingOf(key: CategoryKey, st: FindState, server: boolean): Set
       const stars = f.minRating || s.minRating;
       const local = !server;
       const picked = f.keywords.includes(PICK_KEYWORD);
-      const on = stars > 0 || (local && (picked || f.rejected !== "all" || f.labels !== 0 || f.unlabeled));
-      return on ? { stars, ...(local ? { picked, rejected: f.rejected, labels: f.labels, unlabeled: f.unlabeled } : {}) } : null;
+      const unrated = local && f.unrated;
+      const on = unrated || stars > 0 || (local && (picked || f.rejected !== "all" || f.labels !== 0 || f.unlabeled));
+      return on ? { stars, unrated, ...(local ? { picked, rejected: f.rejected, labels: f.labels, unlabeled: f.unlabeled } : {}) } : null;
     }
     case "edits":
       return f.edited !== "all" ? { edited: f.edited } : null;
@@ -180,7 +182,7 @@ export function settingOf(key: CategoryKey, st: FindState, server: boolean): Set
       return f.kinds.length ? { values: f.kinds } : null;
     case "keywords": {
       const values = server ? s.tagIds : f.keywords.filter((keyword) => keyword !== PICK_KEYWORD);
-      return values.length ? { values } : null;
+      return !server && f.noKeywords ? { noKeywords: true } : values.length ? { values } : null;
     }
     case "cameras":
       if (server) return s.make || s.model ? { make: s.make, model: s.model } : null;
@@ -206,7 +208,7 @@ export function settingOf(key: CategoryKey, st: FindState, server: boolean): Set
       return hasGeometry(f) ? { geometry: { orientations, aspectRatios, width, height, minMegapixels, maxMegapixels } } : null;
     }
     case "metadata":
-      return hasTextQuery(f) ? { textField: f.textField, textQuery: f.textQuery.trim() } : null;
+      return f.noMetadataText ? { noMetadataText: true } : hasTextQuery(f) ? { textField: f.textField, textQuery: f.textQuery.trim() } : null;
     case "place":
       return s.country || s.city ? { country: s.country, city: s.city } : null;
     case "people":
@@ -223,11 +225,11 @@ export function clearCategory(st: FindState, key: CategoryKey): FindState {
   const s = st.search, f = st.filter;
   switch (key) {
     case "rating": return { search: { ...s, minRating: 0 },
-                            filter: { ...f, minRating: 0, rejected: "all", labels: 0, unlabeled: false,
+                            filter: { ...f, minRating: 0, unrated: false, rejected: "all", labels: 0, unlabeled: false,
                                       keywords: f.keywords.filter((keyword) => keyword !== PICK_KEYWORD) } };
     case "edits": return { search: s, filter: { ...f, edited: "all" } };
     case "kinds": return { search: { ...s, rawOnly: false }, filter: { ...f, kinds: [] } };
-    case "keywords": return { search: { ...s, tagIds: [] }, filter: { ...f, keywords: f.keywords.filter((keyword) => keyword === PICK_KEYWORD) } };
+    case "keywords": return { search: { ...s, tagIds: [] }, filter: { ...f, noKeywords: false, keywords: f.keywords.filter((keyword) => keyword === PICK_KEYWORD) } };
     case "cameras": return { search: { ...s, make: "", model: "", lens: "" }, filter: { ...f, cameras: [] } };
     case "bodies": return { search: s, filter: { ...f, bodies: [] } };
     case "lenses": return { search: { ...s, lens: "" }, filter: { ...f, lenses: [] } };
@@ -235,7 +237,7 @@ export function clearCategory(st: FindState, key: CategoryKey): FindState {
     case "taken": return { search: { ...s, takenFrom: "", takenTo: "" }, filter: { ...f, takenFrom: "", takenTo: "" } };
     case "gps": return { search: s, filter: { ...f, gps: "any" } };
     case "geometry": return { search: s, filter: { ...f, orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0 } };
-    case "metadata": return { search: s, filter: { ...f, textField: "any", textQuery: "" } };
+    case "metadata": return { search: s, filter: { ...f, textField: "any", textQuery: "", noMetadataText: false } };
     case "place": return { search: { ...s, country: "", city: "" }, filter: f };
     case "people": return { search: { ...s, personIds: [] }, filter: f };
     case "albums": return { search: { ...s, albumIds: [] }, filter: f };
@@ -254,7 +256,7 @@ export function clearAll(st: FindState): FindState {
 
 // the minimum rating, on the folder filter and the server search alike
 export const setStars = (st: FindState, n: number): FindState =>
-  ({ search: { ...st.search, minRating: n }, filter: { ...st.filter, minRating: n } });
+  ({ search: { ...st.search, minRating: n }, filter: { ...st.filter, minRating: n, unrated: false } });
 
 export const setTaken = (st: FindState, from: string, to: string): FindState =>
   ({ search: { ...st.search, takenFrom: dateOfBound(from), takenTo: dateOfBound(to) },
@@ -297,7 +299,7 @@ export type Chip = { key: CategoryKey; setting: Setting; excludes: "local" | "im
 // local-only fields Immich results cannot be checked against: remoteFieldsKnown
 const dropsImmich = (key: CategoryKey, st: FindState) => {
   const f = st.filter;
-  if (key === "rating") return f.keywords.includes(PICK_KEYWORD) || f.rejected !== "all" || f.labels !== 0 || f.unlabeled;
+  if (key === "rating") return f.unrated || f.keywords.includes(PICK_KEYWORD) || f.rejected !== "all" || f.labels !== 0 || f.unlabeled;
   if (key === "taken") return hasCaptureTime(f);
   return key === "edits" || key === "bodies" || key === "keywords" || key === "gps" || key === "geometry" || key === "metadata";
 };

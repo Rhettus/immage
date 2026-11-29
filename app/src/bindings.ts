@@ -638,6 +638,9 @@ export type GpuEditState = {
 };
 
 export type GridFilter = {
+	unrated?: boolean,
+	noKeywords?: boolean,
+	noMetadataText?: boolean,
 	minRating?: number,
 	rejected?: string,
 	edited?: string,

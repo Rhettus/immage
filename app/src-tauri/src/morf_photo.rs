@@ -1697,13 +1697,24 @@ pub(crate) type VersionFields = Version;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub(crate) struct VersionText {
+    #[serde(default, deserialize_with = "catalog_text")]
     pub(crate) title: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
     pub(crate) description: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
     pub(crate) creator: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
     pub(crate) publisher: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
     pub(crate) rights: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
     pub(crate) notes: Option<String>,
     pub(crate) version_name: Option<String>,
+}
+
+// Keep explicit blanks as strings so SQLite NULL continues to mean omitted.
+fn catalog_text<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    Ok(Some(Option::<String>::deserialize(value)?.unwrap_or_default()))
 }
 
 impl VersionText {
@@ -1762,8 +1773,11 @@ impl VersionText {
     }
 
     pub(crate) fn metadata(&self) -> Option<crate::bindings::MetaText> {
-        if self.title.is_none() && self.description.is_none() && self.creator.is_none()
-            && self.publisher.is_none() && self.rights.is_none() && self.notes.is_none()
+        let fields = [&self.title, &self.description, &self.creator, &self.publisher, &self.rights, &self.notes];
+        // Partial catalogs can still supply searchable text. Only materialize
+        // an all-blank object when the catalog supplied all six fields.
+        if fields.iter().any(|field| field.is_none())
+            && fields.iter().all(|field| field.as_deref().is_none_or(crate::search_filters::descriptive_text_blank))
         {
             return None;
         }
@@ -1876,6 +1890,18 @@ mod tests {
         sync::Arc,
         thread,
     };
+
+    #[test]
+    fn catalog_distinguishes_blank_descriptive_text_from_omissions() {
+        let fields = |json| serde_json::from_value::<VersionText>(json).unwrap();
+        assert!(fields(json!({})).metadata().is_none());
+        assert!(fields(json!({"title": " ", "notes": null})).metadata().is_none());
+        assert_eq!(fields(json!({"title": "Trip"})).metadata().unwrap().title, "Trip");
+        let blank = fields(json!({"title": null, "description": null, "creator": null,
+            "publisher": null, "rights": null, "notes": null})).metadata().unwrap();
+        assert!(blank.title.is_empty());
+        assert!(blank.notes.is_empty());
+    }
 
     #[test]
     fn thumbnail_preference_survives_connection_saves() {

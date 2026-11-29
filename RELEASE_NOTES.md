@@ -7,6 +7,7 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- Find unrated photos and photos without keywords or descriptive metadata text.
 - Switch between Grid and Justified with the layout icon above Culling in
   the right-hand Library panel. Justified rows fill the available width while
   preserving photo proportions, and Immage remembers your layout across restarts.

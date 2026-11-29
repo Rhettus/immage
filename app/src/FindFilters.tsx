@@ -53,7 +53,7 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
     case "rating": {
       const colors = LABEL_COLORS.map((_, k) => k).filter((k) => (v.labels ?? 0) & (1 << k));
       const labels = colors.length + (v.unlabeled ? 1 : 0);
-      return [v.stars ? t("library.find.starsPlus", { n: v.stars, count: formatNumber(v.stars) }) : "",
+      return [v.unrated ? t("library.find.unrated") : v.stars ? t("library.find.starsPlus", { n: v.stars, count: formatNumber(v.stars) }) : "",
               v.picked ? t("library.filters.picked") : "",
               v.rejected === "hide" ? t("library.filters.hideRejected") : v.rejected === "only" ? t("library.filters.onlyRejected") : "",
               labels === 1 ? (colors.length ? t(`library.menu.label-${["red", "yellow", "green", "blue", "purple"][colors[0]]}`) : t("library.find.noLabel"))
@@ -61,7 +61,7 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
     }
     case "edits": return v.edited === "edited" ? t("library.find.editedOnly") : v.edited === "unedited" ? t("library.find.uneditedOnly") : "";
     case "kinds": return v.flags?.includes("raw") ? "RAW" : chosen(list, (kind) => kind === "VIDEO" ? t("library.video.plural") : kind);
-    case "keywords": return chosen(list, server ? nameOf(names.tags) : keyword);
+    case "keywords": return v.noKeywords ? t("library.find.noKeywords") : chosen(list, server ? nameOf(names.tags) : keyword);
     case "cameras": return list.length ? chosen(list) : [v.make, v.model].filter(Boolean).join(" ");
     case "bodies": return chosen(list, bodyLabel);
     case "lenses": return list.length ? chosen(list) : v.lens ?? "";
@@ -80,7 +80,7 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
           .map((k) => `${dimensionLabel(k)} ${formatNumber(g[k])}`),
       ].join(" · ");
     }
-    case "metadata": return v.textField && v.textQuery ? `${textFieldLabel(v.textField)} · ${v.textQuery}` : "";
+    case "metadata": return v.noMetadataText ? t("library.find.noMetadataText") : v.textField && v.textQuery ? `${textFieldLabel(v.textField)} · ${v.textQuery}` : "";
     case "place": return [v.city, v.country].filter(Boolean).join(", ");
     case "people": return chosen(list, nameOf(names.people));
     case "albums": return chosen(list, nameOf(names.albums));

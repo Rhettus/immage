@@ -273,6 +273,9 @@ pub(crate) fn compile(
         );
     }
     let rating = f.min_rating.max(r.min_rating.unwrap_or(0));
+    if f.unrated {
+        w.and("(v.rejected = 0 AND v.rating = 0)", []);
+    }
     if rating > 0 {
         w.and("(v.rejected = 0 AND v.rating >= ?)", [Value::Integer(rating.into())]);
     }
@@ -310,6 +313,13 @@ pub(crate) fn compile(
             w.and(format!("({column} = ? AND {column} != '')"), [Value::Text(s.clone())]);
         }
     }
+    if f.no_keywords {
+        w.and(
+            "NOT EXISTS (SELECT 1 FROM keywords k WHERE k.photo_id = v.photo_id AND k.version = v.version
+              AND k.keyword != ?)",
+            [Value::Text(sf::PICK_KEYWORD.into())],
+        );
+    }
     for keyword in &f.keywords {
         // the keyword, or one below it ("a" takes "a|b"): the range "a|" .. "a}"
         w.and(
@@ -330,6 +340,11 @@ pub(crate) fn compile(
         _ => {}
     }
     w.geometry(f);
+    if f.no_metadata_text {
+        for field in sf::DESCRIPTIVE_TEXT_FIELDS {
+            w.and(format!("find_text_blank(v.{field})"), []);
+        }
+    }
     w.metadata_text(&f.text_field, &f.text_query);
     w.date_range(&f.taken_from, &f.taken_to);
     w.date_range(r.taken_from.as_deref().unwrap_or(""), r.taken_to.as_deref().unwrap_or(""));
@@ -910,6 +925,14 @@ pub(crate) mod tests {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         let mut out: Vec<(GridFilter, SearchArgs)> = vec![(GridFilter::default(), SearchArgs::default())];
         let mut add = |f: GridFilter, r: SearchArgs| out.push((f, r));
+        for filter in [
+            GridFilter { unrated: true, ..Default::default() },
+            GridFilter { no_keywords: true, ..Default::default() },
+            GridFilter { no_metadata_text: true, ..Default::default() },
+            GridFilter { unrated: true, no_keywords: true, no_metadata_text: true, ..Default::default() },
+        ] {
+            add(filter, SearchArgs::default());
+        }
         // one condition at a time, with the edge values of each
         for n in 1..=5 {
             add(GridFilter { min_rating: n, ..Default::default() }, SearchArgs::default());
@@ -1023,6 +1046,34 @@ pub(crate) mod tests {
             out.push((g, r));
         }
         out
+    }
+
+    #[test]
+    fn missing_information_filters_match_picked_versions_with_confirmed_blank_text() {
+        let version = json!({
+            "version": 0, "copy": false, "rating": 0, "rejected": false,
+            "labels": 0, "keywords": ["Pick"],
+            "title": "\u{feff} ", "description": null, "creator": "",
+            "publisher": null, "rights": null, "notes": null, "version_name": "Original",
+        });
+        let make_photo = |id, version| json!({
+            "id": id, "seq": 1, "state": "present", "path": format!("/photos/photo-{id}.jpg"),
+            "versions": [version],
+        });
+        let mut omitted = version.clone();
+        omitted.as_object_mut().unwrap().remove("notes");
+        let fixture = fixture(vec![make_photo(1, version), make_photo(2, omitted)]);
+        let filter = GridFilter {
+            unrated: true,
+            no_keywords: true,
+            no_metadata_text: true,
+            keywords: vec![sf::PICK_KEYWORD.into()],
+            ..Default::default()
+        };
+        let remote = SearchArgs::default();
+        let expected = vec![("/mnt/photos/photo-1.jpg".into(), 0)];
+        assert_eq!(reference_keys(&fixture, &filter, &remote), expected);
+        assert_eq!(sql_keys(&fixture, &filter, &remote), expected);
     }
 
     #[test]

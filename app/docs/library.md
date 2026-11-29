@@ -604,7 +604,8 @@ in the search. In an Immich-only search, **Camera**, **Lens** and **Keywords**
 list the server's values.
 
 - **Rating & flags**: Click a star to set the minimum rating. Click the same
-  star again to clear it. Choose any combination of color swatches or the
+  star again to clear it. **Unrated** shows zero-star photos that haven’t been
+  rejected. Choosing a star clears **Unrated**. Choose any combination of color swatches or the
   dashed **No label** swatch. Below the centered stars and colors, **Picked**
   shows your shortlist. Click the circle-slash button to choose **All photos**,
   **Hide rejected**, or **Only rejected**. Each option shows a photo count,
@@ -635,13 +636,19 @@ list the server's values.
   including recognized camera maker notes; lens serials are never used.
 - **Keywords**: tick one or more to show photos with all of them. A keyword
   includes those under it, so **Places** shows photos tagged **Places › Norway**
-  too.
+  too. **No keywords** shows photos without keywords. A Picked flag is
+  independent of this choice.
 - **Metadata text**: search for text anywhere in title, description, creator,
   publisher, rights, notes or version name. Choose a field to search it alone.
   The search ignores letter case and checks the metadata of each virtual
   copy separately. After upgrading Immage, text becomes searchable as existing
   photos are indexed in the background. An older morfPhoto catalog may supply
-  fewer fields.
+  fewer fields. **No metadata text** matches when title, caption, creator,
+  publisher, copyright, and notes are all blank. Camera data and version
+  names are separate. The three missing-information choices apply to local
+  results, including compatible morfPhoto catalog entries. If the local
+  catalog copy predates this filter, use **Resync** in Immage Accelerator
+  preferences to refresh which entries have confirmed blank text.
 - **Captured**: photos taken between two dates. Type them, or pick a recent
   span (**Last 30 days**, **This month**, **Last year** and others), a year,
   or a month of the year. Add a time to either date to narrow the range to

@@ -5,20 +5,22 @@
 // flags and labels, and the Filters popup's fields. Immich results are
 // narrowed by the server instead (immich.ts), all but the stars and type
 import { shutter } from "./exportTokens";
-import { fileExt, fileKind, kindsInclude, isVideo, takenAt, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, fileExt, fileKind, kindsInclude, isVideo, takenAt, type ImageEntry, type Known } from "./library";
 
 export const EXPOSURE = ["iso", "aperture", "focal", "shutter"] as const;
 export type ExposureKey = typeof EXPOSURE[number];
 export type GpsFilter = "any" | "has" | "none";
 export const ORIENTATIONS = ["landscape", "portrait", "square"] as const;
 export type Orientation = typeof ORIENTATIONS[number];
-export const TEXT_FIELDS = ["any", "title", "description", "creator", "publisher", "rights", "notes", "version_name"] as const;
+const DESCRIPTIVE_TEXT_FIELDS = ["title", "description", "creator", "publisher", "rights", "notes"] as const;
+export const TEXT_FIELDS = ["any", ...DESCRIPTIVE_TEXT_FIELDS, "version_name"] as const;
 export type TextField = typeof TEXT_FIELDS[number];
 
 // `rejected` hides rejected photos or shows only them; `edited` picks those
 // darktable counts as altered, or those it does not; `kinds` are file
 // extensions as fileExt() names them, "RAW" for every raw format; an empty list means all
 export type Filter = {
+  unrated: boolean; noKeywords: boolean; noMetadataText: boolean;
   minRating: number; rejected: "all" | "hide" | "only"; edited: "all" | "edited" | "unedited";
   labels: number; unlabeled: boolean;
   // any of each list, as a photo has one of each; keywords all of them;
@@ -32,6 +34,7 @@ export type Filter = {
 } & Record<ExposureKey, string[]>;
 
 export const NO_FILTER: Filter = {
+  unrated: false, noKeywords: false, noMetadataText: false,
   minRating: 0, rejected: "all", edited: "all", labels: 0, unlabeled: false, kinds: [], cameras: [], bodies: [], lenses: [],
   keywords: [], takenFrom: "", takenTo: "", gps: "any", iso: [], aperture: [], focal: [], shutter: [],
   orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0,
@@ -139,6 +142,9 @@ export const passes = (i: Known, f: Filter) =>
   (f.rejected === "all" || (f.rejected === "only") === i.rejected)
   && (f.edited === "all" || (f.edited === "edited") === i.edited)
   && kindsInclude(f.kinds, i.filename, isVideo(i) ? "VIDEO" : undefined)
+  && (!f.unrated || (!i.rejected && i.rating === 0))
+  && (!f.noKeywords || !!i.keywords?.every((keyword) => keyword === PICK_KEYWORD))
+  && (!f.noMetadataText || (DESCRIPTIVE_TEXT_FIELDS.every((key) => i.metadata?.[key]?.trim() === "")))
   && (f.minRating === 0 || (!i.rejected && i.rating >= f.minRating))
   // label filters admit an image carrying any of the chosen labels
   && ((!f.labels && !f.unlabeled) || (i.labels & f.labels) !== 0 || (f.unlabeled && i.labels === 0))
@@ -174,14 +180,14 @@ export function passesSearch(i: ImageEntry, f: Filter): boolean {
 
 // the popup's fields in use, one each, for its button and the toolbar
 export const popupCount = (f: Filter) =>
-  [f.rejected !== "all", f.kinds.length, f.cameras.length, f.bodies.length, f.lenses.length, f.keywords.length,
-    f.takenFrom || f.takenTo, f.gps && f.gps !== "any", hasGeometry(f), hasTextQuery(f)]
+  [f.rejected !== "all", f.kinds.length, f.cameras.length, f.bodies.length, f.lenses.length, f.keywords.length || f.noKeywords,
+    f.takenFrom || f.takenTo, f.gps && f.gps !== "any", hasGeometry(f), hasTextQuery(f) || f.noMetadataText]
     .filter(Boolean).length + EXPOSURE.filter((k) => f[k].length).length;
 
 // whether the filter asks for what only reading the file tells: everything
 // but the file type, which its name gives
 export const needsRead = (f: Filter) =>
-  !!(f.minRating || f.rejected !== "all" || f.edited !== "all" || f.labels || f.unlabeled)
+  !!(f.unrated || f.minRating || f.rejected !== "all" || f.edited !== "all" || f.labels || f.unlabeled)
   || popupCount(f) > (f.kinds.length ? 1 : 0);
 
 export type Facets = {

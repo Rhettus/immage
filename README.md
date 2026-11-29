@@ -62,7 +62,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   Find filters can match all videos or individual extensions.
   [Library guide](app/docs/library.md#videos)
 - Open Library to [find photos](app/docs/library.md#find) with filters or
-  optional Smart search. Use **Rating & flags → Picked** to find your shortlist
+  optional Smart search and filters for unrated photos, missing keywords, and
+  blank descriptive metadata. Use **Rating & flags → Picked** to find your shortlist
   or the adjacent **Rejected** button to hide or isolate rejects.
   The Find card in the Grid’s Library sidebar
   filters by capture date and time, GPS availability, image dimensions,
