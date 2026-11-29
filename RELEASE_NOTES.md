@@ -84,6 +84,7 @@ Performance
 
 Bug fixes
 
+- Align Pick and Clear pick with Reject in the photo context menu.
 - Refresh previously synced morfPhoto RAW thumbnails to correct sideways previews.
 - Justified loads sharper thumbnails for visible panoramas and other large
   tiles, including previews from updated morfPhoto servers. Existing thumbnails

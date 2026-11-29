@@ -489,8 +489,9 @@ the open photo is not part of it.
 ## Picks
 
 Press **P** or right-click a photo and choose **Pick** to shortlist it for
-editing. Press **P** again or choose **Clear pick** to remove the mark. In the
-grid and filmstrip, the action follows the photo selection and includes
+editing. The context menu shows **Clear pick** above **Reject** when the
+photo is picked. Choose **Clear pick** or press **P** again to remove the
+mark. In the grid and filmstrip, the action follows the photo selection and includes
 collapsed file-stack companions. If any selected photo is unpicked, the
 action picks them all. In the culling preview, **P** acts on the photo shown.
 

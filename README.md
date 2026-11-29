@@ -56,7 +56,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   [Library](app/docs/library.md#folders). Photos and sidecars stay on the drive.
 - [Mark selected photos](app/docs/library.md#rating-rejecting-and-labels) with stars,
   color labels, Pick and Reject from the compact bottom bar, or mark one grid
-  tile from its thumbnail controls. Library and Adjustments share the same
+  tile from its thumbnail controls. The photo context menu offers Pick or
+  Clear pick above Reject. Library and Adjustments share the same
   toolbar height and content margins.
 - Browse and cull videos from folders, Immich search or morfPhoto catalogs.
   Grid previews loop muted, and Culling Preview provides playback controls.

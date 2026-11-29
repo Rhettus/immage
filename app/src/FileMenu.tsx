@@ -128,7 +128,6 @@ export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, capt
             </div>
           </div>
           <button className="hinted" onClick={() => { onClose(); rate.togglePick(); }}>
-            <span className="check tick">{rate.picked ? "✓" : ""}</span>
             <span className="name">{t(rate.picked ? "library.menu.clearPick" : "library.menu.pick")}</span>
             <span className="hint key">P</span>
           </button>
