@@ -68,6 +68,8 @@ Performance
 
 Bug fixes
 
+- Switching photos clears the previous image and its outline before checking
+  or downloading the new file.
 - NAS activity distinguishes library totals from the file counts for individual
   scan passes, including scans limited to recently changed folders.
 - Long History labels shorten with an ellipsis, and hover buttons stay

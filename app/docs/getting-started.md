@@ -71,6 +71,8 @@ Immage also:
 2. **Pick a photo.** Double-click one in the grid. It opens in the viewer,
    with the rest of the folder in the filmstrip below. The arrow keys step
    through them; 1-5 rate the open photo and X rejects it.
+   When you switch photos, the viewer clears the previous image and shows
+   the incoming photo's thumbnail if it is already available.
 3. **Edit.** The **Adjustments** panel is on the right. Start with
    **Basic**: try **Auto**, then move **Exposure**, **Highlights** and
    **Shadows**. Double-click a slider to reset it. Click the photo to look

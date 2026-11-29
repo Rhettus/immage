@@ -3683,17 +3683,26 @@ export default function App() {
     // never reached the cell and the open photo had no cell
     if (resolving.current.has(i.imgid)) return;
     resolving.current.add(i.imgid);
-    setStatus(i.remote?.localPath ? t("app.status.immichOpening") : t("app.status.immichDownloading"));
     try {
-      const r = await resolve(i);
-      await openFile(r.path);
+      let resolved: Awaited<ReturnType<typeof resolve>> | undefined;
+      const openedPhoto = await openFile(i.path, null, false, undefined, {
+        previewId: i.imgid,
+        resolvePath: async () => {
+          setStatus(i.remote?.localPath ? t("app.status.immichOpening") : t("app.status.immichDownloading"));
+          resolved = await resolve(i);
+          return resolved.path;
+        },
+      });
       const s = session.current;
-      if (!s || currentRef.current?.path !== r.path || currentRef.current.imgid !== s.imgid) return;
+      if (!openedPhoto || !resolved || !s || currentRef.current?.path !== resolved.path
+          || currentRef.current.imgid !== s.imgid) return;
+      const { path, downloaded } = resolved;
       const m = await commands.meta(s.imgid).then((x) => x.image).catch(() => null);
+      if (session.current !== s) return;
       const opened: Partial<ImageEntry> = m ? { rating: m.rating, rejected: m.rejected, labels: m.labels, edited: m.edited,
                                                width: m.width, height: m.height, exif: m.exif, keywords: m.keywords } : {};
       updateImages(imagesRef.current.map((x) => (x.imgid === i.imgid
-        ? { ...x, ...opened, imgid: s.imgid, path: r.path, remote: { ...i.remote!, localPath: r.downloaded ? null : r.path } }
+        ? { ...x, ...opened, imgid: s.imgid, path, remote: { ...i.remote!, localPath: downloaded ? null : path } }
         : x)));
       setSelection(new Set([s.imgid]));
       loader.current!.request([s.imgid], true);
@@ -4786,7 +4795,13 @@ export default function App() {
   // photo until its first frame arrives; blank when it has none
   const showOpening = (id: number | null) => {
     resetCanvases();
-    for (const c of [baseCanvas.current, clipBase.current, copyCanvas.current, clipSharp.current]) if (c) c.width = 0;
+    showHover(null, () => null, false);
+    for (const layer of [baseCanvas, clipBase, copyCanvas, clipSharp, beforeCanvas, hoverCanvas]) {
+      if (layer.current) layer.current.width = 0;
+    }
+    beforeMeta.current = null;
+    setLoupeShown(false);
+    if (loupeCanvas.current) loupeCanvas.current.style.display = "none";
     const thumb = id !== null ? loader.current?.get(id) : undefined, sc = canvas.current;
     if (!sc) return;
     sc.width = 0;
@@ -4805,37 +4820,58 @@ export default function App() {
   // only the latest click wins and two never interleave in the engine
   const openGen = useRef(0);
   const openChain = useRef<Promise<unknown>>(Promise.resolve());
+  type RemoteOpen = { previewId: number; resolvePath: () => Promise<string> };
   const openFile = (path: string, imgid: number | null = null, reload = false,
-                    onFirstFrame?: () => void): Promise<boolean> => {
+                    onFirstFrame?: () => void, remote?: RemoteOpen): Promise<boolean> => {
     if (fileKind(path) === "VIDEO") return Promise.resolve(false);
     const gen = ++openGen.current;
     const run = openChain.current.then(() => gen !== openGen.current && !reload
-      ? false : openFileNow(path, imgid, reload, onFirstFrame));
+      ? false : openFileNow(path, imgid, reload, onFirstFrame, remote));
     openChain.current = run.catch(() => false);
     return run;
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
-                             onFirstFrame?: () => void): Promise<boolean> => {
+                             onFirstFrame?: () => void, remote?: RemoteOpen): Promise<boolean> => {
     if (pastingRef.current && !reload) return false;
-    const id = imgid ?? imagesRef.current.find((i) => i.path === path && !i.copy)?.imgid ?? null;
+    const originalId = (path: string) => imgid ?? imagesRef.current.find((i) => i.path === path && !i.copy)?.imgid ?? null;
     const cur = currentRef.current;
-    if (!reload && session.current && cur && cur.path === path && (id === null || cur.imgid === id)) return true;
+    const alreadyOpen = (path: string, id: number | null) =>
+      !!session.current && cur?.path === path && (id === null || cur.imgid === id);
+    if (!remote && !reload && alreadyOpen(path, originalId(path))) return true;
     // a crop in progress is kept on the photo being left
     if (!reload && croppingRef.current) leaveCrop(true);
     // the old photo's pixels go before the first await, and its late frames
     // are dropped: only the frames of this open may paint from here on
     const token = {}, previousOwner = frameOwner.current;
     frameOwner.current = token;
-    if (!reload) showOpening(id);
-    if (!(await commands.pathExists(path))) {
+    if (!reload) showOpening(remote?.previewId ?? originalId(path));
+    const restoreViewer = () => {
       // the photo that was open still is: its frames paint again, and the
       // layers cleared above are drawn afresh
       frameOwner.current = previousOwner;
-      if (!reload && session.current) {
+      if (reload) return;
+      if (session.current) {
         baseStale.current = true;
         overviewHash.current = null;
         session.current.requestRender();
+      } else if (canvas.current) canvas.current.width = 0;
+    };
+    let exists: boolean;
+    try {
+      if (remote) path = await remote.resolvePath();
+      if (remote && alreadyOpen(path, originalId(path))) {
+        restoreViewer();
+        setStatus("");
+        return true;
       }
+      exists = await commands.pathExists(path);
+    } catch (e) {
+      restoreViewer();
+      throw e;
+    }
+    const id = originalId(path);
+    if (!exists) {
+      restoreViewer();
       setStatus(t("app.status.fileNotFound", { path: baseName(path) }));
       if (folderRef.current && !immichRef.current) void showFolder(folderRef.current, true);
       return false;
@@ -4862,8 +4898,6 @@ export default function App() {
         const left = imagesRef.current.find((i) => i.imgid === o.imgid);
         if (left) editedPreviews.schedule(left);
       }
-      setLoupeShown(false);
-      if (loupeCanvas.current) loupeCanvas.current.style.display = "none";
       setStatus(t("app.status.opening"));
       const opening = { path, imgid: id };
       setCurrent(opening);
@@ -4912,6 +4946,7 @@ export default function App() {
       };
       s.onWbAreaPick = () => { setWbPicking(true); setStatus(t("fields.module.wb.pickAreaHint")); };
       s.onCopy = (f) => {
+        if (frameOwner.current !== token) return;
         const cc = copyCanvas.current, gen = ++copyGen.current;
         if (!f) {
           copyMeta.current = null;
@@ -4923,7 +4958,7 @@ export default function App() {
         const bitmapWork = perf.begin("copy.bitmap", { ...f.trace?.diagnostic });
         void createImageBitmap(new ImageData(f.pixels, f.width, f.height)).then((bmp) => {
           perf.finish(bitmapWork);
-          if (session.current !== s || gen !== copyGen.current || !cc) {
+          if (frameOwner.current !== token || session.current !== s || gen !== copyGen.current || !cc) {
             bmp.close(); perf.discard(f.trace, "copy-bitmap-obsolete"); return;
           }
           perf.drawStart(f.trace);
