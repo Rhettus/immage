@@ -138,7 +138,7 @@ import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
 import { markEdits, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
-import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, needsSearch, normalizeFind, reach, sameFind, smartAvailable, type FindState } from "./findModel";
+import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withSearchIn, type FindState, type SearchIn } from "./findModel";
 import { loadClipState } from "./clipStatus";
 import { ManageSavedDialog, SaveDialog, SavedLine, SavedMenu } from "./SavedFilterMenus";
 import { SavedFiltersPanel } from "./SavedFiltersPanel";
@@ -532,6 +532,12 @@ export default function App() {
   // the Find popup's search half; `filter` is the other. a change searches
   // again a moment later while its results show (changeFind)
   const [immichForm, setImmichForm] = useState<ImmichSearch>(loadSearch);
+  const [preferredSearchIn, setPreferredSearchIn] = useState<SearchIn>(() => {
+    const saved = settings.get("immage.findSearchIn");
+    return saved === "folder" || saved === "library" || saved === "immich" || saved === "both"
+      ? saved : searchIn(immichForm);
+  });
+  const restoreSearchScope = useRef(true);
   const immichFormRef = useRef(immichForm);
   const immichTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(immichTimer.current), []);
@@ -569,6 +575,7 @@ export default function App() {
     filterRef.current = next.filter; setFilter(next.filter);
     storeSearch(next.search);
     if (!needsSearch(next, avail)) return;
+    restoreSearchScope.current = false;
     const run = () => {
       // only the filters changed: the same search again, so a similar-photos query stays
       const q = combined.current?.getState().query as SearchQuery | null;
@@ -580,10 +587,20 @@ export default function App() {
     if (now) run();
     else immichTimer.current = window.setTimeout(run, 400);
   };
+  const changeFindFromPanel = (next: FindState, now?: boolean) => {
+    const scope = searchIn(next.search);
+    if (scope !== searchIn(immichFormRef.current)) {
+      restoreSearchScope.current = false;
+      settings.set("immage.findSearchIn", scope);
+      setPreferredSearchIn(scope);
+    }
+    changeFind(next, now);
+  };
   // a saved filter sets the whole state; "This folder" is the open folder
   const applySaved = (f: { id: string; state: FindState }) => {
     setSavedId(f.id);
     changeFind(normalizeFind(f.state), true, true);
+    restoreSearchScope.current = false;
   };
   const applySavedRef = useRef(applySaved);
   applySavedRef.current = applySaved;
@@ -3503,9 +3520,10 @@ export default function App() {
       loader.current!.clear();
       editedPreviews.clear();
       setExpandedStacks(new Set());
-      // Return to browsing this folder with the current filters.
+      // Browse the chosen folder until Find is reopened.
+      restoreSearchScope.current = true;
       const fs = folderSearch(immichFormRef.current);
-      immichFormRef.current = fs; setImmichForm(fs); storeSearch(fs);
+      immichFormRef.current = fs; setImmichForm(fs);
       showSkip(false);
       // the last folder's photos go at once: listing a folder on a network
       // share can take seconds before its first batch
@@ -3529,7 +3547,7 @@ export default function App() {
     let timer = 0, dirty = false, newPhotos = false, shownAt = 0, cost = 0;
     const show = () => {
       timer = 0;
-      if (!dirty) return;
+      if (!dirty || immichRef.current) return;
       dirty = false;
       const start = performance.now();
       if (!again && newPhotos) {
@@ -3688,6 +3706,7 @@ export default function App() {
       const variant = hit.localIndex?.variantId ?? await commands.localSearchSeed(hit.path, hit.version ?? 0);
       if (!variant) throw new Error("This photo has not been indexed yet");
       const q = similarSearch(immichFormRef.current);
+      restoreSearchScope.current = false;
       immichFormRef.current = q; setImmichForm(q); storeSearch(q);
       window.clearTimeout(immichTimer.current);
       await searchImmich(q, false, variant);
@@ -4078,6 +4097,15 @@ export default function App() {
     return () => { void off.then((f) => f()); };
   }, []);
 
+  const [restoringLibrary, setRestoringLibrary] = useState(false);
+  const findVisible = findLocked && rightPanelOpen && findPanelExpanded;
+  useEffect(() => {
+    if (restoringLibrary || !findVisible || !restoreSearchScope.current) return;
+    if (preferredSearchIn === "folder") return;
+    if ((preferredSearchIn === "immich" || preferredSearchIn === "both") && !immichBase) return;
+    changeFind({ search: withSearchIn(immichFormRef.current, preferredSearchIn), filter: filterRef.current }, true);
+  }, [findVisible, restoringLibrary, preferredSearchIn, immichBase]);
+
   const started = useRef(false);
   useEffect(() => {
     const off = listen("launch-file", async () => {
@@ -4103,7 +4131,8 @@ export default function App() {
           .catch((e) => setStatus(t("app.status.samplePhotoError", { error: e })));
         return;
       }
-      void restoreLast(lib);
+      setRestoringLibrary(true);
+      void restoreLast(lib).finally(() => setRestoringLibrary(false));
     });
     return () => { void off.then((f) => f()); };
   }, []);
@@ -7560,7 +7589,7 @@ export default function App() {
       <CullingPanel disabled={!hasCullingPhotos}
         onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))}
         expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)} />
-      <FindPanel state={find} onChange={changeFind} images={images} immichAvailable={!!immichBase}
+      <FindPanel state={find} onChange={changeFindFromPanel} images={images} immichAvailable={!!immichBase}
                 smart={smartAvailable(clipReady, !!immichBase, remoteClip)}
                 clipTip={clipTipVisible(clipKnown, clipReady, clipTipGone, allRemoteClip) ? {
                   onSetUp: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },

@@ -99,7 +99,8 @@ open), with `.fr-x`, `.fr-editor`, `.find-clear` and `.find-active`.
 server or CLIP model: Search in offers This folder and All folders only, Filename mode,
 the words typed and Enter pressed (there is no Search button). It waits for a cached
 local result and thumbnail, rates only the disposable copy, retains a rating filter,
-and returns to its folder.
+and returns to its folder. It checks that reopening Find restores All folders
+and that the choice survives an isolated app restart.
 
 `--case find-no-clip` (the `find` suite also runs it) checks the grid's Find column in
 the isolated profile, which has no CLIP model: the Smart/Filename switch shown with

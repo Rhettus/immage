@@ -4,6 +4,7 @@ import { click } from '../support/controls.mjs';
 import { until } from '../support/webdriver.mjs';
 import { choose } from '../support/scenario.mjs';
 import { category, openFind } from './find.mjs';
+import { dismissTour } from './smoke.mjs';
 
 // The Find popup (FindPanel.tsx): words to search for, the Search in choice and
 // the filters, applied as they change. There is no Search button: Enter in the
@@ -117,4 +118,22 @@ export async function localSearch(t) {
     await until(() => t.driver.observe((s, rating) => document.querySelectorAll(`${s} .thumb-stars button.on`).length === rating,
       cell, found.rating), 'original rating restored');
   }
+
+  const expectAllFolders = description => until(() => t.driver.observe((scope, result) =>
+    document.querySelector(scope)?.value === 'library' && !!document.querySelector(result)
+      && !document.querySelector('.find-pop .find-spin'), searchIn, cell), description, 60000);
+  const title = `${pop} .panel-title-toggle`;
+  await click(t, title);
+  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-expanded') === 'false', title),
+    'Find collapses');
+  await click(t, title);
+  await expectAllFolders('Find restores All folders after folder browsing and reopening');
+  await t.evidence('local-search-scope-reopened');
+
+  await t.restart();
+  await dismissTour(t);
+  await openFind(t);
+  await expectAllFolders('Find restores All folders after an isolated app restart');
+  await t.evidence('local-search-scope-restarted');
+  t.measure({ name: 'find-scope-persistence', scope: 'library', reopened: true, restarted: true });
 }

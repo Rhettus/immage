@@ -72,7 +72,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   The Find card in the Grid’s Library sidebar
   filters by capture date and time, GPS availability, image dimensions,
   descriptive metadata, and camera settings. It keeps filters active across
-  folder changes. Library and Adjustments share a sidebar width and remember
+  folder changes and remembers your **Search in** choice when you reopen Find.
+  Library and Adjustments share a sidebar width and remember
   their own visibility. Use the left sidebar’s [Collections](app/docs/library.md#saved-filters)
   card to manage saved Find filters. With Immich enabled and configured,
   the card groups saved filters under **Local** and albums under **Immich**.
