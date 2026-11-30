@@ -101,8 +101,8 @@ indexing a representative folder before sizing a larger deployment.
 Immage Accelerator is published from
 [Rhettus/immage-accelerator](https://github.com/Rhettus/immage-accelerator).
 For reproducible installs, use the Compose files from the
-[v0.16.0 release](https://github.com/Rhettus/immage-accelerator/releases/tag/v0.16.0)
-and the image `ghcr.io/rhettus/immage-accelerator:0.16.0`. The release Compose
+[v0.16.1 release](https://github.com/Rhettus/immage-accelerator/releases/tag/v0.16.1)
+and the image `ghcr.io/rhettus/immage-accelerator:0.16.1`. The release Compose
 file pins this version by default; avoid `latest` so upgrades and rollbacks are
 explicit.
 
@@ -116,7 +116,7 @@ Use NAS storage for the optional caches. The image supports AMD64 and ARM64.
    and overrides when upgrading an existing morfPhoto deployment.
 
    ```bash
-   base='https://raw.githubusercontent.com/Rhettus/immage-accelerator/v0.16.0'
+   base='https://raw.githubusercontent.com/Rhettus/immage-accelerator/v0.16.1'
    for file in docker-compose.yml docker-compose.thumbnails.yml docker-compose.clip.yml .env.example; do
      curl -fLO "$base/$file" || break
    done
@@ -140,7 +140,7 @@ Use NAS storage for the optional caches. The image supports AMD64 and ARM64.
 To upgrade an existing deployment, keep its current Compose files, `.env`,
 project name and every override. If your Compose file uses `MORFPHOTO_IMAGE`,
 set it in `.env` to
-`ghcr.io/rhettus/immage-accelerator:0.16.0`. Otherwise, change only the image
+`ghcr.io/rhettus/immage-accelerator:0.16.1`. Otherwise, change only the image
 field to that value. Run `docker compose pull`, then repeat your existing
 `docker compose ... up -d` command with the same override files. This keeps the
 existing catalog volume and API key. To roll back, restore the previous

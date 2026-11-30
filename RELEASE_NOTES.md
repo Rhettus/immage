@@ -8,7 +8,7 @@ what Immage's update banner shows under Release Notes.
 Improvements
 
 - Immage Accelerator is now published from Rhettus/immage-accelerator as
-  `ghcr.io/rhettus/immage-accelerator:0.16.0`. The guide explains pinned
+  `ghcr.io/rhettus/immage-accelerator:0.16.1`. The guide explains pinned
   installation and in-place upgrades or rollbacks that retain existing
   Compose project settings, volumes, overrides, `MORFPHOTO_*` configuration
   and API key.
