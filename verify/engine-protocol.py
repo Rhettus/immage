@@ -704,6 +704,16 @@ class Run:
             R('import', files=[str(a)], label='import a'),
             R('import', files=[str(b), str(a)], label='import b and a'),
         ])
+        self.state('2 library', [
+            T('ai_denoise', strength=1.0, imgid=1, label='denoise library TIFF (tagged)'),
+            R('ai_denoise_preview', imgid=1, out='{out}/dn.rgba', label='denoise preview library TIFF'),
+        ])
+        for label in ('denoise library TIFF (tagged)', 'denoise preview library TIFF'):
+            reply = self.results[f'2 library / {label}']['replies'][0]
+            assert not reply['ok'] and reply['error'] in (
+                'AI denoise works on raw photos only',
+                'this engine was built without AI (USE_AI=OFF)',
+            ), reply
         work = library_work(1, 2, 0)
         self.state('2 library', work[:3])
         copy = self.results['2 library / copy a']['replies'][0]['image']['imgid']
