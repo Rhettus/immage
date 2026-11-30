@@ -85,6 +85,8 @@ and Linux. **All builds are alpha; bugs are expected.**
 - Browse indexed photos on mapped network shares with experimental
   [Immage Accelerator](app/docs/immage-accelerator.md) support, including camera thumbnails up
   to 400 × 400 pixels for unedited originals and optional NAS Smart Search.
+  The morfPhoto NAS deployment can optionally serve HTTPS directly with a
+  certificate and key supplied by the operator.
   Turn on background thumbnail syncing in Preferences to browse previously
   synced previews while the share is offline. The switch saves automatically.
   Opening the original still requires the share.

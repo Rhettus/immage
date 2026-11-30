@@ -122,6 +122,41 @@ Use NAS storage for the optional caches. The image supports AMD64 and ARM64.
    catalog scan. Use `sudo` if your NAS requires it for Docker. For thumbnail
    warming or Smart Search, add the corresponding overrides below.
 
+### Optional HTTPS
+
+For a morfPhoto image that includes Caddy, copy `docker-compose.tls.yml` from
+the matching morfPhoto release into your deployment directory. Obtain a PEM
+certificate chain and matching unencrypted PEM private key for the hostname
+Immage will use. Set these values in `.env`:
+
+```dotenv
+MORFPHOTO_TLS_HOSTNAME=photos.example.net
+MORFPHOTO_TLS_CERT_FILE=/storage/certs/photos.example.net-chain.pem
+MORFPHOTO_TLS_KEY_FILE=/storage/certs/photos.example.net-key.pem
+```
+
+The certificate and key paths refer to files on the NAS. The override mounts
+them read-only. Grant the configured `PUID` and `PGID` read access while keeping
+the private key restricted. For a private CA, set `MORFPHOTO_TLS_CA_FILE` to
+the absolute NAS path of its PEM CA bundle so the container health check can
+verify the certificate. Install the private CA in the system trust store on
+each computer running Immage.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.tls.yml pull
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+```
+
+Include any thumbnail and CLIP overrides you already use in each Compose
+command. Enter `https://photos.example.net:8793` in Immage using your hostname
+and published port, and keep your existing API key. The published port serves
+HTTPS and the API backend is accessible on container loopback.
+
+You manage certificate renewal. After replacing the files, run
+`docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --force-recreate`,
+including any other deployment overrides. Recreating the container refreshes
+the mounts when renewal replaces the files by atomic rename.
+
 ### Optional thumbnail cache
 
 Set `MORFPHOTO_THUMBNAIL_DIR` in `.env` to a directory on NAS storage, such as
@@ -170,7 +205,8 @@ The worker starts from the saved catalog and reuses thumbnails when available.
 
 1. In **Preferences → Immage Accelerator**, enter the server
    URL and API key. For example, use `http://nas-hostname:8793` on your local
-   network, or your HTTPS URL if you have set up a reverse proxy. Immage
+   network, `https://photos.example.net:8793` with the TLS Compose override,
+   or your HTTPS URL if you have set up a reverse proxy. Immage
    stores the key in the OS keychain when you save.
 2. Set **Server folder** to the path as morfPhoto sees it, usually `/photos`.
    Set **Folder on this computer** to the mounted share with the same

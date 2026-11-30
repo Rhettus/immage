@@ -7,6 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- Enable optional HTTPS for a morfPhoto NAS deployment with the TLS Compose
+  override and an operator-supplied certificate. Immage connects over HTTPS
+  with its existing API key and verifies the server certificate.
 - Apply AI Denoise to selected RAWs from the Library grid’s right-click menu.
   Preview an image, choose one amount, and let Immage write the DNGs in the background.
 - With Immich enabled and configured, expand Local or Immich in Collections.
