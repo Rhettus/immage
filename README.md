@@ -43,7 +43,7 @@ and Linux. **All builds are alpha; bugs are expected.**
 - Save [Develop presets](app/docs/presets-and-looks.md) with optional Film Simulation,
   apply film looks, and compare edits. Copy settings across photos, including RAW
   tone mappers and optional automatic white balance for each destination.
-- Use Immage in English or French.
+- Use Immage in English, French or Spanish.
 - Choose from eight built-in interface themes ordered from darkest to lightest,
   or import a custom color theme.
 - Back up your settings, presets, looks, Edit In plugins and keywords to one

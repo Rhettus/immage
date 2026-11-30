@@ -60,7 +60,8 @@ starts with default settings. To start with defaults on purpose, see
   chooses the first supported language from the system’s language preferences
   at startup, with English as the fallback. Choosing a language explicitly
   overrides the system setting. Changes apply on the next launch; **Relaunch**
-  saves the current photo and restarts Immage. English and French are bundled.
+  saves the current photo and restarts Immage. English, French and Spanish are
+  bundled.
   Translations include menus, Preferences, editing fields, library tools,
   status messages, dialogs, export and print settings. Remaining untranslated text falls back to English. Advanced
   module terminology comes from the pinned darktable translation catalog.
