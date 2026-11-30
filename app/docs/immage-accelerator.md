@@ -9,7 +9,7 @@ browsing and editing over Wi‑Fi comfortably usable. Opening an original still
 depends on the speed of your connection. Expect a smaller gain when your
 photos already live on fast local NVMe storage.
 
-Run morfPhoto once on the NAS and connect as many Immage clients as you need to
+Run Immage Accelerator once on the NAS and connect as many Immage clients as you need to
 the same library. The server indexes metadata once and, with thumbnail caching
 enabled, builds a shared cache that every client can reuse. If you clear
 Immage’s local caches, the server still has its metadata index and cached
@@ -53,14 +53,15 @@ Your original photos stay on the photo share, and their XMP sidecars remain
 the system of record for edits and other sidecar metadata. Accelerator stores
 only data it can rebuild from the photos and sidecars: the metadata index,
 cached thumbnails, and optional CLIP embeddings. If its stored data is lost,
-morfPhoto rebuilds it from the photos. While the server isn't answering,
+Immage Accelerator rebuilds it from the photos. While the server isn't answering,
 Immage shows mapped folders from its local copy of the catalog and the
 thumbnails it already has, rather than reading the share (see below); Find
-leaves out mapped folders it can't list. Turn morfPhoto off in Preferences to
+leaves out mapped folders it can't list. Turn Immage Accelerator off in Preferences to
 read the share as an ordinary folder instead.
 
-morfPhoto was created by Frédéric Biron (morfredus) and is licensed GPL-3.0-only.
-The Docker image and Compose files below come from the Rhettus morfPhoto fork.
+Immage Accelerator grew out of [morfPhoto](https://github.com/morfredus/morfPhoto),
+created by Frédéric Biron (morfredus). The project is licensed GPL-3.0-only.
+The Docker image and Compose files below come from [Rhettus/immage-accelerator](https://github.com/Rhettus/immage-accelerator).
 
 ## How much NAS storage to reserve
 
@@ -97,15 +98,25 @@ indexing a representative folder before sizing a larger deployment.
 
 ## Install on the NAS
 
+Immage Accelerator is published from
+[Rhettus/immage-accelerator](https://github.com/Rhettus/immage-accelerator).
+For reproducible installs, use the Compose files from the
+[v0.16.0 release](https://github.com/Rhettus/immage-accelerator/releases/tag/v0.16.0)
+and the image `ghcr.io/rhettus/immage-accelerator:0.16.0`. The release Compose
+file pins this version by default; avoid `latest` so upgrades and rollbacks are
+explicit.
+
 You need Docker with Compose, a directory of photos the container can read,
 and a network share that exposes those same photos to the Immage computer.
 Use NAS storage for the optional caches. The image supports AMD64 and ARM64.
 
 1. Create a deployment directory such as `/storage/morfphoto`, then download
-   the Compose files and example settings from that directory.
+   the Compose files and example settings from the pinned release. Keep your
+   existing deployment directory, `.env`, Docker Compose project name, volumes
+   and overrides when upgrading an existing morfPhoto deployment.
 
    ```bash
-   base='https://raw.githubusercontent.com/Rhettus/morfPhoto/fork/nas'
+   base='https://raw.githubusercontent.com/Rhettus/immage-accelerator/v0.16.0'
    for file in docker-compose.yml docker-compose.thumbnails.yml docker-compose.clip.yml .env.example; do
      curl -fLO "$base/$file" || break
    done
@@ -118,16 +129,31 @@ Use NAS storage for the optional caches. The image supports AMD64 and ARM64.
    `openssl rand -hex 32` and put it in `MORFPHOTO_API_KEY`. The default port is
    8793. Keep the key for the Immage connection setup.
 3. For metadata-only browsing, run `docker compose pull` followed by
-   `docker compose up -d`. The first start registers `/photos` and starts the
+   `docker compose up -d`. For an existing deployment, this replaces the service
+   container in place: retain the same Compose project, service names,
+   `morfphoto-data` volume, `.env`, overrides and API key. The `MORFPHOTO_*`
+   settings remain supported. The first start registers `/photos` and starts the
    catalog scan. Use `sudo` if your NAS requires it for Docker. For thumbnail
    warming or Smart Search, add the corresponding overrides below.
 
+
+To upgrade an existing deployment, keep its current Compose files, `.env`,
+project name and every override. If your Compose file uses `MORFPHOTO_IMAGE`,
+set it in `.env` to
+`ghcr.io/rhettus/immage-accelerator:0.16.0`. Otherwise, change only the image
+field to that value. Run `docker compose pull`, then repeat your existing
+`docker compose ... up -d` command with the same override files. This keeps the
+existing catalog volume and API key. To roll back, restore the previous
+`MORFPHOTO_IMAGE` value (or image field) and run the same pull and up commands.
+Do not use `docker compose down -v`; that removes the catalog volume. Keep a
+backup of the catalog volume before changing server versions.
+
 ### Optional HTTPS
 
-For a morfPhoto image that includes Caddy, copy `docker-compose.tls.yml` from
-the matching morfPhoto release into your deployment directory. Obtain a PEM
-certificate chain and matching unencrypted PEM private key for the hostname
-Immage will use. Set these values in `.env`:
+For an Immage Accelerator image that includes Caddy, copy
+`docker-compose.tls.yml` from the matching Immage Accelerator release into your
+deployment directory. Obtain a PEM certificate chain and matching unencrypted
+PEM private key for the hostname Immage will use. Set these values in `.env`:
 
 ```dotenv
 MORFPHOTO_TLS_HOSTNAME=photos.example.net
@@ -185,7 +211,7 @@ the NAS private without forwarding any ports. [Let’s Encrypt DNS-01 documentat
    published port. Enter the same HTTPS URL, without `/healthz`, in Immage
    and keep your existing API key.
 
-Certbot runs outside morfPhoto. To renew a manual certificate, repeat the
+Certbot runs outside Immage Accelerator. To renew a manual certificate, repeat the
 Certbot command and complete the new TXT challenge when prompted. Replace both
 PEM files and recreate the container with the same Compose overrides. For
 unattended renewal, use a Certbot DNS plugin for your provider and a deploy
@@ -199,7 +225,7 @@ Set `MORFPHOTO_THUMBNAIL_DIR` in `.env` to a directory on NAS storage, such as
 `PUID` and `PGID` write access. Apply it with
 `docker compose -f docker-compose.yml -f docker-compose.thumbnails.yml up -d`.
 
-With a morfPhoto server that supports grid-sized thumbnails, each JPEG fits
+With an Immage Accelerator server that supports grid-sized thumbnails, each JPEG fits
 within 400 × 400 pixels. The server uses a larger embedded camera preview when
 the thumbnail is too small, preserves the aspect ratio, and keeps smaller
 previews at their original size. After a server upgrade, background warming
@@ -243,7 +269,7 @@ The worker starts from the saved catalog and reuses thumbnails when available.
    network, `https://photos.example.net:8793` with the TLS Compose override,
    or your HTTPS URL if you have set up a reverse proxy. Immage
    stores the key in the OS keychain when you save.
-2. Set **Server folder** to the path as morfPhoto sees it, usually `/photos`.
+2. Set **Server folder** to the path as Immage Accelerator sees it, usually `/photos`.
    Set **Folder on this computer** to the mounted share with the same
    contents, for example `/Volumes/photos`. A file listed as
    `/photos/2026/example.raw` then opens from
@@ -254,7 +280,7 @@ The worker starts from the saved catalog and reuses thumbnails when available.
 3. Select **Test**, turn on **Enable Immage Accelerator**, and select **Save**.
    Add the mounted folder to your [Library](library.md).
 
-Video catalog entries require a morfPhoto server build with video catalog
+Video catalog entries require an Immage Accelerator server build with video catalog
 support. Mount the matching share to play videos. Immage saves culling marks
 in `<filename>.<ext>.xmp` beside the video on writable shares. On read-only
 or unmounted shares, marks stay in Immage's local catalog.
@@ -266,15 +292,16 @@ change to the current view.
 
 ## Browse and search
 
-Immage requests subfolders from morfPhoto as you expand the folder tree.
+Immage requests subfolders from Immage Accelerator as you expand the folder tree.
 The tree shows folders that contain indexed photos or lead to them.
 Empty and unindexed folders stay out of the tree. Library filters and Find
 prefer the metadata from the current server index for mapped network shares.
-Photos, edits, and file moves can take until the next morfPhoto index update
+Photos, edits, and file moves can take until the next Immage Accelerator index update
 to appear.
 
-With morfPhoto v0.15.9+, Immage optimizes catalog and thumbnail loading while
-staying compatible with older morfPhoto servers:
+With morfPhoto v0.15.9+ or Immage Accelerator v0.16.0+, Immage optimizes catalog
+and thumbnail loading while staying compatible with older morfPhoto and Immage
+Accelerator servers:
 
 - **Progressive loading:** Immage shows the first page of photos immediately
   while remaining pages load in the background.
@@ -287,7 +314,7 @@ staying compatible with older morfPhoto servers:
   change the server URL or folder mapping, or when you select **Forget**. The
   [local catalog](#local-catalog) opens folders first when it has them.
 - **Local thumbnail caching:** Thumbnails of unedited originals, on screen
-  or not, come from morfPhoto: Immage keeps them in a local morfPhoto thumbnail
+  or not, come from Immage Accelerator: Immage keeps them in a local thumbnail
   cache (up to 256 MiB) and revalidates them via `ETag` / `304 Not Modified`
   before downloading a new preview. Nothing is read from the share for them.
   If the server isn't answering, the cached preview is shown; only a photo
@@ -295,35 +322,35 @@ staying compatible with older morfPhoto servers:
   photos and virtual copies always use Immage's rendered thumbnails. Clearing
   **Library thumbnails** in **Preferences → Performance** or selecting
   **Forget** in **Preferences → Immage Accelerator** also clears
-  the local morfPhoto thumbnail cache.
+  the local Immage Accelerator thumbnail cache.
 
-While morfPhoto is turned on, Immage never reads a mapped folder's files from
+While Immage Accelerator is turned on, Immage never reads a mapped folder's files from
 the share to list them. If the server isn't answering, the folder is shown from
 Immage's local copy of the catalog. If it has no local copy of that folder yet,
 the folder is shown as unavailable, with a message in the status bar, until the
-server can be reached; refresh to try again. With morfPhoto turned off in
+server can be reached; refresh to try again. With Immage Accelerator turned off in
 **Preferences**, its folder is read like any other folder.
 Local similarity search still depends on Immage's local image analysis.
 
 ## Smart Search on the NAS
 
-Enable the CLIP Compose override on the morfPhoto server and install its pinned
+Enable the CLIP Compose override on the Immage Accelerator server and install its pinned
 model on NAS storage. In Immage, open a mapped folder and choose **Smart** with
 **This folder** or **All folders** in Find. Enter a description such as “a dog
-on a beach”. morfPhoto ranks indexed, unedited originals, including photos
+on a beach”. Immage Accelerator ranks indexed, unedited originals, including photos
 Immage has never opened. The desktop CLIP model is optional for these searches.
 
-CLIP provider precedence per folder is **morfPhoto**, then **Immich**, then
-**local CLIP**. While morfPhoto answers with active CLIP indexing, Immage skips
+CLIP provider precedence per folder is **Immage Accelerator**, then **Immich**, then
+**local CLIP**. While Immage Accelerator answers with active CLIP indexing, Immage skips
 local CLIP analysis for all photos (originals, edited photos, and virtual
 copies) inside the mapped folder, and excludes them from Find's local analysis
-backlog. In **All folders** searches, Immage combines morfPhoto results for the
+backlog. In **All folders** searches, Immage combines Immage Accelerator results for the
 mapped share with Immich or local CLIP results for other folders.
 
 While the NAS builds its index, Immage shows how many matching originals are
 indexed. On the NAS, inspect the `clip` section of the authenticated index
 status to see progress and preview failures. The worker can reuse thumbnails
-already cached by morfPhoto.
+already cached by Immage Accelerator.
 
 Immage waits up to 22 seconds for NAS Smart Search responses so cold NAS disks
 have time to spin up and respond without falling back prematurely. Image queries
@@ -339,7 +366,7 @@ this computer: each photo and version under the mapped server folder, with the
 fields Find's filters use (file type, camera, lens, exposure, rating, labels,
 keywords and dates). It updates in the background, a few seconds after launch,
 after you save the settings and about every minute while Immage is open. With
-a morfPhoto server that offers the change feed, only what changed is
+an Immage Accelerator server that offers the change feed, only what changed is
 downloaded. Older servers are read in full at most every ten minutes. The sync
 pauses while you open, edit or browse photos, so it never slows your work.
 
@@ -378,9 +405,9 @@ the server does not answer, then the files.
 
 ### Finding picked photos
 
-With XMP indexing enabled, morfPhoto indexes the `Pick` keyword from the
+With XMP indexing enabled, Immage Accelerator indexes the `Pick` keyword from the
 photo’s sidecar. In Immage, choose **Find → Keywords → Picked** when searching
-folders indexed by morfPhoto. When using the morfPhoto Library API directly,
+folders indexed by Immage Accelerator. When using the Immage Accelerator Library API directly,
 use the `keyword=Pick` filter.
 
 ### Your changes show at once
@@ -410,7 +437,7 @@ While the mapped share is not mounted or is not answering, its photos still
 show from the local copy, each with a small red dot (the red of the drive's
 offline dot) and the tooltip **Photo's drive is offline**. Their thumbnails
 come from the offline-browsing cache when that option is enabled and a synced
-thumbnail exists; otherwise they come from Immage's or morfPhoto's existing
+thumbnail exists; otherwise they come from Immage's or Immage Accelerator's existing
 caches, or stay empty. Clicking such a photo selects it but does not open it,
 and the status bar says the photo is on an offline drive. Open it once the
 share is connected again.
@@ -433,14 +460,14 @@ and Nikkor, Tamron and Viltrox names, which are spelled as darktable spells them
 ## Monitor NAS activity
 
 With Immage Accelerator enabled and saved, select **Rescan library now** in its
-Preferences tab to ask morfPhoto to recheck files and reread metadata across
+Preferences tab to ask Immage Accelerator to recheck files and reread metadata across
 its configured library. The scan runs on the NAS in the background. If a scan
 is already running, wait for it to finish before requesting a full rescan.
 
 Expand **NAS activity** to see **Photos indexed** and **Videos indexed**, scan
 progress, thumbnail counts, and CLIP coverage and failures. The indexed counts
 cover files still present across the whole server library and require an updated
-morfPhoto server.
+Immage Accelerator server.
 Scan progress covers the files visited in the current or most recent pass,
 which can be a subset of the library. The panel refreshes about every 10 seconds
 while expanded. The on-disk thumbnail count

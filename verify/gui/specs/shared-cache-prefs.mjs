@@ -34,7 +34,7 @@ export async function sharedCachePrefs(t) {
   assert.equal(initial.limit, 7.5 * 1024 ** 3);
   assert.deepEqual(initial.breakdown, [
     'Standard library thumbnails: 128 MB', 'Edited photo previews: 192 MB',
-    'morfPhoto thumbnails: 256 MB', 'Immich thumbnails: 320 MB', 'Immich originals: 832 MB',
+    'Immage Accelerator thumbnails: 256 MB', 'Immich thumbnails: 320 MB', 'Immich originals: 832 MB',
   ]);
   assert.equal(initial.segments.length, 5);
   assert.equal(new Set(initial.segments.map(segment => segment.color)).size, 5);
@@ -58,7 +58,7 @@ export async function sharedCachePrefs(t) {
   }, 'clear retains just the edited original');
   assert.deepEqual(cleared.breakdown, [
     'Standard library thumbnails: 0 MB', 'Edited photo previews: 0 MB',
-    'morfPhoto thumbnails: 0 MB', 'Immich thumbnails: 0 MB', 'Immich originals: 384 MB',
+    'Immage Accelerator thumbnails: 0 MB', 'Immich thumbnails: 0 MB', 'Immich originals: 384 MB',
   ]);
   await t.evidence('shared-cache-cleared');
 

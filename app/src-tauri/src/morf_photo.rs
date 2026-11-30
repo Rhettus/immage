@@ -167,16 +167,16 @@ pub(crate) fn load(runtime: &Path) -> Config {
 
 pub(crate) fn entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new("app.immage", "morfphoto-api-key")
-        .map_err(|_| "morfPhoto keychain is unavailable".into())
+        .map_err(|_| "Immage Accelerator keychain is unavailable".into())
 }
 
 pub(crate) fn credential(entry: &keyring::Entry) -> Result<Option<Credential>, String> {
     match entry.get_password() {
         Ok(raw) => serde_json::from_str(&raw)
             .map(Some)
-            .map_err(|_| "Invalid morfPhoto keychain entry".into()),
+            .map_err(|_| "Invalid Immage Accelerator keychain entry".into()),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(_) => Err("morfPhoto keychain is unavailable".into()),
+        Err(_) => Err("Immage Accelerator keychain is unavailable".into()),
     }
 }
 
@@ -208,7 +208,7 @@ fn http_client() -> Result<&'static Client, String> {
                 .pool_max_idle_per_host(8)
                 .tcp_nodelay(true)
                 .build()
-                .map_err(|_| "Could not create morfPhoto client".to_string())
+                .map_err(|_| "Could not create Immage Accelerator client".to_string())
         })
         .as_ref()
         .map_err(Clone::clone)
@@ -221,10 +221,10 @@ fn subfolder_cache() -> &'static Mutex<SubfolderCacheState> {
 fn build_auth_header(key: &str) -> Result<HeaderValue, String> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
-        return Err("morfPhoto API key is required".into());
+        return Err("Immage Accelerator API key is required".into());
     }
     let mut auth = HeaderValue::from_str(&format!("Bearer {trimmed}"))
-        .map_err(|_| "Invalid morfPhoto API key")?;
+        .map_err(|_| "Invalid Immage Accelerator API key")?;
     auth.set_sensitive(true);
     Ok(auth)
 }
@@ -232,7 +232,7 @@ fn build_auth_header(key: &str) -> Result<HeaderValue, String> {
 fn load_fresh_credential(origin: &str) -> Result<Credential, String> {
     let found = credential(&entry()?)?
         .filter(|value| value.origin == origin)
-        .ok_or("morfPhoto API key is required for this server")?;
+        .ok_or("Immage Accelerator API key is required for this server")?;
     if let Ok(mut guard) = CREDENTIAL_CACHE.lock() {
         *guard = Some(found.clone());
     }
@@ -265,9 +265,9 @@ pub(crate) fn read_response_body(
     } else {
         response.take(limit + 1).read_to_end(&mut body)
     };
-    read_result.map_err(|_| "Could not read morfPhoto response".to_string())?;
+    read_result.map_err(|_| "Could not read Immage Accelerator response".to_string())?;
     if body.len() as u64 > limit {
-        return Err("morfPhoto response exceeded its size limit".into());
+        return Err("Immage Accelerator response exceeded its size limit".into());
     }
     Ok(body)
 }
@@ -378,7 +378,7 @@ fn clean_server(path: &str) -> bool {
 
 impl Config {
     pub(crate) fn endpoint(&self) -> Result<Url, String> {
-        let mut url = Url::parse(self.url.trim()).map_err(|_| "Invalid morfPhoto server URL")?;
+        let mut url = Url::parse(self.url.trim()).map_err(|_| "Invalid Immage Accelerator server URL")?;
         if !matches!(url.scheme(), "https" | "http")
             || url.host().is_none()
             || !url.username().is_empty()
@@ -386,10 +386,10 @@ impl Config {
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err("Invalid morfPhoto server URL".into());
+            return Err("Invalid Immage Accelerator server URL".into());
         }
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto server URL")?
+            .map_err(|_| "Invalid Immage Accelerator server URL")?
             .pop_if_empty()
             .extend(["api", "v1", "library"]);
         Ok(url)
@@ -407,13 +407,13 @@ impl Config {
     pub(crate) fn validate_mapping(&self) -> Result<(), String> {
         if !clean_server(self.server_path.trim()) || !clean_local(Path::new(self.local_path.trim()))
         {
-            return Err("morfPhoto requires absolute server and local paths".into());
+            return Err("Immage Accelerator requires absolute server and local paths".into());
         }
         Ok(())
     }
 
     // the configured local folder, with no mount-table or server check: what
-    // morfPhoto owns for local background work even while its server is down
+    // Immage Accelerator owns for local background work even while its server is down
     pub(crate) fn configured_root(&self) -> Option<PathBuf> {
         (self.enabled && self.validate_mapping().is_ok()).then(|| PathBuf::from(self.local_path.trim()))
     }
@@ -452,15 +452,15 @@ impl Config {
     pub(crate) fn server_folder(&self, path: &Path) -> Result<String, String> {
         let relative = path
             .strip_prefix(self.local_path.trim())
-            .map_err(|_| "Folder is outside the morfPhoto mount")?;
+            .map_err(|_| "Folder is outside the Immage Accelerator mount")?;
         let mut server = self.server_path.trim().trim_end_matches('/').to_owned();
         for part in relative.components() {
             let Component::Normal(name) = part else {
-                return Err("Invalid morfPhoto folder path".into());
+                return Err("Invalid Immage Accelerator folder path".into());
             };
-            let name = name.to_str().ok_or("Invalid morfPhoto folder name")?;
+            let name = name.to_str().ok_or("Invalid Immage Accelerator folder name")?;
             if name.contains(['\\', '\0']) {
-                return Err("Invalid morfPhoto folder name".into());
+                return Err("Invalid Immage Accelerator folder name".into());
             }
             server.push('/');
             server.push_str(name);
@@ -678,14 +678,14 @@ impl Config {
         let mut page_images = Vec::new();
         for item in items {
             if !seen.insert(item.path.clone()) {
-                return Err("Duplicate morfPhoto path in listing".into());
+                return Err("Duplicate Immage Accelerator path in listing".into());
             }
             let mapped = self.local_file(&item.path)?;
             if !mapped.starts_with(path) || (!recursive && mapped.parent() != Some(path)) {
                 if folder.is_none() {
                     continue;
                 }
-                return Err("morfPhoto returned a path outside the requested folder".into());
+                return Err("Immage Accelerator returned a path outside the requested folder".into());
             }
             if !crate::library_cmds::library_candidate(&mapped) {
                 continue;
@@ -722,7 +722,7 @@ impl Config {
         let deadline = started + LIST_TIMEOUT;
         let failure = |page: usize, reason: String| {
             format!(
-                "morfPhoto catalog page {page} after {} ms (recursive={recursive}): {reason}",
+                "Immage Accelerator catalog page {page} after {} ms (recursive={recursive}): {reason}",
                 started.elapsed().as_millis()
             )
         };
@@ -731,7 +731,7 @@ impl Config {
             .saturating_duration_since(Instant::now())
             .min(REQUEST_TIMEOUT);
         if timeout.is_zero() {
-            return Err(failure(1, "morfPhoto listing timed out".into()));
+            return Err(failure(1, "Immage Accelerator listing timed out".into()));
         }
 
         let (page1, etag1, rev1) = match api
@@ -753,7 +753,7 @@ impl Config {
 
         if let Some(total) = page1.total {
             if page1.items.len() != total.min(PAGE_SIZE) {
-                return Err(failure(1, "morfPhoto listing changed during pagination".into()));
+                return Err(failure(1, "Immage Accelerator listing changed during pagination".into()));
             }
         }
 
@@ -791,7 +791,7 @@ impl Config {
                     .saturating_duration_since(Instant::now())
                     .min(REQUEST_TIMEOUT);
                 if timeout.is_zero() {
-                    return Err(failure(2, "morfPhoto listing timed out".into()));
+                    return Err(failure(2, "Immage Accelerator listing timed out".into()));
                 }
                 let (page2, rev2) = match api
                     .page(folder, recursive, None, 2, PAGE_SIZE, timeout)
@@ -808,7 +808,7 @@ impl Config {
                 {
                     return Err(failure(
                         2,
-                        "morfPhoto listing changed during pagination".into(),
+                        "Immage Accelerator listing changed during pagination".into(),
                     ));
                 }
                 let page2_images = self
@@ -817,7 +817,7 @@ impl Config {
                 if seen.len() != total {
                     return Err(failure(
                         2,
-                        "morfPhoto listing changed during pagination".into(),
+                        "Immage Accelerator listing changed during pagination".into(),
                     ));
                 }
                 on_page(page2_images.clone(), seen.len(), Some(total));
@@ -857,7 +857,7 @@ impl Config {
                             abort.store(true, Ordering::Release);
                             let _ = tx.send(Err(failure(
                                 page_num,
-                                "morfPhoto listing timed out".into(),
+                                "Immage Accelerator listing timed out".into(),
                             )));
                             break;
                         }
@@ -912,7 +912,7 @@ impl Config {
                                 abort.store(true, Ordering::Release);
                                 return Err(failure(
                                     page_num,
-                                    "morfPhoto listing changed during pagination".into(),
+                                    "Immage Accelerator listing changed during pagination".into(),
                                 ));
                             }
                             let page_images = self
@@ -932,7 +932,7 @@ impl Config {
                         Err(mpsc::RecvTimeoutError::Timeout) => {
                             if Instant::now() >= deadline {
                                 abort.store(true, Ordering::Release);
-                                return Err(failure(2, "morfPhoto listing timed out".into()));
+                                return Err(failure(2, "Immage Accelerator listing timed out".into()));
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -940,7 +940,7 @@ impl Config {
                                 abort.store(true, Ordering::Release);
                                 return Err(failure(
                                     received_pages + 2,
-                                    "morfPhoto listing stopped unexpectedly".into(),
+                                    "Immage Accelerator listing stopped unexpectedly".into(),
                                 ));
                             }
                             break;
@@ -953,7 +953,7 @@ impl Config {
             if seen.len() != total {
                 return Err(failure(
                     total_pages,
-                    "morfPhoto listing changed during pagination".into(),
+                    "Immage Accelerator listing changed during pagination".into(),
                 ));
             }
             let all_images: Vec<LibraryImage> =
@@ -974,7 +974,7 @@ impl Config {
                 return Ok((all_images, write));
             }
             let Some(cursor) = next_cursor.take() else {
-                return Err(failure(page_num, "Invalid morfPhoto pagination".into()));
+                return Err(failure(page_num, "Invalid Immage Accelerator pagination".into()));
             };
             if cancelled() {
                 return Err("cancelled".into());
@@ -983,7 +983,7 @@ impl Config {
                 .saturating_duration_since(Instant::now())
                 .min(REQUEST_TIMEOUT);
             if timeout.is_zero() {
-                return Err(failure(page_num, "morfPhoto listing timed out".into()));
+                return Err(failure(page_num, "Immage Accelerator listing timed out".into()));
             }
             let (reply, rev) = api
                 .cursor_page(folder, recursive, &cursor, PAGE_SIZE, timeout)
@@ -991,7 +991,7 @@ impl Config {
             if rev1.is_some() && rev != rev1 {
                 return Err(failure(
                     page_num,
-                    "morfPhoto listing changed during pagination".into(),
+                    "Immage Accelerator listing changed during pagination".into(),
                 ));
             }
             let page_images = self
@@ -1002,7 +1002,7 @@ impl Config {
             has_more = reply.has_more;
             next_cursor = reply.next_cursor;
         }
-        Err("morfPhoto listing exceeded its page limit".into())
+        Err("Immage Accelerator listing exceeded its page limit".into())
     }
 
     pub(crate) fn subfolders(&self, path: &Path) -> Result<Vec<(PathBuf, bool)>, String> {
@@ -1048,7 +1048,7 @@ impl Config {
 
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto endpoint")?
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
             .push("subfolders");
         url.query_pairs_mut()
             .append_pair("folder_path", &server_folder);
@@ -1096,7 +1096,7 @@ impl Config {
             .map(|folder| {
                 let mapped = self.local_file(&folder.path)?;
                 if mapped.parent() != Some(path) {
-                    return Err("morfPhoto returned a folder outside the requested parent".into());
+                    return Err("Immage Accelerator returned a folder outside the requested parent".into());
                 }
                 Ok((mapped, folder.has_children))
             })
@@ -1140,7 +1140,7 @@ impl Config {
         let mut api = self.client(None)?;
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto endpoint")?
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
             .pop()
             .extend(["index"]);
         let response = api
@@ -1154,9 +1154,9 @@ impl Config {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto rescan request timed out"
+                    "Immage Accelerator rescan request timed out"
                 } else {
-                    "Could not reach morfPhoto to start a rescan"
+                    "Could not reach Immage Accelerator to start a rescan"
                 }
             })?;
         if response.status() == StatusCode::CONFLICT {
@@ -1164,7 +1164,7 @@ impl Config {
         }
         if !response.status().is_success() {
             return Err(format!(
-                "morfPhoto could not start a rescan (HTTP {})",
+                "Immage Accelerator could not start a rescan (HTTP {})",
                 response.status().as_u16()
             ));
         }
@@ -1174,7 +1174,7 @@ impl Config {
     fn metrics_with_api(&self, api: &mut Api) -> Result<Value, String> {
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto endpoint")?
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
             .pop()
             .extend(["index", "status"]);
         let response = api
@@ -1186,10 +1186,10 @@ impl Config {
                     .timeout(REQUEST_TIMEOUT)
             })
             .and_then(|response| response.error_for_status())
-            .map_err(|_| "morfPhoto index status unavailable")?;
+            .map_err(|_| "Immage Accelerator index status unavailable")?;
         let body = read_response_body(response, MAX_INDEX_STATUS_BYTES)
-            .map_err(|_| "Invalid morfPhoto index status")?;
-        serde_json::from_slice(&body).map_err(|_| "Invalid morfPhoto index status".into())
+            .map_err(|_| "Invalid Immage Accelerator index status")?;
+        serde_json::from_slice(&body).map_err(|_| "Invalid Immage Accelerator index status".into())
     }
 
     #[allow(dead_code)]
@@ -1231,7 +1231,7 @@ impl Config {
         let mut api = self.client(None)?;
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto endpoint")?
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
             .pop()
             .extend(["search", "semantic"]);
         let f = &args.filters;
@@ -1263,9 +1263,9 @@ impl Config {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto semantic search timed out"
+                    "Immage Accelerator semantic search timed out"
                 } else {
-                    "morfPhoto semantic request failed"
+                    "Immage Accelerator semantic request failed"
                 }
             })?;
         if !response.status().is_success() {
@@ -1279,7 +1279,7 @@ impl Config {
             if !mapped.starts_with(folder)
                 || (!args.recursive && mapped.parent() != Some(folder))
             {
-                return Err("morfPhoto semantic result outside scope".into());
+                return Err("Immage Accelerator semantic result outside scope".into());
             }
             if !crate::library_cmds::photo_candidate(&mapped) {
                 continue;
@@ -1326,13 +1326,13 @@ impl Config {
 
     pub(crate) fn local_file(&self, path: &str) -> Result<PathBuf, String> {
         if !clean_server(path) {
-            return Err("Invalid morfPhoto photo path".into());
+            return Err("Invalid Immage Accelerator photo path".into());
         }
         let root = self.server_path.trim().trim_end_matches('/');
         let relative = path
             .strip_prefix(root)
             .and_then(|s| s.strip_prefix('/'))
-            .ok_or("morfPhoto photo is outside its mapped root")?;
+            .ok_or("Immage Accelerator photo is outside its mapped root")?;
         let mut mapped = PathBuf::from(self.local_path.trim());
         for segment in relative.split('/') {
             let mut components = Path::new(segment).components();
@@ -1340,7 +1340,7 @@ impl Config {
                 || components.next().is_some()
                 || (cfg!(windows) && (segment.contains(':') || segment.ends_with(['.', ' '])))
             {
-                return Err("Invalid morfPhoto filename".into());
+                return Err("Invalid Immage Accelerator filename".into());
             }
             mapped.push(segment);
         }
@@ -1555,7 +1555,7 @@ impl Api {
         }
         if !response.status().is_success() {
             return Err(format!(
-                "morfPhoto returned HTTP {}",
+                "Immage Accelerator returned HTTP {}",
                 response.status().as_u16()
             ));
         }
@@ -1563,12 +1563,12 @@ impl Api {
         let revision = header_str(response.headers(), "x-catalog-revision");
         let bytes = read_response_body(response, MAX_PAGE_BYTES)?;
         let reply: Page =
-            serde_json::from_slice(&bytes).map_err(|_| "Invalid morfPhoto library response")?;
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid Immage Accelerator library response")?;
         if expected_page.is_some_and(|p| reply.page.is_some_and(|got| got != p))
             || reply.page_size.is_some_and(|got| got != size)
             || reply.items.len() > size
         {
-            return Err("Invalid morfPhoto pagination".into());
+            return Err("Invalid Immage Accelerator pagination".into());
         }
         Ok(PageOutcome::Ok {
             page: reply,
@@ -1604,9 +1604,9 @@ impl Api {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto catalog request timed out"
+                    "Immage Accelerator catalog request timed out"
                 } else {
-                    "morfPhoto catalog request failed"
+                    "Immage Accelerator catalog request failed"
                 }
             })?;
         Self::decode_page_response(response, size, Some(page))
@@ -1631,9 +1631,9 @@ impl Api {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto catalog request timed out"
+                    "Immage Accelerator catalog request timed out"
                 } else {
-                    "morfPhoto catalog request failed"
+                    "Immage Accelerator catalog request failed"
                 }
             })?;
         Self::decode_page_response(response, size, Some(page))
@@ -1658,9 +1658,9 @@ impl Api {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto catalog request timed out"
+                    "Immage Accelerator catalog request timed out"
                 } else {
-                    "morfPhoto catalog request failed"
+                    "Immage Accelerator catalog request failed"
                 }
             })?;
         match Self::decode_page_response(response, size, None)? {
@@ -1837,7 +1837,7 @@ impl VersionText {
     }
 }
 
-// The one mapping from a morfPhoto photo version to a library image: the
+// The one mapping from a Immage Accelerator photo version to a library image: the
 // server's listing and the local copy both go through it, so a folder looks
 // the same from either.
 // darktable's "YYYY:MM:DD HH:MM:SS" spelling of a stored capture time
@@ -1899,7 +1899,7 @@ pub(crate) fn library_image(
             "file_width": exif.width, "file_height": exif.height
         }
     }))
-    .map_err(|_| "Invalid morfPhoto metadata".into())
+    .map_err(|_| "Invalid Immage Accelerator metadata".into())
 }
 
 impl Photo {
@@ -1910,14 +1910,14 @@ impl Photo {
             .ok_or("Invalid mapped filename")?;
         let mut versions = HashSet::new();
         if self.versions.is_empty() {
-            return Err("morfPhoto photo has no versions".into());
+            return Err("Immage Accelerator photo has no versions".into());
         }
         let exif = ExifFields::from_listing(&self.exif);
         self.versions
             .into_iter()
             .map(|version| {
                 if !versions.insert(version.version) {
-                    return Err("Duplicate morfPhoto version".into());
+                    return Err("Duplicate Immage Accelerator version".into());
                 }
                 library_image(path, filename, &exif, version)
             })
@@ -2189,9 +2189,9 @@ mod tests {
         let Err(error) = list(&config) else {
             panic!("a failed second page must discard the listing");
         };
-        assert!(error.starts_with("morfPhoto catalog page 2 after "), "{error}");
+        assert!(error.starts_with("Immage Accelerator catalog page 2 after "), "{error}");
         assert!(
-            error.ends_with(" (recursive=true): morfPhoto returned HTTP 503"),
+            error.ends_with(" (recursive=true): Immage Accelerator returned HTTP 503"),
             "{error}"
         );
         assert_eq!(failing_server.join().unwrap().len(), 2);
@@ -2278,7 +2278,7 @@ mod tests {
             .err()
             .unwrap();
         assert!(
-            err.contains("morfPhoto response exceeded its size limit"),
+            err.contains("Immage Accelerator response exceeded its size limit"),
             "{err}"
         );
 

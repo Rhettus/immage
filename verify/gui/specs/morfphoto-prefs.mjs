@@ -38,7 +38,7 @@ export async function morfphotoPrefs(t) {
       const toggle = document.querySelector(enable);
       const button = document.querySelector(test);
       return toggle && button ? { enabled: toggle.checked, canTest: !button.disabled } : null;
-    }, field('Enable Immage Accelerator'), testButton), 'morfPhoto settings loaded');
+    }, field('Enable Immage Accelerator'), testButton), 'Immage Accelerator settings loaded');
     assert.deepEqual(disabledByDefault, { enabled: false, canTest: false });
 
     const waitForThumbnails = checked => until(() => t.driver.observe((selector, value) => {
@@ -66,10 +66,10 @@ export async function morfphotoPrefs(t) {
     await typeInto(t, 'API key', 'gui-fixture-key');
     await click(t, testButton);
     await until(() => t.driver.observe(() => document.querySelector('.prefs [role="status"]')
-      ?.textContent.includes('Connected to the morfPhoto library.')), 'successful connection');
+      ?.textContent.includes('Connected to the Immage Accelerator library.')), 'successful connection');
     await click(t, testButton);
     await until(() => t.driver.observe(() => document.querySelector('.prefs [role="status"]')
-      ?.textContent.includes('Could not read the morfPhoto library.')), 'failed connection');
+      ?.textContent.includes('Could not read the Immage Accelerator library.')), 'failed connection');
     assert.deepEqual(requests, Array.from({ length: 2 }, () => ({
       path: '/api/v1/library?page=1&page_size=1', authorized: true,
     })));

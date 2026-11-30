@@ -187,7 +187,7 @@ importer's path settings) and Immich answers with Smart Search enabled, Immage
 routes **Smart** searches in **This folder** and **All folders** to Immich and
 skips local CLIP background analysis for all photos in that folder (while still
 caching local EXIF/XMP metadata for local filters). Precedence per folder is
-**morfPhoto**, then **Immich**, then **local CLIP**; if Immich does not answer
+**Immage Accelerator**, then **Immich**, then **local CLIP**; if Immich does not answer
 or has Smart Search turned off, Immage falls through immediately to local CLIP.
 
 ## Opening a result

@@ -192,7 +192,7 @@ fn multi_signature(
 
 /// Fuse ordered hit lists across providers using Reciprocal Rank Fusion
 /// (`1 / (60 + rank)`). Lists must be passed in precedence order
-/// (`morfPhoto`, `Immich`, `local`) so higher-precedence hit metadata wins on
+/// (`Immage Accelerator`, `Immich`, `local`) so higher-precedence hit metadata wins on
 /// duplicate `(path, version)` keys.
 fn fuse_rrf(lists: Vec<Vec<LocalHit>>) -> Vec<LocalHit> {
     const K: f64 = 60.0;
@@ -319,7 +319,7 @@ fn run_local_query(
                     }
                 }
                 Err(reason) => {
-                    eprintln!("morfPhoto catalog listing failed: {reason}");
+                    eprintln!("Immage Accelerator catalog listing failed: {reason}");
                     let _ = app.emit("morfphoto-fallback", scope.to_string_lossy().as_ref());
                 }
             }
@@ -385,7 +385,7 @@ fn run_library_smart_search(
             let scope = plan
                 .morfphoto
                 .first()
-                .ok_or("morfPhoto scope is no longer available")?;
+                .ok_or("Immage Accelerator scope is no longer available")?;
             let mut scope_args = args.clone();
             scope_args.scope = "folder".into();
             scope_args.folder = Some(scope.to_string_lossy().into_owned());
@@ -435,7 +435,7 @@ fn run_library_smart_search(
         }
     }
 
-    // Build scope plan respecting morfPhoto -> Immich -> local precedence.
+    // Build scope plan respecting Immage Accelerator -> Immich -> local precedence.
     let edited_only = args.filters.edited == "edited";
     let effective_providers = if edited_only {
         ActiveProviders::default()
@@ -456,7 +456,7 @@ fn run_library_smart_search(
         args.immich_searched,
     );
 
-    // If neither morfPhoto nor Immich covers any root (and no multi-cursor), use pure local path.
+    // If neither Immage Accelerator nor Immich covers any root (and no multi-cursor), use pure local path.
     if parsed_multi.is_none() && plan.morfphoto.is_empty() && plan.immich.is_empty() {
         return run_local_query(
             app,
@@ -527,7 +527,7 @@ fn run_library_smart_search(
     let mut next_local: Option<String> = None;
     let mut any_remote_succeeded = false;
 
-    // 1. morfPhoto scopes
+    // 1. Immage Accelerator scopes
     for (scope, cursor) in morf_jobs.drain(..) {
         if cancelled() {
             return Err("Search cancelled".into());
@@ -762,7 +762,7 @@ pub async fn local_search(
                             let in_roots = roots.iter().any(|root| folder.starts_with(root));
                             let in_hidden = hidden.iter().any(|root| folder.starts_with(root));
                             if in_roots && !in_hidden {
-                                // 1. morfPhoto (highest precedence)
+                                // 1. Immage Accelerator (highest precedence)
                                 let morf_cursor = args
                                     .next
                                     .as_deref()
@@ -1003,7 +1003,7 @@ mod tests {
         let merged = fuse_rrf(vec![morf, immich, local]);
         assert_eq!(merged.len(), 4);
         // /nas/shared.jpg appeared at rank 1 in two lists -> highest fused score,
-        // and keeps morfPhoto's rating (5) over Immich's (1).
+        // and keeps Immage Accelerator's rating (5) over Immich's (1).
         assert_eq!(merged[0].image.path, "/nas/shared.jpg");
         assert_eq!(merged[0].image.rating, 5);
         // Remaining rank-1 and rank-2 hits are deterministic and deduplicated.

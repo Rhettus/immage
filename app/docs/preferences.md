@@ -177,7 +177,7 @@ The optional CLIP model that lets Find search by what is in a photo.
   files from Hugging Face only when you press **Download or repair**. Valid local
   files are checked and reused. **Cancel** stops further download work after the
   current network read returns; a stalled read times out after a minute.
-  Until the model is downloaded (and without morfPhoto CLIP or an Immich
+  Until the model is downloaded (and without Immage Accelerator CLIP or an Immich
   connection), Find searches file names only and **Show more like this** is not
   offered; both appear when the download finishes or Preferences is closed.
 - **Model check** tests both CPU inference towers using a test prompt and a
@@ -186,13 +186,13 @@ The optional CLIP model that lets Find search by what is in a photo.
   the relevance of search results. Model downloads have their own Cancel button
   and are independent of Pause.
 
-Per-folder CLIP precedence is **morfPhoto**, then **Immich**, then **local CLIP**.
-Folders already served by morfPhoto or Immich CLIP skip local CLIP background
+Per-folder CLIP precedence is **Immage Accelerator**, then **Immich**, then **local CLIP**.
+Folders already served by Immage Accelerator or Immich CLIP skip local CLIP background
 analysis (including edited photos and virtual copies). Immich folders fall
 through to local CLIP automatically if the Immich server stops answering.
-While morfPhoto is set up, Immage never analyzes photos in the morfPhoto folder
-or on any other network drive itself, even when the morfPhoto server is slow or
-not answering. Their Smart search comes from the morfPhoto server, and photos
+While Immage Accelerator is set up, Immage never analyzes photos in the Immage Accelerator folder
+or on any other network drive itself, even when the Immage Accelerator server is slow or
+not answering. Their Smart search comes from the Immage Accelerator server, and photos
 on drives in your computer are analyzed as before.
 
 While CLIP analyses your photos in the background, Immage's performance is
@@ -221,7 +221,7 @@ parts that exist are offered:
 
 The file is named **Immage Backup YYYY-MM-DD.zip** by default. Photos and their
 XMP sidecars are never included: they are your files, so back them up with your
-photos. API keys for Immich, morfPhoto, and map search stay in the system
+photos. API keys for Immich, Immage Accelerator, and map search stay in the system
 keychain and are not in a backup, so enter them again on another computer.
 
 **Restore…** opens a backup. It shows the date and the version of Immage that
@@ -497,7 +497,7 @@ their sum. Hover over the usage bar to see the space used by each color.
 - **Edited previews** are kept longest when the cache is trimmed, up to half
   the limit. Older edited previews beyond that share are trimmed along with
   the other entries, oldest first.
-- **Synced morfPhoto thumbnails** are downloaded when **Sync thumbnails for
+- **Synced Immage Accelerator thumbnails** are downloaded when **Sync thumbnails for
   offline browsing** is enabled in **Immage Accelerator**. They are kept
   outside the shared limit. The cache’s **Clear** button and **Forget** in the
   Accelerator preferences both remove them. If syncing stays enabled after
@@ -534,14 +534,14 @@ analyses it has (older cache entries may include original analyses, which
 Find no longer uses). Directory
 status appears below in a fixed-height
 scrollable box, with one row per path, a badge showing the active CLIP provider
-(**morfPhoto**, **Immich**, or **Local**), and a right-aligned green (connected)
+(**Immage Accelerator**, **Immich**, or **Local**), and a right-aligned green (connected)
 or red (offline) dot. Hover a truncated path to see it in full; hover its badge
 or dot for CLIP provider or connection details. The list can also be focused
 and scrolled with the keyboard.
 
 After downloading the optional CLIP package, background CPU analysis fills
 an embedding of each photo as edited in folders using local CLIP (folders served
-by morfPhoto or Immich CLIP skip local CLIP analysis). Reconciled paths receive
+by Immage Accelerator or Immich CLIP skip local CLIP analysis). Reconciled paths receive
 bounded metadata imports before analysis, including folders you have not browsed.
 Pause stops new jobs; active jobs can finish. Clear cancels old jobs and removes
 their cached output. Rebuild checks your saved folders again before backfilling
@@ -719,7 +719,7 @@ mapped catalog in the background. You can browse previously synced photos
 when the share is disconnected.
 Opening the original still requires the share. Use **Rescan library now** to
 start a full scan on the NAS and expand **NAS activity** for catalog counts and
-scan progress. The morfPhoto credit appears at the bottom of this tab. See
+scan progress. The Immage Accelerator credit appears at the bottom of this tab. See
 [Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
 
 ## Immich

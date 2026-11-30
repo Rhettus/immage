@@ -19,7 +19,7 @@ async fn worker<T: Send + 'static>(
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(run)
         .await
-        .map_err(|_| "morfPhoto preferences operation failed".to_string())?
+        .map_err(|_| "Immage Accelerator preferences operation failed".to_string())?
 }
 
 #[tauri::command]
@@ -133,23 +133,23 @@ pub(crate) async fn morf_photo_save(
             || previous_settings.server_path.trim() != settings.server_path.trim()
             || previous_settings.local_path.trim() != settings.local_path.trim();
         let previous_identity = identity(&previous_settings);
-        let saved = serde_json::to_string(&settings).map_err(|_| "Invalid morfPhoto settings")?;
+        let saved = serde_json::to_string(&settings).map_err(|_| "Invalid Immage Accelerator settings")?;
         let store = app.state::<crate::settings::Settings>();
         if let Some(key) = key {
             let origin = settings.origin()?;
             let key = key.trim().to_string();
             if key.is_empty() || reqwest::header::HeaderValue::from_str(&key).is_err() {
-                return Err("Invalid morfPhoto API key".into());
+                return Err("Invalid Immage Accelerator API key".into());
             }
             let entry = morf_photo::entry()?;
             let previous = morf_photo::credential(&entry)?.map(|credential| {
                 serde_json::to_string(&credential).expect("credential contains only strings")
             });
             let next = serde_json::to_string(&Credential { origin, key })
-                .map_err(|_| "Invalid morfPhoto credential")?;
+                .map_err(|_| "Invalid Immage Accelerator credential")?;
             entry
                 .set_password(&next)
-                .map_err(|_| "Could not store morfPhoto API key")?;
+                .map_err(|_| "Could not store Immage Accelerator API key")?;
             morf_photo::invalidate_credential_cache();
             if let Err(error) = store.set(SETTINGS, &saved) {
                 let restored = match previous {
@@ -159,7 +159,7 @@ pub(crate) async fn morf_photo_save(
                 morf_photo::invalidate_credential_cache();
                 if restored.is_err() {
                     return Err(
-                        "Could not save morfPhoto settings or restore the previous key".into(),
+                        "Could not save Immage Accelerator settings or restore the previous key".into(),
                     );
                 }
                 return Err(error);
@@ -177,7 +177,7 @@ pub(crate) async fn morf_photo_save(
             let has_key = morf_photo::credential(&morf_photo::entry()?)?
                 .is_some_and(|credential| credential.origin == origin);
             if !has_key {
-                return Err("morfPhoto API key is required for this server".into());
+                return Err("Immage Accelerator API key is required for this server".into());
             }
         }
         store.set(SETTINGS, &saved)?;
@@ -211,7 +211,7 @@ pub(crate) async fn morf_photo_forget(
     worker(move || {
         let mut settings = morf_photo::load(&runtime);
         settings.enabled = false;
-        let saved = serde_json::to_string(&settings).map_err(|_| "Invalid morfPhoto settings")?;
+        let saved = serde_json::to_string(&settings).map_err(|_| "Invalid Immage Accelerator settings")?;
         app.state::<crate::settings::Settings>()
             .set(SETTINGS, &saved)?;
         morf_photo::clear_caches(Some(&runtime));
@@ -223,7 +223,7 @@ pub(crate) async fn morf_photo_forget(
         crate::clip_providers::refresh_share_roots(&app, &runtime);
         match morf_photo::entry()?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(_) => Err("Could not remove morfPhoto API key".into()),
+            Err(_) => Err("Could not remove Immage Accelerator API key".into()),
         }
     })
     .await

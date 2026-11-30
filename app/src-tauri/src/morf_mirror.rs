@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-//! A durable local copy of the morfPhoto catalog: the fields Find's filters
+//! A durable local copy of the Immage Accelerator catalog: the fields Find's filters
 //! use, for every photo and version under the mapped server folder.
 //!
 //! Threads and locks. One sync thread owns the only writer connection to
@@ -566,7 +566,7 @@ impl Mirror {
                     if let Err(error) = self.sync_thumbnails(&w.conn, &config, &mut api, thumbnails, cursor, || {
                         self.aborted(generation) || self.kicked.load(Ordering::Acquire) || Instant::now() >= deadline
                     }) {
-                        eprintln!("morfPhoto thumbnail sync: {error}");
+                        eprintln!("Immage Accelerator thumbnail sync: {error}");
                     }
                 }
             }
@@ -643,7 +643,7 @@ impl Mirror {
     fn record_failure(&self, w: &mut Worker, fail: Fail) {
         let (message, disk_full) = match fail {
             Fail::Error { message, disk_full } => (message, disk_full),
-            Fail::NoFeed => ("morfPhoto has no change feed".into(), false),
+            Fail::NoFeed => ("Immage Accelerator has no change feed".into(), false),
             Fail::Aborted | Fail::CatalogChanged => return,
         };
         w.failures = w.failures.saturating_add(1);
@@ -654,7 +654,7 @@ impl Mirror {
             wait = wait.max(BACKOFF_DISK_FULL);
         }
         w.retry_at = Some(Instant::now() + wait);
-        eprintln!("morfPhoto local catalog: {message}");
+        eprintln!("Immage Accelerator local catalog: {message}");
         self.with_state(|s| {
             s.phase = Phase::Error;
             s.error = Some(message);
@@ -699,8 +699,8 @@ impl Mirror {
             Fetched::NotModified => w
                 .last_status
                 .clone()
-                .ok_or_else(|| Fail::message("Unexpected HTTP 304 from morfPhoto")),
-            Fetched::NotFound => Err(Fail::message("morfPhoto index status unavailable")),
+                .ok_or_else(|| Fail::message("Unexpected HTTP 304 from Immage Accelerator")),
+            Fetched::NotFound => Err(Fail::message("Immage Accelerator index status unavailable")),
             Fetched::Body { bytes, etag } => {
                 let status = parse_status(&bytes)?;
                 w.status_etag = etag;
@@ -770,13 +770,13 @@ impl Mirror {
                 Fetched::Body { bytes, .. } => bytes,
             };
             let reply: Changes = serde_json::from_slice(&bytes)
-                .map_err(|_| Fail::message("Invalid morfPhoto change feed"))?;
+                .map_err(|_| Fail::message("Invalid Immage Accelerator change feed"))?;
             if reply.catalog_id != catalog_id {
                 return Err(Fail::CatalogChanged);
             }
             let next = reply.next.map(|c| (c.seq, c.id));
             if next == Some(cursor) {
-                return Err(Fail::message("morfPhoto change feed did not advance"));
+                return Err(Fail::message("Immage Accelerator change feed did not advance"));
             }
             let new_cursor = end_cursor(next, &reply.items, reply.high_water, cursor);
             let changed = self.apply_delta(
@@ -913,13 +913,13 @@ impl Mirror {
                 revision = page_revision.clone();
                 total = page_total;
             } else if page_revision != revision {
-                return Err(Fail::message("morfPhoto catalog changed during the sync"));
+                return Err(Fail::message("Immage Accelerator catalog changed during the sync"));
             }
             let count = items.len();
             let tx = w.conn.transaction()?;
             for item in &items {
                 let Some(id) = item.exif.get("id").and_then(Value::as_i64) else {
-                    return Err(Fail::message("morfPhoto listing has no file ids"));
+                    return Err(Fail::message("Immage Accelerator listing has no file ids"));
                 };
                 if under_root(&root, &item.path) {
                     upsert_file(&tx, id, &item.path, &item.exif, &item.versions, 0, run)?;
@@ -938,16 +938,16 @@ impl Mirror {
             };
             if finished {
                 if total.is_some_and(|total| seen != total) {
-                    return Err(Fail::message("morfPhoto listing changed during pagination"));
+                    return Err(Fail::message("Immage Accelerator listing changed during pagination"));
                 }
                 break;
             }
             if count == 0 {
-                return Err(Fail::message("morfPhoto listing ended early"));
+                return Err(Fail::message("Immage Accelerator listing ended early"));
             }
             if total.is_none() {
                 cursor = Some(
-                    next_cursor.ok_or_else(|| Fail::message("Invalid morfPhoto pagination"))?,
+                    next_cursor.ok_or_else(|| Fail::message("Invalid Immage Accelerator pagination"))?,
                 );
             }
         }
@@ -1022,7 +1022,7 @@ fn fetch(
     {
         let mut segments = url
             .path_segments_mut()
-            .map_err(|_| Fail::message("Invalid morfPhoto endpoint"))?;
+            .map_err(|_| Fail::message("Invalid Immage Accelerator endpoint"))?;
         match route {
             Route::Status => {
                 segments.pop().extend(["index", "status"]);
@@ -1056,16 +1056,16 @@ fn fetch(
         })
         .map_err(|error| {
             Fail::message(if error.is_timeout() {
-                "morfPhoto request timed out"
+                "Immage Accelerator request timed out"
             } else {
-                "morfPhoto request failed"
+                "Immage Accelerator request failed"
             })
         })?;
     match response.status() {
         StatusCode::NOT_MODIFIED => return Ok(Fetched::NotModified),
         StatusCode::NOT_FOUND => return Ok(Fetched::NotFound),
         status if !status.is_success() => {
-            return Err(Fail::message(format!("morfPhoto returned HTTP {}", status.as_u16())))
+            return Err(Fail::message(format!("Immage Accelerator returned HTTP {}", status.as_u16())))
         }
         _ => {}
     }
@@ -1412,11 +1412,11 @@ fn open_or_quarantine(path: &Path) -> Option<Connection> {
     }
     match open_conn(path) {
         Ok(conn) => {
-            eprintln!("morfPhoto local catalog reset after startup error ({first})");
+            eprintln!("Immage Accelerator local catalog reset after startup error ({first})");
             Some(conn)
         }
         Err(second) => {
-            eprintln!("morfPhoto local catalog unavailable ({first}; {second})");
+            eprintln!("Immage Accelerator local catalog unavailable ({first}; {second})");
             None
         }
     }
@@ -1424,7 +1424,7 @@ fn open_or_quarantine(path: &Path) -> Option<Connection> {
 
 fn parse_status(bytes: &[u8]) -> Result<ServerStatus, Fail> {
     let value: Value =
-        serde_json::from_slice(bytes).map_err(|_| Fail::message("Invalid morfPhoto index status"))?;
+        serde_json::from_slice(bytes).map_err(|_| Fail::message("Invalid Immage Accelerator index status"))?;
     let text = |key: &str| {
         value
             .get(key)
@@ -2100,7 +2100,7 @@ fn build_images(
             let key = path.to_string_lossy().to_lowercase();
             match winners.get(&key) {
                 Some(&first) if first != row.id => {
-                    eprintln!("morfPhoto local catalog: {} repeats a path in another case", row.path);
+                    eprintln!("Immage Accelerator local catalog: {} repeats a path in another case", row.path);
                     if row.id < first {
                         winners.insert(key, row.id);
                     }

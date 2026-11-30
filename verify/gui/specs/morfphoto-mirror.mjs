@@ -224,7 +224,7 @@ async function savePrefs(t) {
   const text = await until(() => t.driver.observe(() => document.querySelector('.prefs .prefs-status')?.textContent.trim() ?? ''),
     'the save result', 20000);
   if (/Could not save/.test(text)) throw new Blocked(`the settings could not be saved (private keychain?): ${text}`);
-  assert.equal(text, 'morfPhoto settings saved.');
+  assert.equal(text, 'Immage Accelerator settings saved.');
 }
 async function closePrefs(t) {
   await textButton(t, '.prefs-foot', 'Done');

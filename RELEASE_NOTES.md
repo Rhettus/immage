@@ -7,7 +7,12 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- Enable optional HTTPS for a morfPhoto NAS deployment with the TLS Compose
+- Immage Accelerator is now published from Rhettus/immage-accelerator as
+  `ghcr.io/rhettus/immage-accelerator:0.16.0`. The guide explains pinned
+  installation and in-place upgrades or rollbacks that retain existing
+  Compose project settings, volumes, overrides, `MORFPHOTO_*` configuration
+  and API key.
+- Enable optional HTTPS for an Immage Accelerator NAS deployment with the TLS Compose
   override and an operator-supplied certificate. Immage connects over HTTPS
   with its existing API key and verifies the server certificate.
 - Apply AI Denoise to selected RAWs from the Library grid’s right-click menu.
@@ -22,13 +27,13 @@ Improvements
 - Type `{` in an export file-name pattern to see every available photo-info
   token. Keep typing to filter the list and insert a suggestion with the
   keyboard or mouse.
-- Browse and cull supported videos from folders, Immich results and morfPhoto
-  catalogs. Hover in the grid for a muted loop. Double-click for muted
+- Browse and cull supported videos from folders, Immich results and Immage
+  Accelerator catalogs. Hover in the grid for a muted loop. Double-click for muted
   autoplay with audio and seek controls in Culling Preview. Use Find to filter
   all videos or individual extensions. Playback depends on the system decoder.
-- The Preferences tab is labeled **Immage Accelerator**, with the morfPhoto
-  credit at the bottom.
-- Start a full morfPhoto library rescan from Immage Accelerator preferences.
+- The Preferences tab is labeled **Immage Accelerator**, with creator Frédéric
+  Biron (morfredus) credited at the bottom.
+- Start a full Immage Accelerator library rescan from its preferences.
 - NAS activity shows separate counts for indexed photos and videos.
 - Opt in to **Sync thumbnails for offline browsing** in Immage Accelerator to
   automatically save the preference and download mapped-catalog thumbnails

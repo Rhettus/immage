@@ -71,12 +71,12 @@ Open the **Folders** card in the **Library** panel.
   in the confirmation to remove all its listed folders at once. This also works when the heading is folded or the
   drive is offline. Photos and sidecars stay on the drive. Add a folder again
   to bring it back to the list.
-  A folder inside the local folder set up for Immich or morfPhoto is always
+  A folder inside the local folder set up for Immich or Immage Accelerator is always
   treated as a network share. If that share isn't mounted, its drive heading
   gets a red dot and its folders can't be opened or browsed, and nothing in
   them is changed. The dot turns green and the folders are read again once the
-  share is mounted. With morfPhoto and Immage Accelerator on, the folders
-  instead list their photos from Immage's local copy of the morfPhoto catalog.
+  share is mounted. With Immage Accelerator and Immage Accelerator on, the folders
+  instead list their photos from Immage's local copy of the Immage Accelerator catalog.
   Photos on the disconnected share show a small red dot. Enable **Sync
   thumbnails for offline browsing** in Immage Accelerator preferences to see
   previously synced previews in these folders. Mount the share to open the
@@ -91,7 +91,7 @@ Open the **Folders** card in the **Library** panel.
   share is being read, the rest of Immage stays responsive: you can open
   other folders, and photos from your own drive, and keep editing. The photos
   you open or scroll to are read first. When a photo Immage has to read in
-  first, such as one from a morfPhoto catalog or a search result, takes 5
+  first, such as one from a Immage Accelerator catalog or a search result, takes 5
   seconds or more on a network share, work you aren't waiting on (Smart
   search, and thumbnails off screen) leaves that share for a minute, or until
   a read is quick again; those thumbnails load when you scroll to them.
@@ -415,15 +415,15 @@ As you scroll in Justified, Immage loads sharper thumbnails for visible
 photos that need them, including wide panoramas and tiles on high-DPI
 displays. The existing thumbnail stays visible while a larger one loads.
 Larger thumbnails are cached automatically, so existing libraries need
-no cache reset or rescan. Photos served by morfPhoto use larger previews
+no cache reset or rescan. Photos served by Immage Accelerator use larger previews
 when the server supports them. Older servers and offline browsing can
 continue to show the standard thumbnail. With offline thumbnail sync enabled,
 Immage refreshes older RAW previews in the background to pick up corrected
-orientation from morfPhoto.
+orientation from Immage Accelerator.
 
 In **Preferences → Performance → Cache**, hover over the Library thumbnails
 bar to see the space used by standard thumbnails, edited photo previews
-(teal), and synced morfPhoto thumbnails (purple).
+(teal), and synced Immage Accelerator thumbnails (purple).
 
 The filmstrip under the photo shows the open folder, in the order the
 photos were taken. Photos taken at the same moment, such as a raw and its
@@ -548,12 +548,12 @@ total is unavailable, it shows the current result count. The reset icon in
 Find clears the search words and filters.
 
 - **Search words**: type what to look for. **Smart** searches by what is in
-  the photo using per-folder precedence (**morfPhoto**, then **Immich**, then
+  the photo using per-folder precedence (**Immage Accelerator**, then **Immich**, then
   the optional local CLIP model on this computer); **Filename** searches file
   names. If a server does not answer or has CLIP/Smart Search turned off,
   Immage falls through immediately to the next provider in that order. Immich
   is used only while **Use Immich** is on in Preferences > Immich. Until a
-  local CLIP model is downloaded and neither morfPhoto CLIP nor Immich is
+  local CLIP model is downloaded and neither Immage Accelerator CLIP nor Immich is
   serving, Smart cannot run: Find then shows Filename as the active choice and
   Smart dimmed (hover it to see why; clicking does nothing), its box says it
   searches file names, and it matches file names only. Your choice is kept, so
@@ -563,8 +563,8 @@ Find clears the search words and filters.
   **Set up in Preferences**, which opens Preferences > General at the Smart
   search (CLIP) card, and a close button that dismisses the tip for good. The
   tip also goes away by itself once the model is installed or all folders are
-  served by morfPhoto or Immich. When **All folders** combines remote and
-  local Smart Search, Immage skips reloading the morfPhoto catalog for folders
+  served by Immage Accelerator or Immich. When **All folders** combines remote and
+  local Smart Search, Immage skips reloading the Immage Accelerator catalog for folders
   already covered by remote search.
 - **Analysis icon**: the icon at the end of the search box shows Smart
   search's background analysis of your photos, with the number of photos still
@@ -573,9 +573,9 @@ Find clears the search words and filters.
   A still arc means photos are waiting but nothing is running just now, for
   example while waiting for a quiet spell on a network drive or between batches.
   Find checks photo availability in batches, including while analysis is paused.
-  The count excludes folders already served by morfPhoto or Immich CLIP, photos
+  The count excludes folders already served by Immage Accelerator or Immich CLIP, photos
   found missing or offline, and photos in a folder on an unmounted share (see
-  [Folders](#folders)) until it is mounted again. While morfPhoto is set up, it
+  [Folders](#folders)) until it is mounted again. While Immage Accelerator is set up, it
   also excludes every photo on a network drive, which Immage never analyzes
   itself. It includes the others again if the Immich server stops answering or
   files return. A pause symbol means
@@ -642,7 +642,7 @@ list the server's values.
   pixel width or height, or enter a megapixel range. These filters use the
   source pixel dimensions before applying rotation or crop. Aspect ratios apply in both orientations and
   allow a small tolerance. Photos need known dimensions to match. For photos
-  indexed by morfPhoto, dimensions become available as the server updates its
+  indexed by Immage Accelerator, dimensions become available as the server updates its
   catalog with the new fields.
 - **Camera** and **Lens**: tick any to show photos of those. Each lists what
   the search holds, with how many photos of each.
@@ -661,23 +661,23 @@ list the server's values.
   publisher, rights, notes or version name. Choose a field to search it alone.
   The search ignores letter case and checks the metadata of each virtual
   copy separately. After upgrading Immage, text becomes searchable as existing
-  photos are indexed in the background. An older morfPhoto catalog may supply
+  photos are indexed in the background. An older Immage Accelerator catalog may supply
   fewer fields. **No metadata text** matches when title, caption, creator,
   publisher, copyright, and notes are all blank. Camera data and version
   names are separate. The three missing-information choices apply to local
-  results, including compatible morfPhoto catalog entries. If the local
+  results, including compatible Immage Accelerator catalog entries. If the local
   catalog copy predates this filter, use **Resync** in Immage Accelerator
   preferences to refresh which entries have confirmed blank text.
 - **Captured**: photos taken between two dates. Type them, or pick a recent
   span (**Last 30 days**, **This month**, **Last year** and others), a year,
   or a month of the year. Add a time to either date to narrow the range to
   the minute for photos on this computer, including those indexed through
-  morfPhoto. Times use the clock recorded with the photo, and the end time
+  Immage Accelerator. Times use the clock recorded with the photo, and the end time
   includes the full minute. A time bound requires a recorded capture time.
   Date-only filters can use a video's file date when its capture date is
   missing. Folder browsing uses the same fallback for photos.
 - **GPS coordinates**: select **With GPS** or **Without GPS**. This applies
-  to photos on this computer, including those indexed through morfPhoto.
+  to photos on this computer, including those indexed through Immage Accelerator.
 - **Exposure**: tabs for ISO, aperture, focal length and shutter speed; a dot
   marks a tab with values chosen. Tick any values, for example ISO 100 and 200.
 
@@ -699,7 +699,7 @@ once they list more than eight values. A list of more than 200 values shows the
 whole list.
 
 A camera or lens has one spelling in the lists, whether Immage read it from the
-file or from your morfPhoto server: **Nikon Z 6**, not **NIKON CORPORATION
+file or from your Immage Accelerator server: **Nikon Z 6**, not **NIKON CORPORATION
 NIKON Z 6**. Saved filters that name the other spelling still match.
 
 Everything applies live. A tick works at once; typed words apply when you

@@ -61,7 +61,7 @@ and Linux. **All builds are alpha; bugs are expected.**
   tile from its thumbnail controls. The photo context menu offers Pick or
   Clear pick above Reject. Library and Adjustments share the same
   toolbar height and content margins.
-- Browse and cull videos from folders, Immich search or morfPhoto catalogs.
+- Browse and cull videos from folders, Immich search or Immage Accelerator catalogs.
   Grid previews loop muted, and Culling Preview provides playback controls.
   Find filters can match all videos or individual extensions.
   [Library guide](app/docs/library.md#videos)
@@ -85,7 +85,8 @@ and Linux. **All builds are alpha; bugs are expected.**
 - Browse indexed photos on mapped network shares with experimental
   [Immage Accelerator](app/docs/immage-accelerator.md) support, including camera thumbnails up
   to 400 × 400 pixels for unedited originals and optional NAS Smart Search.
-  The morfPhoto NAS deployment can optionally serve HTTPS directly with a
+  Install the NAS server from [Rhettus/immage-accelerator](https://github.com/Rhettus/immage-accelerator)
+  using the release-pinned setup in the guide. It can optionally serve HTTPS with a
   certificate and key supplied by the operator.
   Turn on background thumbnail syncing in Preferences to browse previously
   synced previews while the share is offline. The switch saves automatically.
