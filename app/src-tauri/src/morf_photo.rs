@@ -1214,6 +1214,15 @@ impl Config {
         folder: &Path,
         args: &crate::local_search::LocalSearchArgs,
     ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
+        self.semantic_with_api(folder, args, &mut self.client(None)?)
+    }
+
+    fn semantic_with_api(
+        &self,
+        folder: &Path,
+        args: &crate::local_search::LocalSearchArgs,
+        api: &mut Api,
+    ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
         use crate::local_search::{LocalHit, LocalPage};
         #[derive(Deserialize)]
         struct Hit {
@@ -1228,7 +1237,6 @@ impl Config {
             indexed: usize,
             eligible: usize,
         }
-        let mut api = self.client(None)?;
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
             .map_err(|_| "Invalid Immage Accelerator endpoint")?
@@ -2196,6 +2204,49 @@ mod tests {
             "{error}"
         );
         assert_eq!(failing_server.join().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn semantic_sends_the_stricter_minimum_rating() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = mockito::Server::new();
+        let config = Config {
+            url: server.url(),
+            server_path: "/photos".into(),
+            local_path: folder.path().to_str().unwrap().into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        for (local, remote, expected) in [
+            (0, None, 0),
+            (3, None, 3),
+            (0, Some(4), 4),
+            (2, Some(4), 4),
+            (5, Some(3), 5),
+        ] {
+            let request = server
+                .mock("POST", "/api/v1/search/semantic")
+                .match_body(mockito::Matcher::PartialJson(json!({
+                    "text": "mountains",
+                    "folder_path": "/photos",
+                    "next": "first",
+                    "filters": { "min_rating": expected },
+                })))
+                .with_body(r#"{"items":[],"next":"second","revision":"rev","indexed":10,"eligible":12}"#)
+                .create();
+            let mut args = crate::local_search::LocalSearchArgs {
+                text: "mountains".into(),
+                next: Some("morfphoto:first".into()),
+                ..Default::default()
+            };
+            args.filters.min_rating = local;
+            args.remote.min_rating = remote;
+            let (page, indexed, eligible) = config.semantic_with_api(folder.path(), &args, &mut api).unwrap();
+            request.assert();
+            request.remove();
+            assert_eq!(page.next.as_deref(), Some("morfphoto:second"));
+            assert_eq!((indexed, eligible), (10, 12));
+        }
     }
 
     #[test]

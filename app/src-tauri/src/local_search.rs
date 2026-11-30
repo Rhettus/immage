@@ -223,10 +223,9 @@ impl ProviderMetadata {
         })
     }
 
-    pub(crate) fn vector_excluded(&self, path: &Path) -> bool {
-        self.excluded_vector_scopes
-            .iter()
-            .any(|scope| path.starts_with(scope))
+    // Locally ranked text queries can omit subtrees already searched remotely.
+    pub(crate) fn includes_in_local_query(&self, path: &Path, rank_by_vector: bool) -> bool {
+        !rank_by_vector || !self.excluded_vector_scopes.iter().any(|scope| path.starts_with(scope))
     }
 
     fn hash(&self, hash: &mut Sha256, cancelled: &impl Fn() -> bool) -> Result<(), String> {
@@ -435,7 +434,7 @@ pub fn retrieve_with_provider(
             if (vector.is_some() && crate::typed_library::video_candidate(Path::new(&row.path)))
                 || exclude == Some(row.asset_id)
                 || !in_scope(Path::new(&row.path), args, roots, hidden)
-                || (vector.is_some() && provider.vector_excluded(Path::new(&row.path)))
+                || !provider.includes_in_local_query(Path::new(&row.path), vector.is_some())
             {
                 continue;
             }
@@ -557,6 +556,23 @@ pub fn retrieve_with_provider(
 mod tests {
     use super::*;
     use crate::search_cache::Variant;
+
+    #[test]
+    fn remote_coverage_excludes_only_whole_subtrees_from_vector_queries() {
+        let share = Path::new("/library/share");
+        let remote = share.join("remote");
+        let mut provider = ProviderMetadata::default();
+        assert!(provider.includes_in_local_query(&remote, true));
+        provider.exclude_vector_scopes(vec![remote.clone()]);
+
+        assert!(!provider.includes_in_local_query(&remote, true));
+        assert!(!provider.includes_in_local_query(&remote.join("sub/photo.jpg"), true));
+        assert!(provider.includes_in_local_query(share, true));
+        assert!(provider.includes_in_local_query(&share.join("remote-other"), true));
+        assert!(provider.includes_in_local_query(&remote, false));
+        assert!(provider.includes_in_local_query(&remote.join("sub/photo.jpg"), false));
+    }
+
     fn unit(x: f32, y: f32) -> Vec<f32> {
         let mut v = vec![0.0; 512];
         v[0] = x;

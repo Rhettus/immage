@@ -936,7 +936,7 @@ mod tests {
                 "filter": { "type": { "eq": "IMAGE" }, "trashedAt": { "eq": null },
                             "libraryId": { "ne": null }, "rating": { "gte": 3 } }
             })))
-            .with_body(r#"{"albums":{},"assets":{"items":[],"nextPage":null}}"#).create();
+            .with_body(r#"{"albums":{},"assets":{"items":[],"nextPage":2,"nextCursor":"ignored"}}"#).create();
         let c = client(&server.url());
         let r = c.search(&SearchArgs { next: Some("c1".into()), ..Default::default() }, &PathMap::default()).unwrap();
         let r = serde_json::to_value(&r).unwrap();
@@ -945,7 +945,8 @@ mod tests {
         assert_eq!((a["id"].as_str(), a["name"].as_str(), a["rating"].as_i64()), (Some("a1"), Some("A.RAF"), Some(4)));
         assert_eq!((a["width"].as_i64(), a["exif"]["aperture"].as_f64()), (Some(6000), Some(2.8)));
         assert_eq!(a["localPath"], Value::Null);
-        let r = c.search(&SearchArgs { mode: "smart".into(), text: "beach".into(), min_rating: Some(3),
+        let r = c.search(&SearchArgs { mode: "smart".into(), text: " beach ".into(), min_rating: Some(3),
+                                       next: Some("2".into()),
                                        ..Default::default() }, &PathMap::default()).unwrap();
         assert_eq!(r.next, None);
         smart.assert();
@@ -1096,7 +1097,7 @@ mod tests {
             {"id":"2","originalFileName":"b.jpg","originalPath":"/mnt/photos/sub/b.jpg","localDateTime":"2026-05-02T10:00:00.000Z","exifInfo":{"rating":4}},
             {"id":"3","originalFileName":"h.jpg","originalPath":"/mnt/photos/hidden/h.jpg","localDateTime":"2026-05-03T10:00:00.000Z","exifInfo":{"rating":5}},
             {"id":"4","originalFileName":"m.jpg","originalPath":"/mnt/photos/morf/m.jpg","localDateTime":"2026-05-04T10:00:00.000Z","exifInfo":{"rating":5}}
-        ],"nextPage":null}}"#;
+        ],"nextPage":2}}"#;
         let smart = server
             .mock("POST", "/api/search/smart")
             .match_body(mockito::Matcher::Json(json!({
@@ -1106,7 +1107,7 @@ mod tests {
                             "libraryId": { "ne": null }, "rating": { "gte": 3 } }
             })))
             .with_body(body)
-            .expect(2)
+            .expect(3)
             .create();
 
         let args = crate::local_search::LocalSearchArgs {
@@ -1117,6 +1118,11 @@ mod tests {
             ..Default::default()
         };
         let canon = std::fs::canonicalize(&dir).unwrap();
+        let cancelled = client(&server.url()).smart_in_folder(
+            &dir, true, &[], &[], &map, Some(&canon), &args, &cache, || true,
+        );
+        assert_eq!(cancelled.err().as_deref(), Some("Search cancelled"));
+
         let non_rec = client(&server.url())
             .smart_in_folder(
                 &dir,
@@ -1148,7 +1154,29 @@ mod tests {
             .unwrap();
         let names: Vec<_> = rec.items.iter().map(|i| i.image.filename.as_str()).collect();
         assert_eq!(names, vec!["a.jpg", "b.jpg"]);
+        assert!(rec.items[0].score > rec.items[1].score);
         assert_eq!(rec.next, None);
+
+        let limited = client(&server.url())
+            .smart_in_folder(
+                &dir,
+                true,
+                &[],
+                &[],
+                &map,
+                Some(&canon),
+                &crate::local_search::LocalSearchArgs {
+                    size: 1,
+                    next: Some("immich:2".into()),
+                    ..args.clone()
+                },
+                &cache,
+                || false,
+            )
+            .unwrap();
+        assert_eq!(limited.items.len(), 1);
+        assert_eq!(limited.items[0].image.filename, "a.jpg");
+        assert_eq!(limited.next, None);
         smart.assert();
 
         // Server rejecting originalPath with HTTP 400 triggers fallback without originalPath
@@ -1162,6 +1190,11 @@ mod tests {
             .create();
         let retry = server
             .mock("POST", "/api/search/smart")
+            .match_body(mockito::Matcher::Json(json!({
+                "query": "dog", "size": 1000, "withExif": true,
+                "filter": { "type": { "eq": "IMAGE" }, "trashedAt": { "eq": null },
+                            "libraryId": { "ne": null }, "rating": { "gte": 3 } }
+            })))
             .with_body(body)
             .expect(1)
             .create();

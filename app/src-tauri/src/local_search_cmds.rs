@@ -292,8 +292,7 @@ fn run_local_query(
         let sql = metadata_only && crate::mirror_query::Source::ready(runtime, morf_config);
         let mut from_copy = Vec::new();
         for (scope, recursive) in provider_scopes(args, roots, hidden, &mapped) {
-            // Local ranking already excludes this entire subtree.
-            if (vector.is_some() && provider.vector_excluded(&scope)) || !morf_config.covers(&scope) {
+            if !provider.includes_in_local_query(&scope, vector.is_some()) || !morf_config.covers(&scope) {
                 continue;
             }
             if sql {
