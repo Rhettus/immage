@@ -7,146 +7,77 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- Use Immage in Spanish: choose Español in Preferences > General > Language.
-- Use Immage in German: choose Deutsch in Preferences > General > Language.
-- Immage Accelerator is now published from Rhettus/immage-accelerator as
-  `ghcr.io/rhettus/immage-accelerator`. The guide downloads Compose files from
-  the latest published release and explains how to upgrade or roll back in
-  place while retaining Compose project settings, volumes, overrides,
-  `MORFPHOTO_*` configuration and API key.
-- Enable optional HTTPS for an Immage Accelerator NAS deployment with the TLS Compose
-  override and an operator-supplied certificate. Immage connects over HTTPS
-  with its existing API key and verifies the server certificate.
-- Apply AI Denoise to selected RAWs from the Library grid’s right-click menu.
-  Preview an image, choose one amount, and let Immage write the DNGs in the background.
-- With Immich enabled and configured, expand Local or Immich in Collections.
-  Click an Immich album to browse its photos and videos in the Library grid.
-- Find unrated photos and photos without keywords or descriptive metadata text.
-- Switch between Grid and Justified with the layout icon above Culling in
-  the right-hand Library panel. Justified rows fill the available width while
-  preserving photo proportions, and Immage remembers your layout across restarts.
-- The left panel starts with the Navigator, which includes the left panel pin.
-- Type `{` in an export file-name pattern to see every available photo-info
-  token. Keep typing to filter the list and insert a suggestion with the
-  keyboard or mouse.
-- Browse and cull supported videos from folders, Immich results and Immage
-  Accelerator catalogs. Hover in the grid for a muted loop. Double-click for muted
-  autoplay with audio and seek controls in Culling Preview. Use Find to filter
-  all videos or individual extensions. Playback depends on the system decoder.
-- The Preferences tab is labeled **Immage Accelerator**, with creator Frédéric
-  Biron (morfredus) credited at the bottom.
-- Start a full Immage Accelerator library rescan from its preferences.
-- NAS activity shows separate counts for indexed photos and videos.
-- Opt in to **Sync thumbnails for offline browsing** in Immage Accelerator to
-  automatically save the preference and download mapped-catalog thumbnails
-  in the background. Previously synced previews remain available when the share
-  is offline. Synced thumbnails are kept outside the cache’s eviction limit.
-- The bottom toolbar no longer has Undo, Redo or Culling Preview buttons.
-  Use their existing Edit or View menu commands and shortcuts. Culling Preview
-  is also available in the right sidebar in Grid view. Culling and Find sit
-  under the Library heading, which holds the sidebar’s pin when auto-hide
-  is enabled. In Focus mode, expanding Culling or Find collapses the other.
-  Alt-click keeps both open. Compare, Survey, Auto Cull and Scenes are marked
-  Coming soon. The toolbar sits flush with the bottom of the center pane and
-  uses icon color to indicate which sidebars and filmstrip are visible.
-- The bottom toolbar is shorter, leaving more room for the photo. The
-  rounded content areas in Library and Adjustments use matching side margins,
-  and both views share the same right sidebar width. The toolbar keeps its
-  height when controls overflow in a narrow window.
-- Use Mark in the bottom bar to assign stars, color labels, Pick
-  and Reject. The controls share the toolbar background and indicate state
-  through the stars, swatches and flag icons. Mark individual grid tiles from their thumbnail controls.
-  The zoom slider is centered in the bottom bar. Open Library for Find,
-  where Rating & flags centers the stars and color swatches above Picked and
-  Rejected. Rejected opens a menu and shows the active filter.
-- Open Collections above History to apply a filter with one click, rename
-  it with a double-click, drag it into order, or delete it after confirmation.
-- Click × on a drive heading in Library and confirm in Immage to remove all
-  its listed folders at once, including when the drive is offline.
-- Press P or use the photo context menu to toggle Pick, then use Find’s
-  Rating & flags → Picked filter to return to your shortlist. Picks are stored as an XMP
-  keyword for morfPhoto and Immich to index.
-- Click × beside a recent keyword to remove it from the recent list and hide
-  it from autocomplete. It stays on photos that use it. Enter it again in
-  Keywording to restore suggestions.
-- Find can narrow local photos by capture time and show photos with or without
-  GPS coordinates, including photos indexed by morfPhoto.
-- Find can filter by original dimensions, aspect ratio, orientation and
-  megapixels, and search descriptive metadata such as title and creator.
-- Presets can include Film Simulation. Tick it in the New Preset dialog to
-  save the film, paper and every film setting. Applying the preset turns the
-  simulation on or off as the Film Simulation panel does, and Amount blends
-  the film's sliders.
-- Use **Show overlay** or **O** in Heal to toggle coverage tint and yellow
-  controls for the spots shown on the photo. The tint stays visible after painting
-  while the overlay is on. Immage remembers the setting. **Shift+O** toggles the Fill and Blur color range overlay.
+- Browse and cull videos from folders, Immich and Immage Accelerator. Hover a
+  thumbnail for a muted loop; double-click to play with sound and seek
+  controls. Find can filter videos by type. Playback uses the system decoder.
+- Apply AI Denoise to several RAWs at once from the Library's right-click
+  menu. Preview one photo, pick an amount, and the DNGs are written in the
+  background.
+- Mark photos from the bottom bar or each thumbnail: stars, color labels,
+  Pick and Reject. Press P to toggle Pick, and use Find's Picked filter to
+  return to your shortlist. Picks are saved as an XMP keyword, so Immich and
+  Immage Accelerator can index them.
+- Switch the Library between Grid and Justified with the layout icon above
+  Culling. Justified rows fill the width and keep each photo's shape.
+- The Library sidebar holds Culling and Find under one heading. The bottom
+  toolbar is shorter and its Undo, Redo and Culling Preview buttons are gone;
+  use the menus or shortcuts. The left panel starts with the Navigator.
+- Find filters by capture time, GPS, dimensions, aspect ratio, orientation,
+  megapixels, and missing ratings, keywords or descriptions, and searches
+  title, creator and other descriptive metadata.
+- Collections, above History, holds your saved filters and Immich albums.
+  Apply a filter with one click, rename, reorder or delete it, or click an
+  album to browse it in the Library.
+- Use Immage in German or Spanish: choose Deutsch or Español in Preferences >
+  General > Language.
+- Presets can include Film Simulation, with the film, paper and all its
+  settings.
+- In Heal, press O or use **Show overlay** to toggle the spot tint and
+  controls; Shift+O toggles the Fill and Blur color range overlay.
+- Type `{` in an export file-name pattern to pick from every photo-info token.
+- Remove a keyword from the recent list with ×. It stays on your photos.
+- Remove all of a drive's folders at once with × on its heading, even when
+  the drive is offline.
+- Immage Accelerator can sync thumbnails for offline browsing. Synced
+  thumbnails stay available when the share is offline and are not evicted
+  from the cache.
+- Immage Accelerator: start a full library rescan from Preferences, see
+  separate photo and video counts, and connect over optional HTTPS. The setup
+  guide covers installing, upgrading and rolling back the published image.
 
 Performance
 
-- Culling and browsing previews no longer queue behind Smart Search
-  analysis. Analysis now pauses on every drive while you browse or edit photos
-  and resumes about half a minute after you stop (photos on network shares
-  wait about two minutes).
-- All folders Smart Search loads faster when morfPhoto and local CLIP serve
-  different folders. Immage skips reloading the NAS catalog for folders already
-  covered by remote search.
-- The disk cache in Performance preferences uses a shared limit and shows
-  separate colors for standard thumbnails, edited previews, synced morfPhoto
-  thumbnails, Immich thumbnails, and Immich originals.
-- SD card scans group local catalog lookups, reuse verified library hashes
-  and read less from photos with embedded previews near the start of the file.
-  With **Use Immich** off, scanning uses only local duplicate checks.
-- Pasting settings onto many photos is faster. Each photo is opened once,
-  applying any new-photo defaults and the pasted settings together, and the
-  progress count runs through the selection once.
-- Pasting onto photos that already have an edit no longer decodes their raw
-  files, several times faster per photo. Tone, color, detail and effects
-  settings always paste this way; white balance, profile, lens, crop and
-  transform do once Immage has decoded the photo earlier in the session.
-  Pastes that include masks, Advanced modules or Auto white balance on
-  Paste still open each photo fully.
+- Pasting settings onto many photos is faster, and several times faster on
+  photos that already have an edit, which no longer decode their raws for
+  most settings.
+- Smart Search analysis pauses while you browse or edit, so previews no
+  longer wait behind it.
+- All folders Smart Search loads faster when Immage Accelerator and local
+  CLIP cover different folders.
+- Memory card scans are faster and read less from each photo.
+- The disk cache uses one shared limit, with a breakdown by cache type in
+  Performance preferences.
 
 Bug fixes
 
-- Bundle the C++ runtime in Linux AppImages so Immage starts on supported
-  systems with an older system runtime, including Linux Mint 21.3.
-- Keep Smart searches with a minimum star rating on Immage Accelerator when
-  it covers the folder and Immich covers the same photos.
-- Combine Smart search with a minimum star rating on Immich-backed folders
-  without triggering a server error or falling back to local CLIP.
-- Find remembers your **Search in** choice when you reopen it, including after
-  restarting Immage.
-- Remove the photo-count pop-up after opening or refreshing a folder.
-- Let panoramas share Justified rows when there is room for nearby photos.
-- Align Pick and Clear pick with Reject in the photo context menu.
-- Refresh previously synced morfPhoto RAW thumbnails to correct sideways previews.
-- Justified loads sharper thumbnails for visible panoramas and other large
-  tiles, including previews from updated morfPhoto servers. Existing thumbnails
-  upgrade as you browse, with no cache reset or rescan.
-- Restore the visible photo preview when returning from Library to Adjustments,
-  including when double-clicking the photo already open in the editor.
-  Newly opened photos start at fit even if the previous photo was still zooming.
-- Advanced mode’s Module order dialog shows a name for every module, including
-  modules without an Advanced editing card.
-- Switching photos clears the previous image and its outline before checking
-  or downloading the new file.
-- NAS activity distinguishes library totals from the file counts for individual
-  scan passes, including scans limited to recently changed folders.
-- Long History labels shorten with an ellipsis, and hover buttons stay
-  inside the History card at the end of the row.
-- Centered the up and down arrows on the reorder buttons in Manage saved filters.
-- Clearing a saved Find filter removes its checkmark from the saved-filter menus.
-- Removing a photo keyword in the Keywording card applies to all selected
-  photos when the card shows one of them. Active keyword filters update.
-- Panorama Merge fixes yellow-green patches that could appear in overlapping
-  areas of the preview.
-- History restores the full AgX look when you jump between edits, including
-  custom profile settings and the original highlight brilliance.
-- Notes use the standard XMP field for compatibility with darktable and
-  morfPhoto.
-- Importing from a memory card directly to a mounted NAS share on macOS
-  works when the share requires a standard file flush. Copies are still
-  verified by hash.
+- Linux AppImages start on systems with an older C++ runtime, such as Linux
+  Mint 21.3.
+- Smart searches with a minimum star rating work on Immich and Immage
+  Accelerator folders.
+- Importing from a memory card straight to a NAS share on macOS works.
+- Panorama Merge previews no longer show yellow-green patches in overlaps.
+- History restores custom AgX edits fully, including highlight brilliance.
+- Removing a keyword applies to all selected photos.
+- Find remembers your **Search in** choice.
+- Notes use the standard XMP field, readable by darktable and Immage
+  Accelerator.
+- Returning from Library to Adjustments shows the photo again, and new
+  photos open at fit.
+- Switching photos clears the previous image straight away.
+- Opening a folder no longer shows a photo-count pop-up.
+- The Module order dialog names every module.
+- Long History labels end in an ellipsis and their buttons stay in the card.
+- Saved filter checkmarks and reorder arrows display correctly.
 
 ## 0.48.0
 
