@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { click, inspect, reveal } from '../support/controls.mjs';
+import { click, inspect, reveal, undoRedo } from '../support/controls.mjs';
 import { Blocked, textButton, choose, panel } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -104,7 +104,7 @@ export async function cropAutoStraighten(t) {
   // one undo below would take that instead of Auto's
   await textButton(t, '.crop-buttons', 'Cancel');
   const levelled = await settledPhoto(t, p => p.hash !== baseline.hash); await t.evidence('auto-straighten-applied');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await settledPhoto(t, p => p.hash === baseline.hash); await t.evidence('auto-straighten-undone');
   // with Upright on, the angle is Upright's: Auto is unavailable
   // Upright's buttons are icons, named by aria-label
@@ -114,7 +114,7 @@ export async function cropAutoStraighten(t) {
   assert((await t.driver.observe(inspect, '.crop-angle button', 'Auto')).disabled, 'Auto disabled while Upright is on');
   await t.evidence('auto-straighten-upright');
   await textButton(t, '.crop-buttons', 'Cancel');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await settledPhoto(t, p => p.hash === baseline.hash);
 }
 // undo and redo by keyboard inside the crop tool: a quarter turn undone
@@ -143,7 +143,7 @@ export async function cropUndo(t) {
   const rotated = await settledPhoto(t, p => p.hash !== entered.hash);
   for (const [action, value, photo] of [['undo', 0, entered], ['redo', angle, rotated]]) {
     if (action === 'undo') await t.driver.chord(modifier, 'z');
-    else await click(t, 'button.tool[title^="redo ("]');
+    else await undoRedo(t, 'redo');
     await settledPhoto(t, p => p.hash === photo.hash);
     await until(async () => Math.abs(+(await t.driver.observe(inspect, rotate)).value - value) < .05, `${action} sets Rotate`);
     await t.evidence(`rotate-${action}`);

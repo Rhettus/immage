@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool, reveal } from '../support/controls.mjs';
+import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
@@ -13,7 +13,6 @@ import { addCard } from './advanced-exposure.mjs';
 const KEY = 'immage.editMode';
 const CARD = '[data-panel-id="basic"] [data-module^="exposure#"]';
 const PRESET = '[data-preset="_builtin_magic lantern defaults"]';
-const undoRedo = (t, which) => click(t, `button.tool[title^="${which} ("]`);
 // the deflicker page shows Percentile; the manual page shows Exposure
 const page = t => t.driver.observe(sel => {
   const c = document.querySelector(sel);

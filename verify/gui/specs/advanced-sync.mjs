@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool, reveal } from '../support/controls.mjs';
+import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { panel, textButton, Blocked } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
@@ -12,7 +12,6 @@ import { waitSetting } from '../support/settings.mjs';
 const KEY = 'immage.editMode';
 const TARGET = 'advanced-target.jpg';
 const meanError = (a, b) => { let e = 0; for (let i = 0; i < a.rgba.length; i++) e += Math.abs(a.rgba[i] - b.rgba[i]); return e / a.rgba.length; };
-const undoRedo = (t, which) => click(t, `button.tool[title^="${which} ("]`);
 const cell = name => `.filmstrip .thumb[title=${JSON.stringify(name)}]`;
 const LOWPASS = '[data-panel-id="detail"] [data-module^="lowpass#"]';
 const CB = '[data-panel-id="colorgrading"] [data-module^="colorbalancergb#"]';

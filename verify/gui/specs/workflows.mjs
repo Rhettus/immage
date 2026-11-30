@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { click, reveal, inspect, openTool } from '../support/controls.mjs';
+import { click, reveal, inspect, openTool, undoRedo } from '../support/controls.mjs';
 import { resetAll, panel, expandSections, textButton, choose, Blocked, openMaskGroup, openStep } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { settledPhoto, settledReset } from './smoke.mjs';
@@ -27,7 +27,7 @@ export async function nativeReset(t) {
   await settledPhoto(t); assert.equal(await moduleChoice(),Number(alternative.value),'Reset All preserves selected backend');
   const log=await t.engineLog();assert(/"cmd":"module_state"[^\n]*"reset":true/.test(log),'Reset All requests native parameter reset');
   await t.evidence('native-reset');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await settledPhoto(t, p => p.hash === edited.hash); await t.evidence('native-undo');
   // Source observation only: serialized sidecar of this run's copied fixture.
   const sidecars = await t.sidecars();

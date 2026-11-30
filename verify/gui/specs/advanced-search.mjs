@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool } from '../support/controls.mjs';
+import { click, openTool, undoRedo } from '../support/controls.mjs';
 import { Blocked, panel } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
@@ -13,7 +13,7 @@ const BASIC = '[data-panel-id="basic"]';
 const TONE_OPS = ['agx', 'sigmoid', 'filmicrgb', 'basecurve'];
 const BOX = '.advanced-search input';
 const ENTER = '\uE007', ESCAPE = '\uE00C', DOWN = '\uE015', UP = '\uE013';
-const undo = t => click(t, 'button.tool[title^="undo ("]');
+const undo = t => undoRedo(t, 'undo');
 
 // the search rows now: op, active, disabled and text, or null with the list closed
 const rows = t => t.driver.observe(() => {

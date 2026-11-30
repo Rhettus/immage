@@ -4,7 +4,7 @@
 // as it was; Reset Mask Adjustments is greyed out on a neutral mask and sets
 // an adjusted one back to neutral, undoably; Duplicate Mask still copies them
 import assert from 'node:assert/strict';
-import { click, reveal, openTool, inspect, rangeSelector } from '../support/controls.mjs';
+import { click, reveal, openTool, inspect, rangeSelector, undoRedo } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -131,7 +131,7 @@ export async function maskMenu(t) {
   await t.evidence('reset');
 
   // undo restores the adjustment
-  await click(t, 'button[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await exposureIs(t, adjustedValue, 'undo restores the exposure');
   const undone = await settledAway(t, p => meanError(p, adjusted) < 1);
   assert(meanError(undone, adjusted) < 1, 'undo restores the adjusted render');

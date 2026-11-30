@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool } from '../support/controls.mjs';
+import { click, openTool, undoRedo } from '../support/controls.mjs';
 import { Blocked, panel } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
@@ -13,7 +13,6 @@ const KEY = 'immage.editMode';
 const OPS = ['agx', 'sigmoid', 'filmicrgb', 'basecurve'];
 const BASIC = '[data-panel-id="basic"]';
 const meanError = (a, b) => { let e = 0; for (let i = 0; i < a.rgba.length; i++) e += Math.abs(a.rgba[i] - b.rgba[i]); return e / a.rgba.length; };
-const undoRedo = (t, which) => click(t, `button.tool[title^="${which} ("]`);
 
 // the tone mapper cards the Basic group shows
 const cards = t => t.driver.observe((basic, ops) => {

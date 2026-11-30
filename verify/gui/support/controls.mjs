@@ -113,3 +113,14 @@ export async function click(t, selector, count = 1) {
   return c;
 }
 export const rangeSelector = id => `[data-control-id=${JSON.stringify(id)}] input[type=range]`;
+
+// Undo and redo by their shortcuts (Ctrl+Z, Ctrl+Shift+Z): the bottom toolbar's
+// Undo and Redo buttons were removed in 158ada9
+export async function undoRedo(t, which) {
+  if (which !== 'undo' && which !== 'redo') throw Error(`undoRedo: ${which}`);
+  await t.driver.guard();
+  const keys = which === 'undo' ? ['\uE009', 'z'] : ['\uE009', '\uE008', 'Z'];
+  await t.driver.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions: [
+    ...keys.map(value => ({ type: 'keyDown', value })), ...keys.reverse().map(value => ({ type: 'keyUp', value })),
+  ] }] });
+}

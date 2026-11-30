@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
-import { click, openTool, reveal } from '../support/controls.mjs';
+import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -60,9 +60,9 @@ export async function advancedMaskCards(t) {
     t.measure({ name: 'mask-exposure', meanAbsoluteError: exposureError });
     await t.evidence('mask-exposure');
 
-    await click(t, 'button.tool[title^="undo ("]');
+    await undoRedo(t, 'undo');
     await settledPhoto(t, p => p.hash === baseline.hash);
-    await click(t, 'button.tool[title^="redo ("]');
+    await undoRedo(t, 'redo');
     await settledPhoto(t, p => p.hash === changed.hash);
 
     const exposureSwitch = `${exposureCard} input.switch`;
@@ -136,7 +136,7 @@ export async function advancedMaskCards(t) {
     assert.deepEqual(actions, ['reset', 'remove'], 'mask card menu only offers Reset and Remove from mask');
     await click(t, '.context-menu [data-instance-action="remove"]');
     await until(() => t.driver.observe(sel => !document.querySelector(sel), colorZonesSelector), 'module removed from mask');
-    await click(t, 'button[title^="undo ("]');
+    await undoRedo(t, 'undo');
     await until(() => t.driver.observe(sel => !!document.querySelector(sel), colorZonesSelector), 'undo restores the mask module');
 
     await setMode(t, 'Simple');

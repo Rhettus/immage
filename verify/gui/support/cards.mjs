@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from './webdriver.mjs';
-import { click, openTool, reveal } from './controls.mjs';
+import { click, openTool, reveal, undoRedo } from './controls.mjs';
 import { panel, choose } from './scenario.mjs';
 import { settledPhoto } from '../specs/smoke.mjs';
 import { setMode } from '../specs/editing-mode.mjs';
@@ -16,7 +16,7 @@ import { waitSetting } from './settings.mjs';
 
 export const KEY = 'immage.editMode';
 export const meanError = (a, b) => { let e = 0; for (let i = 0; i < a.rgba.length; i++) e += Math.abs(a.rgba[i] - b.rgba[i]); return e / a.rgba.length; };
-export const undoRedo = (t, which) => click(t, `button.tool[title^="${which} ("]`);
+export { undoRedo };
 export const count = (t, sel) => t.driver.observe(s => document.querySelectorAll(s).length, sel);
 export const exists = (t, sel) => t.driver.observe(s => !!document.querySelector(s), sel);
 

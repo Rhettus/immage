@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool } from '../support/controls.mjs';
+import { click, openTool, undoRedo } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
@@ -12,7 +12,6 @@ const KEY = 'immage.editMode';
 const OPEN = '.advanced-search button.tool[aria-label="Module order"]';
 const DIALOG = '.modal.module-order';
 const ALT = '', UP = '', ESCAPE = '';
-const undoRedo = (t, which) => click(t, `button.tool[title^="${which} ("]`);
 
 // the dialog's rows top-down: key, number, locked and tooltip
 const rows = t => t.driver.observe(sel => [...document.querySelectorAll(`${sel} .order-row`)].map(r => ({

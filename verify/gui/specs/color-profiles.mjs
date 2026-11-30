@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { click, inspect, openTool } from '../support/controls.mjs';
+import { click, inspect, openTool, undoRedo } from '../support/controls.mjs';
 import { resetAll, choose, openStep } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { startup, settledPhoto, settledReset } from './smoke.mjs';
@@ -32,7 +32,7 @@ export async function colorProfiles(t) {
   assert(await t.driver.observe(() => document.querySelector('.negative .step.open').textContent.includes('Profile changed: pick the film border')), 'repick note in Border step');
   await openStep(t, '.negative', 'profiles');
   await t.evidence('input-profile');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await settledReset(t, original, changed, 'profile-undo');
   assert.deepEqual(await values(), defaults);
   await choose(t, working, 4); // linear Rec709
@@ -59,7 +59,7 @@ export async function colorProfiles(t) {
   assert.deepEqual(await values(), defaults, 'Reset all restores profile defaults');
   await settledPhoto(t, p => p.hash !== icc.hash);
   await t.evidence('profiles-reset');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await until(async () => (await values()).every((v, i) => v === Number([scanner, work][i]))
     && await t.driver.observe(converted),
     'Undo Reset all restores conversion and profile selections', 10000);

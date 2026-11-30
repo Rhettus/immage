@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { click, reveal, inspect, rangeSelector } from '../support/controls.mjs';
+import { click, reveal, inspect, rangeSelector, undoRedo } from '../support/controls.mjs';
 import { panel, expandSections, textButton, Blocked } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -82,11 +82,11 @@ export async function batchPaste(t) {
   assert.equal(await t.driver.observe(()=>document.querySelector('.filmstrip .thumb.active')?.dataset.imgid),active,'paste preserves active photo');
   const edited=await settledPhoto(t,p=>p.hash!==baseline.hash);
   await look(t,'Kodak Gold 200',35);await t.evidence('batch-pasted');
-  await click(t,'button[title^="undo ("]'); await waitDone(t);await value(t,0);await look(t,null);
+  await undoRedo(t, 'undo'); await waitDone(t);await value(t,0);await look(t,null);
   await settledPhoto(t,p=>p.hash===baseline.hash);await t.evidence('batch-undone');
   const undone=await t.sidecarsNamed();
   assert(undone.filter(s=>s.file.startsWith('batch-target-')).every(s=>!s.text.includes('look: Kodak Gold 200')),'undo restores both sidecars');
-  await click(t,'button[title^="redo ("]');await waitDone(t);await value(t,1);await look(t,'Kodak Gold 200',35);
+  await undoRedo(t, 'redo');await waitDone(t);await value(t,1);await look(t,'Kodak Gold 200',35);
   await settledPhoto(t,p=>p.hash===edited.hash);await t.evidence('batch-redone');
   const after=await t.sidecarsNamed();
   assert.equal(after.filter(s=>s.file.startsWith('batch-target-')&&s.text.includes('look: Kodak Gold 200')).length,2,'both selected sidecars contain the look');
@@ -141,7 +141,7 @@ export async function batchPaste(t) {
     assert.notEqual(withoutTimestamp(pasted.text),withoutTimestamp(text),file);
   }
   await t.evidence('auto-white-balance-pasted');
-  await click(t,'button[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await waitDone(t);
   await settledPhoto(t,p=>p.hash===wbBefore.hash);
   const undoneWB=await t.sidecarsNamed();

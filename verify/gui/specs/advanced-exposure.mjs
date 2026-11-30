@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool, reveal } from '../support/controls.mjs';
+import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
@@ -30,7 +30,6 @@ const card = t => t.driver.observe((sel, slider) => {
   };
 }, CARD, SLIDER);
 
-const undoRedo = (t, which) => click(t, `button.tool[title^="${which} ("]`);
 
 // waits for a module's card in a group, adding it from + Add module when the
 // group settles without it; true when it had to be added
