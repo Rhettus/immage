@@ -20,7 +20,6 @@ export type SpotTool = {
   blur_type: number; blur_radius: number;
 };
 // what a new fill or blur spot takes from the brush besides its shape
-export type NewSpotFill = Pick<Spot, "fill_mode" | "fill_color" | "fill_brightness" | "blur_type" | "blur_radius">;
 // which spots the overlay shows: all, only the selected one, or none. a
 // hidden spot can't be clicked, so a click there heals a new one
 export type ShowSpots = "always" | "selected" | "never";

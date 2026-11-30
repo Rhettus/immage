@@ -28,7 +28,6 @@
 //!
 //! Timestamps, version numbers, hex hashes, system paths and ordinary log words
 //! are never matched by stage 2 (serials only on lines that name a serial).
-#![allow(dead_code)]
 
 use regex::{Captures, Regex, RegexBuilder};
 use std::collections::{BTreeMap, HashMap, HashSet};

@@ -356,11 +356,6 @@ fn verify_package(root: &Path, assets: &[Asset]) -> Result<(), String> {
 }
 #[tauri::command]
 #[specta::specta]
-pub fn search_model_status(state: State<'_, AppState>) -> ModelStatus {
-    state.clip_models.status()
-}
-#[tauri::command]
-#[specta::specta]
 pub async fn search_model_download(
     state: State<'_, AppState>,
     consent: bool,

@@ -215,11 +215,6 @@ pub struct SampleReply {
 }
 
 #[derive(Serialize, Deserialize, Type)]
-pub struct ToneKeyReply {
-    pub ev: Number,
-}
-
-#[derive(Serialize, Deserialize, Type)]
 pub struct AgxAutoReply {
     pub black_ev: Number,
     pub white_ev: Number,

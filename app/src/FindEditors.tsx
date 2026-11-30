@@ -11,7 +11,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { commands, type Named } from "./commands";
 import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE, facetsWithin, ORIENTATIONS, rejectedOptions, TEXT_FIELDS, timeOfBound,
          type ExposureKey, type Facets, type Filter, type GpsFilter, type Orientation, type TextField } from "./filter";
-import { MOST_USED, shownValues, type LibraryFacets } from "./libraryFacets";
+import { shownValues, type LibraryFacets } from "./libraryFacets";
 import { pickKinds, setKinds, setRawOnly, setStars, setTaken, type CategoryKey, type FindState } from "./findModel";
 import { BanIcon, StarIcon } from "./icons";
 import { fileKind, LABEL_COLORS, PICK_KEYWORD, type ImageEntry } from "./library";

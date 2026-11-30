@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{AgxAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, ToneKeyReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{AgxAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -124,14 +124,6 @@ pub(crate) async fn set_params(state: State<'_, AppState>, edit: ModuleEdit) -> 
 pub(crate) async fn sample(state: State<'_, AppState>, x: serde_json::Number, y: serde_json::Number, area: Option<Vec<serde_json::Number>>, stage: Option<String>) -> Result<SampleReply, String> {
     let reply = state.request("sample", json!({ "cmd": "sample", "x": x, "y": y, "box": area, "stage": stage }))?;
     serde_json::from_value(reply).map_err(|e| format!("sample: unexpected reply: {e}"))
-}
-
-// the mean log2 luminance the tone mapper gets, for Auto's exposure
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn tone_key(state: State<'_, AppState>) -> Result<ToneKeyReply, String> {
-    let reply = state.request("tone_key", json!({ "cmd": "tone_key" }))?;
-    serde_json::from_value(reply).map_err(|e| format!("tone_key: unexpected reply: {e}"))
 }
 
 // Input and working profiles supported by the pinned darktable engine.

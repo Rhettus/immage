@@ -24,7 +24,6 @@ export const commands = {
 	 */
 	searchAnalysisStatus: () => __TAURI_INVOKE<AnalysisProgress>("search_analysis_status"),
 	searchCacheClear: (rebuild: boolean) => __TAURI_INVOKE<null>("search_cache_clear", { rebuild }),
-	searchModelStatus: () => __TAURI_INVOKE<ModelStatus>("search_model_status"),
 	/**  Diagnostic only. Uses an already opted-in local package, never fetches one. */
 	searchModelProbe: () => __TAURI_INVOKE<ProbeReply>("search_model_probe"),
 	searchModelDownload: (consent: boolean) => __TAURI_INVOKE<null>("search_model_download", { consent }),
@@ -44,7 +43,6 @@ export const commands = {
 	getParams: (modules: { [key in string]: string[] }) => __TAURI_INVOKE<GetReply>("get_params", { modules }),
 	setParams: (edit: ModuleEdit) => __TAURI_INVOKE<null>("set_params", { edit }),
 	sample: (x: number, y: number, area: number[] | null, stage: string | null) => __TAURI_INVOKE<SampleReply>("sample", { x, y, area, stage }),
-	toneKey: () => __TAURI_INVOKE<ToneKeyReply>("tone_key"),
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
 	render: (request: RenderRequest) => __TAURI_INVOKE<ArrayBuffer>("render", { request }),
@@ -1531,10 +1529,6 @@ export type Timing = {
 	pipe: string,
 	gpu: boolean,
 	tiled: boolean,
-};
-
-export type ToneKeyReply = {
-	ev: number,
 };
 
 export type UprightReply = {

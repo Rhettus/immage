@@ -2,7 +2,6 @@
 // Copyright (C) 2026 the Immage authors
 import { PanelIcon, ResetIcon } from "./icons";
 import { Layout, PanelKey } from "./layoutPrefs";
-import { invert } from "./probe";
 import { keys } from "./keys";
 import { useEffect, useRef } from "react";
 import { type Zoom } from "./zoom";

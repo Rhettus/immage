@@ -1582,7 +1582,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .presets-panel .preset-tools { display: flex; gap: 2px; padding: 2px 4px 6px; }
 .presets-panel .preset-tools .delete { margin-left: auto; }
 .presets-panel .preset-tools .delete.armed { color: #ff6b6b; }
-.presets-empty { padding: 12px 10px; color: var(--text-2); font-size: var(--fs-small); }
 .preset-group { margin-bottom: 6px; background: var(--card); border-radius: var(--radius-card); padding: 4px 0; }
 .preset-group-title { display: flex; align-items: center; gap: 6px; padding: 7px 12px; font-weight: 600; cursor: pointer; }
 .preset-group-title .tri { display: inline-block; width: 10px; color: var(--text-2); transition: transform 0.15s; }
@@ -1876,8 +1875,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .viewer.busy, .viewer.busy * { cursor: progress !important; }
 
 .tool-kind { color: var(--text-3); font-size: var(--fs-caption); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
-.edit-tools { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 10px; }
-.edit-tools .tool-kind { margin-top: 4px; }
 
 /* the before/after views */
 .after-pane { position: absolute; inset: 0; overflow: hidden; }

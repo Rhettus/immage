@@ -9,8 +9,6 @@
 // the types come from the Rust layer's (spots, spot_source)
 import type { FillSettings, NewSpot as NewSpotShape, Spot } from "./commands";
 export type { Spot };
-export type CircleSpot = Extract<Spot, { type: "circle" }>;
-export type BrushSpot = Extract<Spot, { type: "brush" }>;
 
 // whether a spot copies from a source: heal and clone do, fill and blur
 // (which add retouch's own color or blur) do not

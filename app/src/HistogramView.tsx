@@ -4,17 +4,12 @@
 import { type ClipShow, DEFAULT_SCOPE, HARMONIES, HARMONY_WIDTHS, type Histogram, type ScopeMode, type ScopeSettings, type VecSpace, clipColor, drawScope } from "./histogram";
 import { type Control, controlById } from "./manifest";
 import { type Exif } from "./library";
-import { type RGB } from "./probe";
 import { Snapshot } from "./uiUpdates";
-import { end } from "./activity";
 import { exposureLine } from "./MetadataPanel";
-import { icon } from "./icons";
-import { open } from "@tauri-apps/plugin-dialog";
 import { perf } from "./perf";
 import { useDismiss } from "./MasksPanel";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useThemes } from "./themes";
-import { zoneAt } from "./zones";
 import { settings } from "./settings";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";

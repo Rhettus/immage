@@ -5,7 +5,7 @@
 // the left, Lightroom's sections in the middle, a preview of the result on
 // the right. settings are remembered
 import { useEffect, useRef, useState } from "react";
-import { t, formatNumber } from "./i18n";
+import { t } from "./i18n";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";

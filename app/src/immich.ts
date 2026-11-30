@@ -116,7 +116,6 @@ const seconds = (s: string | null) => {
 // unique for the session, so an old result's bitmap is never taken for a new one
 let nextId = -1;
 const assets = new Map<number, string>();
-export const assetOf = (imgid: number) => assets.get(imgid);
 
 function entry(a: Asset): ImageEntry {
   const imgid = nextId--;

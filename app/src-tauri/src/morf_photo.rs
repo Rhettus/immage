@@ -542,16 +542,6 @@ impl Config {
         Ok(())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn thumbnail(&self, path: &Path) -> Option<Vec<u8>> {
-        if !self.covers(path) {
-            return None;
-        }
-        let server_path = self.server_folder(path).ok()?;
-        let mut api = self.client(None).ok()?;
-        api.thumbnail(&server_path)
-    }
-
     pub(crate) fn thumbnail_cached(&self, path: &Path, cache: &DiskCache) -> Option<Vec<u8>> {
         if !self.covers(path) {
             return None;
@@ -632,17 +622,6 @@ impl Config {
                 Some(bytes)
             }
         }
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn list(
-        &self,
-        path: &Path,
-        recursive: bool,
-        cancelled: impl Fn() -> bool + Sync,
-    ) -> Result<Vec<LibraryImage>, String> {
-        let (images, _) = self.list_streaming(None, path, recursive, cancelled, |_, _, _| {})?;
-        Ok(images)
     }
 
     pub(crate) fn list_cached(
@@ -1196,23 +1175,6 @@ impl Config {
         serde_json::from_slice(&body).map_err(|_| "Invalid Immage Accelerator index status".into())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn catalog_revision(&self) -> Result<Option<String>, String> {
-        let mut api = self.client(None)?;
-        self.catalog_revision_with_api(&mut api)
-    }
-
-    #[allow(dead_code)]
-    fn catalog_revision_with_api(&self, api: &mut Api) -> Result<Option<String>, String> {
-        let metrics = self.metrics_with_api(api)?;
-        Ok(metrics
-            .get("catalog_revision")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned))
-    }
-
     pub(crate) fn semantic(
         &self,
         folder: &Path,
@@ -1433,7 +1395,7 @@ impl Api {
         Ok(response)
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     fn thumbnail(&mut self, server_path: &str) -> Option<Vec<u8>> {
         match self.thumbnail_with_etag(server_path, None)? {
             ThumbnailOutcome::Ok { bytes, .. } => Some(bytes),
@@ -2943,7 +2905,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_available_and_catalog_revision_use_lightweight_gzip_requests() {
+    fn catalog_available_and_metrics_use_lightweight_gzip_requests() {
         let temp = tempfile::tempdir().unwrap();
         let status_body = gzip_bytes(
             json!({"catalog_revision": "abcdef0123456789"})
@@ -2977,8 +2939,8 @@ mod tests {
         let mut api = config.client(Some("k")).unwrap();
         config.catalog_available_with_api(temp.path(), &mut api).unwrap();
         assert_eq!(
-            config.catalog_revision_with_api(&mut api).unwrap().as_deref(),
-            Some("abcdef0123456789")
+            config.metrics_with_api(&mut api).unwrap()["catalog_revision"],
+            "abcdef0123456789"
         );
         let requests = server.join().unwrap();
         assert!(requests[0].contains("page=1&page_size=1&folder_path=%2Fsrv%2Fphotos&recursive=true"));
