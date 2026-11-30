@@ -81,6 +81,10 @@ Improvements
 
 Performance
 
+- Culling and browsing previews no longer queue behind Smart Search
+  analysis. Analysis now pauses on every drive while you browse or edit photos
+  and resumes about half a minute after you stop (photos on network shares
+  wait about two minutes).
 - All folders Smart Search loads faster when morfPhoto and local CLIP serve
   different folders. Immage skips reloading the NAS catalog for folders already
   covered by remote search.

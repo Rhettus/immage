@@ -161,7 +161,7 @@ previews for visible unedited originals when Immage has no cached thumbnail.
 Smart text needs a downloaded model and current indexed embeddings. After you
 opt in to the model download, background CPU analysis fills one edited embedding per photo
 for photos whose metadata has been cached by browsing. Analysis starts
-within a few seconds and respects Pause; existing results remain searchable.
+about half a minute after your last browsing or editing and respects Pause; existing results remain searchable.
 Browsing or reading metadata again refreshes invalidated records for analysis.
 After model opt-in, reconciled paths also receive bounded background metadata
 imports before analysis, including unvisited folders. Missing or offline files
@@ -571,7 +571,8 @@ Find clears the search words and filters.
   waiting beside it (the exact number is in its tooltip; from 10,000 it is
   shortened, for example 12K). A spinning arc means photos are being analysed.
   A still arc means photos are waiting but nothing is running just now, for
-  example while waiting for a quiet spell on a network drive or between batches.
+  example while you browse or edit photos (analysis resumes about half a minute
+  after you stop, and on a network drive after about two minutes) or between batches.
   Find checks photo availability in batches, including while analysis is paused.
   The count excludes folders already served by Immage Accelerator or Immich CLIP, photos
   found missing or offline, and photos in a folder on an unmounted share (see
