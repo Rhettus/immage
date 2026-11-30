@@ -203,7 +203,7 @@ const selectedStems = t => t.driver.observe(() => [...document.querySelectorAll(
 
 async function editorInput(t) {
   const input = `${editor} .kw-add input`;
-  if (!await present(t, input)) await click(t, `${editor} .panel-title`);
+  if (!await present(t, `${editor} .panel-title.open`)) await click(t, `${editor} .panel-title`);
   await appears(t, input);
   await click(t, input);
   return input;
@@ -268,7 +268,7 @@ export async function keywordSelection(t) {
   await t.driver.keys(...'Sha');
   await until(async () => (await suggestions(t)).includes('Shared'), 'Shared is suggested before it is dismissed');
   await clearDraft(t, input);
-  const dismiss = `${editor} .kw-recent-remove[aria-label="Remove ${SHARED} from recent keywords"]`;
+  const dismiss = `${editor} .kw-recent-remove[aria-label^="Remove ${SHARED} from recent keywords"]`;
   await click(t, dismiss);
   await disappears(t, dismiss);
   await click(t, input);
@@ -289,6 +289,12 @@ export async function keywordSelection(t) {
   await t.driver.keys(...'Sha');
   await until(async () => (await suggestions(t)).includes('Shared'), 'Shared is suggested again after it is entered');
   await clearDraft(t, input);
+  // leave the box (Escape discards and blurs) so later keys reach the app,
+  // and return to the grid the case started in
+  await t.driver.keys(ESC);
+  await until(() => t.driver.observe(s => document.activeElement !== document.querySelector(s), input), 'the keyword box loses focus');
+  await t.driver.keys('g');
+  await appears(t, grid);
 }
 
 // ---- Find: missing information, GPS and orientation -------------------------
@@ -316,6 +322,11 @@ async function segment(t, group, label) {
 // GPS With and Without split the folder; Landscape and Portrait cover it.
 // Needs three or more photos (the find-NN copies).
 export async function findMissing(t) {
+  // an earlier case may leave the grid's keyword dialog open over the tiles
+  if (await present(t, kwDialog)) {
+    await click(t, `${kwDialog} button[aria-label="Close (F / Esc)"]`);
+    await disappears(t, kwDialog);
+  }
   if (!await present(t, grid)) await click(t, '.rail .library-toggle');
   await until(() => t.driver.observe(s => document.querySelectorAll(s).length >= 3, cells), 'three photos in the folder', 120000);
   const all = await count(t, cells);
@@ -352,7 +363,9 @@ export async function findMissing(t) {
   await category(t, 'Keywording');
   await click(t, `${pop} .fe-missing input`);
   await until(async () => !(await ids(t)).includes(second), 'No keywords drops the keyworded photo', 30000);
-  assert((await ids(t)).includes(first), 'a photo without keywords stays');
+  // earlier cases may have keyworded other copies: only the count is known
+  const untagged = await count(t, cells);
+  assert(untagged > 0 && untagged < all, `No keywords keeps some photos and drops some (${untagged} of ${all})`);
   await t.evidence('find-no-keywords');
   await removeRow(t, 'Keywording', all);
 

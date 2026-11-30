@@ -12,7 +12,7 @@ const retained = 'GUI Keywords > London';
 const input = scope => `${scope} .kw-add input`;
 const chip = (scope, title) => `${scope} .kw-chip[title="${title}"]`;
 const recent = (scope, title) => `${scope} .kw-recent-keyword[title="${title}"]`;
-const dismiss = (scope, title) => `${scope} .kw-recent-remove[aria-label="Remove ${title} from recent keywords"]`;
+const dismiss = (scope, title) => `${scope} .kw-recent-remove[aria-label^="Remove ${title} from recent keywords"]`;
 
 const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
 const appears = (t, selector) => until(() => present(t, selector), `appears: ${selector}`);
@@ -44,7 +44,9 @@ export async function recentKeywords(t) {
   await disappears(t, dialog);
   await t.driver.keys('g');
   await appears(t, `${editor} .panel-title`);
-  if (!await present(t, input(editor))) await click(t, `${editor} .panel-title`);
+  // the card's own open state: its contents are absent while a photo loads, so
+  // the input's absence does not mean the card is closed
+  if (!await present(t, `${editor} .panel-title.open`)) await click(t, `${editor} .panel-title`);
   await appears(t, chip(editor, removed));
   assert(await present(t, recent(editor, retained)), 'the editor sees the same recent list');
   assert(!await present(t, recent(editor, removed)), 'the removed entry stays absent in the editor');
@@ -61,4 +63,7 @@ export async function recentKeywords(t) {
   await t.driver.keys(...removed, '\uE007');
   await appears(t, recent(dialog, removed));
   await t.evidence('recent-keywords-reused');
+  // close the dialog so a following case finds the grid uncovered
+  await click(t, `${dialog} button[aria-label="Close (F / Esc)"]`);
+  await disappears(t, dialog);
 }

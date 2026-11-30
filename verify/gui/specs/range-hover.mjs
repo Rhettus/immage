@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { click, openTool, reveal } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
+import { settledPhoto } from './smoke.mjs';
 
 const alpha = () => {
   let max = 0, count = 0;
@@ -65,14 +66,27 @@ async function maskRange(t, name, control) {
 // Heal's Fill range overlay; O alone is Show overlay for the spots
 const shiftO = t => t.driver.chord('\uE008', 'O');
 
+// an earlier case can leave the grid showing: opening a tool from there
+// switches views under the next click, so leave it and let the photo settle
+async function editorView(t) {
+  if (await t.driver.observe(() => !!document.querySelector('.filmstrip.grid'))) {
+    await click(t, '.rail .library-toggle');
+    await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid')), 'the editor view');
+  }
+  await settledPhoto(t);
+}
+
 export async function maskRangeHover(t) {
+  await editorView(t);
   await openTool(t, 'masks');
   await maskRange(t, 'Color Range', 'r_ch');
   await maskRange(t, 'Luminance Range', 'r_lo');
 }
 
 export async function healRangeHover(t) {
+  await editorView(t);
   await openTool(t, 'heal');
+  await until(() => t.driver.observe(() => !!document.querySelector('.heal-mode')), 'the Heal panel');
   await textButton(t, '.heal-mode', 'Fill');
   await textButton(t, '.seg.heal-mode', 'Range');
   await until(() => t.driver.observe(() => [...document.querySelectorAll('.heal-row')]

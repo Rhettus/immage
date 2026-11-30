@@ -160,4 +160,12 @@ export async function libraryMenuRate(t) {
   const heading = await until(() => t.driver.observe(() => document.querySelector('[aria-label="Grid keywords"] h2')?.textContent ?? null),
     'the keyword dialog');
   assert.match(heading, /^Keywords · 3 photos$/, 'Keywords… acts on the whole selection');
+  // close it so a following case finds the window uncovered
+  const close = await reveal(t, '[aria-label="Grid keywords"] button[aria-label="Close (F / Esc)"]');
+  await t.driver.point(close.x, close.y);
+  await until(() => t.driver.observe(() => !document.querySelector('[aria-label="Grid keywords"]')), 'the keyword dialog closed');
+  // leave one photo selected, as the case found it: single-photo tools follow
+  const one = await reveal(t, `.filmstrip.grid .thumb[title=${JSON.stringify(names[0])}]`);
+  await t.driver.point(one.x, one.y);
+  await until(async () => (await everything(t)).filter(x => x.selected).length <= 1, 'one photo selected');
 }
