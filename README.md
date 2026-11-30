@@ -144,6 +144,8 @@ explains how to open them the first time. Immage checks for updates daily;
 you can install them through **Preferences › About › Updates**.
 
 For Linux launch options, see [Linux setup and troubleshooting](app/docs/preferences.md#performance).
+The AppImage includes Immage's C++ runtime; the host still supplies glibc and
+system WebKitGTK dependencies when the system webview is selected.
 
 ## Learn more
 

@@ -102,6 +102,8 @@ Performance
 
 Bug fixes
 
+- Bundle the C++ runtime in Linux AppImages so Immage starts on supported
+  systems with an older system runtime, including Linux Mint 21.3.
 - Keep Smart searches with a minimum star rating on Immage Accelerator when
   it covers the folder and Immich covers the same photos.
 - Combine Smart search with a minimum star rating on Immich-backed folders

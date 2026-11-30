@@ -188,11 +188,21 @@ class PackagingTests(unittest.TestCase):
             subprocess.run(['cc', '-shared', '-fPIC', '-x', 'c', '-', '-Wl,-rpath,$ORIGIN',
                             '-o', str(extension)], input='int fixture(void) { return 0; }', text=True, check=True)
             (root / 'AppRun').write_text('original launcher')
+            libdir = root / 'usr/lib'
+            deps = libdir / 'Immage/darktable/lib/darktable/deps'
+            deps.mkdir(parents=True)
+            runtimes = [deps / name for name in ('libstdc++.so.6', 'libgcc_s.so.1')]
+            for runtime in runtimes:
+                runtime.touch()
             original_binary = binary.read_bytes()
             module.prepare(root)
             module.prepare(root)
             self.assertEqual((root / 'AppRun.bundled').read_text(), 'original launcher')
             self.assertEqual(binary.read_bytes(), original_binary)
+            for runtime in runtimes:
+                alias = libdir / runtime.name
+                self.assertFalse(alias.readlink().is_absolute())
+                self.assertEqual(alias.resolve(strict=True), runtime)
             for path in (root / 'usr/bin/immage-system',
                          root / 'usr/lib/Immage/webext/libimmage-frames.so'):
                 result = subprocess.run(['patchelf', '--print-rpath', str(path)],

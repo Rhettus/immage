@@ -297,6 +297,13 @@ zoomed-in photo, at the next integer scale (200% at 125% or 150%), which can
 increase rendering and presentation time. Using 100% scaling or `GDK_BACKEND=x11` can reduce this overhead;
 performance depends on the system.
 
+The AppImage also carries private copies of `libstdc++.so.6` and
+`libgcc_s.so.1` for Immage's photo-processing engine and bundled libraries.
+Bundled WebKitGTK uses the same files through AppDir symlinks, without a second
+copy. This lets the AppImage run on supported hosts whose system C++ runtime is
+older. The AppImage still uses the host's glibc. When the launcher selects
+system WebKitGTK, that webview and its dependencies come from the host.
+
 Starting with 0.41.1, normal AppImage launch handles the resolved NVIDIA/X11
 startup issue automatically: the launcher chooses the WebKitGTK installed by
 your distribution when it detects X11 and a loaded NVIDIA driver. Wayland, other GPUs and uncertain

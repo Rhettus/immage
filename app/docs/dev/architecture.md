@@ -1316,7 +1316,11 @@ establish library versions and the glibc baseline, not a complete desktop
 compatibility test; launch the resulting AppImage on Mint and benchmark it.
 Packaging regressions run with `python3 -I scripts/test_webkit_bundle.py`,
 including missing helpers/libraries, mismatched JavaScriptCore and newer glibc
-imports. GUI reports obtain the runtime version through `tauri::webview_version()`.
+imports. The AppImage also includes private `libstdc++.so.6` and `libgcc_s.so.1`
+files required by the engine and its C++ dependencies; bundled WebKitGTK uses
+them through AppDir symlinks. System WebKitGTK continues to use host libraries.
+The host still supplies glibc, so the glibc symbol check remains necessary.
+GUI reports obtain the runtime version through `tauri::webview_version()`.
 The published 0.41.0 bundled runtime showed a Mint/X11/NVIDIA regression;
 selecting Mesa after an initial launch with
 `GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Immage.AppImage` was the
