@@ -100,27 +100,37 @@ indexing a representative folder before sizing a larger deployment.
 
 Immage Accelerator is published from
 [Rhettus/immage-accelerator](https://github.com/Rhettus/immage-accelerator).
-For reproducible installs, use the Compose files from the
-[v0.16.1 release](https://github.com/Rhettus/immage-accelerator/releases/tag/v0.16.1)
-and the image `ghcr.io/rhettus/immage-accelerator:0.16.1`. The release Compose
-file pins this version by default; avoid `latest` so upgrades and rollbacks are
-explicit.
+Download the Compose files from the
+[latest published release](https://github.com/Rhettus/immage-accelerator/releases/latest).
+The base Compose file defaults to the image tag for that release. To follow
+future releases with `docker compose pull`, set
+`MORFPHOTO_IMAGE=ghcr.io/rhettus/immage-accelerator:latest` in `.env`.
 
 You need Docker with Compose, a directory of photos the container can read,
 and a network share that exposes those same photos to the Immage computer.
 Use NAS storage for the optional caches. The image supports AMD64 and ARM64.
 
-1. Create a deployment directory such as `/storage/morfphoto`, then download
-   the Compose files and example settings from the pinned release. Keep your
-   existing deployment directory, `.env`, Docker Compose project name, volumes
-   and overrides when upgrading an existing morfPhoto deployment.
+### Fresh install
+
+1. Create and enter a new deployment directory, then download the release files.
 
    ```bash
-   base='https://raw.githubusercontent.com/Rhettus/immage-accelerator/v0.16.1'
-   for file in docker-compose.yml docker-compose.thumbnails.yml docker-compose.clip.yml .env.example; do
-     curl -fLO "$base/$file" || break
-   done
-   cp -n .env.example .env
+   (
+     set -e
+     mkdir -p /storage/immage-accelerator
+     cd /storage/immage-accelerator
+     release=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+       https://github.com/Rhettus/immage-accelerator/releases/latest)
+     case "$release" in
+       https://github.com/Rhettus/immage-accelerator/releases/tag/v*) ;;
+       *) echo "Could not resolve the latest Immage Accelerator release" >&2; exit 1 ;;
+     esac
+     base="https://raw.githubusercontent.com/Rhettus/immage-accelerator/${release##*/}"
+     for file in docker-compose.yml docker-compose.thumbnails.yml docker-compose.clip.yml docker-compose.tls.yml .env.example; do
+       curl -fSLo "$file" "$base/$file"
+     done
+     cp -n .env.example .env
+   ) && cd /storage/immage-accelerator
    ```
 
 2. Set `PHOTOS_DIR` in `.env` to the absolute path of the photo folder on the
@@ -128,31 +138,34 @@ Use NAS storage for the optional caches. The image supports AMD64 and ARM64.
    mounts this folder read-only as `/photos`. Generate a bearer key with
    `openssl rand -hex 32` and put it in `MORFPHOTO_API_KEY`. The default port is
    8793. Keep the key for the Immage connection setup.
-3. For metadata-only browsing, run `docker compose pull` followed by
-   `docker compose up -d`. For an existing deployment, this replaces the service
-   container in place: retain the same Compose project, service names,
-   `morfphoto-data` volume, `.env`, overrides and API key. The `MORFPHOTO_*`
-   settings remain supported. The first start registers `/photos` and starts the
-   catalog scan. Use `sudo` if your NAS requires it for Docker. For thumbnail
-   warming or Smart Search, add the corresponding overrides below.
+3. For metadata-only browsing, run `docker compose pull && docker compose up -d`.
+   The first start registers `/photos` and starts the catalog scan. Use
+   `sudo` if your NAS requires it for Docker. For optional features, add the
+   corresponding Compose overrides below.
 
+### Upgrade or roll back an existing deployment
 
-To upgrade an existing deployment, keep its current Compose files, `.env`,
-project name and every override. If your Compose file uses `MORFPHOTO_IMAGE`,
-set it in `.env` to
-`ghcr.io/rhettus/immage-accelerator:0.16.1`. Otherwise, change only the image
-field to that value. Run `docker compose pull`, then repeat your existing
-`docker compose ... up -d` command with the same override files. This keeps the
-existing catalog volume and API key. To roll back, restore the previous
-`MORFPHOTO_IMAGE` value (or image field) and run the same pull and up commands.
-Do not use `docker compose down -v`; that removes the catalog volume. Keep a
-backup of the catalog volume before changing server versions.
+Keep the existing deployment directory, Compose project name, `.env` and
+override files. Back up the catalog volume and record the previous image.
+Set `MORFPHOTO_IMAGE=ghcr.io/rhettus/immage-accelerator:0.16.1` in `.env` if
+your Compose file uses that variable. Otherwise, change its `image:` field.
+Pull and recreate with the same Compose options for both commands. For
+example, for a deployment with thumbnail caching and HTTPS:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.thumbnails.yml -f docker-compose.tls.yml pull &&
+docker compose -f docker-compose.yml -f docker-compose.thumbnails.yml -f docker-compose.tls.yml up -d
+```
+
+Use your existing override list, including CLIP if enabled. This keeps your
+catalog volume, caches and API key. To roll back, restore your previous image
+and Compose options and repeat the pull and startup. Avoid
+`docker compose down -v`, which removes the catalog volume.
 
 ### Optional HTTPS
 
-For an Immage Accelerator image that includes Caddy, copy
-`docker-compose.tls.yml` from the matching Immage Accelerator release into your
-deployment directory. Obtain a PEM certificate chain and matching unencrypted
+Use the `docker-compose.tls.yml` file from the same release as the image.
+Obtain a PEM certificate chain and matching unencrypted
 PEM private key for the hostname Immage will use. Set these values in `.env`:
 
 ```dotenv
