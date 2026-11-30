@@ -67,7 +67,11 @@ and Linux. **All builds are alpha; bugs are expected.**
   [Library guide](app/docs/library.md#videos)
 - Open Library to [find photos](app/docs/library.md#find) with filters or
   optional Smart search and filters for unrated photos, missing keywords, and
-  blank descriptive metadata. Use **Rating & flags → Picked** to find your shortlist
+  blank descriptive metadata. Minimum star ratings also work with
+  [Immich-backed Smart search](app/docs/immich.md) and with
+  [Immage Accelerator](app/docs/immage-accelerator.md#smart-search-on-the-nas),
+  which takes precedence when both cover a folder.
+  Use **Rating & flags → Picked** to find your shortlist
   or the adjacent **Rejected** button to hide or isolate rejects.
   The Find card in the Grid’s Library sidebar
   filters by capture date and time, GPS availability, image dimensions,

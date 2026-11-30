@@ -140,7 +140,6 @@ fn supports_morfphoto_filters(args: &LocalSearchArgs) -> bool {
         && args.filters.max_megapixels == 0.0
         && remote.taken_from.is_none()
         && remote.taken_to.is_none()
-        && remote.min_rating.is_none()
         && !remote.favorites
         && !remote.raw_only
         && remote.make.is_none()
@@ -992,6 +991,34 @@ mod tests {
             score: 0.0,
             image: serde_json::from_value(image).unwrap(),
         }
+    }
+
+    #[test]
+    fn smart_search_with_minimum_rating_prefers_accelerator_on_a_shared_root() {
+        let root = PathBuf::from("/nas");
+        let providers = ActiveProviders {
+            morfphoto_root: Some(root.clone()),
+            immich: Some(clip_providers::ImmichCoverage {
+                local_root: root.clone(),
+                canonical_root: None,
+                server_root: "/photos".into(),
+            }),
+            ..Default::default()
+        };
+        let mut args = LocalSearchArgs {
+            text: "mountain".into(),
+            ..Default::default()
+        };
+        // Find sends the rating in both sets of filters.
+        args.filters.min_rating = 3;
+        args.remote.min_rating = Some(3);
+
+        assert!(supports_morfphoto_filters(&args));
+        assert!(providers.for_path(&root) == ClipProvider::MorfPhoto);
+        let plan = clip_providers::plan_library_scopes(&[root.clone()], &[], &providers, false);
+        assert_eq!(plan.morfphoto, vec![root]);
+        assert!(plan.immich.is_empty());
+        assert!(!plan.has_local_scope);
     }
 
     #[test]

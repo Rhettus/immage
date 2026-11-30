@@ -1235,6 +1235,7 @@ impl Config {
             .pop()
             .extend(["search", "semantic"]);
         let f = &args.filters;
+        let min_rating = f.min_rating.max(args.remote.min_rating.unwrap_or(0));
         let next = args
             .next
             .as_deref()
@@ -1244,7 +1245,7 @@ impl Config {
             "text": args.text, "folder_path": self.server_folder(folder)?,
             "recursive": args.recursive, "size": args.size, "next": next,
             "filters": {
-                "min_rating": f.min_rating, "labels": f.labels,
+                "min_rating": min_rating, "labels": f.labels,
                 "rejected": f.rejected, "unlabeled": if f.unlabeled {"true"} else {"false"},
                 "kind": f.kinds, "camera": f.cameras, "body": f.bodies,
                 "lens": f.lenses, "keyword": f.keywords, "iso": f.iso,

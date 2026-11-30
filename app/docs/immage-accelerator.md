@@ -358,7 +358,9 @@ CLIP provider precedence per folder is **Immage Accelerator**, then **Immich**, 
 local CLIP analysis for all photos (originals, edited photos, and virtual
 copies) inside the mapped folder, and excludes them from Find's local analysis
 backlog. In **All folders** searches, Immage combines Immage Accelerator results for the
-mapped share with Immich or local CLIP results for other folders.
+mapped share with Immich or local CLIP results for other folders. A minimum
+star rating is applied by Immage Accelerator on its mapped share, even when
+Immich also covers the same photos.
 
 While the NAS builds its index, Immage shows how many matching originals are
 indexed. On the NAS, inspect the `clip` section of the authenticated index

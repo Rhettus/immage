@@ -102,6 +102,10 @@ Performance
 
 Bug fixes
 
+- Keep Smart searches with a minimum star rating on Immage Accelerator when
+  it covers the folder and Immich covers the same photos.
+- Combine Smart search with a minimum star rating on Immich-backed folders
+  without triggering a server error or falling back to local CLIP.
 - Find remembers your **Search in** choice when you reopen it, including after
   restarting Immage.
 - Remove the photo-count pop-up after opening or refreshing a folder.

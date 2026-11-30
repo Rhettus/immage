@@ -190,6 +190,12 @@ caching local EXIF/XMP metadata for local filters). Precedence per folder is
 **Immage Accelerator**, then **Immich**, then **local CLIP**; if Immich does not answer
 or has Smart Search turned off, Immage falls through immediately to local CLIP.
 
+Use **Rating & flags** to set a minimum star rating with Smart search.
+Immage Accelerator applies that filter for folders it covers. For
+Immich-backed folders, Immich returns a single ranked batch of up to 1,000
+candidates per folder scope. Immage applies the remaining local filters to
+those candidates.
+
 ## Opening a result
 
 Double-click a result to open it. If the file is in the folder set under
