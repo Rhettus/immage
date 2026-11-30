@@ -127,6 +127,17 @@ list. It saves two filters, checks the sidebar and Find’s Load menu together,
 renames inline, drags in both directions, verifies shortcut order, and restarts
 the isolated app to check persistence before testing delete confirmation.
 
+`--suite release-0490` runs the 0.49.0 cases written after the release review:
+`heal-overlay` (Show overlay and O for Heal spots, kept across a restart),
+`export-tokens` (file-name token completion in Export), `keyword-selection`
+(removing a keyword from every selected photo, and a dismissed recent keyword
+left out of autocomplete; the runner copies `kwsel-a` and `kwsel-b`),
+`find-missing` (Unrated, No keywords, GPS and orientation; it uses the
+`find-NN` copies), and the changed `library-menu-rate` (Pick and Clear pick),
+`heal-range-hover` (Shift+O in Heal) and `advanced-module-order` (a name on
+every row). `morfphoto-mirror` also checks Rescan and NAS activity counts; it
+runs alone.
+
 `--case photo-marks` checks single-tile and selection marking, Find result
 counts and reset, compact thumbnails, keyboard focus, pointer isolation, and whether
 marks persist after reopening the test folder.

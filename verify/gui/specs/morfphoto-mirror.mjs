@@ -118,7 +118,15 @@ export class FakeMorf {
       case '/api/v1/index/status': {
         const tag = `"st-${CATALOG}-${this.highWater}"`;
         if (etag(tag)) return;
-        return send(200, { last_run: null, catalog_revision: rev, catalog_id: CATALOG, high_water: this.highWater }, { ETag: tag });
+        // catalog: the indexed media counts NAS activity shows (f567bb3)
+        return send(200, { state: 'idle', last_run: null, catalog_revision: rev, catalog_id: CATALOG, high_water: this.highWater,
+          catalog: { photos_present: this.files.size, videos_present: 2 } }, { ETag: tag });
+      }
+      case '/api/v1/index': {
+        // a full rescan request: accepted once, then already running (409)
+        if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' });
+        this.rescans = (this.rescans ?? 0) + 1;
+        return this.rescans === 1 ? send(202, { accepted: true }) : send(409, { error: 'already_running' });
       }
       case '/api/v1/library/changes': {
         const num = (key, fallback, min) => {
@@ -338,6 +346,32 @@ export async function morfphotoMirror(t) {
     }), 'the Local catalog card: 5 photos and a synced time', 60000);
     t.measure({ name: 'local-catalog-card', ...card });
     await t.evidence('local-catalog-card', '.prefs');
+
+    // a2. Library index: Rescan asks for a full scan once; the next press reports one already
+    // running. NAS activity shows the indexed photo and video counts (f567bb3)
+    const rescanStatus = () => t.driver.observe(() =>
+      document.querySelector('.prefs [data-pref-label="Rescan library"]')?.closest('.pref-card')?.querySelector('[role="status"]')?.textContent.trim() ?? '');
+    const rescanFrom = fake.log.length;
+    await textButton(t, '.prefs [data-pref-label="Rescan library"]', 'Rescan library now');
+    await until(async () => await rescanStatus() === 'Library rescan started on Immage Accelerator.', 'the rescan is accepted', 20000);
+    await until(() => t.driver.observe(() => [...document.querySelectorAll('.prefs [data-pref-label="Rescan library"] button')]
+      .some(b => b.textContent.trim() === 'Rescan library now' && !b.disabled)), 'the Rescan button is ready again');
+    await textButton(t, '.prefs [data-pref-label="Rescan library"]', 'Rescan library now');
+    await until(async () => await rescanStatus() === 'Immage Accelerator is already indexing its library.', 'a second rescan reports one running', 20000);
+    const rescans = fake.log.slice(rescanFrom).filter(r => r.pathname === '/api/v1/index');
+    assert.deepEqual(rescans.map(r => r.status), [202, 409], 'two rescan requests: accepted, then already running');
+    await t.evidence('accelerator-rescan', '.prefs');
+    if (!await t.driver.observe(() => document.querySelector('.prefs details.nas-metrics')?.open))
+      await click(t, '.prefs details.nas-metrics > summary');
+    const counts = await until(() => t.driver.observe(() => {
+      const metric = label => [...document.querySelectorAll('.prefs .nas-metrics .nas-metric')]
+        .find(e => e.querySelector('span')?.textContent.trim() === label)?.querySelector('strong')?.textContent.trim();
+      const photos = metric('Photos indexed'), videos = metric('Videos indexed');
+      return photos && photos !== '—' && { photos, videos };
+    }), 'NAS activity shows indexed counts', 30000);
+    assert.deepEqual(counts, { photos: String(files.length), videos: '2' }, 'NAS activity counts indexed photos and videos separately');
+    t.measure({ name: 'nas-activity-counts', ...counts });
+    await t.evidence('nas-activity-counts', '.prefs');
     await closePrefs(t);
     const synced = fake.log.length;
     assert(fake.log.some(r => r.pathname === '/api/v1/library/changes'), 'the sync read the change feed');

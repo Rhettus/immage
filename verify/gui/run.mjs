@@ -398,6 +398,10 @@ try {
     const ext = extname(copiedFixture);
     for (const name of ['mark-a', 'mark-b']) await copyFile(copiedFixture, join(fixtures, name + ext));
   }
+  if (selectedCases.includes('keyword-selection')) {
+    const { KEYWORD_FIXTURES } = await import('./specs/release-0490.mjs');
+    for (const name of KEYWORD_FIXTURES) await copyFile(copiedFixture, join(fixtures, name + extname(copiedFixture)));
+  }
   if (selectedCases.includes('pick-flag')) await copyFile(copiedFixture, join(fixtures, `unpicked${extname(copiedFixture)}`));
   if (selectedCases.includes('history-row-actions')) {
     // Seed one saved edit on the disposable photo before launch. The GUI case
@@ -418,7 +422,7 @@ try {
     await access(`${copiedFixture}.xmp`);
   }
   // find-live: copies of the fixture, one of which the case rates
-  if (selectedCases.includes('find-live') || selectedCases.includes('find-no-clip')) {
+  if (selectedCases.includes('find-live') || selectedCases.includes('find-no-clip') || selectedCases.includes('find-missing')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `find-${String(i).padStart(2, '0')}${ext}`));
   }
