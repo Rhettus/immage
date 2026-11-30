@@ -8,6 +8,7 @@ what Immage's update banner shows under Release Notes.
 Improvements
 
 - Use Immage in Spanish: choose Español in Preferences > General > Language.
+- Use Immage in German: choose Deutsch in Preferences > General > Language.
 - Immage Accelerator is now published from Rhettus/immage-accelerator as
   `ghcr.io/rhettus/immage-accelerator`. The guide downloads Compose files from
   the latest published release and explains how to upgrade or roll back in
