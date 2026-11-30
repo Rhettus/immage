@@ -578,7 +578,10 @@ each frame by its fit before the seams are found and before the blend.
 Fits with too few samples fall back to OpenCV's `GainCompensator`; an
 implausible vignetting fit falls back to gains alone.
 `python3 verify/pano-photometric.py` stitches synthetic frames with known
-exposures, tints and vignetting and checks the sky for bands. `_pano_frame`
+exposures, tints and vignetting and checks the sky for bands and for color
+shifts at the overlaps. A second, bright pass fills the top of the blend's
+log codes (`_BLEND_CODE_MAX`), where overflowing 16-bit accumulators once
+turned overlaps yellow-green. `_pano_frame`
 in export.c renders each raw through an export pipe with only the modules
 before `colorin` (`_pano_keep`) and its white balance divided out, so
 the panorama stays in the camera's color;
