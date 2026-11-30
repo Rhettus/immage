@@ -1138,6 +1138,10 @@ impl Config {
 
     pub(crate) fn rescan(&self) -> Result<bool, String> {
         let mut api = self.client(None)?;
+        self.rescan_with_api(&mut api)
+    }
+
+    fn rescan_with_api(&self, api: &mut Api) -> Result<bool, String> {
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
             .map_err(|_| "Invalid Immage Accelerator endpoint")?
@@ -2093,6 +2097,37 @@ mod tests {
              "taken_at":"2026-06-01T10:11:12","latitude":1.0,"longitude":2.0,"keywords":["Trips|June"]},
             {"version":2,"copy":true,"rating":0,"rejected":true,"labels":4,"edited":true,"keywords":[]}
         ]})
+    }
+
+    #[test]
+    fn rescan_posts_a_full_scan_and_reports_one_already_running() {
+        let temp = tempfile::tempdir().unwrap();
+        let (url, server) = mock_api(vec![
+            (202, json!({"accepted": true})),
+            (409, json!({"error": "already_running"})),
+            (500, json!({"error": "internal"})),
+        ]);
+        let config = Config {
+            url,
+            server_path: "/srv/photos".into(),
+            local_path: temp.path().to_str().unwrap().into(),
+            enabled: true,
+            sync_thumbnails: false,
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        assert_eq!(config.rescan_with_api(&mut api), Ok(true));
+        assert_eq!(config.rescan_with_api(&mut api), Ok(false));
+        let failed = config.rescan_with_api(&mut api).unwrap_err();
+        assert!(failed.contains("HTTP 500"), "{failed}");
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        for request in &requests {
+            let lower = request.to_ascii_lowercase();
+            assert!(request.starts_with("POST /api/v1/index "), "{request}");
+            assert!(lower.contains("authorization: bearer test-key"), "{request}");
+            assert!(lower.contains("content-type: application/json"), "{request}");
+            assert!(lower.contains(&format!("content-length: {}", r#"{"mode":"full"}"#.len())), "{request}");
+        }
     }
 
     #[test]
