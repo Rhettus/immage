@@ -57,6 +57,8 @@ jobs:
           fetch-depth: 0
       - name: release asset checks
         run: python3 -I scripts/test_release_assets.py
+      - name: test Accelerator install commands
+        run: python3 -I scripts/test_accelerator_install_guide.py
       - name: model pin checks
         run: python3 -I scripts/test_pin_models.py
       - name: darktable translation import checks

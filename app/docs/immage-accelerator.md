@@ -116,18 +116,17 @@ Use NAS storage for the optional caches. The image supports AMD64 and ARM64.
 
    ```bash
    (
-     set -e
-     mkdir -p /storage/immage-accelerator
-     cd /storage/immage-accelerator
+     mkdir -p /storage/immage-accelerator || exit 1
+     cd /storage/immage-accelerator || exit 1
      release=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
-       https://github.com/Rhettus/immage-accelerator/releases/latest)
+       https://github.com/Rhettus/immage-accelerator/releases/latest) || exit 1
      case "$release" in
        https://github.com/Rhettus/immage-accelerator/releases/tag/v*) ;;
        *) echo "Could not resolve the latest Immage Accelerator release" >&2; exit 1 ;;
      esac
      base="https://raw.githubusercontent.com/Rhettus/immage-accelerator/${release##*/}"
      for file in docker-compose.yml docker-compose.thumbnails.yml docker-compose.clip.yml docker-compose.tls.yml .env.example; do
-       curl -fSLo "$file" "$base/$file"
+       curl -fSLo "$file" "$base/$file" || exit 1
      done
      cp -n .env.example .env
    ) && cd /storage/immage-accelerator

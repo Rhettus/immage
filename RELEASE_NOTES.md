@@ -8,10 +8,10 @@ what Immage's update banner shows under Release Notes.
 Improvements
 
 - Immage Accelerator is now published from Rhettus/immage-accelerator as
-  `ghcr.io/rhettus/immage-accelerator:0.16.1`. The guide explains pinned
-  installation and in-place upgrades or rollbacks that retain existing
-  Compose project settings, volumes, overrides, `MORFPHOTO_*` configuration
-  and API key.
+  `ghcr.io/rhettus/immage-accelerator`. The guide downloads Compose files from
+  the latest published release and explains how to upgrade or roll back in
+  place while retaining Compose project settings, volumes, overrides,
+  `MORFPHOTO_*` configuration and API key.
 - Enable optional HTTPS for an Immage Accelerator NAS deployment with the TLS Compose
   override and an operator-supplied certificate. Immage connects over HTTPS
   with its existing API key and verifies the server certificate.
