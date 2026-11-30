@@ -157,6 +157,41 @@ You manage certificate renewal. After replacing the files, run
 including any other deployment overrides. Recreating the container refreshes
 the mounts when renewal replaces the files by atomic rename.
 
+#### Use a Let’s Encrypt certificate on a private NAS
+
+Use a hostname under a domain you control, such as `photos.example.net`.
+Configure local or VPN DNS so that Immage computers resolve that hostname to
+the NAS. The DNS-01 challenge verifies a public TXT record, so you can keep
+the NAS private without forwarding any ports. [Let’s Encrypt DNS-01 documentation](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge)
+
+1. Install [Certbot](https://certbot.eff.org/) on the NAS or on an admin computer.
+   Request the certificate, substituting your own hostname.
+
+   ```sh
+   sudo certbot certonly --manual --preferred-challenges dns -d photos.example.net
+   ```
+
+2. Add the TXT record Certbot displays at `_acme-challenge.photos.example.net`
+   in your public DNS zone. Wait until the record is visible in public DNS
+   before continuing in Certbot. Remove the challenge record after issuance.
+3. Copy the contents of the issued `fullchain.pem` and `privkey.pem` to
+   restricted files on the NAS. Certbot prints their paths after issuance.
+   Set `MORFPHOTO_TLS_CERT_FILE` to the NAS path of `fullchain.pem` and
+   `MORFPHOTO_TLS_KEY_FILE` to the NAS path of `privkey.pem`. Give the
+   configured container user read access to both files. Leave
+   `MORFPHOTO_TLS_CA_FILE` unset for Let’s Encrypt.
+4. Start with the TLS override above. From an Immage computer, check
+   `curl https://photos.example.net:8793/healthz` using your hostname and
+   published port. Enter the same HTTPS URL, without `/healthz`, in Immage
+   and keep your existing API key.
+
+Certbot runs outside morfPhoto. To renew a manual certificate, repeat the
+Certbot command and complete the new TXT challenge when prompted. Replace both
+PEM files and recreate the container with the same Compose overrides. For
+unattended renewal, use a Certbot DNS plugin for your provider and a deploy
+hook that updates the NAS files and recreates the container after a successful
+renewal. [Certbot DNS plugins and renewal hooks](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates)
+
 ### Optional thumbnail cache
 
 Set `MORFPHOTO_THUMBNAIL_DIR` in `.env` to a directory on NAS storage, such as
