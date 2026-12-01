@@ -90,6 +90,7 @@ import { startupRestore } from './specs/startup-restore.mjs';
 import { dngThumbnail } from './specs/dng-thumbnail.mjs';
 import { libraryWorkers } from './specs/library-workers.mjs';
 import { localSearch } from './specs/local-search.mjs';
+import { findFolderReturn } from './specs/find-folder-return.mjs';
 import { newPhotoDefaults } from './specs/new-photo-defaults.mjs';
 import { findLive, findNoClip, findPanelMemory, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
 import { wheelUndo } from './specs/wheel-undo.mjs';
@@ -128,6 +129,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'dng-thumbnail': dngThumbnail,
   'library-workers': libraryWorkers,
   'local-search': localSearch,
+  'find-folder-return': findFolderReturn,
   'new-photo-defaults': newPhotoDefaults,
   'find-live': findLive,
   'find-no-clip': findNoClip,

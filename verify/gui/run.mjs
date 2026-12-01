@@ -382,6 +382,11 @@ try {
     for (const name of gridReturnFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.gridReturnFixtures = gridReturnFixtures.length;
   }
+  // Search in must stay on the browsed folder after editing: two subfolders with different photos
+  if (selectedCases.includes('find-folder-return')) {
+    const { findFolderReturnFixtures } = await import('./specs/find-folder-return.mjs');
+    report.findFolderReturnFixtures = await findFolderReturnFixtures(fixtures, copiedFixture);
+  }
   if (selectedCases.includes('justified-layout')) {
     const { justifiedFixtures } = await import('./specs/justified-layout.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';

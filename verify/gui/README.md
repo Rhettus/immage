@@ -111,6 +111,12 @@ local result and thumbnail, rates only the disposable copy, retains a rating fil
 and returns to its folder. It checks that reopening Find restores All folders
 and that the choice survives an isolated app restart.
 
+`--case find-folder-return` (also in `--suite search`) checks that the folder browsed in
+Folders survives a trip through the editor: with Search in All folders it opens a
+subfolder (`scope-a/`, beside `scope-b/`, three photos each, made by the runner), opens one
+of its photos, presses G, and requires Search in to stay This folder with only that
+folder's photos in the grid. Run it in a launch of its own.
+
 `--case find-no-clip` (the `find` suite also runs it) checks the grid's Find column in
 the isolated profile, which has no CLIP model: the Smart/Filename switch shown with
 Smart unavailable (tooltip, no effect on click), the dimmed analysis indicator, the
