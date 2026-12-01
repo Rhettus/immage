@@ -60,6 +60,12 @@ Older AI masks lack the selection information needed for recalculation. Paste
 explains which mask must be recreated once on the source photo before copying.
 Older Depth Range masks already retain their range and can be recalculated.
 
+An AI object made in darktable, or a raster mask taken from another module, is
+kept when you edit the mask in Immage. It appears in the mask's list as "AI
+object (darktable)" or "Raster mask (darktable)" with the usual add and
+subtract toggle and a delete button, but has no handles, and Copy Settings
+leaves it out because its pixels belong to the photo it was made on.
+
 ## Shaping a mask
 
 Select a mask, then use **+** to add to it or **−** to subtract from it,

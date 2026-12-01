@@ -10,7 +10,7 @@ import { boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, loca
          TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnRect, type ImageContext,
          MASK_MODULES, type ModuleChoice, type ModuleMap, type Params, type Turn, type Values } from "./manifest";
 import { loadModuleChoice } from "./moduleChoice";
-import { isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
+import { isPixel, isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
 import { planMerge, type MergePlan } from "./localMerge";
 import { DEFAULT_FILL, orderSpots, type FillSettings, type Spot } from "./spots";
 import { begin, end, progress } from "./activity";
@@ -990,14 +990,16 @@ export class Session {
     const m = this.mask(name);
     if (!m) return;
     if (adjustments) {
-      this.masks = [...this.masks, { ...structuredClone(m), name: to }];
+      // a pixel mask stays with the mask whose group holds it (masks.c)
+      this.masks = [...this.masks, { ...structuredClone(m), name: to, shapes: structuredClone(m.shapes.filter((s) => !isPixel(s))) }];
       this.maskStatesPending.set(to, structuredClone(m.moduleStates ?? {}));
       this.maskStatesSource.set(to, name);
       this.dirtyShapes.add(to);
       this.markLocal(to, [...(this.maskOps.get(name) ?? [])]);
       return;
     }
-    const { shapes, invert, opacity, refine } = structuredClone(m);
+    const { shapes: all, invert, opacity, refine } = structuredClone(m);
+    const shapes = all.filter((s) => !isPixel(s));
     this.masks = [...this.masks, { name: to, shapes, invert, opacity, ...(refine ? { refine } : {}),
       values: { ...neutralLocal(), ...Object.fromEntries(
         MASK_MODULE_CHOICES.map((c) => [c.control, loadModuleChoice(c.id, "masks")])) } }];

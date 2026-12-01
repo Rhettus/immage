@@ -932,6 +932,33 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     g_array_append_val(inverts, inv);
   }
   _combined_adopt(grp);
+  // darktable's pixel and raster members as they stood, for the page's
+  // "pixel" and "raster" shapes to take back (opacity, refinement, state)
+  GHashTable *kept = g_hash_table_new_full(NULL, NULL, NULL, free);
+  {
+    GHashTableIter it;
+    gpointer key;
+    GList *groups = g_list_prepend(NULL, grp);
+    g_hash_table_iter_init(&it, old);
+    while(g_hash_table_iter_next(&it, &key, NULL)) groups = g_list_prepend(groups, key);
+    for(GList *g = groups; g; g = g_list_next(g))
+    {
+      const dt_masks_form_t *gf = g->data;
+      if(!(gf->type & DT_MASKS_GROUP)) continue;
+      for(const GList *l = gf->points; l; l = g_list_next(l))
+      {
+        const dt_masks_point_group_t *pt = l->data;
+        if(dt_masks_point_is_marker(pt)) continue;
+        const dt_masks_form_t *mf = dt_masks_get_from_id(&_s.dev, pt->formid);
+        if(!mf || !(mf->type & (DT_MASKS_PIXEL_FORMS | DT_MASKS_RASTER))) continue;
+        if(g_hash_table_contains(kept, GINT_TO_POINTER(pt->formid))) continue;
+        dt_masks_point_group_t *copy = malloc(sizeof(*copy));
+        *copy = *pt;
+        g_hash_table_insert(kept, GINT_TO_POINTER(pt->formid), copy);
+      }
+    }
+    g_list_free(groups);
+  }
   g_list_free_full(grp->points, free);
   grp->points = NULL;
 
@@ -969,6 +996,28 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
       drawn++;
       continue;
     }
+    if(!g_strcmp0(type, "pixel") || !g_strcmp0(type, "raster"))
+    {
+      // darktable's form, not recreated: only its place in the group is
+      const int id = (int)json_object_get_int_member_with_default(o, "id", 0);
+      const dt_masks_point_group_t *was = g_hash_table_lookup(kept, GINT_TO_POINTER(id));
+      if(!was)
+      {
+        if(err) *err = g_strdup_printf("%s mask %d is not in mask '%s'", type, id, name);
+        ok = FALSE;
+        break;
+      }
+      dt_masks_point_group_t *pt = calloc(1, sizeof(dt_masks_point_group_t));
+      *pt = *was;
+      pt->parentid = grp->formid;
+      pt->state &= ~(DT_MASKS_STATE_UNION | DT_MASKS_STATE_INTERSECTION | DT_MASKS_STATE_DIFFERENCE
+                     | DT_MASKS_STATE_EXCLUSION | DT_MASKS_STATE_SUM);
+      if(drawn++ > 0)
+        pt->state |= !g_strcmp0(json_object_get_string_member_with_default(o, "mode", "add"), "subtract")
+          ? DT_MASKS_STATE_DIFFERENCE : DT_MASKS_STATE_UNION;
+      grp->points = g_list_append(grp->points, pt);
+      continue;
+    }
     dt_masks_form_t *f = _shape(o, err);
     if(!f)
     {
@@ -1002,6 +1051,7 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
   for(guint i = 0; i < users->len; i++)
     _apply_ranges(g_ptr_array_index(users, i), grp, g_array_index(inverts, gboolean, i));
   _free_unreached(old);
+  g_hash_table_destroy(kept);
   for(guint i = 0; i < users->len; i++)
   {
     dt_iop_module_t *m = g_ptr_array_index(users, i);
@@ -1202,6 +1252,21 @@ static void _shape_json(JsonBuilder *b, const dt_masks_form_t *f, const gboolean
   json_builder_set_member_name(b, "mode");
   json_builder_add_string_value(b, subtract ? "subtract" : "add");
   float x, y, len, ang;
+  if(f->type & (DT_MASKS_PIXEL_FORMS | DT_MASKS_RASTER))
+  {
+    // darktable's own, kept whole: its pixels are in the photo's .dtdata
+    // sidecar (or another module's output), so the page only lists it, and
+    // masks_mask() puts the same form back. whether the sidecar entry reads is
+    // not asked: that is a file read, possibly on a share
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, (f->type & DT_MASKS_RASTER) ? "raster" : "pixel");
+    json_builder_set_member_name(b, "id");
+    json_builder_add_int_value(b, f->formid);
+    json_builder_set_member_name(b, "name");
+    json_builder_add_string_value(b, f->name);
+    json_builder_end_object(b);
+    return;
+  }
   if((f->type & DT_MASKS_ELLIPSE) && f->points)
   {
     const dt_masks_point_ellipse_t *e = f->points->data;

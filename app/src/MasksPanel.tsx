@@ -15,7 +15,7 @@ import { BANDS, choiceShows, detailControlIds, HSL_TABS, localControlById, MASK_
          type ModuleChoice, type Values } from "./manifest";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { GradingWheels, type WheelMode } from "./ColorWheel";
-import { isRange, maskThumb, NO_REFINE, neutralLocal, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
+import { isPixel, isRange, maskThumb, NO_REFINE, neutralLocal, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
          type Range, type RangeMap, type Refine, type Shape } from "./masks";
 import { DROPPER, ParametricEditor, type Picked } from "./ParametricEditor";
 import { useEffect, useRef, useState } from "react";
@@ -422,7 +422,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                       {x.shapes.length > 1 && <ul className="shape-list">
                         {x.shapes.map((s, k) => (
                           <li key={k} className={k === shape ? "on" : ""} onClick={() => onShape(k)}>
-                            <span className="name">{shapeLabel(s)}</span>
+                            <span className="name">{isPixel(s) ? t(s.type === "raster" ? "fields.masks.shapeRaster" : "fields.masks.shapePixel") : shapeLabel(s)}</span>
                             {k > 0 && !isRange(s) && (
                               // as it reads on what shows, which an inverted mask turns round
                               <button className={`mode${(s.mode === "subtract") !== x.invert ? " sub" : ""}`}

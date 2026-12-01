@@ -4903,6 +4903,8 @@
   "fields.masks.hideAdjustments": "hide this mask’s adjustments",
   "fields.masks.delete": "Delete mask",
   "fields.masks.shapeModeHint": "add to the mask or take away from it",
+  "fields.masks.shapePixel": "AI object (darktable)",
+  "fields.masks.shapeRaster": "Raster mask (darktable)",
   "fields.masks.deleteShape": "delete this shape",
   "fields.masks.fitBackgroundHint": "stop the mask at the background's color, so no halo shows around the subject",
   "fields.masks.adjustments": "Adjustments",

@@ -4903,6 +4903,8 @@
   "fields.masks.hideAdjustments": "ocultar los ajustes de esta máscara",
   "fields.masks.delete": "Eliminar máscara",
   "fields.masks.shapeModeHint": "añadir a la máscara o quitar de ella",
+  "fields.masks.shapePixel": "Objeto de IA (darktable)",
+  "fields.masks.shapeRaster": "Máscara raster (darktable)",
   "fields.masks.deleteShape": "eliminar esta forma",
   "fields.masks.fitBackgroundHint": "detiene la máscara en el color del fondo, para que no aparezca halo alrededor del sujeto",
   "fields.masks.adjustments": "Ajustes",

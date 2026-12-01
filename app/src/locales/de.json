@@ -4903,6 +4903,8 @@
   "fields.masks.hideAdjustments": "die Anpassungen dieser Maske ausblenden",
   "fields.masks.delete": "Maske löschen",
   "fields.masks.shapeModeHint": "zur Maske hinzufügen oder von ihr abziehen",
+  "fields.masks.shapePixel": "KI-Objekt (darktable)",
+  "fields.masks.shapeRaster": "Rastermaske (darktable)",
   "fields.masks.deleteShape": "diese Form löschen",
   "fields.masks.fitBackgroundHint": "die Maske an der Farbe des Hintergrunds enden lassen, damit um das Motiv kein Halo entsteht",
   "fields.masks.adjustments": "Anpassungen",

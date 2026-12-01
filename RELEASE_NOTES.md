@@ -60,6 +60,9 @@ Performance
 
 Bug fixes
 
+- Masks that contain an AI object made in darktable are kept when you edit the
+  mask in Immage. The object is listed as "AI object (darktable)" with its add
+  and subtract toggle; it is not copied to other photos.
 - Linux AppImages start on systems with an older C++ runtime, such as Linux
   Mint 21.3.
 - Smart searches with a minimum star rating work on Immich and Immage

@@ -5,7 +5,7 @@
 // section, kept between uses; Paste and Previous apply the same parts
 import { useEffect, useState } from "react";
 import { NEG_CHOICES, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
-import type { Mask } from "./masks";
+import { isPixel, type Mask } from "./masks";
 import { settings } from "./settings";
 import type { AdvancedCopy } from "./advancedEdits";
 import { t } from "./i18n";
@@ -82,7 +82,9 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
     }
   }
   if (on.has("look")) clip.look = look;
-  if (on.has("masks")) clip.masks = structuredClone(masks);
+  // a pixel or raster mask belongs to this photo's sidecar: it stays here
+  if (on.has("masks")) clip.masks = structuredClone(masks).map((m) => ({ ...m, shapes: m.shapes.filter((s) => !isPixel(s)) }))
+    .filter((m, i) => m.shapes.length || !masks[i].shapes.length);
   if (on.has("advanced") && advanced) clip.advanced = structuredClone(advanced);
   return clip;
 };
