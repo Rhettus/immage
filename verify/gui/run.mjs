@@ -375,6 +375,13 @@ try {
     for (const name of gridZoomFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.gridZoomFixtures = gridZoomFixtures.length;
   }
+  // back to the grid from the editor: enough photos for arrows to step well past the first screen
+  if (selectedCases.includes('grid-return')) {
+    const { gridReturnFixtures } = await import('./specs/grid-return.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of gridReturnFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
+    report.gridReturnFixtures = gridReturnFixtures.length;
+  }
   if (selectedCases.includes('justified-layout')) {
     const { justifiedFixtures } = await import('./specs/justified-layout.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';

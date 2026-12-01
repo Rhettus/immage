@@ -305,9 +305,16 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       root.removeEventListener("scroll", scroll);
     };
   }, [grid, libraryLayout]);
+  // the anchor is a grid size change's alone: back from the editor, the grid
+  // shows the open photo (the reveal above), not the cell anchored on the
+  // last visit, which arrows in the editor may have left far behind
+  const anchorGrid = useRef(grid);
   useLayoutEffect(() => {
     const root = strip.current;
-    if (!root || !grid || libraryLayout === "justified") return;
+    const entering = grid !== anchorGrid.current;
+    anchorGrid.current = grid;
+    if (entering) anchor.current = null;
+    if (!root || !grid || entering || libraryLayout === "justified") return;
     if (!anchor.current) takeAnchor();
     const a = anchor.current;
     if (!a) return;
