@@ -269,21 +269,26 @@ typedef enum _stage_t
 //                      AI load lock: export -> _upscale_ctx loads a model
 //   2  import          film roll and image lookup and insert
 //   3  hold            per-job photo snapshots
-//   4  format_conf     darktable format conf keys around get_params
-//   5  ai_load         AI provider conf while a model loads (slow)
-//   6  ai_cache        segmentation and mask caches
-//   7  pool            the five thread-pool pointers, and the prefetch queue
-//   8  probe           quarantine table; a folder probe's finished flag; the
+//   4  dtdata          the open photo's .dtdata while a history compress
+//                      sweeps and restores it (session.c, _compress_history)
+//                      and while the AI thread writes an entry (ai.c,
+//                      _pixels_json): outer to darktable's own dtdata lock
+//   5  format_conf     darktable format conf keys around get_params
+//   6  ai_load         AI provider conf while a model loads (slow)
+//   7  ai_cache        segmentation and mask caches
+//   8  pool            the five thread-pool pointers, and the prefetch queue
+//   9  probe           quarantine table; a folder probe's finished flag; the
 //                      drive table and import slots (drives.c); the file
-//                      stamps (library.c, library_refresh_changed). each rank-8
+//                      stamps (library.c, library_refresh_changed). each rank-9
 //                      lock is taken alone, never with another of them
-//   9  cancel, fg      base and merge cancel flags; foreground busy flag
-//   10 reply           stdout line writes (taken from everywhere, leaf)
+//   10 cancel, fg      base and merge cancel flags; foreground busy flag
+//   11 reply           stdout line writes (taken from everywhere, leaf)
 typedef enum eng_lock_rank_t
 {
   ENG_LOCK_UP = 1,
   ENG_LOCK_IMPORT,
   ENG_LOCK_HOLD,
+  ENG_LOCK_DTDATA,
   ENG_LOCK_FORMAT_CONF,
   ENG_LOCK_AI_LOAD,
   ENG_LOCK_AI_CACHE,
@@ -353,6 +358,7 @@ void session_changed(const dt_dev_pixelpipe_change_t flags);
 void session_follower_cleanup(dt_engine_follower_t *f);
 void session_close_session(void);
 extern GMutex session_hold_lock;
+extern GMutex session_dtdata_lock;
 extern GHashTable *session_holds;
 void session_hold(const gint64 job, JsonArray *imgids, const dt_imgid_t open_imgid);
 dt_imgid_t session_hold_take(const gint64 job, const dt_imgid_t imgid);

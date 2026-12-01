@@ -82,6 +82,9 @@ void session_close_session(void)
 // when the export reaches them (session_hold_take). either way the export renders
 // the edit as it was when it was asked for
 GMutex session_hold_lock;
+// a history compress and the AI thread's sidecar writes, one at a time
+// (engine.h, ENG_LOCK_DTDATA)
+GMutex session_dtdata_lock;
 GHashTable *session_holds = NULL;
 
 static void _hold_free(gpointer data)
@@ -323,9 +326,18 @@ static gboolean _keep_dtdata(const char *data, const char *kept)
 // no undo there. here the page's undo may still name one, or a mask saved
 // before the adjustment that uses it: the entries go back after the
 // compress, and only the page's dtdata_sweep removes them (ai.c, ai_sweep).
-// the merge adds just what is missing, under dtdata's lock, so what the AI
-// thread wrote meanwhile stays
+// the merge adds just what is missing, under dtdata's lock. an entry the AI
+// thread wrote after the link and before the sweep would be in neither, so
+// its writes wait on session_dtdata_lock while this holds it
+static void _compress_history_locked(const dt_imgid_t imgid);
 static void _compress_history(const dt_imgid_t imgid)
+{
+  eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  _compress_history_locked(imgid);
+  eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+}
+
+static void _compress_history_locked(const dt_imgid_t imgid)
 {
   char data[PATH_MAX] = { 0 };
   dt_dtdata_path(imgid, data, sizeof(data));
@@ -338,14 +350,21 @@ static void _compress_history(const dt_imgid_t imgid)
     g_free(kept);
     return;
   }
+  // test only: hold the window between keeping the sidecar and the sweep
+  // open, so an AI write lands in it (verify/pixel-masks.py, case l)
+  static gint64 delay_ms = -1;
+  if(delay_ms < 0)
+  {
+    const char *delay = g_getenv("IMMAGE_TEST_COMPRESS_DELAY_MS");
+    delay_ms = delay ? (gint64)g_ascii_strtoull(delay, NULL, 10) : 0;
+  }
+  if(delay_ms) g_usleep(1000 * delay_ms);
   if(_history_bloated(imgid)) dt_history_compress(imgid);
   // after the compress, so only an instance's last entry decides; the
   // second compress closes the gaps in the numbering
   if(_prune_off(imgid)) dt_history_compress(imgid);
   if(!kept) return;
-  // a first write by the AI thread can make the copy back of a removed
-  // sidecar fail once (dt_dtdata_file_merge copies without the lock then)
-  if(dt_dtdata_file_merge(kept, data) || dt_dtdata_file_merge(kept, data))
+  if(dt_dtdata_file_merge(kept, data))
     g_unlink(kept);
   else
     dt_print(DT_DEBUG_ALWAYS, "[engine] could not restore '%s'; its entries are in '%s'", data, kept);

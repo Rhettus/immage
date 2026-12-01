@@ -26,6 +26,8 @@ Cases (each prints PASS, FAIL or SKIP):
   k  a save that compresses history (a module switched off) while the mask is
      not yet used by an adjustment keeps the entry; the adjustment set after it
      applies inside the subject
+  l  an AI write landing while a save compresses history waits for it and is
+     kept (the compress held open by IMMAGE_TEST_COMPRESS_DELAY_MS)
 
 The cases that run the Select Object model are skipped when it is not in
 build/ai-models (or --models). Exit 1 on any FAIL. Photos are synthetic and
@@ -679,7 +681,42 @@ def case_k(base, engine, models):
         c.stop()
 
 
-CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k]
+def case_l(base, engine, models):
+    """An AI write that lands while a save compresses history waits for it,
+    so the sweep cannot take it (IMMAGE_TEST_COMPRESS_DELAY_MS holds the
+    compress between keeping the sidecar and sweeping it)."""
+    c = Case(base, 'l', engine, models, env={'IMMAGE_TEST_COMPRESS_DELAY_MS': '8000'})
+    try:
+        c.start()
+        c.eng.ok({'cmd': 'set', 'op': 'colorbalancergb', 'enabled': True, 'params': {'saturation_global': 0.2}})
+        c.eng.ok({'cmd': 'set', 'op': 'colorbalancergb', 'enabled': False, 'params': {'saturation_global': 0.2}})
+        tag = c.eng.tagged_send_raw({'cmd': 'ai_object', 'pixels': True, 'points': [[0.5, 0.5, 1]]})
+        started = time.monotonic()
+        c.eng.ok({'cmd': 'save'}, 60)
+        saved = time.monotonic()
+        early = tag in c.eng.tagged
+        end = saved + 180
+        while tag not in c.eng.tagged and time.monotonic() < end:
+            c.eng._pump(0.1)
+        replied = time.monotonic()
+        r = c.eng.tagged.pop(tag, (None, {}))[1]
+        if not check('l: the reply carries pixels', r.get('ok') and r.get('pixels'), str(r)[:200]):
+            return
+        check('l: the save held its compress open long enough', saved - started > 7.5, f'{saved - started:.1f} s')
+        # the model finished while the compress was held, so its write waited
+        # for it: the reply follows the save's at once. later, the write missed
+        # the window and the case proves nothing
+        check('l: the AI write landed while the compress held the sidecar',
+              not early and replied - saved < 2.0, f'reply {replied - saved:.1f} s after the save')
+        check('l: the entry written during the compress is kept', c.entries() == [r['pixels']['entry']],
+              str(c.entries()))
+        c.eng.ok({'cmd': 'save'}, 60)
+        check('l: and survives the next compressing save', c.entries() == [r['pixels']['entry']], str(c.entries()))
+    finally:
+        c.stop()
+
+
+CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l]
 
 
 def main():

@@ -54,7 +54,7 @@ typedef struct _stamp_t
   // eviction attempts, so a late success cannot clear a newer one's failure
   guint gen;
 } _stamp_t;
-static GMutex _stamp_lock;      // rank 8 (probe), taken alone
+static GMutex _stamp_lock;      // rank 9 (probe), taken alone
 static GHashTable *_stamps = NULL;
 
 // drop one level of a photo's pixels unless a reader holds it: TRUE when

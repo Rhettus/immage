@@ -508,7 +508,8 @@ static void _pixel_map(_ai_job_t *job)
 // darktable's object tool does, object.c:1612), -1 with *err when the
 // photo's drive does not answer (drives.c: a write there would hold dtdata's
 // lock, and with it every render of a pixel mask). runs on the AI thread
-// with no engine lock held; the write takes dtdata's own
+// with no engine lock held; the write takes session_dtdata_lock, then
+// dtdata's own
 static int _pixels_json(const _ai_job_t *job, JsonBuilder *b, const float *p, const char *producer, char **err)
 {
   char path[PATH_MAX] = { 0 };
@@ -531,9 +532,14 @@ static int _pixels_json(const _ai_job_t *job, JsonBuilder *b, const float *p, co
   dt_dtdata_ref_t ref = { { 0 } };
   char sidecar[PATH_MAX] = { 0 };
   dt_dtdata_path(job->imgid, sidecar, sizeof(sidecar));
+  // not while a save compresses history, whose sweep would take an entry
+  // written between its keeping the sidecar and the sweep (session.c,
+  // _compress_history)
+  eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
   const gboolean ok = sidecar[0]
     && dt_dtdata_file_write_gray(sidecar, DT_DTDATA_KIND_MASK, DT_DTDATA_ORIGIN_REGENERABLE, producer,
                                  buf, job->ptw, job->pth, 8, &ref);
+  eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
   dt_free_align(buf);
   if(!ok) return 0;
   json_builder_set_member_name(b, "pixels");
