@@ -27,9 +27,12 @@ export const pairedRaws = (files: string[]) => new Set(files.filter((p) => isPri
 // each with the file's name and type above its thumbnail, and its reject
 // flag and stars below, shown on hover or once it has a rating
 export function Filmstrip({ images, stackBadges, pending, empty, current, loader, height, grid, gridSize = 200, onGridZoom, selection, candidate, onPick, onDouble,
-                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation }: {
+                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation, currentKey = null }: {
   // photos, and those known from the folder's last read (library.ts)
   images: (ImageEntry | Known)[]; current: number | null; loader: ThumbLoader; height: number;
+  // the open photo's knownKey(), for its cell while that is still a known
+  // one: in a folder still being read, opening it gives it an imgid first
+  currentKey?: string | null;
   pending: string[];                      // files not yet read, shown as empty cells
   stackBadges: Map<number, StackBadge>;   // a stacked raw's stack badge info, by its imgid
   empty: string;                          // what an empty grid says
@@ -233,7 +236,15 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     return () => seen.disconnect();
   }, [more, images, grid, win.last]);
   // the open photo's index, to scroll to: its cell may not be drawn
-  const activeIndex = () => current === null ? -1 : indices?.get(current) ?? images.findIndex((i) => "imgid" in i && i.imgid === current);
+  const activeIndex = () => {
+    if (current === null) return -1;
+    const index = indices?.get(current) ?? images.findIndex((i) => "imgid" in i && i.imgid === current);
+    if (index >= 0 || !currentKey) return index;
+    const known = indices?.get(currentKey) ?? images.findIndex((i) => !("imgid" in i) && knownKey(i) === currentKey);
+    if (known >= 0) return known;
+    const unread = pending.findIndex((path) => `0:${path}` === currentKey);
+    return unread < 0 ? -1 : images.length + unread;
+  };
   // keep the open image in view as the arrows step through the folder.
   // the strip alone scrolls: scrollIntoView would also scroll its
   // ancestors, and a hidden floating strip, parked below the center

@@ -454,7 +454,8 @@ Press G, or click **Library** on the rail at the right edge, below
 stepping with the Left/Right arrow keys in the grid selects it and updates
 Metadata and Keywording without decoding or rendering the full photo in the
 editor. Coming back to the grid scrolls it to the photo open in the editor,
-even after stepping through others with the arrow keys. Double-click a photo, or press Enter, to open it in the editor. G, Esc
+even after stepping through others with the arrow keys, and while a large
+folder is still being read. Double-click a photo, or press Enter, to open it in the editor. G, Esc
 or the **Library** button also leaves the grid, opening the selected photo if
 it differs from the one already open. The **Library** button is highlighted
 while the grid shows.

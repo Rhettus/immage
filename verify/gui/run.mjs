@@ -399,6 +399,13 @@ try {
     for (let i = 0; i < largeFolderCount; i++) await link(copiedFixture, join(fixtures, largeFolderName(i) + ext));
     report.largeFolderFixtures = largeFolderCount;
   }
+  // a folder read again after a relaunch: hard links to the run's own copy
+  if (selectedCases.includes('grid-return-reading')) {
+    const { readingCount, readingName } = await import('./specs/grid-return-reading.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (let i = 0; i < readingCount; i++) await link(copiedFixture, join(fixtures, readingName(i) + ext));
+    report.gridReturnReadingFixtures = readingCount;
+  }
   if (selectedCases.includes('library-menu-rate')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `rate-menu-${i}${ext}`));

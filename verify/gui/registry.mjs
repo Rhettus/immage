@@ -64,6 +64,7 @@ import { panelPeek } from './specs/panel-peek.mjs';
 import { eyeOrder } from './specs/eye-order.mjs';
 import { gridZoom } from './specs/grid-zoom.mjs';
 import { gridReturn } from './specs/grid-return.mjs';
+import { gridReturnReading } from './specs/grid-return-reading.mjs';
 import { largeFolder } from './specs/large-folder.mjs';
 import { movePhotos, moveCopy } from './specs/move-photos.mjs';
 import { moveFolders } from './specs/move-folders.mjs';
@@ -109,6 +110,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'eye-order': eyeOrder,
   'grid-zoom': gridZoom,
   'grid-return': gridReturn,
+  'grid-return-reading': gridReturnReading,
   'large-folder': largeFolder,
   'recent-keywords': recentKeywords,
   'grid-culling': gridCulling,

@@ -66,9 +66,10 @@ Performance
 
 Bug fixes
 
-- Returning to Grid view scrolls to the photo you were editing. After
-  stepping through photos in the editor, it could return to where you last
-  left the grid.
+- Returning to Grid view scrolls to the photo you were editing. In a large
+  folder still being read, it could jump to the top of the folder instead,
+  and after stepping through photos in the editor it could return to where
+  you last left the grid.
 - Masks keep their shapes when you edit a photo within a few seconds of the
   editor restarting; a new shape could take the place of one already saved,
   leaving the mask empty.
