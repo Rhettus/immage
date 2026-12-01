@@ -170,6 +170,30 @@ static gboolean _has_members(const dt_masks_form_t *root)
   return FALSE;
 }
 
+// dt_masks_create() with an id no form or group marker of the develop holds:
+// darktable numbers forms from the clock (time() plus a counter from zero), so
+// an engine restarted within seconds of a save makes ids the loaded edit
+// already uses, and the new form then answers to the old one's id
+static dt_masks_form_t *_new_form(const dt_masks_type_t type)
+{
+  dt_masks_form_t *f = dt_masks_create(type);
+  if(!f) return NULL;
+  for(;;)
+  {
+    gboolean taken = FALSE;
+    for(const GList *l = _s.dev.forms; l && !taken; l = g_list_next(l))
+    {
+      const dt_masks_form_t *o = l->data;
+      taken = o->formid == f->formid;
+      if(taken || !(o->type & DT_MASKS_GROUP)) continue;
+      for(const GList *p = o->points; p && !taken; p = g_list_next(p))
+        taken = ((const dt_masks_point_group_t *)p->data)->formid == f->formid;
+    }
+    if(!taken) return f;
+    f->formid++;
+  }
+}
+
 // `f` and every form under it into `set`
 static void _reach(const dt_masks_form_t *f, GHashTable *set, const int depth)
 {
@@ -447,7 +471,7 @@ static dt_masks_form_t *_shape(JsonObject *o, char **err)
     const float ry = json_object_get_double_member_with_default(o, "ry", 0.2);
     const float a = json_object_get_double_member_with_default(o, "angle", 0.0) * M_PI / 180.0;
     const float feather = CLAMP(json_object_get_double_member_with_default(o, "feather", 0.5), 0.0, 0.95);
-    dt_masks_form_t *f = dt_masks_create(DT_MASKS_ELLIPSE);
+    dt_masks_form_t *f = _new_form(DT_MASKS_ELLIPSE);
     dt_masks_point_ellipse_t *e = calloc(1, sizeof(dt_masks_point_ellipse_t));
     _to_input(x, y, &e->center[0], &e->center[1]);
     float la, lb, aa, ab;
@@ -468,7 +492,7 @@ static dt_masks_form_t *_shape(JsonObject *o, char **err)
   {
     const float a = json_object_get_double_member_with_default(o, "angle", 90.0) * M_PI / 180.0;
     const float width = CLAMP(json_object_get_double_member_with_default(o, "width", 0.3), 0.001, 2.0);
-    dt_masks_form_t *f = dt_masks_create(DT_MASKS_GRADIENT);
+    dt_masks_form_t *f = _new_form(DT_MASKS_GRADIENT);
     dt_masks_point_gradient_t *g = calloc(1, sizeof(dt_masks_point_gradient_t));
     _to_input(x, y, &g->anchor[0], &g->anchor[1]);
     float len, ang;
@@ -498,7 +522,7 @@ static dt_masks_form_t *_shape(JsonObject *o, char **err)
     float len, ang;
     _to_input_vec(x, y, size / 2.0f, 0.0f, &len, &ang);
     const float border = MAX(0.0005f, len / imin);
-    dt_masks_form_t *f = dt_masks_create(DT_MASKS_BRUSH);
+    dt_masks_form_t *f = _new_form(DT_MASKS_BRUSH);
     for(guint k = 0; k < n; k++)
     {
       JsonArray *p = json_array_get_array_element(pts, k);
@@ -535,7 +559,7 @@ static gboolean _object_paths(dt_masks_form_t *grp, JsonArray *paths, const char
     JsonArray *pts = json_object_get_array_member(po, "points");
     const guint n = pts ? json_array_get_length(pts) : 0;
     if(n < 3) continue;
-    dt_masks_form_t *f = dt_masks_create(DT_MASKS_PATH);
+    dt_masks_form_t *f = _new_form(DT_MASKS_PATH);
     for(guint j = 0; j < n; j++)
     {
       JsonArray *c = json_array_get_array_element(pts, j);
@@ -595,7 +619,7 @@ static gboolean _object_component(dt_masks_form_t *grp, JsonArray *paths, const 
 {
   if(!subtract || off || !_has_hole(paths))
     return _object_paths(grp, paths, name, k, tag, mark, feather, subtract, off, bottom);
-  dt_masks_form_t *obj = dt_masks_create(DT_MASKS_GROUP);
+  dt_masks_form_t *obj = _new_form(DT_MASKS_GROUP);
   _s.dev.forms = g_list_append(_s.dev.forms, obj);
   gboolean inner = TRUE;
   const gboolean any = _object_paths(obj, paths, name, k, tag, mark, feather, FALSE, FALSE, &inner);
@@ -625,7 +649,7 @@ static void _backdrop_shape(dt_masks_form_t *grp, JsonArray *range, const char *
   float lim[4];
   for(int i = 0; i < 4; i++) lim[i] = CLAMP(json_array_get_double_element(range, i), 0.0, 1.0);
   _set_channel(&bp, DEVELOP_BLENDIF_hz_in, lim, TRUE);
-  dt_masks_form_t *f = dt_masks_create(DT_MASKS_PARAMETRIC);
+  dt_masks_form_t *f = _new_form(DT_MASKS_PARAMETRIC);
   dt_masks_point_parametric_t *pp = calloc(1, sizeof(dt_masks_point_parametric_t));
   pp->blendif = bp.blendif;
   memcpy(pp->blendif_parameters, bp.blendif_parameters, sizeof(pp->blendif_parameters));
@@ -713,7 +737,7 @@ static gboolean _object_shapes(dt_masks_form_t *grp, JsonObject *o, const char *
 static void _base_shape(dt_masks_form_t *grp, const char *name)
 {
   static const float corners[4][2] = { { -0.1f, -0.1f }, { 1.1f, -0.1f }, { 1.1f, 1.1f }, { -0.1f, 1.1f } };
-  dt_masks_form_t *f = dt_masks_create(DT_MASKS_PATH);
+  dt_masks_form_t *f = _new_form(DT_MASKS_PATH);
   for(int j = 0; j < 4; j++)
   {
     dt_masks_point_path_t *pt = calloc(1, sizeof(dt_masks_point_path_t));
@@ -770,7 +794,7 @@ static void _set_ranges_group(dt_masks_form_t *root, JsonArray *list)
   }
   if(!grp)
   {
-    grp = dt_masks_create(DT_MASKS_GROUP);
+    grp = _new_form(DT_MASKS_GROUP);
     g_snprintf(grp->name, sizeof(grp->name), "%s%s", _RANGES_PREFIX, root->name);
     _s.dev.forms = g_list_append(_s.dev.forms, grp);
   }
@@ -785,7 +809,7 @@ static void _set_ranges_group(dt_masks_form_t *root, JsonArray *list)
   dt_masks_form_t *chg = _channels_group(root);
   if(!chg)
   {
-    chg = dt_masks_create(DT_MASKS_GROUP);
+    chg = _new_form(DT_MASKS_GROUP);
     g_snprintf(chg->name, sizeof(chg->name), "%s%s", _CHANNELS_PREFIX, root->name);
     _s.dev.forms = g_list_append(_s.dev.forms, chg);
   }
@@ -800,7 +824,7 @@ static void _set_ranges_group(dt_masks_form_t *root, JsonArray *list)
   {
     const uint32_t bits = (1u << chans[c].param_channels[0]) | (1u << chans[c].param_channels[1]);
     if(!(bp.blendif & bits)) continue;
-    dt_masks_form_t *f = dt_masks_create(DT_MASKS_PARAMETRIC);
+    dt_masks_form_t *f = _new_form(DT_MASKS_PARAMETRIC);
     dt_masks_point_parametric_t *p = calloc(1, sizeof(dt_masks_point_parametric_t));
     p->blendif = bp.blendif & (bits | (bits << 16));
     memcpy(p->blendif_parameters, bp.blendif_parameters, 4 * DEVELOP_BLENDIF_SIZE * sizeof(float));
@@ -894,7 +918,7 @@ static void _store_recipes(dt_masks_form_t *grp, JsonArray *shapes)
     gchar *encoded = g_base64_encode((const guchar *)json, strlen(json));
     for(guint offset = 0, chunk = 0; offset < strlen(encoded); offset += 80, chunk++)
     {
-      dt_masks_form_t *f = dt_masks_create(DT_MASKS_GROUP);
+      dt_masks_form_t *f = _new_form(DT_MASKS_GROUP);
       g_snprintf(f->name, sizeof(f->name), _AI_RECIPE "%u:%u:%.80s", k + 1, chunk, encoded + offset);
       _s.dev.forms = g_list_append(_s.dev.forms, f);
       f->points = g_list_append(NULL, dt_masks_marker_new(_s.dev.forms, f, 0));
@@ -911,7 +935,7 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
   dt_masks_form_t *grp = _mask_group(name);
   if(!grp)
   {
-    grp = dt_masks_create(DT_MASKS_GROUP);
+    grp = _new_form(DT_MASKS_GROUP);
     g_snprintf(grp->name, sizeof(grp->name), "%s%s", _MASK_PREFIX, name);
     _s.dev.forms = g_list_append(_s.dev.forms, grp);
   }
@@ -1189,7 +1213,7 @@ gboolean masks_combine(const char *name, JsonArray *members, JsonArray *ranges, 
   dt_masks_form_t *grp = _combined_group(name);
   if(!grp)
   {
-    grp = dt_masks_create(DT_MASKS_GROUP);
+    grp = _new_form(DT_MASKS_GROUP);
     g_snprintf(grp->name, sizeof(grp->name), "%s%s", _COMBINED_PREFIX, name);
     _s.dev.forms = g_list_append(_s.dev.forms, grp);
   }
@@ -1427,7 +1451,7 @@ static dt_masks_form_t *_spot_shape(JsonObject *o, const gboolean fill, char **e
     _to_input_vec(json_array_get_double_element(p0, 0), json_array_get_double_element(p0, 1),
                   json_object_get_double_member_with_default(o, "size", 0.05) / 2.0f, 0.0f, &len, &ang);
     const float border = MAX(0.0005f, len / imin);
-    f = dt_masks_create(DT_MASKS_BRUSH | (fill ? DT_MASKS_NON_CLONE : DT_MASKS_CLONE));
+    f = _new_form(DT_MASKS_BRUSH | (fill ? DT_MASKS_NON_CLONE : DT_MASKS_CLONE));
     for(guint k = 0; k < n; k++)
     {
       JsonArray *p = json_array_get_array_element(pts, k);
@@ -1449,7 +1473,7 @@ static dt_masks_form_t *_spot_shape(JsonObject *o, const gboolean fill, char **e
     const float y = json_object_get_double_member_with_default(o, "y", 0.5);
     float len, ang;
     _to_input_vec(x, y, json_object_get_double_member_with_default(o, "r", 0.02), 0.0f, &len, &ang);
-    f = dt_masks_create(DT_MASKS_CIRCLE | (fill ? DT_MASKS_NON_CLONE : DT_MASKS_CLONE));
+    f = _new_form(DT_MASKS_CIRCLE | (fill ? DT_MASKS_NON_CLONE : DT_MASKS_CLONE));
     dt_masks_point_circle_t *c = calloc(1, sizeof(dt_masks_point_circle_t));
     _to_input(x, y, &c->center[0], &c->center[1]);
     // feathered inward, as Lightroom's: darktable's border lies outside
@@ -1517,7 +1541,7 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
   dt_masks_form_t *grp = _spots_group(m, group);
   if(!grp)
   {
-    grp = dt_masks_create(DT_MASKS_GROUP);
+    grp = _new_form(DT_MASKS_GROUP);
     g_strlcpy(grp->name, group, sizeof(grp->name));
     _s.dev.forms = g_list_append(_s.dev.forms, grp);
   }

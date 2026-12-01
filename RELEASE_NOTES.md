@@ -60,6 +60,9 @@ Performance
 
 Bug fixes
 
+- Masks keep their shapes when you edit a photo within a few seconds of the
+  editor restarting; a new shape could take the place of one already saved,
+  leaving the mask empty.
 - Masks that contain an AI object made in darktable are kept when you edit the
   mask in Immage. The object is listed as "AI object (darktable)" with its add
   and subtract toggle; it is not copied to other photos.
