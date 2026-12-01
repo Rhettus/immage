@@ -4105,14 +4105,21 @@ export default function App() {
   const findVisible = findLocked && rightPanelOpen && findPanelExpanded;
   // Find's own open state, apart from the grid: returning to the grid from
   // the editor shows Find again but is not reopening it, and must keep the
-  // folder chosen before editing (findLocked is read, not a dependency)
+  // folder chosen before editing. The scope is restored when Find first shows
+  // after it opens (a start, or expanding it again), not on every return.
   const findOpen = layout.find && findPanelExpanded;
+  const findOpenSeen = useRef(findOpen);
+  const findShownSinceOpen = useRef(false);
   useEffect(() => {
-    if (restoringLibrary || !findVisible || !restoreSearchScope.current) return;
-    if (preferredSearchIn === "folder") return;
+    if (findOpenSeen.current !== findOpen) { findOpenSeen.current = findOpen; findShownSinceOpen.current = false; }
+    if (restoringLibrary || !findVisible) return;
+    // an Immich scope waits for the server: this showing still counts as the first
     if ((preferredSearchIn === "immich" || preferredSearchIn === "both") && !immichBase) return;
+    const again = findShownSinceOpen.current;
+    findShownSinceOpen.current = true;
+    if (again || !restoreSearchScope.current || preferredSearchIn === "folder") return;
     changeFind({ search: withSearchIn(immichFormRef.current, preferredSearchIn), filter: filterRef.current }, true);
-  }, [findOpen, restoringLibrary, preferredSearchIn, immichBase]);
+  }, [findVisible, findOpen, restoringLibrary, preferredSearchIn, immichBase]);
 
   const started = useRef(false);
   useEffect(() => {
