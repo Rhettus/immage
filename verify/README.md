@@ -115,7 +115,8 @@ across a real engine quit and restart, refined (both entries present after a
 save, only the referenced one after `dtdata_sweep`), combined with a brush and
 a luminance range, read back as `{type: pixel, id}` when it has no Immage
 recipe, reported `missing` when the sidecar is gone, kept as paths for a
-backdrop request, refused on a held drive, and its feather read back. It
+backdrop request, refused on a held drive, its feather read back, and kept
+by a save that compresses the history before any adjustment uses it. It
 prints PASS, FAIL or SKIP per case and skips everything when the model is not
 in `build/ai-models` (or `--models`):
 

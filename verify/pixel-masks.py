@@ -21,6 +21,9 @@ Cases (each prints PASS, FAIL or SKIP):
   j  a paste: two targets, each with its own tagged pixel mask written while it is
      open inside a paste batch; commit, undo, redo and abort keep each target's
      saved .dtdata and mask consistent
+  k  a save that compresses history (a module switched off) while the mask is
+     not yet used by an adjustment keeps the entry; the adjustment set after it
+     applies inside the subject
 
 The cases that run the Select Object model are skipped when it is not in
 build/ai-models (or --models). Exit 1 on any FAIL. Photos are synthetic and
@@ -592,7 +595,33 @@ def case_j(base, engine, models):
         c.stop()
 
 
-CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j]
+def case_k(base, engine, models):
+    c = Case(base, 'k', engine, models)
+    try:
+        c.start()
+        c.eng.ok({'cmd': 'set', 'op': 'colorbalancergb', 'enabled': True, 'params': {'saturation_global': 0.2}})
+        c.eng.ok({'cmd': 'save'})
+        r = c.ai(points=[[0.5, 0.5, 1]])
+        if not check('k: the reply carries pixels', r.get('ok') and r.get('pixels'), str(r)[:200]):
+            return
+        c.eng.ok({'cmd': 'mask', 'name': 'Obj', 'shapes': [c.object_shape(r)]})
+        # the page saves the new mask before a slider attaches an adjustment.
+        # a module in the history switched off makes that save compress it,
+        # which sweeps the entries no saved history row references (history.c)
+        c.eng.ok({'cmd': 'set', 'op': 'colorbalancergb', 'enabled': False, 'params': {'saturation_global': 0.2}})
+        c.eng.ok({'cmd': 'save'})
+        check('k: a compressing save keeps the entry no history uses yet',
+              c.entries() == [r['pixels']['entry']], str(c.entries()))
+        check('k: and leaves no kept copy beside the photo',
+              not c.dtdata.with_name(c.dtdata.name + '.keep').exists())
+        c.eng.ok({'cmd': 'set', 'op': 'exposure', 'instance': 'Obj', 'mask': 'Obj', 'invert': False,
+                  'opacity': 100, 'enabled': True, 'params': {'exposure': 1.0}})
+        subject_ok(c, 'k: the adjustment set after the save')
+    finally:
+        c.stop()
+
+
+CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k]
 
 
 def main():

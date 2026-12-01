@@ -298,15 +298,58 @@ static gboolean _prune_off(const dt_imgid_t imgid)
   return pruned > 0;
 }
 
+// the photo's .dtdata as it is, at `kept`: a hard link, which dtdata's writers
+// leave as it was, as they replace the file by a rename and never write into
+// it; a copy where there are none (Windows, some shares). FALSE when neither
+static gboolean _keep_dtdata(const char *data, const char *kept)
+{
+  g_unlink(kept);
+#ifndef _WIN32
+  if(link(data, kept) == 0) return TRUE;
+#endif
+  GFile *src = g_file_new_for_path(data);
+  GFile *dst = g_file_new_for_path(kept);
+  const gboolean ok = g_file_copy(src, dst, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, NULL);
+  g_object_unref(src);
+  g_object_unref(dst);
+  return ok;
+}
+
 // the history down to one entry per module instance, as darktable's
 // "compress history stack", less the modules switched off; the client
-// keeps its own undo. dt_history_compress() writes the sidecar itself
+// keeps its own undo. dt_history_compress() writes the sidecar itself.
+// it also sweeps the .dtdata entries no saved history references
+// (history.c, dt_history_compress_on_image), final in darktable, which has
+// no undo there. here the page's undo may still name one, or a mask saved
+// before the adjustment that uses it: the entries go back after the
+// compress, and only the page's dtdata_sweep removes them (ai.c, ai_sweep).
+// the merge adds just what is missing, under dtdata's lock, so what the AI
+// thread wrote meanwhile stays
 static void _compress_history(const dt_imgid_t imgid)
 {
+  char data[PATH_MAX] = { 0 };
+  dt_dtdata_path(imgid, data, sizeof(data));
+  gchar *kept = data[0] && g_file_test(data, G_FILE_TEST_EXISTS) ? g_strdup_printf("%s.keep", data) : NULL;
+  // with no way to put the entries back, the history stays long rather
+  // than a mask losing its pixels
+  if(kept && !_keep_dtdata(data, kept))
+  {
+    dt_print(DT_DEBUG_ALWAYS, "[engine] history of image %d not compressed: cannot keep '%s'", imgid, data);
+    g_free(kept);
+    return;
+  }
   if(_history_bloated(imgid)) dt_history_compress(imgid);
   // after the compress, so only an instance's last entry decides; the
   // second compress closes the gaps in the numbering
   if(_prune_off(imgid)) dt_history_compress(imgid);
+  if(!kept) return;
+  // a first write by the AI thread can make the copy back of a removed
+  // sidecar fail once (dt_dtdata_file_merge copies without the lock then)
+  if(dt_dtdata_file_merge(kept, data) || dt_dtdata_file_merge(kept, data))
+    g_unlink(kept);
+  else
+    dt_print(DT_DEBUG_ALWAYS, "[engine] could not restore '%s'; its entries are in '%s'", data, kept);
+  g_free(kept);
 }
 
 // an entry of the `history` reply: the module, its instance label, on or off.
