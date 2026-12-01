@@ -7,6 +7,7 @@
 // takes HTML drags on WebKitGTK and Windows. a folder row takes a drop by
 // its data-folder-path; one marked data-folder-refuse does not
 import { useEffect, useState } from "react";
+import { commands } from "./commands";
 import { formatNumber } from "./i18n";
 import { parentDir, within } from "./paths";
 
@@ -44,8 +45,17 @@ export type DragStart = {
   folder?: { path: string; name: string };
   count: () => number;          // asked when the drag begins: the photos it takes
   from: () => string[];
+  paths?: () => string[];       // the photos' files: leaving the window drags them to another application
   drop: (folder: string, copy: boolean) => void;
 };
+
+// the files being dragged out of the window to another application, so the
+// window's own file drop (App.tsx) can ignore them coming back. cleared when
+// the system drag ends ("drag-out-done"), when it fails to start, or after a
+// minute if neither is heard
+const outgoing = new Set<string>();
+export const draggingOut = (paths: string[]) => paths.length > 0 && paths.every((p) => outgoing.has(p));
+export const finishDragOut = () => outgoing.clear();
 
 // from a cell's pointer down: becomes a drag once the pointer has moved, and
 // swallows the click that would otherwise follow its release
@@ -99,6 +109,7 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
   };
   const end = () => {
     window.removeEventListener("pointermove", move, true);
+    document.removeEventListener("pointerleave", leave, true);
     window.removeEventListener("pointerup", up, true);
     window.removeEventListener("pointercancel", cancel, true);
     window.removeEventListener("keydown", key, true);
@@ -114,12 +125,28 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     }
     set(null);
   };
+  // the pointer has left the window: the drag goes to the system, once
+  let handedOff = false;
+  const handOff = () => {
+    if (handedOff || !ghost || !start.paths) return;
+    const paths = start.paths();
+    if (!paths.length) return;
+    handedOff = true;
+    end();
+    paths.forEach((p) => outgoing.add(p));
+    window.setTimeout(() => { if (outgoing.size) finishDragOut(); }, 60000);
+    commands.dragOut(paths).catch(() => finishDragOut());
+  };
+  const outside = (ev: PointerEvent) =>
+    ev.clientX < 0 || ev.clientY < 0 || ev.clientX >= window.innerWidth || ev.clientY >= window.innerHeight;
+  const leave = (ev: PointerEvent) => { if (ev.relatedTarget === null && ev.pointerId === e.pointerId) handOff(); };
   const move = (ev: PointerEvent) => {
     if (ev.pointerId !== e.pointerId) return;
     if (!ghost) {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < SLOP) return;
       if (!begin()) { end(); return; }
     }
+    if (outside(ev)) { handOff(); return; }
     place(ev);
   };
   const up = (ev: PointerEvent) => {
@@ -138,6 +165,7 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     }
   };
   window.addEventListener("pointermove", move, true);
+  document.addEventListener("pointerleave", leave, true);
   window.addEventListener("pointerup", up, true);
   window.addEventListener("pointercancel", cancel, true);
   window.addEventListener("keydown", key, true);

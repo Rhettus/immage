@@ -25,7 +25,7 @@ import { ResetPhotosDialog } from "./ResetPhotosDialog";
 import { FolderMoveDialog } from "./FolderMoveDialog";
 import { MoveDialog } from "./MoveDialog";
 import { ModuleOrderDialog } from "./ModuleOrderDialog";
-import { pressPhoto } from "./photoDrag";
+import { draggingOut, finishDragOut, pressPhoto } from "./photoDrag";
 import { captureMillis, type CaptureTimeEntry } from "./captureTime";
 import { Fragment, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -3957,9 +3957,11 @@ export default function App() {
       if (importOpenRef.current) { setDropping(false); return; }
       if (payload.type === "enter" || payload.type === "over") setDropping(true);
       else setDropping(false);
+      if (payload.type === "drop" && draggingOut(payload.paths)) { setDropping(false); return; }
       if (payload.type === "drop" && payload.paths.length) void droppedRef.current(payload.paths);
     });
-    return () => { void off.then((f) => f()); };
+    const offOut = listen("drag-out-done", () => finishDragOut());
+    return () => { void off.then((f) => f()); void offOut.then((f) => f()); };
   }, []);
 
   addFolderRef.current = addFolder;
@@ -8150,6 +8152,7 @@ export default function App() {
                        onPress={(i, e) => pressPhoto(e, {
                          count: () => dragSet(i).filter(photoOnly).length,
                          from: () => [...new Set(dragSet(i).filter(localPhoto).map((p) => parentDir(p.path)))],
+                         paths: () => dragSet(i).filter(localPhoto).map((p) => p.path),
                          drop: (to, copy) => void askMove(dragSet(i), to, copy),
                        })}
                        candidate={compare}

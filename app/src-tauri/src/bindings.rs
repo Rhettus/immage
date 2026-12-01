@@ -35,6 +35,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::library_cmds::meta_set,
         crate::session_cmds::points,
         crate::library_cmds::path_kind,
+        crate::library_cmds::drag_out,
         crate::app_cmds::build,
         crate::app_cmds::about,
         crate::map_tiles::map_tile,

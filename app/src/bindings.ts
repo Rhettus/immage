@@ -33,6 +33,7 @@ export const commands = {
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
 	points: (points: Value, to: string) => __TAURI_INVOKE<Value>("points", { points, to }),
 	pathKind: (path: string) => __TAURI_INVOKE<string | null>("path_kind", { path }),
+	dragOut: (paths: string[]) => __TAURI_INVOKE<null>("drag_out", { paths }),
 	build: () => __TAURI_INVOKE<BuildInfo>("build"),
 	about: () => __TAURI_INVOKE<AboutInfo>("about"),
 	mapTile: (z: number, x: number, y: number) => __TAURI_INVOKE<ArrayBuffer>("map_tile", { z, x, y }),

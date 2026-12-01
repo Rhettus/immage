@@ -19,6 +19,9 @@ Improvements
   Immage Accelerator can index them.
 - Switch the Library between Grid and Justified with the layout icon above
   Culling. Justified rows fill the width and keep each photo's shape.
+- Drag photos from the grid or filmstrip out of the window into other
+  applications, such as a chat or an email. The original file is shared, not
+  your edits.
 - The Library sidebar holds Culling and Find under one heading. The bottom
   toolbar is shorter and its Undo, Redo and Culling Preview buttons are gone;
   use the menus or shortcuts. The left panel starts with the Navigator.

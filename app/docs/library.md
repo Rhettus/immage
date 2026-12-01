@@ -354,6 +354,15 @@ Look for an `immage transfer:` line and include it when reporting the failure,
 along with whether you moved or copied photos or a whole folder. You can redact
 personal parts of paths.
 
+## Dragging photos into other applications
+
+Drag a thumbnail from the grid or the filmstrip out of Immage's window and
+drop it into another application, such as a chat or an email, to share the
+photo. The whole selection goes when the photo is part of one. What is
+shared is the original file, not your edits: to share the edited result,
+export it first. Photos on a server (Immich, for example) and videos are not
+dragged out, and dropping the photos back onto Immage does nothing.
+
 ## Moving and copying folders
 
 Press and hold the name of a folder in **Folders**, then drag it onto the

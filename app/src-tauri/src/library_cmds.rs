@@ -1175,6 +1175,42 @@ pub(crate) async fn path_kind(path: String) -> Option<&'static str> {
     }).await.ok().flatten()
 }
 
+// starts a system drag of the original files out of the window, to drop into
+// another application. a sync command on purpose: GTK (Linux) and AppKit
+// (macOS) must start a drag on the main thread, which is the event loop that
+// runs it. it only hands the paths over (no file or database work, no lock),
+// so it returns at once; the drag itself runs on after it returns. "drag-out-done"
+// is emitted when the drop happens or the drag is cancelled
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| p.is_absolute()).collect();
+    if files.is_empty() {
+        return Err("no files to drag".into());
+    }
+    let app = window.app_handle().clone();
+    // the drag's picture: a small icon, as the originals can be raw files the
+    // toolkit cannot draw
+    let image = drag::Image::Raw(include_bytes!("../icons/64x64.png").to_vec());
+    let done = move |_: drag::DragResult, _: drag::CursorPosition| {
+        let _ = app.emit("drag-out-done", ());
+    };
+    #[cfg(target_os = "linux")]
+    let target = window.gtk_window().map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "linux"))]
+    let target = &window;
+    drag::start_drag(
+        #[cfg(target_os = "linux")]
+        &target,
+        #[cfg(not(target_os = "linux"))]
+        target,
+        drag::DragItem::Files(files),
+        image,
+        done,
+        drag::Options::default(),
+    ).map_err(|e| e.to_string())
+}
+
 // rejected photos to the system's Trash. the engine, not the client, says
 // whether each is rejected and where it is: if any is not rejected, nothing
 // moves. a virtual copy takes only its own sidecars, leaving the file to
