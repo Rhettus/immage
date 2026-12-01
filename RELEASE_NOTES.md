@@ -54,6 +54,10 @@ Improvements
 
 Performance
 
+- Select Subject, Background, Sky, People, the Landscape tools and Depth
+  Range give back the several gigabytes their AI model uses as soon as the
+  selection is made, so pasting AI masks or editing on after one no longer
+  runs a computer with less memory into swap.
 - Pasting settings onto many photos is faster, and several times faster on
   photos that already have an edit, which no longer decode their raws for
   most settings.

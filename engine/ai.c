@@ -852,6 +852,15 @@ static const _mask_kind_t *_mask_run(const _ai_job_t *job, char **err)
     _mask_cache[k].ph = job->ph;
     _mask_cache[k].imgid = job->imgid;
     eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+    // the model goes as soon as it has run: ONNX Runtime's CPU arena keeps
+    // a run's peak until the session goes, about 6.5 GB after BiRefNet on
+    // any photo, which held for _AI_IDLE_US took a paste or an 11 GB
+    // computer into swap and the OOM killer. its result stays above, and
+    // loading it again costs little beside a run
+    eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+    dt_ai_unload_model(_mask_ctx[k]);
+    _mask_ctx[k] = NULL;
+    eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
   }
   return mk;
 }
@@ -1020,12 +1029,13 @@ static gboolean _ai_do(const _ai_job_t *job, JsonBuilder *b, char **err)
 GThreadPool *ai_pool = NULL;
 static GMutex _ai_pool_lock;
 
-// the selection models are let go once none has been asked for in this
-// long. ONNX Runtime keeps a session's peak working memory in its arena
-// until the session goes: after Select Subject, about 14 GB of a 24 GB
-// Mac, which darktable gives no option to turn off. loading them again
-// costs little beside a run (BiRefNet's is within a run's own variation),
-// and their last results stay, so the same photo needs no model at all
+// Select Object's model is let go once none has been asked for in this
+// long (the mask models go after each run, _mask_run). ONNX Runtime keeps
+// a session's peak working memory in its arena until the session goes:
+// after Select Subject, about 14 GB of a 24 GB Mac, which darktable gives
+// no option to turn off. loading them again costs little beside a run
+// (BiRefNet's is within a run's own variation), and their last results
+// stay, so the same photo needs no model at all
 #define _AI_IDLE_US (30 * G_USEC_PER_SEC)
 static _ai_job_t _ai_release_job;
 static gint _ai_release_queued = 0;
