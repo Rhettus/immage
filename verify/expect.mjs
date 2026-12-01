@@ -86,16 +86,24 @@ export function filmSpecs(fields, stocks) {
   const spatial = ["couplers_tail_um", "scan_usm_sigma", "scan_usm_amount", "grain_dye_cloud"];
   for (const f of fields) if (spatial.includes(f) || /diffusion_(filter_family|strength|scale|warmth)$/.test(f))
     out[`sf_${f}`].detail = true;
-  // the boost lifts only highlights, and its range and protection act on what
-  // it lifts: a photo with bright enough ones is enough
-  // (a mean over the frame: a few EV on a few pixels, so the lower threshold)
-  out.sf_boost_ev.values = [8]; out.sf_boost_ev.anyPhoto = true; out.sf_boost_ev.detail = true;
-  for (const f of ["boost_range", "protect_ev"])
-    Object.assign(out[`sf_${f}`], { with: { ...ON, sf_boost_ev: 8 }, anyPhoto: true, detail: true });
-  // the film's grain floor and clump size show on some photos' tones only,
-  // and the gamut compression on those with colors beyond the output's
-  for (const f of ["grain_density_min", "grain_dye_cloud", "gamut_compress"]) out[`sf_${f}`].anyPhoto = true;
+  // the boost lifts only what is above raw_x0 = midgray * 2^protect_ev, 2.9 at
+  // the default 4 EV protect, which a photo rarely reaches
+  // (spektra_core.c, sf_boost_build_plan), so the boost and its range are tried
+  // with the protection lowered to 1 EV (x0 0.37). protect_ev itself is tried from the default 4 at 0 and 1.5 EV
+  out.sf_boost_ev.with = { ...ON, sf_protect_ev: 1 }; out.sf_boost_ev.values = [8]; out.sf_boost_ev.detail = true;
+  Object.assign(out.sf_boost_range, { with: { ...ON, sf_boost_ev: 8, sf_protect_ev: 1 }, values: [0, 0.9], detail: true });
+  Object.assign(out.sf_protect_ev, { with: { ...ON, sf_boost_ev: 8 }, values: [0, 1.5], detail: true });
+  // the film's grain floor is tried at the top of its range, as a 60% step
+  // changes the dark tones too little to read on every photo (and 0.25 on a JPEG)
+  out.sf_grain_density_min.values = [2.5]; out.sf_grain_dye_cloud.anyPhoto = true;
   out.sf_grain_dye_cloud.values = [4];
+  // the gamut compression moves only colors beyond the output's gamut; a
+  // brighter exposure into it (output_luminance_boost multiplies XYZ before
+  // the compressor, spektra_sim.h) puts them there
+  Object.assign(out.sf_gamut_compress, { with: { ...ON, sf_output_luminance_boost: 3 } });
+  // the coupler tail's weight is 0.03 by default, so 60% of the way up is
+  // small against a 200 um tail; a 0.5 weight is a clear halo
+  out.sf_couplers_tail_weight.values = [0.5];
   // the automatic print exposure follows the film's exposure: at the default
   // 0 EV the compensated and uncompensated mid gray are the same
   // (spektra_sim.c, midgray_factor)
