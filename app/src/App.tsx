@@ -4103,12 +4103,16 @@ export default function App() {
 
   const [restoringLibrary, setRestoringLibrary] = useState(false);
   const findVisible = findLocked && rightPanelOpen && findPanelExpanded;
+  // Find's own open state, apart from the grid: returning to the grid from
+  // the editor shows Find again but is not reopening it, and must keep the
+  // folder chosen before editing (findLocked is read, not a dependency)
+  const findOpen = layout.find && findPanelExpanded;
   useEffect(() => {
     if (restoringLibrary || !findVisible || !restoreSearchScope.current) return;
     if (preferredSearchIn === "folder") return;
     if ((preferredSearchIn === "immich" || preferredSearchIn === "both") && !immichBase) return;
     changeFind({ search: withSearchIn(immichFormRef.current, preferredSearchIn), filter: filterRef.current }, true);
-  }, [findVisible, restoringLibrary, preferredSearchIn, immichBase]);
+  }, [findOpen, restoringLibrary, preferredSearchIn, immichBase]);
 
   const started = useRef(false);
   useEffect(() => {

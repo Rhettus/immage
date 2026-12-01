@@ -89,7 +89,8 @@ Bug fixes
 - Panorama Merge previews no longer show yellow-green patches in overlaps.
 - History restores custom AgX edits fully, including highlight brilliance.
 - Removing a keyword applies to all selected photos.
-- Find remembers your **Search in** choice.
+- Find remembers your **Search in** choice. Returning to the grid from editing
+  keeps the folder you opened instead of switching back to that choice.
 - Notes use the standard XMP field, readable by darktable and Immage
   Accelerator.
 - Returning from Library to Adjustments shows the photo again, and new

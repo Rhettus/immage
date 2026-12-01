@@ -713,7 +713,9 @@ right panel just like in Adjustments. Esc
 folds an open filter and returns to its row.
 Opening another folder browses **This folder** and clears the search words.
 Find remembers the last scope you picked from **Search in**, even after you
-quit Immage. When you reopen Find, it restores that choice. Your filters apply
+quit Immage. When you reopen Find, it restores that choice. Editing a photo
+and returning to the grid is not reopening Find: the grid stays on the folder
+you opened. Your filters apply
 to each folder you open. A folder can look empty if none of its photos match. Use Find’s reset button to clear all filters
 or the **✕** on a filter row to clear that filter. Immich-specific filters resume
 when you switch back to a search that uses them.
