@@ -565,7 +565,8 @@ static int _pixels_json(const _ai_job_t *job, JsonBuilder *b, const float *p, co
 // own rim, its crest or a beak's edge, was left out. a selection the mask
 // takes away, or inverts (Background), is traced on its edge, its feather
 // already falling on the side that is selected. a selection over a plain
-// backdrop stays paths, which that edge handling is made of (_backdrop)
+// backdrop is stored as pixels too, with the backdrop's color beside it
+// (masks.c, _object_pixels); its paths serve where pixels cannot be stored
 static gboolean _trace_json(const _ai_job_t *job, JsonBuilder *b, float *p, const float snap, const gboolean add,
                             const char *producer, char **err)
 {
@@ -576,7 +577,7 @@ static gboolean _trace_json(const _ai_job_t *job, JsonBuilder *b, float *p, cons
   // with a backdrop's edge outline as well, a whole feather inside, so its
   // feather ends at the edge (_object_shapes)
   const gboolean bd = inset && job->hues && _backdrop(job, p, b);
-  if(job->pmap && producer && !bd)
+  if(job->pmap && producer)
   {
     const int r = _pixels_json(job, b, p, producer, err);
     if(r < 0) return FALSE;

@@ -39,7 +39,9 @@ export type Range = LuminanceRange | ColorRange | ParametricRange;
 // outline on its edge as `backdrop`; as a mask's first shape, the engine
 // makes it the edge outline less the color, or the inset `paths`
 // (_object_shapes), so the adjustment ends at the color instead of
-// feathering onto it as a halo. `plain` is the outline as it would be
+// feathering onto it as a halo. stored as `pixels`, the same from the
+// matte grown and eased (masks.c, _object_pixels), and its read-back
+// `backdrop.paths` is empty. `plain` is the outline as it would be
 // without one, which the engine uses elsewhere in the mask or turned `off`
 // (Fit to Background); none in one made before it was kept
 export type ObjectPath = { hole: boolean; points: number[][] };

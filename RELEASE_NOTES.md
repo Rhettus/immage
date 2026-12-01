@@ -48,8 +48,9 @@ Improvements
   Landscape tools keep their fine, soft edges, such as hair and fur, instead of
   being rounded into an outline. The mask is kept in a `.dtdata` file beside
   the photo, which moves and copies with it. Pasted AI masks get the same soft
-  edges on each destination photo. Masks over a plain colored backdrop and
-  Depth Range keep their outline as before.
+  edges on each destination photo. Over a plain colored backdrop, Fit to
+  Background now trims that soft edge at the backdrop's color, so no halo
+  shows; Depth Range keeps its outline as before.
 
 Performance
 

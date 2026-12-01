@@ -128,6 +128,29 @@ not in use are kept with darktable's disabled state, which its group
 passes over, so the switch, or moving the shape first in its mask, comes
 back to them after the photo is opened again.
 
+A selection stored as pixels (the usual case: `pixels` beside `backdrop`
+in the reply, `_trace_json` in ai.c) builds the same fold from the one
+stored entry instead of paths (`_object_pixels`):
+
+1. the matte grown: element refinement blur `_BACKDROP_GROW` (0.4% of the
+   shorter side) lifted by mask brightness `_BACKDROP_LIFT` (0.8), named
+   `#k~` (a `DT_MASKS_OBJECT`)
+2. ∩ the same hue shape `#k~`
+3. ∪ the matte eased inside its own soft edge: mask brightness
+   −`_BACKDROP_EASE` (−0.4), named `#k`; the user's feather is this
+   member's blur
+
+The model's matte is made at about 1024 pixels, so on a full-size photo
+its edge is soft over many pixels and lands partly on the backdrop. The
+color, read at full size, cuts that spill and takes in strands the grown
+matte reaches. On a synthetic subject before flat blue, against the path
+version: the mask 1-3 px outside 0.08 (0.13), strands outside the outline
+0.14 (0.01), a backdrop-colored part inside 0.12 (0.08), the rim 1-3 px
+inside 0.93 (0.93). Off, or not the mask's first shape, members 1 and 2
+are disabled and `#k` is the plain matte with the feather blur. `masks`
+reads the pixel object back with `backdrop` {range, off} and empty
+`paths`; `#k~` objects are passed over there.
+
 The app's own overlay drawn from the paths would show the inset outline
 alone, missing the rim and any part thinner than two feathers, such as a
 beak, so a mask using its backdrop shows the engine's `mask_map`

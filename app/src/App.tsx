@@ -1532,8 +1532,8 @@ export default function App() {
   const startsMask = (target: ToolTarget) =>
     target === "new" || (target !== "subtract" && !session.current?.masks.some((m) => m.name === maskSel));
   // `select` runs the AI command with the `backdrop` flag it is given
-  // the engine stores the mask as pixels in the photo's sidecar (`pixels`)
-  // unless it found a backdrop, which stays paths (ai.c, _trace_json)
+  // the engine stores the mask as pixels in the photo's sidecar (`pixels`),
+  // with any backdrop it found beside them (ai.c, _trace_json)
   const outline = async (select: (backdrop: boolean | null) => Promise<Value>, backdrop: boolean,
                          got: (b: Backdrop | undefined, pixels: PixelRef | undefined) => void) => {
     const r = await select(backdrop ? true : null) as ObjectShape["paths"]

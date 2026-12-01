@@ -103,8 +103,8 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       const paths = Array.isArray(reply) ? reply : reply.paths;
       if (!paths.length) throw Error("nothing found");
       // the source photo's stored pixels stay with it. the engine stored this
-      // photo's own (its `.dtdata`, written while the target is open) unless it
-      // found a backdrop, which stays paths with the feather paths take
+      // photo's own (its `.dtdata`, written while the target is open), with
+      // the backdrop it found there, if any
       const { backdrop: oldBackdrop, pixels: _pixels, missing: _missing, ...rest } = shape;
       const backdrop = Array.isArray(reply) ? null : reply.backdrop;
       const pixels = Array.isArray(reply) ? null : reply.pixels;

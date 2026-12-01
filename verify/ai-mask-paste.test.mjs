@@ -49,6 +49,17 @@ test('object prompts replay and backdrop is regenerated while its off setting su
   assert.deepEqual(calls[1],{cmd:'ai_object',args:{points:ai.points,box:ai.box,inset:true,backdrop:true,pixels:true}});
   assert.deepEqual(result.masks[0].shapes[0].backdrop,{...backdrop,off:true});
 });
+test('a backdrop found on the target keeps its stored pixels beside it, and the source\'s off setting',async()=>{
+  const pixels={entry:'mask-new.png',width:64,height:48,bpc:8,producer:'sam'};
+  const backdrop={range:[.1,.2,.3,.4],paths,plain:paths};
+  globalThis.aiInvoke=async cmd=>cmd==='ai_object'?{paths,backdrop,pixels}:undefined;
+  const ai={kind:'object',points:[[.5,.5,1]],inset:true,backdrop:true};
+  const clip=make({type:'object',paths:[],ai,pixels:{entry:'mask-src.png',width:64,height:48,bpc:8,producer:'sam'},feather:0,
+                   backdrop:{range:[0,0,0,0],paths:[],off:true}});
+  const shape=(await recalculateAiMasks(clip)).masks[0].shapes[0];
+  assert.deepEqual(shape.pixels,pixels);assert.equal(shape.feather,0);
+  assert.deepEqual(shape.backdrop,{...backdrop,off:true});
+});
 test('pasted AI masks take the target\'s own stored pixels, with no feather',async()=>{
   const pixels={entry:'mask-new.png',width:64,height:48,bpc:8,producer:'sam'};
   const old={entry:'mask-src.png',width:64,height:48,bpc:8,producer:'sam'};

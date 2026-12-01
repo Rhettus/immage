@@ -15,7 +15,9 @@ Cases (each prints PASS, FAIL or SKIP):
   e  a pixel object without an Immage recipe (as darktable makes one) reads
      back as {type: pixel, id}, is kept by a re-save, and an unknown id errors
   f  a deleted .dtdata: `masks` says missing, the form is kept by a re-save
-  g  a backdrop request still returns paths, not pixels
+  g  a backdrop request stores pixels too; the mask keeps less on the backdrop
+     just outside than the plain matte, reads back, turns off, survives a restart
+     and serves second in a mask
   h  a held drive refuses the write (IMMAGE_TEST_STALL_DIR)
   i  the feather reads back
   j  a paste: two targets, each with its own tagged pixel mask written while it is
@@ -31,6 +33,7 @@ live in a temp directory.
 """
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import struct
@@ -431,6 +434,20 @@ def case_f(base, engine, models):
         c.stop()
 
 
+def ring_mean(m, w, h, r0, r1):
+    """The mask's mean over the band r0-r1 pixels outside (negative: inside)
+    the synthetic subject's ellipse, in a full-size map."""
+    rx, ry, mean = 0.2 * w, 0.3 * h, 0.5 * (0.2 * w + 0.3 * h)
+    total = n = 0
+    for y in range(h):
+        for x in range(w):
+            d = (math.hypot((x + 0.5 - w / 2) / rx, (y + 0.5 - h / 2) / ry) - 1) * mean
+            if r0 <= d < r1:
+                total += m[y * w + x]
+                n += 1
+    return total / n / 255
+
+
 def case_g(base, engine, models):
     c = Case(base, 'g', engine, models, pixel=flat_subject)
     try:
@@ -438,11 +455,52 @@ def case_g(base, engine, models):
         r = c.ai(points=[[0.5, 0.5, 1]], backdrop=True)
         if not check('g: a backdrop request replies', r.get('ok'), str(r)[:200]):
             return
-        check('g: a backdrop request returns paths without pixels',
-              bool(r.get('paths')) and 'pixels' not in r, f'keys {sorted(r)}')
-        check('g: it wrote no sidecar entry', c.entries() == [], str(c.entries()))
-        plain = c.ai(points=[[0.5, 0.5, 1]])
-        check('g: the same request without backdrop still returns pixels', bool(plain.get('pixels')))
+        bd = r.get('backdrop') or {}
+        if not check('g: a backdrop request returns pixels and the backdrop',
+                     bool(r.get('pixels')) and len(bd.get('range', [])) == 4 and bool(r.get('paths')),
+                     f'keys {sorted(r)}'):
+            return
+        check('g: it wrote one sidecar entry', c.entries() == [r['pixels']['entry']], str(c.entries()))
+        shape = c.object_shape(r) | {'backdrop': {'range': bd['range'], 'paths': bd['paths'],
+                                                  'plain': bd.get('plain', [])}}
+        c.mask('Obj', [shape])
+        subject_ok(c, 'g: the backdrop pixel mask')
+        on, w, h = c.map('Obj', W, H)
+        back = [s for s in c.shapes('Obj') or [] if s.get('type') == 'object']
+        got = back[0] if back else {}
+        check('g: masks reads back one pixel object with its backdrop on',
+              len(back) == 1 and got.get('pixels') == r['pixels'] and got.get('backdrop', {}).get('off') is False
+              and all(abs(a - b) < 1e-4 for a, b in zip(got.get('backdrop', {}).get('range', []), bd['range'])),
+              str(got)[:300])
+        # turned off, the plain matte: the backdrop holds the mask off the color
+        c.mask('Obj', [got | {'backdrop': got['backdrop'] | {'off': True}}])
+        off_back = [s for s in c.shapes('Obj') or [] if s.get('type') == 'object']
+        check('g: turned off, it reads back off', len(off_back) == 1
+              and off_back[0].get('backdrop', {}).get('off') is True, str(off_back)[:200])
+        subject_ok(c, 'g: the plain matte, backdrop off')
+        off, _, _ = c.map('Obj', W, H)
+        halo_on, halo_off = ring_mean(on, w, h, 1, 4), ring_mean(off, w, h, 1, 4)
+        check('g: on, less of the mask falls on the backdrop just outside', halo_on < halo_off,
+              f'{halo_on:.3f} on, {halo_off:.3f} off')
+        rim_on, rim_off = ring_mean(on, w, h, -4, -1), ring_mean(off, w, h, -4, -1)
+        check('g: on, the rim just inside stays in the mask', rim_on > 0.8, f'{rim_on:.3f} on, {rim_off:.3f} off')
+        # back on, saved, and read back after a restart
+        c.mask('Obj', [got])
+        c.eng.ok({'cmd': 'save'})
+        c.quit()
+        c.start()
+        again = [s for s in c.shapes('Obj') or [] if s.get('type') == 'object']
+        check('g: after a restart it reads back with its backdrop on', len(again) == 1
+              and again[0].get('pixels') == r['pixels'] and again[0].get('backdrop', {}).get('off') is False,
+              str(again)[:200])
+        subject_ok(c, 'g: after a restart, the backdrop pixel mask')
+        # elsewhere in a mask, after a brush, the plain matte serves
+        brush = {'type': 'ellipse', 'mode': 'add', 'x': 0.1, 'y': 0.1, 'rx': 0.05, 'ry': 0.05, 'feather': 0.0}
+        c.mask('Obj', [brush, again[0]])
+        second = [s for s in c.shapes('Obj') or [] if s.get('type') == 'object']
+        check('g: second in a mask it reads back with its backdrop', len(second) == 1
+              and second[0].get('backdrop', {}).get('off') is False, str(second)[:200])
+        subject_ok(c, 'g: second in a mask, the plain matte')
     finally:
         c.stop()
 

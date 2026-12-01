@@ -47,8 +47,8 @@ People and landscape selections find the corresponding area again. Select
 Object uses the same relative clicks or box, so the intended object should be
 in a similar position. Depth Range recalculates the saved near/far band.
 Each destination keeps the same soft edges as a mask made there (see below),
-stored in its own `.dtdata` file beside the photo; Depth Range and a selection
-over a plain colored backdrop are pasted as outlines.
+stored in its own `.dtdata` file beside the photo; Depth Range is pasted as an
+outline.
 
 The mask's adjustments, inversion, opacity, visibility, refinement and
 add/subtract parts are preserved. Manual brush, gradient and range parts keep
@@ -75,9 +75,18 @@ these masks, because the edge is already soft, and adds a blur if you want
 more.
 
 If the photo's drive is not answering, the AI tool says so and does not make
-the mask; masks already made are kept. Depth Range, and a selection over a
-plain colored backdrop (which uses **Fit to Background**), are still made as
-outlines. Copy Settings recalculates AI masks on each destination, as above.
+the mask; masks already made are kept. Depth Range is still made as an
+outline. Copy Settings recalculates AI masks on each destination, as above.
+
+When the subject stands in front of one plain, vivid color (a studio
+backdrop, blue sky, open water), the selection also gets **Fit to
+Background**, on by default, in its Feather section. The mask then reaches a
+little past the model's edge to take in fine strands, but stops wherever the
+photo shows the backdrop's color, so the adjustment does not spill onto the
+backdrop as a halo. Parts of the subject in the backdrop's own color stay in
+the mask. Turn the switch off to use the model's edge as it is. Fit to
+Background applies only when the selection is the first part of a new mask
+and adds to it.
 
 An AI object made in darktable, or a raster mask taken from another module, is
 kept when you edit the mask in Immage. It appears in the mask's list as "AI

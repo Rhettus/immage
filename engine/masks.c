@@ -748,15 +748,77 @@ static gboolean _object_shapes(dt_masks_form_t *grp, JsonObject *o, const char *
 // `grp`, taking away with DT_MASKS_STATE_DIFFERENCE where the object does,
 // and the `feather` (0 when none is given: the pixels carry the model's own
 // edge) is the member's element-scope blur
+static dt_masks_point_group_t *_object_pixels_mark(dt_masks_form_t *grp, JsonObject *o, const char *name,
+                                                  const guint k, const char *mark, const int state, char **err);
+
+// a pixel object over a plain backdrop (`backdrop` {range, off}), as the
+// mask's first shape: the matte grown a little, less the backdrop's color,
+// with the matte eased a little inside its own soft edge. the model's matte
+// is made at about 1024 pixels, so on a full-size photo its edge is soft
+// over many pixels and spills onto the backdrop as a halo; the color, read
+// at full size, stops it there and takes in strands just outside the matte,
+// and the eased matte keeps the parts of the subject in the backdrop's
+// color. on a synthetic subject before flat blue, against the outline paths
+// and color _object_shapes makes: the mask 1-3 px outside 0.08 (paths 0.13),
+// strands outside the outline 0.14 (0.01), a backdrop-colored part inside
+// 0.12 (0.08), the rim 1-3 px inside 0.93 (0.93). the grow is a blur of
+// _BACKDROP_GROW of the shorter side lifted by _BACKDROP_LIFT, the ease
+// darktable's mask brightness at -_BACKDROP_EASE, both element refinements
+// of the one stored entry, so the user's feather stays the blur of the
+// eased member. elsewhere in the mask, subtracted or turned `off`, the
+// plain matte serves; the members not used are kept
+// disabled, as _object_shapes keeps its paths
+#define _BACKDROP_GROW 0.004f
+#define _BACKDROP_LIFT 0.8f
+#define _BACKDROP_EASE 0.4f
+
 static gboolean _object_pixels(dt_masks_form_t *grp, JsonObject *o, const char *name, const guint k,
                                const gboolean first, char **err)
+{
+  const gboolean subtract = !g_strcmp0(json_object_get_string_member_with_default(o, "mode", "add"), "subtract");
+  const int op = subtract ? DT_MASKS_STATE_DIFFERENCE : DT_MASKS_STATE_UNION;
+  const int shown = DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE;
+  JsonObject *bd = json_object_has_member(o, "backdrop") ? json_object_get_object_member(o, "backdrop") : NULL;
+  JsonArray *range = bd && json_object_has_member(bd, "range") ? json_object_get_array_member(bd, "range") : NULL;
+  const gboolean has_bd = range && json_array_get_length(range) == 4;
+  const gboolean off = has_bd && json_object_get_boolean_member_with_default(bd, "off", FALSE);
+  const gboolean use = has_bd && first && !subtract && !off;
+  const float side = MIN(_s.pipe.iwidth, _s.pipe.iheight);
+  if(has_bd)
+  {
+    dt_masks_point_group_t *edge
+      = _object_pixels_mark(grp, o, name, k, "~", shown | (first ? 0 : op) | (use ? 0 : DT_MASKS_STATE_DISABLE), err);
+    if(!edge) return FALSE;
+    edge->refinement.enabled = DT_MASKS_REFINE_ELEMENT;
+    edge->refinement.blur_radius = _BACKDROP_GROW * side;
+    edge->refinement.brightness = _BACKDROP_LIFT;
+    _backdrop_shape(grp, range, name, k, off, !use);
+  }
+  dt_masks_point_group_t *pt
+    = _object_pixels_mark(grp, o, name, k, "", shown | (first && !use ? 0 : use ? DT_MASKS_STATE_UNION : op), err);
+  if(!pt) return FALSE;
+  const float feather = CLAMP(json_object_get_double_member_with_default(o, "feather", 0.0), 0.0, 0.1);
+  const float blur = feather * _PIXEL_BLUR * side;
+  if(blur > 0.1f || use)
+  {
+    pt->refinement.enabled = DT_MASKS_REFINE_ELEMENT;
+    pt->refinement.blur_radius = blur > 0.1f ? blur : 0.0f;
+    if(use) pt->refinement.brightness = -_BACKDROP_EASE;
+  }
+  return TRUE;
+}
+
+// one DT_MASKS_OBJECT form of an object component's stored pixels, named
+// "#k" and `mark`, its member of `grp` in `state`
+static dt_masks_point_group_t *_object_pixels_mark(dt_masks_form_t *grp, JsonObject *o, const char *name,
+                                                  const guint k, const char *mark, const int state, char **err)
 {
   JsonObject *px = json_object_get_object_member(o, "pixels");
   const char *entry = json_object_get_string_member_with_default(px, "entry", "");
   if(!entry[0] || strlen(entry) >= DT_DTDATA_ENTRY_LEN || strpbrk(entry, "/\\"))
   {
     *err = g_strdup("an object component's pixels need a sidecar entry");
-    return FALSE;
+    return NULL;
   }
   dt_masks_point_object_t *head = calloc(1, sizeof(dt_masks_point_object_t));
   g_strlcpy(head->ref.entry, entry, sizeof(head->ref.entry));
@@ -784,20 +846,9 @@ static gboolean _object_pixels(dt_masks_form_t *grp, JsonObject *o, const char *
     prompt->prompt.label = json_array_get_length(pt) > 2 && json_array_get_double_element(pt, 2) == 0.0 ? 0.0f : 1.0f;
     f->points = g_list_append(f->points, prompt);
   }
-  g_snprintf(f->name, sizeof(f->name), "%s%s #%u", _MASK_PREFIX, name, k + 1);
+  g_snprintf(f->name, sizeof(f->name), "%s%s #%u%s", _MASK_PREFIX, name, k + 1, mark);
   _s.dev.forms = g_list_append(_s.dev.forms, f);
-  const gboolean subtract = !g_strcmp0(json_object_get_string_member_with_default(o, "mode", "add"), "subtract");
-  int state = DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE;
-  if(!first) state |= subtract ? DT_MASKS_STATE_DIFFERENCE : DT_MASKS_STATE_UNION;
-  dt_masks_point_group_t *pt = _member(grp, f->formid, state, 1.0f);
-  const float feather = CLAMP(json_object_get_double_member_with_default(o, "feather", 0.0), 0.0, 0.1);
-  const float blur = feather * _PIXEL_BLUR * MIN(_s.pipe.iwidth, _s.pipe.iheight);
-  if(blur > 0.1f)
-  {
-    pt->refinement.enabled = DT_MASKS_REFINE_ELEMENT;
-    pt->refinement.blur_radius = blur;
-  }
-  return TRUE;
+  return _member(grp, f->formid, state, 1.0f);
 }
 
 // a path just beyond the input image's edges, first in `grp`, named "#0"
@@ -1084,9 +1135,8 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     }
     if(!g_strcmp0(type, "object"))
     {
-      // stored as pixels, unless a backdrop or a depth band, which stay paths
+      // stored as pixels, unless a depth band, which stays paths
       ok = json_object_has_member(o, "pixels") && !json_object_get_null_member(o, "pixels")
-           && !json_object_has_member(o, "backdrop")
            && !json_object_has_member(o, "depth")
         ? _object_pixels(grp, o, name, k, drawn == 0, err)
         : _object_shapes(grp, o, name, k, drawn == 0, err);
@@ -2105,29 +2155,41 @@ static void _object_run_close(JsonBuilder *b, const char *member, JsonBuilder **
   *run = NULL;
 }
 
+// an object component's `backdrop` read back from its backdrop shape `bd`,
+// with its edge and plain paths from `*edge` and `*plain`; a pixel object
+// has none, its edge being its stored pixels (_object_pixels)
+static void _backdrop_json(JsonBuilder *b, const dt_masks_form_t *bd, JsonBuilder **edge, JsonBuilder **plain)
+{
+  const dt_masks_point_parametric_t *pp = bd->points->data;
+  const int ch = DEVELOP_BLENDIF_hz_in;
+  json_builder_set_member_name(b, "backdrop");
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "range");
+  json_builder_begin_array(b);
+  for(int i = 0; i < 4; i++)
+    json_builder_add_double_value(b, (double)pp->blendif_parameters[4 * ch + i] * exp2(pp->blendif_boost_factors[ch]));
+  json_builder_end_array(b);
+  if(*edge)
+    _object_run_close(b, "paths", edge);
+  else
+  {
+    json_builder_set_member_name(b, "paths");
+    json_builder_begin_array(b);
+    json_builder_end_array(b);
+  }
+  _object_run_close(b, "plain", plain);
+  json_builder_set_member_name(b, "off");
+  json_builder_add_boolean_value(b, g_str_has_suffix(bd->name, "~off"));
+  json_builder_end_object(b);
+}
+
 // the end of an object component read back: its paths, then its backdrop
 // from the edge paths in `*edge`, the plain ones in `*plain` and the
 // backdrop shape `bd`, if it had them
 static void _object_close(JsonBuilder *b, JsonBuilder **edge, JsonBuilder **plain, const dt_masks_form_t *bd)
 {
   json_builder_end_array(b);
-  if(*edge && bd && bd->points)
-  {
-    const dt_masks_point_parametric_t *pp = bd->points->data;
-    const int ch = DEVELOP_BLENDIF_hz_in;
-    json_builder_set_member_name(b, "backdrop");
-    json_builder_begin_object(b);
-    json_builder_set_member_name(b, "range");
-    json_builder_begin_array(b);
-    for(int i = 0; i < 4; i++)
-      json_builder_add_double_value(b, (double)pp->blendif_parameters[4 * ch + i] * exp2(pp->blendif_boost_factors[ch]));
-    json_builder_end_array(b);
-    _object_run_close(b, "paths", edge);
-    _object_run_close(b, "plain", plain);
-    json_builder_set_member_name(b, "off");
-    json_builder_add_boolean_value(b, g_str_has_suffix(bd->name, "~off"));
-    json_builder_end_object(b);
-  }
+  if(*edge && bd && bd->points) _backdrop_json(b, bd, edge, plain);
   json_builder_end_object(b);
   if(*edge) g_object_unref(*edge);
   if(*plain) g_object_unref(*plain);
@@ -2464,7 +2526,8 @@ static void _pixel_paths_json(JsonBuilder *b, const dt_dtdata_ref_t *ref)
 // an object this app stored as pixels, read back as masks_mask() takes it:
 // its recipe, mode, feather (the member's element blur), the sidecar
 // reference as `pixels`, and its outline
-static void _pixel_object_json(JsonBuilder *b, const dt_masks_form_t *grp, const _flat_t *e, const unsigned comp)
+static void _pixel_object_json(JsonBuilder *b, const dt_masks_form_t *grp, const _flat_t *e, const unsigned comp,
+                               const dt_masks_form_t *bd)
 {
   const dt_dtdata_ref_t *ref = e->f->points->data;
   json_builder_begin_object(b);
@@ -2487,6 +2550,11 @@ static void _pixel_object_json(JsonBuilder *b, const dt_masks_form_t *grp, const
   json_builder_set_member_name(b, "producer");
   json_builder_add_string_value(b, ref->producer);
   json_builder_end_object(b);
+  if(bd && bd->points)
+  {
+    JsonBuilder *none = NULL, *none2 = NULL;
+    _backdrop_json(b, bd, &none, &none2);
+  }
 #ifdef HAVE_AI
   _pixel_paths_json(b, ref);
 #endif
@@ -2513,7 +2581,8 @@ gboolean masks_masks(JsonObject *fields, JsonBuilder *b, char **err)
     json_builder_begin_array(b);
     // an object component is several paths in a row, named "#k.i"; with
     // a backdrop, its edge paths "#k.i~" and backdrop shape "#k~" first,
-    // and its plain paths "#k.i^" last
+    // and its plain paths "#k.i^" last. one stored as pixels is one form
+    // "#k", after its grown edge "#k~" and backdrop shape when it has them
     int open_obj = -1;
     JsonBuilder *edge = NULL, *plain = NULL;
     const dt_masks_form_t *bd = NULL;
@@ -2533,11 +2602,17 @@ gboolean masks_masks(JsonObject *fields, JsonBuilder *b, char **err)
         bd = NULL;
         open_obj = -1;
       }
+      // a pixel object's grown edge "#k~" goes with its backdrop shape
+      // "#k~", read back with the object "#k" after them (_object_pixels)
+      if((f->type & DT_MASKS_OBJECT) && hash && strchr(hash, '~')) continue;
       unsigned pcomp = 0;
       if(!is_obj && (f->type & DT_MASKS_OBJECT) && f->points && hash && sscanf(hash + 1, "%u", &pcomp) == 1
          && _has_recipe(grp, pcomp))
       {
-        _pixel_object_json(b, grp, e, pcomp);
+        unsigned bcomp = 0;
+        const gboolean mine = bd && sscanf(strrchr(bd->name, '#') + 1, "%u", &bcomp) == 1 && bcomp == pcomp;
+        _pixel_object_json(b, grp, e, pcomp, mine ? bd : NULL);
+        bd = NULL;
         continue;
       }
       if(!is_obj)
