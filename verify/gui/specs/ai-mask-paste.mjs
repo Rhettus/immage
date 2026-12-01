@@ -46,6 +46,10 @@ export async function aiMaskPaste(t) {
   await click(t,'.filmstrip .thumb[title="batch-target-2.jpg"]');await settledPhoto(t);
   await openTool(t,'masks');
   assert.equal(await t.driver.observe(()=>document.querySelectorAll('.mask-list > li').length),1,'second destination retains regenerated mask');
+  // the pasted masks are pixel masks: each target's own pixels are in a .dtdata beside it
+  const beside=await t.fixtureFiles();
+  for(const target of ['batch-target-1.jpg','batch-target-2.jpg'])
+    assert(beside.includes(`${target}.dtdata`),`${target} has its pasted mask's pixels in a .dtdata beside it`);
   const calls=((await t.engineLog()).match(/\"cmd\":\"ai_object\"/g)??[]).length;
   await click(t,'button[title^="the previous photo"]');
   await until(async()=>((await t.engineLog()).match(/\"cmd\":\"ai_object\"/g)??[]).length>calls,'Previous runs AI inference',120000);

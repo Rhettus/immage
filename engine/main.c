@@ -1177,6 +1177,16 @@ static gboolean _cmd_ai_denoise_preview(JsonObject *req, JsonBuilder *b, char **
   return TRUE;
 }
 
+// the page has dropped the undo steps that could name old pixel-mask entries:
+// the entries no saved history references go, on the AI thread (queued only)
+static gboolean _cmd_dtdata_sweep(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  ai_sweep(json_object_get_int_member_with_default(req, "imgid", 0));
+#endif
+  return TRUE;
+}
+
 static gboolean _cmd_ai_depth(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
@@ -1442,6 +1452,7 @@ static const eng_cmd_t _commands[] =
   { "ai_object", _cmd_ai_object, _CMD_NEEDS_OPEN },
   { "ai_denoise", _cmd_ai_denoise, 0 },
   { "ai_denoise_preview", _cmd_ai_denoise_preview, 0 },
+  { "dtdata_sweep", _cmd_dtdata_sweep, 0 },
   { "ai_depth", _cmd_ai_depth, _CMD_NEEDS_OPEN },
   { "ai_mask", _cmd_ai_mask, _CMD_NEEDS_OPEN },
   { "range_map", _cmd_range_map, _CMD_NEEDS_OPEN },

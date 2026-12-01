@@ -121,6 +121,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::ai_cmds::ai_model_reinstall,
         crate::ai_cmds::ai_mask,
         crate::ai_cmds::ai_depth,
+        crate::ai_cmds::dtdata_sweep,
         crate::ai_cmds::ai_denoise,
         crate::ai_cmds::ai_denoise_preview,
         crate::ai_cmds::ai_accel,

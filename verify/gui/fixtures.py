@@ -61,6 +61,30 @@ def checker_pixel(x, y):
     return (36, 36, 36)
 
 
+def fur_pixel(x, y):
+    """A soft-edged animal-like body on a mottled backdrop, fringed with fine
+    strands (deterministic): the partial-alpha edge pixel masks must keep."""
+    import math
+    dx, dy = (x - 0.5) / 0.22, (y - 0.55) / 0.26
+    r = math.hypot(dx, dy)
+    ang = math.atan2(dy, dx)
+    # strands: thin spikes, a hundred around the body, 1.0-1.35 body radii long
+    strand = abs(((ang * 100 / (2 * math.pi)) % 1.0) - 0.5) < 0.09 + 0.05 * math.sin(ang * 7)
+    reach = 1.0 + 0.35 * (0.5 + 0.5 * math.sin(ang * 31 + 1.3))
+    fuzz = 1.0 + 0.04 * math.sin(ang * 53)
+    body = r < fuzz
+    hair = strand and fuzz <= r < max(reach, fuzz + 0.02)
+    back = (70 + int(40 * math.sin(x * 19) * math.sin(y * 23)), 110 + int(30 * math.sin(y * 11)), 150)
+    if body:
+        shade = 130 - int(60 * r)
+        return (shade + 40, shade + 10, shade - 20)
+    if hair:
+        mix = min(1.0, max(0.0, (reach - r) / 0.35))
+        fur = (150, 110, 70)
+        return tuple(int(f * mix + b * (1 - mix)) for f, b in zip(fur, back))
+    return back
+
+
 def tiff(width, height, pattern, orientation=1, serial="", hostile=False):
     # Baseline little-endian TIFF, one uncompressed RGB strip, EXIF body serial.
     tags = [(256, 4, width), (257, 4, height), (258, 3, [8, 8, 8]),
@@ -125,6 +149,8 @@ def tiff(width, height, pattern, orientation=1, serial="", hostile=False):
                 rgb = (v, v, v)
             elif pattern == "checker":
                 rgb = checker_pixel(x / width, y / height)
+            elif pattern == "fur":
+                rgb = fur_pixel(x / width, y / height)
             elif pattern == "negative":
                 rgb = (255 - x * 180 // width, 190 - y * 130 // height, 120 - (x + y) * 80 // (width + height))
             else:
@@ -141,6 +167,7 @@ def generate(destination):
         "endpoints": (640, 480, "endpoints", 1, ""),
         "checker": (768, 512, "checker", 1, ""),
         "negative": (640, 480, "negative", 1, ""),
+        "fur": (1024, 768, "fur", 1, ""),
         "camera-a": (640, 480, "color", 1, "BODY-A"),
         "camera-b": (640, 480, "color", 1, "BODY-B"),
         "camera-missing": (640, 480, "color", 1, ""),

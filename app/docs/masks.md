@@ -46,6 +46,9 @@ recalculate AI selections from each destination photo. Subject, Background,
 People and landscape selections find the corresponding area again. Select
 Object uses the same relative clicks or box, so the intended object should be
 in a similar position. Depth Range recalculates the saved near/far band.
+Each destination keeps the same soft edges as a mask made there (see below),
+stored in its own `.dtdata` file beside the photo; Depth Range and a selection
+over a plain colored backdrop are pasted as outlines.
 
 The mask's adjustments, inversion, opacity, visibility, refinement and
 add/subtract parts are preserved. Manual brush, gradient and range parts keep
@@ -59,6 +62,22 @@ results without running AI again.
 Older AI masks lack the selection information needed for recalculation. Paste
 explains which mask must be recreated once on the source photo before copying.
 Older Depth Range masks already retain their range and can be recalculated.
+
+## Soft edges and the .dtdata file
+
+Select Object and the one-click AI tools (Subject, Background, Sky, People
+and the Landscape kinds) keep the model's soft edge, so hair, fur and
+foliage are not rounded into an outline. The mask is stored beside the photo
+in a `.dtdata` file, named like its XMP sidecar, which moves, copies and
+trashes with the photo. The outline you see over the photo is only a coarse
+guide; the mask itself is the stored pixels. **Feather** starts at 0 for
+these masks, because the edge is already soft, and adds a blur if you want
+more.
+
+If the photo's drive is not answering, the AI tool says so and does not make
+the mask; masks already made are kept. Depth Range, and a selection over a
+plain colored backdrop (which uses **Fit to Background**), are still made as
+outlines. Copy Settings recalculates AI masks on each destination, as above.
 
 An AI object made in darktable, or a raster mask taken from another module, is
 kept when you edit the mask in Immage. It appears in the mask's list as "AI

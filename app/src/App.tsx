@@ -107,7 +107,7 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
 import { DEFAULT_FILL, anchorOf, type FillSettings, type NewSpot, type Spot } from "./spots";
 import { aiRefine, type Backdrop, channelActive, flipMode, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
-         type BlendifChannel, type ChannelRange, type Mask, type ObjectShape, type OverlayToggle, type ParametricRange, type Range,
+         type BlendifChannel, type ChannelRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
 import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, PresetsPanel, PreviewCache,
@@ -1532,19 +1532,23 @@ export default function App() {
   const startsMask = (target: ToolTarget) =>
     target === "new" || (target !== "subtract" && !session.current?.masks.some((m) => m.name === maskSel));
   // `select` runs the AI command with the `backdrop` flag it is given
+  // the engine stores the mask as pixels in the photo's sidecar (`pixels`)
+  // unless it found a backdrop, which stays paths (ai.c, _trace_json)
   const outline = async (select: (backdrop: boolean | null) => Promise<Value>, backdrop: boolean,
-                         got: (b: Backdrop | undefined) => void) => {
-    if (!backdrop) return await select(null) as ObjectShape["paths"];
-    const r = await select(true) as { paths: ObjectShape["paths"]; backdrop: Backdrop | null };
-    got(r.backdrop ? { range: r.backdrop.range, paths: r.backdrop.paths, plain: r.backdrop.plain } : undefined);
+                         got: (b: Backdrop | undefined, pixels: PixelRef | undefined) => void) => {
+    const r = await select(backdrop ? true : null) as ObjectShape["paths"]
+      | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels: PixelRef | null };
+    if (Array.isArray(r)) return r;
+    got(r.backdrop ? { range: r.backdrop.range, paths: r.backdrop.paths, plain: r.backdrop.plain } : undefined,
+        r.pixels ?? undefined);
     return r.paths;
   };
   const selectObject = (prompt: ObjectPrompt) => {
-    let backdrop: Backdrop | undefined;
+    let backdrop: Backdrop | undefined, pixels: PixelRef | undefined;
     return runAi("mask-object-sam21-small", "finding the object…",
-      () => outline((bd) => commands.aiObject(prompt.points ?? [], prompt.box ?? null, toolTarget !== "subtract", bd),
-                    startsMask(toolTarget), (b) => { backdrop = b; }),
-      (paths) => aiShown(createShape({ type: "object", paths, ai: { kind: "object", ...structuredClone(prompt), inset: toolTarget !== "subtract", backdrop: startsMask(toolTarget) }, ...(backdrop && { backdrop }) })));
+      () => outline((bd) => commands.aiObject(prompt.points ?? [], prompt.box ?? null, toolTarget !== "subtract", bd, true),
+                    startsMask(toolTarget), (b, p) => { backdrop = b; pixels = p; }),
+      (paths) => aiShown(createShape({ type: "object", paths, ai: { kind: "object", ...structuredClone(prompt), inset: toolTarget !== "subtract", backdrop: startsMask(toolTarget) }, ...(backdrop && { backdrop }), ...(pixels && { pixels, feather: 0 }) })));
   };
   // the one-click selections: Subject, Background, which is the subject's
   // outline in a new mask, inverted, and everything but the subject added
@@ -1570,13 +1574,13 @@ export default function App() {
     const inverted = k === "background" && target === "new";
     const kind = k === "background" && !inverted ? "background" : a.kind;
     const inset = !inverted && target !== "subtract";
-    let backdrop: Backdrop | undefined;
+    let backdrop: Backdrop | undefined, pixels: PixelRef | undefined;
     return runAi(a.model, a.working,
-      () => outline((bd) => commands.aiMask(kind, null, inset, bd),
-                    (k === "subject" || k === "people") && startsMask(target), (b) => { backdrop = b; }),
+      () => outline((bd) => commands.aiMask(kind, null, inset, bd, true),
+                    (k === "subject" || k === "people") && startsMask(target), (b, p) => { backdrop = b; pixels = p; }),
       (paths) => {
         const had = new Set(session.current?.masks.map((m) => m.name));
-        const name = createShape({ type: "object", paths, ai: { kind, inset, backdrop: (k === "subject" || k === "people") && startsMask(target) }, ...(backdrop && { backdrop }) },
+        const name = createShape({ type: "object", paths, ai: { kind, inset, backdrop: (k === "subject" || k === "people") && startsMask(target) }, ...(backdrop && { backdrop }), ...(pixels && { pixels, feather: 0 }) },
                                  target, a.label);
         if (inverted && name) session.current?.setInvert(name, true);
         const refine = aiRefine(k);
@@ -1595,7 +1599,7 @@ export default function App() {
       const i = Math.min(map.width - 1, Math.floor(x * map.width)), j = Math.min(map.height - 1, Math.floor(y * map.height));
       const d = map.data[j * map.width + i] / 255;
       depth = [Math.max(0, d - 0.15), Math.min(1, d + 0.15)];
-      return commands.aiMask("depth", depth, null, null).then((r) => r as ObjectShape["paths"]);
+      return commands.aiMask("depth", depth, null, null, null).then((r) => r as ObjectShape["paths"]);
     }, (paths) => aiShown(createShape({ type: "object", paths, depth, feather: 0.01 })));
   };
   // a Depth Range's sliders: the band traced again (a few ms once the
@@ -1606,7 +1610,7 @@ export default function App() {
     if (!s || !name) return;
     const token = ++depthToken.current;
     try {
-      const paths = await commands.aiMask("depth", depth, null, null) as ObjectShape["paths"];
+      const paths = await commands.aiMask("depth", depth, null, null, null) as ObjectShape["paths"];
       const m = s.masks.find((x) => x.name === name);
       if (token !== depthToken.current || !m || m.shapes[k]?.type !== "object") return;
       record([`mask:depth:${name}`]);
@@ -2735,7 +2739,7 @@ export default function App() {
     if (partPaths(kind)) { setZonePart({ kind, invert }); return; }
     const a = AI_KINDS[kind as AiKind];
     if (!a) return;
-    void runAi(a.model, a.working, () => commands.aiMask(a.kind, null, null, null).then((r) => r as ObjectShape["paths"]), (paths) => {
+    void runAi(a.model, a.working, () => commands.aiMask(a.kind, null, null, null, null).then((r) => r as ObjectShape["paths"]), (paths) => {
       setZoneAiPaths((old) => ({ ...old, [kind]: paths }));
       setZonePart({ kind, invert });
     });
@@ -2749,7 +2753,7 @@ export default function App() {
     if (!kind) { setStatus(t("app.status.noMoreObjects")); return; }
     const invert = zonePart?.invert ?? false;
     void runAi("mask-object-sam21-small", "finding the object…",
-      () => commands.aiObject(prompt.points ?? [], prompt.box ?? null, null, null).then((r) => r as ObjectShape["paths"]),
+      () => commands.aiObject(prompt.points ?? [], prompt.box ?? null, null, null, null).then((r) => r as ObjectShape["paths"]),
       (paths) => {
         setZoneAiPaths((old) => ({ ...old, [kind]: paths }));
         setZonePart({ kind, invert });
@@ -5085,6 +5089,7 @@ export default function App() {
         setHistoryRev((n) => n + 1);
       };
       if (reload && pasteUndoSession.current) s.inheritUndo(pasteUndoSession.current);
+      const prevSession = session.current;
       session.current = s;
       s.lookPath = looksRef.current.find((l) => l.name === s.look)?.path ?? null;
       setMasks(s.masks);
@@ -5101,6 +5106,8 @@ export default function App() {
       if (!reload) {
         discardPastes([...undo.current.past, ...undo.current.future]);
         undo.current = { past: [], future: [], key: "", at: 0 };
+        // the undo steps are gone: the previous photo's unreferenced pixel masks can go
+        if (prevSession && prevSession !== s && prevSession.imgid > 0) void commands.dtdataSweep(prevSession.imgid).catch(() => {});
       }
       setHistoryRev((n) => n + 1);
       beforeRef.current = false;
@@ -5622,6 +5629,7 @@ export default function App() {
       if (session.current !== s) return;
       discardPastes([...undo.current.past, ...undo.current.future]);
       undo.current = { past: [], future: [], key: "", at: 0 };
+      void commands.dtdataSweep(s.imgid).catch(() => {});
       setHistoryBase(base);
       setHistoryRev((n) => n + 1);
       setStatus(t("app.status.historyCompressed"));

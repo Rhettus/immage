@@ -33,11 +33,14 @@ async fn on_engine_thread(state: &AppState, mut req: Value) -> Result<Value, Str
 // `inset` false traces it on its edge, for a selection the mask takes away
 // (main.c, _trace_json). with `backdrop`, replies { paths, backdrop }: the
 // hue range of a plain background to take out, or null (main.c, _backdrop)
-// the reply is free-form because its shape follows `backdrop`
+// with `pixels`, the mask is stored in the photo's sidecar as a darktable pixel
+// form and the reply also carries `pixels` (the sidecar reference; the paths
+// are then only a coarse outline for the overlay). the reply is free-form
+// because its shape follows `backdrop` and `pixels`
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn ai_object(state: State<'_, AppState>, points: Vec<Vec<Number>>, r#box: Option<Vec<Number>>, inset: Option<bool>,
-                   backdrop: Option<bool>) -> Result<Value, String> {
+                   backdrop: Option<bool>, pixels: Option<bool>) -> Result<Value, String> {
     let mut req = json!({ "cmd": "ai_object", "points": points });
     if let Some(b) = r#box {
         req["box"] = json!(b);
@@ -45,19 +48,24 @@ pub(crate) async fn ai_object(state: State<'_, AppState>, points: Vec<Vec<Number
     if let Some(i) = inset {
         req["inset"] = json!(i);
     }
-    ai_outline(&state, req, backdrop).await
+    ai_outline(&state, req, backdrop, pixels).await
 }
 
 // an AI selection's reply as its command gives it: the paths, or with
-// `backdrop`, the paths and the backdrop (its hue range and edge outline)
-async fn ai_outline(state: &AppState, mut req: Value, backdrop: Option<bool>) -> Result<Value, String> {
+// `backdrop`, the paths and the backdrop (its hue range and edge outline),
+// and with `pixels` and a stored mask, `pixels` too. the engine stores
+// pixels only for a selection without a backdrop of its own
+async fn ai_outline(state: &AppState, mut req: Value, backdrop: Option<bool>, pixels: Option<bool>) -> Result<Value, String> {
     let backdrop = backdrop.unwrap_or(false);
     if backdrop {
         req["backdrop"] = json!(true);
     }
+    if pixels.unwrap_or(false) {
+        req["pixels"] = json!(true);
+    }
     let reply = on_engine_thread(state, req).await?;
-    Ok(if backdrop {
-        json!({ "paths": reply["paths"], "backdrop": reply["backdrop"] })
+    Ok(if backdrop || reply.get("pixels").is_some() {
+        json!({ "paths": reply["paths"], "backdrop": reply["backdrop"], "pixels": reply["pixels"] })
     } else {
         reply["paths"].clone()
     })
@@ -437,7 +445,7 @@ pub(crate) async fn ai_model_reinstall(app: AppHandle, state: State<'_, AppState
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn ai_mask(state: State<'_, AppState>, kind: String, range: Option<[Number; 2]>, inset: Option<bool>,
-                 backdrop: Option<bool>) -> Result<Value, String> {
+                 backdrop: Option<bool>, pixels: Option<bool>) -> Result<Value, String> {
     let mut req = json!({ "cmd": "ai_mask", "kind": kind });
     if let Some(r) = range {
         req["range"] = json!(r);
@@ -445,7 +453,7 @@ pub(crate) async fn ai_mask(state: State<'_, AppState>, kind: String, range: Opt
     if let Some(i) = inset {
         req["inset"] = json!(i);
     }
-    ai_outline(&state, req, backdrop).await
+    ai_outline(&state, req, backdrop, pixels).await
 }
 
 // the depth map, about `size` across: { width, height, data } with data
@@ -455,6 +463,14 @@ pub(crate) async fn ai_mask(state: State<'_, AppState>, kind: String, range: Opt
 pub(crate) async fn ai_depth(state: State<'_, AppState>, size: u32) -> Result<DepthMap, String> {
     let reply = on_engine_thread(&state, json!({ "cmd": "ai_depth", "size": size })).await?;
     serde_json::from_value(reply).map_err(|e| format!("ai_depth: unexpected reply: {e}"))
+}
+
+// the page dropped the undo steps that could name old pixel-mask entries: the
+// engine queues the sidecar sweep for `imgid` on its AI thread
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn dtdata_sweep(state: State<'_, AppState>, imgid: i64) -> Result<(), String> {
+    state.request("dtdata_sweep", json!({ "cmd": "dtdata_sweep", "imgid": imgid })).map(|_| ())
 }
 
 // the DNG goes beside the raw, so a raw in the Immich download cache (evicted

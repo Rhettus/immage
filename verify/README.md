@@ -108,6 +108,21 @@ node verify/mask-modules.test.mjs
 node verify/mask-module-flags.test.mjs
 ```
 
+The pixel AI mask check (headless, no GUI) runs the Select Object model on a
+synthetic photo and checks that the mask is stored as a darktable pixel form:
+one `.dtdata` entry beside the photo, applied inside the subject only, kept
+across a real engine quit and restart, refined (both entries present after a
+save, only the referenced one after `dtdata_sweep`), combined with a brush and
+a luminance range, read back as `{type: pixel, id}` when it has no Immage
+recipe, reported `missing` when the sidecar is gone, kept as paths for a
+backdrop request, refused on a held drive, and its feather read back. It
+prints PASS, FAIL or SKIP per case and skips everything when the model is not
+in `build/ai-models` (or `--models`):
+
+```bash
+python3 -I verify/pixel-masks.py [--only abc] [--models DIR]
+```
+
 The export metadata check (headless, no GUI, needs the `exiv2` command) gives a
 TIFF every field the export dialog's Metadata section decides (GPS, serial
 numbers and owner, camera and exposure, title, description, creator, rights,

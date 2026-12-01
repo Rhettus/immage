@@ -732,6 +732,74 @@ static gboolean _object_shapes(dt_masks_form_t *grp, JsonObject *o, const char *
   return any;
 }
 
+// the blur sigma, in input pixels, that stands for a feather of 1 (a path's
+// border, as a share of the image's shorter side, fading linearly outward over
+// that width): a ramp of width W has a standard deviation of W / sqrt(12), 0.29 W
+#define _PIXEL_BLUR 0.29f
+
+// an "object" component whose mask is stored as pixels (the request's
+// `pixels`: {entry, width, height, bpc, producer}, written by the AI thread,
+// ai.c _pixels_json): one DT_MASKS_OBJECT form, as darktable's object tool
+// commits it (object.c, _finalize_raster and _commit_pixels): its points are
+// the sidecar reference, then the prompts in click order, input-image
+// normalized. no file work here: the entry is already written, and the pipe
+// reads it. a box is not a prompt darktable keeps (object.c derives its own
+// from the mask), so it lives only in the recipe. the form is one member of
+// `grp`, taking away with DT_MASKS_STATE_DIFFERENCE where the object does,
+// and the `feather` (0 when none is given: the pixels carry the model's own
+// edge) is the member's element-scope blur
+static gboolean _object_pixels(dt_masks_form_t *grp, JsonObject *o, const char *name, const guint k,
+                               const gboolean first, char **err)
+{
+  JsonObject *px = json_object_get_object_member(o, "pixels");
+  const char *entry = json_object_get_string_member_with_default(px, "entry", "");
+  if(!entry[0] || strlen(entry) >= DT_DTDATA_ENTRY_LEN || strpbrk(entry, "/\\"))
+  {
+    *err = g_strdup("an object component's pixels need a sidecar entry");
+    return FALSE;
+  }
+  dt_masks_point_object_t *head = calloc(1, sizeof(dt_masks_point_object_t));
+  g_strlcpy(head->ref.entry, entry, sizeof(head->ref.entry));
+  head->ref.kind = DT_DTDATA_KIND_MASK;
+  head->ref.origin = DT_DTDATA_ORIGIN_REGENERABLE;
+  head->ref.width = (int)json_object_get_int_member_with_default(px, "width", 0);
+  head->ref.height = (int)json_object_get_int_member_with_default(px, "height", 0);
+  head->ref.bpc = (int)json_object_get_int_member_with_default(px, "bpc", 8);
+  g_strlcpy(head->ref.producer, json_object_get_string_member_with_default(px, "producer", ""),
+            sizeof(head->ref.producer));
+  dt_masks_form_t *f = _new_form(DT_MASKS_OBJECT);
+  f->points = g_list_append(NULL, head);
+  JsonObject *ai = json_object_has_member(o, "ai") ? json_object_get_object_member(o, "ai") : NULL;
+  JsonArray *pts = ai && !g_strcmp0(json_object_get_string_member_with_default(ai, "kind", ""), "object")
+                   && json_object_has_member(ai, "points") ? json_object_get_array_member(ai, "points") : NULL;
+  for(guint i = 0; pts && i < json_array_get_length(pts); i++)
+  {
+    JsonArray *pt = json_array_get_array_element(pts, i);
+    if(!pt || json_array_get_length(pt) < 2) continue;
+    dt_masks_point_object_t *prompt = calloc(1, sizeof(dt_masks_point_object_t));
+    float x, y;
+    _to_input(json_array_get_double_element(pt, 0), json_array_get_double_element(pt, 1), &x, &y);
+    prompt->prompt.pos[0] = x;
+    prompt->prompt.pos[1] = y;
+    prompt->prompt.label = json_array_get_length(pt) > 2 && json_array_get_double_element(pt, 2) == 0.0 ? 0.0f : 1.0f;
+    f->points = g_list_append(f->points, prompt);
+  }
+  g_snprintf(f->name, sizeof(f->name), "%s%s #%u", _MASK_PREFIX, name, k + 1);
+  _s.dev.forms = g_list_append(_s.dev.forms, f);
+  const gboolean subtract = !g_strcmp0(json_object_get_string_member_with_default(o, "mode", "add"), "subtract");
+  int state = DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE;
+  if(!first) state |= subtract ? DT_MASKS_STATE_DIFFERENCE : DT_MASKS_STATE_UNION;
+  dt_masks_point_group_t *pt = _member(grp, f->formid, state, 1.0f);
+  const float feather = CLAMP(json_object_get_double_member_with_default(o, "feather", 0.0), 0.0, 0.1);
+  const float blur = feather * _PIXEL_BLUR * MIN(_s.pipe.iwidth, _s.pipe.iheight);
+  if(blur > 0.1f)
+  {
+    pt->refinement.enabled = DT_MASKS_REFINE_ELEMENT;
+    pt->refinement.blur_radius = blur;
+  }
+  return TRUE;
+}
+
 // a path just beyond the input image's edges, first in `grp`, named "#0"
 // so reading the mask back passes over it
 static void _base_shape(dt_masks_form_t *grp, const char *name)
@@ -1016,7 +1084,12 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     }
     if(!g_strcmp0(type, "object"))
     {
-      ok = _object_shapes(grp, o, name, k, drawn == 0, err);
+      // stored as pixels, unless a backdrop or a depth band, which stay paths
+      ok = json_object_has_member(o, "pixels") && !json_object_get_null_member(o, "pixels")
+           && !json_object_has_member(o, "backdrop")
+           && !json_object_has_member(o, "depth")
+        ? _object_pixels(grp, o, name, k, drawn == 0, err)
+        : _object_shapes(grp, o, name, k, drawn == 0, err);
       drawn++;
       continue;
     }
@@ -2067,6 +2140,7 @@ typedef struct _flat_t
 {
   const dt_masks_form_t *f;
   gboolean subtract, off;
+  float blur;  // the member's element refinement's blur radius (a pixel object's feather), else 0
 } _flat_t;
 
 // the shapes of mask tree `grp` in the order a classic group lists them,
@@ -2102,7 +2176,8 @@ static void _flatten(const dt_masks_form_t *grp, const gboolean sub, GArray *sha
       _flatten(f, s, shapes, chans, depth + 1);
     else
     {
-      const _flat_t e = { f, s, off };
+      const _flat_t e = { f, s, off,
+                          pt->refinement.enabled == DT_MASKS_REFINE_ELEMENT ? pt->refinement.blur_radius : 0.0f };
       g_array_append_val(shapes, e);
     }
     if(!off) first = FALSE;
@@ -2257,6 +2332,167 @@ static gboolean _mask_instance_extra(dt_iop_module_t *mod, JsonArray *want)
   return extra;
 }
 
+// whether component `comp` of mask `grp` has an Immage AI recipe: what tells
+// an object this app stored as pixels from one darktable made
+static gboolean _has_recipe(const dt_masks_form_t *grp, const guint comp)
+{
+  gchar prefix[64];
+  g_snprintf(prefix, sizeof(prefix), _AI_RECIPE "%u:0:", comp);
+  GHashTable *forms = _mask_forms(grp);
+  GHashTableIter it;
+  gpointer key;
+  gboolean found = FALSE;
+  g_hash_table_iter_init(&it, forms);
+  while(!found && g_hash_table_iter_next(&it, &key, NULL))
+    found = g_str_has_prefix(((const dt_masks_form_t *)key)->name, prefix);
+  g_hash_table_destroy(forms);
+  return found;
+}
+
+#ifdef HAVE_AI
+// the outlines of stored masks, "imgid:entry" -> the traced paths as ai.c
+// gives them, in input-image units. an entry is named by its content, so one
+// kept never goes stale. only this loop (the engine's request thread) uses it
+static GHashTable *_outlines = NULL;
+
+// `n` points of the input image (0-1) as points of the shown image, in one
+// call: the same map as _to_shown(), whose transform costs the same for a
+// point as for all of them
+static void _to_shown_many(float *p, const size_t n)
+{
+  for(size_t i = 0; i < n; i++)
+  {
+    p[2 * i] *= _s.pipe.iwidth;
+    p[2 * i + 1] *= _s.pipe.iheight;
+  }
+  dt_dev_distort_transform_plus(&_s.dev, &_s.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, p, n);
+  for(size_t i = 0; i < n; i++)
+  {
+    p[2 * i] /= _s.pipe.processed_width;
+    p[2 * i + 1] /= _s.pipe.processed_height;
+  }
+}
+
+// the outline of the pixel entry `ref` points at, as the object's `paths`
+// (for the overlay and the panel only; the pipe reads the entry itself).
+// reading it is file work on this loop, the engine's request thread, which
+// the first time costs a zip read: so never from a drive that is held, and
+// on a share that answers slowly this is the stall the rest of the request
+// loop waits on; the outline is kept after, so each entry is read once.
+// nothing is written when the entry cannot be read for now (the drive, or
+// memory); `missing` when it is not there or damaged, which the page may
+// regenerate from the recipe. the form is kept either way
+static void _pixel_paths_json(JsonBuilder *b, const dt_dtdata_ref_t *ref)
+{
+  gchar *key = g_strdup_printf("%d:%s", (int)_s.imgid, ref->entry);
+  JsonNode *node = _outlines ? g_hash_table_lookup(_outlines, key) : NULL;
+  if(!node)
+  {
+    char path[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(_s.imgid, path, sizeof(path), &from_cache);
+    if(path[0] && drives_path_held(path))
+    {
+      g_free(key);
+      return;
+    }
+    int w = 0, h = 0;
+    float *m = dt_dtdata_read_gray(_s.imgid, ref, &w, &h);
+    if(!m)
+    {
+      // with a size, the entry is fine and memory was short
+      if(!(w > 0 && h > 0))
+      {
+        json_builder_set_member_name(b, "missing");
+        json_builder_add_boolean_value(b, TRUE);
+      }
+      g_free(key);
+      return;
+    }
+    JsonBuilder *t = json_builder_new();
+    json_builder_begin_object(t);
+    ai_outline_json(t, "paths", m, w, h, NULL);
+    json_builder_end_object(t);
+    dt_free_align(m);
+    JsonNode *root = json_builder_get_root(t);
+    node = json_node_copy(json_object_get_member(json_node_get_object(root), "paths"));
+    json_node_free(root);
+    g_object_unref(t);
+    if(!_outlines) _outlines = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)json_node_free);
+    if(g_hash_table_size(_outlines) >= 32) g_hash_table_remove_all(_outlines);
+    g_hash_table_insert(_outlines, g_strdup(key), node);
+  }
+  g_free(key);
+  JsonArray *paths = json_node_get_array(node);
+  size_t n = 0;
+  for(guint i = 0; i < json_array_get_length(paths); i++)
+    n += json_array_get_length(json_object_get_array_member(json_array_get_object_element(paths, i), "points"));
+  float *v = g_malloc(sizeof(float) * 6 * MAX(n, 1)), *at = v;
+  for(guint i = 0; i < json_array_get_length(paths); i++)
+  {
+    JsonArray *pts = json_object_get_array_member(json_array_get_object_element(paths, i), "points");
+    for(guint j = 0; j < json_array_get_length(pts); j++)
+      for(int c = 0; c < 6; c++) *at++ = json_array_get_double_element(json_array_get_array_element(pts, j), c);
+  }
+  _to_shown_many(v, 3 * n);
+  at = v;
+  json_builder_set_member_name(b, "paths");
+  json_builder_begin_array(b);
+  for(guint i = 0; i < json_array_get_length(paths); i++)
+  {
+    JsonObject *p = json_array_get_object_element(paths, i);
+    JsonArray *pts = json_object_get_array_member(p, "points");
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "hole");
+    json_builder_add_boolean_value(b, json_object_get_boolean_member(p, "hole"));
+    json_builder_set_member_name(b, "points");
+    json_builder_begin_array(b);
+    for(guint j = 0; j < json_array_get_length(pts); j++)
+    {
+      json_builder_begin_array(b);
+      for(int c = 0; c < 6; c++) json_builder_add_double_value(b, *at++);
+      json_builder_end_array(b);
+    }
+    json_builder_end_array(b);
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
+  g_free(v);
+}
+#endif
+
+// an object this app stored as pixels, read back as masks_mask() takes it:
+// its recipe, mode, feather (the member's element blur), the sidecar
+// reference as `pixels`, and its outline
+static void _pixel_object_json(JsonBuilder *b, const dt_masks_form_t *grp, const _flat_t *e, const unsigned comp)
+{
+  const dt_dtdata_ref_t *ref = e->f->points->data;
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "type");
+  json_builder_add_string_value(b, "object");
+  _read_recipe(b, grp, comp);
+  json_builder_set_member_name(b, "mode");
+  json_builder_add_string_value(b, e->subtract ? "subtract" : "add");
+  masks_add_num(b, "feather", e->blur / (_PIXEL_BLUR * MIN(_s.pipe.iwidth, _s.pipe.iheight)));
+  json_builder_set_member_name(b, "pixels");
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "entry");
+  json_builder_add_string_value(b, ref->entry);
+  json_builder_set_member_name(b, "width");
+  json_builder_add_int_value(b, ref->width);
+  json_builder_set_member_name(b, "height");
+  json_builder_add_int_value(b, ref->height);
+  json_builder_set_member_name(b, "bpc");
+  json_builder_add_int_value(b, ref->bpc);
+  json_builder_set_member_name(b, "producer");
+  json_builder_add_string_value(b, ref->producer);
+  json_builder_end_object(b);
+#ifdef HAVE_AI
+  _pixel_paths_json(b, ref);
+#endif
+  json_builder_end_object(b);
+}
+
 gboolean masks_masks(JsonObject *fields, JsonBuilder *b, char **err)
 {
   json_builder_set_member_name(b, "masks");
@@ -2296,6 +2532,13 @@ gboolean masks_masks(JsonObject *fields, JsonBuilder *b, char **err)
         _object_close(b, &edge, &plain, bd);
         bd = NULL;
         open_obj = -1;
+      }
+      unsigned pcomp = 0;
+      if(!is_obj && (f->type & DT_MASKS_OBJECT) && f->points && hash && sscanf(hash + 1, "%u", &pcomp) == 1
+         && _has_recipe(grp, pcomp))
+      {
+        _pixel_object_json(b, grp, e, pcomp);
+        continue;
       }
       if(!is_obj)
       {

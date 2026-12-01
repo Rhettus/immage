@@ -1,5 +1,6 @@
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
+import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
 import { batchDenoise } from './specs/batch-denoise.mjs';
 import { colorRange } from './specs/color-range.mjs';
 import { colorProfiles } from "./specs/color-profiles.mjs";
@@ -155,6 +156,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'color-profiles': colorProfiles,
   'mask-fold': maskFold,
   'mask-hidden-edit': maskHiddenEdit,
+  'pixel-mask-select': pixelMaskSelect,
+  'pixel-mask-subtract': pixelMaskSubtract,
+  'pixel-mask-persist': pixelMaskPersist,
+  'pixel-mask-darktable': pixelMaskDarktable,
   'mask-menu': maskMenu,
   'overlay-overshoot': overlayOvershoot,
   'mask-invert-range': maskInvertRange,

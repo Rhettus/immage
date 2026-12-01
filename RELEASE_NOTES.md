@@ -44,6 +44,12 @@ Improvements
 - Immage Accelerator: start a full library rescan from Preferences, see
   separate photo and video counts, and connect over optional HTTPS. The setup
   guide covers installing, upgrading and rolling back the published image.
+- AI masks from Select Object, Subject, Background, Sky, People and the
+  Landscape tools keep their fine, soft edges, such as hair and fur, instead of
+  being rounded into an outline. The mask is kept in a `.dtdata` file beside
+  the photo, which moves and copies with it. Pasted AI masks get the same soft
+  edges on each destination photo. Masks over a plain colored backdrop and
+  Depth Range keep their outline as before.
 
 Performance
 

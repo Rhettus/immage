@@ -138,12 +138,13 @@ async function onEngineThread(req) {
   return r;
 }
 
-// main.rs, ai_outline: the paths, or with `backdrop` the paths and the
-// backdrop (its hue range and edge outline)
-async function aiOutline(req, backdrop) {
-  if (!backdrop) return (await onEngineThread(req)).paths;
-  const r = await onEngineThread({ ...req, backdrop: true });
-  return { paths: r.paths, backdrop: r.backdrop ?? null };
+// ai_cmds.rs, ai_outline: the paths, or with `backdrop` the paths and the
+// backdrop (its hue range and edge outline), and with `pixels` and a stored
+// mask, the paths, backdrop and pixels
+async function aiOutline(req, backdrop, pixels) {
+  const r = await onEngineThread({ ...req, ...(backdrop ? { backdrop: true } : {}), ...(pixels ? { pixels: true } : {}) });
+  if (!backdrop && !r.pixels) return r.paths;
+  return { paths: r.paths, backdrop: r.backdrop ?? null, pixels: r.pixels ?? null };
 }
 
 // it saves the open photo and writes its library before it exits; one
@@ -312,10 +313,10 @@ const COMMANDS = {
   ai_denoise_preview: ({ u, v, size, imgid }) =>
     request({ cmd: "ai_denoise_preview", u, v, size, imgid, out: denoised }),
   // the main loop renders the model's input and answers, then the AI thread
-  ai_object: ({ points, box, inset, backdrop }) =>
-    aiOutline({ cmd: "ai_object", points, ...(box ? { box } : {}), ...(inset === false ? { inset } : {}) }, backdrop),
-  ai_mask: ({ kind, range, inset, backdrop }) =>
-    aiOutline({ cmd: "ai_mask", kind, ...(range ? { range } : {}), ...(inset === false ? { inset } : {}) }, backdrop),
+  ai_object: ({ points, box, inset, backdrop, pixels }) =>
+    aiOutline({ cmd: "ai_object", points, ...(box ? { box } : {}), ...(inset === false ? { inset } : {}) }, backdrop, pixels),
+  ai_mask: ({ kind, range, inset, backdrop, pixels }) =>
+    aiOutline({ cmd: "ai_mask", kind, ...(range ? { range } : {}), ...(inset === false ? { inset } : {}) }, backdrop, pixels),
   ai_depth: ({ size }) => onEngineThread({ cmd: "ai_depth", size }),
   // on the export thread
   hdr_merge: ({ imgids, align }) => requestTagged({ cmd: "hdr_merge", imgids, align }),

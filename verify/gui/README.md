@@ -41,6 +41,15 @@ batch paste, Previous, undo/redo and saved-mask reopening. When using a developm
 engine, set `DT_ORT_LIBRARY` to its installed ONNX Runtime library if that library
 is outside the engine's normal search path. The report records this selection.
 
+The `pixel-mask-select`, `pixel-mask-subtract`, `pixel-mask-persist` (suite
+`pixel-masks`) and `pixel-mask-darktable` cases use the same model for AI masks
+stored as pixels. `--fixture fur` is a synthetic body with fine strands for the
+soft-edge check. For `pixel-mask-darktable` the runner writes, before launch, an XMP and `.dtdata`
+beside a copy of the launch photo (`darktable-object.<ext>`) with
+`verify/gui/support/pixel-object-fixture.py` (an object without an Immage
+recipe, as darktable's own tool leaves it). All four are written but not yet
+run live; the engine half is `verify/pixel-masks.py`.
+
 The `batch-denoise` case uses a configured Bayer RAW and the installed model in
 `build/ai-models/rawdenoise-nind/`. It copies two RAWs and the bundled JPEG,
 previews a RAW through the Library menu, and checks that batch progress and both

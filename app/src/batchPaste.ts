@@ -5,7 +5,7 @@ import { Session, instanceKey, mapOpOf } from "./session";
 import { CONVERSIONS, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules } from "./manifest";
 import { filterValuesForPhoto } from "./pasteDefaults";
 import { withModel } from "./aiModel";
-import { NO_REFINE, type ObjectShape, type Backdrop, type Mask } from "./masks";
+import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
 import { commands, type PasteUpdate } from "./commands";
 import { anchored, cameraUsedAutoWB, neutralize, whitePatch, wbConverged, WB_REFINEMENTS } from "./wb";
 
@@ -94,16 +94,25 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
     const model = kind === "depth" ? "mask-depth-da2-small" : kind === "object" ? "mask-object-sam21-small"
       : kind === "subject" || kind === "background" ? "mask-subject-birefnet-lite" : "mask-scene-segformer-b2";
     try {
-      const select = () => kind === "depth" ? commands.aiMask(kind, shape.depth!, null, null)
+      const select = () => kind === "depth" ? commands.aiMask(kind, shape.depth!, null, null, null)
         : kind === "object"
-          ? commands.aiObject(recipe!.points ?? [], recipe!.box ?? null, recipe!.inset, recipe!.backdrop)
-          : commands.aiMask(kind, null, recipe!.inset, recipe!.backdrop);
-      const reply = await withModel(model, select) as ObjectShape["paths"] | { paths: ObjectShape["paths"]; backdrop: Backdrop | null };
+          ? commands.aiObject(recipe!.points ?? [], recipe!.box ?? null, recipe!.inset, recipe!.backdrop, true)
+          : commands.aiMask(kind, null, recipe!.inset, recipe!.backdrop, true);
+      const reply = await withModel(model, select) as ObjectShape["paths"]
+        | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels?: PixelRef | null };
       const paths = Array.isArray(reply) ? reply : reply.paths;
       if (!paths.length) throw Error("nothing found");
-      const { backdrop: oldBackdrop, ...rest } = shape;
+      // the source photo's stored pixels stay with it. the engine stored this
+      // photo's own (its `.dtdata`, written while the target is open) unless it
+      // found a backdrop, which stays paths with the feather paths take
+      const { backdrop: oldBackdrop, pixels: _pixels, missing: _missing, ...rest } = shape;
       const backdrop = Array.isArray(reply) ? null : reply.backdrop;
-      m.shapes[i] = { ...rest, paths, ...(backdrop && { backdrop: { ...backdrop, off: oldBackdrop?.off } }) };
+      const pixels = Array.isArray(reply) ? null : reply.pixels;
+      if (_pixels !== undefined || pixels) delete rest.feather;
+      // a pixel source's feather is the blur its owner chose, kept; a traced
+      // source's is a path border, which a pixel mask does not take
+      m.shapes[i] = { ...rest, paths, ...(backdrop && { backdrop: { ...backdrop, off: oldBackdrop?.off } }),
+        ...(pixels && { pixels, feather: _pixels !== undefined ? shape.feather ?? 0 : 0 }) };
     } catch (e) { throw Error(`AI mask "${m.name}": ${e}`); }
   }
   return result;

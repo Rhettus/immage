@@ -35,6 +35,7 @@ test('semantic and depth components select their own models and retain mask sett
     const model=kind==='depth'?'mask-depth-da2-small':kind==='subject'?'mask-subject-birefnet-lite':'mask-scene-segformer-b2';
     assert.equal(calls[0].args.id,model);assert.equal(calls[1].cmd,'ai_mask');assert.equal(calls[1].args.kind,kind);
     if(kind==='depth')assert.deepEqual(calls[1].args.range,[.2,.7]);
+    assert.equal(calls[1].args.pixels,kind==='depth'?null:true,'pixels for every kind but depth');
     const expected=structuredClone(clip);expected.masks[0].shapes[0].paths=paths;assert.deepEqual(result,expected);
     assert.deepEqual(clip.masks[0].shapes[0].paths,[],'clipboard remains immutable');
   }
@@ -45,8 +46,31 @@ test('object prompts replay and backdrop is regenerated while its off setting su
   const ai={kind:'object',points:[[.3,.4,1],[.8,.6,0]],box:[.2,.1,.9,.8],inset:true,backdrop:true};
   const clip=make({type:'object',paths:[],ai,backdrop:{range:[0,0,0,0],paths:[],off:true}});
   const result=await recalculateAiMasks(clip);
-  assert.deepEqual(calls[1],{cmd:'ai_object',args:{points:ai.points,box:ai.box,inset:true,backdrop:true}});
+  assert.deepEqual(calls[1],{cmd:'ai_object',args:{points:ai.points,box:ai.box,inset:true,backdrop:true,pixels:true}});
   assert.deepEqual(result.masks[0].shapes[0].backdrop,{...backdrop,off:true});
+});
+test('pasted AI masks take the target\'s own stored pixels, with no feather',async()=>{
+  const pixels={entry:'mask-new.png',width:64,height:48,bpc:8,producer:'sam'};
+  const old={entry:'mask-src.png',width:64,height:48,bpc:8,producer:'sam'};
+  for(const [cmd,ai] of [['ai_object',{kind:'object',points:[[.3,.4,1]],inset:true,backdrop:false}],['ai_mask',{kind:'sky',inset:true,backdrop:false}]]) {
+    const calls=[];globalThis.aiInvoke=async(c,args)=>{calls.push({cmd:c,args});return c===cmd?{paths,backdrop:null,pixels}:undefined;};
+    const clip=make({type:'object',paths:[],ai,pixels:old,feather:0,missing:true});
+    const shape=(await recalculateAiMasks(clip)).masks[0].shapes[0];
+    assert.equal(calls[1].args.pixels,true);
+    assert.deepEqual(shape.pixels,pixels,'the target\'s entry, not the source\'s');
+    assert.equal(shape.feather,0);assert.equal('missing' in shape,false);assert.deepEqual(shape.paths,paths);
+  }
+  // a copied pixel mask (pixels: null, as Copy Settings leaves it) keeps its feather on the target
+  globalThis.aiInvoke=async c=>c==='ai_mask'?{paths,backdrop:null,pixels}:undefined;
+  const kept=(await recalculateAiMasks(make({type:'object',paths:[],ai:{kind:'sky',inset:true,backdrop:false},pixels:null,feather:.02}))).masks[0].shapes[0];
+  assert.deepEqual(kept.pixels,pixels);assert.equal(kept.feather,.02);
+  // a traced source's feather is a path border: a pixel reply starts at 0
+  const fresh=(await recalculateAiMasks(make({type:'object',paths:[],ai:{kind:'sky',inset:true,backdrop:false},feather:.03}))).masks[0].shapes[0];
+  assert.equal(fresh.feather,0);
+  // a reply without pixels (a backdrop, or no sidecar write) is traced paths with the default feather
+  globalThis.aiInvoke=async c=>c==='ai_mask'?{paths,backdrop:null,pixels:null}:undefined;
+  const traced=(await recalculateAiMasks(make({type:'object',paths:[],ai:{kind:'sky',inset:true,backdrop:false},pixels:old,feather:0}))).masks[0].shapes[0];
+  assert.equal('pixels' in traced,false);assert.equal('feather' in traced,false);
 });
 test('legacy rejection, no-op clips, empty selections and inference errors',async()=>{
   assert.throws(()=>validateAiPaste(make({type:'object',paths})),/recreate it on the source/);

@@ -46,7 +46,7 @@ for (let i = 0; i < args.length; i++) {
   else throw Error(`Unknown argument: ${args[i]}`);
 }
 const selectedCases = resolveCases(selected);
-if (!['configured','landscape','portrait','endpoints','negative','checker','camera-a','camera-b','camera-missing','hostile'].includes(fixtureName)) throw Error('Unknown synthetic fixture');
+if (!['configured','landscape','portrait','endpoints','negative','fur','checker','camera-a','camera-b','camera-missing','hostile'].includes(fixtureName)) throw Error('Unknown synthetic fixture');
 const id = `${new Date().toISOString().replaceAll(':', '-')}_${git('rev-parse', '--short', 'HEAD')}_${randomUUID().slice(0, 8)}`;
 const out = join(root, 'verify/results/gui', id);
 await mkdir(out, { recursive: true });
@@ -304,7 +304,9 @@ try {
       join(profile, 'config', 'darktable', 'data.db')], { stdio: 'pipe' });
     report.agxFixture = 'Generated AgX v8 database: user preset plus excluded builtin and non-AgX rows';
   }
-  if (selectedCases.includes('ai-mask-paste')) {
+  const pixelMaskCases = ['pixel-mask-select', 'pixel-mask-subtract', 'pixel-mask-persist', 'pixel-mask-darktable'];
+  const pixelMask = pixelMaskCases.some(c => selectedCases.includes(c));
+  if (selectedCases.includes('ai-mask-paste') || pixelMask) {
     const { cp } = await import('node:fs/promises');
     const model = 'mask-object-sam21-small';
     await cp(join(root,'build/ai-models',model),join(profile,'data','app.immage','models',model),{recursive:true,dereference:true});
@@ -326,11 +328,24 @@ try {
     await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
     report.batchDenoiseFixture = { extension: ext, model };
   }
-  if (selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste')) {
-    if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('batch-paste requires a JPEG fixture');
-    for (const name of ['batch-target-1.jpg', 'batch-target-2.jpg', 'batch-untouched.jpg'])
-      await copyFile(copiedFixture, join(fixtures, name));
-    report.batchFixtures = ['batch-target-1.jpg', 'batch-target-2.jpg', 'batch-untouched.jpg'];
+  if (selectedCases.includes('pixel-mask-darktable')) {
+    // a copy of the launch photo carries an XMP and .dtdata whose mask holds an object darktable made (no Immage
+    // recipe); a copy, so that no other case sees that mask
+    const object = join(fixtures, 'darktable-object' + extname(copiedFixture));
+    await copyFile(copiedFixture, object);
+    try { execFileSync('python3', ['-I', join(root, 'verify/gui/support/pixel-object-fixture.py'), object], { stdio: 'pipe' }); }
+    catch (e) { throw new Blocked(`pixel-mask-darktable fixture: ${String(e.stderr ?? e.message).trim()}`); }
+    report.pixelObjectFixture = 'Sidecars written by verify/gui/support/pixel-object-fixture.py';
+  }
+  if (selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste') || pixelMask) {
+    const batch = selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste');
+    if (batch && !/\.jpe?g$/i.test(copiedFixture)) throw Error('batch-paste requires a JPEG fixture');
+    // the pixel-mask cases only switch photos, so another fixture (fur) gets copies of its own kind;
+    // pixel-mask-persist switches to batch-untouched.jpg, so it runs on a JPEG fixture
+    const ext = /\.jpe?g$/i.test(copiedFixture) ? '.jpg' : extname(copiedFixture);
+    const names = ['batch-target-1', 'batch-target-2', 'batch-untouched'].map(n => n + ext);
+    for (const name of names) await copyFile(copiedFixture, join(fixtures, name));
+    report.batchFixtures = names;
   }
   if (selectedCases.includes('advanced-sync')) {
     if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('advanced-sync requires a JPEG fixture');

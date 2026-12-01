@@ -47,8 +47,14 @@ export type Backdrop = { range: [number, number, number, number]; paths: ObjectP
                          off?: boolean };
 export type AiRecipe = { kind: string; points?: [number, number, number][];
                          box?: [number, number, number, number]; inset: boolean; backdrop: boolean };
+// a mask stored in the photo's .dtdata sidecar as a darktable pixel form, which
+// the engine writes when the model runs (ai.c, _pixels_json): its soft edge
+// (hair, fur) is kept where traced paths would round it. `paths` is then only
+// a coarse outline for the overlay and the panel; `missing` is set when the
+// sidecar's entry cannot be found, which leaves the object out of the mask
+export type PixelRef = { entry: string; width: number; height: number; bpc: number; producer: string };
 export type ObjectShape = { type: "object"; paths: ObjectPath[]; ai?: AiRecipe; depth?: [number, number]; feather?: number;
-                            backdrop?: Backdrop } & Mode;
+                            backdrop?: Backdrop; pixels?: PixelRef | null; missing?: boolean } & Mode;
 // a mask darktable made from pixels (an AI object) or another module's raster
 // mask: kept as it is and listed, never drawn or edited here; its pixels belong
 // to this photo's sidecar, so it is not copied to other photos

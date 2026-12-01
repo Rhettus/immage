@@ -3089,6 +3089,9 @@ gboolean session_save(char **err)
   }
   dt_mipmap_cache_remove(_s.imgid);
   _s.unsaved = FALSE;
+  // no sweep of the sidecar's pixel-mask entries here: the page's undo stack
+  // survives saves and may restore a mask that names an older entry. the page
+  // asks (dtdata_sweep) once it has dropped those steps
   return TRUE;
 }
 

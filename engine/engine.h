@@ -605,6 +605,9 @@ gpointer ai_idle_watch(gpointer data);
 void ai_run(gpointer data, gpointer user_data);
 void ai_wait(void);
 gboolean ai_select(JsonObject *req, JsonBuilder *b, char **err);
+void ai_sweep(const dt_imgid_t imgid);
+void ai_outline_json(JsonBuilder *b, const char *member, const float *mask, const int w, const int h,
+                     void (*xf)(float, float, float *, float *));
 void ai_denoise_forget(void);
 void ai_forget_image(const dt_imgid_t imgid);
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,

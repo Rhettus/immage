@@ -103,6 +103,7 @@ jobs:
           node --test \
             verify/agx-profiles.test.mjs \
             verify/ai-mask-paste.test.mjs \
+            verify/pixel-mask-page.test.mjs \
             verify/batch-reset.test.mjs \
             verify/blocking-commands.test.mjs \
             verify/chord-actions.test.mjs \
