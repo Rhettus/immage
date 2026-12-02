@@ -61,8 +61,9 @@ const journal = new Journal(out);
 journal.checkpoint(report);
 let monitor, monitoring = false, resourceFailure, driverStart;
 let driver, processDriver, lock, logHandle, acquired = false;
-// morfphoto-mirror only: a scratch tree on the 9p host share, and a private
-// session bus and keychain so the API key Save never reaches the user's own.
+// morfphoto-mirror: a scratch tree on the 9p host share, and (with
+// morfphoto-prefs) a private session bus and keychain so a saved API key never
+// reaches the user's own.
 // Everything here is this run's own: the daemons are its children (each in its
 // own process group) and only the one scratch tree and bus folder are removed.
 const SCRATCH_PREFIX = '/mnt/mac/.immage-gui-test-';
@@ -562,6 +563,9 @@ try {
     journal.checkpoint(report);
     await startPrivateKeychain(profile, out);
   }
+  // morfphoto-prefs saves its API key as the field is left: the same private
+  // keychain, so the key never replaces the user's own Accelerator key
+  if (selectedCases.includes('morfphoto-prefs') && !mirrorRun.address) await startPrivateKeychain(profile, out);
   if (selectedCases.includes('rename-photos')) {
     const { renameFixtures } = await import('./specs/rename-photos.mjs');
     report.renameFixtures = await renameFixtures(fixtures, copiedFixture);

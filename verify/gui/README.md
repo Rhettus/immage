@@ -647,7 +647,10 @@ starts its own `dbus-daemon --session` on a socket in a private temp folder and
 `gnome-keyring-daemon --foreground --components=secrets --unlock` (empty password
 on stdin) as its own children, and hands the app only that
 `DBUS_SESSION_BUS_ADDRESS`, so saving the API key never reaches the user's
-keyring; either daemon failing to start makes the case Blocked. The case waits
+keyring; either daemon failing to start makes the case Blocked.
+`morfphoto-prefs` gets the same private bus and keychain whenever it is
+selected (including in `all`), because leaving its API key field saves the
+key. The mirror case waits
 for the 60 s sync tick twice, so allow about five minutes. It runs alone, after
 startup, and is left out of `all`:
 `node verify/gui/run.mjs --config verify/gui/local.json --case morfphoto-mirror`.

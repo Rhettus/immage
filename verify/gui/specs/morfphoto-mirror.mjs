@@ -3,7 +3,7 @@
 // a fake morfPhoto server on loopback (node:http, below) serves five photos and
 // a change feed, and the share is a scratch folder on the 9p host share
 // (/mnt/mac/.immage-gui-test-<run id>/photos, made and removed by run.mjs, which
-// also gives the app a private keychain so the API key Save never touches the
+// also gives the app a private keychain so saving the API key never touches the
 // user's). The same names sit in a plain local twin beside the run's fixtures.
 //
 // Steps: (a) Preferences > Immage Accelerator, the Local catalog card fills;
@@ -186,7 +186,6 @@ const count = (t, selector) => t.driver.observe(s => document.querySelectorAll(s
 const row = path => `.folder-row[data-folder-path=${JSON.stringify(path)}]`;
 const cells = '.filmstrip.grid .thumb[data-imgid]';
 const field = label => `.prefs input[aria-label=${JSON.stringify(label)}]`;
-const SAVE = '.prefs [data-pref-label="Connection"] button:nth-child(2)';
 const pop = '.find-pop';
 const searchIn = `${pop} select[aria-label="Search in"]`;
 const titles = t => t.driver.observe(s => [...document.querySelectorAll(s)].map(e => e.title).sort(), cells);
@@ -227,8 +226,10 @@ async function openAcceleratorTab(t) {
   await t.driver.point(tab.x, tab.y);
   await until(() => present(t, field('Server URL')), 'the Immage Accelerator settings');
 }
+// the settings save as they change: Tab leaves the field just typed in, which
+// saves it (typing cleared the last status, so the next one is this save's)
 async function savePrefs(t) {
-  await click(t, SAVE);
+  await t.driver.keys('\uE004');
   const text = await until(() => t.driver.observe(() => document.querySelector('.prefs .prefs-status')?.textContent.trim() ?? ''),
     'the save result', 20000);
   if (/Could not save/.test(text)) throw new Blocked(`the settings could not be saved (private keychain?): ${text}`);
@@ -329,7 +330,7 @@ export async function morfphotoMirror(t) {
     const twinBefore = await snapshot(twin);
     t.measure({ name: 'fake-server', url: fake.url, share, twin: basename(twin), photos: files.length, camera });
 
-    // a. Preferences > Immage Accelerator: the mapping, the key, Enable, Save; the Local catalog card fills
+    // a. Preferences > Immage Accelerator: the mapping, the key, Enable (saved as they change); the Local catalog card fills
     await openAcceleratorTab(t);
     await typeInto(t, 'Server URL', fake.url);
     await typeInto(t, 'Folder on the server', SERVER_ROOT);
