@@ -13,6 +13,9 @@ type Status = Awaited<ReturnType<typeof commands.morfPhotoStatus>>;
 type Settings = Required<Status["settings"]>;
 
 let thumbnailSave: ReturnType<typeof commands.morfPhotoSetSyncThumbnails> | undefined;
+// settings saves in order; outlives the tab, so one made as Preferences
+// closes finishes before the tab reads the settings again
+let saves: Promise<void> = Promise.resolve();
 
 function formSettings({ enabled = false, url = "", serverPath = "", localPath = "", syncThumbnails = false }: Status["settings"]): Settings {
   return { enabled, url, serverPath, localPath, syncThumbnails };
@@ -43,8 +46,8 @@ export function MorfPhotoPrefs() {
 
   useEffect(() => {
     let mounted = true;
-    // This tab can be reopened while its previous save is still in flight.
-    void Promise.resolve(thumbnailSave).catch(() => {}).then(commands.morfPhotoStatus).then(status => {
+    // This tab can be reopened while its previous saves are still in flight.
+    void Promise.all([Promise.resolve(thumbnailSave).catch(() => {}), saves]).then(commands.morfPhotoStatus).then(status => {
       if (!mounted) return;
       setSaved(status);
       setForm(formSettings(status.settings));
@@ -58,7 +61,6 @@ export function MorfPhotoPrefs() {
   // the folder picker save at once, text fields when they lose focus, and
   // whatever is still waiting when Preferences closes. Saves run one after
   // another, so the last edit is the one stored.
-  const queue = useRef<Promise<void>>(Promise.resolve());
   const savedRef = useRef(saved);
   savedRef.current = saved;
   const pending = useRef({ form, key });
@@ -79,7 +81,7 @@ export function MorfPhotoPrefs() {
     const unchanged = !keyText && (Object.keys(settings) as (keyof Settings)[]).every(name => settings[name] === current[name]);
     if (snapshot === sent.current || (unchanged && !sent.current)) return;
     sent.current = snapshot;
-    queue.current = queue.current.then(async () => {
+    saves = saves.then(async () => {
       try {
         await commands.morfPhotoSave(settings, keyText || null);
         const status = await commands.morfPhotoStatus();
@@ -148,7 +150,7 @@ export function MorfPhotoPrefs() {
         setMessage({ text: t("morfphoto.testPassed") });
         return;
       }
-      await queue.current;
+      await saves;
       await commands.morfPhotoForget();
       const status = await commands.morfPhotoStatus();
       setSaved(status);
