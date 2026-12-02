@@ -94,6 +94,7 @@ import { findFolderReturn } from './specs/find-folder-return.mjs';
 import { newPhotoDefaults } from './specs/new-photo-defaults.mjs';
 import { findLive, findNoClip, findPanelMemory, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
 import { wheelUndo } from './specs/wheel-undo.mjs';
+import { adjustMode } from './specs/adjust-mode.mjs';
 import { historyPaint, historyRowActions } from './specs/history-paint.mjs';
 import { libraryVideo } from './specs/library-video.mjs';
 import { cullingPanel } from './specs/culling-panel.mjs';
@@ -140,6 +141,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'pick-flag': pickFlag,
   'photo-marks': photoMarks,
   'wheel-undo': wheelUndo,
+  'adjust-mode': adjustMode,
   'move-photos': movePhotos,
   'move-folders': moveFolders,
   'rename-photos': renamePhotos,
