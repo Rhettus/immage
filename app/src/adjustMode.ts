@@ -6,21 +6,24 @@
 // here (the key table, step math, typed values); App wires them to `change`.
 
 // the letters, in the order the bar and the Shortcuts dialog list them; the
-// ids are Simple controls (manifest.ts)
+// ids are Simple controls (manifest.ts). `step` is one wheel notch or arrow
+// press, in the slider's own units, or its track positions when it has a
+// `slider` mapping (Temp: 10 of 1000, even in mireds). The sliders' own
+// resolution (0.01 EV) is far too fine to reach a change by keyboard
 export const ADJUST_KEYS = [
-  { code: "KeyE", id: "exposure" },
-  { code: "KeyC", id: "contrast" },
-  { code: "KeyH", id: "highlights" },
-  { code: "KeyS", id: "shadows" },
-  { code: "KeyW", id: "whites" },
-  { code: "KeyB", id: "blacks" },
-  { code: "KeyT", id: "temp" },
-  { code: "KeyN", id: "tint" },
-  { code: "KeyV", id: "vibrance" },
-  { code: "KeyA", id: "saturation" },
-  { code: "KeyL", id: "clarity" },
-  { code: "KeyX", id: "texture" },
-  { code: "KeyD", id: "dehaze" },
+  { code: "KeyE", id: "exposure", step: 0.1 },
+  { code: "KeyC", id: "contrast", step: 5 },
+  { code: "KeyH", id: "highlights", step: 5 },
+  { code: "KeyS", id: "shadows", step: 5 },
+  { code: "KeyW", id: "whites", step: 5 },
+  { code: "KeyB", id: "blacks", step: 5 },
+  { code: "KeyT", id: "temp", step: 10 },
+  { code: "KeyN", id: "tint", step: 5 },
+  { code: "KeyV", id: "vibrance", step: 5 },
+  { code: "KeyA", id: "saturation", step: 5 },
+  { code: "KeyL", id: "clarity", step: 5 },
+  { code: "KeyX", id: "texture", step: 5 },
+  { code: "KeyD", id: "dehaze", step: 5 },
 ] as const;
 
 // the letter shown for a code ("KeyE" -> "E")
@@ -29,7 +32,7 @@ export const adjustLetter = (code: string) => code.replace(/^Key/, "");
 export const adjustIdForCode = (code: string): string | null =>
   ADJUST_KEYS.find((k) => k.code === code)?.id ?? null;
 
-// the same factor Shift-drag uses on a slider (Controls.tsx startFine)
+// Shift: a tenth of a step, never finer than the slider itself
 export const FINE_FACTOR = 0.1;
 export const COARSE_FACTOR = 10;
 
@@ -42,11 +45,25 @@ const decimals = (n: number) => {
 
 export const clampTo = (c: { min: number; max: number }, v: number) => Math.min(c.max, Math.max(c.min, v));
 
-// one step up or down from `value`, `mult` steps long, without float noise
-export function adjustStep(c: { min: number; max: number; step: number }, value: number, dir: 1 | -1, mult = 1): number {
-  const step = c.step * mult;
-  const next = value + dir * step;
-  return clampTo(c, Number(next.toFixed(Math.min(10, decimals(c.step) + (mult < 1 ? 1 : 0) + 1))));
+type Stepped = {
+  id: string; min: number; max: number; step: number;
+  slider?: { min: number; max: number; step: number; toPos: (v: number) => number; fromPos: (p: number) => number };
+};
+
+// one step up or down from `value`, `mult` steps long, without float noise.
+// A slider with a `slider` mapping steps along its track, so Temp moves as
+// evenly as dragging it does
+export function adjustStep(c: Stepped, value: number, dir: 1 | -1, mult = 1): number {
+  const unit = c.slider?.step ?? c.step;
+  const base = ADJUST_KEYS.find((k) => k.id === c.id)?.step ?? unit;
+  const step = Math.max(unit, base * mult);
+  const places = Math.min(10, decimals(unit) + 1);
+  if (c.slider) {
+    const s = c.slider;
+    const pos = Math.min(s.max, Math.max(s.min, s.toPos(value) + dir * step));
+    return clampTo(c, Number(s.fromPos(Number(pos.toFixed(places))).toFixed(decimals(c.step))));
+  }
+  return clampTo(c, Number((value + dir * step).toFixed(places)));
 }
 
 // the keys that build a typed value

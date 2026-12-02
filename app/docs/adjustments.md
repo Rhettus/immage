@@ -58,8 +58,9 @@ cannot be reassigned. With the panel open, the picked slider is outlined
 and scrolled into view.
 
 **Change it** with the mouse wheel over the photo or the Up and Down
-arrows, one step at a time. Hold Shift for a tenth of a step; Page Up and
-Page Down move ten steps. To set an exact value, type digits (with . or ,
+arrows, one step at a time: 0.1 EV for Exposure, 5 for the other sliders,
+and for Temp a hundredth of its slider. Hold Shift for a tenth of a step;
+Page Up and Page Down move ten steps. To set an exact value, type digits (with . or ,
 and a leading - for a negative), then press Enter. Backspace resets the
 slider to its default. Esc cancels a typed value; a second Esc leaves the
 mode. A run of wheel or arrow changes is one step in Undo.

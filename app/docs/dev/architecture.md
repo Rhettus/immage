@@ -917,7 +917,8 @@ current instance. `presetLabel` formats built-in names for display. The pump rel
 a preset or restore, since darktable relabels the instance from its preset.
 
 [adjustMode.ts](../../src/adjustMode.ts) holds the adjust mode's pure helpers:
-`ADJUST_KEYS` (letter to slider id), `adjustIdForCode`, `adjustStep` with
+`ADJUST_KEYS` (letter to slider id and its keyboard step), `adjustIdForCode`,
+`adjustStep` (along the track for a control with a `slider` mapping) with
 `FINE_FACTOR` and `COARSE_FACTOR`, and the typed-value parsing (`isTypedKey`,
 `typedAfter`, `parseTyped`). [AdjustBar.tsx](../../src/AdjustBar.tsx) draws the
 bar at the photo's bottom edge. App.tsx owns the mode state, key and wheel

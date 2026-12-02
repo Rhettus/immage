@@ -48,14 +48,14 @@ export async function adjustMode(t) {
     await until(async () => (await bar(t))?.value !== null && /Exposure/.test((await bar(t)).text), 'bar shows Exposure');
     assert((await bar(t)).value === (await t.driver.observe(inspect, SELECTOR)).displayed, 'bar value matches the panel value');
 
-    // ArrowUp three times: +0.03, one key at a time so none is dropped
+    // ArrowUp three times: +0.30 (a step is 0.1 EV), one key at a time so none is dropped
     for (let i = 1; i <= 3; i++) {
       await t.driver.keys(UP);
-      await waitExposure(t, i * 0.01, `ArrowUp ${i}`);
+      await waitExposure(t, i * 0.1, `ArrowUp ${i}`);
     }
     const panel = await t.driver.observe(inspect, SELECTOR);
     assert.equal((await bar(t)).value, panel.displayed, 'bar and panel show the same value');
-    assert.equal(panel.displayed, '+0.03', 'displayed Exposure is +0.03');
+    assert.equal(panel.displayed, '+0.30', 'displayed Exposure is +0.30');
 
     // wheel over the photo: one notch up is a step, and the photo does not zoom
     const zoomOf = () => t.driver.observe(() => document.querySelector('main.viewer')?.className.match(/zoom-\w+/)?.[0]);
@@ -63,9 +63,9 @@ export async function adjustMode(t) {
     const v = await t.driver.observe(inspect, 'main.viewer');
     await t.driver.wheel(v.x, v.y - v.bounds.height * 0.25, -50);
     let after;
-    await until(async () => (after = await exposure(t)) > 0.03 + 0.001, 'wheel raises Exposure');
-    t.measure({ name: 'wheel notch', steps: Math.round((after - 0.03) / 0.01) });
-    assert(after - 0.03 < 0.0351, `one notch is at most three steps, got ${after - 0.03}`);
+    await until(async () => (after = await exposure(t)) > 0.3 + 0.001, 'wheel raises Exposure');
+    t.measure({ name: 'wheel notch', steps: Math.round((after - 0.3) / 0.1) });
+    assert(after - 0.3 < 0.351, `one notch is at most three steps, got ${after - 0.3}`);
     assert.equal(await zoomOf(), zoomBefore, 'the wheel did not zoom the photo');
 
     // a typed value applies on Enter
