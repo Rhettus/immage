@@ -190,6 +190,11 @@ caching local EXIF/XMP metadata for local filters). Precedence per folder is
 **Immage Accelerator**, then **Immich**, then **local CLIP**; if Immich does not answer
 or has Smart Search turned off, Immage falls through immediately to local CLIP.
 
+**Show more like this** also asks Immich, ranking by the photo itself: on an
+Immich result, or on a photo of a mapped folder that Immich has indexed (found
+by its path). The photo is left out of the results. A photo Immich does not have,
+or an Immich server too old to rank by a photo, leaves Immich out of the results.
+
 Use **Rating & flags** to set a minimum star rating with Smart search.
 Immage Accelerator applies that filter for folders it covers. For
 Immich-backed folders, Immich returns a single ranked batch of up to 1,000

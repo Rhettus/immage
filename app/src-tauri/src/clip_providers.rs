@@ -149,6 +149,18 @@ pub fn morf_photo_clip_serving(metrics: &Value) -> bool {
     true
 }
 
+/// Whether the Accelerator takes a query vector and serves photo embeddings
+/// (`semantic_vector`) of the model this build embeds with, so that a vector
+/// made here ranks its photos. An older server lacks the flag; a different
+/// `model_revision` would compare vectors from different models.
+pub fn morf_photo_semantic_vector(metrics: &Value) -> bool {
+    let Some(clip) = metrics.get("clip") else {
+        return false;
+    };
+    clip.get("semantic_vector").and_then(Value::as_bool) == Some(true)
+        && clip.get("model_revision").and_then(Value::as_str) == Some(crate::clip_models::REVISION)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LibraryScopePlan {
     /// Distinct roots/subtrees handled by morfPhoto CLIP.
@@ -832,6 +844,23 @@ mod tests {
             inverted.for_path(Path::new("/nas/sub/a.orf")),
             ClipProvider::MorfPhoto
         );
+    }
+
+    #[test]
+    fn semantic_vector_needs_the_server_flag_and_this_model() {
+        let rev = crate::clip_models::REVISION;
+        assert!(!morf_photo_semantic_vector(&json!({})));
+        assert!(!morf_photo_semantic_vector(&json!({"clip": {"state": "idle"}})));
+        assert!(!morf_photo_semantic_vector(&json!({"clip": {"semantic_vector": true}})));
+        assert!(!morf_photo_semantic_vector(
+            &json!({"clip": {"semantic_vector": true, "model_revision": "other"}})
+        ));
+        assert!(!morf_photo_semantic_vector(
+            &json!({"clip": {"semantic_vector": false, "model_revision": rev}})
+        ));
+        assert!(morf_photo_semantic_vector(
+            &json!({"clip": {"semantic_vector": true, "model_revision": rev}})
+        ));
     }
 
     #[test]

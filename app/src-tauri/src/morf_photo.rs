@@ -376,6 +376,13 @@ fn clean_server(path: &str) -> bool {
         && !path.split('/').any(|part| part == "." || part == "..")
 }
 
+/// The query of a "Show more like this" search: a photo's embedding, and the
+/// server path of the photo to leave out.
+pub(crate) struct SeedQuery<'a> {
+    pub vector: &'a [f32],
+    pub exclude_path: Option<&'a str>,
+}
+
 impl Config {
     pub(crate) fn endpoint(&self) -> Result<Url, String> {
         let mut url = Url::parse(self.url.trim()).map_err(|_| "Invalid Immage Accelerator server URL")?;
@@ -1183,10 +1190,86 @@ impl Config {
         self.semantic_with_api(folder, args, &mut self.client(None)?)
     }
 
+    /// Rank the folder's photos by a query vector ("Show more like this"),
+    /// leaving `seed.exclude_path` out. Only for a server that took the vector
+    /// (`morf_photo_semantic_vector`): an older one would read the missing text
+    /// as an empty query.
+    pub(crate) fn semantic_seeded(
+        &self,
+        folder: &Path,
+        args: &crate::local_search::LocalSearchArgs,
+        seed: &SeedQuery,
+    ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
+        self.semantic_inner(folder, args, Some(seed), &mut self.client(None)?)
+    }
+
+    /// The stored embedding of a photo on the server, to rank by when the local
+    /// index has none. `None` when the server cannot give one: it is too old or
+    /// embeds with another model, or has not analyzed the photo.
+    pub(crate) fn seed_embedding(&self, seed: &Path, metrics: &Value) -> Result<Option<Vec<f32>>, String> {
+        self.seed_embedding_with_api(seed, metrics, &mut self.client(None)?)
+    }
+
+    fn seed_embedding_with_api(
+        &self,
+        seed: &Path,
+        metrics: &Value,
+        api: &mut Api,
+    ) -> Result<Option<Vec<f32>>, String> {
+        #[derive(Deserialize)]
+        struct Reply {
+            vector: Vec<f32>,
+            model_revision: String,
+        }
+        if !crate::clip_providers::morf_photo_semantic_vector(metrics) {
+            return Ok(None);
+        }
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["search", "embedding"]);
+        let payload = json!({ "path": self.server_folder(seed)? });
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .post(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .timeout(REQUEST_TIMEOUT)
+                    .json(&payload)
+            })
+            .map_err(|_| "Immage Accelerator embedding request failed")?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let body = read_response_body(response, 64 * 1024).unwrap_or_default();
+            if String::from_utf8_lossy(&body).contains("seed-not-indexed") {
+                return Ok(None);
+            }
+            return Err(format!("HTTP {status}"));
+        }
+        let body = read_response_body(response, MAX_PAGE_BYTES)?;
+        let reply: Reply = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+        if reply.model_revision != crate::clip_models::REVISION {
+            return Ok(None);
+        }
+        crate::local_search::validate_vector(&reply.vector)?;
+        Ok(Some(reply.vector))
+    }
+
     fn semantic_with_api(
         &self,
         folder: &Path,
         args: &crate::local_search::LocalSearchArgs,
+        api: &mut Api,
+    ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
+        self.semantic_inner(folder, args, None, api)
+    }
+
+    fn semantic_inner(
+        &self,
+        folder: &Path,
+        args: &crate::local_search::LocalSearchArgs,
+        seed: Option<&SeedQuery>,
         api: &mut Api,
     ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
         use crate::local_search::{LocalHit, LocalPage};
@@ -1215,7 +1298,7 @@ impl Config {
             .as_deref()
             .map(|cursor| cursor.strip_prefix("morfphoto:").ok_or("Local search cursor"))
             .transpose()?;
-        let payload = json!({
+        let mut payload = json!({
             "text": args.text, "folder_path": self.server_folder(folder)?,
             "recursive": args.recursive, "size": args.size, "next": next,
             "filters": {
@@ -1227,6 +1310,13 @@ impl Config {
                 "taken_from": f.taken_from, "taken_to": f.taken_to,
             }
         });
+        if let Some(seed) = seed {
+            payload.as_object_mut().map(|p| p.remove("text"));
+            payload["vector"] = json!(seed.vector);
+            if let Some(path) = seed.exclude_path {
+                payload["exclude_path"] = json!(path);
+            }
+        }
         let response = api
             .send_authed(|api| {
                 api.client
@@ -2244,6 +2334,108 @@ mod tests {
             assert_eq!(page.next.as_deref(), Some("morfphoto:second"));
             assert_eq!((indexed, eligible), (10, 12));
         }
+    }
+
+    fn unit_vector() -> Vec<f32> {
+        let mut v = vec![0.0f32; 512];
+        v[0] = 1.0;
+        v
+    }
+
+    #[test]
+    fn semantic_seeded_sends_the_vector_and_excluded_path_without_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = mockito::Server::new();
+        let config = Config {
+            url: server.url(),
+            server_path: "/photos".into(),
+            local_path: folder.path().to_str().unwrap().into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        let args = crate::local_search::LocalSearchArgs {
+            seed_path: Some(folder.path().join("a.jpg").to_str().unwrap().into()),
+            ..Default::default()
+        };
+        let vector = unit_vector();
+        let request = server
+            .mock("POST", "/api/v1/search/semantic")
+            .match_body(mockito::Matcher::PartialJson(json!({
+                "vector": vector, "exclude_path": "/photos/a.jpg", "folder_path": "/photos",
+            })))
+            .match_request(|req| !req.utf8_lossy_body().unwrap().contains(r#""text""#))
+            .with_body(r#"{"items":[],"next":null,"revision":"rev","indexed":1,"eligible":1}"#)
+            .create();
+        let seed = SeedQuery { vector: &vector, exclude_path: Some("/photos/a.jpg") };
+        config
+            .semantic_inner(folder.path(), &args, Some(&seed), &mut api)
+            .unwrap();
+        request.assert();
+    }
+
+    #[test]
+    fn seed_embedding_is_asked_only_of_a_server_with_this_model() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = mockito::Server::new();
+        let config = Config {
+            url: server.url(),
+            server_path: "/photos".into(),
+            local_path: folder.path().to_str().unwrap().into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        let seed = folder.path().join("trip").join("a.jpg");
+        let rev = crate::clip_models::REVISION;
+        let refused = server.mock("POST", "/api/v1/search/embedding").expect(0).create();
+        for metrics in [
+            json!({}),
+            json!({"clip": {"semantic_vector": true}}),
+            json!({"clip": {"semantic_vector": true, "model_revision": "other"}}),
+        ] {
+            assert_eq!(config.seed_embedding_with_api(&seed, &metrics, &mut api).unwrap(), None);
+        }
+        refused.assert();
+        refused.remove();
+
+        let metrics = json!({"clip": {"semantic_vector": true, "model_revision": rev}});
+        let vector = unit_vector();
+        let found = server
+            .mock("POST", "/api/v1/search/embedding")
+            .match_body(mockito::Matcher::Json(json!({"path": "/photos/trip/a.jpg"})))
+            .with_body(json!({"vector": vector, "model_revision": rev, "embedding_version": 1}).to_string())
+            .create();
+        assert_eq!(
+            config.seed_embedding_with_api(&seed, &metrics, &mut api).unwrap(),
+            Some(vector)
+        );
+        found.assert();
+        found.remove();
+
+        // a reply from another model, or a malformed vector, is not used
+        let other = server
+            .mock("POST", "/api/v1/search/embedding")
+            .with_body(json!({"vector": unit_vector(), "model_revision": "other"}).to_string())
+            .create();
+        assert_eq!(config.seed_embedding_with_api(&seed, &metrics, &mut api).unwrap(), None);
+        other.remove();
+        let short = server
+            .mock("POST", "/api/v1/search/embedding")
+            .with_body(json!({"vector": [1.0], "model_revision": rev}).to_string())
+            .create();
+        assert!(config.seed_embedding_with_api(&seed, &metrics, &mut api).is_err());
+        short.remove();
+
+        for status in [404, 409] {
+            let missing = server
+                .mock("POST", "/api/v1/search/embedding")
+                .with_status(status)
+                .with_body(r#"{"error":"seed-not-indexed"}"#)
+                .create();
+            assert_eq!(config.seed_embedding_with_api(&seed, &metrics, &mut api).unwrap(), None);
+            missing.remove();
+        }
+        let _broken = server.mock("POST", "/api/v1/search/embedding").with_status(500).create();
+        assert!(config.seed_embedding_with_api(&seed, &metrics, &mut api).is_err());
     }
 
     #[test]

@@ -772,6 +772,14 @@ export type LocalSearchArgs = {
 	text?: string,
 	mode?: string,
 	imageVariant?: string | null,
+	/**
+	 *  Absolute local path of the photo "Show more like this" was asked for:
+	 *  left out of the results, and where the seed's embedding is looked for on
+	 *  the Immage Accelerator or Immich when the local index has none.
+	 */
+	seedPath?: string | null,
+	/**  The Immich asset id of the photo, when it was found by an Immich search. */
+	seedImmichAsset?: string | null,
 	subject?: string,
 	scope?: string,
 	folder?: string | null,

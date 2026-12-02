@@ -109,6 +109,11 @@ Bug fixes
 - The Module order dialog names every module.
 - Long History labels end in an ellipsis and their buttons stay in the card.
 - Saved filter checkmarks and reorder arrows display correctly.
+- Show more like this now finds similar photos in every source at once: your
+  local library, Immage Accelerator shares (with an updated Accelerator
+  server) and Immich, merged like a Smart search by text. It is also offered
+  on Immich results. Photos no source can compare say so, instead of showing
+  no results.
 
 ## 0.48.0
 

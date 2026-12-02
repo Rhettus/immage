@@ -146,7 +146,7 @@ import { ManageSavedDialog, SaveDialog, SavedLine, SavedMenu } from "./SavedFilt
 import { SavedFiltersPanel } from "./SavedFiltersPanel";
 import { addSaved, savedForDigit, skippedNote, updateSaved, useSaved } from "./savedFilters";
 import { createCombinedSearchCoordinator } from "./combinedSearch";
-import { indexChanged, localSearch, similarSearch } from "./localSearch";
+import { indexChanged, localSearch, similarSearch, similarUnavailable, type SimilarSeed } from "./localSearch";
 import { preserveSearchEntries, remoteFieldsKnown, searchIdentity } from "./searchIdentity";
 import { immichUrl, isRemote, loadSearch, pathMap, photoUrl, resolve, search as searchImmichPage, searchUrl, storeSearch, type ImmichSearch } from "./immich";
 import { canShowResultsMenu, findTargetEntry, immichMenuState, showInLibraryTarget, type LibraryJumpTarget } from "./fileMenuModel";
@@ -3660,11 +3660,11 @@ export default function App() {
     return () => { window.clearTimeout(timer); void off.then((f) => f()); };
   }, []);
 
-  type SearchQuery = { form: ImmichSearch; filters: Filter; folder: string; recursive: boolean; imageVariant?: string };
+  type SearchQuery = { form: ImmichSearch; filters: Filter; folder: string; recursive: boolean; seed?: SimilarSeed };
   const combined = useRef<ReturnType<typeof createCombinedSearchCoordinator<SearchQuery, { local: ImageEntry; immich: ImageEntry }>> | null>(null);
   if (!combined.current) combined.current = createCombinedSearchCoordinator<SearchQuery, { local: ImageEntry; immich: ImageEntry }>({
     sources: {
-      local: (q, next, signal) => localSearch(q.form, q.filters, q.folder, q.recursive, next, signal, q.imageVariant, [...pendingSearchMetadata.current]),
+      local: (q, next, signal) => localSearch(q.form, q.filters, q.folder, q.recursive, next, signal, q.seed, [...pendingSearchMetadata.current]),
       immich: async (q, next, signal) => {
         const f = q.filters;
         if (!remoteFieldsKnown(f) || hasCaptureTime(f) || (f.gps && f.gps !== "any") || hasGeometry(f) || hasTextQuery(f))
@@ -3686,13 +3686,13 @@ export default function App() {
       updateImages(list);
       loader.current?.request(list.map(i => i.imgid));
       setImmich({ search: q.form, next, busy });
-      const errors = sources.filter(([, v]) => v.error).map(([name, v]) => `${name}: ${indexChanged(v.error) ? t("app.status.searchIndexChanged") : String(v.error)}`);
+      const errors = sources.filter(([, v]) => v.error).map(([name, v]) => `${name}: ${indexChanged(v.error) ? t("app.status.searchIndexChanged") : similarUnavailable(v.error) ? t("app.status.similarUnavailable") : String(v.error)}`);
       setStatus(t("app.status.searchResults", { count: list.length.toLocaleString(), more: next ? "+" : "", busy: busy ? t("app.status.searchBusy") : "", errors: errors.length ? t("app.status.searchErrors", { errors: errors.join("; ") }) : "" })
         + (skipRef.current && skippedNote(reach(q.form, !!immichBaseRef.current)) ? ` ${t(skippedNote(reach(q.form, !!immichBaseRef.current))!)}` : ""));
     },
   });
   useEffect(() => () => combined.current?.cancel(), []);
-  const searchImmich = async (q: ImmichSearch, more = false, imageVariant?: string, filters?: Filter) => {
+  const searchImmich = async (q: ImmichSearch, more = false, seed?: SimilarSeed, filters?: Filter) => {
     if (more) {
       await Promise.allSettled((["local", "immich"] as const).map(source => combined.current!.loadMore(source)));
       return;
@@ -3707,18 +3707,20 @@ export default function App() {
     const enabled: ("local" | "immich")[] = !avail || q.source === "local" ? ["local"]
       : q.source === "immich" ? ["immich"] : ["local", "immich"];
     const f = filters ?? filterRef.current;
-    await combined.current!.search({ form: effectiveSearch(q, smartAvailable(clipReadyRef.current, avail, remoteClipRef.current)), filters: effectiveFilter({ search: q, filter: f }, avail), folder: folderRef.current ?? "", recursive: includeSubRef.current, imageVariant }, enabled);
+    await combined.current!.search({ form: effectiveSearch(q, smartAvailable(clipReadyRef.current, avail, remoteClipRef.current)), filters: effectiveFilter({ search: q, filter: f }, avail), folder: folderRef.current ?? "", recursive: includeSubRef.current, seed }, enabled);
   };
 
   const showSimilar = async (hit: ImageEntry) => {
     try {
-      const variant = hit.localIndex?.variantId ?? await commands.localSearchSeed(hit.path, hit.version ?? 0);
-      if (!variant) throw new Error("This photo has not been indexed yet");
+      // an Immich result is not on disk unless its file is on this computer: it
+      // is ranked by Immich, and by the others only from that file
+      const path = isRemote(hit) ? hit.remote?.localPath ?? undefined : hit.path;
+      const variant = hit.localIndex?.variantId ?? (path ? await commands.localSearchSeed(path, hit.version ?? 0) : null);
       const q = similarSearch(immichFormRef.current);
       restoreSearchScope.current = false;
       immichFormRef.current = q; setImmichForm(q); storeSearch(q);
       window.clearTimeout(immichTimer.current);
-      await searchImmich(q, false, variant);
+      await searchImmich(q, false, { imageVariant: variant ?? undefined, path, immichAsset: hit.remote?.assetId });
     } catch (e) { setStatus(t("app.status.similarPhotosError", { error: e })); }
   };
 
@@ -8888,7 +8890,7 @@ export default function App() {
       const immichItems = immichMenuState({ immichBase, immichSearch: immich?.search, hit, photoUrl, searchUrl });
       return (
         <FileMenu x={fileMenu.x} y={fileMenu.y}
-                  onSimilar={grid && hit && localPhoto(hit) && clipReady ? () => void showSimilar(hit) : undefined}
+                  onSimilar={grid && hit && photoOnly(hit) && smartAvailable(clipReady, !!immichBase, remoteClip) ? () => void showSimilar(hit) : undefined}
                   rate={hit && canMark(hit) && markable.length ? {
                     rating: markable.every((i) => i.rating === markable[0].rating && !i.rejected) ? markable[0].rating : null,
                     labels: markable.reduce((m, i) => m & i.labels, 31),

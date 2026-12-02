@@ -5068,6 +5068,7 @@
   "app.status.morfphotoUnavailable": "Immage Accelerator ne répond pas et n’a pas encore de copie locale de {path}. Réessayez quand le serveur sera joignable",
   "app.status.photoOffline": "{name} se trouve sur un disque hors ligne",
   "app.status.similarPhotosError": "Photos similaires : {error}",
+  "app.status.similarUnavailable": "Les photos similaires ne sont pas encore disponibles pour cette photo : elle n'a pas été analysée pour la recherche intelligente.",
   "app.status.immichOpening": "ouverture…",
   "app.status.immichDownloading": "téléchargement de l’original depuis Immich…",
   "app.status.immichError": "Immich : {error}",

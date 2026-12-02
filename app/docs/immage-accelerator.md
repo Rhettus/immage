@@ -345,7 +345,11 @@ Immage's local copy of the catalog. If it has no local copy of that folder yet,
 the folder is shown as unavailable, with a message in the status bar, until the
 server can be reached; refresh to try again. With Immage Accelerator turned off in
 **Preferences**, its folder is read like any other folder.
-Local similarity search still depends on Immage's local image analysis.
+**Show more like this** on a photo in a mapped folder is answered by the server
+too, from the photo's stored analysis, and merges with the results from Immich and
+from Immage's local index; it needs an updated Accelerator server. A photo not
+yet analyzed there, or an older server, leaves the server out of the results, and
+a message says so when no other source could answer.
 
 ## Smart Search on the NAS
 

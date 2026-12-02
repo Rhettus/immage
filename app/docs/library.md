@@ -211,14 +211,21 @@ file modification dates. Capture metadata retains the source’s fractional digi
 and UTC offset when recorded. Dates adjusted in Immage take precedence; an
 unknown timezone stays unknown.
 
-In the grid, right-click a local photo and choose **Show more like this**
-(offered once the optional model is downloaded).
+In the grid, right-click a photo and choose **Show more like this**
+(offered once Smart search is available: the optional model, Immage Accelerator
+CLIP or an Immich connection).
 The clicked photo supplies the image query, independently of the open editor.
-The query covers all local library folders, retains selected filters and uses
-the photo as edited. Missing or stale seed
-analysis produces an error rather than substituting another photo. Background
-embeddings require the optional model and cached metadata; a photo without
-current analysis cannot supply a similarity query.
+The query covers all library folders, retains selected filters and uses the
+photo as edited. Each source ranks by the photo in its own way, and the results
+merge like a Smart search by text: the local index uses the photo's analysis;
+an Immage Accelerator share uses the photo's stored analysis on the server (an
+updated server is needed, and its analysis must be of the same model as
+Immage's); Immich uses the photo itself, whether the photo is an Immich result
+or a file in an Immich external library. A source that cannot rank by the photo
+(an older server, or a photo it does not have) is left out of the results; if
+none can, a status message says the photo has not been analyzed yet, rather
+than substituting another photo. Background embeddings require the optional
+model and cached metadata.
 Similarity queries exclude the source photo and its virtual copies. A changed
 cache requires restarting paginated local results. Metadata-only pages stop
 once enough matching photos are found instead of ranking the whole library.
