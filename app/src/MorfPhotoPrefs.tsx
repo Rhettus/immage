@@ -8,6 +8,7 @@ import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { t } from "./i18n";
 import { MorfPhotoMetrics } from "./MorfPhotoMetrics";
 import { MorfPhotoMirror } from "./MorfPhotoMirror";
+import { parseConnectionCode, serverOrigin as origin } from "./accelConnection";
 
 type Status = Awaited<ReturnType<typeof commands.morfPhotoStatus>>;
 type Settings = Required<Status["settings"]>;
@@ -25,16 +26,6 @@ function trimmed(form: Settings): Settings {
   return { ...form, url: form.url.trim(), serverPath: form.serverPath.trim(), localPath: form.localPath.trim() };
 }
 
-function origin(url: string) {
-  try {
-    const parsed = new URL(url);
-    return /^https?:$/.test(parsed.protocol) && !parsed.username && !parsed.password
-      && !parsed.search && !parsed.hash ? parsed.origin : "";
-  } catch {
-    return "";
-  }
-}
-
 export function MorfPhotoPrefs() {
   const [saved, setSaved] = useState<Status | null>(null);
   const [form, setForm] = useState<Settings | null>(null);
@@ -43,6 +34,13 @@ export function MorfPhotoPrefs() {
   const [busy, setBusy] = useState<"test" | "forget" | "choose" | "rescan" | "thumbnails" | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [rescanMessage, setRescanMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  // set by a pasted code: the folder on this computer is still to be chosen
+  const [pasted, setPasted] = useState(false);
+  const localRef = useRef<HTMLInputElement>(null);
+  const focusLocal = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -103,6 +101,13 @@ export function MorfPhotoPrefs() {
   commitRef.current = commit;
   // closing Preferences saves what is still waiting
   useEffect(() => () => commitRef.current(), []);
+  // after a pasted code's Test ends, the folder field is the next step
+  useEffect(() => {
+    if (!busy && focusLocal.current) {
+      focusLocal.current = false;
+      localRef.current?.focus();
+    }
+  }, [busy]);
 
   if (!form || !saved) {
     return <p className={message?.error ? "warn" : "pref-hint"} role="status">
@@ -133,7 +138,7 @@ export function MorfPhotoPrefs() {
     update({ url });
   }
 
-  async function run(action: "test" | "forget" | "choose") {
+  async function run(action: "test" | "forget" | "choose", pasteTest?: { settings: Settings; key: string }) {
     setBusy(action);
     setMessage(null);
     try {
@@ -146,7 +151,8 @@ export function MorfPhotoPrefs() {
         return;
       }
       if (action === "test") {
-        await commands.morfPhotoTest(settings, key.trim() || null);
+        const tested = pasteTest ?? { settings, key: key.trim() };
+        await commands.morfPhotoTest(tested.settings, tested.key || null);
         setMessage({ text: t("morfphoto.testPassed") });
         return;
       }
@@ -168,6 +174,27 @@ export function MorfPhotoPrefs() {
     } finally {
       setBusy(null);
     }
+  }
+
+  // fills the fields from a pasted code, saves the key the same way a typed one
+  // is saved, then runs Test on the pasted values
+  function applyConnection() {
+    const code = parseConnectionCode(pasteText);
+    if (!code) {
+      setPasteError(t("morfphoto.paste.invalid"));
+      return;
+    }
+    const next = { ...form!, url: code.url, serverPath: code.root };
+    setPasteError(null);
+    setPasteOpen(false);
+    setPasteText("");
+    setPasted(true);
+    setReplace(false);
+    setKey(code.key);
+    update({ url: code.url, serverPath: code.root });
+    commit(next, code.key);
+    focusLocal.current = true;
+    void run("test", { settings: trimmed(next), key: code.key });
   }
 
   async function setSyncThumbnails(syncThumbnails: boolean) {
@@ -219,6 +246,25 @@ export function MorfPhotoPrefs() {
                value={form.url} spellCheck={false} onChange={event => updateUrl(event.target.value)}
                onBlur={() => commit()} />
       </PrefRow>
+      <PrefRow label={t("morfphoto.paste.label")} hint={t("morfphoto.paste.hint")}>
+        <div className="pref-inline">
+          {pasteOpen ? <>
+            <input className="field" type="text" autoFocus spellCheck={false} disabled={!!busy}
+                   aria-label={t("morfphoto.paste.label")} placeholder={t("morfphoto.paste.placeholder")}
+                   value={pasteText} onChange={event => { setPasteText(event.target.value); setPasteError(null); }}
+                   onKeyDown={event => { if (event.key === "Enter") applyConnection(); }} />
+            <button className="btn small" disabled={!!busy || !pasteText.trim()} onClick={applyConnection}>
+              {t("morfphoto.paste.apply")}
+            </button>
+            <button className="btn small" disabled={!!busy} onClick={() => { setPasteOpen(false); setPasteText(""); setPasteError(null); }}>
+              {t("morfphoto.paste.cancel")}
+            </button>
+          </> : <button className="btn small" disabled={!!busy} onClick={() => setPasteOpen(true)}>
+            {t("morfphoto.paste.button")}
+          </button>}
+        </div>
+        {pasteError && <p role="alert" className="pref-hint warn">{pasteError}</p>}
+      </PrefRow>
       <PrefRow label={t("immich.row.key")} hint={t("morfphoto.keyHint")}>
         <div className="pref-inline">
           {storedForOrigin && !replace
@@ -241,8 +287,8 @@ export function MorfPhotoPrefs() {
       </PrefRow>
       <PrefRow label={t("immich.row.local")} hint={t("morfphoto.localPathHint")}>
         <div className="pref-inline">
-          <input className="field" aria-label={t("immich.row.local")} disabled={!!busy} spellCheck={false}
-                 value={form.localPath} onChange={event => update({ localPath: event.target.value })}
+          <input className="field" ref={localRef} aria-label={t("immich.row.local")} disabled={!!busy} spellCheck={false}
+                 value={form.localPath} onChange={event => { update({ localPath: event.target.value }); setPasted(false); }}
                  onBlur={() => commit()} />
           <button className="btn small" disabled={!!busy} onClick={() => void run("choose")}>{t("prefs.choose")}</button>
         </div>
@@ -254,6 +300,7 @@ export function MorfPhotoPrefs() {
           </button>
         </div>
       </PrefRow>
+      {pasted && !settings.localPath && <p role="status" className="pref-hint">{t("morfphoto.paste.chooseLocal")}</p>}
       {settings.enabled && !ready && <p role="status" className="pref-hint warn">{t("morfphoto.incomplete")}</p>}
     </PrefCard>
     {saved.settings.enabled && <PrefCard title={t("morfphoto.rescan.title")}>

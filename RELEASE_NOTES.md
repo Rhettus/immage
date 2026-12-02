@@ -47,6 +47,11 @@ Improvements
 - Immage Accelerator: start a full library rescan from Preferences, see
   separate photo and video counts, and connect over optional HTTPS. The setup
   guide covers installing, upgrading and rolling back the published image.
+- Set up Immage Accelerator on the NAS with one command, or from a Synology or
+  Unraid template without SSH: the key is generated for you and a connection
+  code is printed. Paste the code in Preferences > Immage Accelerator to fill
+  in the server URL, key and folder, then run the connection test. The setup
+  guide now starts with these steps.
 - AI masks from Select Object, Subject, Background, Sky, People and the
   Landscape tools keep their fine, soft edges, such as hair and fur, instead of
   being rounded into an outline. The mask is kept in a `.dtdata` file beside
