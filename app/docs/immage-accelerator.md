@@ -27,8 +27,7 @@ Search, too.
 In **Preferences → Immage Accelerator**, turn on **Sync
 thumbnails for offline browsing** to keep the server's thumbnails for the
 photos in the mapped catalog on this computer. The switch is off by default
-and is saved automatically when you change it. Connection settings still use
-the **Save** button.
+and is saved automatically when you change it.
 Thumbnails are downloaded and refreshed in the background as the catalog syncs; this can use
 additional disk space and network bandwidth. The cache's usage bar marks this
 thumbnail data separately from other library thumbnails. Immage uses the JPEGs
@@ -280,7 +279,7 @@ The worker starts from the saved catalog and reuses thumbnails when available.
    URL and API key. For example, use `http://nas-hostname:8793` on your local
    network, `https://photos.example.net:8793` with the TLS Compose override,
    or your HTTPS URL if you have set up a reverse proxy. Immage
-   stores the key in the OS keychain when you save.
+   stores the key in the OS keychain.
 2. Set **Server folder** to the path as Immage Accelerator sees it, usually `/photos`.
    Set **Folder on this computer** to the mounted share with the same
    contents, for example `/Volumes/photos`. A file listed as
@@ -289,7 +288,11 @@ The worker starts from the saved catalog and reuses thumbnails when available.
    treated as network shares: when the share isn't mounted, Library shows them
    as offline (a red dot on the drive heading) and they can't be opened until
    it is mounted again.
-3. Select **Test**, turn on **Enable Immage Accelerator**, and select **Save**.
+3. Select **Test**, then turn on **Enable Immage Accelerator**.
+   Settings are saved as you change them: switches and the folder picker at
+   once, text fields when you leave them, and anything left when you close
+   Preferences. The switch stays off in the saved settings until the URL,
+   key and both folders are filled in.
    Add the mounted folder to your [Library](library.md).
 
 Video catalog entries require an Immage Accelerator server build with video catalog
@@ -299,7 +302,7 @@ or unmounted shares, marks stay in Immage's local catalog.
 
 Use **Replace** to enter a new key. **Forget** removes the stored key and
 disables the integration. To keep the key while using file-based browsing,
-turn off **Enable Immage Accelerator** and save. Refresh the Library folders to apply the
+turn off **Enable Immage Accelerator**. Refresh the Library folders to apply the
 change to the current view.
 
 ## Browse and search
@@ -379,7 +382,7 @@ With Immage Accelerator on, Immage keeps a copy of the server's catalog on
 this computer: each photo and version under the mapped server folder, with the
 fields Find's filters use (file type, camera, lens, exposure, rating, labels,
 keywords and dates). It updates in the background, a few seconds after launch,
-after you save the settings and about every minute while Immage is open. With
+after you change the settings and about every minute while Immage is open. With
 an Immage Accelerator server that offers the change feed, only what changed is
 downloaded. Older servers are read in full at most every ten minutes. The sync
 pauses while you open, edit or browse photos, so it never slows your work.

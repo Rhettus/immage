@@ -57,6 +57,9 @@ Improvements
 - Adjust mode for Simple editing: press `` ` `` (or the sliders button above the
   panel) to pick a slider with a letter, then change it with the mouse wheel
   or arrow keys without leaving the photo, or type an exact value.
+- Immage Accelerator preferences save as you change them, like the rest of
+  Preferences; the Save button is gone. Turning the accelerator off and
+  selecting Done now takes effect.
 
 Performance
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { commands } from "./commands";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
@@ -16,6 +16,10 @@ let thumbnailSave: ReturnType<typeof commands.morfPhotoSetSyncThumbnails> | unde
 
 function formSettings({ enabled = false, url = "", serverPath = "", localPath = "", syncThumbnails = false }: Status["settings"]): Settings {
   return { enabled, url, serverPath, localPath, syncThumbnails };
+}
+
+function trimmed(form: Settings): Settings {
+  return { ...form, url: form.url.trim(), serverPath: form.serverPath.trim(), localPath: form.localPath.trim() };
 }
 
 function origin(url: string) {
@@ -33,7 +37,7 @@ export function MorfPhotoPrefs() {
   const [form, setForm] = useState<Settings | null>(null);
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(false);
-  const [busy, setBusy] = useState<"save" | "test" | "forget" | "choose" | "rescan" | "thumbnails" | null>(null);
+  const [busy, setBusy] = useState<"test" | "forget" | "choose" | "rescan" | "thumbnails" | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [rescanMessage, setRescanMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -50,18 +54,61 @@ export function MorfPhotoPrefs() {
     return () => { mounted = false; };
   }, []);
 
+  // Settings apply as they change, like the rest of Preferences: switches and
+  // the folder picker save at once, text fields when they lose focus, and
+  // whatever is still waiting when Preferences closes. Saves run one after
+  // another, so the last edit is the one stored.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  const pending = useRef({ form, key });
+  pending.current = { form, key };
+  // the last settings sent, so an unchanged field leaving focus saves nothing
+  const sent = useRef("");
+  const commit = (next = pending.current.form, nextKey = pending.current.key) => {
+    const stored = savedRef.current;
+    if (!next || !stored) return;
+    const settings = trimmed(next);
+    const keyText = nextKey.trim();
+    const serverOrigin = origin(settings.url);
+    const storedForOrigin = stored.hasKey && !!serverOrigin && serverOrigin === origin(stored.settings.url ?? "");
+    const ready = !!(serverOrigin && settings.serverPath && settings.localPath && (storedForOrigin || keyText));
+    if ((settings.enabled && !ready) || (keyText && !serverOrigin)) return;
+    const snapshot = JSON.stringify([settings, keyText]);
+    const current = formSettings(stored.settings);
+    const unchanged = !keyText && (Object.keys(settings) as (keyof Settings)[]).every(name => settings[name] === current[name]);
+    if (snapshot === sent.current || (unchanged && !sent.current)) return;
+    sent.current = snapshot;
+    queue.current = queue.current.then(async () => {
+      try {
+        await commands.morfPhotoSave(settings, keyText || null);
+        const status = await commands.morfPhotoStatus();
+        setSaved(status);
+        // the key was stored: the field gives way to the stored-key pill,
+        // unless something else was typed meanwhile
+        if (keyText) {
+          setKey(typed => (typed.trim() === keyText ? "" : typed));
+          setReplace(false);
+        }
+        setMessage({ text: t("morfphoto.saved") });
+      } catch {
+        sent.current = "";
+        setMessage({ text: t("morfphoto.saveFailed"), error: true });
+      }
+    });
+  };
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  // closing Preferences saves what is still waiting
+  useEffect(() => () => commitRef.current(), []);
+
   if (!form || !saved) {
     return <p className={message?.error ? "warn" : "pref-hint"} role="status">
       {message?.text ?? t("morfphoto.loading")}
     </p>;
   }
 
-  const settings = {
-    ...form,
-    url: form.url.trim(),
-    serverPath: form.serverPath.trim(),
-    localPath: form.localPath.trim(),
-  };
+  const settings = trimmed(form);
   const serverOrigin = origin(settings.url);
   const savedSettings = formSettings(saved.settings);
   const storedForOrigin = saved.hasKey && !!serverOrigin && serverOrigin === origin(savedSettings.url);
@@ -84,13 +131,16 @@ export function MorfPhotoPrefs() {
     update({ url });
   }
 
-  async function run(action: "save" | "test" | "forget" | "choose") {
+  async function run(action: "test" | "forget" | "choose") {
     setBusy(action);
     setMessage(null);
     try {
       if (action === "choose") {
         const directory = await open({ directory: true });
-        if (typeof directory === "string") update({ localPath: directory });
+        if (typeof directory === "string") {
+          update({ localPath: directory });
+          commit({ ...form!, localPath: directory });
+        }
         return;
       }
       if (action === "test") {
@@ -98,20 +148,19 @@ export function MorfPhotoPrefs() {
         setMessage({ text: t("morfphoto.testPassed") });
         return;
       }
-      if (action === "save") await commands.morfPhotoSave(settings, key.trim() || null);
-      else await commands.morfPhotoForget();
+      await queue.current;
+      await commands.morfPhotoForget();
       const status = await commands.morfPhotoStatus();
       setSaved(status);
-      const nextSettings = formSettings(status.settings);
-      if (action === "save") setForm(nextSettings);
-      else setForm(current => current && ({ ...current, enabled: nextSettings.enabled }));
+      sent.current = "";
+      setForm(current => current && ({ ...current, enabled: formSettings(status.settings).enabled }));
       setKey("");
       setReplace(false);
-      setMessage({ text: t(action === "save" ? "morfphoto.saved" : "morfphoto.forgotten") });
+      setMessage({ text: t("morfphoto.forgotten") });
     } catch {
       setMessage({
         text: t(action === "test" ? "morfphoto.testFailed" : action === "choose" ? "morfphoto.chooseFailed"
-          : action === "forget" ? "morfphoto.forgetFailed" : "morfphoto.saveFailed"),
+          : "morfphoto.forgetFailed"),
         error: true,
       });
     } finally {
@@ -155,7 +204,7 @@ export function MorfPhotoPrefs() {
     <p className="prefs-lead">{t("morfphoto.lead")}</p>
     <PrefCard title={t("morfphoto.server")}>
       <PrefRow id="Use morfPhoto" label={t("morfphoto.enable")}>
-        <PrefSwitch checked={form.enabled} onChange={enabled => update({ enabled })} disabled={!!busy}
+        <PrefSwitch checked={form.enabled} onChange={enabled => { update({ enabled }); commit({ ...form, enabled }); }} disabled={!!busy}
                     aria-label={t("morfphoto.enable")} />
       </PrefRow>
       <PrefRow label={t("morfphoto.syncThumbnails")} hint={t("morfphoto.syncThumbnailsHint")}>
@@ -165,7 +214,8 @@ export function MorfPhotoPrefs() {
       <PrefRow label={t("immich.row.url")} hint={/^http:\/\//i.test(settings.url)
         ? <span className="warn">{t("immich.row.url.hint")}</span> : undefined}>
         <input className="field" type="url" aria-label={t("immich.row.url")} disabled={!!busy}
-               value={form.url} spellCheck={false} onChange={event => updateUrl(event.target.value)} />
+               value={form.url} spellCheck={false} onChange={event => updateUrl(event.target.value)}
+               onBlur={() => commit()} />
       </PrefRow>
       <PrefRow label={t("immich.row.key")} hint={t("morfphoto.keyHint")}>
         <div className="pref-inline">
@@ -173,7 +223,8 @@ export function MorfPhotoPrefs() {
             ? <><span className="pill ok">{t("immich.key.stored")}</span>
                 <button className="btn small" disabled={!!busy} onClick={() => setReplace(true)}>{t("immich.key.replace")}</button></>
             : <input className="field" type="password" autoComplete="new-password" aria-label={t("immich.row.key")}
-                     disabled={!!busy} value={key} onChange={event => { setKey(event.target.value); setMessage(null); }} />}
+                     disabled={!!busy} value={key} onChange={event => { setKey(event.target.value); setMessage(null); }}
+                     onBlur={() => commit()} />}
           {saved.hasStoredKey && <button className="btn small" disabled={!!busy} onClick={() => void run("forget")}>
             {t("immich.key.forget")}
           </button>}
@@ -183,12 +234,14 @@ export function MorfPhotoPrefs() {
     <PrefCard title={t("morfphoto.mapping")}>
       <PrefRow label={t("morfphoto.serverPath")} hint={t("morfphoto.serverPathHint")}>
         <input className="field" aria-label={t("morfphoto.serverPath")} disabled={!!busy} spellCheck={false}
-               value={form.serverPath} onChange={event => update({ serverPath: event.target.value })} />
+               value={form.serverPath} onChange={event => update({ serverPath: event.target.value })}
+               onBlur={() => commit()} />
       </PrefRow>
       <PrefRow label={t("immich.row.local")} hint={t("morfphoto.localPathHint")}>
         <div className="pref-inline">
           <input className="field" aria-label={t("immich.row.local")} disabled={!!busy} spellCheck={false}
-                 value={form.localPath} onChange={event => update({ localPath: event.target.value })} />
+                 value={form.localPath} onChange={event => update({ localPath: event.target.value })}
+                 onBlur={() => commit()} />
           <button className="btn small" disabled={!!busy} onClick={() => void run("choose")}>{t("prefs.choose")}</button>
         </div>
       </PrefRow>
@@ -197,11 +250,9 @@ export function MorfPhotoPrefs() {
           <button className="btn" disabled={!!busy || !ready} onClick={() => void run("test")}>
             {busy === "test" ? t("immich.test.testing") : t("immich.test.run")}
           </button>
-          <button className="btn" disabled={!!busy || !changed || (settings.enabled && !ready) || (!!key.trim() && !serverOrigin)} onClick={() => void run("save")}>
-            {busy === "save" ? t("morfphoto.saving") : t("morfphoto.save")}
-          </button>
         </div>
       </PrefRow>
+      {settings.enabled && !ready && <p role="status" className="pref-hint warn">{t("morfphoto.incomplete")}</p>}
     </PrefCard>
     {saved.settings.enabled && <PrefCard title={t("morfphoto.rescan.title")}>
       <PrefRow label={t("morfphoto.rescan.label")} hint={t("morfphoto.rescan.hint")}>
