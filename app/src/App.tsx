@@ -33,7 +33,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { controlById, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { controlById, controlUsable, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
 import { NegativePanel, negAdvancedIds, type NegPick } from "./NegativePanel";
@@ -48,7 +48,9 @@ import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_
 import { PositiveFooter } from "./PositiveFooter";
 import { filmChanges, paperChanges, presetValues as sfPresetValues, SF_PRESETS, type FetchStatus,
          type Stocks } from "./spektrafilm";
-import { ChevronDown, Pipette } from "lucide-react";
+import { ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
+import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
+import { AdjustBar } from "./AdjustBar";
 
 import { FrameUpdates, Snapshot } from "./uiUpdates";
 import { PixelCadence, PixelWorker } from "./pixelWorker";
@@ -2462,6 +2464,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", cancel, true);
   }, [loupePicking]);
 
+  // ends a slider burst; adjust mode ends its own the same way
+  const endDragRef = useRef<() => void>(() => {});
   useEffect(() => {
     const DRAG_AREAS = ".panels, .histogram, .mask-box";
     let wheelTimer = 0;
@@ -2473,6 +2477,7 @@ export default function App() {
       if (draftShown.current || session.current?.pending) session.current?.requestRender();
       else session.current?.flushEdits();
     };
+    endDragRef.current = end;
     const down = (e: PointerEvent) => {
       // a <select>'s native menu takes the pointer on macOS: its pointerup
       // never reaches the page, so a drag begun there would never end
@@ -6451,6 +6456,96 @@ export default function App() {
     perf.time("slider.sessionSet", () => session.current?.set(c.id, v, dragging.current));
   });
 
+  // adjust mode (adjustMode.ts): letters pick a Simple slider, the wheel and
+  // arrows step it through `change`
+  type Adjust = { on: boolean; id: string | null; typed: string | null };
+  const [adjust, setAdjustState] = useState<Adjust>({ on: false, id: null, typed: null });
+  const adjustRef = useRef(adjust);
+  const adjustNudgeTimer = useRef(0);
+  const adjustWheelAcc = useRef(0);
+  const setAdjust = (a: Adjust) => {
+    // a part notch left from another slider or an earlier session must not step this one
+    if (a.on !== adjustRef.current.on || a.id !== adjustRef.current.id) adjustWheelAcc.current = 0;
+    adjustRef.current = a;
+    setAdjustState(a);
+  };
+  const adjustBlocked = !current || editMode !== "simple" || grid || cropping || healMode || masksMode
+    || rightMode === "zones" || compare !== null || preview || wbPicking;
+  const adjustBlockedRef = useRef(true);
+  adjustBlockedRef.current = adjustBlocked;
+  useEffect(() => { if (adjustBlocked && adjustRef.current.on) setAdjust({ ...adjustRef.current, on: false, typed: null }); }, [adjustBlocked]);
+  const adjustUsable = (id: string) => {
+    const s = session.current, c = controlById.get(id);
+    return !!s && !!c && controlUsable(c, s.values, s.raw);
+  };
+  const adjustNudge = (dir: 1 | -1, mult: number) => {
+    const id = adjustRef.current.id, s = session.current, c = id ? controlById.get(id) : undefined;
+    if (!id || !s || !c || !adjustUsable(id)) return;
+    dragging.current = true;
+    window.clearTimeout(adjustNudgeTimer.current);
+    adjustNudgeTimer.current = window.setTimeout(() => endDragRef.current(), 250);
+    if (adjustRef.current.typed !== null) setAdjust({ ...adjustRef.current, typed: null });
+    change(c, adjustStep(c, s.values[id] ?? c.neutral ?? 0, dir, mult));
+  };
+  const adjustKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  adjustKeyRef.current = (e) => {
+    const a = adjustRef.current;
+    if (e.code === "Backquote" && !e.shiftKey) {
+      // held, auto-repeat would flick the mode on and off
+      if (e.repeat) return a.on || !adjustBlockedRef.current;
+      if (!a.on && adjustBlockedRef.current) return false;
+      setAdjust({ ...a, on: !a.on, typed: null });
+      return true;
+    }
+    if (!a.on) return false;
+    if (e.code === "Escape" || e.key === "Escape") {
+      setAdjust(a.typed !== null ? { ...a, typed: null } : { ...a, on: false });
+      return true;
+    }
+    const pick = !e.shiftKey ? adjustIdForCode(e.code) : null;
+    if (pick) { setAdjust({ ...a, id: pick, typed: null }); return true; }
+    const id = a.id, c = id ? controlById.get(id) : undefined;
+    if (!id || !c) return false;
+    const usable = adjustUsable(id);
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") { adjustNudge(e.key === "ArrowUp" ? 1 : -1, e.shiftKey ? FINE_FACTOR : 1); return true; }
+    if (e.key === "PageUp" || e.key === "PageDown") { adjustNudge(e.key === "PageUp" ? 1 : -1, COARSE_FACTOR); return true; }
+    if (!usable) return isTypedKey(e.key) || e.key === "Backspace";
+    if (isTypedKey(e.key)) { setAdjust({ ...a, typed: typedAfter(a.typed, e.key) }); return true; }
+    if (e.key === "Backspace") {
+      if (a.typed !== null) setAdjust({ ...a, typed: typedAfter(a.typed, "Backspace") });
+      else change(c, session.current?.neutral[id] ?? c.neutral ?? 0);
+      return true;
+    }
+    if (e.key === "Enter" && a.typed !== null) {
+      const v = parseTyped(c, a.typed);
+      setAdjust({ ...a, typed: null });
+      if (v !== null) change(c, v);
+      return true;
+    }
+    return false;
+  };
+  const adjustWheelRef = useRef<(e: WheelEvent) => boolean>(() => false);
+  adjustWheelRef.current = (e) => {
+    const a = adjustRef.current;
+    if (!a.on || !a.id || e.ctrlKey) return false;
+    const delta = Math.max(-50, Math.min(50, e.deltaY || e.deltaX));
+    // turning back starts a fresh notch rather than paying off the old one
+    if (Math.sign(delta) !== Math.sign(adjustWheelAcc.current)) adjustWheelAcc.current = 0;
+    adjustWheelAcc.current += delta;
+    const n = Math.trunc(Math.abs(adjustWheelAcc.current) / 50);
+    if (n > 0) {
+      const dir = adjustWheelAcc.current < 0 ? 1 : -1;
+      adjustWheelAcc.current -= (dir === 1 ? -1 : 1) * n * 50;
+      for (let i = 0; i < n; i++) adjustNudge(dir, e.shiftKey ? FINE_FACTOR : 1);
+    }
+    return true;
+  };
+  // the picked slider shows in the panel, when the panel is open
+  useEffect(() => {
+    if (!adjust.on || !adjust.id) return;
+    document.querySelector(`.panels [data-control-id="${adjust.id}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [adjust.on, adjust.id]);
+
   const benchRunning = useRef(false);
   const benchCtx = (): BenchContext => ({ session, benchRunning, zoomRef, currentRef, dragging, draftShown,
     viewport, setPerfHud, setZoom, setStatus, change, changeMany });
@@ -6750,6 +6845,7 @@ export default function App() {
       if (!session.current || !full.current || !viewZ.current || croppingRef.current) return;
       e.preventDefault();
       if ((e.target as Element).closest(".cand-pane")) return;
+      if (adjustWheelRef.current(e)) return;
       if (brushWheelRef.current(e)) return;
       const a = anim.current;
       const from = a.raf ? a.target : viewZ.current;
@@ -7134,6 +7230,7 @@ export default function App() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (adjustKeyRef.current(e)) { e.preventDefault(); return; }
       if (e.code === "KeyP") {
         const photo = !e.shiftKey && !e.repeat && !croppingRef.current ? keyPhoto() : null;
         if (photo && canMark(photo)) {
@@ -7817,6 +7914,9 @@ export default function App() {
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
               onPointerLeave={leaveProbe}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
+          {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjust.id] ?? controlById.get(adjust.id)?.neutral ?? 0 : 0}
+                                                     typed={adjust.typed} usable={!!adjust.id && adjustUsable(adjust.id)} />}
+          {adjust.on && adjust.id && <style>{`.panels [data-control-id="${adjust.id}"] { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }`}</style>}
           {sheet && (
             <div className="print-sheet" data-print-page={`${printPage!.page.width}x${printPage!.page.height}`}
                  style={sheet.page}>
@@ -8248,6 +8348,10 @@ export default function App() {
             {rightMode !== "culling" && <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
                       title={anyOpen ? keys(t("app.panels.collapseAll")) : t("app.panels.expandAll")}>
                 <FoldIcon open={anyOpen} /></button>}
+            {rightMode !== "culling" && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
+                      disabled={!adjust.on && adjustBlocked} aria-pressed={adjust.on} aria-label={t("app.adjustMode.toggleLabel")}
+                      title={t("app.adjustMode.toggle")}
+                      onClick={() => setAdjust({ ...adjust, on: !adjust.on, typed: null })}><SlidersHorizontal size={16} /></button>}
             {rightMode !== "culling" && <ResetAll disabled={!current} onReset={requestResetAll} />}
           </div></div>
         <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current} exif={currentEntry?.exif ?? null}

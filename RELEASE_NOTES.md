@@ -54,6 +54,9 @@ Improvements
   edges on each destination photo. Over a plain colored backdrop, Fit to
   Background now trims that soft edge at the backdrop's color, so no halo
   shows; Depth Range keeps its outline as before.
+- Adjust mode for Simple editing: press `` ` `` (or the sliders button above the
+  panel) to pick a slider with a letter, then change it with the mouse wheel
+  or arrow keys without leaving the photo, or type an exact value.
 
 Performance
 

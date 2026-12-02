@@ -8,6 +8,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cmd, keys } from "./keys";
 import { t } from "./i18n";
 import { filterShortcutGroups, type ShortcutGroup } from "./shortcutsSearch";
+import { ADJUST_KEYS, adjustLetter } from "./adjustMode";
+import { fieldText } from "./fieldText";
+import { controlById } from "./manifest";
 
 const GROUPS: ShortcutGroup[] = [
   {
@@ -73,6 +76,21 @@ const GROUPS: ShortcutGroup[] = [
 ["⇧-drag", t("dialogs.shortcuts.adjustments.entry4")],
 ["Scroll", t("dialogs.shortcuts.adjustments.entry5")],
 ["⌥-click", t("dialogs.shortcuts.adjustments.entry6")],
+    ],
+  },
+  {
+    // the letters come from adjustMode.ts, so this list cannot drift from them
+    title: t("dialogs.shortcuts.group.adjustmode"),
+    keys: [
+["`", t("dialogs.shortcuts.adjustmode.toggle")],
+...ADJUST_KEYS.map(({ code, id }): [string, string] =>
+  [adjustLetter(code), t("dialogs.shortcuts.adjustmode.pick", { slider: fieldText(controlById.get(id)?.label ?? id) })]),
+["Scroll, ↑ ↓", t("dialogs.shortcuts.adjustmode.step")],
+["⇧-scroll, ⇧↑ ⇧↓", t("dialogs.shortcuts.adjustmode.fine")],
+["PgUp PgDn", t("dialogs.shortcuts.adjustmode.coarse")],
+["0–9 Enter", t("dialogs.shortcuts.adjustmode.type")],
+["Backspace", t("dialogs.shortcuts.adjustmode.reset")],
+["Esc", t("dialogs.shortcuts.adjustmode.leave")],
     ],
   },
   {

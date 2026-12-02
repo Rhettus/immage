@@ -916,6 +916,13 @@ presets in `data.presets`. Saving waits for queued edits so it captures the
 current instance. `presetLabel` formats built-in names for display. The pump reloads `instances` after
 a preset or restore, since darktable relabels the instance from its preset.
 
+[adjustMode.ts](../../src/adjustMode.ts) holds the adjust mode's pure helpers:
+`ADJUST_KEYS` (letter to slider id), `adjustIdForCode`, `adjustStep` with
+`FINE_FACTOR` and `COARSE_FACTOR`, and the typed-value parsing (`isTypedKey`,
+`typedAfter`, `parseTyped`). [AdjustBar.tsx](../../src/AdjustBar.tsx) draws the
+bar at the photo's bottom edge. App.tsx owns the mode state, key and wheel
+handling, and turns the mode off when another tool opens.
+
 [ModuleSwitch.tsx](../../src/ModuleSwitch.tsx) is the icon and fixed-position
 menu beside a tool's name, for a `MODULE_CHOICES` entry with two or more
 options. `PanelView` (PanelView.tsx) finds each choice's host with `switchHosts`:

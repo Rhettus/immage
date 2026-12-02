@@ -3366,3 +3366,18 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .filter-ticks[aria-busy="true"] { opacity: 0.6; }
 .color-zones .color-zones-band { height: 8px; margin-top: 2px; border-radius: 2px; }
 .color-zones .choice-row { margin-top: 6px; }
+
+/* adjust mode: a bar at the photo's bottom edge; only the bar takes the pointer */
+.adjust-bar {
+  position: absolute; inset-inline: 0; inset-block-end: 12px; margin-inline: auto; width: max-content; max-width: calc(100% - 24px);
+  z-index: 6; display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-radius: 8px;
+  background: rgba(20, 20, 20, .85); color: var(--text); font-size: var(--fs-small); pointer-events: auto;
+}
+.adjust-name { color: var(--text-2); }
+.adjust-value { min-width: 48px; text-align: end; font-variant-numeric: tabular-nums; }
+.adjust-value.typing { color: var(--accent); }
+.adjust-track { position: relative; inline-size: 160px; block-size: 3px; border-radius: 2px; background: var(--text-3); }
+.adjust-track i { position: absolute; inset-block-start: -3px; inline-size: 3px; block-size: 9px; margin-inline-start: -1px; border-radius: 1px; background: var(--accent); }
+.adjust-na, .adjust-hint { color: var(--text-3); }
+.adjust-map { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.adjust-map kbd { margin-inline-end: 4px; color: var(--accent); font-family: inherit; }

@@ -39,6 +39,43 @@ the B&W filters or the grain amounts. Hover over one to preview it on the
 photo, rendered at the size the photo is shown (up to 3200 pixels on the
 long edge) so grain previews as sharp as it will be; click to apply it.
 
+## Adjust mode
+
+Adjust mode lets you change the main sliders from the keyboard and mouse
+wheel while you keep your eyes on the photo. It is available in Simple
+editing, with a photo open.
+
+Press `` ` `` (backquote), or click the sliders button in the right panel's
+toolbar beside the fold-all and reset-all buttons, to turn it on or off. A
+bar appears at the bottom edge of the photo showing the picked slider and
+its value.
+
+**Pick a slider** with a single letter: E Exposure, C Contrast, H
+Highlights, S Shadows, W Whites, B Blacks, T Temp, N Tint, V Vibrance, A
+Saturation, L Clarity, X Texture, D Dehaze. While the mode is on, these
+letters replace their usual shortcuts; other keys keep working. The letters
+cannot be reassigned. With the panel open, the picked slider is outlined
+and scrolled into view.
+
+**Change it** with the mouse wheel over the photo or the Up and Down
+arrows, one step at a time. Hold Shift for a tenth of a step; Page Up and
+Page Down move ten steps. To set an exact value, type digits (with . or ,
+and a leading - for a negative), then press Enter. Backspace resets the
+slider to its default. Esc cancels a typed value; a second Esc leaves the
+mode. A run of wheel or arrow changes is one step in Undo.
+
+With no slider picked, the digits rate photos as usual. Left and Right
+still move to the previous or next photo and keep the mode and the picked
+slider. Ctrl-scroll and pinch still zoom.
+
+A slider that does not apply to the photo, such as a raw-only slider on a
+JPEG, or one handled by a Negative conversion or film simulation, shows
+"not available for this photo".
+
+The mode turns itself off when you open crop, heal, masks, zones, compare,
+full screen preview, the white balance picker, the grid or Advanced editing
+mode.
+
 ## Basic
 
 **Profile**: the color look a raw starts with. The first group is AgX's
