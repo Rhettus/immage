@@ -77,18 +77,31 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
     onTool({ ...tool, mode: m });
     if (sel && sel.mode !== m) onDeselect();
   };
+  // Hue is a shift of up to 30° either way from the color as it was picked
+  // or left, so a skin tone can be nudged finely. the shift lasts while the
+  // color is the one it made; a pick or another selection starts at 0
+  const [hueEdit, setHueEdit] = useState<{ selection: number[]; made: [number, number, number]; base: number; shift: number }>();
   const [grayColor, setGrayColor] = useState<{ selection: number[]; hue: number }>();
   const grayHue = grayColor?.selection === selection ? grayColor.hue : 0;
   const hsl = fillColor ? fillColorHsl(fillColor, grayHue) : null;
+  const same = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 1e-5);
+  const edit = hueEdit && hueEdit.selection === selection && fillColor && same(hueEdit.made, fillColor) ? hueEdit : null;
+  const hueShift = edit?.shift ?? 0;
   const adjustColor = (field: "hue" | "saturation", value: number) => {
     if (!hsl) return;
-    const hue = field === "hue" ? value : hsl.hue;
-    setGrayColor({ selection, hue });
-    onTool({ ...tool, fill_color: fillColorRgb({ ...hsl, [field]: value }) });
+    // the hue each color ends at: the primary from its base, the others moved as far
+    const base = edit?.base ?? hsl.hue;
+    const delta = field === "hue" ? value - hueShift : 0;
+    const wrap = (h: number) => ((h % 360) + 360) % 360;
+    const primary = fillColorRgb(field === "hue" ? { ...hsl, hue: wrap(base + value) } : { ...hsl, saturation: value });
+    setGrayColor({ selection, hue: field === "hue" ? wrap(base + value) : hsl.hue });
+    setHueEdit({ selection, made: primary, base, shift: field === "hue" ? value : hueShift });
+    onTool({ ...tool, fill_color: primary });
     onSpot((spot) => {
       if (!isFill(spot) || spot.fill_mode === 0 || !spot.fill_color) return spot;
+      if (spot === sel) return { ...spot, fill_color: primary };
       const color = fillColorHsl(spot.fill_color, grayHue);
-      return { ...spot, fill_color: fillColorRgb({ ...color, [field]: value }) };
+      return { ...spot, fill_color: fillColorRgb(field === "hue" ? { ...color, hue: wrap(color.hue + delta) } : { ...color, saturation: value }) };
     }, field);
   };
   const fills = spots.some((s) => !hasSource(s));
@@ -149,9 +162,9 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             )}
             {fillMode === 1 && hsl && (
               <>
-                {renderSlider({ id: "spot_fill_hue", label: t("fields.heal.fill.hue"), min: 0, max: 359, step: 1,
-                                neutral: 0, format: (v) => `${formatNumber(Math.round(v))}°` },
-                              Math.round(hsl.hue) % 360, (v) => adjustColor("hue", v))}
+                {renderSlider({ id: "spot_fill_hue", label: t("fields.heal.fill.hue"), min: -30, max: 30, step: 0.1,
+                                neutral: 0, format: (v) => `${v > 0 ? "+" : ""}${formatNumber(v, { maximumFractionDigits: 1 })}°` },
+                              hueShift, (v) => adjustColor("hue", v))}
                 {renderSlider({ id: "spot_fill_saturation", label: t("fields.heal.fill.saturation"), min: 0, max: 100, step: 1,
                                 neutral: 0, format: (v) => formatNumber(v / 100, { style: "percent" }) },
                               hsl.saturation * 100, (v) => adjustColor("saturation", v / 100))}

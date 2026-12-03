@@ -37,6 +37,8 @@ Improvements
   General > Language.
 - Presets can include Film Simulation, with the film, paper and all its
   settings.
+- In Heal, a Fill color's Hue shifts up to 30° either way from the picked
+  color, for finer control over skin tones.
 - In Heal, press O or use **Show overlay** to toggle the spot tint and
   controls; Shift+O toggles the Fill and Blur color range overlay.
 - Type `{` in an export file-name pattern to pick from every photo-info token.

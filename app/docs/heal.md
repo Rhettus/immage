@@ -69,9 +69,14 @@ never turns a fill spot into a blur spot.
   its average color. The pick sets the color for selected Fill spots and
   for new strokes. A new spot made without a pick takes the average color
   from where you paint it. Sampling works within the visible crop.
-- **Hue** and **Saturation**: fine-tune the stored replacement color
-  while keeping its HSL lightness. Each selected Color Fill spot keeps its
-  own lightness and the color setting you left untouched.
+- **Hue**: shifts the replacement color's hue up to 30° either way from
+  the color you picked, so a skin tone can be nudged finely. It starts at 0
+  after each pick or selection, and double-clicking it returns to the
+  picked color. Hold Shift while dragging for a tenth of the movement.
+- **Saturation**: sets the replacement color's saturation.
+- Both keep the color's HSL lightness. With several Color Fill spots
+  selected, Hue shifts each spot's own color by the same amount, and each
+  spot keeps its own lightness and the setting you left untouched.
 - **Brightness**: -100 to 100, added to the color.
 
 ### Blur
