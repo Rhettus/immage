@@ -5211,6 +5211,7 @@
   "app.status.importedLookCount": "{count} look{plural}",
   "app.status.pasteSuccess": "settings pasted onto {count} photo{plural}{skipped}: ⌘Z undoes it",
   "app.status.pasteSkipped": " ; {count} remote photo(s) skipped",
+  "app.status.pasteNegWbSkipped": "; Auto white balance skipped on {count} uncropped negative(s): crop them first",
   "app.status.pasteReopenPhotoError": "; could not reopen the photo",
   "app.status.historyDiscarded": "history discarded: ⌘Z undoes it",
   "app.status.historyEngineNoToken": "the engine gave no snapshot token",

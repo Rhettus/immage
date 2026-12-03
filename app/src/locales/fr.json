@@ -5211,6 +5211,7 @@
   "app.status.importedLookCount": "{count} look{plural}",
   "app.status.pasteSuccess": "réglages collés sur {count} photo{plural}{skipped} : ⌘Z annule",
   "app.status.pasteSkipped": " ; {count} photo(s) distante(s) ignorée(s)",
+  "app.status.pasteNegWbSkipped": "; balance des blancs automatique ignoré sur {count} négatif(s) non recadré(s) : recadrez-les d'abord",
   "app.status.pasteReopenPhotoError": "; impossible de rouvrir la photo",
   "app.status.historyDiscarded": "historique abandonné : ⌘Z annule",
   "app.status.historyEngineNoToken": "le moteur n’a fourni aucun jeton d’instantané",

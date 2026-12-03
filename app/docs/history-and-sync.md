@@ -133,9 +133,15 @@ accept Color Balance RGB profiles.
 Under **White Balance**, check **Auto on Paste** to calculate
 temperature and tint from each destination photo before applying the copied
 edits. This works with **Paste** and **Previous**. It skips destinations
-already set to black and white or in negative conversion, and keeps the
-existing white balance when the photo has no usable colors. Leave the option
-unchecked to copy the source photo’s temperature and tint.
+already set to black and white, and keeps the existing white balance when the
+photo has no usable colors. Leave the option unchecked to copy the source
+photo’s temperature and tint.
+
+With **Negative** ticked on a converted negative, the same checkbox balances
+each destination's Temp and Tint of the converted picture instead of copying
+the source's. Each photo is balanced after the paste, on its cropped result, so
+paste a crop with it or crop the frames first: an uncropped negative is left as
+it is, and the status line says how many were skipped.
 
 Only the groups ticked in Copy Settings change; other edits stay as they
 were. **Look**, ticked by default, includes the film style's own module

@@ -7,7 +7,7 @@ import { filterValuesForPhoto } from "./pasteDefaults";
 import { withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
 import { commands, type PasteUpdate } from "./commands";
-import { anchored, cameraUsedAutoWB, neutralize, whitePatch, wbConverged, WB_REFINEMENTS } from "./wb";
+import { anchored, cameraUsedAutoWB, neutralize, neutralizeNegative, whitePatch, wbConverged, NEGATIVE_WB_REFINEMENTS, WB_REFINEMENTS } from "./wb";
 
 export type PasteTarget = { imgid: number; path: string };
 export type { PasteUpdate } from "./commands";
@@ -137,6 +137,24 @@ async function estimatePasteWB(s: Session) {
   }
 }
 
+// A converted negative's Auto, measured on the pasted, cropped result: its
+// frame holds the sprocket holes and film border, bare light that Auto would
+// balance to, until it is cropped. An uncropped photo is left alone.
+async function estimatePasteNegativeWB(s: Session): Promise<{ neg_temp: number; neg_tint: number } | null | "uncropped"> {
+  if (["crop_l", "crop_t", "crop_r", "crop_b"].every((id) => Math.abs((s.values[id] ?? 0) - (s.neutral[id] ?? 0)) < 1e-3))
+    return "uncropped";
+  let current = { temp: s.values.neg_temp, tint: s.values.neg_tint };
+  for (let round = 0; ; round++) {
+    const frame = await s.preview(640, round ? { neg_temp: current.temp, neg_tint: current.tint } : {});
+    const rgb = whitePatch(frame.pixels, frame.width, frame.height);
+    const next = rgb && neutralizeNegative(current, rgb);
+    if (!next) return round ? { neg_temp: current.temp, neg_tint: current.tint } : null;
+    if (Math.abs(next.temp - current.temp) <= 1 && Math.abs(next.tint - current.tint) <= 1 || round >= NEGATIVE_WB_REFINEMENTS)
+      return round ? { neg_temp: current.temp, neg_tint: current.tint } : null;
+    current = next;
+  }
+}
+
 export async function restorePaste(token: number, action: "undo" | "redo" | "abort") {
   const r = await commands.pasteBatch(action, token, null);
   return r.updates ?? [];
@@ -193,6 +211,8 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
   const c = structuredClone(clip);
   validateAiPaste(c);
   const editOnly = editOnlyMode(c);
+  // photos Auto white balance left alone because they are uncropped negatives
+  let unbalanced = 0;
   const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
   try {
@@ -207,10 +227,19 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
           if (failure) throw Error(failure);
           await commands.pasteBatch("rebase", token, [s.imgid]);
         }
-        const wb = c.autoWB ? await estimatePasteWB(s) : null;
+        // a negative is measured after the paste, on its converted and cropped
+        // frame; a positive is measured ahead of it
+        const negative = (c.values.neg_on ?? s.values.neg_on) === 1;
+        const wb = c.autoWB && !negative ? await estimatePasteWB(s) : null;
         applyClip(s, { ...c, values: wb ? { ...c.values, ...wb } : c.values, masks: undefined }, true);
         await s.settled();
         if (failure) throw Error(failure);
+        if (c.autoWB && negative && s.values.neg_on === 1) {
+          const nwb = await estimatePasteNegativeWB(s);
+          if (nwb === "uncropped") unbalanced++;
+          else if (nwb) { s.setMany(Object.entries(nwb)); await s.settled(); }
+          if (failure) throw Error(failure);
+        }
         const calculated = await recalculateAiMasks(c).catch(e => { throw Error(`${target.path}: ${e}`); });
         if (calculated.masks) replaceMasks(s, calculated.masks);
         if (c.advanced) {
@@ -230,7 +259,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);
-    return { token, error: null as string | null, recovery: false };
+    return { token, error: null as string | null, recovery: false, unbalanced };
   } catch (e) {
     return rollbackBatch(token, e, saved);
   }

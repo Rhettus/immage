@@ -22,6 +22,9 @@ Improvements
   and Auto handles strongly masked film and reads the photo area when the frame
   is not cropped. Converted negatives no longer need a trip through a DNG to be
   balanced.
+- **Auto on Paste for negatives:** Copy Settings' Auto on Paste also appears
+  under Negative and balances each pasted frame's Temp and Tint on its cropped
+  picture; uncropped frames are left alone and counted in the status line.
 - **Negative profile menus:** The Input and Working Profile menus list only
   profiles that suit film negatives (curved working spaces, HDR and test
   profiles are left out; Advanced mode still lists every profile), Default for

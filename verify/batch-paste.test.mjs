@@ -390,6 +390,33 @@ test('negative paste converts every target, disables legacy tone modules, and un
   await batch('release',result.token);
 }));
 
+test('Auto on Paste balances each pasted negative on its crop and leaves an uncropped one alone', {timeout:240000}, async () => fixture(async ({images}) => {
+  const {NEG_CHOICES}=await import('../app/src/manifest.ts');
+  const groups=new Set(['negative','crop','auto-wb-on-paste']);
+  const source={...NEG_CHOICES,neg_on:1,neg_temp:90,neg_tint:-40,crop_l:.1,crop_t:.1,crop_r:.9,crop_b:.9};
+  const clip=makeClip(groups,source,undefined,[]);
+  assert.equal(clip.autoWB,true);
+  assert(!('neg_temp' in clip.values)&&!('neg_tint' in clip.values),'the source balance is measured, not copied');
+  const result=await runPaste(images.slice(1,3),clip,()=>{},()=>{});
+  assert.equal(result.error,null);
+  assert.equal(result.unbalanced,0);
+  for(const i of images.slice(1,3)) {
+    const s=await open(i);
+    assert.equal(s.values.neg_on,1);
+    assert(s.values.neg_temp!==0||s.values.neg_tint!==0,'neg_temp/neg_tint were measured');
+    assert.notEqual(s.values.neg_temp,90);
+    await s.close();
+  }
+  const bare=makeClip(new Set(['negative','auto-wb-on-paste']),source,undefined,[]);
+  const second=await runPaste([images[3]],bare,()=>{},()=>{});
+  assert.equal(second.error,null);
+  assert.equal(second.unbalanced,1);
+  const s=await open(images[3]);
+  assert.equal(s.values.neg_on,1);assert.equal(s.values.neg_temp,0);assert.equal(s.values.neg_tint,0);
+  await s.close();
+  await batch('release',result.token);await batch('release',second.token);
+}));
+
 test('reloading after batch undo retains native module states from earlier editing steps', {timeout:120000}, async () => fixture(async ({images}) => {
   await open(images[1]);await request({cmd:'set',op:'basecurve',enabled:true});await request({cmd:'save'});
   const original=await open(images[1]);

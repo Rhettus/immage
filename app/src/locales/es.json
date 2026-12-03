@@ -5211,6 +5211,7 @@
   "app.status.importedLookCount": "{count} look{plural}",
   "app.status.pasteSuccess": "ajustes pegados en {count} foto{plural}{skipped}: ⌘Z lo deshace",
   "app.status.pasteSkipped": " ; {count} foto(s) remota(s) omitida(s)",
+  "app.status.pasteNegWbSkipped": "; balance de blancos automático omitido en {count} negativo(s) sin recortar: recórtalos primero",
   "app.status.pasteReopenPhotoError": "; no se pudo reabrir la foto",
   "app.status.historyDiscarded": "historial descartado: ⌘Z lo deshace",
   "app.status.historyEngineNoToken": "el motor no devolvió ningún token de instantánea",

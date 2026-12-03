@@ -81,6 +81,13 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
     if (g.id === WHITE_BALANCE && on.has(AUTO_WB_ON_PASTE)) clip.autoWB = true;
     else for (const id of g.ids) if (id in values) clip.values[id] = values[id];
   }
+  // a converted negative's Temp and Tint are measured on each photo too, once
+  // it is pasted (batchPaste.ts), so they are not copied
+  if (on.has(AUTO_WB_ON_PASTE) && on.has("negative") && values.neg_on === 1) {
+    clip.autoWB = true;
+    delete clip.values.neg_temp;
+    delete clip.values.neg_tint;
+  }
   // a converted negative's Temp, Tint and Whites are its own: copy those, not the
   // Basic values beneath, which are not shown and mean something else
   if (values.neg_on === 1) {
@@ -115,7 +122,8 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
     const next = new Set(old);
     if (next.has(id)) {
       next.delete(id);
-      if (id === WHITE_BALANCE) next.delete(AUTO_WB_ON_PASTE);
+      if ((id === WHITE_BALANCE && !next.has("negative")) || (id === "negative" && !next.has(WHITE_BALANCE)))
+        next.delete(AUTO_WB_ON_PASTE);
     } else next.add(id);
     return next;
   });
@@ -150,7 +158,7 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
                 <input type="checkbox" data-copy-group={g.id} checked={on.has(g.id)} onChange={() => toggle(g.id)} />
                 {fieldText(g.label)}
               </label>
-              {g.id === WHITE_BALANCE && on.has(g.id) && (
+              {((g.id === WHITE_BALANCE && on.has(g.id)) || (g.id === "negative" && on.has(g.id) && !on.has(WHITE_BALANCE))) && (
                 <label className="row check copy-auto-wb">
                   <input type="checkbox" checked={on.has(AUTO_WB_ON_PASTE)} onChange={() => toggle(AUTO_WB_ON_PASTE)} />
                   {t("fields.copy.autoWhiteBalance")}

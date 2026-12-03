@@ -5534,8 +5534,10 @@ export default function App() {
           void commands.pasteBatch("release", result.token, null).catch(() => {});
         }
       }
+      const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
       message = result.error ? t("app.status.pasteError", { error: result.error })
-        : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" });
+        : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
+          + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
     } catch (e) { message = t("app.status.pasteError", { error: e }); }
     finally {
       // No normal navigation: preserve selection and both undo stacks.

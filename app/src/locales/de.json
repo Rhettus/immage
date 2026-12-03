@@ -5211,6 +5211,7 @@
   "app.status.importedLookCount": "{count} Look{plural}",
   "app.status.pasteSuccess": "Einstellungen auf {count} Foto{plural} eingefügt{skipped}: ⌘Z macht es rückgängig",
   "app.status.pasteSkipped": "; {count} entfernte(s) Foto(s) übersprungen",
+  "app.status.pasteNegWbSkipped": "; Automatischer Weißabgleich bei {count} nicht zugeschnittenen Negativ(en) übersprungen: schneiden Sie sie zuerst zu",
   "app.status.pasteReopenPhotoError": "; das Foto konnte nicht wieder geöffnet werden",
   "app.status.historyDiscarded": "Verlauf verworfen: ⌘Z macht es rückgängig",
   "app.status.historyEngineNoToken": "die Engine hat kein Snapshot-Token geliefert",

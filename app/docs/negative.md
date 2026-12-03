@@ -258,6 +258,12 @@ unticked), and paste onto the other frames. Each one is converted and its
 modules turned off as if you had converted it. A frame exposed very
 differently may need its own picks.
 
+Tick **Auto on Paste**, which appears under Negative, to measure each frame's
+Temp and Tint instead of copying the first frame's. It reads the cropped
+picture, so crop the frames first or tick Crop too; an uncropped frame keeps
+its balance and the status line counts it. Frames sit differently in a camera
+scan, so check each frame's crop after pasting.
+
 ## Export a positive to the library
 
 **Export to Library**, in the Export Positive step, writes a separate positive
