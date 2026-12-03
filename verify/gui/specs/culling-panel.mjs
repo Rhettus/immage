@@ -76,13 +76,10 @@ export async function cullingPanel(t) {
   await revealCulling(t);
 
   const rows = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-action')].map(b => ({
-    text: b.textContent.trim(), disabled: b.disabled, color: getComputedStyle(b).color,
+    text: b.textContent.trim(), disabled: b.disabled,
   })));
-  assert.equal(rows.length, 7, 'the panel shows the preview action and six planned actions');
+  assert.equal(rows.length, 1, 'the panel shows only the Culling Preview action');
   assert.equal(rows[0].disabled, false, 'Culling Preview is enabled');
-  assert(rows.slice(1).every(row => row.disabled), 'Compare, Survey, Auto Cull and Scenes actions are disabled');
-  assert(rows.slice(1).every(row => row.color !== rows[0].color), 'disabled actions are visibly dimmed');
-  assert.equal(await t.driver.observe(() => document.querySelectorAll('.library-right-panels .culling-panel .group-label span').length), 2, 'Auto Cull and Scenes show Coming soon');
   await t.evidence('culling-panel');
 
   await click(t, '[data-panel-toggle="find"]');
@@ -90,14 +87,6 @@ export async function cullingPanel(t) {
   await click(t, 'button[data-tour="culling"]');
   await revealCulling(t);
   await until(() => t.driver.observe(() => !document.querySelector('.right-slot')?.classList.contains('closed')), 'Culling panel reopens');
-
-  // A real coordinate click on a native disabled button cannot open anything.
-  const disabled = await t.driver.observe(() => {
-    const b = document.querySelectorAll('.library-right-panels .culling-action')[1], r = b.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  });
-  await t.driver.point(disabled.x, disabled.y);
-  assert(await t.driver.observe(noPreview), 'disabled Compare does not open a preview');
 
   const selectedName = cells[1].title;
   await t.driver.keys('f');
@@ -158,5 +147,5 @@ export async function cullingPanel(t) {
   await click(t, `[role="group"][aria-label="Theme"] button[aria-label="Dark"]`);
   await click(t, '.prefs-foot button');
   await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
-  t.measure({ name: 'culling-panel', previewSource: 'panel, F, View menu', themes, disabledActions: rows.slice(1).map(row => row.text), pinned: true });
+  t.measure({ name: 'culling-panel', previewSource: 'panel, F, View menu', themes, pinned: true });
 }

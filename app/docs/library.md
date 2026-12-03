@@ -1055,8 +1055,7 @@ Immage.
 
 In Grid, **Culling** and **Find** are separate cards in the right sidebar,
 with Culling above Find. Click a card title or its chevron to expand or collapse it. Choose **Culling Preview** or press **F** to open the existing
-single-photo lightbox. Compare, Survey, Auto Cull and Scenes are disabled
-placeholders marked Coming soon. Opening Culling alone leaves the grid and
+single-photo lightbox. Opening Culling alone leaves the grid and
 photo selection unchanged. With **Focus mode** on, expanding one panel
 collapses the other; Alt-click a panel title to keep both expanded.
 
