@@ -3,6 +3,14 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.50.0
+
+Improvements
+
+- **Crop & Straighten in Negative:** A new step after Border & Photo Area opens
+  the Crop tool, so you can crop out the film border and rebate and level the
+  frame without leaving the guided steps.
+
 ## 0.49.0
 
 Improvements

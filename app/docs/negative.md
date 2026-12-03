@@ -58,17 +58,20 @@ The steps are:
 1. **Profiles**: Input Profile and Working Profile, described below.
 2. **Border & Photo Area**: Film Type, **Pick Film Border** and **Pick Photo
    Area**. Picking the film border converts the photo.
-3. **Film Base**: White Point and Black Point.
-4. **Color**: Neutral Shadows, Neutral Highlights and **Reset Color**. It is
+3. **Crop & Straighten**: a button that opens the Crop tool, with its aspect
+   presets, Rotate and Auto level. Its summary shows whether the photo is
+   cropped, and the angle when it is not zero.
+4. **Film Base**: White Point and Black Point.
+5. **Color**: Neutral Shadows, Neutral Highlights and **Reset Color**. It is
    listed only for color film.
-5. **Tone**: Exposure, Contrast, Blacks and Highlight Roll-off.
-6. **Fine Color**: Border Color, Shadow Tint and White Balance, locked until
+6. **Tone**: Exposure, Contrast, Blacks and Highlight Roll-off.
+7. **Fine Color**: Border Color, Shadow Tint and White Balance, locked until
    the photo is converted. Its summary ends with "changed" when any of these
    has been edited.
-7. **Export Positive**: **Export to Library**, its DNG and TIFF buttons, and
+8. **Export Positive**: **Export to Library**, its DNG and TIFF buttons, and
    **Turn Off Conversion**.
 
-Steps 3 to 7 are locked until the film border is picked in step 2, and their
+Steps 3 to 8 are locked until the film border is picked in step 2, and their
 summaries say so. Profiles and Border & Photo Area are always open.
 
 ## Color management
@@ -152,7 +155,8 @@ install the same named files on the destination computer.
 
 While an eyedropper waits for a box, the photo shows uncropped, so the
 film border can be reached; your crop comes back once the pick is read.
-Crop the border out with the Crop tool when you are done.
+Crop the border out in the Crop & Straighten step, which follows the border
+pick, when you are done.
 
 ## The controls
 

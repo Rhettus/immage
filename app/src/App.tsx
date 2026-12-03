@@ -8575,7 +8575,7 @@ export default function App() {
             </div>
           )}
           {rightMode === "negative" && !cropping && (
-            <NegativePanel fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
+            <NegativePanel cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
                            footer={<PositiveFooter format={positiveFormat} exporting={positiveExporting} disabled={negBusy || !!negPick}
                                      onFormat={(f) => { setPositiveFormat(f); storeNegativeExportFormat(f); }}
                                      onExport={() => exportPositive("negative")} onTurnOff={negTurnOff}

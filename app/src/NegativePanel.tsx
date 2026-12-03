@@ -9,11 +9,11 @@
 // ones after the border locked until it is picked. Export to Library and
 // turning the conversion off are its last step, `footer` (PositiveFooter.tsx)
 import { useEffect, useState } from "react";
-import { Pipette } from "lucide-react";
+import { Crop, Pipette } from "lucide-react";
 import { GuidedSteps, useStepOpen, type Step } from "./GuidedSteps";
 import { FILM_BW } from "./negadoctor";
 import { colorProfiles, type ColorProfiles } from "./session";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 import { fieldText } from "./fieldText";
 
 export type NegPick = "border" | "area" | "dmax" | "offset" | "black" | "exposure" | "shadows" | "highlights";
@@ -34,8 +34,8 @@ export function negAdvancedIds(values: Record<string, number>): string[] {
 }
 
 export function NegativePanel({ photo, values, disabled, converted, picking, busy, hasArea, note, renderControl,
-                                onPick, onResetColor, fineColorChanged, footer }: {
-  fineColorChanged: boolean; footer: React.ReactNode;
+                                onPick, onResetColor, onCrop, cropping, fineColorChanged, footer }: {
+  fineColorChanged: boolean; onCrop: () => void; cropping: boolean; footer: React.ReactNode;
   photo: object | null; values: Record<string, number>; disabled: boolean; converted: boolean;
   picking: NegPick | null; busy: boolean; hasArea: boolean; note: string | null;
   renderControl: (id: string, options?: [string, number][]) => React.ReactNode;
@@ -80,6 +80,10 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
   const color = values.neg_film !== FILM_BW;
   const locked = !converted;
   const lockNote = t("fields.negative.pickBorderFirst");
+  const cropped = (values.crop_l ?? 0) > 0 || (values.crop_t ?? 0) > 0 || (values.crop_r ?? 1) < 1 || (values.crop_b ?? 1) < 1;
+  const angle = values.tf_rotate ?? 0;
+  const cropSummary = [cropped ? t("fields.negative.cropped") : t("fields.negative.notCropped"),
+    ...(angle !== 0 ? [`${formatNumber(angle, { maximumFractionDigits: 1, signDisplay: "exceptZero" })}°`] : [])].join(" · ");
   const signed = (v: number, d: number) => `${v > 0 ? "+" : ""}${v.toFixed(d)}`;
   const steps: Step[] = [
     { id: "profiles", title: t("fields.negative.profiles"),
@@ -111,6 +115,18 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
             {picking ? PICK_HINTS[picking]
               : note ?? (converted ? t("fields.negative.pickingFrame") : t("fields.negative.startBorder"))}
           </div>
+        </>
+      ) },
+    { id: "crop", title: t("fields.negative.cropStraighten"), locked, lockNote, summary: cropSummary,
+      content: (
+        <>
+          <div className="neg-step">
+            <button className={`btn small${cropping ? " on" : ""}`} disabled={disabled || busy || !!picking}
+                    title={t("fields.negative.cropHint")} onClick={onCrop}>
+              <Crop size={13} strokeWidth={1.8} />{t("fields.negative.openCrop")}
+            </button>
+          </div>
+          <div className="note-plain">{t("fields.negative.cropHint")}</div>
         </>
       ) },
     { id: "base", title: t("fields.negative.filmBase"), locked, lockNote,
