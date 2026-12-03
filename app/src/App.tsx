@@ -3312,7 +3312,7 @@ export default function App() {
   // `anchor` is the camera's own setting when the camera balanced the photo
   // itself; Auto then only nudges it toward the estimate (anchored())
   const wbTarget = useRef<{ at: { ix: number; iy: number } | null; round: number; anchor: WB | null;
-                           box?: [number, number, number, number] | null } | null>(null);
+                           box?: [number, number, number, number] | null; quiet?: boolean } | null>(null);
   const [picking, setPickingState] = useState(false);
   const pickingRef = useRef(false);
   const setPicking = (on: boolean) => { pickingRef.current = on; setPickingState(on); };
@@ -3328,6 +3328,8 @@ export default function App() {
     // a frame rendered before the last correction landed would be read
     // against the new values; the next one will do
     if (!t || !s || s.pending) return;
+    // a balance the app starts itself joins the step that caused it
+    const write = (f: () => void) => (t.quiet ? quietly(f) : f());
     const rgb = t.at ? sampleSpot(px, width, height, t.at.ix, t.at.iy) : whitePatch(px, width, height, t.box);
     // a converted negative's white balance is its own pair (neg_temp,
     // neg_tint), D50-relative and with no camera anchor to keep
@@ -3345,15 +3347,15 @@ export default function App() {
       }
       if (t.anchor && !neg) {
         const a = anchored(t.anchor, next ?? cur);
-        changeMany([["temp", a.temp], ["tint", a.tint]]);
+        write(() => changeMany([["temp", a.temp], ["tint", a.tint]]));
       }
       return;
     }
     t.round++;
-    changeMany([[ids[0], next.temp], [ids[1], next.tint]]);
+    write(() => changeMany([[ids[0], next.temp], [ids[1], next.tint]]));
   };
 
-  const startWB = async (at: { ix: number; iy: number } | null) => {
+  const startWB = async (at: { ix: number; iy: number } | null, quiet = false) => {
     const bc = baseCanvas.current, s = session.current;
     if (!bc || !bc.width || !s) return;
     let anchor: WB | null = null;
@@ -3374,7 +3376,7 @@ export default function App() {
         && ["crop_l", "crop_t", "crop_r", "crop_b"].every((id) => Math.abs((s.values[id] ?? 0) - (s.neutral[id] ?? 0)) < 1e-3)) {
       if (negArea) box = negArea; else setStatus(translate("app.status.negAutoCropFirst"));
     }
-    wbTarget.current = { at, round: 0, anchor, box };
+    wbTarget.current = { at, round: 0, anchor, box, quiet };
     const img = bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height);
     refineWB(img.data, img.width, img.height);
   };
@@ -7051,6 +7053,7 @@ export default function App() {
   const negAreaFromCrop = async (s: Session, box: [number, number, number, number]) => {
     setNegBusy(true);
     s.bypass("crop", true);
+    let balance = false;
     try {
       await s.settled();
       const stats = await negSample(box);
@@ -7059,11 +7062,22 @@ export default function App() {
       quietly(() => changeMany(entries));
       setNegArea(box);
       setNegNote(t("app.negative.areaFromCrop"));
+      // Temp and Tint the user has not set are balanced once on the cropped
+      // picture, whose frame the next lines wait for
+      balance = !s.values.neg_temp && !s.values.neg_tint;
     } catch (e) {
       setNegNote(`${e}`);
     } finally {
       if (session.current === s && !croppingRef.current && negPickRef.current === null) s.bypass("crop", false);
       setNegBusy(false);
+    }
+    if (!balance) return;
+    try {
+      await s.settled();
+      if (session.current === s && s.values.neg_on === 1 && !croppingRef.current && !s.values.neg_temp && !s.values.neg_tint)
+        await startWB(null, true);
+    } catch (e) {
+      setStatus(t("app.status.autoError", { error: e }));
     }
   };
 
