@@ -1368,9 +1368,10 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   // a file that keeps what was asked to be left out is not delivered
   // history and location are darktable's to leave out, except in a JPEG XL
   // darktable's EXIF writer drops the profile the JPEG, TIFF and WebP writers
-  // embedded (strip.h), so a non-sRGB export gets it back; sRGB is the
-  // default for an untagged file and stays as darktable writes it
-  if(!transient && !positive && icc != DT_COLORSPACE_SRGB
+  // embedded (strip.h), so every export gets it back, sRGB too: an untagged
+  // file is not read as sRGB when the camera's EXIF says Adobe RGB
+  // (InteroperabilityIndex R03), as macOS reads it
+  if(!transient && !positive
      && (!g_strcmp0(format, "jpeg") || !g_strcmp0(format, "tiff") || !g_strcmp0(format, "webp")))
   {
     cmsHPROFILE prof = dt_colorspaces_get_output_profile(imgid, icc, "")->profile;

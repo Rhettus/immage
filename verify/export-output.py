@@ -257,12 +257,29 @@ class Run:
                     continue
                 if name:
                     self.r.check(False, f'{fmt} {space} profile', f'embeds "{name}"')
-                elif space != 'srgb':
-                    # an untagged sRGB is read as sRGB; untagged P3, Adobe RGB or ProPhoto is shown wrong
+                else:
+                    # untagged P3, Adobe RGB or ProPhoto is shown wrong, and so is an untagged
+                    # sRGB whose camera EXIF says Adobe RGB (issue #102, adobe_tagged below)
                     missing.append(f'{fmt}/{space}')
-        self.r.check(not missing, 'a non-sRGB export carries its ICC profile',
+        self.r.check(not missing, 'every export carries its ICC profile',
                      'no embedded profile in ' + ', '.join(missing))
-        print('ok   profiles checked for PNG and JPEG XL in all four spaces')
+        print('ok   profiles checked for every format in all four spaces')
+
+    def adobe_tagged(self, source):
+        """A camera set to Adobe RGB (EXIF InteroperabilityIndex R03): an sRGB export
+        still embeds sRGB, which viewers prefer to the EXIF tag (issue #102)."""
+        if not shutil.which('exiftool'):
+            print('SKIP adobe-tagged source: no exiftool')
+            return
+        p = self.photo('adobe-tagged.jpg', source)
+        run('exiftool', '-q', '-overwrite_original', '-ColorSpace#=65535', '-InteropIndex=R03', str(p))
+        imgid = self.imgid(p)
+        for fmt, extra in (('jpeg', {'quality': 90}), ('tiff', {'bpp': 8}), ('webp', {'quality': 90})):
+            out = self.export(imgid, fmt, 'adobe-tagged-srgb', long_edge=96, **extra)
+            name = profile_name(icc_of(out)) or ''
+            self.r.check('srgb' in name.lower(), f'{fmt} sRGB export of an Adobe RGB camera file',
+                         f'embeds "{name}"' if name else 'no embedded profile')
+        print('ok   sRGB export of an Adobe RGB camera file embeds sRGB')
 
     def quality(self, imgid):
         """quality changes the file: lower is smaller; JPEG XL 100 is lossless."""
@@ -535,6 +552,7 @@ def main():
                 sid = run_.imgid(sample)
                 run_.formats(sid, 5184, 2916, 'sample', 640)
                 run_.quality(sid)
+                run_.adobe_tagged(SAMPLE)
             else:
                 report.skip('sample photo missing')
             run_.resize(shapes)

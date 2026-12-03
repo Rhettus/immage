@@ -123,6 +123,9 @@ Bug fixes
   server) and Immich, merged like a Smart search by text. It is also offered
   on Immich results. Photos no source can compare say so, instead of showing
   no results.
+- sRGB exports in JPEG, TIFF and WebP now carry an sRGB color profile.
+  Without one, photos from a camera set to Adobe RGB were shown as Adobe RGB
+  in macOS apps, with oversaturated colors.
 
 ## 0.48.0
 
