@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the Immage authors
+
+# Starts the released x86_64 AppImage the way the AppImage catalog's test
+# (AppImage/appimage.github.io) does: Xvfb, software WebKit, and firejail
+# with --noprofile --net=none --appimage. Its engine exited at start there,
+# and the catalog's log does not include engine.log, so this job runs the
+# same start with and without firejail and uploads both logs.
+name: appimagehub check
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WEBKIT_DISABLE_DMABUF_RENDERER: 1
+      WEBKIT_DISABLE_COMPOSITING_MODE: 1
+      DISPLAY: ":99"
+    steps:
+      - name: install firejail, Xvfb and xdotool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y firejail xvfb xdotool libfuse2t64
+          # the catalog's runner allows unprivileged user namespaces
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+          mkdir -p "$HOME/.local/share/appimagekit"
+          touch "$HOME/.local/share/appimagekit/no_desktopintegration"
+      - name: download the latest released AppImage
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*-Linux-x86_64.AppImage' --dir "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP"/*-Linux-x86_64.AppImage "$RUNNER_TEMP/Immage.AppImage"
+          chmod +x "$RUNNER_TEMP/Immage.AppImage"
+          gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName
+      - name: start Xvfb
+        run: |
+          Xvfb :99 -screen 0 1280x1024x24 &
+          sleep 2
+      - name: start without and with firejail
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          for mode in plain firejail; do
+            rm -rf "$HOME/.local/share/app.immage" "$HOME/.cache/app.immage" "$HOME/.config/app.immage"
+            if [ "$mode" = firejail ]; then
+              firejail --quiet --noprofile --net=none --appimage "$RUNNER_TEMP/Immage.AppImage" \
+                > "$RUNNER_TEMP/out/$mode-app.log" 2>&1 &
+            else
+              "$RUNNER_TEMP/Immage.AppImage" > "$RUNNER_TEMP/out/$mode-app.log" 2>&1 &
+            fi
+            pid=$!
+            window=no
+            for _ in $(seq 30); do
+              kill -0 "$pid" 2>/dev/null || break
+              if timeout 5 xdotool search --onlyvisible --name '.' >/dev/null 2>&1; then window=yes; break; fi
+              sleep 1
+            done
+            echo "$mode: window=$window running=$(kill -0 "$pid" 2>/dev/null && echo yes || echo no)" | tee -a "$RUNNER_TEMP/out/summary.txt"
+            kill "$pid" 2>/dev/null || true
+            pkill -f darktable-engine || true
+            sleep 3
+            echo "::group::$mode app output"
+            cat "$RUNNER_TEMP/out/$mode-app.log"
+            echo "::endgroup::"
+            find "$HOME/.local/share" "$HOME/.cache" "$HOME/.config" -name 'engine*.log' 2>/dev/null |
+              while read -r log; do
+                cp "$log" "$RUNNER_TEMP/out/$mode-$(basename "$log")"
+                echo "::group::$mode $log"
+                tail -n 200 "$log"
+                echo "::endgroup::"
+              done
+          done
+          cat "$RUNNER_TEMP/out/summary.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: appimagehub-check
+          path: ${{ runner.temp }}/out

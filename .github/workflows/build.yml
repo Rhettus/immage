@@ -21,6 +21,10 @@ on:
         description: Repack only the released x86_64 AppImage with the experimental launcher
         type: boolean
         default: false
+      appimagehub_check:
+        description: Start the released x86_64 AppImage as the AppImage catalog's test does
+        type: boolean
+        default: false
   # release.yml's builds reuse dependency caches and sign updater bundles
   # (app/src-tauri/tauri.release.conf.json)
   workflow_call:
@@ -45,6 +49,10 @@ jobs:
   launcher-experiment:
     if: ${{ inputs.launcher_experiment && !inputs.checks_only }}
     uses: $/.github/workflows/launcher-experiment.yml
+
+  appimagehub-check:
+    if: ${{ inputs.appimagehub_check }}
+    uses: ./.github/workflows/appimagehub-check.yml
 
   checks:
     if: ${{ !inputs.launcher_experiment }}
