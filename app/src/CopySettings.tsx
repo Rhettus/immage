@@ -4,7 +4,7 @@
 // Lightroom's Copy Settings: which parts of an edit to copy, by panel and
 // section, kept between uses; Paste and Previous apply the same parts
 import { useEffect, useState } from "react";
-import { NEG_CHOICES, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
+import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
 import { isPixel, type Mask, type Shape } from "./masks";
 
 // the entry stays behind (`pixels: null` marks where one was, so the paste
@@ -80,6 +80,16 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
     if (!on.has(g.id)) continue;
     if (g.id === WHITE_BALANCE && on.has(AUTO_WB_ON_PASTE)) clip.autoWB = true;
     else for (const id of g.ids) if (id in values) clip.values[id] = values[id];
+  }
+  // a converted negative's Temp, Tint and Whites are its own: copy those, not the
+  // Basic values beneath, which are not shown and mean something else
+  if (values.neg_on === 1) {
+    for (const [id, neg] of Object.entries(NEG_ROUTED)) {
+      if (!(id in clip.values)) continue;
+      delete clip.values[id];
+      if (neg in values) clip.values[neg] = values[neg];
+    }
+    if ("whites_brilliance" in clip.values) delete clip.values.whites_brilliance;
   }
   if (on.has(PROFILE) && "tm_mode" in values) {
     clip.values.tm_mode = values.tm_mode;

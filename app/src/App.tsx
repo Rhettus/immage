@@ -33,7 +33,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { controlById, controlUsable, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
 import { NegativePanel, negAdvancedIds, type NegPick } from "./NegativePanel";
@@ -5903,7 +5903,7 @@ export default function App() {
         const profiles = await negRemembered(s);
         if (session.current !== s) return;
         changeMany([...(s.values.sf_on === 1 ? sfOffEntries(s) : []), ...profiles,
-                    ["neg_on", 1], ...toValues(PRESETS[film]), ...Object.entries(NEG_CHOICES),
+                    ["neg_on", 1], ...toValues(PRESETS[film]), ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
                     ...(film === FILM_BW ? [["bw_mode", 1] as [string, number]] : [])], "Negative conversion");
         offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
       }
@@ -6535,14 +6535,19 @@ export default function App() {
     const s = session.current, c = controlById.get(id);
     return !!s && !!c && controlUsable(c, s.values, s.raw);
   };
+  // the control a letter edits: a converted negative's own Temp, Tint or Whites
+  const adjustControl = (id: string | null) => {
+    const s = session.current, c = id ? controlById.get(id) : undefined;
+    return c && s ? routedControl(c, s.values) : c;
+  };
   const adjustNudge = (dir: 1 | -1, mult: number) => {
-    const id = adjustRef.current.id, s = session.current, c = id ? controlById.get(id) : undefined;
+    const id = adjustRef.current.id, s = session.current, c = adjustControl(id);
     if (!id || !s || !c || !adjustUsable(id)) return;
     dragging.current = true;
     window.clearTimeout(adjustNudgeTimer.current);
     adjustNudgeTimer.current = window.setTimeout(() => endDragRef.current(), 250);
     if (adjustRef.current.typed !== null) setAdjust({ ...adjustRef.current, typed: null });
-    change(c, adjustStep(c, s.values[id] ?? c.neutral ?? 0, dir, mult));
+    change(c, adjustStep(c, s.values[c.id] ?? c.neutral ?? 0, dir, mult));
   };
   const adjustKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
   adjustKeyRef.current = (e) => {
@@ -6561,7 +6566,7 @@ export default function App() {
     }
     const pick = !e.shiftKey ? adjustIdForCode(e.code) : null;
     if (pick) { setAdjust({ ...a, id: pick, typed: null }); return true; }
-    const id = a.id, c = id ? controlById.get(id) : undefined;
+    const id = a.id, c = adjustControl(id);
     if (!id || !c) return false;
     const usable = adjustUsable(id);
     if (e.key === "ArrowUp" || e.key === "ArrowDown") { adjustNudge(e.key === "ArrowUp" ? 1 : -1, e.shiftKey ? FINE_FACTOR : 1); return true; }
@@ -6570,7 +6575,7 @@ export default function App() {
     if (isTypedKey(e.key)) { setAdjust({ ...a, typed: typedAfter(a.typed, e.key) }); return true; }
     if (e.key === "Backspace") {
       if (a.typed !== null) setAdjust({ ...a, typed: typedAfter(a.typed, "Backspace") });
-      else change(c, session.current?.neutral[id] ?? c.neutral ?? 0);
+      else change(c, session.current?.neutral[c.id] ?? c.neutral ?? 0);
       return true;
     }
     if (e.key === "Enter" && a.typed !== null) {
@@ -6600,8 +6605,8 @@ export default function App() {
   // the picked slider shows in the panel, when the panel is open
   useEffect(() => {
     if (!adjust.on || !adjust.id) return;
-    document.querySelector(`.panels [data-control-id="${adjust.id}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [adjust.on, adjust.id]);
+    document.querySelector(`.panels [data-control-id="${adjustControl(adjust.id)?.id ?? adjust.id}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [adjust.on, adjust.id, values.neg_on]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const benchRunning = useRef(false);
   const benchCtx = (): BenchContext => ({ session, benchRunning, zoomRef, currentRef, dragging, draftShown,
@@ -7214,7 +7219,7 @@ export default function App() {
       "before-after": () => { if (!croppingRef.current) cycleBaModeRef.current(); },
       "compare": () => { if (!croppingRef.current) toggleCompareRef.current(); },
       "wb-picker": () => {
-        if (session.current && session.current.values.neg_on !== 1) setPicking(!pickingRef.current);
+        if (session.current) setPicking(!pickingRef.current);
       },
       "next-scope": () => {
         if (!session.current) return;
@@ -7341,7 +7346,7 @@ export default function App() {
       if (wbPickingRef.current && e.key === "Escape") { wbDrag.current = null; setWbBox(null); setWbPicking(false); return; }
       if (pickingRef.current && e.key === "Escape") { setPicking(false); return; }
       // W picks white balance from the image, as in Lightroom
-      if ((e.key === "w" || e.key === "W") && session.current && session.current.values.neg_on !== 1) {
+      if ((e.key === "w" || e.key === "W") && session.current) {
         run("wb-picker");
         return;
       }
@@ -7971,9 +7976,9 @@ export default function App() {
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
               onPointerLeave={leaveProbe}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
-          {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjust.id] ?? controlById.get(adjust.id)?.neutral ?? 0 : 0}
+          {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjustControl(adjust.id)?.id ?? adjust.id] ?? adjustControl(adjust.id)?.neutral ?? 0 : 0} values={values}
                                                      typed={adjust.typed} usable={!!adjust.id && adjustUsable(adjust.id)} />}
-          {adjust.on && adjust.id && <style>{`.panels [data-control-id="${adjust.id}"] { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }`}</style>}
+          {adjust.on && adjust.id && <style>{`.panels [data-control-id="${adjustControl(adjust.id)?.id ?? adjust.id}"] { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }`}</style>}
           {sheet && (
             <div className="print-sheet" data-print-page={`${printPage!.page.width}x${printPage!.page.height}`}
                  style={sheet.page}>
@@ -8816,7 +8821,7 @@ export default function App() {
                        wbTools={p.id === "basic" ? (
                          <WBTools values={values} asShot={session.current
                                     ? { temp: session.current.neutral.temp, tint: session.current.neutral.tint } : null}
-                                  picking={picking} disabled={!current || values.bw_mode === 1 || values.neg_on === 1}
+                                  picking={picking} disabled={!current || values.bw_mode === 1} negative={values.neg_on === 1}
                                   onPick={() => setPicking(!pickingRef.current)}
                                   onAuto={() => void startWB(null)}
                                   onPreset={(wb) => changeMany([["temp", wb.temp], ["tint", wb.tint]])} />

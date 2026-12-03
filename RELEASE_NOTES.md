@@ -13,9 +13,11 @@ Improvements
 - **Adjust step in Negative:** A new Adjust step has Temp and Tint for the
   converted picture, with an Auto button and an eyedropper, plus Highlights,
   Shadows, Whites, Contrast, Saturation and Vibrance (shared with Basic, except
-  Whites). Temp and Tint reach +-150, and Auto handles strongly masked film and
-  reads the photo area when the frame is not cropped. Converted negatives no
-  longer need a trip through a DNG to be balanced.
+  Whites). Basic's Temp, Tint and Whites edit them too while the photo is
+  converted, and converting resets Basic's Whites. Temp and Tint reach +-150,
+  and Auto handles strongly masked film and reads the photo area when the frame
+  is not cropped. Converted negatives no longer need a trip through a DNG to be
+  balanced.
 - **Negative profile menus:** The Input and Working Profile menus list only
   profiles that suit film negatives (curved working spaces, HDR and test
   profiles are left out; Advanced mode still lists every profile), Default for

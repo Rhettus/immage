@@ -70,3 +70,42 @@ test('the Adjust step shows only controls whose module the conversion keeps', ()
   assert.ok(!M.choiceShows('contrast', { mod_contrast: 2 }));
   assert.ok(!M.choiceShows('saturation', { mod_saturation: 2 }));
 });
+
+test('Basic routes Temp, Tint and Whites to the negative while converted', () => {
+  assert.deepEqual(M.NEG_ROUTED, { temp: 'neg_temp', tint: 'neg_tint', whites: 'neg_whites' });
+  for (const id of Object.keys(M.NEG_ROUTED)) assert.ok(!M.NEG_GREYED.has(id), id);
+  for (const id of ['exposure', 'blacks', 'dehaze', 'profile']) assert.ok(M.NEG_GREYED.has(id), id);
+  const on = { neg_on: 1 }, off = { neg_on: 0 };
+  for (const [id, neg] of Object.entries(M.NEG_ROUTED)) {
+    const c = M.controlById.get(id), r = M.routedControl(c, on);
+    assert.equal(r.id, neg);
+    assert.equal(r.label, c.label);
+    assert.equal(r.max, M.controlById.get(neg).max);
+    assert.equal(M.routedControl(c, off), c);
+    assert.ok(M.controlUsable(c, on, true), id);
+  }
+  assert.equal(M.routedControl(M.controlById.get('temp'), on).max, 150);
+  assert.ok(!M.controlUsable(M.controlById.get('exposure'), on, true));
+});
+
+test('converting resets Basic Whites', () => {
+  assert.deepEqual(M.NEG_CONVERT_RESETS, [['whites', 0]]);
+});
+
+test('a paste onto a converted photo uses the negative values and resets Whites on conversion', async () => {
+  const { routeForNegative } = M;
+  const plain = { temp: 5000, tint: 3, whites: 20, exposure: 1 };
+  assert.equal(routeForNegative(plain, false), plain);
+  const onto = routeForNegative(plain, true);
+  assert.deepEqual(onto, { exposure: 1, neg_whites: 20 });
+  assert.deepEqual(routeForNegative({ ...plain, neg_whites: 7 }, true), { exposure: 1, neg_whites: 7 });
+  const conv = routeForNegative({ neg_on: 1, neg_whites: 7, whites: 30 }, false);
+  assert.equal(conv.whites, 0);
+  assert.equal(conv.neg_whites, 7);
+});
+
+test('adjust mode steps a routed control as the Basic one', async () => {
+  const { adjustStep } = await import('../app/src/adjustMode.ts');
+  const c = M.routedControl(M.controlById.get('whites'), { neg_on: 1 });
+  assert.equal(adjustStep(c, 0, 1), 5);
+});

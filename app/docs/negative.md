@@ -28,17 +28,22 @@ changes. Some of Basic's tools work on the light before the negative is
 inverted, or do the job the print now does, so a converted negative turns
 them off:
 
-- Temp and Tint (darktable's color calibration, which works before the
-  conversion)
-- Exposure, Whites, Blacks, Profile and Auto (exposure and the tone
-  mapper, AgX or sigmoid)
+- Exposure, Blacks and Profile (exposure and the tone mapper, AgX or sigmoid)
 - Dehaze (haze removal)
 
 They are greyed out, marked "set in Negative". The panel's own Exposure,
-White Point, Blacks and Neutral Highlights stand in for them, and its Adjust
-step has a Temp, Tint and Whites of its own, which work on the converted
-picture. Basic's Whites stays greyed; the Adjust step's Whites brightens or
-darkens the brightest tones of the converted picture.
+White Point, Blacks and Neutral Highlights stand in for them.
+
+Basic's Temp, Tint and Whites keep working, but on the converted picture:
+while a photo is converted, those three sliders show and edit the Adjust
+step's own Temp, Tint and Whites (the same values, with the converted
+picture's ranges), and Basic's Auto and eyedropper balance the converted
+picture. The Kelvin white balance presets are not offered. Converting resets
+Basic's Whites to 0, so a value set before converting does not stay on,
+unseen; Turn Off Conversion does not bring it back, but Undo does. Copying
+Basic's White Balance or Tone from a converted photo copies the negative's
+values, and pasting Basic's values onto a converted photo sets the negative's
+Whites and leaves its Temp and Tint alone.
 
 Contrast and Saturation keep working, on color balance rgb, and
 Highlights and Shadows on shadows and highlights: modules that run after

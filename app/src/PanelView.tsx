@@ -4,7 +4,7 @@
 import { AdvancedGroup, type AdvancedEdit, type AdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
 import type { EditMode } from "./Preferences";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
-import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, isModuleSetting, mapOf, mapsWith, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
+import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, isModuleSetting, routedControl, mapOf, mapsWith, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
 import { Chevron, Collapse } from "./Collapse";
 import { Choice, CurveGraph, OptionPreview, Slider, Toggle, markOnCurve } from "./Controls";
 import { CircleOff, Eye, EyeOff, Grid2x2, MoveHorizontal, MoveVertical, PenLine, Sparkles, WandSparkles } from "lucide-react";
@@ -40,8 +40,10 @@ export const presetValues = (p: Preset): Values => ({
 });
 
 // the White Balance picker and Lightroom's presets
-export function WBTools({ values, asShot, picking, disabled, onPick, onAuto, onPreset }: {
+export function WBTools({ values, asShot, picking, disabled, negative, onPick, onAuto, onPreset }: {
   values: Record<string, number>; asShot: WB | null; picking: boolean; disabled: boolean;
+  // a converted negative: its white balance is relative, so only Auto and the picker apply
+  negative?: boolean;
   onPick: () => void; onAuto: () => void; onPreset: (wb: WB) => void;
 }) {
   const near = (wb: WB) => Math.abs(wb.temp - values.temp) < 1 && Math.abs(wb.tint - values.tint) < 1;
@@ -52,17 +54,17 @@ export function WBTools({ values, asShot, picking, disabled, onPick, onAuto, onP
       <button className={`tool${picking ? " on" : ""}`} disabled={disabled} onClick={onPick}
               title={t("fields.wb.pickHint")}><PipetteIcon /></button>
       <span className="wb-label">{t("fields.wb.short")}</span>
-      <select value={current} disabled={disabled}
+      <select value={negative ? "Custom" : current} disabled={disabled}
               onChange={(e) => {
                 const name = e.target.value;
                 if (name === "Auto") onAuto();
                 else if (name === "As Shot") { if (asShot) onPreset(asShot); }
                 else { const p = WB_PRESETS.find(([n]) => n === name); if (p) onPreset(p[1]); }
               }}>
-        <option value="As Shot">{fieldText("As Shot")}</option>
+        {!negative && <option value="As Shot">{fieldText("As Shot")}</option>}
         <option value="Auto">{fieldText("Auto")}</option>
-        {WB_PRESETS.map(([n]) => <option key={n} value={n}>{fieldText(n)}</option>)}
-        {current === "Custom" && <option value="Custom">{fieldText("Custom")}</option>}
+        {!negative && WB_PRESETS.map(([n]) => <option key={n} value={n}>{fieldText(n)}</option>)}
+        {(negative || current === "Custom") && <option value="Custom">{fieldText("Custom")}</option>}
       </select>
     </div>
   );
@@ -285,21 +287,25 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
     return c.optionsFor && session
       ? { ...c, options: c.optionsFor(session.context, values[c.id] ?? session.neutral[c.id] ?? 0) } : c;
   };
-  const controlProps = (c: Control) => ({
+  const controlProps = (c0: Control) => {
+    // a converted negative's Temp, Tint and Whites are the negative's own
+    const c = routedControl(c0, values);
+    return {
     control: negative(c) ? { ...c, note: values.neg_on === 1
       ? "set in Negative: a converted negative turns this module off"
       : "set in Film Simulation: a film simulation turns the tone mapper off" } : withOptions(c),
     value: values[c.id] ?? c.neutral ?? 0,
     neutral: session?.neutral[c.id] ?? c.neutral ?? 0,
-    disabled: disabled || !controlUsable(c, values, session?.raw), onChange: (v: number) => onChange(c, v),
-    values, glow: glowOf(c.id),
+    disabled: disabled || !controlUsable(c0, values, session?.raw), onChange: (v: number) => onChange(c, v),
+    values, glow: glowOf(c0.id),
     rawOnly: !!c.rawOnly && !!session && !session.raw,
-    ...switchProps(c.id),
+    ...switchProps(c0.id),
     onOption: c.optionPreview && onOptionPreview
       ? (on: boolean) => onOptionPreview(!on ? null : c.optionPreview === "gray" ? { kind: "gray" }
                                          : { kind: "mask", op: (mapsWith(c.id).find((m) => choiceOn(m, values)) ?? mapOf.get(c.id)!).op })
       : undefined,
-  });
+  };
+  };
   const foreign = p.graph === "tonecurve" && [...(session?.foreign ?? [])].some((m) => m.op === "tonecurve");
   return (
     <div className="panel adjust" data-panel-id={p.id}>

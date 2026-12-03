@@ -1717,7 +1717,10 @@ export const NEG_OFF = new Set(["channelmixerrgb", "exposure", "exposure#compens
 export const NEG_OFF_UNMAPPED = new Set(["filmicrgb", "basecurve"]);
 // Basic's sliders on those modules, greyed on a negative; Contrast,
 // Saturation, Highlights and Shadows move to modules after it (NEG_CHOICES)
-export const NEG_GREYED = new Set(["temp", "tint", "exposure", "blacks", "whites", "dehaze", "profile"]);
+export const NEG_GREYED = new Set(["exposure", "blacks", "dehaze", "profile"]);
+// Basic's Temp, Tint and Whites edit the negative's own controls while the photo is converted
+// (the Negative panel's Adjust step): same labels, the negative control's range and format
+export const NEG_ROUTED: Record<string, string> = { temp: "neg_temp", tint: "neg_tint", whites: "neg_whites" };
 
 // a film simulation turns off the tone mappers, whose part spektrafilm's
 // print and scan take; exposure and color calibration stay, as the film
@@ -2221,11 +2224,37 @@ export const allControls = panels.flatMap((p) => p.sections.flatMap((s) => s.con
 export const controlById = new Map(allControls.map((c) => [c.id, c]));
 export const mapOf = new Map(modules.flatMap((m) => m.controls.map((id) => [id, m] as const)));
 
+// converting resets Basic's Whites: it runs after the conversion (color balance
+// rgb brilliance), so a value set earlier would keep applying unseen, stacked on
+// the negative's own Whites. The share (whites_brilliance) has no effect at 0
+export const NEG_CONVERT_RESETS: [string, number][] = [["whites", 0]];
+
+// A photo that ends up converted takes Basic's Temp, Tint and Whites as the
+// negative's own: Kelvin Temp and Tint mean nothing there and are dropped, Whites
+// moves to neg_whites unless the clip carries it. Converting by paste also resets
+// the base Whites, which would stack unseen on the negative's (NEG_CONVERT_RESETS).
+export function routeForNegative(values: Values, wasConverted: boolean): Values {
+  const converted = (values.neg_on ?? (wasConverted ? 1 : 0)) === 1;
+  if (!converted) return values;
+  const out = { ...values };
+  if ("whites" in out && !("neg_whites" in out)) out.neg_whites = out.whites;
+  delete out.temp; delete out.tint; delete out.whites; delete out.whites_brilliance;
+  if (!wasConverted) for (const [id, v] of NEG_CONVERT_RESETS) out[id] = v;
+  return out;
+}
+
+// the control a Basic row shows and edits: the negative's own while converted
+export const routedControl = (c: Control, values: Values): Control => {
+  const id = values.neg_on === 1 ? NEG_ROUTED[c.id] : undefined;
+  const r = id ? controlById.get(id) : undefined;
+  return r ? { ...r, label: c.label } : c;
+};
+
 // whether a control can be edited for this photo: a converted negative or a
 // film simulation owns some, the session maps others, rawOnly ones need a raw
 export const controlUsable = (c: Control, values: Values, raw: boolean | undefined) =>
   !((values.neg_on === 1 && NEG_GREYED.has(c.id)) || (values.sf_on === 1 && SF_GREYED.has(c.id)))
-  && mapOf.has(c.id) && !(c.rawOnly && !raw);
+  && mapOf.has(routedControl(c, values).id) && !(routedControl(c, values).rawOnly && !raw);
 export const mapsFor = (op: string) => modules.filter((m) => m.op === op);
 // every map a control drives: most drive one, the tone mapper's two
 export const mapsWith = (id: string) => modules.filter((m) => m.controls.includes(id));
