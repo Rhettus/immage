@@ -3369,11 +3369,10 @@ export default function App() {
     // an uncropped negative shows the sprocket holes and the film border, bare
     // light that Auto would balance to: read the picked photo area instead
     // (the frame is the crop's input, as the area was picked on), or say to
-    // crop first. the photo's own starting crop (a raw's aspect crop) is
-    // s.neutral, not 0/0/1/1
+    // crop first. the photo's own starting crop (a raw's camera aspect crop,
+    // which still shows the strip) counts as uncropped
     let box: [number, number, number, number] | null = null;
-    if (!at && s.values.neg_on === 1
-        && ["crop_l", "crop_t", "crop_r", "crop_b"].every((id) => Math.abs((s.values[id] ?? 0) - (s.neutral[id] ?? 0)) < 1e-3)) {
+    if (!at && s.values.neg_on === 1 && s.uncropped()) {
       if (negArea) box = negArea; else setStatus(translate("app.status.negAutoCropFirst"));
     }
     wbTarget.current = { at, round: 0, anchor, box, quiet };
@@ -7042,8 +7041,8 @@ export default function App() {
         // a crop on a converted negative whose photo area was never picked is
         // the picture: its frame is the area (crop_* and the pickers' boxes are
         // both in the uncropped frame the pickers show)
-        const whole = rect.l <= 0 && rect.t <= 0 && rect.r >= 1 && rect.b >= 1;
-        if (s.values.neg_on === 1 && !negAreaRef.current && !whole && entries.some(([id]) => /^crop_[ltrb]$/.test(id)))
+        // (the photo's own starting crop is no crop)
+        if (s.values.neg_on === 1 && !negAreaRef.current && !s.uncropped(rect) && entries.some(([id]) => /^crop_[ltrb]$/.test(id)))
           areaBox = [rect.l, rect.t, rect.r, rect.b];
       }
     }

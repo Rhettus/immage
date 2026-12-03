@@ -141,8 +141,7 @@ async function estimatePasteWB(s: Session) {
 // frame holds the sprocket holes and film border, bare light that Auto would
 // balance to, until it is cropped. An uncropped photo is left alone.
 async function estimatePasteNegativeWB(s: Session): Promise<{ neg_temp: number; neg_tint: number } | null | "uncropped"> {
-  if (["crop_l", "crop_t", "crop_r", "crop_b"].every((id) => Math.abs((s.values[id] ?? 0) - (s.neutral[id] ?? 0)) < 1e-3))
-    return "uncropped";
+  if (s.uncropped()) return "uncropped";
   let current = { temp: s.values.neg_temp, tint: s.values.neg_tint };
   for (let round = 0; ; round++) {
     const frame = await s.preview(640, round ? { neg_temp: current.temp, neg_tint: current.tint } : {});

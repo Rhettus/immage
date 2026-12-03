@@ -24,7 +24,9 @@ Improvements
   balanced.
 - **Auto on Paste for negatives:** Copy Settings' Auto on Paste also appears
   under Negative and balances each pasted frame's Temp and Tint on its cropped
-  picture; uncropped frames are left alone and counted in the status line.
+  picture; uncropped frames are left alone and counted in the status line. A
+  raw's own camera crop (such as a 16:9 crop) counts as uncropped, since it
+  still shows the whole film strip.
 - **Negative profile menus:** The Input and Working Profile menus list only
   profiles that suit film negatives (curved working spaces, HDR and test
   profiles are left out; Advanced mode still lists every profile), Default for

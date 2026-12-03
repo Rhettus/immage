@@ -158,6 +158,21 @@ export class Session {
   get lensEmbedded() { return this.info.lens?.defaults.method === 0; }
   // Lensfun's database has a lens for the photo
   get lensfunKnown() { return !!this.info.lens?.defaults.lens_lensfun; }
+  // the crop the photo starts with: crop's own defaults, which carry a raw's
+  // camera aspect crop (an Olympus ORF opens 0, 0.1256, 1, 0.8744), not 0/0/1/1
+  startingCrop(): { l: number; t: number; r: number; b: number } {
+    const d = this.info.crop?.defaults;
+    return { l: d?.cx ?? 0, t: d?.cy ?? 0, r: d?.cw ?? 1, b: d?.ch ?? 1 };
+  }
+  // a crop is still the one the photo opened with (default: the current one):
+  // a camera crop shows the whole film strip, sprocket holes and rebate
+  // included, so it is uncropped
+  uncropped(rect?: { l: number; t: number; r: number; b: number }): boolean {
+    const c = this.startingCrop(), v = this.values;
+    const r = rect ?? { l: v.crop_l ?? 0, t: v.crop_t ?? 0, r: v.crop_r ?? 1, b: v.crop_b ?? 1 };
+    return Math.abs(r.l - c.l) < 1e-3 && Math.abs(r.t - c.t) < 1e-3
+      && Math.abs(r.r - c.r) < 1e-3 && Math.abs(r.b - c.b) < 1e-3;
+  }
   private ctx: ImageContext = { sensorWidth: 1, sensorHeight: 1, orientation: 0, camera: 0 };
   private dirty = new Set<string>();
   // ops sent since the last full frame: a drag of Grain or Sharpening still
