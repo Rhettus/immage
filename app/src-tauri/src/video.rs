@@ -133,7 +133,7 @@ fn gstreamer_plugin_dirs() -> Vec<PathBuf> {
     let list = |names: &[&str]| {
         names
             .iter()
-            .find_map(|name| std::env::var_os(name))
+            .find_map(std::env::var_os)
             .map(|v| std::env::split_paths(&v).collect::<Vec<_>>())
     };
     let mut dirs = list(&["GST_PLUGIN_PATH_1_0", "GST_PLUGIN_PATH"]).unwrap_or_default();
