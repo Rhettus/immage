@@ -3682,6 +3682,7 @@
   "app.negative.convertBody": "Converting the negative turns off this photo's film simulation, which works on a positive.",
   "app.negative.profileChanged": "Profile changed: pick the film border and photo area again.",
   "app.negative.pickBorderForFilm": "pick the film border again for this film type",
+  "app.negative.areaFromCrop": "the crop is now the photo area, and the conversion follows it",
   "fields.module.currentSetting": "Current setting",
   "fields.module.wb.asShot": "As shot",
   "fields.module.wb.fromImageArea": "From image area",

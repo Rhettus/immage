@@ -188,7 +188,13 @@ install the same named files on the destination computer.
 While an eyedropper waits for a box, the photo shows uncropped, so the
 film border can be reached; your crop comes back once the pick is read.
 Crop the border out in the Crop & Straighten step, which follows the border
-pick, when you are done.
+pick, when you are done. If you did not pick a photo area, applying a crop
+on the converted photo makes the crop the photo area: White Point, Black Point,
+Blacks and Exposure are set again from the cropped picture, in the same undo
+step as the crop. A photo area you picked is left as it is. Without a crop or
+a picked area the conversion reads the whole frame, sprocket holes and gaps
+included, which fogs the print and flattens its contrast, so crop to the
+picture or pick the area before judging color.
 
 ## The controls
 

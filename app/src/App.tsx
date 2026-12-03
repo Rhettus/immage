@@ -5787,7 +5787,9 @@ export default function App() {
   const [negPick, setNegPick] = useState<NegPick | null>(null);
   const negPickRef = useRef<NegPick | null>(null);
   negPickRef.current = negPick;
-  const [negArea, setNegArea] = useState<[number, number, number, number] | null>(null);
+  const [negArea, setNegAreaState] = useState<[number, number, number, number] | null>(null);
+  const negAreaRef = useRef<[number, number, number, number] | null>(null);
+  const setNegArea = (box: [number, number, number, number] | null) => { negAreaRef.current = box; setNegAreaState(box); };
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
   const [negWarning, setNegWarning] = useState(false);
@@ -7006,6 +7008,7 @@ export default function App() {
   const leaveCrop = (apply: boolean) => {
     const s = session.current;
     if (!s || !croppingRef.current) return;
+    let areaBox: [number, number, number, number] | null = null;
     prepareCropView();
     croppingRef.current = false;
     setCropping(false);
@@ -7028,9 +7031,36 @@ export default function App() {
       if (entries.length) {
         setAmount(null);
         changeMany(entries, "Crop");
+        // a crop on a converted negative whose photo area was never picked is
+        // the picture: its frame is the area (crop_* and the pickers' boxes are
+        // both in the uncropped frame the pickers show)
+        const whole = rect.l <= 0 && rect.t <= 0 && rect.r >= 1 && rect.b >= 1;
+        if (s.values.neg_on === 1 && !negAreaRef.current && !whole && entries.some(([id]) => /^crop_[ltrb]$/.test(id)))
+          areaBox = [rect.l, rect.t, rect.r, rect.b];
       }
     }
     s.bypass("crop", false);
+    if (areaBox) void negAreaFromCrop(s, areaBox);
+  };
+  // the cropped picture as the photo area: read uncropped, like a picked box,
+  // and its auto values go into the crop's undo step
+  const negAreaFromCrop = async (s: Session, box: [number, number, number, number]) => {
+    setNegBusy(true);
+    s.bypass("crop", true);
+    try {
+      await s.settled();
+      const stats = await negSample(box);
+      if (session.current !== s || negAreaRef.current) return;
+      const entries = toValues(autoArea(fromValues(s.values), stats)).filter(([id, v]) => s.values[id] !== v);
+      quietly(() => changeMany(entries));
+      setNegArea(box);
+      setNegNote(t("app.negative.areaFromCrop"));
+    } catch (e) {
+      setNegNote(`${e}`);
+    } finally {
+      if (session.current === s && !croppingRef.current && negPickRef.current === null) s.bypass("crop", false);
+      setNegBusy(false);
+    }
   };
 
   // Lightroom's Rotate Left and Right (⌘[ and ⌘]), Flip Horizontal and

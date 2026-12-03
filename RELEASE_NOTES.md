@@ -9,7 +9,9 @@ Improvements
 
 - **Crop & Straighten in Negative:** A new step after Border & Photo Area opens
   the Crop tool, so you can crop out the film border and rebate and level the
-  frame without leaving the guided steps.
+  frame without leaving the guided steps. When no photo area was picked,
+  applying a crop makes it the photo area, so White Point and Black Point are
+  set from the picture rather than the sprocket holes.
 - **Adjust step in Negative:** A new Adjust step has Temp and Tint for the
   converted picture, with an Auto button and an eyedropper, plus Highlights,
   Shadows, Whites, Contrast, Saturation and Vibrance (shared with Basic, except

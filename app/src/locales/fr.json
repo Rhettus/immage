@@ -3682,6 +3682,7 @@
   "app.negative.convertBody": "La conversion du négatif désactive la simulation de film de cette photo, qui travaille sur un positif.",
   "app.negative.profileChanged": "Profil modifié : choisissez à nouveau la bordure du film et la zone de la photo.",
   "app.negative.pickBorderForFilm": "choisissez à nouveau la bordure du film pour ce type de film",
+  "app.negative.areaFromCrop": "le recadrage est maintenant la zone de la photo, et la conversion le suit",
   "fields.module.currentSetting": "Réglage actuel",
   "fields.module.wb.asShot": "Tel que pris",
   "fields.module.wb.fromImageArea": "Depuis une zone de l’image",
