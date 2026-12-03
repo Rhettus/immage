@@ -223,7 +223,7 @@ const COMMANDS = {
   },
   masks: async ({ fields }) => (await request({ cmd: "masks", fields })).masks,
   spots: async ({ spots } = {}) => await request({ cmd: "spots", ...(spots ? { spots } : {}) }),
-  spots_fill: async ({ blend, opacity, ranges } = {}) => (await request({ cmd: "spots_fill", ...(blend != null ? { blend } : {}), ...(opacity != null ? { opacity } : {}), ...(ranges != null ? { ranges } : {}) })).fill,
+  spots_fill: async ({ layer, blend, opacity, ranges } = {}) => (await request({ cmd: "spots_fill", layer: layer ?? 0, ...(blend != null ? { blend } : {}), ...(opacity != null ? { opacity } : {}), ...(ranges != null ? { ranges } : {}) })).fill,
   spots_enable: ({ on }) => request({ cmd: "spots_enable", on }),
   mask_shapes: ({ name, shapes }) => request({ cmd: "mask", name, shapes }),
   mask_rename: ({ name, to }) => request({ cmd: "mask_rename", name, to }),
@@ -281,10 +281,10 @@ const COMMANDS = {
     new Uint8Array(out, 8).set(pixels);
     return out;
   },
-  sample: ({ x, y, area, stage }) => request({ cmd: "sample", x, y, box: area ?? null, stage: stage ?? null }),
+  sample: ({ x, y, area, stage, layer }) => request({ cmd: "sample", x, y, box: area ?? null, stage: stage ?? null, layer: layer ?? 0 }),
   // u32 width and height, then a byte a point
-  range_map: async ({ ranges, width, height, retouchInput }) =>
-    sized(width, height, await request({ cmd: "range_map", ranges, width, height, retouchInput, out: range })),
+  range_map: async ({ ranges, width, height, retouchInput, layer }) =>
+    sized(width, height, await request({ cmd: "range_map", ranges, width, height, retouchInput, layer: layer ?? 0, out: range })),
   mask_map: async ({ name, op, width, height, view }) => {
     const req = { cmd: "mask_map", width, height, out: range };
     if (name != null) req.name = name;

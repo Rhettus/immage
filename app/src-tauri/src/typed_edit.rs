@@ -89,6 +89,9 @@ pub struct SpotFill {
     pub blur_type: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blur_radius: Option<Number>,
+    // the fill and blur layer it belongs to, from 0
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<u32>,
 }
 
 // a heal, clone, fill or blur spot, in shown-image units: 0-1 across the
@@ -148,7 +151,7 @@ pub enum NewSpot {
     },
 }
 
-// the settings the fill and blur spots of a photo share, as one retouch
+// the settings the fill and blur spots of one layer share, as its retouch
 // instance holds them: how it blends ("chromaticity": color only, "normal":
 // color and tone, "other": something set in darktable), its strength 0-100,
 // and the color range it is limited to (a mask's ranges)
@@ -159,13 +162,13 @@ pub struct FillSettings {
     pub ranges: Vec<Value>,
 }
 
-// `spots`' reply: heal and clone spots first, then fill and blur ones, and
-// the shared fill settings once the photo has any
+// `spots`' reply: heal and clone spots first, then fill and blur ones by
+// layer, and each layer's settings, up to the last layer the photo has
 #[derive(Serialize, Deserialize, Type)]
 pub struct SpotsReply {
     pub spots: Vec<Spot>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fill: Option<FillSettings>,
+    #[serde(default)]
+    pub layers: Vec<FillSettings>,
 }
 
 // `spots_fill`'s reply

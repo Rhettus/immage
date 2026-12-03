@@ -37,6 +37,10 @@ Improvements
   General > Language.
 - Presets can include Film Simulation, with the film, paper and all its
   settings.
+- Heal's Fill and Blur spots come in layers, each with its own Affects,
+  Strength and Limit to color, so you can even out several colors and blur
+  separately on one photo. Add a layer with **+**, select one to edit it, and
+  new Fill and Blur spots keep to layers of their own mode.
 - In Heal, a Fill color's Hue shifts up to 30° either way from the picked
   color, for finer control over skin tones.
 - In Heal, press O or use **Show overlay** to toggle the spot tint and

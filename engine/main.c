@@ -871,17 +871,17 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     ? dt_opencl_lock_device(DT_DEV_PIXELPIPE_EXPORT) : DT_DEVICE_NONE;
 // "skip": ops left out of this one frame, every instance, so a slider
 // drag need not wait on grain or diffuse. "retouch:fill" leaves out only
-// Immage's Fill and Blur instance for a visual comparison. a disabled piece carries
+// Immage's Fill and Blur instances (every layer) for a visual comparison. a disabled piece carries
 // DT_INVALID_HASH (imageop.c, dt_iop_commit_params), which keeps these
 // frames off the full frames' cachelines. history is not touched
   JsonArray *skip = json_object_has_member(req, "skip")
     ? json_object_get_array_member(req, "skip") : NULL;
-  dt_iop_module_t *fill = NULL;
+  gboolean fill_all = FALSE;
   if(skip)
     for(guint k = 0; k < json_array_get_length(skip); k++)
       if(!g_strcmp0(json_array_get_string_element(skip, k), "retouch:fill"))
       {
-        fill = masks_fill_instance();
+        fill_all = TRUE;
         break;
       }
   typedef struct { dt_dev_pixelpipe_iop_t *piece; dt_hash_t hash; } skipped_t;
@@ -893,7 +893,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     for(guint k = 0; k < json_array_get_length(skip); k++)
     {
       const char *op = json_array_get_string_element(skip, k);
-      if(piece->module == fill || !g_strcmp0(piece->module->op, op))
+      if((fill_all && masks_is_fill_instance(piece->module)) || !g_strcmp0(piece->module->op, op))
       {
         const skipped_t s = { piece, piece->hash };
         g_array_append_val(skipped, s);
@@ -1093,6 +1093,7 @@ static gboolean _cmd_masks(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_sample(JsonObject *req, JsonBuilder *b, char **err)
 {
+  masks_retouch_layer(json_object_get_int_member_with_default(req, "layer", 0));
   if(!masks_sample(json_object_get_double_member_with_default(req, "x", 0.5),
               json_object_get_double_member_with_default(req, "y", 0.5),
               json_object_has_member(req, "box") && !json_object_get_null_member(req, "box")
@@ -1218,6 +1219,7 @@ static gboolean _cmd_range_map(JsonObject *req, JsonBuilder *b, char **err)
   const int h = json_object_get_int_member_with_default(req, "height", 213);
   const _stage_t stage = json_object_get_boolean_member_with_default(req, "retouchInput", FALSE)
     ? _STAGE_RETOUCH_IN : _STAGE_ANCHOR;
+  masks_retouch_layer(json_object_get_int_member_with_default(req, "layer", 0));
   if(!dest || !masks_range_map(ranges, w, h, stage, dest, err)) return FALSE;
   json_builder_set_member_name(b, "width");
   json_builder_add_int_value(b, w);

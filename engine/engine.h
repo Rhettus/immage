@@ -512,7 +512,11 @@ gboolean masks_combine(const char *name, JsonArray *members, JsonArray *ranges, 
 void masks_add_num(JsonBuilder *b, const char *name, const double v);
 gboolean masks_spots_set(JsonArray *spots, char **err);
 gboolean masks_spots_json(JsonBuilder *b, char **err);
-dt_iop_module_t *masks_fill_instance(void);
+// the most fill and blur layers a photo holds, each a retouch instance
+#define MASKS_FILL_LAYERS 8
+dt_iop_module_t *masks_fill_instance(const int layer);
+gboolean masks_is_fill_instance(const dt_iop_module_t *m);
+void masks_retouch_layer(const int layer);
 gboolean masks_spots_enable(const gboolean on, char **err);
 gboolean masks_fill_set(JsonObject *req, JsonBuilder *b, char **err);
 gboolean masks_spot_source(JsonObject *o, JsonBuilder *b, char **err);

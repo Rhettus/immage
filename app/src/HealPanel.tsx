@@ -2,14 +2,16 @@
 // Copyright (C) 2026 the Immage authors
 
 // Lightroom's Remove panel, Heal and Clone, with Fill and Blur beside them:
-// the brush for new spots, the selected spot's own settings, the settings
-// fill and blur spots share, which spots show, and Visualize Spots
+// the brush for new spots, the selected spot's own settings, the layers of
+// fill and blur spots and the settings each layer's spots share, which spots
+// show, and Visualize Spots
 import { useState } from "react";
+import { Plus, X } from "lucide-react";
 import type { Control } from "./manifest";
 import { DROPPER } from "./ParametricEditor";
 import { FillSection } from "./FillSection";
 import type { ShowSpots, SpotTool } from "./SpotOverlay";
-import { fillColorHsl, fillColorRgb, hasSource, type FillSettings, type Spot } from "./spots";
+import { FILL_LAYERS, fillColorHsl, fillColorRgb, hasSource, type FillSettings, type Spot } from "./spots";
 import { formatNumber, t } from "./i18n";
 
 const MODES = ["heal", "clone", "fill", "blur"] as const;
@@ -19,11 +21,17 @@ const swatch = (c: [number, number, number] | null | undefined) =>
   c ? `rgb(${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(",")})` : "transparent";
 
 export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay, onShowOverlay, visualize, disabled, fill, picking, renderSlider,
-                            onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden }: {
+                            onTool, onSpot, onDeselect, onDelete, onClear, onShow, onVisualize, onFill, onPick, rangePreviewPinned, onRangePreviewToggle, onRangeHover, fillHidden, onFillHidden,
+                            layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
   onShowOverlay: (show: boolean) => void;
-  fill: FillSettings;                       // what the photo's fill and blur spots share
+  fill: FillSettings;                       // what the active layer's fill and blur spots share
+  layers: FillSettings[];
+  activeLayer: number;
+  onActiveLayer: (layer: number) => void;
+  onAddLayer: () => void;
+  onRemoveLayer: (layer: number) => void;
   picking: "color" | "range" | null;        // the eyedropper that is on, for a spot's color or the color range
   renderSlider: (c: Control, value: number, onChange: (v: number) => void) => React.ReactNode;
   onTool: (t: SpotTool) => void;
@@ -105,6 +113,20 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
     }, field);
   };
   const fills = spots.some((s) => !hasSource(s));
+  const fillTool = !hasSource({ mode });
+  const layerOf = (s: Spot) => s.layer ?? 0;
+  // the spots of the tool in use: heal and clone, or the active layer's
+  const listed = spots.map((spot, index) => ({ spot, index }))
+    .filter(({ spot }) => fillTool ? !hasSource(spot) && layerOf(spot) === activeLayer : hasSource(spot));
+  // a layer as its spots make it: their mode, and the first fill color
+  const layerRow = (k: number) => {
+    const own = spots.filter((s) => !hasSource(s) && layerOf(s) === k);
+    const modes = new Set(own.map((s) => s.mode));
+    const color = own.find((s) => s.mode === "fill" && s.fill_mode === 1 && s.fill_color)?.fill_color;
+    const kind = !own.length ? t("fields.heal.layer.empty") : modes.size > 1 ? t("fields.heal.layer.mixed")
+      : t(`fields.heal.mode.${own[0].mode}`);
+    return { count: own.length, color, kind };
+  };
   const pct = (v: number) => `${Math.round(v)}`;
   return (
     <div className="panel">
@@ -117,11 +139,11 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
                     onClick={() => setMode(m)}>{t(`fields.heal.mode.${m}`)}</button>
           ))}
         </div>
-        {spots.length > 0 && (
+        {listed.length > 0 && (
           <fieldset className="heal-selection" disabled={disabled}>
             <legend>{t("fields.heal.selection")}</legend>
             <div className="heal-selection-list">
-              {spots.map((spot, index) => (
+              {listed.map(({ spot, index }) => (
                 <label className={`heal-row${index === selected ? " primary" : ""}`} key={index}>
                   <input type="checkbox" checked={selection.includes(index)} onChange={() => onSelect(index)} />
                   <span>{t("fields.heal.selectionItem", {
@@ -201,7 +223,41 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             {t("fields.heal.clearAll")}{spots.length ? ` (${spots.length})` : ""}</button>
         </div>
       </section>
-      {(mode === "fill" || mode === "blur" || fills) && (
+      {(fillTool || fills) && (
+        <section>
+          <div className="heal-sub heal-layers-title">
+            <span title={t("fields.heal.layers.hint")}>{t("fields.heal.layers")}</span>
+            <button type="button" className="pm-tool" disabled={disabled || layers.length >= FILL_LAYERS}
+                    title={t("fields.heal.layer.add")} aria-label={t("fields.heal.layer.add")} onClick={onAddLayer}>
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="heal-layers" role="radiogroup" aria-label={t("fields.heal.layers")}>
+            {layers.map((_, k) => {
+              const row = layerRow(k);
+              return (
+                <div key={k} className={`heal-layer${k === activeLayer ? " on" : ""}`}>
+                  <button type="button" role="radio" aria-checked={k === activeLayer} disabled={disabled}
+                          onClick={() => onActiveLayer(k)}>
+                    <span className="heal-layer-swatch" style={{ background: row.color ? swatch(row.color) : undefined }} aria-hidden="true" />
+                    <span className="heal-layer-name">{t("fields.heal.layer.name", { number: formatNumber(k + 1) })}</span>
+                    <span className="heal-layer-kind">{row.kind}{row.count ? ` · ${t("fields.heal.layer.spots", { n: row.count, count: formatNumber(row.count) })}` : ""}</span>
+                  </button>
+                  {layers.length > 1 && (
+                    <button type="button" className="pm-tool" disabled={disabled}
+                            title={t("fields.heal.layer.remove", { number: formatNumber(k + 1) })}
+                            aria-label={t("fields.heal.layer.remove", { number: formatNumber(k + 1) })}
+                            onClick={() => onRemoveLayer(k)}>
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {(fillTool || fills) && (
         <FillSection fill={fill} disabled={disabled} picking={picking === "range"} renderSlider={renderSlider}
                      onFill={onFill} onPick={(on) => onPick(on ? "range" : null)} previewPinned={rangePreviewPinned}
                      onPreviewToggle={onRangePreviewToggle} onRangeHover={onRangeHover}

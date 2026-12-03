@@ -107,7 +107,7 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
          rangeCenter, samePart, saveZoneOverlay, ZONE_PARTS, zoneAt, zoneMaskName, zoneOfMask, zonePartOf, zoneShape,
          type ZoneData, type ZoneOverlay, type ZonePart, type ZoneRange } from "./zones";
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
-import { DEFAULT_FILL, anchorOf, type FillSettings, type NewSpot, type Spot } from "./spots";
+import { DEFAULT_FILL, FILL_LAYERS, anchorOf, hasSource, layerFor, type FillSettings, type NewSpot, type Spot } from "./spots";
 import { aiRefine, type Backdrop, channelActive, flipMode, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
          type BlendifChannel, type ChannelRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
@@ -905,9 +905,13 @@ export default function App() {
     mode: "heal", size: 0.03, feather: 0.5, opacity: 1,
     fill_mode: 1, fill_color: null, fill_brightness: 0, blur_type: 0, blur_radius: 10,
   });
-  // what the photo's fill and blur spots share, and the eyedropper that is on
-  // (a spot's color, or the color range they are limited to)
-  const [spotFill, setSpotFill] = useState<FillSettings>(DEFAULT_FILL);
+  // the photo's fill and blur layers' settings, the layer new spots and the
+  // settings controls are for, and the eyedropper that is on (a spot's
+  // color, or the color range the layer is limited to)
+  const [spotLayers, setSpotLayers] = useState<FillSettings[]>([DEFAULT_FILL]);
+  const [activeLayerState, setActiveLayer] = useState(0);
+  const activeLayer = Math.min(activeLayerState, spotLayers.length - 1);
+  const spotFill = spotLayers[activeLayer] ?? DEFAULT_FILL;
   const [fillHidden, setFillHidden] = useState(false);
   const [spotRangeHover, setSpotRangeHover] = useState(false);
   const [spotRangePinned, setSpotRangePinned] = useState(false);
@@ -953,8 +957,14 @@ export default function App() {
   const [baseTick, setBaseTick] = useState(0);
   const syncSpots = () => {
     setSpots(session.current?.spots ?? []);
-    setSpotFill(session.current?.fill ?? DEFAULT_FILL);
+    setSpotLayers(session.current?.layers ?? [DEFAULT_FILL]);
   };
+  // a selected fill or blur spot makes its layer the one edited
+  const selectedLayer = spotSel !== null && spots[spotSel] && !hasSource(spots[spotSel]) ? spots[spotSel].layer ?? 0 : null;
+  useEffect(() => {
+    if (selectedLayer !== null) setActiveLayer(selectedLayer);
+  }, [selectedLayer]);
+  useEffect(() => setActiveLayer(0), [current]);
   // the engine's map of the selected mask's ranges, for the overlay
   const [rangeMap, setRangeMap] = useState<RangeMap | null>(null);
   // the Zone System: the engine's zones of the image, made again after
@@ -1116,11 +1126,16 @@ export default function App() {
     try {
       let made: Spot;
       if (spot.mode === "fill" || spot.mode === "blur") {
+        // a layer of its own mode; a new one when the active layer holds the
+        // other mode
+        let layer = layerFor(s.spots, s.layers.length, activeLayer, spot.mode);
+        if (layer === null) layer = s.layers.length < FILL_LAYERS ? s.addLayer() : activeLayer;
+        setActiveLayer(layer);
         // no source: a fill takes the color the photo has where it is made,
         // unless one was picked
         const t = spotTool;
         if (spot.mode === "blur")
-          made = { ...spot, blur_type: t.blur_type, blur_radius: t.blur_radius } as Spot;
+          made = { ...spot, blur_type: t.blur_type, blur_radius: t.blur_radius, layer } as Spot;
         else {
           let color = t.fill_color;
           if (t.fill_mode === 1 && !color) {
@@ -1128,9 +1143,9 @@ export default function App() {
             const ry = spot.type === "circle" && full.current ? spot.r * full.current.w / full.current.h : 0;
             const box = spot.type === "circle"
               ? [Math.max(0, x - spot.r), Math.max(0, y - ry), Math.min(1, x + spot.r), Math.min(1, y + ry)] : null;
-            color = (await commands.sample(x, y, box, "retouch")).picker?.mean ?? null;
+            color = (await commands.sample(x, y, box, "retouch", layer)).picker?.mean ?? null;
           }
-          made = { ...spot, fill_mode: t.fill_mode, fill_color: color, fill_brightness: t.fill_brightness } as Spot;
+          made = { ...spot, fill_mode: t.fill_mode, fill_color: color, fill_brightness: t.fill_brightness, layer } as Spot;
         }
       } else {
         const { sx, sy } = await commands.spotSource(spot);
@@ -1151,13 +1166,34 @@ export default function App() {
     s.setSpots(next);
     syncSpots();
   };
-  // the fill and blur spots' shared settings
+  // the active layer's settings, which its fill and blur spots share
   const editFill = (patch: Partial<FillSettings>) => {
     const s = session.current;
     if (!s) return;
     leaveBefore();
-    record(["spot:fill"]);
-    s.setFill(patch);
+    record([`spot:fill:${activeLayer}`]);
+    s.setFill(activeLayer, patch);
+    syncSpots();
+  };
+  // a new, empty layer, made the active one
+  const addLayer = () => {
+    const s = session.current;
+    if (!s || s.layers.length >= FILL_LAYERS) return;
+    leaveBefore();
+    record(["spot:layer:add"]);
+    setActiveLayer(s.addLayer());
+    setSpotSel(null);
+    syncSpots();
+  };
+  // a layer and its spots removed
+  const removeLayer = (k: number) => {
+    const s = session.current;
+    if (!s) return;
+    leaveBefore();
+    record(["spot:layer:remove"]);
+    s.removeLayer(k);
+    setSpotSel(null);
+    setActiveLayer(Math.max(0, Math.min(k, s.layers.length - 1)));
     syncSpots();
   };
   const editSelectedSpots = (update: (spot: Spot) => Spot, field: string) => {
@@ -1176,7 +1212,7 @@ export default function App() {
     try {
       if (kind === "color") {
         const targets = new Set(spotSelection.map((i) => s.spots[i]));
-        const color = (await commands.sample(x, y, box, "retouch")).picker?.mean;
+        const color = (await commands.sample(x, y, box, "retouch", activeLayer)).picker?.mean;
         if (!color || session.current !== s) return;
         setSpotTool((tl) => ({ ...tl, fill_color: color }));
         editSpots(s.spots.map((spot) => targets.has(spot) && spot.mode === "fill"
@@ -1184,10 +1220,10 @@ export default function App() {
         return;
       }
       // the range reads the photo as the fill instance receives it
-      const v = await commands.sample(x, y, null, "retouch_in");
+      const v = await commands.sample(x, y, null, "retouch_in", activeLayer);
       if (session.current !== s) return;
       const r: Range = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
-      const custom = (s.fill.ranges as unknown as Range[]).some((q) => q.type === "parametric");
+      const custom = ((s.layers[activeLayer] ?? DEFAULT_FILL).ranges as unknown as Range[]).some((q) => q.type === "parametric");
       editFill({ ranges: [custom ? { type: "parametric", channels: rangeChannels(r) } : r] as unknown as FillSettings["ranges"] });
     } catch (e) {
       setStatus(t("app.status.sampleError", { error: e }));
@@ -1207,7 +1243,7 @@ export default function App() {
     if (tool === "depth") { pickDepth(x, y); return; }
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
-      const v = await commands.sample(x, y, null, null);
+      const v = await commands.sample(x, y, null, null, null);
       const r: Range = tool === "luminance"
         ? { type: "luminance", lo: v.ev - 1, hi: v.ev + 1, feather: 1 }
         : { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
@@ -1273,7 +1309,7 @@ export default function App() {
     const k = m?.shapes.findIndex((q) => q.type === "parametric") ?? -1;
     if (!m || k < 0) return;
     try {
-      const v = await commands.sample(x, y, area, null);
+      const v = await commands.sample(x, y, area, null, null);
       const r = v.channels[pickChan];
       const par = m.shapes[k] as ParametricRange;
       if (!r) return;
@@ -1306,7 +1342,7 @@ export default function App() {
       try {
         while (hoverAt.current) {
           const [x, y] = hoverAt.current;
-          const v = await commands.sample(x, y, null, null);
+          const v = await commands.sample(x, y, null, null, null);
           if (hoverAt.current) setPicked(v.channels);
           if (hoverAt.current && hoverAt.current[0] === x && hoverAt.current[1] === y) break;
         }
@@ -2077,7 +2113,7 @@ export default function App() {
       }
       const width = 320, height = Math.max(1, Math.round((width * f.h) / f.w));
       try {
-        const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null));
+        const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null));
         if (!stale) {
           setRangeMap({ width, height, data: new Uint8Array(buf, 8) });
           setRangeFor(target!.name);
@@ -2165,7 +2201,7 @@ export default function App() {
         if (stale) return;
         const ranges = m.shapes.filter(isRange), width = 64, height = Math.max(1, Math.round((width * f.h) / f.w));
         try {
-          const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null));
+          const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null));
           if (stale) return;
           thumbKeys.current[m.name] = JSON.stringify(ranges);
           setThumbMaps((o) => ({ ...o, [m.name]: { width, height, data: new Uint8Array(buf, 8) } }));
@@ -5254,7 +5290,7 @@ export default function App() {
   // alike. a run of changes to the same thing (a slider drag, a curve or
   // shape drag, the white balance picker settling) is one step
   // `label` names the change that follows the state, for the History panel
-  type Snap = { values: Values; masks: Mask[]; spots: Spot[]; fill: FillSettings; look: { name: string | null; path: string | null };
+  type Snap = { values: Values; masks: Mask[]; spots: Spot[]; layers: FillSettings[]; look: { name: string | null; path: string | null };
                 lookAmount: number; label: string;
                 // the History panel's switched instances, and those deleted
                 modules: Map<string, ModuleState>; deleted: Set<string>; batch?: { token: number; recovery: boolean };
@@ -5263,7 +5299,7 @@ export default function App() {
                 advanced: Map<string, AdvancedState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
   const snapshot = (s: Session, label = ""): Snap => ({
     values: { ...s.values }, masks: structuredClone(s.masks), spots: structuredClone(s.spots),
-    fill: structuredClone(s.fill), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
+    layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
     modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: new Map(s.advanced),
     customAgx: s.hasUnmappedAgxProfile(), colorBalance: s.historyColorBalance(), instances: s.instanceLayout(),
   });
@@ -5352,8 +5388,8 @@ export default function App() {
       syncSpots();
       setSpotSel(null);
     }
-    if (JSON.stringify(target.fill) !== JSON.stringify(s.fill)) {
-      s.setFill(target.fill);
+    if (JSON.stringify(target.layers) !== JSON.stringify(s.layers)) {
+      s.setLayers(target.layers);
       syncSpots();
     }
   };
@@ -5772,7 +5808,7 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 30));
     }
     try {
-      return (await commands.sample((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box, stage)).picker!;
+      return (await commands.sample((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box, stage, null)).picker!;
     } finally {
       if (stopped) resumeBase();
     }
@@ -5991,7 +6027,7 @@ export default function App() {
       const width = Math.max(1, Math.round(spotRangeWidth * scale));
       const height = Math.max(1, Math.round(spotRangeHeight * scale));
       try {
-        const buf = await track(commands.rangeMap(spotRanges, width, height, true));
+        const buf = await track(commands.rangeMap(spotRanges, width, height, true, activeLayer));
         if (!stale && session.current === s)
           setSpotRangeMap({ photo: current, size: spotRangeSize, map: { width, height, data: new Uint8Array(buf, 8) } });
       } catch (e) {
@@ -6002,7 +6038,7 @@ export default function App() {
       }
     }, 80);
     return () => { stale = true; window.clearTimeout(timer); };
-  }, [current, spotRangeShown, spotRangeSize, spotRangeWidth, spotRangeHeight, spotRanges, spots, values, look, lookAmount, masks]);
+  }, [current, spotRangeShown, spotRangeSize, spotRangeWidth, spotRangeHeight, spotRanges, spots, values, look, lookAmount, masks, activeLayer]);
 
   const spotTint = spotRangeShown && spotRanges.length && spotRangeMap?.photo === current
     && spotRangeMap.size === spotRangeSize ? spotRangeMap.map : null;
@@ -8452,6 +8488,8 @@ export default function App() {
           {healMode && !cropping && (
             <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={toggleSpotSelection} show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} disabled={!current}
                        fill={spotFill} picking={spotPick} onFill={editFill} onPick={setSpotPick}
+                       layers={spotLayers} activeLayer={activeLayer} onAddLayer={addLayer} onRemoveLayer={removeLayer}
+                       onActiveLayer={(k) => { setActiveLayer(k); if (selectedLayer !== null && selectedLayer !== k) setSpotSel(null); }}
                        fillHidden={fillHidden} onFillHidden={(hidden) => {
                          setFillHidden(hidden);
                          baseStale.current = true;

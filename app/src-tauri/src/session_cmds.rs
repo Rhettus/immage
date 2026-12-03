@@ -121,8 +121,8 @@ pub(crate) async fn set_params(state: State<'_, AppState>, edit: ModuleEdit) -> 
 // negadoctor's input, for the Negative panel's pickers
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sample(state: State<'_, AppState>, x: serde_json::Number, y: serde_json::Number, area: Option<Vec<serde_json::Number>>, stage: Option<String>) -> Result<SampleReply, String> {
-    let reply = state.request("sample", json!({ "cmd": "sample", "x": x, "y": y, "box": area, "stage": stage }))?;
+pub(crate) async fn sample(state: State<'_, AppState>, x: serde_json::Number, y: serde_json::Number, area: Option<Vec<serde_json::Number>>, stage: Option<String>, layer: Option<u32>) -> Result<SampleReply, String> {
+    let reply = state.request("sample", json!({ "cmd": "sample", "x": x, "y": y, "box": area, "stage": stage, "layer": layer.unwrap_or(0) }))?;
     serde_json::from_value(reply).map_err(|e| format!("sample: unexpected reply: {e}"))
 }
 

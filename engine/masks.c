@@ -1481,12 +1481,31 @@ static void _shape_json(JsonBuilder *b, const dt_masks_form_t *f, const gboolean
 // blends a retouch module as a whole, so the blend mode, strength and color
 // limit of fill and blur (retouch.c, a parametric blend) cannot be per spot
 // without touching heal and clone
+// each layer of fill and blur spots is an instance of its own, with its own
+// blend, strength and color limit: the first is named "fill and blur" (as
+// photos edited before layers have it), the others "fill and blur 2" on
 #define _SPOTS_GROUP "immage spots"
 #define _FILL_GROUP "immage fill spots"
 #define _FILL_NAME "fill and blur"
-// the name of the group the fill instance's color limit hangs under (only
-// its name is read: _ranges_group() and _channels_group() are named after it)
+// the name of the group a layer's color limit hangs under (only its name is
+// read: _ranges_group() and _channels_group() are named after it)
 #define _FILL_LIMIT "immage fill limit"
+
+// layer k's name for `base`: the base itself for the first, numbered after
+static void _layer_name(char *out, const size_t size, const char *base, const int k)
+{
+  if(k) g_snprintf(out, size, "%s %d", base, k + 1);
+  else g_strlcpy(out, base, size);
+}
+
+// the layer whose instance the retouch pickers and range map read (main.c
+// sets it from the request)
+static int _retouch_layer = 0;
+
+void masks_retouch_layer(const int layer)
+{
+  _retouch_layer = CLAMP(layer, 0, MASKS_FILL_LAYERS - 1);
+}
 
 // retouch's algorithm enum (retouch.c): clone 1, heal 2, blur 3, fill 4
 enum { _RT_CLONE = 1, _RT_HEAL = 2, _RT_BLUR = 3, _RT_FILL = 4 };
@@ -1505,11 +1524,21 @@ static dt_masks_form_t *_spots_group(const dt_iop_module_t *m, const char *name)
   return NULL;
 }
 
-// the fill and blur instance, NULL when the photo has none yet
-dt_iop_module_t *masks_fill_instance(void)
+// layer k's fill and blur instance, NULL when the photo has none yet
+dt_iop_module_t *masks_fill_instance(const int layer)
 {
-  dt_iop_module_t *m = session_find_named("retouch", _FILL_NAME);
+  char name[64];
+  _layer_name(name, sizeof(name), _FILL_NAME, layer);
+  dt_iop_module_t *m = session_find_named("retouch", name);
   return m && !g_list_find(_s.deleted, m) ? m : NULL;
+}
+
+// whether m is one of the layers' instances
+gboolean masks_is_fill_instance(const dt_iop_module_t *m)
+{
+  for(int k = 0; m && k < MASKS_FILL_LAYERS; k++)
+    if(masks_fill_instance(k) == m) return TRUE;
+  return FALSE;
 }
 
 // rt_forms in the module's params: where it starts, its elements' size and
@@ -1649,9 +1678,10 @@ static gboolean _spot_fields(dt_iop_module_t *m, const size_t k, const dt_masks_
   return TRUE;
 }
 
-// instance `m` (the base retouch, or the fill and blur one when `fill`) with
-// `spots` in place of the spots the client edits on it
-static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolean fill, char **err)
+// instance `m` (the base retouch, or a fill and blur layer's, `layer`, when
+// `fill`) with `spots` in place of the spots the client edits on it
+static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolean fill, const int layer,
+                             char **err)
 {
   size_t esize = 0, count = 0;
   uint8_t *rt = _rt_forms(m, &esize, &count);
@@ -1660,7 +1690,8 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
     *err = g_strdup("retouch has no rt_forms");
     return FALSE;
   }
-  const char *group = fill ? _FILL_GROUP : _SPOTS_GROUP;
+  char group[64];
+  _layer_name(group, sizeof(group), fill ? _FILL_GROUP : _SPOTS_GROUP, fill ? layer : 0);
   dt_masks_form_t *grp = _spots_group(m, group);
   if(!grp)
   {
@@ -1731,14 +1762,16 @@ static gboolean _spots_write(dt_iop_module_t *m, GPtrArray *spots, const gboolea
   return TRUE;
 }
 
-// the fill and blur instance, made (off) when the photo has none: blending
-// as the color change it is made for (chromaticity, which keeps the
-// photo's lightness and texture), whole strength, no color limit
-static dt_iop_module_t *_fill_make(char **err)
+// a layer's fill and blur instance, made (off) when the photo has none:
+// blending as the color change it is made for (chromaticity, which keeps
+// the photo's lightness and texture), whole strength, no color limit
+static dt_iop_module_t *_fill_make(const int layer, char **err)
 {
-  dt_iop_module_t *m = masks_fill_instance();
+  dt_iop_module_t *m = masks_fill_instance(layer);
   if(m) return m;
-  m = masks_named_instance("retouch", _FILL_NAME, FALSE, err);
+  char name[64];
+  _layer_name(name, sizeof(name), _FILL_NAME, layer);
+  m = masks_named_instance("retouch", name, FALSE, err);
   if(!m) return NULL;
   // not the base instance's shapes and blend, which duplicating copies
   memcpy(m->blend_params, m->default_blendop_params, sizeof(dt_develop_blend_params_t));
@@ -1754,31 +1787,38 @@ gboolean masks_spots_set(JsonArray *spots, char **err)
 {
   dt_iop_module_t *m = session_module("retouch", err);
   if(!m) return FALSE;
-  // heal and clone stay on the base instance, fill and blur go to theirs
-  GPtrArray *plain = g_ptr_array_new(), *fills = g_ptr_array_new();
+  // heal and clone stay on the base instance, fill and blur go to their
+  // layer's. a layer with none left is written empty, which turns it off
+  GPtrArray *plain = g_ptr_array_new(), *fills[MASKS_FILL_LAYERS];
+  for(int l = 0; l < MASKS_FILL_LAYERS; l++) fills[l] = g_ptr_array_new();
   for(guint k = 0; k < json_array_get_length(spots); k++)
   {
     JsonObject *o = json_array_get_object_element(spots, k);
     const char *mode = json_object_get_string_member_with_default(o, "mode", "heal");
-    g_ptr_array_add(!g_strcmp0(mode, "fill") || !g_strcmp0(mode, "blur") ? fills : plain, o);
+    const int layer = CLAMP(json_object_get_int_member_with_default(o, "layer", 0), 0, MASKS_FILL_LAYERS - 1);
+    g_ptr_array_add(!g_strcmp0(mode, "fill") || !g_strcmp0(mode, "blur") ? fills[layer] : plain, o);
   }
   gboolean ok = TRUE;
   // a photo with fill and blur spots only needs no heal instance of its own
   if(plain->len || _spots_group(m, _SPOTS_GROUP))
-    ok = _spots_write(m, plain, FALSE, err);
-  dt_iop_module_t *fm = ok ? (fills->len ? _fill_make(err) : masks_fill_instance()) : NULL;
-  if(ok && fills->len && !fm) ok = FALSE;
-  if(ok && fm) ok = _spots_write(fm, fills, TRUE, err);
+    ok = _spots_write(m, plain, FALSE, 0, err);
+  for(int l = 0; ok && l < MASKS_FILL_LAYERS; l++)
+  {
+    dt_iop_module_t *fm = fills[l]->len ? _fill_make(l, err) : masks_fill_instance(l);
+    if(fills[l]->len && !fm) ok = FALSE;
+    else if(fm) ok = _spots_write(fm, fills[l], TRUE, l, err);
+  }
   g_ptr_array_free(plain, TRUE);
-  g_ptr_array_free(fills, TRUE);
+  for(int l = 0; l < MASKS_FILL_LAYERS; l++) g_ptr_array_free(fills[l], TRUE);
   if(!ok) return FALSE;
   session_changed(DT_DEV_PIPE_SYNCH);
   return TRUE;
 }
 
 // one instance's spots as _spot_shape() takes them, those it holds of the
-// client's kind
-static gboolean _spots_list(JsonBuilder *b, dt_iop_module_t *m, const gboolean fill, char **err)
+// client's kind; fill and blur ones with their layer
+static gboolean _spots_list(JsonBuilder *b, dt_iop_module_t *m, const gboolean fill, const int layer,
+                            char **err)
 {
   size_t esize = 0, count = 0;
   if(!_rt_forms(m, &esize, &count))
@@ -1817,6 +1857,8 @@ static gboolean _spots_list(JsonBuilder *b, dt_iop_module_t *m, const gboolean f
     }
     else
     {
+      json_builder_set_member_name(b, "layer");
+      json_builder_add_int_value(b, layer);
       static const char *const names[] = { "blur_type", "blur_radius", "fill_mode", "fill_brightness" };
       for(int i = 0; i < 4; i++)
       {
@@ -1886,15 +1928,25 @@ static gboolean _spots_list(JsonBuilder *b, dt_iop_module_t *m, const gboolean f
   return TRUE;
 }
 
-// the fill and blur instance's shared settings: how it blends, how much, and
-// the color range it is limited to (the ranges group under _FILL_LIMIT, read
-// as a mask's are)
-static void _fill_json(JsonBuilder *b, const dt_iop_module_t *m)
+// a layer's settings, which its spots share: how it blends, how much, and
+// the color range it is limited to (the ranges group under its _FILL_LIMIT
+// name, read as a mask's are); defaults for a layer with no instance
+static void _fill_json(JsonBuilder *b, const dt_iop_module_t *m, const int layer)
 {
+  json_builder_begin_object(b);
+  if(!m)
+  {
+    json_builder_set_member_name(b, "blend");
+    json_builder_add_string_value(b, "chromaticity");
+    masks_add_num(b, "opacity", 100.0);
+    json_builder_set_member_name(b, "ranges");
+    json_builder_begin_array(b);
+    json_builder_end_array(b);
+    json_builder_end_object(b);
+    return;
+  }
   const dt_develop_blend_params_t *bp = m->blend_params;
   const uint32_t mode = bp->blend_mode & DEVELOP_BLEND_MODE_MASK;
-  json_builder_set_member_name(b, "fill");
-  json_builder_begin_object(b);
   json_builder_set_member_name(b, "blend");
   json_builder_add_string_value(b, mode == DEVELOP_BLEND_CHROMATICITY ? "chromaticity"
                                    : mode == (m->default_blendop_params->blend_mode & DEVELOP_BLEND_MODE_MASK)
@@ -1903,7 +1955,7 @@ static void _fill_json(JsonBuilder *b, const dt_iop_module_t *m)
   json_builder_set_member_name(b, "ranges");
   json_builder_begin_array(b);
   dt_masks_form_t root = { 0 };
-  g_strlcpy(root.name, _FILL_LIMIT, sizeof(root.name));
+  _layer_name(root.name, sizeof(root.name), _FILL_LIMIT, layer);
   const dt_masks_form_t *chg = _channels_group(&root);
   GPtrArray *chans = g_ptr_array_new();
   for(const GList *l = chg ? chg->points : NULL; l; l = g_list_next(l))
@@ -1919,35 +1971,50 @@ static void _fill_json(JsonBuilder *b, const dt_iop_module_t *m)
 }
 
 // the spots as _spot_shape() takes them, and whether the module is on: heal
-// and clone first, then fill and blur, the order masks_spots_set() takes
+// and clone first, then fill and blur by layer, the order masks_spots_set()
+// takes; and each layer's settings, up to the last layer with an instance
 gboolean masks_spots_json(JsonBuilder *b, char **err)
 {
   dt_iop_module_t *m = session_module("retouch", err);
   if(!m) return FALSE;
-  dt_iop_module_t *fm = masks_fill_instance();
+  dt_iop_module_t *fm[MASKS_FILL_LAYERS];
+  int layers = 0;
+  gboolean on = m->enabled;
+  for(int l = 0; l < MASKS_FILL_LAYERS; l++)
+  {
+    fm[l] = masks_fill_instance(l);
+    if(fm[l]) layers = l + 1;
+    on |= fm[l] && fm[l]->enabled;
+  }
   json_builder_set_member_name(b, "enabled");
-  json_builder_add_boolean_value(b, m->enabled || (fm && fm->enabled));
+  json_builder_add_boolean_value(b, on);
   json_builder_set_member_name(b, "spots");
   json_builder_begin_array(b);
-  if(!_spots_list(b, m, FALSE, err)) return FALSE;
-  if(fm && !_spots_list(b, fm, TRUE, err)) return FALSE;
+  if(!_spots_list(b, m, FALSE, 0, err)) return FALSE;
+  for(int l = 0; l < layers; l++)
+    if(fm[l] && !_spots_list(b, fm[l], TRUE, l, err)) return FALSE;
   json_builder_end_array(b);
-  if(fm) _fill_json(b, fm);
+  json_builder_set_member_name(b, "layers");
+  json_builder_begin_array(b);
+  for(int l = 0; l < layers; l++) _fill_json(b, fm[l], l);
+  json_builder_end_array(b);
   return TRUE;
 }
 
-// the fill and blur settings, those given: `blend` ("chromaticity" or
-// "normal"), `opacity` (0-100, its blend strength) and `ranges` (the color
-// limit, as a mask's; empty for none). made, off, when the photo has none
+// a fill and blur layer's settings (`layer`, from 0), those given: `blend`
+// ("chromaticity" or "normal"), `opacity` (0-100, its blend strength) and
+// `ranges` (the color limit, as a mask's; empty for none). its instance is
+// made, off, when the photo has none
 gboolean masks_fill_set(JsonObject *req, JsonBuilder *b, char **err)
 {
+  const int layer = CLAMP(json_object_get_int_member_with_default(req, "layer", 0), 0, MASKS_FILL_LAYERS - 1);
   const char *blend = json_object_get_string_member_with_default(req, "blend", NULL);
   if(blend && g_strcmp0(blend, "chromaticity") && g_strcmp0(blend, "normal"))
   {
     *err = g_strdup_printf("no fill blend '%s'", blend);
     return FALSE;
   }
-  dt_iop_module_t *m = _fill_make(err);
+  dt_iop_module_t *m = _fill_make(layer, err);
   if(!m) return FALSE;
   dt_develop_blend_params_t *bp = m->blend_params;
   if(blend)
@@ -1959,7 +2026,7 @@ gboolean masks_fill_set(JsonObject *req, JsonBuilder *b, char **err)
   if(rn && JSON_NODE_HOLDS_ARRAY(rn))
   {
     dt_masks_form_t root = { 0 };
-    g_strlcpy(root.name, _FILL_LIMIT, sizeof(root.name));
+    _layer_name(root.name, sizeof(root.name), _FILL_LIMIT, layer);
     GHashTable *old = _mask_forms(&root);
     _set_ranges_group(&root, json_node_get_array(rn));
     const dt_masks_form_t *ranges = _ranges_group(&root);
@@ -1976,7 +2043,8 @@ gboolean masks_fill_set(JsonObject *req, JsonBuilder *b, char **err)
   dt_dev_add_masks_history_item_ext(&_s.dev, m, m->enabled, TRUE);
   masks_invalidate_from(m->iop_order, "fill ");
   session_changed(DT_DEV_PIPE_SYNCH);
-  _fill_json(b, m);
+  json_builder_set_member_name(b, "fill");
+  _fill_json(b, m, layer);
   return TRUE;
 }
 
@@ -1996,9 +2064,14 @@ gboolean masks_spots_enable(const gboolean on, char **err)
 {
   dt_iop_module_t *m = session_module("retouch", err);
   if(!m) return FALSE;
-  dt_iop_module_t *fm = masks_fill_instance();
   gboolean changed = _spots_enable_one(m, _SPOTS_GROUP, on);
-  if(fm) changed |= _spots_enable_one(fm, _FILL_GROUP, on);
+  for(int l = 0; l < MASKS_FILL_LAYERS; l++)
+  {
+    dt_iop_module_t *fm = masks_fill_instance(l);
+    char group[64];
+    _layer_name(group, sizeof(group), _FILL_GROUP, l);
+    if(fm) changed |= _spots_enable_one(fm, group, on);
+  }
   if(changed) session_changed(DT_DEV_PIPE_TOP_CHANGED);
   return TRUE;
 }
@@ -2936,7 +3009,8 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
   // and its input, which its color limit reads
   if(stage == _STAGE_RETOUCH || stage == _STAGE_RETOUCH_IN)
   {
-    anchor = masks_fill_instance();
+    anchor = masks_fill_instance(_retouch_layer);
+    if(!anchor) anchor = masks_fill_instance(0);
     if(!anchor) anchor = dt_iop_get_module_by_op_priority(_s.dev.iop, "retouch", 0);
   }
   if(!anchor || !session_ppipe_ready(err))

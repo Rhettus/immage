@@ -84,19 +84,41 @@ never turns a fill spot into a blur spot.
 - **Type**: **Gaussian** is a plain blur; **Bilateral** keeps edges.
 - **Radius (px)**: 0.1-200 pixels of the full-size photo.
 
-## Fill and blur settings
+## Layers
 
-A photo's fill and blur spots share one set of settings, which appear when
-Fill or Blur is chosen or the photo has such a spot. They do not change
-heal or clone spots. They apply to every fill and blur spot on the photo.
+Fill and blur spots are grouped in layers. Each layer has its own
+**Affects**, **Strength** and **Limit to color**, so you can even out
+redness in one layer, a yellow cast in another, and blur in a third, each
+set separately. The **Layers** list appears when Fill or Blur is chosen or
+the photo has such a spot.
+
+- Each row shows the layer's first fill color, whether it holds Fill or
+  Blur spots, and how many. Click a row to select the layer. Its settings
+  are shown below, and **Select spots** lists its spots.
+- **+** adds an empty layer and selects it. A photo holds up to 8 layers.
+- **×** removes a layer and its spots.
+- Selecting a fill or blur spot on the photo selects its layer.
+- A new spot goes to the selected layer when that layer is empty or holds
+  spots of the same mode. Otherwise it goes to the last layer of that mode,
+  or to a new layer, so Fill and Blur spots never share settings by
+  accident. Photos edited before layers keep their fill and blur spots
+  together in Layer 1.
+
+Layers apply in order, Layer 1 first. Heal and Clone spots stay apart from
+them.
+
+## Layer settings
+
+These settings apply to every spot in the selected layer. They do not
+change heal or clone spots or other layers.
 
 - **Affects**: **Color only** changes the color and keeps the photo's light
   and texture, the default. **Color and tone** also changes the tone.
-- **Strength**: 0-100, how much of the fill or blur shows. Click the eye
-  beside Strength to temporarily hide Fill and Blur while comparing the
-  photo. Click it again or leave Heal to show the effect. Heal and Clone
+- **Strength**: 0-100, how much of the layer's fill or blur shows. Click the
+  eye beside Strength to temporarily hide every Fill and Blur layer while
+  comparing the photo. Click it again or leave Heal to show the effect. Heal and Clone
   stay visible, and the comparison leaves saved edits and exports intact.
-- **Limit to color**: restricts the spots to a range of color inside them.
+- **Limit to color**: restricts the layer's spots to a range of color inside them.
   **Off** applies everywhere; **Range** takes a hue, a hue width, a minimum
   chroma and a smoothness, like a mask's color range, and the eyedropper sets
   them from the visible photo, including after cropping. **Custom** limits
@@ -114,8 +136,9 @@ To even out skin redness: choose Fill, drag a circle over the blotch with
 only**, lower **Strength** to taste, and limit it to the red hues with
 **Limit to color**.
 
-The settings are saved with the photo as a second retouch module named
-"fill and blur", which darktable shows beside the first.
+Each layer is saved with the photo as a retouch module of its own:
+Layer 1 is named "fill and blur", later layers "fill and blur 2" and so on,
+which darktable shows beside the first retouch module.
 
 **Delete spot** removes the selected spot; **Clear all** removes every
 spot.

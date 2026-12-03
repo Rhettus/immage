@@ -990,3 +990,12 @@ thumbnail cache laid out as v0.40.0 named it) and fail if the current code
 resets, drops or no longer finds anything. The snapshot functions cannot be
 called from a Rust integration test, so their text is compared with v0.40.0's
 (`snapshot_path-v0.40.0.rs.txt`); change that fixture only with a migration.
+
+## Heal Fill and Blur layers
+
+`python3 verify/heal-layers.py` runs the real engine without a GUI on a
+synthetic TIFF. It checks that each Fill and Blur layer is its own retouch
+instance with its own blend, strength and color limit, that spots keep their
+layer and the photo renders the same after a save and reopen, that the
+comparison eye hides every layer, that the retouch pickers and range map read
+the layer asked for, and that emptying layers leaves the photo unedited.

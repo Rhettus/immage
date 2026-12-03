@@ -2048,6 +2048,16 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-selection-list { max-block-size: 8rem; overflow: auto; }
 .heal-selection .heal-row { cursor: pointer; }
 .heal-selection .primary { font-weight: 600; }
+.heal-layers-title { display: flex; align-items: center; justify-content: space-between; }
+.heal-layers { display: flex; flex-direction: column; gap: 2px; margin-block-end: 4px; }
+.heal-layer { display: flex; align-items: center; gap: 4px; border-radius: 4px; }
+.heal-layer.on { background: var(--inset); }
+.heal-layer:not(.on):hover { background: var(--hover); }
+.heal-layer > button[role="radio"] { flex: 1; display: flex; align-items: center; gap: 8px; min-inline-size: 0;
+  padding-block: 4px; padding-inline: 6px; background: none; border: 0; color: inherit; font-size: var(--fs-small); text-align: start; cursor: pointer; }
+.heal-layer-swatch { flex: none; inline-size: 14px; block-size: 14px; border-radius: 3px; border: 1px solid var(--border, #444); }
+.heal-layer-name { flex: none; }
+.heal-layer-kind { flex: 1; min-inline-size: 0; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .heal-sub { margin-block: 10px 4px; color: var(--text-2); font-weight: 600; }
 .note-plain.warn { color: #f5b041; }
 

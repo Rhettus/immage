@@ -12,7 +12,7 @@ import { boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, loca
 import { loadModuleChoice } from "./moduleChoice";
 import { isPixel, isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
 import { planMerge, type MergePlan } from "./localMerge";
-import { DEFAULT_FILL, orderSpots, type FillSettings, type Spot } from "./spots";
+import { DEFAULT_FILL, hasSource, orderSpots, type FillSettings, type Spot } from "./spots";
 import { begin, end, progress } from "./activity";
 import { perf, type Trace } from "./perf";
 import { FRAME_HEAD, renderFrame } from "./sharedFrames";
@@ -231,8 +231,9 @@ export class Session {
   // heal, clone, fill and blur spots, in the engine's order (heal and clone
   // first): all of them go whenever one changes, being few
   spots: Spot[] = [];
-  // what the fill and blur spots share (the engine's second retouch instance)
-  fill: FillSettings = DEFAULT_FILL;
+  // each fill and blur layer's settings, which its spots share (a retouch
+  // instance of its own in the engine); there is always one
+  layers: FillSettings[] = [DEFAULT_FILL];
   // whether the image had an edit when it was opened, which decides whether
   // the new-photos defaults apply
   wasEdited = true;
@@ -368,7 +369,8 @@ export class Session {
     }
   }
   private spotsDirty = false;
-  private fillDirty = false;
+  // the layers whose settings the engine has yet to hear
+  private fillDirty = new Set<number>();
   // whether the engine has them on: the Before view takes them off
   private spotsOn = true;
   // masks and spots are kept in the shown frame, which a turn, a crop or a
@@ -755,13 +757,17 @@ export class Session {
   }
 
   private get spotsPending() {
-    return this.spotsDirty || this.fillDirty || this.spotsOn !== !this.before;
+    return this.spotsDirty || this.fillDirty.size > 0 || this.spotsOn !== !this.before;
   }
 
-  // the engine's spots and the settings its fill and blur ones share
-  private readSpots(r: { spots: Spot[]; fill?: FillSettings | null }) {
+  // the engine's spots and its layers' settings; a layer emptied and left
+  // last (its instance stays, off) is not shown again
+  private readSpots(r: { spots: Spot[]; layers?: FillSettings[] | null }) {
     this.spots = orderSpots(r.spots);
-    this.fill = r.fill ?? DEFAULT_FILL;
+    const layers = r.layers ?? [];
+    let n = layers.length;
+    while (n > 1 && !this.spots.some((x) => (x.layer ?? 0) === n - 1)) n--;
+    this.layers = n ? layers.slice(0, n) : [DEFAULT_FILL];
   }
 
   // the engine's view changed with no edit (the soft proof): the frames
@@ -779,12 +785,35 @@ export class Session {
     void this.pump();
   }
 
-  // the fill and blur settings, those given
-  setFill(patch: Partial<FillSettings>) {
-    this.fill = { ...this.fill, ...patch };
-    this.fillDirty = true;
+  // a fill and blur layer's settings, those given
+  setFill(layer: number, patch: Partial<FillSettings>) {
+    this.layers = this.layers.map((l, k) => (k === layer ? { ...l, ...patch } : l));
+    this.fillDirty.add(layer);
     this.needRender = true;
     void this.pump();
+  }
+
+  // every layer's settings at once (undo), with the spots that go with them
+  setLayers(layers: FillSettings[]) {
+    this.layers = layers.length ? layers : [DEFAULT_FILL];
+    this.layers.forEach((_, k) => this.fillDirty.add(k));
+    this.needRender = true;
+    void this.pump();
+  }
+
+  // a new, empty layer at the end, with the default settings; its index
+  addLayer(): number {
+    this.setLayers([...this.layers, DEFAULT_FILL]);
+    return this.layers.length - 1;
+  }
+
+  // layer k and its spots gone; the layers after it move down one
+  removeLayer(k: number) {
+    const spots = this.spots.filter((x) => hasSource(x) || (x.layer ?? 0) !== k)
+      .map((x) => (!hasSource(x) && (x.layer ?? 0) > k ? { ...x, layer: (x.layer ?? 0) - 1 } : x));
+    const layers = this.layers.filter((_, i) => i !== k);
+    this.setSpots(spots);
+    this.setLayers(layers);
   }
 
   // mask changes the engine has yet to hear
@@ -2241,15 +2270,17 @@ export class Session {
           continue;
         }
         if (this.spotsPending) {
-          const dirty = this.spotsDirty, fillDirty = this.fillDirty, on = !this.before;
+          const dirty = this.spotsDirty, fillDirty = [...this.fillDirty], on = !this.before;
           this.spotsDirty = false;
-          this.fillDirty = false;
+          this.fillDirty.clear();
           if (dirty) await this.pumpTyped("spots", () => commands.spots(this.spots));
           // after the spots: the first fill or blur spot makes the instance
           // these are the settings of
-          if (fillDirty) {
-            const { blend, opacity, ranges } = this.fill;
-            await this.pumpTyped("spots_fill", () => commands.spotsFill(blend, opacity, ranges));
+          for (const layer of fillDirty) {
+            const settings = this.layers[layer];
+            if (!settings) continue;
+            const { blend, opacity, ranges } = settings;
+            await this.pumpTyped("spots_fill", () => commands.spotsFill(layer, blend, opacity, ranges));
           }
           // a new set of spots comes on with them; the Before view turns
           // them off after
