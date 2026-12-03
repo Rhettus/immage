@@ -1326,10 +1326,13 @@ Video in the bundled runtime: the bundled WebKit links Ubuntu 22.04's
 GStreamer 1.20 and GLib 2.72, and a newer host's plugins need functions those
 lack (on Ubuntu 24.04, 99 of the 103 base and good plugins), so videos showed
 no frame and the player stalled. `app/scripts/bundle_gstreamer.py` copies an
-allowlist of 22.04's plugins (base, good, libav, and three plugins-bad files
+allowlist of 22.04's plugins (base, good, and three plugins-bad files
 extracted from its package without installing it) and `gst-plugin-scanner`
 into the AppDir before the repack, with linuxdeploy deploying their
-libraries. In bundled mode the launcher sets `GST_PLUGIN_SYSTEM_PATH_1_0` to
+libraries. `app/scripts/build_gst_libav.sh` builds gst-libav 1.20.3 against
+an FFmpeg 4.4 with only the decoders camera and phone videos use and no
+external libraries (about 5 MB), as Ubuntu's FFmpeg packages conflict with
+the image libraries on ARM64. In bundled mode the launcher sets `GST_PLUGIN_SYSTEM_PATH_1_0` to
 them, unsets the host's plugin paths and keeps a registry of its own in
 `~/.cache/immage`; system mode leaves GStreamer to the host.
 `app/scripts/check_gstreamer_bundle.py` makes every element WebKit's player
