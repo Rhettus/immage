@@ -3683,6 +3683,7 @@
   "app.negative.profileChanged": "Profil modifié : choisissez à nouveau la bordure du film et la zone de la photo.",
   "app.negative.pickBorderForFilm": "choisissez à nouveau la bordure du film pour ce type de film",
   "app.negative.areaFromCrop": "le recadrage est maintenant la zone de la photo, et la conversion le suit",
+  "app.negative.cropOrAreaFirst": "recadrez sur l'image ou choisissez la zone de la photo avant de juger la couleur : jusque-là, la conversion lit tout le cadre, bordure du film comprise",
   "fields.module.currentSetting": "Réglage actuel",
   "fields.module.wb.asShot": "Tel que pris",
   "fields.module.wb.fromImageArea": "Depuis une zone de l’image",

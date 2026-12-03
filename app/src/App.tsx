@@ -5886,7 +5886,7 @@ export default function App() {
     const s = session.current;
     setNegPick(null);
     if (!s) return;
-    if (kind === "area") setNegArea(box);
+    if (kind === "area") { setNegArea(box); setNegNote(null); }
     const converting = kind === "border" && s.values.neg_on !== 1;
     // before the conversion the photo area is only kept, for it
     if (!converting && s.values.neg_on !== 1) return;
@@ -5917,8 +5917,12 @@ export default function App() {
       else p = NEG_AUTO[kind as keyof typeof NEG_AUTO](p, await negSample(box));
       if (session.current !== s) return;
       const entries = toValues(p).filter(([id, v]) => s.values[id] !== v);
-      if (converting) quietly(() => changeMany(entries));
-      else if (entries.length) changeMany(entries, NEG_PICK_LABELS[kind]);
+      if (converting) {
+        quietly(() => changeMany(entries));
+        // the conversion reads the default area, sprocket holes included, until
+        // the photo is cropped or its area picked
+        if (!negAreaRef.current) setNegNote(t("app.negative.cropOrAreaFirst"));
+      } else if (entries.length) changeMany(entries, NEG_PICK_LABELS[kind]);
     } catch (e) {
       setNegNote(`${e}`);
     } finally {

@@ -3683,6 +3683,7 @@
   "app.negative.profileChanged": "Perfil cambiado: elige de nuevo el borde de la película y el área de la foto.",
   "app.negative.pickBorderForFilm": "elige de nuevo el borde de la película para este tipo de película",
   "app.negative.areaFromCrop": "el recorte es ahora el área de la foto, y la conversión lo sigue",
+  "app.negative.cropOrAreaFirst": "recorta a la imagen o elige el área de la foto antes de juzgar el color: hasta entonces la conversión lee todo el fotograma, con el borde de la película",
   "fields.module.currentSetting": "Configuración actual",
   "fields.module.wb.asShot": "Como se tomó",
   "fields.module.wb.fromImageArea": "Desde un área de la imagen",

@@ -183,7 +183,8 @@ install the same named files on the destination computer.
 3. **Pick Photo Area**, in the same step. Drag a box over the picture inside
    the border, clear of dust. White Point, Black Point, Blacks and Exposure
    are set from it. Until you pick one, the conversion reads the whole frame
-   bar a thin edge.
+   bar a thin edge, and the step's note tells you to crop to the picture or
+   pick the photo area before judging color.
 
 While an eyedropper waits for a box, the photo shows uncropped, so the
 film border can be reached; your crop comes back once the pick is read.

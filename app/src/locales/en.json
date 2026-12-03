@@ -3683,6 +3683,7 @@
   "app.negative.profileChanged": "Profile changed: pick the film border and photo area again.",
   "app.negative.pickBorderForFilm": "pick the film border again for this film type",
   "app.negative.areaFromCrop": "the crop is now the photo area, and the conversion follows it",
+  "app.negative.cropOrAreaFirst": "crop to the picture or pick the photo area before judging color: until then the conversion reads the whole frame, film border included",
   "fields.module.currentSetting": "Current setting",
   "fields.module.wb.asShot": "As shot",
   "fields.module.wb.fromImageArea": "From image area",

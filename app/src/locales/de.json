@@ -3683,6 +3683,7 @@
   "app.negative.profileChanged": "Profil geändert: Wählen Sie den Filmrand und den Fotobereich erneut.",
   "app.negative.pickBorderForFilm": "Wählen Sie den Filmrand für diesen Filmtyp erneut",
   "app.negative.areaFromCrop": "Der Zuschnitt ist jetzt der Fotobereich, und die Umwandlung folgt ihm",
+  "app.negative.cropOrAreaFirst": "Schneiden Sie auf das Bild zu oder wählen Sie den Fotobereich, bevor Sie die Farbe beurteilen: bis dahin liest die Umwandlung das ganze Bild samt Filmrand",
   "fields.module.currentSetting": "Aktuelle Einstellung",
   "fields.module.wb.asShot": "Wie bei Aufnahme",
   "fields.module.wb.fromImageArea": "Aus Bildbereich",
