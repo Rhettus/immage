@@ -27,7 +27,8 @@ jobs:
       - name: install firejail, Xvfb and xdotool
         run: |
           sudo apt-get update
-          sudo apt-get install -y firejail xvfb xdotool libfuse2t64
+          # the AppImage uses the system EGL and GL, as on a desktop
+          sudo apt-get install -y firejail xvfb xdotool libfuse2t64 libegl1 libgl1 libgles2 libgbm1 libgtk-3-0t64
           # the catalog's runner allows unprivileged user namespaces
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
