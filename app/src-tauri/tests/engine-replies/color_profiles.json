@@ -16,6 +16,7 @@
      13
     ]
    ],
+   "input_default": 2,
    "ms": 0.0,
    "ok": true,
    "working": [
@@ -32,7 +33,6 @@
      3
     ]
    ],
-   "input_default": 12,
    "working_default": 5
   }
  }

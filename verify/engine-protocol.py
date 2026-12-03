@@ -55,7 +55,7 @@ ROOT = background.ROOT
 COMMANDS = sorted('''
 agx_auto agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
-checker_analyze colormapping_acquire combine copy data_backup export export_hold export_release folder fonts forget forget_folder get
+checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_hold export_release folder fonts forget forget_folder get
 hdr_merge history history_discard import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
@@ -249,7 +249,7 @@ def photo_edits(img):
           label='set exposure priority and instance'),
         R('get', modules={'exposure@7': ['exposure']}, label='get exposure priority unknown'),
         R('get', modules={'exposure@0': ['exposure']}, label='get exposure priority 0'),
-        R('color_profiles'), R('lenses'), R('wb_presets'), R('lut_files', folder='{tmp}/luts'), R('lut_folder', folder=''), R('thumb_threads', threads=2), R('watermarks'),
+        R('color_profiles'), R('dtdata_sweep'), R('lenses'), R('wb_presets'), R('lut_files', folder='{tmp}/luts'), R('lut_folder', folder=''), R('thumb_threads', threads=2), R('watermarks'),
         R('render', '{out}/r.ppm', width=64, height=48, out='{out}/r.ppm', label='render ppm'),
         R('render', '{out}/r.rgba', width=64, height=48, rgba='{out}/r.rgba', label='render rgba'),
         R('render', '{out}/r.ppm', width=32, height=24, scale=1.0, x=8, y=8, out='{out}/r.ppm',
