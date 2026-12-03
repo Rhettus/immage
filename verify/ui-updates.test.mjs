@@ -25,7 +25,7 @@ registerHooks({
 });
 const { FrameUpdates, Snapshot } = await import('../app/src/uiUpdates.ts');
 const { panelValues } = await import('../app/src/panelValues.ts');
-const { panels, controlById, choiceShows, MODULE_CHOICES, pointValues } = await import('../app/src/manifest.ts');
+const { panels, controlById, choiceShows, MODULE_CHOICES, pointValues, routedControl } = await import('../app/src/manifest.ts');
 function queue() {
   let value = {}, publications = 0, serial = 0;
   const frames = new Map();
@@ -70,6 +70,9 @@ test('panel slices preserve visibility and dependent tracks for every manifest c
       const selected = panelValues(panel, values);
       for (const section of panel.sections) for (const c of section.controls) {
         assert.equal(selected[c.id], values[c.id], c.id);
+        // a converted negative's Basic row shows the negative's own control
+        const routed = routedControl(c, { ...values, neg_on: 1 }).id;
+        assert.equal(selected[routed], values[routed], `${c.id} routed to ${routed}`);
         assert.equal(choiceShows(c.id, selected), choiceShows(c.id, values), c.id);
         if (typeof c.track === 'function') assert.equal(c.track(selected), c.track(values), c.id);
       }
