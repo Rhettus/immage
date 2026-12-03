@@ -95,6 +95,10 @@ Performance
 
 Bug fixes
 
+- Input Profile menus list a photo's own embedded ICC profile, and a DNG's
+  embedded or forward matrix, as darktable does, so you can return to it
+  after trying another profile. Choosing it again used to fail with "color
+  profile unavailable".
 - In Heal, choosing Blur with a fill spot selected, or Fill with a blur spot
   selected, no longer converts the spot. It changes the brush for new spots
   and clears the selection.

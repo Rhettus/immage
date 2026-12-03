@@ -83,7 +83,10 @@ they affect the whole photo, including when conversion is off.
   [darktable negadoctor guide](https://docs.darktable.org/usermanual/development/en/module-reference/processing-modules/negadoctor/).
   For rendered scans, use the embedded/default profile, the
   scanner's ICC profile, or the color space the scanner exported, such as
-  sRGB or Adobe RGB.
+  sRGB or Adobe RGB. A photo that carries its own profile lists it first,
+  as darktable does: **Embedded ICC profile** for a JPEG or TIFF with one,
+  and a DNG's **Embedded matrix**, **DNG forward matrix** or **DNG embedded
+  look**. You can return to it after trying another profile.
 - **Working Profile** is the RGB space in which negadoctor measures and
   converts film densities. Linear Rec2020 is a useful starting point; a
   suitable matrix ICC profile of the film emulsion is another option.

@@ -774,6 +774,27 @@ static gboolean _read_profile(dt_iop_module_t *mod, const gboolean defaults, con
   return TRUE;
 }
 
+// the input profiles this photo carries itself, which colorin.c's menu
+// lists before the global ones (update_profile_list): an embedded ICC
+// profile (a JPEG's, a TIFF's), a DNG's or EXR's embedded matrix, a DNG's
+// forward matrix and its look table. writes `types`, returns their number
+static int _image_profiles(dt_colorspaces_color_profile_type_t types[4])
+{
+  int n = 0;
+  const dt_image_t *img = dt_image_cache_get(_s.dev.image_storage.id, 'r');
+  const gboolean icc = img && img->profile, look = img && img->profile_hsm_data;
+  dt_image_cache_read_release(img);
+  const dt_image_t *st = &_s.dev.image_storage;
+  if(icc) types[n++] = DT_COLORSPACE_EMBEDDED_ICC;
+  if(dt_is_valid_colormatrix(st->d65_color_matrix[0]))
+  {
+    types[n++] = DT_COLORSPACE_EMBEDDED_MATRIX;
+    if(!dt_is_valid_colormatrix(st->dng_forward_matrix[0]) && look) types[n++] = DT_COLORSPACE_DNG_LOOK;
+  }
+  if(dt_is_valid_colormatrix(st->dng_forward_matrix[0])) types[n++] = DT_COLORSPACE_FORWARD_MATRIX;
+  return n;
+}
+
 static gboolean _write_profile(dt_iop_module_t *mod, const gboolean work, const double num, char **err)
 {
   int *type; char *filename;
@@ -801,9 +822,14 @@ static gboolean _write_profile(dt_iop_module_t *mod, const gboolean work, const 
     }
     chosen = p;
   }
-  // Camera profiles are image-specific, outside the global profile list.
-  if(!chosen && !work && (num == DT_COLORSPACE_STANDARD_MATRIX + 1
-                         || num == DT_COLORSPACE_ENHANCED_MATRIX + 1))
+  // Camera profiles are image-specific, outside the global profile list,
+  // as are the profiles the photo carries itself
+  dt_colorspaces_color_profile_type_t own[4];
+  const int n_own = !chosen && !work ? _image_profiles(own) : 0;
+  gboolean image_specific = !chosen && !work && (num == DT_COLORSPACE_STANDARD_MATRIX + 1
+                                                 || num == DT_COLORSPACE_ENHANCED_MATRIX + 1);
+  for(int k = 0; k < n_own; k++) image_specific |= num == own[k] + 1;
+  if(image_specific)
   {
     *type = (int)num - 1;
     filename[0] = '\0';
@@ -2802,15 +2828,23 @@ gboolean session_color_profiles(JsonBuilder *b, char **err)
     json_builder_set_member_name(b, work ? "working" : "input");
     json_builder_begin_array(b);
     _profile_option(b, "Default for Photo", 0);
-    if(!work)
-    {
-      _profile_option(b, "Camera Standard Matrix", DT_COLORSPACE_STANDARD_MATRIX + 1);
-      _profile_option(b, "Camera Enhanced Matrix", DT_COLORSPACE_ENHANCED_MATRIX + 1);
-    }
     int *type; char *filename;
     if(!_profile_fields(mod, mod->params, work, &type, &filename, err)) return FALSE;
     const guint64 current = _profile_id(*type, filename);
-    gboolean found = !work && (*type == DT_COLORSPACE_STANDARD_MATRIX || *type == DT_COLORSPACE_ENHANCED_MATRIX);
+    gboolean found = FALSE;
+    if(!work)
+    {
+      dt_colorspaces_color_profile_type_t own[4];
+      const int n_own = _image_profiles(own);
+      for(int k = 0; k < n_own; k++)
+      {
+        _profile_option(b, dt_colorspaces_get_name(own[k], ""), own[k] + 1);
+        found |= current == (guint64)own[k] + 1;
+      }
+      _profile_option(b, "Camera Standard Matrix", DT_COLORSPACE_STANDARD_MATRIX + 1);
+      _profile_option(b, "Camera Enhanced Matrix", DT_COLORSPACE_ENHANCED_MATRIX + 1);
+      found |= *type == DT_COLORSPACE_STANDARD_MATRIX || *type == DT_COLORSPACE_ENHANCED_MATRIX;
+    }
     for(const GList *l = darktable.color_profiles->profiles; l; l = l->next)
     {
       const dt_colorspaces_color_profile_t *p = l->data;
