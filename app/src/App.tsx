@@ -74,7 +74,7 @@ import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
-import { anchored, neutralize, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
+import { anchored, neutralize, neutralizeNegative, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
 
 
 
@@ -3327,30 +3327,35 @@ export default function App() {
     // against the new values; the next one will do
     if (!t || !s || s.pending) return;
     const rgb = t.at ? sampleSpot(px, width, height, t.at.ix, t.at.iy) : whitePatch(px, width, height);
-    const cur: WB = { temp: s.values.temp, tint: s.values.tint };
-    const next = rgb && neutralize(cur, rgb);
-    const settled = !!next && wbConverged(cur, next);
+    // a converted negative's white balance is its own pair (neg_temp,
+    // neg_tint), D50-relative and with no camera anchor to keep
+    const neg = s.values.neg_on === 1;
+    const ids = neg ? ["neg_temp", "neg_tint"] : ["temp", "tint"];
+    const cur: WB = { temp: s.values[ids[0]], tint: s.values[ids[1]] };
+    const next = rgb && (neg ? neutralizeNegative(cur, rgb) : neutralize(cur, rgb));
+    const settled = !!next && (neg ? Math.abs(next.temp - cur.temp) <= 1 && Math.abs(next.tint - cur.tint) <= 1
+                                   : wbConverged(cur, next));
     if (!next || settled || t.round >= WB_REFINEMENTS) {
       wbTarget.current = null;
       if (!next && t.round === 0) {
         setStatus(t.at ? translate("app.status.pickLighterSpot") : translate("app.status.noUsableColors"));
         return;
       }
-      if (t.anchor) {
+      if (t.anchor && !neg) {
         const a = anchored(t.anchor, next ?? cur);
         changeMany([["temp", a.temp], ["tint", a.tint]]);
       }
       return;
     }
     t.round++;
-    changeMany([["temp", next.temp], ["tint", next.tint]]);
+    changeMany([[ids[0], next.temp], [ids[1], next.tint]]);
   };
 
   const startWB = async (at: { ix: number; iy: number } | null) => {
     const bc = baseCanvas.current, s = session.current;
     if (!bc || !bc.width || !s) return;
     let anchor: WB | null = null;
-    if (!at) {
+    if (!at && s.values.neg_on !== 1) {
       // "Auto", "AUTO1", "Auto (white priority)": the camera judged the light
       const m = await commands.meta(s.imgid)
         .catch(() => null);
@@ -5778,6 +5783,8 @@ export default function App() {
   const negView = !!current && layout.right && rightMode === "negative";
   useEffect(() => { setNegPick(null); setNegArea(null); setNegNote(null); }, [current]);
   useEffect(() => { if (!negView) setNegPick(null); }, [negView]);
+  // a negative's own picker takes over from the white balance picker
+  useEffect(() => { if (negPick) setPicking(false); }, [negPick]);   // eslint-disable-line react-hooks/exhaustive-deps
   // its layer may come without the others, which place it otherwise
   useEffect(() => { if (negView) placeLayers(); }, [negView, negPick, negArea]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the whole frame while a box is picked and read, as the crop tool shows
@@ -8575,7 +8582,8 @@ export default function App() {
             </div>
           )}
           {rightMode === "negative" && !cropping && (
-            <NegativePanel cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
+            <NegativePanel wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
+                           onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
                            footer={<PositiveFooter format={positiveFormat} exporting={positiveExporting} disabled={negBusy || !!negPick}
                                      onFormat={(f) => { setPositiveFormat(f); storeNegativeExportFormat(f); }}
                                      onExport={() => exportPositive("negative")} onTurnOff={negTurnOff}

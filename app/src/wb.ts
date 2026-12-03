@@ -240,3 +240,18 @@ export function readLocalIlluminant(x: number, y: number): WB {
     tint: (D50_TINT - tintOf(y, t)) / LOCAL_TINT_SCALE,
   };
 }
+
+// Auto and the picker for a converted negative's white balance: its second
+// color calibration is D50-relative (localIlluminant), but neutralize()
+// works on absolute Temp/Tint, so go through the illuminant both ways.
+// the sliders' range is where the result is held
+export const NEGATIVE_WB_RANGE = 100;
+export function neutralizeNegative(local: WB, rgb: [number, number, number]): WB | null {
+  const [x, y] = localIlluminant(local.temp, local.tint);
+  const next = neutralize(readWB({ illuminant: ILLUMINANT_CUSTOM, x, y }), rgb);
+  if (!next) return null;
+  const [nx, ny] = illuminantXY(next);
+  const r = readLocalIlluminant(nx, ny);
+  const hold = (v: number) => Math.round(Math.min(NEGATIVE_WB_RANGE, Math.max(-NEGATIVE_WB_RANGE, v)));
+  return { temp: hold(r.temp), tint: hold(r.tint) };
+}

@@ -99,6 +99,9 @@ export type ModuleMap = {
   // the maps ahead of this one
   read: (p: Params, defaults: Params, ctx: ImageContext, v?: Values) => Values;
   write: (v: Values, defaults: Params, ctx: ImageContext) => Params;
+  // a switch control (a conversion's flag) that turns this module on or
+  // off: the module is written again when it changes
+  gate?: string;
   // overrides "on while moved", for a switch such as Enable Profile Corrections
   enabled?: (v: Values) => boolean;
   // one of a tool's modules (MODULE_CHOICES): on only while the photo's
@@ -1651,6 +1654,26 @@ export const modules: ModuleMap[] = [
     }),
     enabled: (v) => v.neg_on === 1,
   },
+  // the Negative panel's white balance (Adjust): a second color calibration
+  // placed after negadoctor, so it adapts the positive, as a mask's does
+  // (localMaps). the one ahead of negadoctor is off on a converted negative
+  // (NEG_OFF). on only while the photo is converted; turning the conversion
+  // off keeps the settings, switched off (`gate`, Session.conversionChanged)
+  {
+    op: "channelmixerrgb#negative", keepOn: false, after: "negadoctor", gate: "neg_on",
+    controls: ["neg_temp", "neg_tint"],
+    fields: ["illuminant", "x", "y"],
+    read: (p) => {
+      if (p.illuminant !== ILLUMINANT_CUSTOM) return { neg_temp: 0, neg_tint: 0 };
+      const wb = readLocalIlluminant(p.x, p.y);
+      return { neg_temp: wb.temp, neg_tint: wb.tint };
+    },
+    write: (v) => {
+      const [x, y] = localIlluminant(v.neg_temp, v.neg_tint);
+      return { illuminant: ILLUMINANT_CUSTOM, x, y };
+    },
+    enabled: (v) => v.neg_on === 1 && (v.neg_temp !== 0 || v.neg_tint !== 0),
+  },
   // the Film Simulation panel's spektrafilm (FilmPanel.tsx, spektrafilm.ts),
   // each control one param; a simulated photo has the modules of SF_OFF off
   {
@@ -2134,6 +2157,9 @@ export const panels: Panel[] = [
         { id: "neg_gloss", label: "Highlight Roll-off", min: NEG_RANGES.gloss[0], max: NEG_RANGES.gloss[1], step: 0.0001,
           format: (v) => `${(v * 100).toFixed(0)}%`,
           note: "where the brightest tones start to compress: lower is gentler (darktable: paper gloss)" },
+        // the white balance of the print, a color calibration after negadoctor
+        { ...lr("neg_temp", "Temp"), track: "linear-gradient(90deg, #4f7fd6, #e8e3d0, #e0a640)" },
+        { ...lr("neg_tint", "Tint"), track: "linear-gradient(90deg, #4caf50, #e8e3d0, #d05fd0)" },
       ],
     }],
   },

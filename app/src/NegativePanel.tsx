@@ -9,7 +9,7 @@
 // ones after the border locked until it is picked. Export to Library and
 // turning the conversion off are its last step, `footer` (PositiveFooter.tsx)
 import { useEffect, useState } from "react";
-import { Crop, Pipette } from "lucide-react";
+import { Crop, Pipette, WandSparkles } from "lucide-react";
 import { GuidedSteps, useStepOpen, type Step } from "./GuidedSteps";
 import { FILM_BW } from "./negadoctor";
 import { colorProfiles, type ColorProfiles } from "./session";
@@ -34,8 +34,8 @@ export function negAdvancedIds(values: Record<string, number>): string[] {
 }
 
 export function NegativePanel({ photo, values, disabled, converted, picking, busy, hasArea, note, renderControl,
-                                onPick, onResetColor, onCrop, cropping, fineColorChanged, footer }: {
-  fineColorChanged: boolean; onCrop: () => void; cropping: boolean; footer: React.ReactNode;
+                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer }: {
+  fineColorChanged: boolean; onCrop: () => void; onWbAuto: () => void; onWbPick: () => void; wbPicking: boolean; cropping: boolean; footer: React.ReactNode;
   photo: object | null; values: Record<string, number>; disabled: boolean; converted: boolean;
   picking: NegPick | null; busy: boolean; hasArea: boolean; note: string | null;
   renderControl: (id: string, options?: [string, number][]) => React.ReactNode;
@@ -159,15 +159,35 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
           {renderControl("neg_gloss")}
         </>
       ) },
+    // post-conversion tools that need no tone mapper, each in a sub-section
+    { id: "adjust", title: t("fields.negative.adjust"), locked, lockNote,
+      summary: (values.neg_temp ?? 0) !== 0 || (values.neg_tint ?? 0) !== 0
+        ? t("fields.negative.wbSummary", { temp: formatNumber(values.neg_temp ?? 0, { maximumFractionDigits: 0, signDisplay: "exceptZero" }),
+                                            tint: formatNumber(values.neg_tint ?? 0, { maximumFractionDigits: 0, signDisplay: "exceptZero" }) })
+        : t("fields.negative.wbAsConverted"),
+      content: (
+        <div className="section-body">
+          <div className="neg-sub">{t("fields.negative.whiteBalance")}</div>
+          {renderControl("neg_temp")}
+          {renderControl("neg_tint")}
+          <div className="neg-step">
+            <button className="btn small" disabled={off || !converted} title={t("fields.negative.wbAutoHint")}
+                    onClick={onWbAuto}><WandSparkles size={13} strokeWidth={1.8} />{t("fields.negative.wbAuto")}</button>
+            <button className={`tool${wbPicking ? " on" : ""}`} disabled={off || !converted}
+                    title={t("fields.negative.wbPickHint")} onClick={onWbPick}>
+              <Pipette size={14} strokeWidth={1.8} /></button>
+          </div>
+        </div>
+      ) },
     { id: "finecolor", title: t("fields.negative.fineColor"), hidden: !converted, locked, lockNote,
-      summary: `${t("fields.negative.borderColor")}, ${t("fields.negative.shadowTint")}, ${t("fields.negative.whiteBalance")}${fineColorChanged ? ` · ${t("fields.negative.changed")}` : ""}`,
+      summary: `${t("fields.negative.borderColor")}, ${t("fields.negative.shadowTint")}, ${t("fields.negative.highlightsWhiteBalance")}${fineColorChanged ? ` · ${t("fields.negative.changed")}` : ""}`,
       content: (
         <div className="section-body">
           <div className="neg-sub">{t("fields.negative.borderColor")}</div>
           {(color ? ["r", "g", "b"] : ["r"]).map((c) => renderControl(`neg_dmin_${c}`))}
           {color && <div className="neg-sub">{t("fields.negative.shadowTint")}</div>}
           {color && ["r", "g", "b"].map((c) => renderControl(`neg_wbl_${c}`))}
-          <div className="neg-sub">{t("fields.negative.whiteBalance")}</div>
+          <div className="neg-sub">{t("fields.negative.highlightsWhiteBalance")}</div>
           {["r", "g", "b"].map((c) => renderControl(`neg_wbh_${c}`))}
         </div>
       ) },

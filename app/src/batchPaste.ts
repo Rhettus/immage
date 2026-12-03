@@ -163,7 +163,7 @@ async function rollbackBatch(token: number, e: unknown, saved: (update: PasteUpd
 // holds the record of an earlier decode; "any" the maps whose defaults read
 // nothing the decode provides, which the library's record alone serves.
 // verify/batch-paste.test.mjs compares the saved edits of both opens.
-const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#bw", "colorin", "demosaic",
+const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#bw", "channelmixerrgb#negative", "colorin", "demosaic",
   "hotpixels", "cacorrectrgb", "denoiseprofile", "highlights", "rawprepare", "vignette", "negadoctor",
   "crop", "ashift", "lens", "flip"]);
 // a control a raw-record map shares (B&W's bw_mode, with HSL's colorequal)

@@ -472,7 +472,9 @@ export class Session {
       // On LDR (already tone-mapped) photos, do not read agx/sigmoid into
       // tm_mode or Basic sliders: legacy <=0.47.1 XMPs stay untouched and
       // Simple controls map to non-tone-mapper modules (TM_NONE).
-      const current = info.enabled && !s.skipToneMapper(m.op)
+      // a gated module (Negative's white balance) is off while its conversion
+      // is, with its settings: read them all the same
+      const current = (info.enabled || m.gate) && !s.skipToneMapper(m.op)
         ? m.read(info.params, info.defaults, s.ctx, s.values) : {};
       for (const id of m.controls) {
         const c = controlById.get(id)!;
@@ -643,6 +645,12 @@ export class Session {
         || maps.some((m) => choiceOn(m, this.values) && (m.enabled ? m.enabled(this.values)
           : m.controls.some((cid) => this.values[cid] !== this.neutral[cid])));
       if (!converting || onNow) this.dirty.add(op);
+    }
+    // a module the flag switches on (Negative's white balance) is written
+    // again only when it has settings to switch, not to make an instance
+    for (const m of modules) {
+      if (m.gate === id && !this.foreign.has(m) && m.controls.some((cid) => this.values[cid] !== this.neutral[cid]))
+        this.dirty.add(m.op);
     }
   }
 
@@ -1812,7 +1820,7 @@ export class Session {
       // chooseModules avoids at open
       if (!choiceOn(m, this.values)) continue;
       this.foreign.delete(m);
-      const current = info.enabled ? m.read(info.params, info.defaults, this.ctx, this.values) : {};
+      const current = info.enabled || m.gate ? m.read(info.params, info.defaults, this.ctx, this.values) : {};
       for (const id of m.controls) {
         if (info.enabled && current[id] === undefined) this.foreign.add(m);
         this.values[id] = this.snap(id, current[id] ?? this.neutral[id], this.neutral[id]);

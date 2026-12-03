@@ -222,12 +222,28 @@ static gboolean _held_for_mode(const char *op)
   return FALSE;
 }
 
+// whether the instance `multi_name` of `op` is one Immage's panels own and
+// keep switched off with its settings: a tool that works only while a
+// conversion is on (manifest.ts, `gate`: the Negative panel's white balance
+// on a color calibration after negadoctor), so Turn Off Conversion and a
+// save do not lose what it holds. on a JPEG or TIFF the module is not on by
+// default, so _prune_off() would drop its off entries
+static gboolean _holds_named_instance(const char *op, const char *multi_name)
+{
+  static const struct { const char *op; const char *name; } held[] = {
+    { "channelmixerrgb", "negative" }, { "hazeremoval", "negative" },
+  };
+  for(size_t k = 0; k < G_N_ELEMENTS(held); k++)
+    if(!g_strcmp0(op, held[k].op) && !g_strcmp0(multi_name, held[k].name)) return TRUE;
+  return FALSE;
+}
+
 // drops the entries of modules switched off that darktable does not start
 // switched on: they do nothing, and a deleted mask leaves its instances so.
 // the shapes of masks all deleted go too. a mask's own instances that hold
 // its settings stay (_holds_mask_settings()), or a hidden or sharing mask
 // would come back without them, as do those a negative or a film simulation
-// holds (_held_for_mode()).
+// holds (_held_for_mode()) and the named instances of _holds_named_instance().
 // one darktable starts on keeps its entry, or replaying the history would
 // switch it back on. needs the image open, for each module's default.
 // returns whether anything went
@@ -252,7 +268,8 @@ static gboolean _prune_off(const dt_imgid_t imgid)
     while(sqlite3_step(stmt) == SQLITE_ROW)
     {
       const int num = sqlite3_column_int(stmt, 0);
-      if(!_holds_mask_settings(m->op, (const char *)sqlite3_column_text(stmt, 1))) g_array_append_val(drop, num);
+      const char *name = (const char *)sqlite3_column_text(stmt, 1);
+      if(!_holds_mask_settings(m->op, name) && !_holds_named_instance(m->op, name)) g_array_append_val(drop, num);
     }
     sqlite3_finalize(stmt);
     DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),

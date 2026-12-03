@@ -28,13 +28,15 @@ changes. Some of Basic's tools work on the light before the negative is
 inverted, or do the job the print now does, so a converted negative turns
 them off:
 
-- Temp and Tint (darktable's color calibration)
+- Temp and Tint (darktable's color calibration, which works before the
+  conversion)
 - Exposure, Whites, Blacks, Profile and Auto (exposure and the tone
   mapper, AgX or sigmoid)
 - Dehaze (haze removal)
 
 They are greyed out, marked "set in Negative". The panel's own Exposure,
-White Point, Blacks and Neutral Highlights stand in for them.
+White Point, Blacks and Neutral Highlights stand in for them, and its Adjust
+step has a Temp and Tint of its own, which work on the converted picture.
 
 Contrast and Saturation keep working, on color balance rgb, and
 Highlights and Shadows on shadows and highlights: modules that run after
@@ -65,13 +67,17 @@ The steps are:
 5. **Color**: Neutral Shadows, Neutral Highlights and **Reset Color**. It is
    listed only for color film.
 6. **Tone**: Exposure, Contrast, Blacks and Highlight Roll-off.
-7. **Fine Color**: Border Color, Shadow Tint and White Balance, locked until
-   the photo is converted. Its summary ends with "changed" when any of these
-   has been edited.
-8. **Export Positive**: **Export to Library**, its DNG and TIFF buttons, and
+7. **Adjust**: post-conversion tools. For now it holds **White Balance**:
+   Temp and Tint sliders, an **Auto** button and an eyedropper, described
+   below. Its summary shows the Temp and Tint, or "White balance as
+   converted" while both are at zero.
+8. **Fine Color**: Border Color, Shadow Tint and Highlights White
+   Balance (the film's own, as red, green and blue sliders), locked until the photo is converted.
+   Its summary ends with "changed" when any of these has been edited.
+9. **Export Positive**: **Export to Library**, its DNG and TIFF buttons, and
    **Turn Off Conversion**.
 
-Steps 3 to 8 are locked until the film border is picked in step 2, and their
+Steps 3 to 9 are locked until the film border is picked in step 2, and their
 summaries say so. Profiles and Border & Photo Area are always open.
 
 ## Color management
@@ -177,7 +183,27 @@ its manual and tutorials.
 
 Set Neutral Shadows before Neutral Highlights: the shadows' correction
 moves the highlights too. Reset Color sets both back. The Fine Color step holds
-Border Color, Shadow Tint and White Balance as red, green and blue sliders.
+Border Color, Shadow Tint and Highlights White Balance as red, green and blue sliders.
+
+## White balance of the print
+
+The Adjust step's **Temp** and **Tint** set the white balance of the
+converted picture, as Basic's do on an ordinary photo, which a converted
+negative cannot use. Both run from -100 to +100, and 0 leaves the picture as
+converted. Temp warms the picture to the right and cools it to the left; Tint
+moves it toward magenta to the right and green to the left.
+
+- **Auto** sets both from the brightest parts of the photo, as Basic's Auto
+  does. It looks at the cropped photo as shown, so crop the film border out
+  first. If there is nothing usable to read, the status line says so.
+- The **eyedropper** sets them from a spot you click on something that should
+  be neutral, white or gray. Escape cancels it.
+
+This is the step to use instead of exporting the positive and balancing it
+as a photo. The settings are part of the edit: they are copied with the
+Negative group of Copy Settings, reset with Reset all, and undone like any
+other. Turn Off Conversion switches them off with the rest of the conversion
+and keeps them for when you convert again.
 
 Turn Off Conversion, in the Export Positive step, takes the photo back to the
 negative, with Basic's tools as they were. Undo does the same.
