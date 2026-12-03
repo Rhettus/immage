@@ -8,6 +8,8 @@
     "exif": {
      "aperture": 0.0,
      "body_serial": "",
+     "capture_offset": "",
+     "capture_time_raw": "",
      "crop_factor": 0.0,
      "datetime": "",
      "exposure": 0.0,
@@ -55,7 +57,7 @@
   }
  },
  {
-  "label": "2 library / meta forgotten",
+  "label": "6 forget folder / kept sibling photo",
   "reply": {
    "image": {
     "copy": false,
@@ -63,13 +65,16 @@
     "exif": {
      "aperture": 0.0,
      "body_serial": "",
+     "capture_offset": "",
+     "capture_time_raw": "",
      "crop_factor": 0.0,
      "datetime": "",
      "exposure": 0.0,
      "exposure_bias": -3.4028234663852886e+38,
      "exposure_program": "",
-     "file_height": 64,
-     "file_width": 48,
+     "file_datetime": "2000-01-01 00:00:00",
+     "file_height": 48,
+     "file_width": 64,
      "flash": "",
      "focal_length": 0.0,
      "focus_distance": 0.0,
@@ -78,13 +83,13 @@
      "maker": "",
      "metering_mode": "",
      "model": "",
-     "sensor_height": 64,
-     "sensor_width": 48,
+     "sensor_height": 0,
+     "sensor_width": 0,
      "white_balance": ""
     },
-    "filename": "b.tif",
-    "height": 64,
-    "imgid": 2,
+    "filename": "sibling.tif",
+    "height": 48,
+    "imgid": 11,
     "keywords": [],
     "labels": 0,
     "location": null,
@@ -96,11 +101,11 @@
      "rights": "",
      "title": ""
     },
-    "path": "",
+    "path": "/tmp/immage-fixture/photos-extra/sibling.tif",
     "rating": 0,
     "rejected": false,
     "version": 0,
-    "width": 48
+    "width": 64
    },
    "ms": 0.0,
    "ok": true
