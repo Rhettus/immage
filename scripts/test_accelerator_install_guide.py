@@ -27,7 +27,7 @@ class InstallGuideTest(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         self.deploy = self.root / "immage-accelerator"
-        section = GUIDE.read_text().split("### Fresh install", 1)[1]
+        section = GUIDE.read_text().split("### Manual install", 1)[1]
         self.command = re.search(r"```bash\n(.*?)```", section, re.S)[1].replace(
             "/storage/immage-accelerator", '"$TEST_DEPLOY"'
         )
