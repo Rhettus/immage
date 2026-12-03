@@ -36,6 +36,21 @@ function bindVideo(element: HTMLVideoElement, imgid: number | null, assetId: str
   };
 }
 
+// Whether this computer can play video without the page crashing (video.rs,
+// video_playback_ready: on Linux, GStreamer without gst-plugins-good). Until
+// it answers, no video element is made.
+let readyAnswer: Promise<boolean> | undefined;
+function usePlaybackReady(): boolean | null {
+  const [ready, setReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    readyAnswer ??= commands.videoPlaybackReady().catch(() => true);
+    void readyAnswer.then((r) => { if (live) setReady(r); });
+    return () => { live = false; };
+  }, []);
+  return ready;
+}
+
 const posters = new Map<string, HTMLCanvasElement>();
 const posterJobs = new Set<(done: () => void) => void>();
 let runningPoster = false;
@@ -116,11 +131,12 @@ export function VideoThumb({ entry, hover, offline, children }: {
   const frame = useRef<HTMLCanvasElement>(null);
   const player = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
+  const ready = usePlaybackReady();
 
   const fingerprint = entry.video_fingerprint;
   useEffect(() => {
     const canvas = frame.current;
-    if (!canvas || offline || imgid === null) return;
+    if (!canvas || offline || imgid === null || !ready) return;
     canvas.hidden = true;
     const key = fingerprint ? JSON.stringify([imgid, fingerprint]) : null;
     const draw = (poster: HTMLCanvasElement) => {
@@ -157,18 +173,18 @@ export function VideoThumb({ entry, hover, offline, children }: {
     });
     if (canvas.parentElement) observer.observe(canvas.parentElement);
     return () => { observer.disconnect(); stop?.(); };
-  }, [imgid, fingerprint, offline, hover]);
+  }, [imgid, fingerprint, offline, hover, ready]);
 
   useLayoutEffect(() => {
     const element = player.current;
     setPlaying(false);
-    if (!hover || offline || !element) return;
+    if (!hover || offline || !element || !ready) return;
     return bindVideo(element, imgid, assetId, () => setPlaying(false));
-  }, [hover, offline, imgid, assetId]);
+  }, [hover, offline, imgid, assetId, ready]);
 
   return <div className="video-thumb">
     {assetId ? children : <canvas ref={frame} hidden />}
-    {hover && !offline && <video ref={player} className={playing ? "playing" : undefined} muted autoPlay loop playsInline
+    {hover && !offline && ready && <video ref={player} className={playing ? "playing" : undefined} muted autoPlay loop playsInline
       aria-hidden="true" onPlaying={() => setPlaying(true)} onError={() => setPlaying(false)} />}
     <VideoBadge />
   </div>;
@@ -184,6 +200,17 @@ function playbackError(error: unknown): PlaybackError {
 }
 
 export function CullingVideo({ entry, suspended = false }: { entry: ImageEntry; suspended?: boolean }) {
+  const ready = usePlaybackReady();
+  if (ready === null) return <div className="culling-video">
+    <div className="video-loading" role="status">{t("library.video.loading")}</div>
+  </div>;
+  if (!ready) return <div className="culling-video">
+    <div className="video-error" role="alert"><span>{t("library.video.needsPlugins")}</span></div>
+  </div>;
+  return <CullingPlayer entry={entry} suspended={suspended} />;
+}
+
+function CullingPlayer({ entry, suspended }: { entry: ImageEntry; suspended: boolean }) {
   const [imgid, assetId] = videoIdentity(entry);
   const player = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<PlaybackError | null>(null);

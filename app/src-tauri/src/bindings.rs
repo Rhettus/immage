@@ -205,6 +205,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::immich_cmds::immich_tags,
         crate::immich_cmds::immich_thumb,
         crate::immich_cmds::immich_resolve,
+        crate::video::video_playback_ready,
         crate::video::video_open,
         crate::video::video_close,
         crate::video::video_metadata,

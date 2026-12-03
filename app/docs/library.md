@@ -21,6 +21,9 @@ On Linux, WebKitGTK uses GStreamer. For MP4 playback with H.264 video and AAC
 audio, install your distribution's GStreamer base, good, and libav plugins.
 On Arch Linux ARM these packages are `gst-plugins-base`, `gst-plugins-good`,
 and `gst-libav`.
+Without the good plugins, Immage lists, marks and filters videos but does not
+play them or draw their first frame: tiles keep the video icon, and Culling
+Preview names the package to install. Restart Immage after installing it.
 
 Hover a video tile for a muted loop. Single-click to select the clip, or
 double-click to open it in Culling Preview. Playback starts muted. Use the

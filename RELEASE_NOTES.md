@@ -10,6 +10,8 @@ Improvements
 - Browse and cull videos from folders, Immich and Immage Accelerator. Hover a
   thumbnail for a muted loop; double-click to play with sound and seek
   controls. Find can filter videos by type. Playback uses the system decoder.
+  On Linux without GStreamer's good plugins, videos are listed and marked but
+  not played, and the player says which package to install.
 - Apply AI Denoise to several RAWs at once from the Library's right-click
   menu. Preview one photo, pick an amount, and the DNGs are written in the
   background.

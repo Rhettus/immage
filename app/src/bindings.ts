@@ -198,6 +198,8 @@ export const commands = {
 	immichTags: () => __TAURI_INVOKE<Named[]>("immich_tags"),
 	immichThumb: (id: string) => __TAURI_INVOKE<ArrayBuffer>("immich_thumb", { id }),
 	immichResolve: (id: string, name: string, path: string, map: PathMap | null) => __TAURI_INVOKE<Resolved>("immich_resolve", { id, name, path, map }),
+	/**  Whether the page can create video elements without WebKit aborting. */
+	videoPlaybackReady: () => __TAURI_INVOKE<boolean>("video_playback_ready"),
 	videoOpen: (imgid: number | null, assetId: string | null) => __TAURI_INVOKE<string>("video_open", { imgid, assetId }),
 	videoClose: (url: string) => __TAURI_INVOKE<null>("video_close", { url }),
 	videoMetadata: (imgid: number | null, assetId: string | null) => __TAURI_INVOKE<VideoMetadata>("video_metadata", { imgid, assetId }),

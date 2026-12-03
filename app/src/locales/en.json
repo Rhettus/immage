@@ -3515,6 +3515,7 @@
   "library.video.loading": "Loading video…",
   "library.video.unavailable": "This video file is unavailable.",
   "library.video.permission": "Access to this video was denied.",
+  "library.video.needsPlugins": "Playing videos needs GStreamer's good plugins. Install your distribution's gst-plugins-good package, then restart Immage.",
   "library.filmstrip.culling": "Culling preview",
   "library.filmstrip.immichRating": "Immich's rating: open the photo to change it",
   "library.filmstrip.stars": "{count} stars",

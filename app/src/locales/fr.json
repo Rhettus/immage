@@ -3515,6 +3515,7 @@
   "library.video.loading": "Chargement de la vidéo…",
   "library.video.unavailable": "Ce fichier vidéo est inaccessible.",
   "library.video.permission": "L’accès à cette vidéo a été refusé.",
+  "library.video.needsPlugins": "La lecture des vidéos nécessite les « good plugins » de GStreamer. Installez le paquet gst-plugins-good de votre distribution, puis redémarrez Immage.",
   "library.filmstrip.culling": "Aperçu de tri",
   "library.filmstrip.immichRating": "Note Immich : ouvrez la photo pour la modifier",
   "library.filmstrip.stars": "{count} étoiles",

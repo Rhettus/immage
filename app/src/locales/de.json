@@ -3515,6 +3515,7 @@
   "library.video.loading": "Video wird geladen …",
   "library.video.unavailable": "Diese Videodatei ist nicht verfügbar.",
   "library.video.permission": "Der Zugriff auf dieses Video wurde verweigert.",
+  "library.video.needsPlugins": "Für die Videowiedergabe werden die „good plugins“ von GStreamer benötigt. Installieren Sie das Paket gst-plugins-good Ihrer Distribution und starten Sie Immage neu.",
   "library.filmstrip.culling": "Culling-Vorschau",
   "library.filmstrip.immichRating": "Bewertung von Immich: Foto öffnen, um sie zu ändern",
   "library.filmstrip.stars": "{count} Sterne",

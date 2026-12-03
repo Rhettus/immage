@@ -121,6 +121,66 @@ fn selected(
     })
 }
 
+// WebKitGTK plays video through the host's GStreamer. Without
+// gst-plugins-good's autodetect plugin it finds no autoaudiosink, even for a
+// muted clip, and its web process aborts, taking the window's page with it.
+// Plugin folders are read once; a layout where GStreamer's own core plugins
+// cannot be found is left to play, as the check cannot tell.
+static PLAYBACK_READY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "linux")]
+fn gstreamer_plugin_dirs() -> Vec<PathBuf> {
+    let list = |names: &[&str]| {
+        names
+            .iter()
+            .find_map(|name| std::env::var_os(name))
+            .map(|v| std::env::split_paths(&v).collect::<Vec<_>>())
+    };
+    let mut dirs = list(&["GST_PLUGIN_PATH_1_0", "GST_PLUGIN_PATH"]).unwrap_or_default();
+    match list(&["GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH"]) {
+        Some(system) => dirs.extend(system),
+        None => {
+            for lib in ["/usr/lib", "/usr/lib64", "/usr/local/lib", "/lib"] {
+                dirs.push(Path::new(lib).join("gstreamer-1.0"));
+                // Debian and Ubuntu: /usr/lib/<triplet>/gstreamer-1.0
+                if let Ok(entries) = std::fs::read_dir(lib) {
+                    for entry in entries.flatten() {
+                        if entry.file_name().to_string_lossy().contains("-linux-") {
+                            dirs.push(entry.path().join("gstreamer-1.0"));
+                        }
+                    }
+                }
+            }
+            if let Some(home) = std::env::var_os("HOME") {
+                dirs.push(Path::new(&home).join(".local/share/gstreamer-1.0/plugins"));
+            }
+        }
+    }
+    dirs
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn playback_ready_in(dirs: &[PathBuf]) -> bool {
+    let has = |file: &str| dirs.iter().any(|dir| dir.join(file).is_file());
+    has("libgstautodetect.so") || !has("libgstcoreelements.so")
+}
+
+/// Whether the page can create video elements without WebKit aborting.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn video_playback_ready() -> bool {
+    if let Some(&ready) = PLAYBACK_READY.get() {
+        return ready;
+    }
+    #[cfg(target_os = "linux")]
+    let ready = tauri::async_runtime::spawn_blocking(|| playback_ready_in(&gstreamer_plugin_dirs()))
+        .await
+        .unwrap_or(true);
+    #[cfg(not(target_os = "linux"))]
+    let ready = true;
+    *PLAYBACK_READY.get_or_init(|| ready)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn video_open(
@@ -213,4 +273,22 @@ pub(crate) async fn video_metadata_set(
         crate::library_cmds::refresh_video_search_metadata(&app, path, marks);
     })
     .await
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::playback_ready_in;
+
+    #[test]
+    fn playback_needs_autodetect_where_core_plugins_are_found() {
+        let dir = std::env::temp_dir().join(format!("immage-gst-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dirs = [dir.clone()];
+        assert!(playback_ready_in(&dirs), "no GStreamer found: left to play");
+        std::fs::write(dir.join("libgstcoreelements.so"), b"").unwrap();
+        assert!(!playback_ready_in(&dirs), "core plugins without autodetect");
+        std::fs::write(dir.join("libgstautodetect.so"), b"").unwrap();
+        assert!(playback_ready_in(&dirs), "autodetect present");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
