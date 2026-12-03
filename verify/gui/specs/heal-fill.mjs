@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 // Heal's Fill and Blur spots (HealPanel.tsx, FillSection.tsx): a fill spot
-// changes the frame, the shared Fill and blur settings (Affects, Limit to
-// color) change it again, a blur spot is made beside it, and the Before view
-// takes both away. Selectors and labels come from fields.heal.* in en.json;
+// changes the frame, its layer's settings (Affects, Limit to color) change it
+// again, a blur spot is made beside it in a layer of its own with its own
+// settings, and the Before view takes both away. Selectors and labels come from fields.heal.* in en.json;
 // the case runs in English, which the isolated profile defaults to.
 import assert from 'node:assert/strict';
 import { click, inspect, openTool, reveal } from '../support/controls.mjs';
@@ -18,6 +18,8 @@ const spotCount = () => {
   return m ? +m[1] : 0;
 };
 const on = (sel, label) => [...document.querySelectorAll(`${sel} button`)].some(b => b.textContent.trim() === label && b.classList.contains('on'));
+const layerRows = () => [...document.querySelectorAll('.heal-layer > button[role="radio"]')]
+  .map(b => ({ name: b.querySelector('.heal-layer-name')?.textContent.trim(), on: b.getAttribute('aria-checked') === 'true' }));
 const hasText = (sel, label) => [...document.querySelectorAll(sel)].some(e => e.textContent.trim() === label);
 
 // the photo's hash once it has settled and differs from `from`
@@ -82,14 +84,22 @@ export async function healFill(t) {
   const unranged = await changed(t, ranged, 'Off removes the color limit');
   assert.equal(unranged, toned, 'Off returns the frame to the unlimited fill');
 
-  // Blur: switching would make the selected fill spot a blur one (same kind),
-  // so Escape lets it go first
-  await t.driver.keys('');
+  // Blur keeps the selected fill spot as it is; the blur spot goes to a new
+  // layer, whose settings start at their defaults
   await mode(t, 'Blur');
   await t.driver.point(right.x, right.y);
   await until(async () => await t.driver.observe(spotCount) === 2, 'a blur spot beside the fill spot');
   const blurred = await changed(t, unranged, 'the blur spot changes the frame');
+  await until(async () => {
+    const rows = await t.driver.observe(layerRows);
+    return rows.length === 2 && rows[1].on && !rows[0].on;
+  }, 'the blur spot made Layer 2 and selected it');
+  await until(() => t.driver.observe(on, '.heal-row', 'Color only'), "Layer 2's Affects starts at Color only");
   await t.evidence('heal-blur-spot');
+  // Layer 1 keeps its own settings
+  await click(t, '.heal-layer:nth-child(1) > button[role="radio"]');
+  await until(() => t.driver.observe(on, '.heal-row', 'Color and tone'), 'Layer 1 keeps Color and tone');
+  assert.equal((await settledPhoto(t)).hash, blurred, 'selecting a layer changes nothing in the photo');
 
   // Before (backslash) takes both spots and the crop away, and back.
   await t.driver.keys('\\');
