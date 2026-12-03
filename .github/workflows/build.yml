@@ -52,7 +52,7 @@ jobs:
 
   appimagehub-check:
     if: ${{ inputs.appimagehub_check }}
-    uses: ./.github/workflows/appimagehub-check.yml
+    uses: $/.github/workflows/appimagehub-check.yml
 
   checks:
     if: ${{ !inputs.launcher_experiment }}
