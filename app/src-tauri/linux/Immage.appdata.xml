@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>app.immage</id>
+  <id>app.immage.Immage</id>
   <launchable type="desktop-id">Immage.desktop</launchable>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
@@ -12,9 +12,7 @@
   </description>
   <url type="homepage">https://github.com/Rhettus/immage</url>
   <url type="bugtracker">https://github.com/Rhettus/immage/issues</url>
-  <developer id="app.immage">
-    <name>Immage authors</name>
-  </developer>
+  <developer_name>Immage authors</developer_name>
   <categories>
     <category>Graphics</category>
     <category>Photography</category>
