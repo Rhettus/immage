@@ -179,6 +179,9 @@ impl ModuleEdit {
 pub struct ColorProfiles {
     pub input: Vec<(String, i64)>,
     pub working: Vec<(String, i64)>,
+    // the menu id "Default for Photo" resolves to
+    pub input_default: i64,
+    pub working_default: i64,
 }
 
 #[derive(Serialize, Deserialize, Type)]

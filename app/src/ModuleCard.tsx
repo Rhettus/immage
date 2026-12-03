@@ -8,6 +8,7 @@ import { PresetMenu } from "./PresetMenu";
 import { FamilySwitch, type FamilyOption } from "./FamilySwitch";
 import { Chevron, Collapse } from "./Collapse";
 import { Choice, Slider, Toggle } from "./Controls";
+import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
 import type { DtPreset, Instance, ModuleSchema, SchemaField, WbPreset } from "./commands";
 import type { Control, Turn } from "./manifest";
@@ -155,7 +156,8 @@ export function ModuleCard({ hidden, maskOwned = false, simple = false, blockEna
     return () => { live = false; };
   }, [shown]);   // eslint-disable-line react-hooks/exhaustive-deps
   const profileField = (l: LayoutField, value: number): [SchemaField, LayoutField] => {
-    const list = (profiles?.[l.profiles!] ?? []).map(([name, n]) => [fieldText(name), n] as [string, number]);
+    const all = (profiles?.[l.profiles!] ?? []).map(([name, n]) => [fieldText(name), n] as [string, number]);
+    const list = nameDefaultProfile(all, profiles?.[`${l.profiles!}_default`], (profile) => tr("fields.module.defaultProfile", { profile }));
     const choices = list.some(([, v]) => v === value) ? list : [...list, [tr("fields.module.currentProfile"), value] as [string, number]];
     return [{ path: l.path, type: "int" }, { ...l, choices }];
   };

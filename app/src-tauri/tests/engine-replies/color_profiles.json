@@ -31,7 +31,9 @@
      "Adobe RGB (compatible)",
      3
     ]
-   ]
+   ],
+   "input_default": 12,
+   "working_default": 5
   }
  }
 ]

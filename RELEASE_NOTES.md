@@ -16,6 +16,11 @@ Improvements
   Whites). Temp and Tint reach +-150, and Auto handles strongly masked film and
   reads the photo area when the frame is not cropped. Converted negatives no
   longer need a trip through a DNG to be balanced.
+- **Negative profile menus:** The Input and Working Profile menus list only
+  profiles that suit film negatives (curved working spaces, HDR and test
+  profiles are left out; Advanced mode still lists every profile), Default for
+  Photo names the profile it uses, and the Profiles step suggests linear
+  Rec2020 for camera scans.
 
 ## 0.49.0
 

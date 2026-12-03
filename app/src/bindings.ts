@@ -409,6 +409,8 @@ export type ClipProvider = "morfPhoto" | "immich" | "local";
 export type ColorProfiles = {
 	input: ([string, number])[],
 	working: ([string, number])[],
+	input_default: number,
+	working_default: number,
 };
 
 export type ColormappingClusters = {

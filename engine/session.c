@@ -2878,6 +2878,12 @@ gboolean session_color_profiles(JsonBuilder *b, char **err)
       g_free(label);
     }
     json_builder_end_array(b);
+    // what "Default for Photo" resolves to for this photo, as a menu id, so
+    // the page can name it
+    double def;
+    if(!_read_profile(mod, TRUE, work, &def, err)) return FALSE;
+    json_builder_set_member_name(b, work ? "working_default" : "input_default");
+    json_builder_add_int_value(b, (gint64)def);
   }
   return TRUE;
 }

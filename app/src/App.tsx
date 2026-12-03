@@ -74,6 +74,7 @@ import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
+import { negativeProfiles } from "./negProfiles";
 import { anchored, neutralize, neutralizeNegative, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
 
 
@@ -5872,7 +5873,7 @@ export default function App() {
     return (["input", "working"] as const).flatMap((role): [string, number][] => {
       const id = `neg_${role}_profile`, v = last[role];
       return v !== undefined && v !== 0 && s.values[id] === s.neutral[id] && s.values[id] !== v
-        && available[role].some(([, p]) => p === v) ? [[id, v]] : [];
+        && negativeProfiles(role, available[role], s.raw).some(([, p]) => p === v) ? [[id, v]] : [];
     });
   };
   // a box picked for the panel. the first film border converts the photo:
@@ -5889,8 +5890,8 @@ export default function App() {
     if (!converting && s.values.neg_on !== 1) return;
     // a photo is a film simulation or a converted negative, not both
     if (converting && s.values.sf_on === 1 && !swap) {
-      setExclusive({ title: "Convert Negative",
-                     body: "Converting the negative turns off this photo's film simulation, which works on a positive.",
+      setExclusive({ title: t("app.negative.convertTitle"),
+                     body: t("app.negative.convertBody"),
                      go: () => void negPicked(kind, box, true) });
       return;
     }
@@ -5927,7 +5928,7 @@ export default function App() {
     const s = session.current;
     if (!s || v === s.values.neg_film) return;
     changeMany([["neg_film", v], ["bw_mode", v === FILM_BW ? 1 : 0]], "Film Type");
-    if (s.values.neg_on === 1) setNegNote("pick the film border again for this film type");
+    if (s.values.neg_on === 1) setNegNote(t("app.negative.pickBorderForFilm"));
   };
   const negTurnOff = () => {
     const s = session.current;
@@ -8593,7 +8594,7 @@ export default function App() {
             </div>
           )}
           {rightMode === "negative" && !cropping && (
-            <NegativePanel wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
+            <NegativePanel raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                            onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
                            footer={<PositiveFooter format={positiveFormat} exporting={positiveExporting} disabled={negBusy || !!negPick}
                                      onFormat={(f) => { setPositiveFormat(f); storeNegativeExportFormat(f); }}
@@ -8616,7 +8617,7 @@ export default function App() {
                                                  if (profile) {
                                                    storeNegProfile(id === "neg_input_profile" ? "input" : "working", v);
                                                    setNegPick(null); setNegArea(null);
-                                                   setNegNote("Profile changed: pick the film border and photo area again.");
+                                                   setNegNote(t("app.negative.profileChanged"));
                                                  }
                                                }
                                              } };

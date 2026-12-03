@@ -104,9 +104,21 @@ they affect the whole photo, including when conversion is off.
 - **Working Profile** is the RGB space in which negadoctor measures and
   converts film densities. Linear Rec2020 is a useful starting point; a
   suitable matrix ICC profile of the film emulsion is another option.
-  The menu includes only profiles darktable supports as a working space.
 - **Default for Photo** restores darktable's default for that setting on this
-  photo. Raw files and rendered scans can have different input defaults.
+  photo and names it, for example **Default for Photo (linear Rec2020 RGB)**.
+  Raw files and rendered scans can have different input defaults.
+
+The menus list only profiles that suit a film negative. negadoctor works on
+the logarithm of the working space's values, so a working space with a curved
+tone response (sRGB, Adobe RGB, Rec709, Display P3, and the PQ and HLG
+spaces) bends the film densities and crushes the shadows. The Working
+Profile menu therefore lists linear Rec709, linear Rec2020, linear ProPhoto
+and ICC file profiles. The Input Profile menu leaves out the Lab, XYZ,
+infrared, BRG and HDR (PQ and HLG) profiles, which are not scans or test
+spaces, and lists the camera matrices only for camera raw files. A photo
+that is already on a profile the menu would hide still shows it, so opening
+a photo never changes its profile. **Advanced** editing mode's Input color
+profile card still lists every profile.
 
 Immage remembers the last profile you chose in each menu. When Pick Film
 Border converts a photo whose profile is still its default, that profile is
@@ -114,7 +126,8 @@ set first, as part of the same undo step, so a roll scanned with one setup
 needs its profiles chosen only once. A photo with a profile already set
 keeps it, as does any photo you only open or view in Negative. Choosing
 **Default for Photo** is remembered too, and stops the earlier choice being
-applied. A remembered ICC file that is no longer installed is skipped.
+applied. A remembered profile that is no longer installed, or that the menu does
+not list, is skipped.
 
 For camera scans with excessive saturation or color casts, try **linear Rec2020
 RGB in both menus**, then sample the film again and compare. The Profiles

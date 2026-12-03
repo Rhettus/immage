@@ -16,6 +16,7 @@ import { colorProfiles, type ColorProfiles } from "./session";
 import { formatNumber, t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { choiceShows, controlById } from "./manifest";
+import { nameDefaultProfile, negativeProfiles } from "./negProfiles";
 
 export type NegPick = "border" | "area" | "dmax" | "offset" | "black" | "exposure" | "shadows" | "highlights";
 
@@ -40,10 +41,10 @@ export function negAdvancedIds(values: Record<string, number>): string[] {
 const TONE_IDS = ["highlights", "shadows", "neg_whites"];
 const PRESENCE_IDS = ["contrast", "saturation", "vibrance"];
 
-export function NegativePanel({ photo, values, disabled, converted, picking, busy, hasArea, note, renderControl,
+export function NegativePanel({ photo, raw, values, disabled, converted, picking, busy, hasArea, note, renderControl,
                                 onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer }: {
   fineColorChanged: boolean; onCrop: () => void; onWbAuto: () => void; onWbPick: () => void; wbPicking: boolean; cropping: boolean; footer: React.ReactNode;
-  photo: object | null; values: Record<string, number>; disabled: boolean; converted: boolean;
+  photo: object | null; raw: boolean; values: Record<string, number>; disabled: boolean; converted: boolean;
   picking: NegPick | null; busy: boolean; hasArea: boolean; note: string | null;
   renderControl: (id: string, options?: [string, number][]) => React.ReactNode;
   onPick: (kind: NegPick | null) => void;
@@ -60,9 +61,13 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
       .catch((e) => { if (live) setProfileError(String(e)); });
     return () => { live = false; };
   }, [photo, values.neg_input_profile, values.neg_working_profile]);
+  // the menus list the profiles that suit negadoctor (negProfiles.ts); the
+  // photo's own choice stays listed even when hidden
   const profileOptions = (role: "input" | "working") => {
-    const options = (profiles?.[role] ?? []).map(([name, id]) => [fieldText(name), id] as [string, number]);
     const value = values[`neg_${role}_profile`];
+    const all = (profiles?.[role] ?? []).map(([name, id]) => [fieldText(name), id] as [string, number]);
+    const named = nameDefaultProfile(all, profiles?.[`${role}_default`], (profile) => t("fields.module.defaultProfile", { profile }));
+    const options = negativeProfiles(role, named, raw, value);
     return value !== undefined && !options.some(([, id]) => id === value)
       ? [...options, [t("fields.negative.currentProfile"), value] as [string, number]] : options;
   };
