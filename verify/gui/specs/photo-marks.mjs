@@ -103,8 +103,8 @@ export async function photoMarks(t) {
     const editor = document.querySelector('#find-row-rating + .fr-editor') ?? document.querySelector('.find-pop .fr-editor');
     const yPositions = selector => [...editor.querySelectorAll(selector)].map(button => button.getBoundingClientRect().top);
     const headings = ['.fe-stars', '.fe-swatches'].filter(selector =>
-      editor.querySelector(selector).closest('.fe-sec').querySelector('.fe-label')).length;
-    return { stars: yPositions('.fe-stars button'), colors: yPositions('.fe-swatches button'), headings };
+      editor.querySelector(selector)?.closest('.fe-sec')?.querySelector('.fe-label')).length;
+    return { stars: yPositions('.fe-stars button:not(.fe-unrated)'), colors: yPositions('.fe-swatches button'), headings };
   });
   assert.equal(rows.stars.length, 5, 'five rating choices');
   assert.equal(new Set(rows.stars).size, 1, 'stars share one row');

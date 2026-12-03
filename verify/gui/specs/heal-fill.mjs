@@ -59,7 +59,7 @@ export async function healFill(t) {
   await mode(t, 'Fill');
   await until(() => t.driver.observe(hasText, '.heal-sub', 'Fill and blur'), 'Fill and blur section shown');
   await until(() => t.driver.observe(on, '.heal-row', 'Color only'), 'Affects defaults to Color only');
-  await until(() => t.driver.observe(on, '.heal-row', 'Off'), 'Limit to color defaults to Off');
+  await until(() => t.driver.observe(on, '.heal-mode', 'Off'), 'Limit to color defaults to Off');
   await t.driver.point(left.x, left.y);
   await until(async () => await t.driver.observe(spotCount) === 1, 'one fill spot');
   assert(!await t.driver.observe(() => !!document.querySelector('svg.spot-svg circle.spot-pin.source')), 'a fill spot draws no source');
@@ -73,12 +73,12 @@ export async function healFill(t) {
   await t.evidence('heal-fill-color-tone');
 
   // a color range limits the fill: the frame changes again; Off takes it back
-  await textButton(t, '.heal-row', 'Range');
-  await until(() => t.driver.observe(on, '.heal-row', 'Range'), 'Limit to color: Range');
+  await textButton(t, '.heal-mode', 'Range');
+  await until(() => t.driver.observe(on, '.heal-mode', 'Range'), 'Limit to color: Range');
   const ranged = await changed(t, toned, 'a color range limit changes the frame');
   await t.evidence('heal-fill-range');
-  await textButton(t, '.heal-row', 'Off');
-  await until(() => t.driver.observe(on, '.heal-row', 'Off'), 'Limit to color: Off');
+  await textButton(t, '.heal-mode', 'Off');
+  await until(() => t.driver.observe(on, '.heal-mode', 'Off'), 'Limit to color: Off');
   const unranged = await changed(t, ranged, 'Off removes the color limit');
   assert.equal(unranged, toned, 'Off returns the frame to the unlimited fill');
 

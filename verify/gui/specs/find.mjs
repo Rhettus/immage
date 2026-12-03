@@ -101,7 +101,13 @@ export async function findLive(t) {
   assert(await t.driver.observe(s => document.querySelector(s).classList.contains('on'), library), 'the Library button is on in the grid');
   const all = await count(t, cells);
 
-  // rate one copy three stars through its hover footer, so a rating filter has something to keep
+  // rate one copy three stars through its hover footer, so a rating filter has something to keep.
+  // the grid centers its rows after it first draws: measure once the cell stops moving
+  let lastBox;
+  await until(async () => {
+    const b = await t.driver.observe(s => JSON.stringify(document.querySelectorAll(s)[1]?.getBoundingClientRect()), cells);
+    const still = b && b === lastBox; lastBox = b; return still;
+  }, 'the grid cells settle');
   const target = await t.driver.observe(s => {
     const r = document.querySelectorAll(s)[1].getBoundingClientRect();
     return { id: document.querySelectorAll(s)[1].dataset.imgid, x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -202,36 +208,37 @@ export async function findLive(t) {
   await click(t, `${pop} .find-clear`);
   await until(async () => await count(t, cells) === all, 'clearing the words restores the grid');
 
-  // With auto-hide, the shared column pin sits in the Culling title row.
+  // With auto-hide, the shared column pin sits in the Library title row (67af85c).
   assert.equal(await t.driver.observe(s => document.querySelector(`${s} .panel-title-toggle`)?.textContent, pop), 'Find', 'the column is titled Find');
   await preference(t, 'Auto-hide panels', true);
   try {
-    await until(() => present(t, '.culling-card .panel-head .pin'), 'the pin in the Culling title row');
-    const g = await t.driver.observe(s => {
-      const box = q => document.querySelector(`${s} ${q}`).getBoundingClientRect();
-      const pin = box('.culling-card .panel-head .pin'), title = box('.culling-card .panel-title-toggle');
+    const HEAD = '.panel-head:has(~ .library-right-panels)';
+    await until(() => present(t, `${HEAD} .head-tools .pin`), 'the pin in the Library title row');
+    const g = await t.driver.observe((s, head) => {
+      const box = q => document.querySelector(q).getBoundingClientRect();
+      const pin = box(`${head} .head-tools .pin`), title = box(`${head} h1`);
       return { pinMid: pin.top + pin.height / 2, titleMid: title.top + title.height / 2,
-               pinRight: pin.right, chevronLeft: box('.culling-card .panel-title-toggle .chevron').left,
-               inRow: !document.querySelector(`${s} .find-head .pin`) };
-    }, pop);
-    assert(g.inRow, 'the shared column pin is not in the Find search row');
-    assert(Math.abs(g.pinMid - g.titleMid) <= 2, `the pin is centered on the Culling title (${g.pinMid} vs ${g.titleMid})`);
-    assert(g.pinRight <= g.chevronLeft, 'the shared pin sits before the Culling chevron');
+               pinLeft: pin.left, titleRight: title.right,
+               inRow: !document.querySelector(`${s} .find-head .pin`) && !document.querySelector('.culling-card .pin') };
+    }, pop, HEAD);
+    assert(g.inRow, 'the shared column pin is not in the Find search row or the Culling card');
+    assert(Math.abs(g.pinMid - g.titleMid) <= 2, `the pin is centered on the Library title (${g.pinMid} vs ${g.titleMid})`);
+    assert(g.pinLeft >= g.titleRight, 'the shared pin sits after the Library title');
     // pinned, the column stays shown for the picture: rest on the rail to bring it in first
     // the reveal is a hover, so the pointer rests on the rail until the column is in view
     // (one move can land before the rail has its hover, and nothing else would re-send it)
     const rail = await rectOf(t, '.rail');
     const restOnRail = async () => {
       await t.driver.move(rail.left + rail.width / 2, rail.top + rail.height * 0.6);
-      return t.driver.observe(() => document.querySelector('.culling-card .panel-head .pin')?.getBoundingClientRect().right <= innerWidth);
+      return t.driver.observe(() => document.querySelector('.panel-head:has(~ .library-right-panels) .head-tools .pin')?.getBoundingClientRect().right <= innerWidth);
     };
     await until(restOnRail, 'the column comes in from the rail', 8000);
-    await click(t, '.culling-card .panel-head .pin');
-    await until(() => present(t, '.culling-card .panel-head .pin.on'), 'the right column pinned');
+    await click(t, '.panel-head:has(~ .library-right-panels) .head-tools .pin');
+    await until(() => present(t, '.panel-head:has(~ .library-right-panels) .head-tools .pin.on'), 'the right column pinned');
     await pause(400);
     await t.evidence('find-live-pin');
-    await click(t, '.culling-card .panel-head .pin');
-    await until(async () => !await present(t, '.culling-card .panel-head .pin.on'), 'the right column unpinned');
+    await click(t, '.panel-head:has(~ .library-right-panels) .head-tools .pin');
+    await until(async () => !await present(t, '.panel-head:has(~ .library-right-panels) .head-tools .pin.on'), 'the right column unpinned');
   } finally {
     await preference(t, 'Auto-hide panels', false);
   }

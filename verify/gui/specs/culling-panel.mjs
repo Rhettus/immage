@@ -130,7 +130,7 @@ export async function cullingPanel(t) {
     const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, on: b.classList.contains('on') };
   });
   await revealCulling(t);
-  await click(t, '.library-right-panels .culling-card .pin');
+  await click(t, '.right .panel-head:has(~ .library-right-panels) .head-tools .pin');
   await until(async () => (await pin())?.on, 'right panel pinned');
   await t.driver.move(cells[1].x, cells[1].y);
   await until(async () => (await pin())?.on, 'pinned panel remains available');

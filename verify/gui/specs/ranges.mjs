@@ -240,7 +240,7 @@ async function rangeBody(t, definition) {
       const c = await t.driver.observe(inspect, selector);
       // a pointer lands within a pixel or two of the track end: on a 360 degree
       // range that is a couple of steps, so allow one percent of the range
-      return Math.abs(+c.value - endpoint) <= Math.max(s.step || .001, (s.max - s.min) * .01) && c;
+      return Math.abs(+c.value - endpoint) <= Math.max(s.step || .001, (s.max - s.min) * .01) + 1e-9 && c;
     }, `pointer range ${name}`);
     const photo = await settledPhoto(t);
     renderedChanged ||= photo.hash !== baseline.hash;

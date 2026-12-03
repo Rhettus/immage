@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { until, pause } from '../support/webdriver.mjs';
 import { resetAll, panel, expandSections, Blocked } from '../support/scenario.mjs';
-import { inspect, reveal, click, rangeSelector, openTool } from '../support/controls.mjs';
+import { inspect, reveal, click, rangeSelector, openTool, undoRedo } from '../support/controls.mjs';
 import { settledPhoto } from './smoke.mjs';
 import * as read from '../support/observations.mjs';
 
@@ -92,7 +92,7 @@ export async function history(t) {
   await until(async () => +(await t.driver.observe(inspect, selector)).value > .7, 'history edit');
   const changed = await settledPhoto(t, p => p.luma > baseline.luma + 2);
   for (const [action, expected] of [['undo', baseline], ['redo', changed]]) {
-    await click(t, `button.tool[title^="${action} ("]`);
+    await undoRedo(t, action);
     const frame = await settledPhoto(t, p => p.hash === expected.hash);
     const value = +(await t.driver.observe(inspect, selector)).value;
     assert(action === 'undo' ? Math.abs(value) < .02 : value > .7, `${action} restores slider and photo`);

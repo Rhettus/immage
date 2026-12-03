@@ -45,6 +45,10 @@ export async function sharedCachePrefs(t) {
   await until(() => t.driver.observe(() => document.querySelector('[role="tooltip"]')?.textContent.includes('Immich originals: 832 MB')),
     'visible cache breakdown');
   await t.evidence('shared-cache-breakdown');
+  // the breakdown tooltip can cover the size menu below it. the clicked help keeps
+  // focus, which holds the tip open (PrefsUI.tsx): Escape closes only the tip
+  await t.driver.keys('\uE00C');
+  await until(async () => !await t.driver.observe(() => !!document.querySelector('[role="tooltip"]')), 'cache breakdown closed');
 
   const menu = await reveal(t, size);
   await t.driver.point(menu.x, menu.y);

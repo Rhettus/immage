@@ -310,11 +310,17 @@ async function removeRow(t, name, all) {
   await until(async () => await count(t, cells) === all, 'the grid is whole again', 30000);
 }
 async function segment(t, group, label) {
-  const at = await until(() => t.driver.observe((g, l) => {
-    const b = [...document.querySelectorAll(`.find-pop [role="group"][aria-label="${g}"] button`)].find(e => e.textContent.trim() === l);
-    const r = b?.getBoundingClientRect();
-    return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  }, group, label), `${group}: ${label}`);
+  // the row's editor opens and scrolls into view: wait until the button stops moving
+  let last;
+  const at = await until(async () => {
+    const r = await t.driver.observe((g, l) => {
+      const b = [...document.querySelectorAll(`.find-pop [role="group"][aria-label="${g}"] button`)].find(e => e.textContent.trim() === l);
+      const r = b?.getBoundingClientRect();
+      return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, group, label);
+    const still = r && last && r.x === last.x && r.y === last.y;
+    last = r; return still && r;
+  }, `${group}: ${label}`);
   await t.driver.point(at.x, at.y);
 }
 
