@@ -4579,6 +4579,7 @@
   "app.status.choosePhotoPart": "choose the part of the photo again",
   "app.status.autoNothingToMeasure": "auto: nothing to measure",
   "app.status.pickLighterSpot": "pick a lighter spot, not a clipped or black one",
+  "app.status.negAutoCropFirst": "Auto reads the whole frame, film border included: crop to the photo first with Crop & Straighten for a better balance",
   "app.status.noUsableColors": "no usable colors for auto",
   "app.status.openFailed": "could not open {filename}: {error}",
   "app.status.opening": "opening…",

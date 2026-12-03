@@ -197,13 +197,17 @@ Border Color, Shadow Tint and Highlights White Balance as red, green and blue sl
 
 The Adjust step's **Temp** and **Tint** set the white balance of the
 converted picture, as Basic's do on an ordinary photo, which a converted
-negative cannot use. Both run from -100 to +100, and 0 leaves the picture as
+negative cannot use. Both run from -150 to +150, and 0 leaves the picture as
 converted. Temp warms the picture to the right and cools it to the left; Tint
 moves it toward magenta to the right and green to the left.
 
 - **Auto** sets both from the brightest parts of the photo, as Basic's Auto
-  does. It looks at the cropped photo as shown, so crop the film border out
-  first. If there is nothing usable to read, the status line says so.
+  does, and it can take several passes on strongly masked film. It works on
+  the cropped photo, so crop the film border and sprocket holes out first
+  with Crop & Straighten. On a photo that is not cropped, Auto reads the
+  photo area you picked in Border & Photo Area; if none was picked, the
+  status line suggests cropping first and Auto runs on the whole frame. If
+  there is nothing usable to read, the status line says so.
 - The **eyedropper** sets them from a spot you click on something that should
   be neutral, white or gray. Escape cancels it.
 

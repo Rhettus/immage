@@ -4579,6 +4579,7 @@
   "app.status.choosePhotoPart": "wählen Sie den Teil des Fotos erneut",
   "app.status.autoNothingToMeasure": "Auto: nichts zu messen",
   "app.status.pickLighterSpot": "wählen Sie eine hellere Stelle, keine beschnittene oder schwarze",
+  "app.status.negAutoCropFirst": "Auto liest das ganze Bild samt Filmrand: schneiden Sie zuerst mit Zuschneiden & Geraderichten auf das Foto zu, für einen besseren Weißabgleich",
   "app.status.noUsableColors": "keine brauchbaren Farben für Auto",
   "app.status.openFailed": "{filename} konnte nicht geöffnet werden: {error}",
   "app.status.opening": "wird geöffnet…",

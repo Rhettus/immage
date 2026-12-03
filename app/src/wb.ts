@@ -86,6 +86,8 @@ function nearestCCT(x: number, y: number): number {
 type Params = Record<string, number>;
 export type WB = { temp: number; tint: number };
 export const WB_REFINEMENTS = 4;
+// a strongly masked negative needs more rounds to settle
+export const NEGATIVE_WB_REFINEMENTS = 8;
 export const wbConverged = (current: WB, next: WB) =>
   Math.abs(1e6 / next.temp - 1e6 / current.temp) < 2 && Math.abs(next.tint - current.tint) < 1;
 export const cameraUsedAutoWB = (setting?: string | null) => /^auto/i.test(setting ?? "");
@@ -145,7 +147,7 @@ const srgbToLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1
 // the illuminant's cone response by the color's against white. the tone
 // mapper and other modules bend this a little, so callers render again and
 // repeat until it settles. null for a color too dark to judge
-export function neutralize(wb: WB, rgb: [number, number, number]): WB | null {
+export function neutralize(wb: WB, rgb: [number, number, number], tintLimit = 150): WB | null {
   const lin = rgb.map(srgbToLinear);
   if (Math.max(...lin) < 0.002) return null;
   const lms = mul(BRADFORD, mul(SRGB_TO_XYZ, lin));
@@ -156,7 +158,7 @@ export function neutralize(wb: WB, rgb: [number, number, number]): WB | null {
   const s = n[0] + n[1] + n[2];
   const nx = n[0] / s, ny = n[1] / s;
   const temp = Math.min(TEMP_MAX, Math.max(TEMP_MIN, nearestCCT(nx, ny)));
-  const tint = Math.min(150, Math.max(-150, -tintOf(ny, temp) / TINT_SCALE));
+  const tint = Math.min(tintLimit, Math.max(-tintLimit, -tintOf(ny, temp) / TINT_SCALE));
   return { temp: Math.round(temp), tint: Math.round(tint) };
 }
 
@@ -165,12 +167,22 @@ export function neutralize(wb: WB, rgb: [number, number, number]): WB | null {
 // patches by benchmarking/awb.py, it missed by 3° on average where the gray
 // world it replaced missed by 5°, and it leaves a sunset or a field of green
 // largely alone. null when nothing in the frame is usable
-export function whitePatch(px: Uint8ClampedArray, width: number, height: number): [number, number, number] | null {
-  const n = width * height, stride = Math.max(1, Math.floor(n / 200_000));
+export function whitePatch(
+  px: Uint8ClampedArray, width: number, height: number,
+  box?: [number, number, number, number] | null,
+): [number, number, number] | null {
+  // an optional normalized sub-rectangle (left, top, right, bottom) to read
+  const x0 = box ? Math.max(0, Math.floor(box[0] * width)) : 0;
+  const y0 = box ? Math.max(0, Math.floor(box[1] * height)) : 0;
+  const x1 = box ? Math.min(width, Math.ceil(box[2] * width)) : width;
+  const y1 = box ? Math.min(height, Math.ceil(box[3] * height)) : height;
+  if (x1 <= x0 || y1 <= y0) return null;
+  const n = (x1 - x0) * (y1 - y0), stride = Math.max(1, Math.floor(n / 200_000));
   const lut = new Float32Array(256);
   for (let v = 0; v < 256; v++) lut[v] = srgbToLinear(v / 255);
   const rgb: number[] = [], peak: number[] = [];
-  for (let i = 0; i < n; i += stride) {
+  for (let k = 0; k < n; k += stride) {
+    const i = (y0 + Math.floor(k / (x1 - x0))) * width + x0 + (k % (x1 - x0));
     const r = px[4 * i], g = px[4 * i + 1], b = px[4 * i + 2];
     // a clipped channel no longer says what color the light was
     if (r >= 250 || g >= 250 || b >= 250) continue;
@@ -245,10 +257,13 @@ export function readLocalIlluminant(x: number, y: number): WB {
 // color calibration is D50-relative (localIlluminant), but neutralize()
 // works on absolute Temp/Tint, so go through the illuminant both ways.
 // the sliders' range is where the result is held
-export const NEGATIVE_WB_RANGE = 100;
+export const NEGATIVE_WB_RANGE = 150;
+// the absolute tint neutralize() may reach for the negative: the D50-relative
+// range, wider than Basic's, would be cut short by Basic's own +-150
+const NEGATIVE_ABS_TINT = 400;
 export function neutralizeNegative(local: WB, rgb: [number, number, number]): WB | null {
   const [x, y] = localIlluminant(local.temp, local.tint);
-  const next = neutralize(readWB({ illuminant: ILLUMINANT_CUSTOM, x, y }), rgb);
+  const next = neutralize(readWB({ illuminant: ILLUMINANT_CUSTOM, x, y }), rgb, NEGATIVE_ABS_TINT);
   if (!next) return null;
   const [nx, ny] = illuminantXY(next);
   const r = readLocalIlluminant(nx, ny);

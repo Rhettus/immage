@@ -74,7 +74,7 @@ import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
-import { anchored, neutralize, neutralizeNegative, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
+import { anchored, neutralize, neutralizeNegative, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
 
 
 
@@ -3310,7 +3310,8 @@ export default function App() {
   // new whole-image frame refines it until the change is too small to see.
   // `anchor` is the camera's own setting when the camera balanced the photo
   // itself; Auto then only nudges it toward the estimate (anchored())
-  const wbTarget = useRef<{ at: { ix: number; iy: number } | null; round: number; anchor: WB | null } | null>(null);
+  const wbTarget = useRef<{ at: { ix: number; iy: number } | null; round: number; anchor: WB | null;
+                           box?: [number, number, number, number] | null } | null>(null);
   const [picking, setPickingState] = useState(false);
   const pickingRef = useRef(false);
   const setPicking = (on: boolean) => { pickingRef.current = on; setPickingState(on); };
@@ -3326,7 +3327,7 @@ export default function App() {
     // a frame rendered before the last correction landed would be read
     // against the new values; the next one will do
     if (!t || !s || s.pending) return;
-    const rgb = t.at ? sampleSpot(px, width, height, t.at.ix, t.at.iy) : whitePatch(px, width, height);
+    const rgb = t.at ? sampleSpot(px, width, height, t.at.ix, t.at.iy) : whitePatch(px, width, height, t.box);
     // a converted negative's white balance is its own pair (neg_temp,
     // neg_tint), D50-relative and with no camera anchor to keep
     const neg = s.values.neg_on === 1;
@@ -3335,7 +3336,7 @@ export default function App() {
     const next = rgb && (neg ? neutralizeNegative(cur, rgb) : neutralize(cur, rgb));
     const settled = !!next && (neg ? Math.abs(next.temp - cur.temp) <= 1 && Math.abs(next.tint - cur.tint) <= 1
                                    : wbConverged(cur, next));
-    if (!next || settled || t.round >= WB_REFINEMENTS) {
+    if (!next || settled || t.round >= (neg ? NEGATIVE_WB_REFINEMENTS : WB_REFINEMENTS)) {
       wbTarget.current = null;
       if (!next && t.round === 0) {
         setStatus(t.at ? translate("app.status.pickLighterSpot") : translate("app.status.noUsableColors"));
@@ -3362,7 +3363,17 @@ export default function App() {
       if (session.current !== s) return;
       if (cameraUsedAutoWB(m?.image.exif?.white_balance)) anchor = { temp: s.neutral.temp, tint: s.neutral.tint };
     }
-    wbTarget.current = { at, round: 0, anchor };
+    // an uncropped negative shows the sprocket holes and the film border, bare
+    // light that Auto would balance to: read the picked photo area instead
+    // (the frame is the crop's input, as the area was picked on), or say to
+    // crop first. the photo's own starting crop (a raw's aspect crop) is
+    // s.neutral, not 0/0/1/1
+    let box: [number, number, number, number] | null = null;
+    if (!at && s.values.neg_on === 1
+        && ["crop_l", "crop_t", "crop_r", "crop_b"].every((id) => Math.abs((s.values[id] ?? 0) - (s.neutral[id] ?? 0)) < 1e-3)) {
+      if (negArea) box = negArea; else setStatus(translate("app.status.negAutoCropFirst"));
+    }
+    wbTarget.current = { at, round: 0, anchor, box };
     const img = bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height);
     refineWB(img.data, img.width, img.height);
   };

@@ -26,7 +26,7 @@ registerHooks({
 const W = await import('../app/src/wb.ts');
 
 test('the local pair survives the trip through the illuminant', () => {
-  for (const [temp, tint] of [[0, 0], [40, -20], [-60, 35], [100, 100], [-100, -100]]) {
+  for (const [temp, tint] of [[0, 0], [40, -20], [-60, 35], [100, 100], [-100, -100], [150, 150], [-150, -150], [150, -150], [-150, 150]]) {
     const [x, y] = W.localIlluminant(temp, tint);
     const back = W.readLocalIlluminant(x, y);
     assert.ok(Math.abs(back.temp - temp) < 0.5 && Math.abs(back.tint - tint) < 0.5, `${temp}/${tint} -> ${back.temp}/${back.tint}`);
@@ -56,4 +56,35 @@ test('the result is whole and held to the sliders, and a dark color gives none',
     assert.ok(Number.isInteger(v) && Math.abs(v) <= W.NEGATIVE_WB_RANGE, String(v));
   }
   assert.equal(W.neutralizeNegative({ temp: 0, tint: 0 }, [0.01, 0.01, 0.01]), null);
+});
+
+test('Auto on a negative can reach the widened range', () => {
+  assert.equal(W.NEGATIVE_WB_RANGE, 150);
+  // a strong green cast needs more magenta than Basic's tint cap allows
+  const next = W.neutralizeNegative({ temp: 0, tint: 0 }, [0.4, 0.55, 0.4]);
+  assert.ok(next.tint > 100 && next.tint <= 150, String(next.tint));
+});
+
+test('whitePatch can be limited to a sub-rectangle', () => {
+  const w = 20, h = 10, px = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w;
+    // left half: bright neutral (a sprocket hole); right half: a warm patch
+    px.set(x < 10 ? [200, 200, 200, 255] : [200, 150, 100, 255], 4 * i);
+  }
+  const all = W.whitePatch(px, w, h);
+  const right = W.whitePatch(px, w, h, [0.5, 0, 1, 1]);
+  const left = W.whitePatch(px, w, h, [0, 0, 0.5, 1]);
+  assert.ok(Math.abs(left[0] - left[2]) < 1e-6);
+  assert.ok(right[0] > right[2] + 0.1);
+  assert.ok(all[0] > all[2]);
+  assert.equal(W.whitePatch(px, w, h, [0.5, 0.5, 0.5, 0.5]), null);
+  assert.equal(W.NEGATIVE_WB_REFINEMENTS, 8);
+  assert.equal(W.WB_REFINEMENTS, 4);
+});
+
+test('the absolute tint limit defaults to Basic\'s +-150', () => {
+  const wb = { temp: 6500, tint: 0 };
+  const rgb = [0.3, 0.6, 0.3];
+  assert.ok(Math.abs(W.neutralize(wb, rgb).tint) <= 150);
 });

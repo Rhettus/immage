@@ -13,8 +13,9 @@ Improvements
 - **Adjust step in Negative:** A new Adjust step has Temp and Tint for the
   converted picture, with an Auto button and an eyedropper, plus Highlights,
   Shadows, Whites, Contrast, Saturation and Vibrance (shared with Basic, except
-  Whites). Converted negatives no longer need a trip through a DNG to be
-  balanced.
+  Whites). Temp and Tint reach +-150, and Auto handles strongly masked film and
+  reads the photo area when the frame is not cropped. Converted negatives no
+  longer need a trip through a DNG to be balanced.
 
 ## 0.49.0
 

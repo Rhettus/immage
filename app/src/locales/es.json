@@ -4579,6 +4579,7 @@
   "app.status.choosePhotoPart": "elige de nuevo la parte de la foto",
   "app.status.autoNothingToMeasure": "auto: nada que medir",
   "app.status.pickLighterSpot": "elige un punto más claro, no uno quemado o negro",
+  "app.status.negAutoCropFirst": "Auto lee todo el fotograma, con el borde de la película: recorta primero la foto con Recortar y enderezar para un mejor balance",
   "app.status.noUsableColors": "no hay colores utilizables para auto",
   "app.status.openFailed": "no se pudo abrir {filename}: {error}",
   "app.status.opening": "abriendo…",

@@ -4579,6 +4579,7 @@
   "app.status.choosePhotoPart": "sélectionnez à nouveau la partie de la photo",
   "app.status.autoNothingToMeasure": "auto : rien à mesurer",
   "app.status.pickLighterSpot": "choisissez un point plus clair, ni écrêté ni noir",
+  "app.status.negAutoCropFirst": "Auto lit tout le cadre, bordure du film comprise : recadrez d'abord la photo avec Recadrer et redresser pour un meilleur équilibre",
   "app.status.noUsableColors": "aucune couleur exploitable pour le réglage auto",
   "app.status.openFailed": "impossible d’ouvrir {filename} : {error}",
   "app.status.opening": "ouverture…",

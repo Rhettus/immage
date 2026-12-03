@@ -13,7 +13,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import { Contrast, Sun } from "lucide-react";
-import { localIlluminant, readLocalIlluminant, readWB, writeWB, ILLUMINANT_CUSTOM, TEMP_MAX, TEMP_MIN } from "./wb";
+import { localIlluminant, readLocalIlluminant, readWB, writeWB, ILLUMINANT_CUSTOM, TEMP_MAX, TEMP_MIN, NEGATIVE_WB_RANGE } from "./wb";
 import { channelPointsFromLinear, channelPointsToLinear, fromParams as readCurve, isIdentity, MAX_NODES,
          nodeFields, paramsToPoints, pointsToParams, toParams as writeCurve, type Parametric,
          type Point } from "./tonecurve";
@@ -2172,8 +2172,8 @@ export const panels: Panel[] = [
           format: (v) => `${(v * 100).toFixed(0)}%`,
           note: "where the brightest tones start to compress: lower is gentler (darktable: paper gloss)" },
         // the white balance of the print, a color calibration after negadoctor
-        { ...lr("neg_temp", "Temp"), track: "linear-gradient(90deg, #4f7fd6, #e8e3d0, #e0a640)" },
-        { ...lr("neg_tint", "Tint"), track: "linear-gradient(90deg, #4caf50, #e8e3d0, #d05fd0)" },
+        { ...lr("neg_temp", "Temp", { min: -NEGATIVE_WB_RANGE, max: NEGATIVE_WB_RANGE }), track: "linear-gradient(90deg, #4f7fd6, #e8e3d0, #e0a640)" },
+        { ...lr("neg_tint", "Tint", { min: -NEGATIVE_WB_RANGE, max: NEGATIVE_WB_RANGE }), track: "linear-gradient(90deg, #4caf50, #e8e3d0, #d05fd0)" },
         // Basic's Whites on a converted negative has no tone mapper to drive
         lr("neg_whites", "Whites"),
       ],
