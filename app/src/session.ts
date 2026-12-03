@@ -649,7 +649,8 @@ export class Session {
     // a module the flag switches on (Negative's white balance) is written
     // again only when it has settings to switch, not to make an instance
     for (const m of modules) {
-      if (m.gate === id && !this.foreign.has(m) && m.controls.some((cid) => this.values[cid] !== this.neutral[cid]))
+      if (m.gate === id && !this.foreign.has(m)
+          && m.controls.some((cid) => this.values[cid] !== this.neutral[cid]))
         this.dirty.add(m.op);
     }
   }

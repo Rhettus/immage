@@ -36,7 +36,9 @@ them off:
 
 They are greyed out, marked "set in Negative". The panel's own Exposure,
 White Point, Blacks and Neutral Highlights stand in for them, and its Adjust
-step has a Temp and Tint of its own, which work on the converted picture.
+step has a Temp, Tint and Whites of its own, which work on the converted
+picture. Basic's Whites stays greyed; the Adjust step's Whites brightens or
+darkens the brightest tones of the converted picture.
 
 Contrast and Saturation keep working, on color balance rgb, and
 Highlights and Shadows on shadows and highlights: modules that run after
@@ -67,10 +69,13 @@ The steps are:
 5. **Color**: Neutral Shadows, Neutral Highlights and **Reset Color**. It is
    listed only for color film.
 6. **Tone**: Exposure, Contrast, Blacks and Highlight Roll-off.
-7. **Adjust**: post-conversion tools. For now it holds **White Balance**:
-   Temp and Tint sliders, an **Auto** button and an eyedropper, described
-   below. Its summary shows the Temp and Tint, or "White balance as
-   converted" while both are at zero.
+7. **Adjust**: post-conversion tools, in three sub-sections. **White
+   Balance** has Temp and Tint sliders, an **Auto** button and an
+   eyedropper, described below. **Tone** has Highlights, Shadows and Whites,
+   and **Presence** has Contrast, Saturation and Vibrance. Highlights,
+   Shadows, Contrast, Saturation and Vibrance are Basic's own sliders: a
+   change here shows in Basic and the other way round. The summary lists
+   what you have changed, or "As converted".
 8. **Fine Color**: Border Color, Shadow Tint and Highlights White
    Balance (the film's own, as red, green and blue sliders), locked until the photo is converted.
    Its summary ends with "changed" when any of these has been edited.

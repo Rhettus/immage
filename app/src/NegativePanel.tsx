@@ -15,6 +15,7 @@ import { FILM_BW } from "./negadoctor";
 import { colorProfiles, type ColorProfiles } from "./session";
 import { formatNumber, t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { choiceShows, controlById } from "./manifest";
 
 export type NegPick = "border" | "area" | "dmax" | "offset" | "black" | "exposure" | "shadows" | "highlights";
 
@@ -32,6 +33,12 @@ export function negAdvancedIds(values: Record<string, number>): string[] {
           ...(color ? ["r", "g", "b"].map((c) => `neg_wbl_${c}`) : []),
           ...["r", "g", "b"].map((c) => `neg_wbh_${c}`)];
 }
+
+// Basic's own controls, shared with it: Contrast, Saturation, Vibrance and
+// Highlights/Shadows already run after negadoctor (NEG_CHOICES); Whites is
+// the Negative's own (neg_whites), as Basic's has no tone mapper to drive
+const TONE_IDS = ["highlights", "shadows", "neg_whites"];
+const PRESENCE_IDS = ["contrast", "saturation", "vibrance"];
 
 export function NegativePanel({ photo, values, disabled, converted, picking, busy, hasArea, note, renderControl,
                                 onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer }: {
@@ -85,6 +92,14 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
   const cropSummary = [cropped ? t("fields.negative.cropped") : t("fields.negative.notCropped"),
     ...(angle !== 0 ? [`${formatNumber(angle, { maximumFractionDigits: 1, signDisplay: "exceptZero" })}°`] : [])].join(" · ");
   const signed = (v: number, d: number) => `${v > 0 ? "+" : ""}${v.toFixed(d)}`;
+  // a Basic control whose module the photo's choice moved elsewhere (the
+  // contrast equalizer, the saturation curve) would do nothing here
+  const shows = (id: string) => choiceShows(id, values);
+  const adjustSummary = [
+    ...((values.neg_temp ?? 0) !== 0 || (values.neg_tint ?? 0) !== 0 ? [t("fields.negative.whiteBalance")] : []),
+    ...[...TONE_IDS, ...PRESENCE_IDS].filter((id) => shows(id) && (values[id] ?? 0) !== 0)
+      .map((id) => fieldText(controlById.get(id)?.label ?? id)),
+  ].join(", ");
   const steps: Step[] = [
     { id: "profiles", title: t("fields.negative.profiles"),
       summary: `${profileOptions("input").find(([, v]) => v === values.neg_input_profile)?.[0] ?? t("fields.negative.input")} → `
@@ -161,10 +176,7 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
       ) },
     // post-conversion tools that need no tone mapper, each in a sub-section
     { id: "adjust", title: t("fields.negative.adjust"), locked, lockNote,
-      summary: (values.neg_temp ?? 0) !== 0 || (values.neg_tint ?? 0) !== 0
-        ? t("fields.negative.wbSummary", { temp: formatNumber(values.neg_temp ?? 0, { maximumFractionDigits: 0, signDisplay: "exceptZero" }),
-                                            tint: formatNumber(values.neg_tint ?? 0, { maximumFractionDigits: 0, signDisplay: "exceptZero" }) })
-        : t("fields.negative.wbAsConverted"),
+      summary: adjustSummary || t("fields.negative.adjustAsConverted"),
       content: (
         <div className="section-body">
           <div className="neg-sub">{t("fields.negative.whiteBalance")}</div>
@@ -177,6 +189,10 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
                     title={t("fields.negative.wbPickHint")} onClick={onWbPick}>
               <Pipette size={14} strokeWidth={1.8} /></button>
           </div>
+          <div className="neg-sub">{t("fields.negative.tone")}</div>
+          {TONE_IDS.filter(shows).map((id) => renderControl(id))}
+          <div className="neg-sub">{fieldText("Presence")}</div>
+          {PRESENCE_IDS.filter(shows).map((id) => renderControl(id))}
         </div>
       ) },
     { id: "finecolor", title: t("fields.negative.fineColor"), hidden: !converted, locked, lockNote,

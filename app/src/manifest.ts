@@ -1674,6 +1674,20 @@ export const modules: ModuleMap[] = [
     },
     enabled: (v) => v.neg_on === 1 && (v.neg_temp !== 0 || v.neg_tint !== 0),
   },
+  // the Negative panel's Whites (Adjust): highlights brilliance at the mask's
+  // scale on a color balance rgb instance of its own, after the white
+  // balance's, as a converted negative has no tone mapper for Basic's Whites.
+  // the instance is separate so Basic's Whites keeps its own module and
+  // setting. on only while the photo is converted; turning the conversion
+  // off keeps the setting, switched off (`gate`)
+  {
+    op: "colorbalancergb#negative", keepOn: false, after: "channelmixerrgb#negative,negadoctor", gate: "neg_on",
+    controls: ["neg_whites"],
+    fields: ["brilliance_highlights"],
+    read: (p) => ({ neg_whites: p.brilliance_highlights / LOCAL_WHITES_BRILLIANCE }),
+    write: (v): Params => ({ brilliance_highlights: v.neg_whites * LOCAL_WHITES_BRILLIANCE }),
+    enabled: (v) => v.neg_on === 1 && v.neg_whites !== 0,
+  },
   // the Film Simulation panel's spektrafilm (FilmPanel.tsx, spektrafilm.ts),
   // each control one param; a simulated photo has the modules of SF_OFF off
   {
@@ -2160,6 +2174,8 @@ export const panels: Panel[] = [
         // the white balance of the print, a color calibration after negadoctor
         { ...lr("neg_temp", "Temp"), track: "linear-gradient(90deg, #4f7fd6, #e8e3d0, #e0a640)" },
         { ...lr("neg_tint", "Tint"), track: "linear-gradient(90deg, #4caf50, #e8e3d0, #d05fd0)" },
+        // Basic's Whites on a converted negative has no tone mapper to drive
+        lr("neg_whites", "Whites"),
       ],
     }],
   },

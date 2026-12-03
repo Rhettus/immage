@@ -231,7 +231,7 @@ static gboolean _held_for_mode(const char *op)
 static gboolean _holds_named_instance(const char *op, const char *multi_name)
 {
   static const struct { const char *op; const char *name; } held[] = {
-    { "channelmixerrgb", "negative" }, { "hazeremoval", "negative" },
+    { "channelmixerrgb", "negative" }, { "hazeremoval", "negative" }, { "colorbalancergb", "negative" },
   };
   for(size_t k = 0; k < G_N_ELEMENTS(held); k++)
     if(!g_strcmp0(op, held[k].op) && !g_strcmp0(multi_name, held[k].name)) return TRUE;

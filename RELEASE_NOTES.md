@@ -10,9 +10,11 @@ Improvements
 - **Crop & Straighten in Negative:** A new step after Border & Photo Area opens
   the Crop tool, so you can crop out the film border and rebate and level the
   frame without leaving the guided steps.
-- **White balance in Negative:** A new Adjust step has Temp and Tint for the
-  converted picture, with an Auto button and an eyedropper. Converted negatives
-  no longer need a trip through a DNG to be balanced.
+- **Adjust step in Negative:** A new Adjust step has Temp and Tint for the
+  converted picture, with an Auto button and an eyedropper, plus Highlights,
+  Shadows, Whites, Contrast, Saturation and Vibrance (shared with Basic, except
+  Whites). Converted negatives no longer need a trip through a DNG to be
+  balanced.
 
 ## 0.49.0
 

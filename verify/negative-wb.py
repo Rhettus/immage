@@ -69,6 +69,9 @@ with tempfile.TemporaryDirectory(prefix='immage-negative-wb-') as tmp:
         i = ops.index('negadoctor')
         assert ops[i + 1] == 'channelmixerrgb', ops[i - 1:i + 4]
         assert mods[i + 1]['priority'] > 0, mods[i + 1]
+        # the Adjust step's other controls run on modules after negadoctor
+        for later in ('colorbalancergb', 'shadhi'):
+            assert later in ops and ops.index(later) > i, (later, ops)
         neutral = pixels()
         gap = max(abs(a - b) for a, b in zip(neutral, plain))
         # D50 is the pipeline's white to within the matrix's rounding
@@ -76,7 +79,23 @@ with tempfile.TemporaryDirectory(prefix='immage-negative-wb-') as tmp:
         negative(enabled=True, params=WARM)
         warm = pixels()
         assert max(abs(a - b) for a, b in zip(warm, plain)) > 10, 'a warmer illuminant changed little'
-        # the conversion off: the instance goes off with its settings kept
+        # the Whites of the Adjust step: a color balance rgb instance of its
+        # own, after the white balance's; fresh, it changes nothing
+        req({'cmd': 'set', 'op': 'colorbalancergb', 'instance': 'negative', 'enabled': True, 'params': {},
+             'after': 'channelmixerrgb#negative,negadoctor'})
+        def spots():
+            # the position of each instance of a priority above 0
+            return {m['op']: k for k, m in enumerate(req({'cmd': 'order_info'})['modules']) if m['priority'] > 0}
+        now = spots()
+        assert now['colorbalancergb'] > now['channelmixerrgb'] > [m['op'] for m in req({'cmd': 'order_info'})['modules']].index('negadoctor'), now
+        # the module's own round trip through its working space rounds, as D50's does
+        assert max(abs(a - b) for a, b in zip(pixels(), warm)) <= 3, 'a fresh color balance rgb instance is not neutral'
+        req({'cmd': 'set', 'op': 'colorbalancergb', 'instance': 'negative', 'enabled': True,
+             'params': {'brilliance_highlights': 0.2}, 'after': 'channelmixerrgb#negative,negadoctor'})
+        assert max(abs(a - b) for a, b in zip(pixels(), warm)) > 3, 'Whites changed little'
+        # the conversion off: the instances go off with their settings kept
+        req({'cmd': 'set', 'op': 'colorbalancergb', 'instance': 'negative', 'enabled': False,
+             'params': {'brilliance_highlights': 0.2}})
         negative(enabled=False, params=WARM)
         req({'cmd': 'set', 'op': 'negadoctor', 'enabled': False, 'params': {}})
         req({'cmd': 'save'})
@@ -89,6 +108,10 @@ with tempfile.TemporaryDirectory(prefix='immage-negative-wb-') as tmp:
         assert not got['enabled'], got
         ops = [m['op'] for m in req({'cmd': 'order_info'})['modules']]
         assert ops[ops.index('negadoctor') + 1] == 'channelmixerrgb', 'placement lost on reopen'
+        now = spots()
+        assert now['colorbalancergb'] > now['channelmixerrgb'], now
+        cb = req({'cmd': 'get', 'modules': {'colorbalancergb#negative': ['brilliance_highlights']}})['modules']['colorbalancergb#negative']
+        assert abs(cb['params']['brilliance_highlights'] - 0.2) < 1e-4 and not cb['enabled'], cb
         req({'cmd': 'quit'})
         child.wait(timeout=15)
         log.close()
