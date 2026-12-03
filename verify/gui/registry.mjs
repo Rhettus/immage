@@ -10,6 +10,7 @@ import { maskHiddenEdit } from './specs/mask-hidden-edit.mjs';
 import { maskMenu } from './specs/mask-menu.mjs';
 import { maskInvertRange } from './specs/mask-invert-range.mjs';
 import { negativeProfileMemory } from './specs/negative-profile-memory.mjs';
+import { negativeSteps } from './specs/negative-steps.mjs';
 import { agxPresets } from './specs/agx-presets.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { photoMarks } from './specs/photo-marks.mjs';
@@ -172,6 +173,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'overlay-overshoot': overlayOvershoot,
   'mask-invert-range': maskInvertRange,
   'negative-profile-memory': negativeProfileMemory,
+  'negative-steps': negativeSteps,
   'gui-benchmark': guiBenchmark,
   'gui-benchmark-screen': t => guiBenchmark(t, true),
   'gui-benchmark-whole': t => guiBenchmark(t, false),

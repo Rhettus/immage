@@ -248,7 +248,13 @@ export async function negative(t) {
   await openTool(t,'negative');
   await until(()=>t.driver.observe(()=>!!document.querySelector('.negative .step')),'negative steps');
   let steps=await stepState(t);
-  for(const id of ['base','color','tone','export']) assert(steps[id]?.locked,`${id} locked before the border is picked`);
+  // the panel's steps in their order: Crop & Straighten follows the border,
+  // Adjust follows Tone (Fine Color is hidden until the conversion)
+  const order=await t.driver.observe(()=>[...document.querySelectorAll('.negative .step')].map(e=>e.dataset.step));
+  const at=id=>order.indexOf(id);
+  assert(at('border')>=0&&at('crop')===at('border')+1,`Crop & Straighten follows Border & Photo Area (${order})`);
+  assert(at('tone')>=0&&at('adjust')===at('tone')+1,`Adjust follows Tone (${order})`);
+  for(const id of ['crop','base','color','tone','adjust','export']) assert(steps[id]?.locked,`${id} locked before the border is picked`);
   assert(await t.driver.observe(()=>document.querySelector('.negative .step[data-step="base"] .step-sum').textContent.includes('pick the film border first')),'lock note shown');
   await click(t,'.negative .step[data-step="base"] > .step-head');
   steps=await stepState(t);
@@ -256,13 +262,17 @@ export async function negative(t) {
   await prepareNegative(t);
   await settledPhoto(t,p=>p.hash!==baseline.hash); await t.evidence('converted');
   steps=await stepState(t);
-  for(const id of ['base','color','tone','export']) assert(!steps[id].locked,`${id} unlocked after the border`);
+  for(const id of ['crop','base','color','tone','adjust','export']) assert(!steps[id].locked,`${id} unlocked after the border`);
   // a folded step opens by its heading, Next and Back walk the steps
   await openStep(t,'.negative','profiles');
   await textButton(t,'.negative .step.open','Next');
   await until(async()=>(await stepState(t)).border.open,'Next opens Border & Photo Area');
   await textButton(t,'.negative .step.open','Next');
+  await until(async()=>(await stepState(t)).crop.open,'Next opens Crop & Straighten');
+  await textButton(t,'.negative .step.open','Next');
   await until(async()=>(await stepState(t)).base.open,'Next opens Film Base');
+  await textButton(t,'.negative .step.open','Back');
+  await until(async()=>(await stepState(t)).crop.open,'Back returns to Crop & Straighten');
   await textButton(t,'.negative .step.open','Back');
   await until(async()=>(await stepState(t)).border.open,'Back returns to Border & Photo Area');
   await openStep(t,'.negative','export');
