@@ -66,18 +66,16 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   };
   const isFill = (spot: Spot) => spot.mode === "fill";
   const isBlur = (spot: Spot) => spot.mode === "blur";
+  // Heal and Clone switch the selected spots, as one tool with two ways
+  // of copying. Fill and Blur are different tools, so the mode is the
+  // brush's alone: a selected spot of another mode is let go, not changed
   const setMode = (m: Spot["mode"]) => {
-    const compatible = (spot: Spot) => hasSource(spot) === hasSource({ mode: m });
-    if (sel && !compatible(sel)) {
-      onTool({ ...tool, mode: m });
-      onDeselect();
+    if (hasSource({ mode: m }) && (!sel || hasSource(sel))) {
+      set({ mode: m }, (spot) => spot.mode !== m && hasSource(spot));
       return;
     }
-    const patch = hasSource({ mode: m }) ? { mode: m } : {
-      mode: m, fill_mode: tool.fill_mode, fill_brightness: tool.fill_brightness, blur_type: tool.blur_type,
-      blur_radius: tool.blur_radius, ...(tool.fill_color ? { fill_color: tool.fill_color } : {}),
-    };
-    set(patch, (spot) => spot.mode !== m && compatible(spot));
+    onTool({ ...tool, mode: m });
+    if (sel && sel.mode !== m) onDeselect();
   };
   const [grayColor, setGrayColor] = useState<{ selection: number[]; hue: number }>();
   const grayHue = grayColor?.selection === selection ? grayColor.hue : 0;

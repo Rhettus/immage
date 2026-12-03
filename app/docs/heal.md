@@ -54,9 +54,10 @@ spots** in the Heal panel. Size, Feather and Opacity apply to the whole
 selection in one Undo step per adjustment. The most recently selected spot
 sets which controls are shown. Fill and Blur controls apply to the
 selected spots of that type. Settings also become the brush's settings for
-new spots. The mode buttons switch selected spots within their pair (Heal
-and Clone, or Fill and Blur). Choosing a mode from the other pair than
-the most recently selected spot clears the selection and changes the brush.
+new spots. With Heal or Clone spots selected, the Heal and Clone buttons
+switch them between the two. Any other mode button changes only the brush
+for new spots and clears a selection of another mode, so choosing Blur
+never turns a fill spot into a blur spot.
 **Delete selected spots** removes the whole selection.
 
 ### Fill

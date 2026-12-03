@@ -89,6 +89,9 @@ Performance
 
 Bug fixes
 
+- In Heal, choosing Blur with a fill spot selected, or Fill with a blur spot
+  selected, no longer converts the spot. It changes the brush for new spots
+  and clears the selection.
 - Returning to Grid view scrolls to the photo you were editing. In a large
   folder still being read, it could jump to the top of the folder instead,
   and after stepping through photos in the editor it could return to where
