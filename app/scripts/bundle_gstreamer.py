@@ -34,9 +34,11 @@ PLUGINS = [
     'autodetect', 'audiofx', 'isomp4', 'avi', 'matroska', 'wavparse',
     'audioparsers', 'id3demux', 'flv', 'jpeg', 'vpx', 'flac', 'mpg123',
     'pulseaudio', 'videofilter', 'auparse', 'alaw', 'mulaw',
-    # gst-libav: FFmpeg's decoders (H.264, HEVC, ProRes, DV, MPEG-4, AAC, ...)
-    'libav',
 ]
+# gst-libav and FFmpeg's decoders (H.264, HEVC, ProRes, DV, MPEG-4, AAC, ...),
+# built by build_gst_libav.sh
+LIBAV_LIBRARIES = ['libavcodec.so.58', 'libavformat.so.58', 'libavfilter.so.7',
+                   'libavutil.so.56']
 # From plugins-bad, taken from its package without installing it: its
 # dependencies conflict with the build's image libraries. AVCHD (.mts, .m2ts)
 # needs the MPEG-TS demuxer; the parsers help decodebin with raw streams.
@@ -75,8 +77,9 @@ def copy(source, target):
     target.chmod(0o755)
 
 
-def bundle(appdir):
+def bundle(appdir, libav):
     appdir = Path(appdir).resolve()
+    libav = Path(libav).resolve() / 'lib'
     libdir = Path('/usr/lib') / triplet()
     sources = libdir / 'gstreamer-1.0'
     scanner = libdir / 'gstreamer1.0/gstreamer-1.0/gst-plugin-scanner'
@@ -91,29 +94,35 @@ def bundle(appdir):
     for name in PLUGINS:
         copy(sources / f'libgst{name}.so', plugins / f'libgst{name}.so')
     copy(scanner, helpers / 'gst-plugin-scanner')
+    copy(libav / 'gstreamer-1.0/libgstlibav.so', plugins / 'libgstlibav.so')
+    for name in LIBAV_LIBRARIES:
+        copy(libav / name, appdir / 'usr/lib' / name)
     with tempfile.TemporaryDirectory(prefix='immage-gst-bad-') as tmp:
         bad = bad_files(Path(tmp))
         for name in BAD_PLUGINS:
             copy(bad / 'gstreamer-1.0' / f'libgst{name}.so', plugins / f'libgst{name}.so')
         for name in BAD_LIBRARIES:
             copy(bad / name, appdir / 'usr/lib' / name)
-    deps = [str(plugins), str(helpers)] + [str(appdir / 'usr/lib' / n) for n in BAD_LIBRARIES]
-    # plugins-bad's libraries are only in the AppDir, not on the system
+    own = BAD_LIBRARIES + LIBAV_LIBRARIES
+    deps = [str(plugins), str(helpers)] + [str(appdir / 'usr/lib' / n) for n in own]
+    # plugins-bad's and FFmpeg's libraries are only in the AppDir
     env = os.environ | {'LD_LIBRARY_PATH': str(appdir / 'usr/lib')}
     subprocess.run([linuxdeploy(), '--appdir', str(appdir),
                     *(f'--deploy-deps-only={d}' for d in deps)], check=True, env=env)
     # Resolve from the AppDir's library folder, as linuxdeploy's own plugin does.
     for plugin in plugins.glob('*.so'):
         subprocess.run(['patchelf', '--set-rpath', '$ORIGIN/..', str(plugin)], check=True)
-    for name in BAD_LIBRARIES:
+    for name in own:
         subprocess.run(['patchelf', '--set-rpath', '$ORIGIN', str(appdir / 'usr/lib' / name)],
                        check=True)
     subprocess.run(['patchelf', '--set-rpath', '$ORIGIN/../../lib',
                     str(helpers / 'gst-plugin-scanner')], check=True)
-    print(f'bundled {len(PLUGINS) + len(BAD_PLUGINS)} GStreamer plugins', file=sys.stderr)
+    print(f'bundled {len(PLUGINS) + len(BAD_PLUGINS) + 1} GStreamer plugins', file=sys.stderr)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('appdir', type=Path)
-    bundle(parser.parse_args().appdir)
+    parser.add_argument('libav', type=Path, help="build_gst_libav.sh's install folder")
+    args = parser.parse_args()
+    bundle(args.appdir, args.libav)
