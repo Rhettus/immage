@@ -63,6 +63,14 @@ jobs:
           persist-credentials: false
           # the whole history, for gitleaks
           fetch-depth: 0
+      # The Linux AppImage's bundler runs the appstreamcli of the Linux build's
+      # runner (Ubuntu 22.04, appstream 0.15) and fails the bundle on a
+      # rejected file; check it here with that version, explained.
+      - name: AppStream metadata check
+        run: |
+          docker run --rm -v "$PWD/app/src-tauri/linux:/m:ro" ubuntu:22.04 sh -c \
+            'apt-get update -qq >/dev/null && apt-get install -y -qq appstream >/dev/null &&
+             appstreamcli --version && appstreamcli validate --no-net --explain /m/Immage.appdata.xml'
       - name: release asset checks
         run: python3 -I scripts/test_release_assets.py
       - name: test Accelerator install commands
