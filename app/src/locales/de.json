@@ -4743,7 +4743,7 @@
   "fields.negative.input": "Eingang",
   "fields.negative.working": "Arbeit",
   "fields.negative.profilesUnavailable": "Profile nicht verfügbar: {error}",
-  "fields.negative.profilesHint": "Profile vor dem Wählen des Filmrands auswählen; ein Foto mit Standardwerten erhält beim Konvertieren die zuletzt gewählten Profile. Nach dem Ändern eines Profils Rand und Fotobereich erneut wählen.",
+  "fields.negative.profilesHint": "Profile vor dem Wählen des Filmrands auswählen; ein Foto mit Standardwerten erhält beim Konvertieren die zuletzt gewählten Profile. Nach dem Ändern eines Profils Rand und Fotobereich erneut wählen. Für Kamera-Scans von Farbfilm ist linear Rec2020 RGB in beiden Menüs ein guter Ausgangspunkt.",
   "fields.negative.borderArea": "Rand und Fotobereich",
   "fields.negative.color": "Farbe",
   "fields.negative.bw": "S/W",

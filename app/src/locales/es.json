@@ -4743,7 +4743,7 @@
   "fields.negative.input": "Entrada",
   "fields.negative.working": "Trabajo",
   "fields.negative.profilesUnavailable": "Perfiles no disponibles: {error}",
-  "fields.negative.profilesHint": "Elige los perfiles antes de elegir el borde de película; una foto aún con sus valores por defecto recibe los últimos perfiles elegidos al convertirse. Tras cambiar cualquiera de los perfiles, elige de nuevo el borde y el área de la foto.",
+  "fields.negative.profilesHint": "Elige los perfiles antes de elegir el borde de película; una foto aún con sus valores por defecto recibe los últimos perfiles elegidos al convertirse. Tras cambiar cualquiera de los perfiles, elige de nuevo el borde y el área de la foto. Para escaneos con cámara de película en color, prueba linear Rec2020 RGB en ambos menús.",
   "fields.negative.borderArea": "Borde y área de la foto",
   "fields.negative.color": "Color",
   "fields.negative.bw": "B/N",

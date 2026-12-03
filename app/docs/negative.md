@@ -117,7 +117,10 @@ keeps it, as does any photo you only open or view in Negative. Choosing
 applied. A remembered ICC file that is no longer installed is skipped.
 
 For camera scans with excessive saturation or color casts, try **linear Rec2020
-RGB in both menus**, then sample the film again and compare. Users in the
+RGB in both menus**, then sample the film again and compare. The Profiles
+step shows this suggestion. On two Mission color negatives (camera raw scans)
+it gave the most natural color of every combination tried, while the sRGB,
+Adobe RGB, Rec709 and Display P3 working profiles crushed shadows. Users in the
 [Input color profile to use for negatives discussion](https://discuss.pixls.us/t/input-color-profile-to-use-for-negatives/20271)
 and its [comparison thread](https://discuss.pixls.us/t/negatives-and-color-profiles/20293)
 reported improvements from a linear Rec2020 input profile with some scanning
