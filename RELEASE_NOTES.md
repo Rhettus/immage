@@ -65,6 +65,8 @@ Improvements
 - Immage Accelerator preferences save as you change them, like the rest of
   Preferences; the Save button is gone. Turning the accelerator off and
   selecting Done now takes effect.
+- The Linux AppImage includes an AppStream description, so software centres
+  show Immage's summary, description, homepage and license.
 
 Performance
 
