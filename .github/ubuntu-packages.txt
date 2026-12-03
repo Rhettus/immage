@@ -120,4 +120,3 @@ libgstreamer-gl1.0-0
 libseccomp-dev
 bubblewrap
 xdg-dbus-proxy
-appstream
