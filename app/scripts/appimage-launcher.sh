@@ -91,6 +91,17 @@ if [ "$selected" = system ]; then
     echo 'Immage: falling back to bundled WebKit' >&2
 fi
 export IMMAGE_WEBKIT_SELECTED=bundled
+# The bundled WebKit links the GStreamer and GLib it was built with; a newer
+# host's plugins need functions those lack, so videos would show no frame and
+# the player would stall. Read only the plugins packaged with them, and keep
+# their registry apart from the host's (bundle_gstreamer.py).
+gst="$appdir/usr/lib/gstreamer-1.0"
+if [ -d "$gst" ]; then
+    unset GST_PLUGIN_PATH GST_PLUGIN_PATH_1_0 GST_PLUGIN_SYSTEM_PATH GST_PLUGIN_SCANNER
+    export GST_PLUGIN_SYSTEM_PATH_1_0="$gst"
+    export GST_PLUGIN_SCANNER_1_0="$appdir/usr/libexec/gstreamer-1.0/gst-plugin-scanner"
+    export GST_REGISTRY_1_0="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/immage/gstreamer-1.0-$(uname -m).bin"
+fi
 case "$backend" in x11|wayland) export GDK_BACKEND=$backend;; esac
 echo "Immage: WebKit=bundled backend=$backend NVIDIA=$nvidia" >&2
 exec "$appdir/AppRun.bundled" "$@"

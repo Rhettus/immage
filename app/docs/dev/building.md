@@ -73,6 +73,8 @@ CC=gcc-12 CXX=g++-12 sh app/scripts/build_webkitgtk.sh
 CC=gcc-12 CXX=g++-12 scripts/build.sh
 python3 -I app/scripts/check_webkit_bundle.py \
   app/src-tauri/target/release/bundle/appimage/Immage.AppDir 2.54.2 --max-glibc 2.35
+python3 -I app/scripts/check_gstreamer_bundle.py \
+  app/src-tauri/target/release/bundle/appimage/Immage.AppDir
 ```
 
 ### Native ARM64 builds

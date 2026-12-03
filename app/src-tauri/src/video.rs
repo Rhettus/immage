@@ -121,7 +121,9 @@ fn selected(
     })
 }
 
-// WebKitGTK plays video through the host's GStreamer. Without
+// WebKitGTK plays video through GStreamer: the host's, or in the AppImage's
+// bundled runtime the plugins packaged with it, which the launcher names in
+// GST_PLUGIN_SYSTEM_PATH_1_0 (app/scripts/bundle_gstreamer.py). Without
 // gst-plugins-good's autodetect plugin it finds no autoaudiosink, even for a
 // muted clip, and its web process aborts, taking the window's page with it.
 // Plugin folders are read once; a layout where GStreamer's own core plugins

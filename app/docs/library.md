@@ -17,13 +17,17 @@ The Library grid lists supported photos and videos. Supported video extensions
 are MOV, MP4, M4V, MTS, M2TS, AVI, WebM and MKV. Playback depends on the codecs
 available to your operating system's media decoder.
 
-On Linux, WebKitGTK uses GStreamer. For MP4 playback with H.264 video and AAC
-audio, install your distribution's GStreamer base, good, and libav plugins.
-On Arch Linux ARM these packages are `gst-plugins-base`, `gst-plugins-good`,
-and `gst-libav`.
-Without the good plugins, Immage lists, marks and filters videos but does not
-play them or draw their first frame: tiles keep the video icon, and Culling
-Preview names the package to install. Restart Immage after installing it.
+On Linux, the AppImage brings its own GStreamer plugins for the videos
+cameras and phones record: MP4 and MOV with H.264, HEVC or ProRes, AVCHD
+(MTS, M2TS), AVI, MKV and WebM. Nothing needs installing.
+
+With NVIDIA graphics under X11, Immage uses your system's WebKitGTK, and with
+it your system's GStreamer. Install your distribution's GStreamer base, good
+and libav plugins; on Arch Linux these are `gst-plugins-base`,
+`gst-plugins-good` and `gst-libav`. Without the good plugins, Immage lists,
+marks and filters videos but does not play them or draw their first frame:
+tiles keep the video icon, and Culling Preview names the package to install.
+Restart Immage after installing it.
 
 Hover a video tile for a muted loop. Single-click to select the clip, or
 double-click to open it in Culling Preview. Playback starts muted. Use the

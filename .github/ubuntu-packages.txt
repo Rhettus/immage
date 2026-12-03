@@ -117,6 +117,14 @@ flite1-dev
 libgstreamer1.0-dev
 libgstreamer-plugins-base1.0-dev
 libgstreamer-gl1.0-0
+# The AppImage's video plugins (app/scripts/bundle_gstreamer.py). Only the
+# runtime packages: plugins-bad's files are extracted without installing it.
+gstreamer1.0-plugins-base
+gstreamer1.0-plugins-good
+gstreamer1.0-libav
+gstreamer1.0-gl
+gstreamer1.0-pulseaudio
+gstreamer1.0-alsa
 libseccomp-dev
 bubblewrap
 xdg-dbus-proxy

@@ -1322,6 +1322,20 @@ jobs can reuse these caches when dispatched on the branch that owns them; see
 [Releasing](releasing.md).
 WebKit compilation uses two jobs and the Linux job allows six hours.
 
+Video in the bundled runtime: the bundled WebKit links Ubuntu 22.04's
+GStreamer 1.20 and GLib 2.72, and a newer host's plugins need functions those
+lack (on Ubuntu 24.04, 99 of the 103 base and good plugins), so videos showed
+no frame and the player stalled. `app/scripts/bundle_gstreamer.py` copies an
+allowlist of 22.04's plugins (base, good, libav, and three plugins-bad files
+extracted from its package without installing it) and `gst-plugin-scanner`
+into the AppDir before the repack, with linuxdeploy deploying their
+libraries. In bundled mode the launcher sets `GST_PLUGIN_SYSTEM_PATH_1_0` to
+them, unsets the host's plugin paths and keeps a registry of its own in
+`~/.cache/immage`; system mode leaves GStreamer to the host.
+`app/scripts/check_gstreamer_bundle.py` makes every element WebKit's player
+and the camera formats need from the bundled plugins only, and fails the
+build otherwise.
+
 After packaging, `app/scripts/check_webkit_bundle.py` requires both bundled
 libraries to report 2.54.2 and checks for WebKitWebProcess, WebKitNetworkProcess
 and the injected bundle. `--max-glibc 2.35` scans undefined dynamic symbols in

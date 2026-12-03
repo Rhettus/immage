@@ -9,9 +9,8 @@ Improvements
 
 - **Videos in the Library:** Browse and cull videos from your folders, Immich
   and Immage Accelerator. Hover over a thumbnail for a silent preview loop, and
-  double-click to play it with sound. Find can filter by video type. On Linux,
-  playing videos needs GStreamer's good plugins; without them, videos are still
-  listed and the player tells you which package to install.
+  double-click to play it with sound. Find can filter by video type. The
+  Linux AppImage brings everything it needs to play them.
 - **Faster culling:** Mark photos with stars, color labels, Pick and Reject
   from the bottom bar or right on each thumbnail. Press P to toggle Pick, then
   use Find's **Picked** filter to return to your shortlist. Picks are saved

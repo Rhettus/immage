@@ -33,6 +33,7 @@ class LauncherTests(unittest.TestCase):
 printf 'EXEC=%s SELECTED=%s GDK=%s LD=%s HELPERS=%s\\n' "$0" "$IMMAGE_WEBKIT_SELECTED" "${GDK_BACKEND:-}" "${LD_LIBRARY_PATH:-}" "${WEBKIT_EXEC_PATH:-}"
 printf 'ARG=<%s>\\n' "$@"
 printf 'GBM_DISABLE=<%s>\\n' "${WEBKIT_DMABUF_RENDERER_DISABLE_GBM-unset}"
+printf 'GST=<%s|%s|%s|%s|%s>\\n' "${GST_PLUGIN_SYSTEM_PATH_1_0-unset}" "${GST_PLUGIN_PATH_1_0-unset}" "${GST_PLUGIN_PATH-unset}" "${GST_PLUGIN_SCANNER_1_0-unset}" "${GST_REGISTRY_1_0-unset}"
 '''
         self.write(self.app / 'AppRun.bundled', script)
         self.write(self.app / 'usr/bin/immage-system', script)
@@ -134,6 +135,24 @@ printf 'libwebkit2gtk-4.1.so.0 => %s/libwebkit2gtk-4.1.so.0 (0x123)\\n' "$TEST_H
         result = self.run_launcher(IMMAGE_WEBKIT='system')
         self.assertIn('SELECTED=system', result.stdout)
         self.assertIn('GBM_DISABLE=<unset>', result.stdout)
+
+    def test_bundled_reads_only_packaged_gstreamer(self):
+        (self.app / 'usr/lib/gstreamer-1.0').mkdir(parents=True)
+        result = self.run_launcher(IMMAGE_WEBKIT='bundled', GST_PLUGIN_PATH='/host/gst',
+                                   GST_PLUGIN_PATH_1_0='/host/gst', XDG_CACHE_HOME='/cache')
+        self.assertIn('SELECTED=bundled', result.stdout)
+        app = self.app.resolve()
+        self.assertIn(f'GST=<{app}/usr/lib/gstreamer-1.0|unset|unset|'
+                      f'{app}/usr/libexec/gstreamer-1.0/gst-plugin-scanner|'
+                      f'/cache/immage/gstreamer-1.0-{os.uname().machine}.bin>', result.stdout)
+
+    def test_gstreamer_left_to_host_without_bundle_or_in_system_mode(self):
+        for env in ({'IMMAGE_WEBKIT': 'bundled'}, {'IMMAGE_WEBKIT': 'system'}):
+            with self.subTest(env=env):
+                if env['IMMAGE_WEBKIT'] == 'system':
+                    (self.app / 'usr/lib/gstreamer-1.0').mkdir(parents=True, exist_ok=True)
+                result = self.run_launcher(GST_PLUGIN_PATH='/host/gst', **env)
+                self.assertIn('GST=<unset|unset|/host/gst|unset|unset>', result.stdout)
 
     def test_bad_override(self):
         result = self.run_launcher(IMMAGE_WEBKIT='invalid')
