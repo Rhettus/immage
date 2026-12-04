@@ -29,21 +29,20 @@ inverted, or do the job the print now does, so a converted negative turns
 them off:
 
 - Exposure, Blacks and Profile (exposure and the tone mapper, AgX or sigmoid)
-- Dehaze (haze removal)
 
 They are greyed out, marked "set in Negative". The panel's own Exposure,
 White Point, Blacks and Neutral Highlights stand in for them.
 
-Basic's Temp, Tint and Whites keep working, but on the converted picture:
-while a photo is converted, those three sliders show and edit the Adjust
-step's own Temp, Tint and Whites (the same values, with the converted
-picture's ranges), and Basic's Auto and eyedropper balance the converted
+Basic's Temp, Tint, Whites and Dehaze keep working, but on the converted
+picture: while a photo is converted, those four sliders show and edit the
+Adjust step's own Temp, Tint, Whites and Dehaze (the same values, with the
+converted picture's ranges), and Basic's Auto and eyedropper balance the converted
 picture. The Kelvin white balance presets are not offered. Converting resets
 Basic's Whites to 0, so a value set before converting does not stay on,
 unseen; Turn Off Conversion does not bring it back, but Undo does. Copying
-Basic's White Balance or Tone from a converted photo copies the negative's
-values, and pasting Basic's values onto a converted photo sets the negative's
-Whites and leaves its Temp and Tint alone.
+Basic's White Balance, Tone or Presence from a converted photo copies the
+negative's values, and pasting Basic's values onto a converted photo sets the
+negative's Whites and Dehaze and leaves its Temp and Tint alone.
 
 Contrast and Saturation keep working, on color balance rgb, and
 Highlights and Shadows on shadows and highlights: modules that run after
@@ -77,7 +76,10 @@ The steps are:
 7. **Adjust**: post-conversion tools, in three sub-sections. **White
    Balance** has Temp and Tint sliders, an **Auto** button and an
    eyedropper, described below. **Tone** has Highlights, Shadows and Whites,
-   and **Presence** has Contrast, Saturation and Vibrance. Highlights,
+   and **Presence** has Contrast, Dehaze, Saturation and Vibrance. Dehaze
+   works on the converted picture after its white balance: positive values
+   add depth and color, with darker shadows, and negative values soften the
+   print with a light haze. Highlights,
    Shadows, Contrast, Saturation and Vibrance are Basic's own sliders: a
    change here shows in Basic and the other way round. The summary lists
    what you have changed, or "As converted".

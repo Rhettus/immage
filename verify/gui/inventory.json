@@ -5467,6 +5467,17 @@
               "step": 1,
               "nonlinear": false,
               "status": "pending"
+            },
+            {
+              "id": "neg_dehaze",
+              "label": "Dehaze",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
             }
           ]
         }

@@ -88,7 +88,7 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
     delete clip.values.neg_temp;
     delete clip.values.neg_tint;
   }
-  // a converted negative's Temp, Tint and Whites are its own: copy those, not the
+  // a converted negative's routed controls (NEG_ROUTED) are its own: copy those, not the
   // Basic values beneath, which are not shown and mean something else
   if (values.neg_on === 1) {
     for (const [id, neg] of Object.entries(NEG_ROUTED)) {

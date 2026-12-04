@@ -1674,6 +1674,20 @@ export const modules: ModuleMap[] = [
     },
     enabled: (v) => v.neg_on === 1 && (v.neg_temp !== 0 || v.neg_tint !== 0),
   },
+  // the Negative panel's Dehaze (Adjust): a haze removal instance after the
+  // white balance's, so it estimates the haze on the balanced print. the one
+  // ahead of negadoctor would work on the film (NEG_OFF). on only while the
+  // photo is converted; turning the conversion off keeps the setting,
+  // switched off (`gate`). `after` lists the white balance first, so the
+  // order is the same whichever instance the photo gets first
+  {
+    op: "hazeremoval#negative", keepOn: false, after: "channelmixerrgb#negative,negadoctor", gate: "neg_on",
+    controls: ["neg_dehaze"],
+    fields: ["strength"],
+    read: (p) => ({ neg_dehaze: p.strength / 0.01 }),
+    write: (v): Params => ({ strength: v.neg_dehaze * 0.01 }),
+    enabled: (v) => v.neg_on === 1 && v.neg_dehaze !== 0,
+  },
   // the Negative panel's Whites (Adjust): highlights brilliance at the mask's
   // scale on a color balance rgb instance of its own, after the white
   // balance's, as a converted negative has no tone mapper for Basic's Whites.
@@ -1681,7 +1695,8 @@ export const modules: ModuleMap[] = [
   // setting. on only while the photo is converted; turning the conversion
   // off keeps the setting, switched off (`gate`)
   {
-    op: "colorbalancergb#negative", keepOn: false, after: "channelmixerrgb#negative,negadoctor", gate: "neg_on",
+    op: "colorbalancergb#negative", keepOn: false, after: "hazeremoval#negative,channelmixerrgb#negative,negadoctor",
+    gate: "neg_on",
     controls: ["neg_whites"],
     fields: ["brilliance_highlights"],
     read: (p) => ({ neg_whites: p.brilliance_highlights / LOCAL_WHITES_BRILLIANCE }),
@@ -1717,10 +1732,11 @@ export const NEG_OFF = new Set(["channelmixerrgb", "exposure", "exposure#compens
 export const NEG_OFF_UNMAPPED = new Set(["filmicrgb", "basecurve"]);
 // Basic's sliders on those modules, greyed on a negative; Contrast,
 // Saturation, Highlights and Shadows move to modules after it (NEG_CHOICES)
-export const NEG_GREYED = new Set(["exposure", "blacks", "dehaze", "profile"]);
-// Basic's Temp, Tint and Whites edit the negative's own controls while the photo is converted
-// (the Negative panel's Adjust step): same labels, the negative control's range and format
-export const NEG_ROUTED: Record<string, string> = { temp: "neg_temp", tint: "neg_tint", whites: "neg_whites" };
+export const NEG_GREYED = new Set(["exposure", "blacks", "profile"]);
+// Basic's Temp, Tint, Whites and Dehaze edit the negative's own controls while the photo is
+// converted (the Negative panel's Adjust step): same labels, the negative control's range and format
+export const NEG_ROUTED: Record<string, string> = { temp: "neg_temp", tint: "neg_tint", whites: "neg_whites",
+                                                    dehaze: "neg_dehaze" };
 
 // a film simulation turns off the tone mappers, whose part spektrafilm's
 // print and scan take; exposure and color calibration stay, as the film
@@ -2179,6 +2195,8 @@ export const panels: Panel[] = [
         { ...lr("neg_tint", "Tint", { min: -NEGATIVE_WB_RANGE, max: NEGATIVE_WB_RANGE }), track: "linear-gradient(90deg, #4caf50, #e8e3d0, #d05fd0)" },
         // Basic's Whites on a converted negative has no tone mapper to drive
         lr("neg_whites", "Whites"),
+        // Basic's Dehaze on a converted negative: the one before negadoctor works on the film
+        lr("neg_dehaze", "Dehaze"),
       ],
     }],
   },
@@ -2229,16 +2247,17 @@ export const mapOf = new Map(modules.flatMap((m) => m.controls.map((id) => [id, 
 // the negative's own Whites. The share (whites_brilliance) has no effect at 0
 export const NEG_CONVERT_RESETS: [string, number][] = [["whites", 0]];
 
-// A photo that ends up converted takes Basic's Temp, Tint and Whites as the
-// negative's own: Kelvin Temp and Tint mean nothing there and are dropped, Whites
-// moves to neg_whites unless the clip carries it. Converting by paste also resets
+// A photo that ends up converted takes Basic's Temp, Tint, Whites and Dehaze as
+// the negative's own: Kelvin Temp and Tint mean nothing there and are dropped,
+// Whites and Dehaze move to neg_whites and neg_dehaze unless the clip carries them. Converting by paste also resets
 // the base Whites, which would stack unseen on the negative's (NEG_CONVERT_RESETS).
 export function routeForNegative(values: Values, wasConverted: boolean): Values {
   const converted = (values.neg_on ?? (wasConverted ? 1 : 0)) === 1;
   if (!converted) return values;
   const out = { ...values };
   if ("whites" in out && !("neg_whites" in out)) out.neg_whites = out.whites;
-  delete out.temp; delete out.tint; delete out.whites; delete out.whites_brilliance;
+  if ("dehaze" in out && !("neg_dehaze" in out)) out.neg_dehaze = out.dehaze;
+  delete out.temp; delete out.tint; delete out.whites; delete out.whites_brilliance; delete out.dehaze;
   if (!wasConverted) for (const [id, v] of NEG_CONVERT_RESETS) out[id] = v;
   return out;
 }

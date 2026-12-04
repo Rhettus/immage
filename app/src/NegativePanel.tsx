@@ -36,10 +36,11 @@ export function negAdvancedIds(values: Record<string, number>): string[] {
 }
 
 // Basic's own controls, shared with it: Contrast, Saturation, Vibrance and
-// Highlights/Shadows already run after negadoctor (NEG_CHOICES); Whites is
-// the Negative's own (neg_whites), as Basic's has no tone mapper to drive
+// Highlights/Shadows already run after negadoctor (NEG_CHOICES); Whites and
+// Dehaze are the Negative's own (neg_whites, neg_dehaze), as Basic's Whites
+// has no tone mapper to drive and its Dehaze works on the film
 const TONE_IDS = ["highlights", "shadows", "neg_whites"];
-const PRESENCE_IDS = ["contrast", "saturation", "vibrance"];
+const PRESENCE_IDS = ["contrast", "neg_dehaze", "saturation", "vibrance"];
 
 export function NegativePanel({ photo, raw, values, disabled, converted, picking, busy, hasArea, note, renderControl,
                                 onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer }: {

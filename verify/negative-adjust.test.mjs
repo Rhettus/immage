@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // the Negative panel's Whites (neg_whites) is brilliance_highlights on a color
-// balance rgb instance of its own, after the white balance's, so Basic's
-// Whites and its module are left as they are
+// balance rgb instance of its own, and its Dehaze (neg_dehaze) a haze removal
+// instance, both after the white balance's, so Basic's Whites and Dehaze and
+// their modules are left as they are
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire, registerHooks } from 'node:module';
@@ -34,8 +35,23 @@ test('neg_whites has a color balance rgb instance of its own, after the white ba
   assert.deepEqual(m.controls, ['neg_whites']);
   assert.equal(m.gate, 'neg_on');
   assert.deepEqual(m.fields, ['brilliance_highlights']);
-  assert.equal(m.after, 'channelmixerrgb#negative,negadoctor');
+  assert.equal(m.after, 'hazeremoval#negative,channelmixerrgb#negative,negadoctor');
   assert.ok(!M.mapsFor('colorbalancergb').some((x) => x.controls.includes('neg_whites')));
+});
+
+test('neg_dehaze has a haze removal instance of its own, after the white balance', () => {
+  const [m, ...rest] = M.mapsFor('hazeremoval#negative');
+  assert.equal(rest.length, 0);
+  assert.deepEqual(m.controls, ['neg_dehaze']);
+  assert.equal(m.gate, 'neg_on');
+  assert.equal(m.after, 'channelmixerrgb#negative,negadoctor');
+  assert.deepEqual(m.write({ neg_dehaze: 20 }, {}, {}), { strength: 0.2 });
+  assert.equal(Math.round(m.read({ strength: -0.3 }, {}, {}, {}).neg_dehaze), -30);
+  assert.ok(m.enabled({ neg_on: 1, neg_dehaze: 20 }));
+  assert.ok(!m.enabled({ neg_on: 0, neg_dehaze: 20 }));
+  assert.ok(!m.enabled({ neg_on: 1, neg_dehaze: 0 }));
+  // the base instance, ahead of negadoctor, stays off on a converted negative
+  assert.ok(M.NEG_OFF.has('hazeremoval') && !M.NEG_OFF.has('hazeremoval#negative'));
 });
 
 test('neg_whites writes only its own instance, at the mask scale', () => {
@@ -62,7 +78,7 @@ test("Basic's Whites ignores the conversion", () => {
 });
 
 test('the Adjust step shows only controls whose module the conversion keeps', () => {
-  for (const id of ['highlights', 'shadows', 'contrast', 'saturation', 'vibrance', 'neg_whites']) {
+  for (const id of ['highlights', 'shadows', 'contrast', 'saturation', 'vibrance', 'neg_whites', 'neg_dehaze']) {
     assert.ok(M.controlById.has(id), id);
   }
   const v = { ...M.NEG_CHOICES };
@@ -71,10 +87,10 @@ test('the Adjust step shows only controls whose module the conversion keeps', ()
   assert.ok(!M.choiceShows('saturation', { mod_saturation: 2 }));
 });
 
-test('Basic routes Temp, Tint and Whites to the negative while converted', () => {
-  assert.deepEqual(M.NEG_ROUTED, { temp: 'neg_temp', tint: 'neg_tint', whites: 'neg_whites' });
+test('Basic routes Temp, Tint, Whites and Dehaze to the negative while converted', () => {
+  assert.deepEqual(M.NEG_ROUTED, { temp: 'neg_temp', tint: 'neg_tint', whites: 'neg_whites', dehaze: 'neg_dehaze' });
   for (const id of Object.keys(M.NEG_ROUTED)) assert.ok(!M.NEG_GREYED.has(id), id);
-  for (const id of ['exposure', 'blacks', 'dehaze', 'profile']) assert.ok(M.NEG_GREYED.has(id), id);
+  for (const id of ['exposure', 'blacks', 'profile']) assert.ok(M.NEG_GREYED.has(id), id);
   const on = { neg_on: 1 }, off = { neg_on: 0 };
   for (const [id, neg] of Object.entries(M.NEG_ROUTED)) {
     const c = M.controlById.get(id), r = M.routedControl(c, on);
@@ -94,11 +110,11 @@ test('converting resets Basic Whites', () => {
 
 test('a paste onto a converted photo uses the negative values and resets Whites on conversion', async () => {
   const { routeForNegative } = M;
-  const plain = { temp: 5000, tint: 3, whites: 20, exposure: 1 };
+  const plain = { temp: 5000, tint: 3, whites: 20, dehaze: 15, exposure: 1 };
   assert.equal(routeForNegative(plain, false), plain);
   const onto = routeForNegative(plain, true);
-  assert.deepEqual(onto, { exposure: 1, neg_whites: 20 });
-  assert.deepEqual(routeForNegative({ ...plain, neg_whites: 7 }, true), { exposure: 1, neg_whites: 7 });
+  assert.deepEqual(onto, { exposure: 1, neg_whites: 20, neg_dehaze: 15 });
+  assert.deepEqual(routeForNegative({ ...plain, neg_whites: 7, neg_dehaze: 4 }, true), { exposure: 1, neg_whites: 7, neg_dehaze: 4 });
   const conv = routeForNegative({ neg_on: 1, neg_whites: 7, whites: 30 }, false);
   assert.equal(conv.whites, 0);
   assert.equal(conv.neg_whites, 7);
