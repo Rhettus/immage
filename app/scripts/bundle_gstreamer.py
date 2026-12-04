@@ -3,7 +3,7 @@
 """Bundle GStreamer's plugins into the AppDir, for the bundled WebKit.
 
 The bundled WebKit links the GStreamer and GLib of the build system (Ubuntu
-22.04). Plugins built for a newer GStreamer or GLib, as on the hosts the
+22.04, with GStreamer 1.24 from the savoury PPA on x86-64). Plugins built for a newer GStreamer or GLib, as on the hosts the
 AppImage runs on, need functions those libraries lack: they fail to load,
 videos show no frame and the player stalls. The launcher points the bundled
 runtime at these plugins only (appimage-launcher.sh), so they come from the
@@ -27,7 +27,8 @@ PLUGINS = [
     # gstreamer1.0: queue, identity, fakesink, filesrc, typefind
     'coreelements',
     # plugins-base: playbin, decodebin, parsebin, appsink, the converters, GL
-    'playback', 'typefindfunctions', 'app', 'videoconvert', 'videoscale',
+    # (videoconvert and videoscale are one videoconvertscale plugin from 1.22)
+    'playback', 'typefindfunctions', 'app', ('videoconvertscale', 'videoconvert videoscale'),
     'audioconvert', 'audioresample', 'volume', 'opengl', 'rawparse', 'pbtypes',
     'videorate', 'audiorate', 'ogg', 'vorbis', 'opus', 'theora', 'alsa',
     # plugins-good: autoaudiosink, scaletempo, the camera containers, sound
@@ -87,11 +88,20 @@ def bundle(appdir, libav):
     helpers = appdir / 'usr/libexec/gstreamer-1.0'
     shutil.rmtree(plugins, ignore_errors=True)
     shutil.rmtree(helpers, ignore_errors=True)
-    missing = [n for n in PLUGINS if not (sources / f'libgst{n}.so').is_file()]
+    names, missing = [], []
+    for entry in PLUGINS:
+        # an entry is a plugin, or alternative sets of plugins across versions
+        choices = [c.split() for c in entry] if isinstance(entry, tuple) else [[entry]]
+        found = next((c for c in choices
+                      if all((sources / f'libgst{n}.so').is_file() for n in c)), None)
+        if found:
+            names += found
+        else:
+            missing.append(' or '.join(' '.join(c) for c in choices))
     if missing or not scanner.is_file():
         raise SystemExit(f'GStreamer runtime packages missing on the build system: '
                          f'{", ".join(missing) or scanner}')
-    for name in PLUGINS:
+    for name in names:
         copy(sources / f'libgst{name}.so', plugins / f'libgst{name}.so')
     copy(scanner, helpers / 'gst-plugin-scanner')
     copy(libav / 'gstreamer-1.0/libgstlibav.so', plugins / 'libgstlibav.so')
@@ -117,7 +127,7 @@ def bundle(appdir, libav):
                        check=True)
     subprocess.run(['patchelf', '--set-rpath', '$ORIGIN/../../lib',
                     str(helpers / 'gst-plugin-scanner')], check=True)
-    print(f'bundled {len(PLUGINS) + len(BAD_PLUGINS) + 1} GStreamer plugins', file=sys.stderr)
+    print(f'bundled {len(names) + len(BAD_PLUGINS) + 1} GStreamer plugins', file=sys.stderr)
 
 
 if __name__ == '__main__':
