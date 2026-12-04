@@ -53,14 +53,21 @@ def triplet():
     return f'{machine}-linux-gnu'
 
 
-def linuxdeploy():
+def linuxdeploy(appdir):
+    """The linuxdeploy Tauri bundled the AppDir with.
+
+    Tauri 2.13 copies it into the bundle's tools folder, beside the AppDir;
+    older releases kept it directly in the tauri cache folder.
+    """
     if os.environ.get('LINUXDEPLOY'):
         return os.environ['LINUXDEPLOY']
     cache = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'tauri'
-    found = sorted(p for p in cache.glob('linuxdeploy-*.AppImage') if 'plugin' not in p.name)
-    if not found:
-        raise SystemExit(f'no linuxdeploy in {cache}: run the Tauri AppImage build first')
-    return str(found[-1])
+    for folder in (appdir.parent / 'tools', cache):
+        found = sorted(p for p in folder.glob('linuxdeploy-*.AppImage') if 'plugin' not in p.name)
+        if found:
+            return str(found[-1])
+    raise SystemExit(f'no linuxdeploy in {appdir.parent / "tools"} or {cache}: '
+                     'run the Tauri AppImage build first')
 
 
 def bad_files(work):
@@ -117,7 +124,7 @@ def bundle(appdir, libav):
     deps = [str(plugins), str(helpers)] + [str(appdir / 'usr/lib' / n) for n in own]
     # plugins-bad's and FFmpeg's libraries are only in the AppDir
     env = os.environ | {'LD_LIBRARY_PATH': str(appdir / 'usr/lib')}
-    subprocess.run([linuxdeploy(), '--appdir', str(appdir),
+    subprocess.run([linuxdeploy(appdir), '--appdir', str(appdir),
                     *(f'--deploy-deps-only={d}' for d in deps)], check=True, env=env)
     # Resolve from the AppDir's library folder, as linuxdeploy's own plugin does.
     for plugin in plugins.glob('*.so'):
