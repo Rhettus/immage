@@ -43,6 +43,14 @@ Bug fixes
 - The Linux ARM64 AppImage now starts. It used to close at launch with an
   error that its engine could not start.
 
+## 0.49.1
+
+Bug fixes
+
+- **AI model downloads:** Installing an AI model (denoise, upscale or object
+  masks) for the first time failed after darktable republished its models;
+  installs work again.
+
 ## 0.49.0
 
 Improvements
