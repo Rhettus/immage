@@ -2,8 +2,8 @@
 // The Negative panel's steps after the profiles: Crop & Straighten and Adjust
 // in their places and locked until the border is picked; the note after the
 // border pick; a crop on a converted negative setting its photo area and
-// balancing once, in one undo step with the crop; Adjust's Temp and Whites
-// moving the photo and sharing Basic's rows; and the settings surviving
+// balancing once, in one undo step with the crop; Adjust's Temp, Whites and
+// Dehaze moving the photo and sharing Basic's rows; and the settings surviving
 // Turn Off Conversion and a new border pick. Values are read from the slider
 // inputs and step texts, the render from the viewer's canvas.
 import assert from 'node:assert/strict';
@@ -23,7 +23,8 @@ const value = async (t, id, scope = '.negative') =>
 // Adjust's sliders are mounted while its step is open
 const adjustValues = async t => {
   await openStep(t, '.negative', 'adjust');
-  return { temp: await value(t, 'neg_temp'), tint: await value(t, 'neg_tint'), whites: await value(t, 'neg_whites') };
+  return { temp: await value(t, 'neg_temp'), tint: await value(t, 'neg_tint'), whites: await value(t, 'neg_whites'),
+           dehaze: await value(t, 'neg_dehaze') };
 };
 // drag a slider's thumb from where it is by `by` of its range
 async function nudge(t, id, by) {
@@ -133,6 +134,19 @@ export async function negativeSteps(t) {
   const brighter = await settledPhoto(t, p => p.hash !== warmed.hash);
   await t.evidence('whites');
 
+  // Dehaze in Adjust changes the photo and is Basic's Dehaze row, not greyed
+  const dehaze = await nudge(t, 'neg_dehaze', .15);
+  const dehazed = await settledPhoto(t, p => p.hash !== brighter.hash);
+  await t.evidence('dehaze');
+  await openTool(t, 'adjust');
+  await expandSections(t, basic);
+  const hazeRow = `${basic} ${rangeSelector('neg_dehaze')}`;
+  await until(() => t.driver.observe(s => !!document.querySelector(s), hazeRow), 'Basic Dehaze row edits the negative');
+  const hazeShown = await t.driver.observe(inspect, hazeRow);
+  assert(!hazeShown.disabled, 'Basic Dehaze is not greyed on a converted negative');
+  assert.equal(Number(hazeShown.value), dehaze, 'Basic and Adjust show the same Dehaze');
+  await openNegative(t);
+
   // turning the conversion off keeps the settings for turning it back on
   await openStep(t, '.negative', 'export');
   await textButton(t, '.positive-foot', 'Turn Off Conversion');
@@ -143,6 +157,8 @@ export async function negativeSteps(t) {
   const back = await adjustValues(t);
   assert(Math.abs(back.temp - temp) < .5, `Temp kept through turn off and on (${temp} then ${back.temp})`);
   assert.equal(back.whites, whites, 'Whites kept through turn off and on');
+  assert.equal(back.dehaze, dehaze, 'Dehaze kept through turn off and on');
   await t.evidence('turned-back-on');
-  t.measure({ name: 'negative-steps', temp, whites, back, hashes: [baseline.hash, first.hash, cropped.hash, warmed.hash, brighter.hash] });
+  t.measure({ name: 'negative-steps', temp, whites, dehaze, back,
+              hashes: [baseline.hash, first.hash, cropped.hash, warmed.hash, brighter.hash, dehazed.hash] });
 }
