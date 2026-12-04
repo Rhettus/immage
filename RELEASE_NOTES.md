@@ -33,6 +33,12 @@ Improvements
   Photo names the profile it uses, and the Profiles step suggests linear
   Rec2020 for camera scans.
 
+Bug fixes
+
+- A mask's Dehaze on a converted negative now works on the positive picture.
+  It used to work on the film before the conversion, where its result did
+  not match what Dehaze does elsewhere.
+
 ## 0.49.0
 
 Improvements

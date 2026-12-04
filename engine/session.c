@@ -29,8 +29,15 @@ static void _follow(dt_engine_follower_t *f, const dt_dev_pixelpipe_change_t fla
   f->pending = f->pending ? f->pending | flags | DT_DEV_PIPE_SYNCH : flags;
 }
 
-void session_changed(const dt_dev_pixelpipe_change_t flags)
+void session_changed(dt_dev_pixelpipe_change_t flags)
 {
+  // a conversion turned on or off, by a set, an undo or a paste, takes the
+  // masks' Dehaze across negadoctor with it
+  if(masks_place_haze())
+  {
+    _s.iop_gen++;
+    flags |= DT_DEV_PIPE_REMOVE;
+  }
   if(!_s.pipeless)
   {
     _s.pipe.changed |= flags;
@@ -549,6 +556,8 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   masks_repair_brushes();
   // load_image reads the history but does not replay it into module params
   dt_dev_pop_history_items_ext(&_s.dev, _s.dev.history_end);
+  // an edit saved before a converted negative's mask Dehaze ran on the print
+  masks_place_haze();
   if(pipeless)
   {
     dt_ioppr_resync_modules_order(&_s.dev);

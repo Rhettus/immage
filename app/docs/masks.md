@@ -258,7 +258,9 @@ identifies settings Simple cannot display. Copying or duplicating a mask with
 its adjustments includes those edits too.
 
 Modules that need an earlier processing stage, including noise reduction and
-haze removal, keep their normal position in darktable's pipeline. Other
+haze removal, keep their normal position in darktable's pipeline. On a
+converted negative, a mask's Dehaze runs after the conversion instead, on the
+positive picture, and moves back when the conversion is turned off. Other
 eligible modules use the mask's adjustment position; modules later in the
 pipeline keep their later position.
 

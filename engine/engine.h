@@ -504,6 +504,8 @@ dt_masks_form_t *masks_instance_group(const dt_iop_module_t *m);
 const char *masks_instance_owner(const dt_iop_module_t *m);
 dt_iop_module_t *masks_named_instance(const char *op, const char *name, const gboolean anchored,
                                       char **err);
+// a mask's Dehaze runs after a negative's conversion while it is on
+gboolean masks_place_haze(void);
 void masks_invalidate_from(const int order, const char *why);
 gboolean masks_mask(const char *name, JsonArray *shapes, char **err);
 // one-point brush strokes, which an older Immage saved, get a second point

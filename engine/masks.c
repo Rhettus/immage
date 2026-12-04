@@ -369,7 +369,8 @@ dt_iop_module_t *masks_named_instance(const char *op, const char *name, const gb
   // camera's data where it normally runs, and haze removal, whose ambient
   // light estimate goes negative on the exposed values after the anchor,
   // which leaves a positive strength nothing to remove (hazeremoval.c,
-  // t_min)
+  // t_min). a converted negative's haze removal goes after it after all
+  // (masks_place_haze(), from session_changed())
   dt_iop_module_t *anchor = dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0);
   if(anchored && anchor && m->iop_order < anchor->iop_order && g_strcmp0(op, "denoiseprofile")
      && g_strcmp0(op, "hazeremoval")
@@ -394,6 +395,44 @@ dt_iop_module_t *masks_named_instance(const char *op, const char *name, const gb
   _s.iop_gen++;
   session_changed(DT_DEV_PIPE_REMOVE);
   return m;
+}
+
+// a mask's haze removal runs ahead of the anchor (masks_named_instance()),
+// which on a converted negative is the film, before negadoctor inverts it.
+// while negadoctor is on, the masks' instances run after the anchor instead,
+// on the print, whose values keep the ambient light estimate positive as the
+// Negative panel's Dehaze does (manifest.ts, hazeremoval#negative); turning
+// the conversion off moves them back after the base instance. they move
+// together, in pipe order, so the shared ones stay ahead of a mask's own.
+// returns whether any moved
+gboolean masks_place_haze(void)
+{
+  const dt_iop_module_t *neg = dt_iop_get_module_by_op_priority(_s.dev.iop, "negadoctor", 0);
+  const gboolean converted = neg && neg->enabled;
+  dt_iop_module_t *anchor = dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0);
+  dt_iop_module_t *base = dt_iop_get_module_by_op_priority(_s.dev.iop, "hazeremoval", 0);
+  if(!anchor || !base) return FALSE;
+  GList *haze = NULL;
+  gboolean wrong = FALSE;
+  for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *m = l->data;
+    if(m == base || g_strcmp0(m->op, "hazeremoval") || !masks_instance_owner(m)) continue;
+    haze = g_list_prepend(haze, m);
+    wrong |= converted ? m->iop_order < anchor->iop_order : m->iop_order > anchor->iop_order;
+  }
+  haze = g_list_reverse(haze);
+  gboolean moved = FALSE;
+  dt_iop_module_t *prev = converted ? anchor : base;
+  for(GList *l = wrong ? haze : NULL; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *m = l->data;
+    if(dt_ioppr_check_can_move_after_iop(_s.dev.iop, m, prev) && dt_ioppr_move_iop_after(&_s.dev, m, prev))
+      moved = TRUE;
+    prev = m;
+  }
+  g_list_free(haze);
+  return moved;
 }
 
 // darktable's brush renders a stroke of one point over the whole image: its
