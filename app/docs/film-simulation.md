@@ -16,11 +16,17 @@ Zone System.
 
 The film and paper measurements are not part of Immage. If they are not on
 your computer yet, the panel's first step, **Convert**, holds **Download Film
-Data**. The download is about 12 MB and happens once. The step shows its
+Data**. The step shows its
 progress, with **Cancel** while it runs and **Try Again** if it fails. The
 data is saved in darktable's own data folder
 (`~/.local/share/darktable/spektrafilm` on Linux), so darktable on the same
 computer uses the same copy, and so does a copy you installed there by hand.
+
+If data is already installed, choose **Check for Film Data Updates** at the
+bottom of the Film Simulation panel. If a newer compatible pack is available,
+the button offers it for download. It installs beside your existing packs.
+New edits use the newest downloaded pack by default. A manually installed
+pack or a configured default takes priority.
 
 New edits record the data pack they use. When you reopen an edit, the film
 and paper lists follow the pack darktable resolves for that edit. If the

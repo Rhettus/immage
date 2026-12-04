@@ -5956,6 +5956,7 @@ export default function App() {
   const sfStocks = sfStockList?.photo === current && sfStockList.packKey === sfPackKey ? sfStockList.stocks : null;
   sfStocksRef.current = sfStocks;
   const [sfFetch, setSfFetch] = useState<FetchStatus | null>(null);
+  const [sfChecking, setSfChecking] = useState(false);
   const [exclusive, setExclusive] = useState<{ title: string; body: string; go: () => void } | null>(null);
   const [tmWarning, setTmWarning] = useState<ToneMapperGuardRequest | null>(null);
   // Advanced mode's Module order dialog, closed with the photo it was opened on
@@ -5978,6 +5979,12 @@ export default function App() {
     });
     return () => { active = false; };
   }, [current, filmView, sfDownloadDone, sfEnabled, sfPackKey, t]);
+  const sfPackDir = sfStocks?.pack?.dir;
+  useEffect(() => {
+    if (!filmView || !sfPackDir) return;
+    previews.current!.invalidate();
+    requestTiles();
+  }, [filmView, sfPackDir]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (sfFetch?.state !== "running") return;
     const t = window.setTimeout(() => {
@@ -5991,11 +5998,16 @@ export default function App() {
     }, 400);
     return () => window.clearTimeout(t);
   }, [sfFetch]);
-  const sfDownload = () => void commands.spektraFetch("start").then((f) =>
-    setSfFetch(f.started === false && f.state !== "running"
-      ? { ...f, state: "failed", message: f.message || "downloads are turned off in darktable's settings" } : f))
-    .catch((e) => setSfFetch({ state: "failed", message: `${e}`, progress: -1 }));
-  const sfCancel = () => void commands.spektraFetch("cancel").then(setSfFetch);
+  const sfFetchAction = (action: "check" | "start" | "update") => {
+    setSfChecking(action === "check");
+    setSfFetch({ state: "running", message: "", progress: -1 });
+    void commands.spektraFetch(action).then((f) =>
+      setSfFetch(f.started === false && f.state !== "running"
+        ? { ...f, state: "failed", message: t("fields.film.dataRequestUnavailable") } : f))
+      .catch((e) => setSfFetch({ state: "failed", message: `${e}`, progress: -1 }));
+  };
+  const sfCancel = () => void commands.spektraFetch("cancel").then(setSfFetch)
+    .catch((e) => setStatus(t("app.status.filmDataError", { error: e })));
   // turning a film simulation off: its tools back on the modules
   // Preferences picks
   const sfOffEntries = (s: Session): [string, number][] =>
@@ -8701,7 +8713,8 @@ export default function App() {
           )}
           {rightMode === "film" && !cropping && (
             <FilmPanel darkroomChanged={advancedEdited(filmAdvancedIds(values), values, session.current?.neutral ?? {})} values={values} disabled={!current} on={values.sf_on === 1} stocks={sfStocks} fetch={sfFetch}
-                       onDownload={sfDownload} onCancel={sfCancel} onTurnOn={() => void sfTurnOn()}
+                       checking={sfChecking} onCheck={() => sfFetchAction("check")} onUpdate={() => sfFetchAction("update")}
+                       onDownload={() => sfFetchAction("start")} onCancel={sfCancel} onTurnOn={() => void sfTurnOn()}
                        onPreset={(name) => void sfTurnOn(name)} onFilm={sfFilm} onPaper={sfPaper}
                        preview={(key) => previews.current!.get(key)}
                        onWant={(keys) => { wantedTiles.current = keys; requestTiles(); }} onHover={hoverTile}

@@ -70,7 +70,8 @@ export const filmTileKey = (hash: number) => `film:${hash}`;
 export const paperTileKey = (film: number, pick: number) => `paper:${film}:${pick}`;
 
 export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onCancel, onTurnOn, onPreset,
-                            onFilm, onPaper, renderControl, darkroomChanged, preview, onWant, onHover }: {
+                            checking, onCheck, onUpdate, onFilm, onPaper, renderControl,
+                            darkroomChanged, preview, onWant, onHover }: {
   darkroomChanged: boolean;
   preview: (key: string) => ImageBitmap | undefined;
   onWant: (keys: string[]) => void;
@@ -78,6 +79,7 @@ export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onC
   onHover: (key: string | null) => void;
   values: Record<string, number>; disabled: boolean; on: boolean;
   stocks: Stocks | null; fetch: FetchStatus | null;
+  checking: boolean; onCheck: () => void; onUpdate: () => void;
   onDownload: () => void; onCancel: () => void;
   onTurnOn: () => void; onPreset: (name: string) => void;
   onFilm: (hash: number) => void; onPaper: (pick: number) => void;
@@ -254,6 +256,37 @@ export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onC
     <div className="panel film">
       {on && <div className="film-format">{renderControl(id("film_format_mm"))}</div>}
       <GuidedSteps steps={steps} open={stepOpen} onOpen={setStepOpen} />
+      {hasPack && (
+        <section>
+          {running ? (
+            <>
+              {!checking && <div className="progress"><div className="bar" style={{ width: `${Math.max(0, fetch.progress) * 100}%` }} /></div>}
+              <p className="note-plain" role="status">{checking ? t("fields.film.checkingData") : fetch.message}</p>
+              <button className="btn small" onClick={onCancel}>{t("fields.film.cancel")}</button>
+            </>
+          ) : (
+            <>
+              <button className="btn small" disabled={disabled}
+                      onClick={fetch?.available_version != null ? onUpdate : onCheck}>
+                {fetch?.available_version
+                  ? t("fields.film.downloadDataVersion", { version: fetch.available_version })
+                  : t(fetch?.available_version != null ? "fields.film.downloadUpdate" : "fields.film.checkDataUpdates")}
+              </button>
+              {fetch?.state === "done" && (fetch.available_version == null || checking) && (
+                <p className="note-plain" role="status">
+                  {t(!checking ? "fields.film.dataInstalled" : fetch.available_version == null
+                    ? "fields.film.dataCurrent" : "fields.film.dataUpdateAvailable")}
+                </p>
+              )}
+              {fetch?.state === "failed" && (
+                <p className="note-plain" role="status">
+                  {t(checking ? "fields.film.dataCheckFailed" : "fields.film.downloadFailed", { message: fetch.message })}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      )}
       {credit}
     </div>
   );

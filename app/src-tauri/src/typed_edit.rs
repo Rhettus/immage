@@ -404,6 +404,8 @@ pub struct FilmFetch {
     pub progress: Number,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available_version: Option<String>,
 }
 
 // `module_schema`'s reply: what darktable's introspection says of a module

@@ -22,7 +22,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   [Advanced mode](app/docs/advanced-mode.md) for darktable's own modules.
 - **Make local adjustments** with brushes, gradients, range masks and
   [AI selections](app/docs/masks.md), and [heal, clone and fill](app/docs/heal.md).
-- **Go further** with [film simulation](app/docs/film-simulation.md), negative
+- **Go further** with [film simulation](app/docs/film-simulation.md) and its
+  downloadable film and paper data packs, negative
   conversion, HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
 - **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
   label, pick, keyword, rename, move and [find](app/docs/library.md#find)

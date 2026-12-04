@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Film Simulation data updates:** Check for newer film and paper data from
+  the Film Simulation panel and install it alongside your existing packs.
 - **Crop & Straighten in Negative:** A new step after Border & Photo Area opens
   the Crop tool, so you can crop out the film border and rebate and level the
   frame without leaving the guided steps. When no photo area was picked,

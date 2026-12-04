@@ -538,6 +538,7 @@ export type FilmFetch = {
 	message: string,
 	progress: number,
 	started?: boolean | null,
+	available_version?: string | null,
 };
 
 export type FilmPack = {

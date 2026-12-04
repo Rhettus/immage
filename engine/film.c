@@ -217,14 +217,27 @@ void film_spektra_stocks(JsonBuilder *b)
   g_list_free_full(list, g_free);
 }
 
-// the data pack's download, on spektra_fetch.c's own thread: `action`
-// "start" (the repository's default pack), "cancel" or "status". replies
-// { state: idle, running, done or failed, message, progress (0..1, or -1
-// when unknown), started (for start) }. none of them waits for the network
+// Upstream keeps the last checked pack in memory after installing it.
+static uint32_t _sf_available_update(void)
+{
+  const uint32_t available = sf_fetch_available_pack();
+  char installed[1024];
+  return available && !sf_fetch_pack_dir_for_pack_hash(available, installed, sizeof installed)
+    ? available : 0;
+}
+
+// Drive upstream's asynchronous check or download and report its status.
 gboolean film_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *action = json_object_get_string_member_with_default(req, "action", "status");
-  if(!g_strcmp0(action, "start"))
+  if(!g_strcmp0(action, "check"))
+    engine_add_bool(b, "started", sf_fetch_check_start());
+  else if(!g_strcmp0(action, "update"))
+  {
+    const uint32_t available = _sf_available_update();
+    engine_add_bool(b, "started", available && sf_fetch_start(0u, available));
+  }
+  else if(!g_strcmp0(action, "start"))
   {
     json_builder_set_member_name(b, "started");
     json_builder_add_boolean_value(b, sf_fetch_start(0u, 0u));
@@ -244,6 +257,12 @@ gboolean film_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err)
   engine_add_string(b, "message", msg);
   json_builder_set_member_name(b, "progress");
   json_builder_add_double_value(b, progress);
+  if(state != SF_FETCH_RUNNING && _sf_available_update())
+  {
+    char version[32];
+    sf_fetch_available_version(version, sizeof version);
+    engine_add_string(b, "available_version", version);
+  }
   if(state == SF_FETCH_DONE) _sf_follow_pack();
   return TRUE;
 }
