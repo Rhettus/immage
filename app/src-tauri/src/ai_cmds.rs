@@ -197,18 +197,18 @@ const MODEL_RELEASES: &[ModelRelease] = &[ModelRelease {
     darktable: "5.7.0",
     tag: "nightly-5.7.0",
     models: &[
-        ModelPin { id: "denoise-nafnet", sha256: "027961b3e6d1d4d2ba2d7a412688c0542e6a6e2cf7ec2f8e16030cf0a311fb0a", size: 108413592 },
-        ModelPin { id: "denoise-nind", sha256: "a516197e62681d80ee886f535fa1a45b0f0ef28c3a578f706b71cfce61cfe56e", size: 55008210 },
-        ModelPin { id: "mask-object-sam21-base-plus", sha256: "e953844fd4c0a035422cdb2fe27d7390bce3dbb0c810daefc10170c1a82994e8", size: 308511140 },
-        ModelPin { id: "mask-object-sam21-small", sha256: "2c317a5e7f622f12ab916c1bb248b0383675d8ba6e4bccd3d0c9ddb7decc9ab8", size: 169639526 },
-        ModelPin { id: "mask-object-sam21-tiny", sha256: "6aa57644bed82fcbdc851e17c23dd71f0880a0c4da689c5e560a11834a32f1bb", size: 143293697 },
-        ModelPin { id: "mask-object-segnext-b2hq", sha256: "ab63af19216ad233792dca98087dc9ec7aebe301288f69eed59563d468cfd6f3", size: 422711159 },
-        ModelPin { id: "rawdenoise-nind", sha256: "1a0db3dc4a4db13ce5eee7aa2fed097914be28a3f628dc6071dc6aa8d16377bc", size: 57700134 },
-        ModelPin { id: "upscale-bsrgan", sha256: "b3a96b407a628c5de1618843e9832b872996f24166aad6a849ae9b8532851f33", size: 124072128 },
-        ModelPin { id: "upscale-realplksr", sha256: "b88744faa595bd75f2455bf980d95e8d8f249875c211357c6809bf4e4ecfb1ea", size: 54935127 },
+        ModelPin { id: "denoise-nafnet", sha256: "a21b7ae98a71d0faa7b033414f242fe4fcff1c831ddc2bc7d5624ba10ebc17a6", size: 108413592 },
+        ModelPin { id: "denoise-nind", sha256: "e5de1f541a3b429599444e4b99b505bd984f44d7cb9ed1e23d1187bd910eb988", size: 55008210 },
+        ModelPin { id: "mask-object-sam21-base-plus", sha256: "e0f6d00f8e868a7782a7d6454b13449ad777bb81551a62d21a3a8fed424cd7d3", size: 308511140 },
+        ModelPin { id: "mask-object-sam21-small", sha256: "cc06374f8aa59956e1677b71aa735ffb4d6cc99be744e0833012bdf98dad44ea", size: 169639526 },
+        ModelPin { id: "mask-object-sam21-tiny", sha256: "e40f82db61bdbdbf37e8b043cd90c520a79a7792bcc40f0921ae575b7a154bfe", size: 143293697 },
+        ModelPin { id: "mask-object-segnext-b2hq", sha256: "2c2031eb37833747de3915d8b542b91feaaa804d819ba6d812c9d7f8c46d58df", size: 422711159 },
+        ModelPin { id: "rawdenoise-nind", sha256: "445e009ba9664ff65cf9d57f44a2a93272c6fcf3b876498b50c8bddc432940e8", size: 57700134 },
+        ModelPin { id: "rawdenoise-okeinla", sha256: "a2d2714daf51941764c4d7197f1ee30ed3ebd1f5cd16929f98863e191217def5", size: 108762386 },
+        ModelPin { id: "upscale-bsrgan", sha256: "6534f10a242867f67d6d7425eef29ab93326d938fe7eec9224c3ff0cf27be542", size: 124072128 },
+        ModelPin { id: "upscale-realplksr", sha256: "175898960bfe32bb0b6d9f44aee031ef55457d5b28a66f9e33849c25e838e06e", size: 54935127 },
     ],
 }];
-
 // END scripts/pin_models.py
 
 // where darktable's models are fetched from, and the pins they are held

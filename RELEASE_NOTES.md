@@ -3,6 +3,14 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.49.1
+
+Bug fixes
+
+- **AI model downloads:** Installing an AI model (denoise, upscale or object
+  masks) for the first time failed after darktable republished its models;
+  installs work again.
+
 ## 0.49.0
 
 Improvements
