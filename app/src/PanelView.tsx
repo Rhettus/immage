@@ -4,7 +4,7 @@
 import { AdvancedGroup, type AdvancedEdit, type AdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
 import type { EditMode } from "./Preferences";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
-import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, isModuleSetting, mapOf, mapsWith, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
+import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, isModuleSetting, mapOf, mapsWith, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
 import { Chevron, Collapse } from "./Collapse";
 import { Choice, CurveGraph, OptionPreview, Slider, Toggle, markOnCurve } from "./Controls";
 import { CircleOff, Eye, EyeOff, Grid2x2, MoveHorizontal, MoveVertical, PenLine, Sparkles, WandSparkles } from "lucide-react";
@@ -16,15 +16,14 @@ import { LensPicker } from "./LensPicker";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { PipetteIcon } from "./icons";
 import { PointCurve } from "./PointCurve";
-import { type Preset } from "./Presets";
+import { filmChoices, type Preset } from "./Presets";
 import { SaturationCurve } from "./SaturationCurve";
 import { Snapshot } from "./uiUpdates";
 import { type WB, WB_PRESETS } from "./wb";
 import { bandWeights, useProbe } from "./probe";
-import { channelCurve, curve, isIdentity, curve as paramCurve } from "./tonecurve";
+import { channelCurve, isIdentity, curve as paramCurve } from "./tonecurve";
 import { detailRows, isAdvancedControl } from "./DetailControls";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
 import { panelValues, peekIds } from "./panelValues";
 import { settings } from "./settings";
 import type { ImageEntry } from "./library";
@@ -32,9 +31,13 @@ import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 
 // a preset's values but the photo's modules: the tone mapper, which presets
-// made when it was a slider may hold
-export const presetValues = (p: Preset): Values =>
-  Object.fromEntries(Object.entries(p.values).filter(([id]) => !isModuleSetting(id)));
+// made when it was a slider may hold. a film simulation's tools go on the
+// modules it keeps (filmChoices)
+export const presetValues = (p: Preset): Values => ({
+  ...Object.fromEntries(Object.entries(p.values).filter(([id]) => !isModuleSetting(id))),
+  ...filmChoices(p.values),
+  ...(p.values.sf_on === 1 && p.values.neg_on === 1 ? { neg_on: 0 } : {}),
+});
 
 // the White Balance picker and Lightroom's presets
 export function WBTools({ values, asShot, picking, disabled, onPick, onAuto, onPreset }: {
@@ -288,7 +291,7 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
       : "set in Film Simulation: a film simulation turns the tone mapper off" } : withOptions(c),
     value: values[c.id] ?? c.neutral ?? 0,
     neutral: session?.neutral[c.id] ?? c.neutral ?? 0,
-    disabled: disabled || negative(c) || !mapOf.has(c.id) || (!!c.rawOnly && !session?.raw), onChange: (v: number) => onChange(c, v),
+    disabled: disabled || !controlUsable(c, values, session?.raw), onChange: (v: number) => onChange(c, v),
     values, glow: glowOf(c.id),
     rawOnly: !!c.rawOnly && !!session && !session.raw,
     ...switchProps(c.id),

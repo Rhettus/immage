@@ -11,13 +11,17 @@
 // `search` is what the server and the local index are asked. A row that
 // means the same on both (rating, capture date, RAW) writes both, so the
 // server narrows its pages and `passes` still checks what comes back.
-import { EXPOSURE, NO_FILTER, type Filter } from "./filter";
-import { fileKind } from "./library";
+import { dateOfBound, EXPOSURE, hasCaptureTime, hasGeometry, hasTextQuery, NO_FILTER, type Filter } from "./filter";
+import { fileKind, PICK_KEYWORD } from "./library";
 import { NO_SEARCH, type ImmichSearch } from "./immich";
 
 export type FindState = { search: ImmichSearch; filter: Filter };
 
 export const NO_FIND: FindState = { search: NO_SEARCH, filter: NO_FILTER };
+
+export function immichAlbumFind(id: string): FindState {
+  return { ...NO_FIND, search: { ...NO_SEARCH, source: "immich", library: "all", albumIds: [id] } };
+}
 
 // the Search in choice: the open folder, every indexed folder, the server, or both
 export type SearchIn = "folder" | "library" | "immich" | "both";
@@ -87,7 +91,7 @@ export type Group = "photo" | "camera" | "when" | "immich";
 export const GROUPS: Group[] = ["photo", "camera", "when", "immich"];
 
 export type CategoryKey = "rating" | "edits" | "kinds" | "keywords" | "cameras" | "bodies" | "lenses" | "exposure"
-  | "taken" | "place" | "people" | "albums" | "favorites";
+  | "taken" | "gps" | "geometry" | "metadata" | "place" | "people" | "albums" | "favorites";
 
 // `local`: needs this computer's photos (hidden for Immich-only searches);
 // `immich`: a server field (shown, tagged IMMICH, once Immich is in the
@@ -100,12 +104,15 @@ export const CATEGORIES: Category[] = [
   { key: "rating", group: "photo", only: null },
   { key: "edits", group: "photo", only: "local" },
   { key: "kinds", group: "photo", only: null },
+  { key: "geometry", group: "photo", only: "local" },
   { key: "keywords", group: "photo", only: null },
+  { key: "metadata", group: "photo", only: "local" },
   { key: "cameras", group: "camera", only: null },
   { key: "bodies", group: "camera", only: "local" },
   { key: "lenses", group: "camera", only: null },
   { key: "exposure", group: "camera", only: "local" },
   { key: "taken", group: "when", only: null },
+  { key: "gps", group: "when", only: "local" },
   { key: "place", group: "when", only: "immich" },
   { key: "people", group: "immich", only: "immich" },
   { key: "albums", group: "immich", only: "immich" },
@@ -134,7 +141,8 @@ export const serverPickers = (s: ImmichSearch, immichAvailable: boolean) => {
 export function effectiveFilter(st: FindState, immichAvailable: boolean): Filter {
   if (!serverPickers(st.search, immichAvailable)) return st.filter;
   const f = st.filter;
-  return { ...NO_FILTER, minRating: f.minRating, takenFrom: f.takenFrom, takenTo: f.takenTo, kinds: f.kinds };
+  return { ...NO_FILTER, minRating: f.minRating, takenFrom: dateOfBound(f.takenFrom),
+           takenTo: dateOfBound(f.takenTo), kinds: f.kinds };
 }
 
 // ---- what each category is set to ------------------------------------
@@ -146,9 +154,14 @@ const RAW_ONLY = (kinds: string[]) => kinds.length === 1 && kinds[0] === "RAW";
 // server's), `flags` the named switches. Empty when unset
 export type Setting = {
   stars?: number;
+  unrated?: boolean; noKeywords?: boolean; noMetadataText?: boolean;
+  picked?: boolean;
   rejected?: Filter["rejected"]; edited?: Filter["edited"]; labels?: number; unlabeled?: boolean;
   values?: string[];
   from?: string; to?: string;
+  gps?: Filter["gps"];
+  geometry?: Pick<Filter, "orientations" | "aspectRatios" | "width" | "height" | "minMegapixels" | "maxMegapixels">;
+  textField?: Filter["textField"]; textQuery?: string;
   make?: string; model?: string; lens?: string; country?: string; city?: string;
   flags?: ("favorites" | "raw")[];
 };
@@ -161,17 +174,20 @@ export function settingOf(key: CategoryKey, st: FindState, server: boolean): Set
     case "rating": {
       const stars = f.minRating || s.minRating;
       const local = !server;
-      const on = stars > 0 || (local && (f.rejected !== "all" || f.labels !== 0 || f.unlabeled));
-      return on ? { stars, ...(local ? { rejected: f.rejected, labels: f.labels, unlabeled: f.unlabeled } : {}) } : null;
+      const picked = f.keywords.includes(PICK_KEYWORD);
+      const unrated = local && f.unrated;
+      const on = unrated || stars > 0 || (local && (picked || f.rejected !== "all" || f.labels !== 0 || f.unlabeled));
+      return on ? { stars, unrated, ...(local ? { picked, rejected: f.rejected, labels: f.labels, unlabeled: f.unlabeled } : {}) } : null;
     }
     case "edits":
       return f.edited !== "all" ? { edited: f.edited } : null;
     case "kinds":
       if (server) return s.rawOnly ? { flags: ["raw"] } : null;
       return f.kinds.length ? { values: f.kinds } : null;
-    case "keywords":
-      if (server) return s.tagIds.length ? { values: s.tagIds } : null;
-      return f.keywords.length ? { values: f.keywords } : null;
+    case "keywords": {
+      const values = server ? s.tagIds : f.keywords.filter((keyword) => keyword !== PICK_KEYWORD);
+      return !server && f.noKeywords ? { noKeywords: true } : values.length ? { values } : null;
+    }
     case "cameras":
       if (server) return s.make || s.model ? { make: s.make, model: s.model } : null;
       return f.cameras.length ? { values: f.cameras } : null;
@@ -185,9 +201,18 @@ export function settingOf(key: CategoryKey, st: FindState, server: boolean): Set
       return values.length ? { values } : null;
     }
     case "taken": {
-      const from = f.takenFrom || s.takenFrom, to = f.takenTo || s.takenTo;
+      const from = (server ? dateOfBound(f.takenFrom) : f.takenFrom) || s.takenFrom;
+      const to = (server ? dateOfBound(f.takenTo) : f.takenTo) || s.takenTo;
       return from || to ? { from, to } : null;
     }
+    case "gps":
+      return f.gps !== "any" ? { gps: f.gps } : null;
+    case "geometry": {
+      const { orientations, aspectRatios, width, height, minMegapixels, maxMegapixels } = f;
+      return hasGeometry(f) ? { geometry: { orientations, aspectRatios, width, height, minMegapixels, maxMegapixels } } : null;
+    }
+    case "metadata":
+      return f.noMetadataText ? { noMetadataText: true } : hasTextQuery(f) ? { textField: f.textField, textQuery: f.textQuery.trim() } : null;
     case "place":
       return s.country || s.city ? { country: s.country, city: s.city } : null;
     case "people":
@@ -204,15 +229,19 @@ export function clearCategory(st: FindState, key: CategoryKey): FindState {
   const s = st.search, f = st.filter;
   switch (key) {
     case "rating": return { search: { ...s, minRating: 0 },
-                            filter: { ...f, minRating: 0, rejected: "all", labels: 0, unlabeled: false } };
+                            filter: { ...f, minRating: 0, unrated: false, rejected: "all", labels: 0, unlabeled: false,
+                                      keywords: f.keywords.filter((keyword) => keyword !== PICK_KEYWORD) } };
     case "edits": return { search: s, filter: { ...f, edited: "all" } };
     case "kinds": return { search: { ...s, rawOnly: false }, filter: { ...f, kinds: [] } };
-    case "keywords": return { search: { ...s, tagIds: [] }, filter: { ...f, keywords: [] } };
+    case "keywords": return { search: { ...s, tagIds: [] }, filter: { ...f, noKeywords: false, keywords: f.keywords.filter((keyword) => keyword === PICK_KEYWORD) } };
     case "cameras": return { search: { ...s, make: "", model: "", lens: "" }, filter: { ...f, cameras: [] } };
     case "bodies": return { search: s, filter: { ...f, bodies: [] } };
     case "lenses": return { search: { ...s, lens: "" }, filter: { ...f, lenses: [] } };
     case "exposure": return { search: s, filter: { ...f, ...Object.fromEntries(EXPOSURE.map((k) => [k, []])) } };
     case "taken": return { search: { ...s, takenFrom: "", takenTo: "" }, filter: { ...f, takenFrom: "", takenTo: "" } };
+    case "gps": return { search: s, filter: { ...f, gps: "any" } };
+    case "geometry": return { search: s, filter: { ...f, orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0 } };
+    case "metadata": return { search: s, filter: { ...f, textField: "any", textQuery: "", noMetadataText: false } };
     case "place": return { search: { ...s, country: "", city: "" }, filter: f };
     case "people": return { search: { ...s, personIds: [] }, filter: f };
     case "albums": return { search: { ...s, albumIds: [] }, filter: f };
@@ -231,10 +260,11 @@ export function clearAll(st: FindState): FindState {
 
 // the minimum rating, on the folder filter and the server search alike
 export const setStars = (st: FindState, n: number): FindState =>
-  ({ search: { ...st.search, minRating: n }, filter: { ...st.filter, minRating: n } });
+  ({ search: { ...st.search, minRating: n }, filter: { ...st.filter, minRating: n, unrated: false } });
 
 export const setTaken = (st: FindState, from: string, to: string): FindState =>
-  ({ search: { ...st.search, takenFrom: from, takenTo: to }, filter: { ...st.filter, takenFrom: from, takenTo: to } });
+  ({ search: { ...st.search, takenFrom: dateOfBound(from), takenTo: dateOfBound(to) },
+     filter: { ...st.filter, takenFrom: from, takenTo: to } });
 
 // the file types: the server can narrow only to RAW, so it does when RAW is
 // the one ticked; with others ticked too `passes` sorts the results by name
@@ -259,7 +289,7 @@ export const setRawOnly = (st: FindState, on: boolean): FindState =>
 // the toolbar and the popup set these through the folder Filter; mirror the
 // fields both halves share into the search so the two never disagree
 export function withFilter(st: FindState, f: Filter): FindState {
-  return { filter: f, search: { ...st.search, minRating: f.minRating, takenFrom: f.takenFrom, takenTo: f.takenTo,
+  return { filter: f, search: { ...st.search, minRating: f.minRating, takenFrom: dateOfBound(f.takenFrom), takenTo: dateOfBound(f.takenTo),
                                  rawOnly: RAW_ONLY(f.kinds) } };
 }
 
@@ -273,8 +303,9 @@ export type Chip = { key: CategoryKey; setting: Setting; excludes: "local" | "im
 // local-only fields Immich results cannot be checked against: remoteFieldsKnown
 const dropsImmich = (key: CategoryKey, st: FindState) => {
   const f = st.filter;
-  if (key === "rating") return f.rejected !== "all" || f.labels !== 0 || f.unlabeled;
-  return key === "edits" || key === "bodies" || key === "keywords";
+  if (key === "rating") return f.unrated || f.keywords.includes(PICK_KEYWORD) || f.rejected !== "all" || f.labels !== 0 || f.unlabeled;
+  if (key === "taken") return hasCaptureTime(f);
+  return key === "edits" || key === "bodies" || key === "keywords" || key === "gps" || key === "geometry" || key === "metadata";
 };
 
 export function chips(st: FindState, immichAvailable: boolean): Chip[] {
@@ -305,7 +336,11 @@ function canonical(st: FindState): unknown {
     const v = o[k];
     return [k, Array.isArray(v) ? [...v].sort() : v];
   }));
-  return { search: sort({ ...NO_SEARCH, ...st.search, text: st.search.text.trim() }), filter: sort({ ...NO_FILTER, ...st.filter }) };
+  const textQuery = (st.filter.textQuery ?? "").trim().toLowerCase();
+  return {
+    search: sort({ ...NO_SEARCH, ...st.search, text: st.search.text.trim() }),
+    filter: sort({ ...NO_FILTER, ...st.filter, textQuery, textField: textQuery ? st.filter.textField : "any" }),
+  };
 }
 
 export const sameFind = (a: FindState, b: FindState) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));

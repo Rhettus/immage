@@ -9,8 +9,6 @@
 // the types come from the Rust layer's (spots, spot_source)
 import type { FillSettings, NewSpot as NewSpotShape, Spot } from "./commands";
 export type { Spot };
-export type CircleSpot = Extract<Spot, { type: "circle" }>;
-export type BrushSpot = Extract<Spot, { type: "brush" }>;
 
 // whether a spot copies from a source: heal and clone do, fill and blur
 // (which add retouch's own color or blur) do not
@@ -39,17 +37,33 @@ export const radiusOf = (s: Spot) => (s.type === "circle" ? s.r : s.size / 2);
 // a spot before its source is found
 export type NewSpot = NewSpotShape;
 
-// the settings a photo's fill and blur spots share (one retouch instance in
+// the settings a fill and blur layer's spots share (one retouch instance in
 // darktable): "chromaticity" changes only the color, "normal" color and tone;
 // strength is 0-100; ranges limit it to a color, as a mask's do (masks.ts)
 export type { FillSettings };
 export const DEFAULT_FILL: FillSettings = { blend: "chromaticity", opacity: 100, ranges: [] };
+// the most layers a photo holds (MASKS_FILL_LAYERS in the engine)
+export const FILL_LAYERS = 8;
 
-// the engine keeps heal and clone spots first, then fill and blur ones, so the
-// page does too (a spot is then at the same place in both, whatever the order
-// it was made in)
+// the engine keeps heal and clone spots first, then fill and blur ones by
+// layer, so the page does too (a spot is then at the same place in both,
+// whatever the order it was made in)
 export const orderSpots = (spots: Spot[]): Spot[] =>
-  [...spots.filter((s) => hasSource(s)), ...spots.filter((s) => !hasSource(s))];
+  [...spots.filter((s) => hasSource(s)),
+   ...spots.filter((s) => !hasSource(s)).map((s, i) => ({ s, i }))
+     .sort((a, b) => (a.s.layer ?? 0) - (b.s.layer ?? 0) || a.i - b.i).map(({ s }) => s)];
+
+// the layer a new fill or blur spot goes to: the active one when it is
+// empty or holds only spots of this mode, else the last layer holding only
+// this mode; null when none does, and a new layer is wanted, so that fill
+// and blur, which do not share settings well, keep apart
+export function layerFor(spots: Spot[], layers: number, active: number, mode: Spot["mode"]): number | null {
+  const modes = (k: number) => new Set(spots.filter((s) => !hasSource(s) && (s.layer ?? 0) === k).map((s) => s.mode));
+  const fits = (k: number) => { const m = modes(k); return !m.size || (m.size === 1 && m.has(mode)); };
+  if (active < layers && fits(active)) return active;
+  for (let k = layers - 1; k >= 0; k--) if (modes(k).size === 1 && modes(k).has(mode)) return k;
+  return null;
+}
 
 type RGB = [number, number, number];
 

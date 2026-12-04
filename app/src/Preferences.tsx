@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { currentMemoryBudget, refreshMemoryBudget } from "./memoryBudget";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { keys } from "./keys";
-import { AGX_PROFILE_DEFAULT, PROFILE_GROUPS, PROFILE_OPTIONS } from "./manifest";
+import { PROFILE_GROUPS } from "./manifest";
 import { ThemePrefs } from "./ThemePrefs";
 import { CachePrefs } from "./CachePrefs";
 import { SearchPrefs, ClipPrefs } from "./SearchPrefs";

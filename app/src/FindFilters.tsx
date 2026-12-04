@@ -9,7 +9,7 @@ import { ChevronRight, X } from "lucide-react";
 import type { Named } from "./commands";
 import { bodyLabel, EXPOSURE } from "./filter";
 import { settingOf, type CategoryKey, type Chip, type FindState, type Group } from "./findModel";
-import { chosen, dates, EXPOSURE_LABEL, keyword } from "./FindEditors";
+import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, gpsLabel, keyword, orientationLabel, ratioLabel, textFieldLabel } from "./FindEditors";
 import { formatNumber, t } from "./i18n";
 import { LABEL_COLORS } from "./library";
 
@@ -29,6 +29,9 @@ export function categoryTitle(key: CategoryKey): string {
     case "lenses": return t("library.filters.lens");
     case "exposure": return t("library.filters.exposure");
     case "taken": return t("library.filters.captured");
+    case "gps": return t("library.filters.gps");
+    case "geometry": return t("library.filters.geometry");
+    case "metadata": return t("library.filters.metadataText");
     case "place": return t("library.filters.place");
     case "people": return t("library.filters.people");
     case "albums": return t("library.filters.albums");
@@ -50,14 +53,15 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
     case "rating": {
       const colors = LABEL_COLORS.map((_, k) => k).filter((k) => (v.labels ?? 0) & (1 << k));
       const labels = colors.length + (v.unlabeled ? 1 : 0);
-      return [v.stars ? t("library.find.starsPlus", { n: v.stars, count: formatNumber(v.stars) }) : "",
+      return [v.unrated ? t("library.find.unrated") : v.stars ? t("library.find.starsPlus", { n: v.stars, count: formatNumber(v.stars) }) : "",
+              v.picked ? t("library.filters.picked") : "",
               v.rejected === "hide" ? t("library.filters.hideRejected") : v.rejected === "only" ? t("library.filters.onlyRejected") : "",
               labels === 1 ? (colors.length ? t(`library.menu.label-${["red", "yellow", "green", "blue", "purple"][colors[0]]}`) : t("library.find.noLabel"))
                 : labels ? t("library.find.labelsCount", { n: labels, count: formatNumber(labels) }) : ""].filter(Boolean).join(" · ");
     }
     case "edits": return v.edited === "edited" ? t("library.find.editedOnly") : v.edited === "unedited" ? t("library.find.uneditedOnly") : "";
-    case "kinds": return v.flags?.includes("raw") ? "RAW" : chosen(list);
-    case "keywords": return chosen(list, server ? nameOf(names.tags) : keyword);
+    case "kinds": return v.flags?.includes("raw") ? "RAW" : chosen(list, (kind) => kind === "VIDEO" ? t("library.video.plural") : kind);
+    case "keywords": return v.noKeywords ? t("library.find.noKeywords") : chosen(list, server ? nameOf(names.tags) : keyword);
     case "cameras": return list.length ? chosen(list) : [v.make, v.model].filter(Boolean).join(" ");
     case "bodies": return chosen(list, bodyLabel);
     case "lenses": return list.length ? chosen(list) : v.lens ?? "";
@@ -66,6 +70,17 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
       return set.length === 1 && f[set[0]].length === 1 ? `${set[0] === "iso" ? "ISO " : ""}${f[set[0]][0]}` : set.map((k) => EXPOSURE_LABEL[k]).join(" · ");
     }
     case "taken": return dates(v.from ?? "", v.to ?? "");
+    case "gps": return v.gps ? gpsLabel(v.gps) : "";
+    case "geometry": {
+      const g = v.geometry!;
+      return [
+        ...g.orientations.map(orientationLabel),
+        ...g.aspectRatios.map(ratioLabel),
+        ...(["width", "height", "minMegapixels", "maxMegapixels"] as const).filter((k) => g[k])
+          .map((k) => `${dimensionLabel(k)} ${formatNumber(g[k])}`),
+      ].join(" · ");
+    }
+    case "metadata": return v.noMetadataText ? t("library.find.noMetadataText") : v.textField && v.textQuery ? `${textFieldLabel(v.textField)} · ${v.textQuery}` : "";
     case "place": return [v.city, v.country].filter(Boolean).join(", ");
     case "people": return chosen(list, nameOf(names.people));
     case "albums": return chosen(list, nameOf(names.albums));

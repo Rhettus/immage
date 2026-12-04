@@ -117,6 +117,17 @@ flite1-dev
 libgstreamer1.0-dev
 libgstreamer-plugins-base1.0-dev
 libgstreamer-gl1.0-0
+# The AppImage's video plugins (app/scripts/bundle_gstreamer.py). Only the
+# runtime packages: plugins-bad's files are extracted without installing it,
+# and FFmpeg with gst-libav is built (build_gst_libav.sh), as Ubuntu's FFmpeg
+# packages conflict with the image libraries on ARM64.
+gstreamer1.0-plugins-base
+gstreamer1.0-plugins-good
+meson
+nasm
+gstreamer1.0-gl
+gstreamer1.0-pulseaudio
+gstreamer1.0-alsa
 libseccomp-dev
 bubblewrap
 xdg-dbus-proxy

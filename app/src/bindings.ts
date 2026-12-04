@@ -24,7 +24,6 @@ export const commands = {
 	 */
 	searchAnalysisStatus: () => __TAURI_INVOKE<AnalysisProgress>("search_analysis_status"),
 	searchCacheClear: (rebuild: boolean) => __TAURI_INVOKE<null>("search_cache_clear", { rebuild }),
-	searchModelStatus: () => __TAURI_INVOKE<ModelStatus>("search_model_status"),
 	/**  Diagnostic only. Uses an already opted-in local package, never fetches one. */
 	searchModelProbe: () => __TAURI_INVOKE<ProbeReply>("search_model_probe"),
 	searchModelDownload: (consent: boolean) => __TAURI_INVOKE<null>("search_model_download", { consent }),
@@ -34,17 +33,17 @@ export const commands = {
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
 	points: (points: Value, to: string) => __TAURI_INVOKE<Value>("points", { points, to }),
 	pathKind: (path: string) => __TAURI_INVOKE<string | null>("path_kind", { path }),
+	dragOut: (paths: string[]) => __TAURI_INVOKE<null>("drag_out", { paths }),
 	build: () => __TAURI_INVOKE<BuildInfo>("build"),
 	about: () => __TAURI_INVOKE<AboutInfo>("about"),
 	mapTile: (z: number, x: number, y: number) => __TAURI_INVOKE<ArrayBuffer>("map_tile", { z, x, y }),
-	openImage: (path: string, imgid: number | null) => __TAURI_INVOKE<OpenReply>("open_image", { path, imgid }),
+	openImage: (path: string, imgid: number | null, editOnly: string | null) => __TAURI_INVOKE<OpenReply>("open_image", { path, imgid, editOnly }),
 	closeImage: () => __TAURI_INVOKE<null>("close_image"),
 	history: (saved: boolean | null) => __TAURI_INVOKE<HistoryItem[]>("history", { saved }),
 	moduleState: (op: string, priority: number, enabled: boolean | null, reset: boolean | null, restore: Restore | null, preset: string | null) => __TAURI_INVOKE<ModuleStateReply>("module_state", { op, priority, enabled, reset, restore, preset }),
 	getParams: (modules: { [key in string]: string[] }) => __TAURI_INVOKE<GetReply>("get_params", { modules }),
 	setParams: (edit: ModuleEdit) => __TAURI_INVOKE<null>("set_params", { edit }),
-	sample: (x: number, y: number, area: number[] | null, stage: string | null) => __TAURI_INVOKE<SampleReply>("sample", { x, y, area, stage }),
-	toneKey: () => __TAURI_INVOKE<ToneKeyReply>("tone_key"),
+	sample: (x: number, y: number, area: number[] | null, stage: string | null, layer: number | null) => __TAURI_INVOKE<SampleReply>("sample", { x, y, area, stage, layer }),
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
 	render: (request: RenderRequest) => __TAURI_INVOKE<ArrayBuffer>("render", { request }),
@@ -62,7 +61,7 @@ export const commands = {
 	thumb: (imgid: number, size: number, path: string | null, version: number | null, proof: boolean | null, foreground: boolean | null, preview: PreviewKinds | null, background: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb", { imgid, size, path, version, proof, foreground, preview, background }),
 	thumbThreads: (threads: number) => __TAURI_INVOKE<null>("thumb_threads", { threads }),
 	thumbCached: (path: string, version: number, size: number, preferSource: boolean | null, cameraPreview: boolean | null, editedPreview: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_cached", { path, version, size, preferSource, cameraPreview, editedPreview }),
-	thumbKnown: (path: string, version: number, size: number) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size }),
+	thumbKnown: (path: string, version: number, size: number, morfphoto: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size, morfphoto }),
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
@@ -113,13 +112,14 @@ export const commands = {
 	panoPreview: (job: number, imgids: number[], projection: string) => __TAURI_INVOKE<PanoPreview>("pano_preview", { job, imgids, projection }),
 	panoCanMerge: () => __TAURI_INVOKE<boolean>("pano_can_merge"),
 	mergeCancel: (job: number) => __TAURI_INVOKE<null>("merge_cancel", { job }),
-	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop }),
+	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
 	aiModelReinstall: (id: string) => __TAURI_INVOKE<null>("ai_model_reinstall", { id }),
-	aiMask: (kind: string, range: [number, number] | null, inset: boolean | null, backdrop: boolean | null) => __TAURI_INVOKE<Value>("ai_mask", { kind, range, inset, backdrop }),
+	aiMask: (kind: string, range: [number, number] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_mask", { kind, range, inset, backdrop, pixels }),
 	aiDepth: (size: number) => __TAURI_INVOKE<DepthMap>("ai_depth", { size }),
-	aiDenoise: (path: string, strength: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength }),
-	aiDenoisePreview: (u: number, v: number, size: number) => __TAURI_INVOKE<ArrayBuffer>("ai_denoise_preview", { u, v, size }),
+	dtdataSweep: (imgid: number) => __TAURI_INVOKE<null>("dtdata_sweep", { imgid }),
+	aiDenoise: (path: string, strength: number, imgid: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength, imgid }),
+	aiDenoisePreview: (u: number, v: number, size: number, imgid: number, path: string | null) => __TAURI_INVOKE<ArrayBuffer>("ai_denoise_preview", { u, v, size, imgid, path }),
 	aiAccel: () => __TAURI_INVOKE<AccelProvider[]>("ai_accel"),
 	maskShapes: (name: string, shapes: Value[]) => __TAURI_INVOKE<null>("mask_shapes", { name, shapes }),
 	combine: (name: string, members: CombineMember[], ranges: Value[] | null) => __TAURI_INVOKE<null>("combine", { name, members, ranges }),
@@ -127,11 +127,11 @@ export const commands = {
 	maskDelete: (name: string) => __TAURI_INVOKE<null>("mask_delete", { name }),
 	maskRename: (name: string, to: string) => __TAURI_INVOKE<null>("mask_rename", { name, to }),
 	maskMap: (name: string | null, op: string | null, width: number, height: number, view: MapView | null) => __TAURI_INVOKE<ArrayBuffer>("mask_map", { name, op, width, height, view }),
-	rangeMap: (ranges: Value[], width: number, height: number, retouchInput: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("range_map", { ranges, width, height, retouchInput }),
+	rangeMap: (ranges: Value[], width: number, height: number, retouchInput: boolean | null, layer: number | null) => __TAURI_INVOKE<ArrayBuffer>("range_map", { ranges, width, height, retouchInput, layer }),
 	zones: (width: number, height: number, transition: number, stage: string) => __TAURI_INVOKE<ArrayBuffer>("zones", { width, height, transition, stage }),
 	spots: (spots: Spot[] | null) => __TAURI_INVOKE<SpotsReply>("spots", { spots }),
 	spotsEnable: (on: boolean) => __TAURI_INVOKE<null>("spots_enable", { on }),
-	spotsFill: (blend: string | null, opacity: number | null, ranges: Value[] | null) => __TAURI_INVOKE<FillSettings>("spots_fill", { blend, opacity, ranges }),
+	spotsFill: (layer: number | null, blend: string | null, opacity: number | null, ranges: Value[] | null) => __TAURI_INVOKE<FillSettings>("spots_fill", { layer, blend, opacity, ranges }),
 	spotSource: (spot: NewSpot) => __TAURI_INVOKE<SpotSource>("spot_source", { spot }),
 	upright: (mode: string, guides: number[] | null, aspect: number) => __TAURI_INVOKE<UprightReply>("upright", { mode, guides, aspect }),
 	looksList: () => __TAURI_INVOKE<LookInfo[]>("looks_list"),
@@ -198,9 +198,17 @@ export const commands = {
 	immichTags: () => __TAURI_INVOKE<Named[]>("immich_tags"),
 	immichThumb: (id: string) => __TAURI_INVOKE<ArrayBuffer>("immich_thumb", { id }),
 	immichResolve: (id: string, name: string, path: string, map: PathMap | null) => __TAURI_INVOKE<Resolved>("immich_resolve", { id, name, path, map }),
+	/**  Whether the page can create video elements without WebKit aborting. */
+	videoPlaybackReady: () => __TAURI_INVOKE<boolean>("video_playback_ready"),
+	videoOpen: (imgid: number | null, assetId: string | null) => __TAURI_INVOKE<string>("video_open", { imgid, assetId }),
+	videoClose: (url: string) => __TAURI_INVOKE<null>("video_close", { url }),
+	videoMetadata: (imgid: number | null, assetId: string | null) => __TAURI_INVOKE<VideoMetadata>("video_metadata", { imgid, assetId }),
+	videoMetadataSet: (imgid: number | null, assetId: string | null, fields: VideoMetadataPatch) => __TAURI_INVOKE<VideoMetadata>("video_metadata_set", { imgid, assetId, fields }),
 	morfPhotoStatus: () => __TAURI_INVOKE<MorfPhotoStatus>("morf_photo_status"),
 	morfPhotoMetrics: () => __TAURI_INVOKE<Value | null>("morf_photo_metrics"),
-	morfPhotoThumbnail: (path: string) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path }),
+	morfPhotoRescan: () => __TAURI_INVOKE<boolean>("morf_photo_rescan"),
+	morfPhotoThumbnail: (path: string, edge: number | null) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path, edge }),
+	morfPhotoSetSyncThumbnails: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_sync_thumbnails", { enabled }),
 	morfPhotoSave: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_save", { settings, key }),
 	morfPhotoTest: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_test", { settings, key }),
 	morfPhotoForget: () => __TAURI_INVOKE<null>("morf_photo_forget"),
@@ -286,6 +294,8 @@ export type Asset = {
 	name: string,
 	path: string,
 	localPath: string | null,
+	mediaKind?: MediaKind | null,
+	videoMetadata?: VideoMetadata | null,
 	date: string | null,
 	rating: number,
 	favorite: boolean,
@@ -417,6 +427,7 @@ export type CombineMember = {
 
 export type Config = {
 	enabled: boolean,
+	syncThumbnails?: boolean,
 	url: string,
 	serverPath: string,
 	localPath: string,
@@ -629,6 +640,9 @@ export type GpuEditState = {
 };
 
 export type GridFilter = {
+	unrated?: boolean,
+	noKeywords?: boolean,
+	noMetadataText?: boolean,
 	minRating?: number,
 	rejected?: string,
 	edited?: string,
@@ -641,10 +655,19 @@ export type GridFilter = {
 	keywords?: string[],
 	takenFrom?: string,
 	takenTo?: string,
+	gps?: string,
 	iso?: string[],
 	aperture?: string[],
 	focal?: string[],
 	shutter?: string[],
+	textField?: string,
+	textQuery?: string,
+	orientations?: string[],
+	aspectRatios?: string[],
+	width?: number,
+	height?: number,
+	minMegapixels?: number | null,
+	maxMegapixels?: number | null,
 };
 
 export type HdrReply = {
@@ -702,6 +725,8 @@ export type LensMenu = {
 
 export type LibraryImage = {
 	imgid: number,
+	media_kind?: MediaKind | null,
+	video_fingerprint?: string | null,
 	path: string,
 	filename: string,
 	rating: number,
@@ -712,6 +737,8 @@ export type LibraryImage = {
 	height: number,
 	location: Location | null,
 	exif: MetaExif,
+	metadata?: MetaText | null,
+	version_name?: string | null,
 	keywords: string[],
 	version: number,
 	copy: boolean,
@@ -726,9 +753,7 @@ export type Licenses = {
 };
 
 export type Limits = {
-	thumbs: number,
-	immichThumbs: number,
-	immichOriginals: number,
+	total: number,
 };
 
 export type LocalHit = {
@@ -749,6 +774,14 @@ export type LocalSearchArgs = {
 	text?: string,
 	mode?: string,
 	imageVariant?: string | null,
+	/**
+	 *  Absolute local path of the photo "Show more like this" was asked for:
+	 *  left out of the results, and where the seed's embedding is looked for on
+	 *  the Immage Accelerator or Immich when the local index has none.
+	 */
+	seedPath?: string | null,
+	/**  The Immich asset id of the photo, when it was found by an Immich search. */
+	seedImmichAsset?: string | null,
 	subject?: string,
 	scope?: string,
 	folder?: string | null,
@@ -806,6 +839,8 @@ export type MaskInstance = {
 	state: ModuleState,
 	params: { [key in string]: number },
 };
+
+export type MediaKind = "photo" | "video";
 
 export type MemoryBudget = {
 	totalMb: number,
@@ -1006,6 +1041,7 @@ export type OpenReply = {
 	ldr?: boolean,
 	sensor: string | null,
 	fresh: boolean,
+	pipeless?: boolean,
 };
 
 export type OpenclDevice = {
@@ -1469,6 +1505,7 @@ export type SpotFill = {
 	fill_brightness?: number | null,
 	blur_type?: number | null,
 	blur_radius?: number | null,
+	layer?: number | null,
 };
 
 export type SpotMode = "heal" | "clone" | "fill" | "blur";
@@ -1480,7 +1517,7 @@ export type SpotSource = {
 
 export type SpotsReply = {
 	spots: Spot[],
-	fill?: FillSettings | null,
+	layers?: FillSettings[],
 };
 
 export type Status = {
@@ -1507,10 +1544,6 @@ export type Timing = {
 	tiled: boolean,
 };
 
-export type ToneKeyReply = {
-	ev: number,
-};
-
 export type UprightReply = {
 	rotation: number,
 	lensshift_v: number,
@@ -1521,11 +1554,28 @@ export type UprightReply = {
 export type Usage = {
 	thumbs: number,
 	thumbsEdited: number,
+	morfphotoThumbs: number,
 	immichThumbs: number,
 	immichOriginals: number,
 };
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
+
+export type VideoMetadata = {
+	rating: number,
+	rejected: boolean,
+	labels: number,
+	keywords: string[],
+};
+
+export type VideoMetadataPatch = {
+	rating?: number | null,
+	rejected?: boolean | null,
+	labels?: number | null,
+	keywords?: string[] | null,
+	add_keywords?: string[] | null,
+	remove_keywords?: string[] | null,
+};
 
 export type Volume = {
 	path: string,

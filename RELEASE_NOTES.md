@@ -3,6 +3,125 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.49.0
+
+Improvements
+
+- **Videos in the Library:** Browse and cull videos from your folders, Immich
+  and Immage Accelerator. Hover over a thumbnail for a silent preview loop, and
+  double-click to play it with sound. Find can filter by video type. The
+  Linux AppImage brings everything it needs to play them.
+- **Faster culling:** Mark photos with stars, color labels, Pick and Reject
+  from the bottom bar or right on each thumbnail. Press P to toggle Pick, then
+  use Find's **Picked** filter to return to your shortlist. Picks are saved
+  with the photo, so Immich and Immage Accelerator can find them too.
+- **Soft-edged AI masks:** Select Object, Subject, Background, Sky, People and
+  the Landscape tools keep fine, soft edges such as hair and fur instead of
+  rounding them into an outline, also when pasted onto other photos. Over a
+  plain backdrop, Fit to Background trims the edge cleanly so no halo shows.
+  The mask is kept in a file beside the photo that moves and copies with it.
+- **Layers for Heal's Fill and Blur:** Each layer has its own Affects,
+  Strength and Limit to color, so you can even out redness in one layer, a
+  yellow cast in another and blur in a third. Add a layer with **+** and
+  select one to edit it. A Fill color's Hue now shifts up to 30° either way
+  from the color you picked, for finer control over skin tones. Press O to
+  show or hide the spot overlays, and Shift+O for the color range overlay.
+- **German and Spanish:** Choose Deutsch or Español in Preferences > General >
+  Language.
+- **AI Denoise for many photos at once:** Right-click RAWs in the Library to
+  denoise them together. Preview one photo, pick an amount, and the denoised
+  DNGs are made in the background.
+- **Find more photos:** Find filters by capture time, location, size, shape,
+  orientation and megapixels, and by missing ratings, keywords or
+  descriptions. It searches titles, creators and other descriptive details,
+  and remembers your **Search in** choice.
+- **Collections:** Your saved filters and Immich albums sit together in
+  Collections, above History. Apply a filter with one click, rename, reorder
+  or delete it, or click an album to browse it.
+- **Justified layout and a tidier workspace:** Switch the Library between Grid
+  and Justified with the layout icon above Culling; Justified rows fill the
+  width and keep each photo's shape. Culling and Find share one heading in
+  the sidebar, the left panel starts with the Navigator, and the bottom
+  toolbar is shorter. Undo, Redo and Culling Preview are in the menus and
+  shortcuts.
+- **Show more like this, everywhere:** Similar photos come from your own
+  library, Immage Accelerator shares and Immich at once, and the option is
+  offered on Immich results too. Accelerator shares need the updated
+  Accelerator. A photo that can't be compared says so instead of showing
+  nothing.
+- **Adjust sliders from the keyboard:** In Simple editing, press `` ` `` (or the
+  sliders button above the panel) and a slider's letter, then change it with
+  the mouse wheel or arrow keys, or type an exact value, without leaving the
+  photo.
+- **Drag photos to other apps:** Drag photos from the grid or filmstrip into
+  another application, such as a chat or an email. The original file is
+  shared, without your edits.
+- **Easier Immage Accelerator:** Install it on your NAS with one command, or
+  from a Synology or Unraid template without SSH. It prints a connection code;
+  paste it into Preferences > Immage Accelerator to fill in everything, then
+  test the connection. You can also keep thumbnails for offline browsing,
+  start a full library rescan, see photo and video counts, and connect over
+  HTTPS. Its preferences now save as you change them.
+- **Presets include Film Simulation,** with the film, paper and all its
+  settings.
+- **Export file names:** Type `{` in a file-name pattern to choose from every
+  photo detail you can use.
+- **Tidier lists:** Remove a keyword from the recent list with × (it stays on
+  your photos), and remove all of a drive's folders at once with × on its
+  heading, even when the drive is offline.
+- **Linux software centres** show Immage's summary, description, homepage and
+  license for the AppImage.
+
+Performance
+
+- After Select Subject, Background, Sky, People, the Landscape tools or Depth
+  Range, Immage frees the several gigabytes of memory the AI used straight
+  away, so computers with less memory stay responsive as you keep editing or
+  paste AI masks.
+- Pasting settings onto many photos is faster, and several times faster on
+  photos that already have edits.
+- Smart Search analysis pauses while you browse or edit, so previews no
+  longer wait behind it.
+- Smart Search across All folders is faster when some folders are analyzed
+  by Immage Accelerator and others on this computer.
+- Memory card scans are faster.
+- The disk cache uses one shared size limit, with a breakdown by type in
+  Performance preferences.
+
+Bug fixes
+
+- Masks no longer lose their shapes when you edit a photo within a few
+  seconds of the editor restarting.
+- Masks with an AI object made in darktable keep it when you edit the mask in
+  Immage. It is listed as "AI object (darktable)" and is not copied to other
+  photos.
+- sRGB exports in JPEG, TIFF and WebP carry an sRGB color profile. Photos
+  from a camera set to Adobe RGB no longer look oversaturated in macOS apps.
+- The Linux AppImage starts on older systems such as Linux Mint 21.3.
+- Importing from a memory card straight to a NAS share on macOS works.
+- A photo with its own color profile, such as a JPEG or a DNG, can be set
+  back to it in Input Profile after trying another one; choosing it again
+  used to fail.
+- In Heal, choosing Blur while a Fill spot is selected, or Fill with a Blur
+  spot, no longer turns the spot into the other kind. It changes the brush
+  for new spots and clears the selection.
+- Panorama Merge previews no longer show yellow-green patches where photos
+  overlap.
+- History restores custom AgX edits fully, including highlight brilliance.
+- Removing a keyword applies to all selected photos.
+- Smart searches with a minimum star rating work on Immich and Immage
+  Accelerator folders.
+- Returning to Grid view scrolls to the photo you were editing, even in a
+  large folder that is still loading.
+- Returning from Library to Adjustments shows the photo again, and new photos
+  open at fit.
+- Switching photos clears the previous image straight away.
+- Notes are saved where darktable and Immage Accelerator can read them.
+- Opening a folder no longer shows a photo-count pop-up.
+- The Module order dialog names every module.
+- Long History labels end in an ellipsis, and their buttons stay in view.
+- Saved filters' checkmarks and reorder arrows display correctly.
+
 ## 0.48.0
 
 Improvements

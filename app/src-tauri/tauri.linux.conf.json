@@ -3,6 +3,13 @@
     "targets": ["appimage"],
     "resources": {
       "resources/webext/": "webext/"
+    },
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/share/metainfo/Immage.appdata.xml": "linux/Immage.appdata.xml"
+        }
+      }
     }
   }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { click, reveal, openTool, inspect, rangeSelector } from '../support/controls.mjs';
+import { click, reveal, openTool, inspect, rangeSelector, undoRedo } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -31,11 +31,11 @@ export async function aiMaskPaste(t) {
   await until(()=>t.driver.observe(()=>document.querySelectorAll('.mask-list > li').length===1),'pasted object mask');
   assert(Math.abs(+(await t.driver.observe(inspect,rangeSelector('l_exposure'))).value-value)<.02);
   await t.evidence('ai-mask-pasted');
-  await click(t,'button[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await until(()=>t.driver.observe(()=>!document.querySelector('[data-batch-paste="busy"]')),'undo completes',120000);
   await openTool(t,'masks');
   assert.equal(await t.driver.observe(()=>document.querySelectorAll('.mask-list > li').length),0,'undo removes pasted AI mask');
-  await click(t,'button[title^="redo ("]');
+  await undoRedo(t, 'redo');
   await until(()=>t.driver.observe(()=>!document.querySelector('[data-batch-paste="busy"]')),'redo completes',120000);
   await openTool(t,'masks');
   await until(()=>t.driver.observe(()=>document.querySelectorAll('.mask-list > li').length===1),'redo restores AI mask');
@@ -46,6 +46,10 @@ export async function aiMaskPaste(t) {
   await click(t,'.filmstrip .thumb[title="batch-target-2.jpg"]');await settledPhoto(t);
   await openTool(t,'masks');
   assert.equal(await t.driver.observe(()=>document.querySelectorAll('.mask-list > li').length),1,'second destination retains regenerated mask');
+  // the pasted masks are pixel masks: each target's own pixels are in a .dtdata beside it
+  const beside=await t.fixtureFiles();
+  for(const target of ['batch-target-1.jpg','batch-target-2.jpg'])
+    assert(beside.includes(`${target}.dtdata`),`${target} has its pasted mask's pixels in a .dtdata beside it`);
   const calls=((await t.engineLog()).match(/\"cmd\":\"ai_object\"/g)??[]).length;
   await click(t,'button[title^="the previous photo"]');
   await until(async()=>((await t.engineLog()).match(/\"cmd\":\"ai_object\"/g)??[]).length>calls,'Previous runs AI inference',120000);

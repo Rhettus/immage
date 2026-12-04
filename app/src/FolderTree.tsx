@@ -26,7 +26,7 @@ const chevron = (
 );
 
 export function FolderTree({ roots, volumes, hostNames, folded, current, photo, expanded, hidden, refresh, revealKey = 0, icon, driveIcon, networkIcon,
-                             onToggle, onFold, onOpen, onRemove, onDropFolder, transfer, onRenameHost, onError }: {
+                             onToggle, onFold, onOpen, onRemove, onRemoveDrive, onDropFolder, transfer, onRenameHost, onError }: {
   roots: string[];
   volumes: Map<string, Volume>;        // by root
   hostNames: Record<string, string>;   // the user's names for servers, by host
@@ -44,12 +44,14 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   onFold: (mount: string) => void;
   onOpen: (path: string) => void;
   onRemove: (path: string) => void;
+  onRemoveDrive: (roots: string[]) => void;
   onDropFolder: (source: string, dest: string, copy: boolean) => void;
   transfer: { source: string; target: string } | null;
   onRenameHost: (host: string, name: string) => void;  // "" goes back to the host
   onError: (message: string) => void;
 }) {
   const [editingHost, setEditingHost] = useState<string | null>(null);
+  const [removeDrive, setRemoveDrive] = useState<{ name: string; roots: string[] } | null>(null);
   const [children, setChildren] = useState<Map<string, SubFolder[]>>(new Map());
   // a folder's right-click menu, and the folder a new subfolder is being
   // named in (its row, first among the subfolders, until Enter or Esc)
@@ -216,6 +218,9 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
                         onDoubleClick={(e) => { e.stopPropagation(); setEditingHost(mount); }}>{host}</span>)}
               <span className={`drive-dot${v?.online === false ? " off" : ""}`}
                     title={v?.online === false ? t("library.folders.offline") : t("library.folders.connected")} />
+              {mount && <button type="button" className="remove" title={t("library.folders.removeDriveFromList")}
+                      aria-label={t("library.folders.removeDriveFromList")}
+                      onClick={(e) => { e.stopPropagation(); setRemoveDrive({ name: v?.name || mount, roots: list }); }}>×</button>}
             </div>
             {open && <ul>{list.map((r) => rootRow(r, 1))}</ul>}
           </li>
@@ -223,7 +228,34 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
       })}
     </ul>
     {folderMenu}
+    {removeDrive && <RemoveDriveDialog name={removeDrive.name}
+      onClose={() => setRemoveDrive(null)}
+      onConfirm={() => { setRemoveDrive(null); onRemoveDrive(removeDrive.roots); }} />}
   </>);
+}
+
+function RemoveDriveDialog({ name, onClose, onConfirm }: {
+  name: string; onClose: () => void; onConfirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    cancel.current?.focus();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} className="modal remove-drive-dialog"
+    aria-labelledby="remove-drive-title" aria-describedby="remove-drive-message"
+    onKeyDown={(e) => e.stopPropagation()}
+    onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <div className="modal-head"><h2 id="remove-drive-title">{t("library.folders.removeDriveFromList")}</h2></div>
+    <div className="modal-body"><p id="remove-drive-message">{t("library.folders.removeDriveConfirm", { name })}</p></div>
+    <div className="modal-foot">
+      <button ref={cancel} className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
+      <button className="btn primary" onClick={onConfirm}>{t("library.folders.removeFromList")}</button>
+    </div>
+  </dialog>;
 }
 
 // a folder's right-click menu: a new subfolder in it, the folder in the

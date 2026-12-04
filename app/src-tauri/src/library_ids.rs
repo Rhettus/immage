@@ -42,6 +42,9 @@ impl LibraryIds {
         id
     }
     pub fn photo(&self, id: i64) -> Result<Option<Photo>, String> {
+        if crate::video::is_mounted_id(id) {
+            return Err("This command requires a photo".into());
+        }
         if id < FIRST_HANDLE {
             return Ok(None);
         }

@@ -11,9 +11,31 @@ don't exist; [Immich](immich.md) can do that job, and
 [saved filters](#saved-filters) in Find remember a search and its filters, so
 a folder's "smart collection" is one click away.
 
-The grid and filmstrip list photo formats only, including while a folder is
-loading. Non-photo files such as `.ACR` and XMP sidecars, documents and videos
-do not get placeholder cells. The scan checks whether each photo can be read.
+## Videos
+
+The Library grid lists supported photos and videos. Supported video extensions
+are MOV, MP4, M4V, MTS, M2TS, AVI, WebM and MKV. Playback depends on the codecs
+available to your operating system's media decoder.
+
+On Linux, the AppImage brings its own GStreamer plugins for the videos
+cameras and phones record: MP4 and MOV with H.264, HEVC or ProRes, AVCHD
+(MTS, M2TS), AVI, MKV and WebM. Nothing needs installing.
+
+With NVIDIA graphics under X11, Immage uses your system's WebKitGTK, and with
+it your system's GStreamer. Install your distribution's GStreamer base, good
+and libav plugins; on Arch Linux these are `gst-plugins-base`,
+`gst-plugins-good` and `gst-libav`. Without the good plugins, Immage lists,
+marks and filters videos but does not play them or draw their first frame:
+tiles keep the video icon, and Culling Preview names the package to install.
+Restart Immage after installing it.
+
+Hover a video tile for a muted loop. Single-click to select the clip, or
+double-click to open it in Culling Preview. Playback starts muted. Use the
+player controls to pause, seek, or turn on audio.
+Ratings, rejection, color labels, Pick and keywords work as they do for photos.
+On mounted, writable folders, Immage saves these marks in
+`<filename>.<ext>.xmp` beside the video. For Immich-only results or folders that
+cannot be written, marks are kept in Immage's local catalog instead.
 
 ## Folders
 
@@ -52,14 +74,20 @@ Open the **Folders** card in the **Library** panel.
   connected by address; double-click the name or address to give it a
   name of your own, and clear it to go back. Click a heading to fold it. A
   folder on a share that isn't connected stays under its share, dimmed.
-  A folder inside the local folder set up for Immich or morfPhoto is always
+  Hover over a drive heading and click **×**, then choose **Remove from list**
+  in the confirmation to remove all its listed folders at once. This also works when the heading is folded or the
+  drive is offline. Photos and sidecars stay on the drive. Add a folder again
+  to bring it back to the list.
+  A folder inside the local folder set up for Immich or Immage Accelerator is always
   treated as a network share. If that share isn't mounted, its drive heading
   gets a red dot and its folders can't be opened or browsed, and nothing in
   them is changed. The dot turns green and the folders are read again once the
-  share is mounted. With morfPhoto and Immage Accelerator on, the folders
-  instead list their photos from Immage's local copy of the morfPhoto catalog,
-  each with a small red dot; those photos can't be opened until the share is
-  mounted (see [Immage Accelerator](immage-accelerator.md#local-catalog)).
+  share is mounted. With Immage Accelerator and Immage Accelerator on, the folders
+  instead list their photos from Immage's local copy of the Immage Accelerator catalog.
+  Photos on the disconnected share show a small red dot. Enable **Sync
+  thumbnails for offline browsing** in Immage Accelerator preferences to see
+  previously synced previews in these folders. Mount the share to open the
+  originals. See [Offline thumbnail browsing](immage-accelerator.md#offline-thumbnail-browsing).
 - A folder on a slow share fills in gradually. Opening another folder, or a
   photo from your own drive, doesn't wait for it: the share's reading stops
   after the file it is on. Photos you opened before appear straight away from
@@ -70,7 +98,7 @@ Open the **Folders** card in the **Library** panel.
   share is being read, the rest of Immage stays responsive: you can open
   other folders, and photos from your own drive, and keep editing. The photos
   you open or scroll to are read first. When a photo Immage has to read in
-  first, such as one from a morfPhoto catalog or a search result, takes 5
+  first, such as one from a Immage Accelerator catalog or a search result, takes 5
   seconds or more on a network share, work you aren't waiting on (Smart
   search, and thumbnails off screen) leaves that share for a minute, or until
   a read is quick again; those thumbnails load when you scroll to them.
@@ -140,7 +168,7 @@ previews for visible unedited originals when Immage has no cached thumbnail.
 Smart text needs a downloaded model and current indexed embeddings. After you
 opt in to the model download, background CPU analysis fills one edited embedding per photo
 for photos whose metadata has been cached by browsing. Analysis starts
-within a few seconds and respects Pause; existing results remain searchable.
+about half a minute after your last browsing or editing and respects Pause; existing results remain searchable.
 Browsing or reading metadata again refreshes invalidated records for analysis.
 After model opt-in, reconciled paths also receive bounded background metadata
 imports before analysis, including unvisited folders. Missing or offline files
@@ -190,14 +218,21 @@ file modification dates. Capture metadata retains the source’s fractional digi
 and UTC offset when recorded. Dates adjusted in Immage take precedence; an
 unknown timezone stays unknown.
 
-In the grid, right-click a local photo and choose **Show more like this**
-(offered once the optional model is downloaded).
+In the grid, right-click a photo and choose **Show more like this**
+(offered once Smart search is available: the optional model, Immage Accelerator
+CLIP or an Immich connection).
 The clicked photo supplies the image query, independently of the open editor.
-The query covers all local library folders, retains selected filters and uses
-the photo as edited. Missing or stale seed
-analysis produces an error rather than substituting another photo. Background
-embeddings require the optional model and cached metadata; a photo without
-current analysis cannot supply a similarity query.
+The query covers all library folders, retains selected filters and uses the
+photo as edited. Each source ranks by the photo in its own way, and the results
+merge like a Smart search by text: the local index uses the photo's analysis;
+an Immage Accelerator share uses the photo's stored analysis on the server (an
+updated server is needed, and its analysis must be of the same model as
+Immage's); Immich uses the photo itself, whether the photo is an Immich result
+or a file in an Immich external library. A source that cannot rank by the photo
+(an older server, or a photo it does not have) is left out of the results; if
+none can, a status message says the photo has not been analyzed yet, rather
+than substituting another photo. Background embeddings require the optional
+model and cached metadata.
 Similarity queries exclude the source photo and its virtual copies. A changed
 cache requires restarting paginated local results. Metadata-only pages stop
 once enough matching photos are found instead of ranking the whole library.
@@ -333,6 +368,15 @@ Look for an `immage transfer:` line and include it when reporting the failure,
 along with whether you moved or copied photos or a whole folder. You can redact
 personal parts of paths.
 
+## Dragging photos into other applications
+
+Drag a thumbnail from the grid or the filmstrip out of Immage's window and
+drop it into another application, such as a chat or an email, to share the
+photo. The whole selection goes when the photo is part of one. What is
+shared is the original file, not your edits: to share the edited result,
+export it first. Photos on a server (Immich, for example) and videos are not
+dragged out, and dropping the photos back onto Immage does nothing.
+
 ## Moving and copying folders
 
 Press and hold the name of a folder in **Folders**, then drag it onto the
@@ -371,6 +415,39 @@ at the destination.
 
 ## The filmstrip and the grid
 
+Click the layout icon in the right-hand Library panel header above Culling
+to switch between **Grid** and **Justified**. The icon shows the current
+layout, and its tooltip describes the layout you can switch to. The left
+panel starts with the Navigator, with its pin at the top right when panel
+auto-hide is enabled.
+Grid uses fixed-size tiles. Justified arranges photos in rows that use the
+available width while preserving each photo's displayed proportions. The last
+row can end before the viewport edge. Panoramas can share a row with nearby
+photos. A photo that starts a row and spans the available width at the target
+height gets its own row. Immage remembers your choice across
+restarts. Grid is the default. Videos remain available in both layouts.
+
+In Justified, the thumbnail-size slider sets the target image height for
+each row. Left and Right follow the current sort order. Up and Down move
+to the closest photo horizontally in the adjacent row. Hold Shift to
+extend the selection, or use Home, End, Page Up and Page Down to jump
+through the collection. Switching layouts keeps the selection and keeps
+the view near the selected or first visible photo.
+
+As you scroll in Justified, Immage loads sharper thumbnails for visible
+photos that need them, including wide panoramas and tiles on high-DPI
+displays. The existing thumbnail stays visible while a larger one loads.
+Larger thumbnails are cached automatically, so existing libraries need
+no cache reset or rescan. Photos served by Immage Accelerator use larger previews
+when the server supports them. Older servers and offline browsing can
+continue to show the standard thumbnail. With offline thumbnail sync enabled,
+Immage refreshes older RAW previews in the background to pick up corrected
+orientation from Immage Accelerator.
+
+In **Preferences → Performance → Cache**, hover over the Library thumbnails
+bar to see the space used by standard thumbnails, edited photo previews
+(teal), and synced Immage Accelerator thumbnails (purple).
+
 The filmstrip under the photo shows the open folder, in the order the
 photos were taken. Photos taken at the same moment, such as a raw and its
 virtual copies, follow by file name. A photo whose camera recorded no
@@ -399,7 +476,9 @@ Press G, or click **Library** on the rail at the right edge, below
 **Import**, for **Grid** view: the whole folder at once. Clicking a photo or
 stepping with the Left/Right arrow keys in the grid selects it and updates
 Metadata and Keywording without decoding or rendering the full photo in the
-editor. Double-click a photo, or press Enter, to open it in the editor. G, Esc
+editor. Coming back to the grid scrolls it to the photo open in the editor,
+even after stepping through others with the arrow keys, and while a large
+folder is still being read. Double-click a photo, or press Enter, to open it in the editor. G, Esc
 or the **Library** button also leaves the grid, opening the selected photo if
 it differs from the one already open. The **Library** button is highlighted
 while the grid shows.
@@ -438,6 +517,20 @@ Ratings, labels, rejecting, exporting, virtual copies and Edit In all act
 on the whole selection. In the grid the keys follow the selection even when
 the open photo is not part of it.
 
+## Picks
+
+Press **P** or right-click a photo and choose **Pick** to shortlist it for
+editing. The context menu shows **Clear pick** above **Reject** when the
+photo is picked. Choose **Clear pick** or press **P** again to remove the
+mark. In the grid and filmstrip, the action follows the photo selection and includes
+collapsed file-stack companions. If any selected photo is unpicked, the
+action picks them all. In the culling preview, **P** acts on the photo shown.
+
+Open **Find → Rating & flags → Picked** to show your shortlist. Pick is independent
+of star ratings, color labels and rejection. Immage uses the exact XMP
+keyword `Pick` as the flag, so photos already carrying that keyword count
+as picks.
+
 ## Rating, rejecting and labels
 
 | Key | Action |
@@ -446,26 +539,46 @@ the open photo is not part of it.
 | X | reject, or un-reject |
 | 6, 7, 8, 9 | red, yellow, green or blue label (purple has no key) |
 
-You can also click the stars and the **✕** on a thumbnail, or use the
-**Metadata** card. Rating a photo un-rejects it.
+**Mark** in the bottom bar assigns stars, five color labels, Pick
+and Reject to the selected local photos in the grid or editor. A dashed
+outline means the selected photos have different values. Click a mark to
+apply it to all selected photos, or click it again when they all have it to
+clear it. Each color toggles independently. Rating clears rejection, and
+Pick stays independent of rating and rejection. The controls are disabled
+when the selection has no local photos. You can also set the inspected
+photo’s rating and labels in the **Metadata** card.
 
-You can rate, reject and label photos as soon as their controls appear, while
-the folder and thumbnails continue loading. Your changes stay in place as
-more photos arrive and loading finishes.
+Hover over a grid thumbnail or focus its marking controls to reveal its
+stars, Pick flag, Reject and color palette. Assigned marks stay visible as
+you move away. Small thumbnails put the marking actions in a single
+**Mark photo** menu. A thumbnail action applies to its own tile without
+changing the selection. Both sets of controls include the companions of a
+collapsed file stack. Expand the stack to mark each member separately.
+Immich-only results show their marks read-only.
+
+Press **F6** in the grid to focus the selected tile’s marking controls.
+With no selection, F6 goes to the first available tile. **Shift+F6** focuses
+**Mark**. Use **Tab** to step through the controls, **Enter** or
+**Space** to activate one, and **Esc** to close a marking menu.
+
+You can mark photos as soon as their controls appear while the folder
+continues loading. Active filters update as you mark, so a photo can leave
+the grid when it no longer matches.
 
 ## Find
 
-**Find** is where you search and filter. The toolbar's **Find** button, under
-the filmstrip, opens it; the number on the button is how many filters are on.
-Searching the library and narrowing a folder both happen here.
+Open **Library** to use **Find** in the right-hand panel. Its footer shows how
+many photos are displayed out of the current folder’s total. When the full
+total is unavailable, it shows the current result count. The reset icon in
+Find clears the search words and filters.
 
 - **Search words**: type what to look for. **Smart** searches by what is in
-  the photo using per-folder precedence (**morfPhoto**, then **Immich**, then
+  the photo using per-folder precedence (**Immage Accelerator**, then **Immich**, then
   the optional local CLIP model on this computer); **Filename** searches file
   names. If a server does not answer or has CLIP/Smart Search turned off,
   Immage falls through immediately to the next provider in that order. Immich
   is used only while **Use Immich** is on in Preferences > Immich. Until a
-  local CLIP model is downloaded and neither morfPhoto CLIP nor Immich is
+  local CLIP model is downloaded and neither Immage Accelerator CLIP nor Immich is
   serving, Smart cannot run: Find then shows Filename as the active choice and
   Smart dimmed (hover it to see why; clicking does nothing), its box says it
   searches file names, and it matches file names only. Your choice is kept, so
@@ -475,17 +588,20 @@ Searching the library and narrowing a folder both happen here.
   **Set up in Preferences**, which opens Preferences > General at the Smart
   search (CLIP) card, and a close button that dismisses the tip for good. The
   tip also goes away by itself once the model is installed or all folders are
-  served by morfPhoto or Immich.
+  served by Immage Accelerator or Immich. When **All folders** combines remote and
+  local Smart Search, Immage skips reloading the Immage Accelerator catalog for folders
+  already covered by remote search.
 - **Analysis icon**: the icon at the end of the search box shows Smart
   search's background analysis of your photos, with the number of photos still
   waiting beside it (the exact number is in its tooltip; from 10,000 it is
   shortened, for example 12K). A spinning arc means photos are being analysed.
   A still arc means photos are waiting but nothing is running just now, for
-  example while waiting for a quiet spell on a network drive or between batches.
+  example while you browse or edit photos (analysis resumes about half a minute
+  after you stop, and on a network drive after about two minutes) or between batches.
   Find checks photo availability in batches, including while analysis is paused.
-  The count excludes folders already served by morfPhoto or Immich CLIP, photos
+  The count excludes folders already served by Immage Accelerator or Immich CLIP, photos
   found missing or offline, and photos in a folder on an unmounted share (see
-  [Folders](#folders)) until it is mounted again. While morfPhoto is set up, it
+  [Folders](#folders)) until it is mounted again. While Immage Accelerator is set up, it
   also excludes every photo on a network drive, which Immage never analyzes
   itself. It includes the others again if the Immich server stops answering or
   files return. A pause symbol means
@@ -521,9 +637,10 @@ cameras, dates and so on) are limited in height and scroll inside the editor.
 
 The filters are grouped:
 
-- **Photo**: **Rating & flags**, **Edit status**, **File type**, **Keywords**.
+- **Photo**: **Rating & flags**, **Edit status**, **File type**, **Image dimensions**,
+  **Keywords**, **Metadata text**.
 - **Camera**: **Camera**, **Camera body**, **Lens**, **Exposure**.
-- **When & where**: **Captured**, **Place**.
+- **When & where**: **Captured**, **GPS coordinates**, **Place**.
 - **Immich**: **People**, **Albums**, **Favorites**.
 
 **Camera body** and **Exposure** apply only to photos on this computer.
@@ -531,21 +648,28 @@ The filters are grouped:
 in the search. In an Immich-only search, **Camera**, **Lens** and **Keywords**
 list the server's values.
 
-- **Rating & flags**: **Minimum rating** (click a star; click the chosen star or
-  **Any** to clear it), **Color label** (pick any number of colors, each marked
-  with a check when chosen, or **No label**), then **Rejected** (**All photos**,
-  **Hide rejected** or **Only rejected**, with photo counts). The row reads, for
-  example, **3+ stars · Hide rejected**. Color labels and Rejected apply to
-  photos on this computer.
+- **Rating & flags**: Click a star to set the minimum rating. Click the same
+  star again to clear it. **Unrated** shows zero-star photos that haven’t been
+  rejected. Choosing a star clears **Unrated**. Choose any combination of color swatches or the
+  dashed **No label** swatch. Below the centered stars and colors, **Picked**
+  shows your shortlist. Click the circle-slash button to choose **All photos**,
+  **Hide rejected**, or **Only rejected**. Each option shows a photo count,
+  and the button shows the active filter. Color labels, Picked, and Rejected
+  apply to local photos and to videos that Immage can mark.
 - **Edit status**: **Any**, **Edited** or **Unedited**, for photos on this
   computer. A photo counts as edited once it has been changed in the editor,
   beyond the automatic starting edits.
-- **File type**: lists each extension the search holds (DNG, ORF, CR3, JPG,
-  TIFF and so on) with how many photos of each. **All RAW** comes first and
-  stands for every raw format; the raw extensions are indented below it, so
-  you can tick **ORF** alone or **All RAW**. Tick several to show any of them.
-  A saved filter made before extensions were listed, with **RAW** or **JPEG**,
-  still matches the same photos.
+- **File type** lists each extension in the search with a count. Choose
+  **All RAW** for all raw files, **Videos** for all videos, or an individual
+  extension such as **ORF**, **MOV**, or **MP4**. Tick several to show any of
+  them. These choices can be saved with the rest of a Find filter. Older saved
+  filters with **RAW** or **JPEG** still match the same photos.
+- **Image dimensions**: choose an orientation or aspect ratio, enter an exact
+  pixel width or height, or enter a megapixel range. These filters use the
+  source pixel dimensions before applying rotation or crop. Aspect ratios apply in both orientations and
+  allow a small tolerance. Photos need known dimensions to match. For photos
+  indexed by Immage Accelerator, dimensions become available as the server updates its
+  catalog with the new fields.
 - **Camera** and **Lens**: tick any to show photos of those. Each lists what
   the search holds, with how many photos of each.
 - **Camera body**: distinguish physical bodies of the same model by their
@@ -557,11 +681,29 @@ list the server's values.
   including recognized camera maker notes; lens serials are never used.
 - **Keywords**: tick one or more to show photos with all of them. A keyword
   includes those under it, so **Places** shows photos tagged **Places › Norway**
-  too.
+  too. **No keywords** shows photos without keywords. A Picked flag is
+  independent of this choice.
+- **Metadata text**: search for text anywhere in title, description, creator,
+  publisher, rights, notes or version name. Choose a field to search it alone.
+  The search ignores letter case and checks the metadata of each virtual
+  copy separately. After upgrading Immage, text becomes searchable as existing
+  photos are indexed in the background. An older Immage Accelerator catalog may supply
+  fewer fields. **No metadata text** matches when title, caption, creator,
+  publisher, copyright, and notes are all blank. Camera data and version
+  names are separate. The three missing-information choices apply to local
+  results, including compatible Immage Accelerator catalog entries. If the local
+  catalog copy predates this filter, use **Resync** in Immage Accelerator
+  preferences to refresh which entries have confirmed blank text.
 - **Captured**: photos taken between two dates. Type them, or pick a recent
   span (**Last 30 days**, **This month**, **Last year** and others), a year,
-  or a month of the year. A photo with no capture time goes by its file's date
-  here too.
+  or a month of the year. Add a time to either date to narrow the range to
+  the minute for photos on this computer, including those indexed through
+  Immage Accelerator. Times use the clock recorded with the photo, and the end time
+  includes the full minute. A time bound requires a recorded capture time.
+  Date-only filters can use a video's file date when its capture date is
+  missing. Folder browsing uses the same fallback for photos.
+- **GPS coordinates**: select **With GPS** or **Without GPS**. This applies
+  to photos on this computer, including those indexed through Immage Accelerator.
 - **Exposure**: tabs for ISO, aperture, focal length and shutter speed; a dot
   marks a tab with values chosen. Tick any values, for example ISO 100 and 200.
 
@@ -583,7 +725,7 @@ once they list more than eight values. A list of more than 200 values shows the
 whole list.
 
 A camera or lens has one spelling in the lists, whether Immage read it from the
-file or from your morfPhoto server: **Nikon Z 6**, not **NIKON CORPORATION
+file or from your Immage Accelerator server: **Nikon Z 6**, not **NIKON CORPORATION
 NIKON Z 6**. Saved filters that name the other spelling still match.
 
 Everything applies live. A tick works at once; typed words apply when you
@@ -591,11 +733,13 @@ press Enter or after a short pause. The footer is always visible below the list:
 it shows how many photos match, **Load** (saved filters) and **Save filter…**,
 with **Copy…**, **Paste** and **Previous** pinned below it at the bottom of the
 right panel just like in Adjustments. Esc
-folds an open filter and returns to its row. The toolbar's stars, **Reject**, **Edited** and color label
-buttons still work and are the same filters: changing one changes the other.
-Opening another folder sets **Search in** to **This folder** and clears the
-search words. Your filters apply to each folder you open. A folder can look
-empty if none of its photos match. Use Find’s reset button to clear all filters
+folds an open filter and returns to its row.
+Opening another folder browses **This folder** and clears the search words.
+Find remembers the last scope you picked from **Search in**, even after you
+quit Immage. When you reopen Find, it restores that choice. Editing a photo
+and returning to the grid is not reopening Find: the grid stays on the folder
+you opened. Your filters apply
+to each folder you open. A folder can look empty if none of its photos match. Use Find’s reset button to clear all filters
 or the **✕** on a filter row to clear that filter. Immich-specific filters resume
 when you switch back to a search that uses them.
 
@@ -603,19 +747,17 @@ when you switch back to a search that uses them.
 
 ![The Find column in the grid, with a rating and a file type filter on](images/library-find.png)
 
-Find is part of the grid. It fills the right-hand panel, titled **Find** like
-the other panels (with auto-hide on, the pin is at the end of the title row). It
-cannot be moved or undocked and has no close button, and Esc does not close it.
-Esc in its search box leaves the box; Esc again leaves the grid, as it does
-anywhere else.
+In the grid, **Culling** and **Find** sit under the **Library** heading in
+the right sidebar. When auto-hide is enabled, the pin in the Library heading
+keeps the whole sidebar open. Press Esc in Find’s search box to leave the
+box, then press Esc again to leave the grid.
 
-The toolbar's **Find** button goes to the grid from any view, shows the panel if
-it was hidden (or slid away by auto-hide) and puts the cursor in the search box.
-From the Print panel it returns the column to Find. Use the **Find panel**
-icon beside the filmstrip button to show or hide Find, and drag the panel's
-inner edge to resize it. Find remembers its width and whether it was open
-independently of the editing panel, even when you relaunch Immage. The
-filters stay on when you hide Find or leave the grid.
+The **Library** button opens the grid. In the grid, it returns the right-hand
+column from Print to Library. Use the right-panel icon beside the filmstrip
+button to show or hide the sidebar, and drag its inner edge to resize it.
+Library and Adjustments share a sidebar width and remember their own
+visibility, even after you relaunch Immage. Filters stay active when you
+hide the sidebar or leave the grid.
 
 ### Saved filters
 
@@ -623,13 +765,31 @@ filters stay on when you hide Find or leave the grid.
 searches and every filter. A saved filter that says **This folder** follows
 whatever folder is open, so one filter can serve any folder.
 
-Open a saved filter from **Load** ⌄ in Find's footer, beside **Save filter…**, from the ⌄ beside the toolbar's
-**Find** button, or with Alt+1 to Alt+9 (Option+1 to 9 on a Mac) for the first
-nine in the list. While a saved filter is open, Find shows its name, with
-**changed** beside it after you edit, and **Update** (overwrite it) and
-**Save as new…**. **Manage saved filters…** (also in the Load filter menu) renames, reorders and deletes
-them. Saved filters are included in the **Preferences & library** backup
-component ([Preferences](preferences.md)).
+The **Collections** card sits above **History** in the left sidebar. It shows
+saved Find filters directly when Immich is unconfigured. When the integration
+is enabled and configured, use the chevrons to expand **Local** or **Immich**.
+**Local** holds your saved Find filters, including searches across local
+folders and Immage Accelerator catalogs.
+Click an album to open its photos and videos in the Library grid across all
+Immich libraries. Opening an album replaces the current Find search and
+filters.
+
+Click a saved filter to apply it, double-click its name to rename it,
+or drag it up or down to reorder the list. Press Enter or click away to save the new name,
+or press Escape to cancel the rename. Click **×** beside a filter and confirm to delete
+it. With the filter name focused, Enter applies it, F2 renames it, and Delete
+opens the confirmation.
+
+You can also apply a saved filter from **Load** ⌄ in Find's footer or with
+Alt+1 to Alt+9 (Option+1 to 9 on a Mac) for the first nine in the current list
+order. The card and menu show a checkmark while Find matches the loaded
+filter. Clearing or editing its settings removes the checkmark when the
+settings differ. Find
+shows the loaded filter's name, with **changed** beside it after you edit,
+and offers **Update** (overwrite it) and **Save as new…**. The **Manage saved
+filters…** dialog in the Load menu also lets you rename, delete, and move
+filters up or down with arrow buttons. Saved filters are included in the
+**Preferences & library** backup component ([Preferences](preferences.md)).
 
 If a saved filter searches Immich and Immich is not available, Find searches
 this computer only and says that Immich was skipped.
@@ -723,8 +883,9 @@ With **Auto**, the label below the preview shows the projection chosen.
 the crop immediately. With it off, empty edges appear as a checkerboard.
 
 The preview takes a moment to build and updates when you change projection.
-Previously viewed projections are kept while the panel is open. It shows
-geometry at reduced resolution; final detail, alignment and color may differ.
+Previously viewed projections are kept while the panel is open. The preview
+blends the overlapping photos at reduced resolution so you can check their
+alignment and color. Both can differ in the full-resolution merge.
 If some photos do not overlap, the panel shows how many the preview uses.
 If the preview fails, try **Retry** or another projection. You can still click
 **Merge** to attempt the full-resolution stitch. Closing the panel cancels
@@ -860,10 +1021,18 @@ works offline.
 ## Keywords
 
 The **Keywording** card lists the open photo's keywords; click **×** on one
-to remove it. To add some, type them separated by commas and press Enter.
+to remove it. When the card shows a photo in a multi-photo selection, **×**
+removes the keyword from all selected photos. You can filter by a keyword in
+**Find**, select all matching photos, and remove the keyword in one step.
+Photos drop out of the filtered results as the removal takes effect.
+To add some, type them separated by commas and press Enter.
 Type a hierarchy as `Places > Paris`. Suggestions come from the keywords you
-have used before, and **Recent keywords** holds the last few: click one to
-add it or take it off.
+have used before. Click a keyword under **Recent keywords** to add it to the
+photo or remove it from the photo. Click the **×** beside a recent keyword to
+remove it from the saved recent list and hide it from autocomplete, including
+in export and Preferences. It stays on any photos that already use it.
+Type the full keyword in the **Keywording** card or **Keywords…** dialog and
+press Enter to restore it to suggestions and the recent list.
 
 ## Opening a photo or folder from another program
 
@@ -888,19 +1057,23 @@ Immage.
 
 ### Grid culling shortcuts
 
+In Grid, **Culling** and **Find** are separate cards in the right sidebar,
+with Culling above Find. Click a card title or its chevron to expand or collapse it. Choose **Culling Preview** or press **F** to open the existing
+single-photo lightbox. Opening Culling alone leaves the grid and
+photo selection unchanged. With **Focus mode** on, expanding one panel
+collapses the other; Alt-click a panel title to keep both expanded.
+
 Press **K** in the grid to keyword selected photos, or the photo under the
 pointer when nothing is selected. Shared keywords can be removed from every
 target; new keywords are added to every target. Close the dialog before moving
 to another selection.
 
-Click the magnifier in the toolbar under the grid (shown in the grid only), the
-small icon at the right of a thumbnail's hover footer, or choose
-**View > Culling Preview**, to open the same preview without the keyboard.
-The menu command is available when the grid shows a local photo.
+Open **Culling** above Find in the right sidebar and choose **Culling Preview**,
+or use **View > Culling Preview**, to open the same preview without the keyboard.
+The menu command and panel action are available when the grid shows a local photo.
 **View > Full Screen Preview** is available for an open photo in the editor.
-The toolbar magnifier and the menu use the photo under the pointer, else the
-selected photo, else the first photo in the grid; the thumbnail icon opens
-that thumbnail's photo.
+The panel action and menu use the photo under the pointer, else the selected
+photo, else the first photo in the grid; the thumbnail icon opens that thumbnail's photo.
 
 When you leave an edited RAW photo, for another photo or for the grid, Immage
 prepares its culling preview in the background, so culling it next opens at

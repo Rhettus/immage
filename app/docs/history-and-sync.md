@@ -21,14 +21,18 @@ panel, which scrolls as a whole:
 
 - this session's steps, named after what changed, such as
   **Exposure** or **New mask**. Click one to go back to it; steps above it
-  turn gray, and redo brings them back.
+  turn gray, and redo brings them back. Each jump restores the settings at
+  that step, including custom AgX profile values, highlight brilliance, and
+  Advanced adjustments.
 - below them, what the photo opened with: **original**, any edit from
   darktable or an earlier session, and what Immage started it with (the
   tone mapper, profile, the new-photos preset, Auto).
 
 The eye button hides modules that are in the history but switched off.
 
-Pointing at a row of what the photo opened with shows its buttons:
+Pointing at a row of what the photo opened with shows its buttons at the
+end of the row. Long labels are shortened with an ellipsis to fit the
+available space.
 
 - for a module Immage has no sliders for, such as one added in
   darktable: a **switch**, which turns it off or on again, and
@@ -151,6 +155,20 @@ Otherwise it is added as a new instance, so pasting twice does not add the
 same instances again. As in darktable, modules tied to one camera or photo,
 such as white balance, raw black and white points and orientation, are not
 copied. Neither is an instance with a drawn mask.
+
+A photo that has never been edited first gets the new-photo defaults from
+Preferences, as if you had opened it, and then the pasted settings. Each photo
+is opened once, and the progress count runs through the selection once.
+
+Pasting onto photos that already have an edit is quicker: Immage writes the
+settings into their edit without reading the raw file. Tone, color, detail and
+effects settings always paste this way. White balance, profile, lens, crop and
+transform settings do too once Immage has read the photo's raw earlier in the
+session, for example when you viewed it or pasted onto it; on DNG files, so do
+all settings. Pastes that include **Masks**, **Advanced modules**, a negative
+conversion or white balance **Auto on Paste** open each photo fully, as do
+photos with no edit yet and photos changed by another program since Immage
+read them.
 
 Virtual copies are independent targets. Paste does not automatically include
 an unselected RAW/JPEG partner. Remote results that have not been opened into

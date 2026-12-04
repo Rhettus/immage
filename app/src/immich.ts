@@ -116,7 +116,6 @@ const seconds = (s: string | null) => {
 // unique for the session, so an old result's bitmap is never taken for a new one
 let nextId = -1;
 const assets = new Map<number, string>();
-export const assetOf = (imgid: number) => assets.get(imgid);
 
 function entry(a: Asset): ImageEntry {
   const imgid = nextId--;
@@ -129,6 +128,8 @@ function entry(a: Asset): ImageEntry {
   return {
     imgid, path: `immich:${a.path}`, filename: a.name, rating: Math.min(5, a.rating), rejected: false, labels: 0,
     edited: false, width: a.width, height: a.height, exif,
+    media_kind: a.mediaKind,
+    ...(a.videoMetadata ?? {}),
     remote: { assetId: a.id, originalPath: a.path, localPath: a.localPath },
   };
 }

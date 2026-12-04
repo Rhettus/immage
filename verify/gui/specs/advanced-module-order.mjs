@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool } from '../support/controls.mjs';
+import { click, openTool, undoRedo } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
@@ -12,7 +12,6 @@ const KEY = 'immage.editMode';
 const OPEN = '.advanced-search button.tool[aria-label="Module order"]';
 const DIALOG = '.modal.module-order';
 const ALT = '', UP = '', ESCAPE = '';
-const undoRedo = (t, which) => click(t, `button.tool[title^="${which} ("]`);
 
 // the dialog's rows top-down: key, number, locked and tooltip
 const rows = t => t.driver.observe(sel => [...document.querySelectorAll(`${sel} .order-row`)].map(r => ({
@@ -20,6 +19,7 @@ const rows = t => t.driver.observe(sel => [...document.querySelectorAll(`${sel} 
   num: r.querySelector('.order-num')?.textContent.trim() ?? null,
   locked: r.classList.contains('locked'),
   title: r.getAttribute('title') ?? '',
+  name: r.querySelector('.order-name')?.textContent.trim() ?? '',
 })), DIALOG);
 const keysOf = list => list.map(r => r.key);
 const dialogOpen = t => t.driver.observe(sel => !!document.querySelector(sel), DIALOG);
@@ -68,6 +68,9 @@ export async function advancedModuleOrder(t) {
     initial.forEach((r, i) => assert.equal(r.num, String(i + 1), `row ${i} is numbered ${i + 1}, got ${r.num}`));
     assert.equal(new Set(keysOf(initial)).size, initial.length, 'row keys are unique');
     assert(initial.every(r => /^.+#\d+$/.test(r.key)), 'row keys are op#priority');
+    // every row is named, including modules without an Advanced card (beb0787)
+    const unnamed = initial.filter(r => !r.name);
+    assert.equal(unnamed.length, 0, `rows without a name: ${keysOf(unnamed).join(', ')}`);
     const locked = initial.filter(r => r.locked);
     assert(locked.length >= 1, 'at least one locked row (a fixed pipe position)');
     assert(locked.every(r => r.title.length > 0), 'every locked row has a tooltip');

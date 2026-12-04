@@ -3,7 +3,7 @@
 // film border on a photo still on its default profiles sets them as part of
 // the conversion, one undo step, and the memory survives a restart
 import assert from 'node:assert/strict';
-import { click, inspect, openTool, reveal } from '../support/controls.mjs';
+import { click, inspect, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { choose, Blocked, textButton, openStep } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { readSetting, waitSetting } from '../support/settings.mjs';
@@ -65,8 +65,8 @@ export async function negativeProfileMemory(t) {
   assert.deepEqual(JSON.parse(stored), { input: chosen[0], working: chosen[1] }, 'choices remembered');
   // back to the defaults by undo: the photo is on its defaults again, the
   // memory stays
-  await click(t, 'button.tool[title^="undo ("]');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
+  await undoRedo(t, 'undo');
   await until(async () => (await values()).every((v, i) => v === defaults[i]), 'undo restores the default profiles');
   await settledPhoto(t, p => p.hash === original.hash);
   await t.evidence('defaults-again');
@@ -78,7 +78,7 @@ export async function negativeProfileMemory(t) {
   assert.deepEqual(await values(), chosen);
   await t.evidence('converted-with-remembered');
   // and one undo takes back both the conversion and the profiles
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await until(async () => !(await t.driver.observe(converted))
     && (await values()).every((v, i) => v === defaults[i]), 'one undo removes conversion and profiles', 10000);
   await settledPhoto(t, p => p.hash === original.hash);
@@ -97,9 +97,9 @@ export async function negativeProfileMemory(t) {
   await until(async () => (await values())[0] === chosen[0], 'input chosen between');
   await choose(t, working, chosen[1]);
   await until(async () => (await values())[1] === chosen[1], 'working profile chosen again');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await until(async () => (await values()).every((v, i) => v === [chosen[0], keep][i]), 'undo the second working choice');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await until(async () => (await values()).every((v, i) => v === [defaults[0], keep][i]), 'input on default, working set by hand');
   assert.deepEqual(JSON.parse(await readSetting(t, 'immage.negProfiles')),
     { input: chosen[0], working: chosen[1] }, 'memory differs from the photo\'s working profile');
@@ -107,9 +107,9 @@ export async function negativeProfileMemory(t) {
   await until(async () => (await values()).every((v, i) => v === [chosen[0], keep][i]), 'only the default input takes the remembered one', 10000);
   await settledPhoto(t);
   await t.evidence('kept-working');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await until(async () => !(await t.driver.observe(converted)), 'conversion undone');
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await until(async () => (await values()).every((v, i) => v === defaults[i]), 'photo back on default profiles');
   await settledPhoto(t, p => p.hash === original.hash);
 

@@ -1,37 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// Preferences' Cache card: how much disk the thumbnail and Immich caches
-// may take (src-tauri/src/cache.rs), a bar of what each holds, and
-// emptying one
 import { useEffect, useState } from "react";
 import { commands, type Limits, type Usage } from "./commands";
 import { Trash } from "lucide-react";
 import { PrefCard, PrefRow } from "./PrefsUI";
 import { settings } from "./settings";
-import { t } from "./i18n";
-
-type Which = keyof Limits;
+import { formatNumber, t } from "./i18n";
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
-// the same as cache.rs's DEFAULT_LIMITS, which apply until these are sent
-const DEFAULTS: Limits = { thumbs: GB, immichThumbs: 512 * MB, immichOriginals: 10 * GB };
-export const SIZES: Record<Which, number[]> = {
-  thumbs: [256 * MB, 512 * MB, GB, 2 * GB, 5 * GB, 10 * GB],
-  immichThumbs: [128 * MB, 256 * MB, 512 * MB, GB, 2 * GB],
-  immichOriginals: [2 * GB, 5 * GB, 10 * GB, 20 * GB, 50 * GB],
-};
-// the row's stable English name (the GUI checks find a row by it), its label and its help
-const ROWS: [Which, string, string, string][] = [
-  ["thumbs", "Library thumbnails", t("cache.thumbs"), t("cache.thumbs.hint")],
-  ["immichThumbs", "Immich thumbnails", t("cache.immichThumbs"), t("cache.immichThumbs.hint")],
-  ["immichOriginals", "Immich originals", t("cache.immichOriginals"), t("cache.immichOriginals.hint")],
-];
-
+// Keep the total in step with DEFAULT_LIMITS in cache.rs.
+const DEFAULTS: Limits = { total: 11 * GB + 512 * MB };
 const LIMITS_KEY = "immage.cacheLimits";
+export const SIZES = [2, 5, 10, 11.5, 15, 20, 50].map((n) => n * GB);
+
 export function loadLimits(): Limits {
-  try { return { ...DEFAULTS, ...JSON.parse(settings.get(LIMITS_KEY) ?? "{}") }; } catch { return DEFAULTS; }
+  try {
+    const saved = JSON.parse(settings.get(LIMITS_KEY) ?? "{}");
+    const limit = (value: unknown, fallback: number) =>
+      typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
+    const oldTotal = limit(saved.thumbs, GB) + limit(saved.immichThumbs, 512 * MB)
+      + limit(saved.immichOriginals, 10 * GB);
+    return { total: limit(saved.total, limit(oldTotal, DEFAULTS.total)) };
+  } catch { return DEFAULTS; }
 }
 
 export async function storeLimits(limits: Limits) {
@@ -39,29 +31,22 @@ export async function storeLimits(limits: Limits) {
   settings.set(LIMITS_KEY, JSON.stringify(limits));
 }
 
-// the stored limits to the caches; at startup and on each change
 export function applyCacheLimits(limits = loadLimits()) {
   commands.cacheLimits(limits).catch(() => {});
 }
 
-const size = (n: number) => (n >= GB ? `${+(n / GB).toFixed(1)} ${t("unit.gb")}` : `${Math.round(n / MB)} ${t("unit.mb")}`);
+export const formatCacheSize = (n: number) => n >= GB
+  ? `${formatNumber(n / GB, { maximumFractionDigits: 1 })} ${t("unit.gb")}`
+  : `${formatNumber(Math.round(n / MB))} ${t("unit.mb")}`;
 
-// a cache past nine tenths is full and letting its oldest entries go to
-// make room: cache.rs evicts down to that, so one in use sits above it
-const FULL = 0.9;
-
-// `edited` is the part of `used` that is edited photos' previews, drawn as
-// a second segment at the start of the bar
-function UsageBar({ used, limit, title, edited = 0 }: { used: number | null; limit: number; title: string; edited?: number }) {
-  const part = used === null ? 0 : Math.min(1, used / limit);
-  const share = used ? Math.min(1, edited / used) : 0;
-  return (
-    <span className={`cache-bar${used !== null && used >= FULL * limit ? " full" : ""}`} title={title}>
-      <span style={{ width: `${part * 100}%` }}>
-        {share > 0 && <span className="cache-edited" style={{ width: `${share * 100}%` }} />}
-      </span>
-    </span>
-  );
+function cacheParts(usage: Usage) {
+  return [
+    { color: "cache-standard", label: "cache.standard", bytes: Math.max(0, usage.thumbs - usage.thumbsEdited - usage.morfphotoThumbs) },
+    { color: "cache-edited", label: "cache.edited", bytes: usage.thumbsEdited },
+    { color: "cache-morfphoto", label: "cache.morfphoto", bytes: usage.morfphotoThumbs },
+    { color: "cache-immich-thumbs", label: "cache.immichThumbs", bytes: usage.immichThumbs },
+    { color: "cache-immich-originals", label: "cache.immichOriginals", bytes: usage.immichOriginals },
+  ];
 }
 
 export function CachePrefs() {
@@ -69,37 +54,49 @@ export function CachePrefs() {
   const [usage, setUsage] = useState<Usage | null>(null);
   const measure = () => commands.cacheUsage().then(setUsage).catch(() => {});
   useEffect(() => { void measure(); }, []);
-  const choose = (which: Which, v: number) => {
-    const next = { ...limits, [which]: v };
+
+  const choose = (total: number) => {
+    const next = { total };
     setLimits(next);
     try { settings.set(LIMITS_KEY, JSON.stringify(next)); } catch { /* not kept */ }
-    // a lower limit evicts at once, which the usage then shows
+    // Lowering the limit trims the cache before usage is measured again.
     void commands.cacheLimits(next).then(measure).catch(() => {});
   };
-  // what the cache holds of its limit, then what it is for
-  const tip = (which: Which, hint: string) =>
-    `${usage ? t("cache.usage", { used: size(usage[which]), limit: size(limits[which]) }) : t("cache.measuring")}. ${hint}`;
+
+  const parts = usage ? cacheParts(usage) : [];
+  const totalUsed = parts.reduce((sum, part) => sum + part.bytes, 0);
+  const offline = usage?.morfphotoThumbs ?? 0;
+  const used = totalUsed - offline;
+  const graphWidth = Math.min(1, totalUsed / (limits.total + offline)) * 100;
+  const breakdown = parts.map(({ label, bytes }) => t(label, { size: formatCacheSize(bytes) }));
+  const summary = usage
+    ? t("cache.usage", { used: formatCacheSize(used), limit: formatCacheSize(limits.total) })
+    : t("cache.measuring");
+
   return (
     <PrefCard title={t("cache.title")}>
       <div className="cache-rows">
-        {ROWS.map(([which, id, label, hint]) => (
-          <PrefRow key={which} id={id} label={label} summary={usage ? t("cache.usage", { used: size(usage[which]), limit: size(limits[which]) }) : t("cache.measuring")} hint={hint}>
-            <UsageBar used={usage?.[which] ?? null} limit={limits[which]} title={tip(which, hint)}
-                      edited={which === "thumbs" ? usage?.thumbsEdited : 0} />
-            <select className="field cache-size" value={limits[which]} onChange={(e) => choose(which, Number(e.target.value))}>
-              {[...new Set([...SIZES[which], limits[which]])].sort((a, b) => a - b)
-                .map((v) => <option key={v} value={v}>{size(v)}</option>)}
-            </select>
-            <button className="tool" style={{ marginLeft: 8 }} disabled={!usage?.[which]} title={t("cache.clear", { name: label })}
-                    onClick={() => void commands.cacheClear(which).then(measure)}>
-              <Trash className="icon" strokeWidth={1.8} /></button>
-          </PrefRow>
-        ))}
-        {usage && usage.thumbsEdited > 0 && (
-          <div className="cache-edited-note" title={t("cache.edited.hint")}>
-            <span className="cache-edited-swatch" />{t("cache.edited", { size: size(usage.thumbsEdited) })}
-          </div>
-        )}
+        <PrefRow id="Cache" label={t("cache.limit")} summary={summary}
+                 hint={usage && parts.map(({ color, label }, i) => (
+                   <div key={label}><span className={`cache-swatch ${color}`} />{breakdown[i]}</div>
+                 ))}>
+          <span className={`cache-bar${used >= 0.9 * limits.total ? " full" : ""}`}
+                title={usage ? breakdown.join("\n") : summary}>
+            <span style={{ width: `${graphWidth}%` }}>
+              {parts.filter(({ bytes }) => bytes > 0).map(({ color, bytes }) => (
+                <span key={color} className={color} style={{ width: `${bytes / totalUsed * 100}%` }} />
+              ))}
+            </span>
+          </span>
+          <select className="field cache-size" value={limits.total} onChange={(e) => choose(Number(e.target.value))}>
+            {[...new Set([...SIZES, limits.total])].sort((a, b) => a - b)
+              .map((value) => <option key={value} value={value}>{formatCacheSize(value)}</option>)}
+          </select>
+          <button className="tool" style={{ marginLeft: 8 }} disabled={!totalUsed} title={t("cache.clear", { name: t("cache.title") })}
+                  onClick={() => void commands.cacheClear("all").then(measure).catch(() => {})}>
+            <Trash className="icon" strokeWidth={1.8} />
+          </button>
+        </PrefRow>
       </div>
     </PrefCard>
   );

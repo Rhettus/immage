@@ -18,56 +18,24 @@ and Linux. **All builds are alpha; bugs are expected.**
 
 ## What you can do
 
-- Edit with familiar tone, color, detail and lens correction tools.
-- Switch to [Advanced mode](app/docs/advanced-mode.md) to work with darktable's own modules.
-  When the mode button has a green dot, hover over it to see which active
-  module edits require Advanced mode.
-- Calibrate colors from a photographed ColorChecker or SpyderCheckr in Advanced mode.
-- Find commands in File, Edit, Photo, View and Help menus that show their keyboard shortcuts.
-- Grade colors with live wheel previews and one undo step per drag.
-- Make local adjustments with brushes, gradients, range masks and AI selections.
-  Hover over range controls to preview the mask on the photo.
-  In Advanced mode, apply built-in presets, import darktable `.dtpreset`
-  files, save or delete your own module presets, including within masks, and
-  change the order a photo's modules run in.
-  Copied AI masks are recalculated for each destination photo.
-- [Heal, clone, fill and blur with multi-spot editing and area color sampling](app/docs/heal.md), [simulate film stocks and papers](app/docs/film-simulation.md)
-  with a one-time data download from GitHub, convert film negatives with input
-  and working color profiles, and merge HDR photos or panoramas.
-- Apply presets and film looks, compare edits, and copy settings across photos,
-  including RAW tone mappers and optional automatic white balance for each destination.
-- Use Immage in English or French.
-- Choose from eight built-in interface themes ordered from darkest to lightest,
-  or import a custom color theme.
-- Back up your settings, presets, looks, Edit In plugins and keywords to one
-  file, and restore the parts you choose from it.
-- Add optional Geoapify place-name search to the location map; map tiles and
-  manual pin placement work without a search key.
-- Browse folders directly, import from a card with the built-in Immporter,
-  and optionally search and export to an [Immich](app/docs/immich.md) library.
-- Find photos with filters, or describe them with optional Smart search, which
-  runs on your computer. The [Find panel](app/docs/library.md#find) in Grid
-  keeps filters active across folder changes and remembers its own width and
-  visibility separately from the editing panel.
-- Cull in the grid with **View > Culling Preview**, ratings, color labels and keywords. Click the tag icon or press **K** to keyword the photo in the lightbox.
-- Rename photos individually or in bulk from the [Library grid](app/docs/library.md#rename-photos), with a file count, a live filename example, and sidecars kept alongside.
-- [Reset edits](app/docs/history-and-sync.md#reset-all) from Adjustments or the Library grid, with a confirmation you can turn off.
-- Drag photos or [whole folders](app/docs/library.md#moving-and-copying-folders) onto another folder, including a mounted SMB share, to move or copy them along with their sidecars. Folder copies skip Finder’s `.DS_Store` and Windows Explorer’s `Thumbs.db`. See [macOS SMB troubleshooting](app/docs/library.md#troubleshooting-macos-smb-transfers) to capture transfer errors.
-- Browse indexed photos on mapped network shares with experimental
-  [Immage Accelerator](app/docs/immage-accelerator.md) support, including camera thumbnails up
-  to 400 × 400 pixels for unedited originals, optional NAS Smart Search, and NAS progress in
-  Preferences → Immage Accelerator (Experimental).
-- [Export](app/docs/export.md) to a folder or an Immich album, with custom
-  dimensions, borders and file-name templates.
-- Use [Edit In](app/docs/edit-in.md#open-photos-as-layers-in-photocraft) to open
-  edited photos as full-size 16-bit ProPhoto RGB layers in PhotoCraft.
-  Continue editing the composite of a layered TIFF in Immage.
-- On Windows and macOS, [stack a focus bracket in Helicon Focus](app/docs/edit-in.md#stack-a-focus-bracket-in-helicon-focus)
-  with your choice of rendering settings, or use Auto DNG to stack RAWs in the background.
-  Edit the resulting TIFF or DNG in Immage.
-- Print a photo, or a contact sheet of many with their file names, or save a
-  PDF, with your printer's ICC profile, and [soft proof](app/docs/print.md) the
-  photo on screen first.
+- **Edit** with familiar tone, color, detail and lens tools, or switch to
+  [Advanced mode](app/docs/advanced-mode.md) for darktable's own modules.
+- **Make local adjustments** with brushes, gradients, range masks and
+  [AI selections](app/docs/masks.md), and [heal, clone and fill](app/docs/heal.md).
+- **Go further** with [film simulation](app/docs/film-simulation.md), negative
+  conversion, HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
+- **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
+  label, pick, keyword, rename, move and [find](app/docs/library.md#find)
+  photos and videos, with optional Smart search.
+- **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
+  albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
+  for fast browsing of network shares.
+- **Share your work**: [export](app/docs/export.md), [print](app/docs/print.md)
+  with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
+- **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
+  copy-and-paste settings across many photos.
+- **Make it yours** with eight themes, four languages (English, French,
+  German and Spanish) and one-file backup of your settings.
 
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. Simple mode offers a selected set of darktable’s tools in a
@@ -104,13 +72,14 @@ explains how to open them the first time. Immage checks for updates daily;
 you can install them through **Preferences › About › Updates**.
 
 For Linux launch options, see [Linux setup and troubleshooting](app/docs/preferences.md#performance).
+The AppImage includes Immage's C++ runtime; the host still supplies glibc and
+system WebKitGTK dependencies when the system webview is selected.
 
 ## Learn more
 
-- [User guide](app/docs/README.md): getting started, editing tools and settings.
+- [User guide](app/docs/README.md): getting started, editing tools, the Library and settings.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
-- [Library culling](app/docs/library.md): review photos with keyboard navigation, a bottom zoom slider, read-ahead, and optional camera previews for edited RAWs.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.
 - [Credits and licenses](app/docs/credits.md): projects, AI models and map attribution.
 

@@ -8,6 +8,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cmd, keys } from "./keys";
 import { t } from "./i18n";
 import { filterShortcutGroups, type ShortcutGroup } from "./shortcutsSearch";
+import { ADJUST_KEYS, adjustLetter } from "./adjustMode";
+import { fieldText } from "./fieldText";
+import { controlById } from "./manifest";
 
 const GROUPS: ShortcutGroup[] = [
   {
@@ -76,6 +79,21 @@ const GROUPS: ShortcutGroup[] = [
     ],
   },
   {
+    // the letters come from adjustMode.ts, so this list cannot drift from them
+    title: t("dialogs.shortcuts.group.adjustmode"),
+    keys: [
+["`", t("dialogs.shortcuts.adjustmode.toggle")],
+...ADJUST_KEYS.map(({ code, id }): [string, string] =>
+  [adjustLetter(code), t("dialogs.shortcuts.adjustmode.pick", { slider: fieldText(controlById.get(id)?.label ?? id) })]),
+["Scroll, ↑ ↓", t("dialogs.shortcuts.adjustmode.step")],
+["⇧-scroll, ⇧↑ ⇧↓", t("dialogs.shortcuts.adjustmode.fine")],
+["PgUp PgDn", t("dialogs.shortcuts.adjustmode.coarse")],
+["0–9 Enter", t("dialogs.shortcuts.adjustmode.type")],
+["Backspace", t("dialogs.shortcuts.adjustmode.reset")],
+["Esc", t("dialogs.shortcuts.adjustmode.leave")],
+    ],
+  },
+  {
     title: t("dialogs.shortcuts.group.crop"),
     keys: [
 ["R", t("dialogs.shortcuts.crop.entry1")],
@@ -117,7 +135,8 @@ const GROUPS: ShortcutGroup[] = [
 ["[ ]", t("dialogs.shortcuts.healandclone.entry2")],
 ["Scroll", t("dialogs.shortcuts.healandclone.entry3")],
 ["A", t("dialogs.shortcuts.healandclone.entry4")],
-["O", t("dialogs.shortcuts.healandclone.overlay")],
+["O", t("dialogs.shortcuts.healandclone.spotOverlay")],
+["⇧O", t("dialogs.shortcuts.healandclone.overlay")],
 ["Delete", t("dialogs.shortcuts.healandclone.entry5")],
 ["Esc", t("dialogs.shortcuts.healandclone.entry6")],
     ],

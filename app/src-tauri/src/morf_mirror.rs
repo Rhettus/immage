@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-//! A durable local copy of the morfPhoto catalog: the fields Find's filters
+//! A durable local copy of the Immage Accelerator catalog: the fields Find's filters
 //! use, for every photo and version under the mapped server folder.
 //!
 //! Threads and locks. One sync thread owns the only writer connection to
@@ -39,6 +39,7 @@
 //! what they need first (`snapshot`) and query without it. Debug builds assert
 //! the two are never nested.
 
+use crate::cache::DiskCache;
 use crate::morf_photo::{
     encode_plus_query, header_str, library_image, read_response_body, Api, Config, ExifFields,
     PageOutcome, Version, VersionFields, MAX_PAGE_BYTES, PAGE_SIZE, REQUEST_TIMEOUT,
@@ -65,7 +66,7 @@ use std::{
 
 pub(crate) const FILE: &str = "morfphoto-mirror.sqlite";
 const LOCK: &str = "morfphoto-mirror.lock";
-const USER_VERSION: i64 = 3;
+const USER_VERSION: i64 = 4;
 const TICK: Duration = Duration::from_secs(60);
 const WAIT_SLICE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(300);
@@ -95,7 +96,7 @@ CREATE TABLE photos (
     size INTEGER, mtime INTEGER, sidecar_fp TEXT,
     make TEXT, model TEXT, lens TEXT, body_key TEXT, body_serial TEXT,
     camera_label TEXT, iso_label TEXT, aperture_label TEXT, focal_label TEXT, shutter_label TEXT,
-    exif_taken_at TEXT,
+    exif_taken_at TEXT, original_width INTEGER NOT NULL, original_height INTEGER NOT NULL,
     iso REAL, aperture REAL, focal REAL, shutter_s REAL, exp_bias REAL,
     seq INTEGER NOT NULL DEFAULT 0,
     gen INTEGER NOT NULL DEFAULT 0,
@@ -123,6 +124,7 @@ CREATE TABLE versions (
     -- the capture day, YYYY-MM-DD, of a valid taken_at; NULL otherwise
     day TEXT,
     latitude REAL, longitude REAL,
+    title TEXT, description TEXT, creator TEXT, publisher TEXT, rights TEXT, notes TEXT, version_name TEXT,
     PRIMARY KEY (photo_id, version)
 ) WITHOUT ROWID;
 CREATE INDEX versions_rating ON versions(rating, rejected);
@@ -272,6 +274,19 @@ impl From<rusqlite::Error> for Fail {
     }
 }
 
+type ThumbnailRow = (String, Option<i64>, Option<i64>, Option<String>);
+
+fn thumbnail_rows(conn: &Connection, after: &str) -> rusqlite::Result<Vec<ThumbnailRow>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT server_path, size, mtime, sidecar_fp FROM photos
+         WHERE server_path > ?1 AND f_photo = 1 ORDER BY server_path LIMIT 128",
+    )?;
+    let rows = stmt.query_map([after], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    rows.collect()
+}
+
 fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -282,6 +297,7 @@ impl Mirror {
     // starts the sync thread; nothing here touches a file on the caller's thread
     pub(crate) fn start(
         runtime: &Path,
+        thumbnails: Arc<DiskCache>,
         quiet: impl Fn() -> Duration + Send + Sync + 'static,
     ) -> Arc<Mirror> {
         let mirror = Arc::new(Mirror::new(runtime.to_path_buf(), quiet));
@@ -289,7 +305,7 @@ impl Mirror {
         let runtime = runtime.to_path_buf();
         if std::thread::Builder::new()
             .name("morfphoto-mirror".into())
-            .spawn(move || thread.run(&runtime))
+            .spawn(move || thread.run(&runtime, &thumbnails))
             .is_err()
         {
             mirror.with_state(|s| s.phase = Phase::Unavailable);
@@ -426,7 +442,7 @@ impl Mirror {
         }
     }
 
-    fn run(self: Arc<Self>, runtime: &Path) {
+    fn run(self: Arc<Self>, runtime: &Path, thumbnails: &DiskCache) {
         let _ = std::fs::create_dir_all(runtime);
         // held until the thread ends; the lock goes with the file handle
         let lock = take_writer_lock(&runtime.join(LOCK));
@@ -451,17 +467,19 @@ impl Mirror {
         if let Some(w) = &worker {
             self.load_summary(&w.conn);
         }
+        let mut thumbnail_cursor = String::new();
         loop {
             if self.stopping.load(Ordering::Acquire) {
                 return;
             }
+            let next = Instant::now() + TICK;
             self.kicked.store(false, Ordering::Release);
             match worker.as_mut() {
-                Some(w) => self.cycle(runtime, w),
+                Some(w) => self.cycle(runtime, w, thumbnails, &mut thumbnail_cursor, next),
                 None if lock.is_none() => self.read_only_summary(&path),
                 None => {}
             }
-            self.wait_for_work(Instant::now() + TICK);
+            self.wait_for_work(next);
         }
     }
 
@@ -492,12 +510,15 @@ impl Mirror {
         }
     }
 
-    fn cycle(&self, runtime: &Path, w: &mut Worker) {
+    fn cycle(
+        &self, runtime: &Path, w: &mut Worker, thumbnails: &DiskCache, cursor: &mut String, deadline: Instant,
+    ) {
         self.with_overrides(|o| o.expire_age(Instant::now()));
         let reset = self.reset.swap(false, Ordering::AcqRel);
         let generation = self.generation.load(Ordering::Acquire);
         let config = crate::morf_photo::load(runtime);
         if reset {
+            cursor.clear();
             w.retry_at = None;
             w.failures = 0;
             w.status_etag = None;
@@ -541,6 +562,13 @@ impl Mirror {
                     s.error = None;
                     s.disk_full = false;
                 });
+                if config.sync_thumbnails {
+                    if let Err(error) = self.sync_thumbnails(&w.conn, &config, &mut api, thumbnails, cursor, || {
+                        self.aborted(generation) || self.kicked.load(Ordering::Acquire) || Instant::now() >= deadline
+                    }) {
+                        eprintln!("Immage Accelerator thumbnail sync: {error}");
+                    }
+                }
             }
             Err(Fail::Aborted) => {
                 self.with_state(|s| s.phase = Phase::Idle);
@@ -555,10 +583,67 @@ impl Mirror {
         }
     }
 
+    // The catalog gets the next turn at TICK. Within a turn, only one JPEG
+    // request is in flight and foreground photo work takes precedence.
+    fn sync_thumbnails(
+        &self,
+        conn: &Connection,
+        config: &Config,
+        api: &mut Api,
+        cache: &DiskCache,
+        cursor: &mut String,
+        should_yield: impl Fn() -> bool,
+    ) -> Result<(), String> {
+        use crate::morf_photo::{offline_thumbnail_name, offline_thumbnail_stamp, ThumbnailOutcome};
+
+        let Some(scope) = config.offline_thumbnail_scope() else { return Ok(()) };
+        let catalog = meta_get(conn, "catalog_id").map_err(|e| e.to_string())?.unwrap_or_default();
+        // Make the cache directory available for its free-space check.
+        std::fs::create_dir_all(cache.dir()).map_err(|e| e.to_string())?;
+        while !should_yield() {
+            let rows = thumbnail_rows(conn, cursor).map_err(|e| e.to_string())?;
+            if rows.is_empty() {
+                cursor.clear();
+                break;
+            }
+            for (path, size, mtime, sidecar) in rows {
+                while (self.quiet)() < QUIET && !should_yield() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                if should_yield() {
+                    return Ok(());
+                }
+                let name = offline_thumbnail_name(&scope, &path);
+                let stamp = offline_thumbnail_stamp(
+                    &path,
+                    &format!("{catalog}\0{size:?}\0{mtime:?}\0{sidecar:?}"),
+                );
+                let stamp: &[u8; 64] = stamp.as_bytes().try_into().expect("SHA-256 hex length");
+                if !cache.prefix_matches(&name, stamp) {
+                    match api.thumbnail_with_etag(&path, None) {
+                        Some(ThumbnailOutcome::Ok { bytes, .. }) => {
+                            if should_yield() {
+                                return Ok(());
+                            }
+                            let mut stored = Vec::with_capacity(stamp.len() + bytes.len());
+                            stored.extend_from_slice(stamp);
+                            stored.extend_from_slice(&bytes);
+                            cache.write(&name, &stored)?;
+                        }
+                        Some(ThumbnailOutcome::Unreachable) => return Ok(()),
+                        _ => {}
+                    }
+                }
+                *cursor = path;
+            }
+        }
+        Ok(())
+    }
+
     fn record_failure(&self, w: &mut Worker, fail: Fail) {
         let (message, disk_full) = match fail {
             Fail::Error { message, disk_full } => (message, disk_full),
-            Fail::NoFeed => ("morfPhoto has no change feed".into(), false),
+            Fail::NoFeed => ("Immage Accelerator has no change feed".into(), false),
             Fail::Aborted | Fail::CatalogChanged => return,
         };
         w.failures = w.failures.saturating_add(1);
@@ -569,7 +654,7 @@ impl Mirror {
             wait = wait.max(BACKOFF_DISK_FULL);
         }
         w.retry_at = Some(Instant::now() + wait);
-        eprintln!("morfPhoto local catalog: {message}");
+        eprintln!("Immage Accelerator local catalog: {message}");
         self.with_state(|s| {
             s.phase = Phase::Error;
             s.error = Some(message);
@@ -614,8 +699,8 @@ impl Mirror {
             Fetched::NotModified => w
                 .last_status
                 .clone()
-                .ok_or_else(|| Fail::message("Unexpected HTTP 304 from morfPhoto")),
-            Fetched::NotFound => Err(Fail::message("morfPhoto index status unavailable")),
+                .ok_or_else(|| Fail::message("Unexpected HTTP 304 from Immage Accelerator")),
+            Fetched::NotFound => Err(Fail::message("Immage Accelerator index status unavailable")),
             Fetched::Body { bytes, etag } => {
                 let status = parse_status(&bytes)?;
                 w.status_etag = etag;
@@ -685,13 +770,13 @@ impl Mirror {
                 Fetched::Body { bytes, .. } => bytes,
             };
             let reply: Changes = serde_json::from_slice(&bytes)
-                .map_err(|_| Fail::message("Invalid morfPhoto change feed"))?;
+                .map_err(|_| Fail::message("Invalid Immage Accelerator change feed"))?;
             if reply.catalog_id != catalog_id {
                 return Err(Fail::CatalogChanged);
             }
             let next = reply.next.map(|c| (c.seq, c.id));
             if next == Some(cursor) {
-                return Err(Fail::message("morfPhoto change feed did not advance"));
+                return Err(Fail::message("Immage Accelerator change feed did not advance"));
             }
             let new_cursor = end_cursor(next, &reply.items, reply.high_water, cursor);
             let changed = self.apply_delta(
@@ -828,13 +913,13 @@ impl Mirror {
                 revision = page_revision.clone();
                 total = page_total;
             } else if page_revision != revision {
-                return Err(Fail::message("morfPhoto catalog changed during the sync"));
+                return Err(Fail::message("Immage Accelerator catalog changed during the sync"));
             }
             let count = items.len();
             let tx = w.conn.transaction()?;
             for item in &items {
                 let Some(id) = item.exif.get("id").and_then(Value::as_i64) else {
-                    return Err(Fail::message("morfPhoto listing has no file ids"));
+                    return Err(Fail::message("Immage Accelerator listing has no file ids"));
                 };
                 if under_root(&root, &item.path) {
                     upsert_file(&tx, id, &item.path, &item.exif, &item.versions, 0, run)?;
@@ -853,16 +938,16 @@ impl Mirror {
             };
             if finished {
                 if total.is_some_and(|total| seen != total) {
-                    return Err(Fail::message("morfPhoto listing changed during pagination"));
+                    return Err(Fail::message("Immage Accelerator listing changed during pagination"));
                 }
                 break;
             }
             if count == 0 {
-                return Err(Fail::message("morfPhoto listing ended early"));
+                return Err(Fail::message("Immage Accelerator listing ended early"));
             }
             if total.is_none() {
                 cursor = Some(
-                    next_cursor.ok_or_else(|| Fail::message("Invalid morfPhoto pagination"))?,
+                    next_cursor.ok_or_else(|| Fail::message("Invalid Immage Accelerator pagination"))?,
                 );
             }
         }
@@ -937,7 +1022,7 @@ fn fetch(
     {
         let mut segments = url
             .path_segments_mut()
-            .map_err(|_| Fail::message("Invalid morfPhoto endpoint"))?;
+            .map_err(|_| Fail::message("Invalid Immage Accelerator endpoint"))?;
         match route {
             Route::Status => {
                 segments.pop().extend(["index", "status"]);
@@ -971,16 +1056,16 @@ fn fetch(
         })
         .map_err(|error| {
             Fail::message(if error.is_timeout() {
-                "morfPhoto request timed out"
+                "Immage Accelerator request timed out"
             } else {
-                "morfPhoto request failed"
+                "Immage Accelerator request failed"
             })
         })?;
     match response.status() {
         StatusCode::NOT_MODIFIED => return Ok(Fetched::NotModified),
         StatusCode::NOT_FOUND => return Ok(Fetched::NotFound),
         status if !status.is_success() => {
-            return Err(Fail::message(format!("morfPhoto returned HTTP {}", status.as_u16())))
+            return Err(Fail::message(format!("Immage Accelerator returned HTTP {}", status.as_u16())))
         }
         _ => {}
     }
@@ -1066,10 +1151,10 @@ fn upsert_file(
              sidecar_fp, make, model, lens, body_key, body_serial, camera_label, iso_label,
              aperture_label, focal_label, shutter_label, exif_taken_at, iso, aperture, focal,
              shutter_s, exp_bias, seq, gen, f_ext, f_kind, f_raw, f_camera, f_body, f_iso,
-             f_aperture, f_focal, f_shutter, f_photo, nver)
+             f_aperture, f_focal, f_shutter, f_photo, nver, original_width, original_height)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
-             ?34, ?35, ?36, ?37, ?38)
+             ?34, ?35, ?36, ?37, ?38, ?39, ?40)
          ON CONFLICT(id) DO UPDATE SET
              server_path = excluded.server_path, dir = excluded.dir,
              filename = excluded.filename, extension = excluded.extension,
@@ -1087,7 +1172,8 @@ fn upsert_file(
              f_body = excluded.f_body, f_iso = excluded.f_iso,
              f_aperture = excluded.f_aperture, f_focal = excluded.f_focal,
              f_shutter = excluded.f_shutter, f_photo = excluded.f_photo,
-             nver = excluded.nver",
+             nver = excluded.nver, original_width = excluded.original_width,
+             original_height = excluded.original_height",
     )?
     .execute(params![
         id,
@@ -1126,8 +1212,10 @@ fn upsert_file(
         keys[5],
         keys[6],
         keys[7],
-        crate::library_cmds::photo_candidate(Path::new(&filename)),
+        crate::library_cmds::library_candidate(Path::new(&filename)),
         versions.len() as i64,
+        ExifFields::dimension(fields, "original_width"),
+        ExifFields::dimension(fields, "original_height"),
     ])?;
     tx.prepare_cached("DELETE FROM versions WHERE photo_id = ?1")?
         .execute(params![id])?;
@@ -1135,12 +1223,18 @@ fn upsert_file(
         .execute(params![id])?;
     let mut insert_version = tx.prepare_cached(
         "INSERT OR REPLACE INTO versions (photo_id, version, copy, rating, rejected, labels,
-             edited, taken_at, day, latitude, longitude)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             edited, taken_at, day, latitude, longitude,
+             title, description, creator, publisher, rights, notes, version_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
     )?;
     let mut insert_keyword = tx.prepare_cached(
         "INSERT OR IGNORE INTO keywords (photo_id, version, keyword) VALUES (?1, ?2, ?3)",
     )?;
+    let video_file_day = (keys[1] == "VIDEO").then(|| {
+        int(fields, "mtime").filter(|mtime| *mtime > 0)
+            .and_then(|mtime| chrono::DateTime::from_timestamp(mtime, 0))
+            .map(|mtime| mtime.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
+    }).flatten();
     for version in versions {
         insert_version.execute(params![
             id,
@@ -1151,9 +1245,16 @@ fn upsert_file(
             version.labels & 31,
             version.edited.unwrap_or(false),
             version.taken_at,
-            version.taken_at.as_deref().and_then(sf::capture_day),
+            version.taken_at.as_deref().and_then(sf::capture_day).or_else(|| video_file_day.clone()),
             version.latitude,
             version.longitude,
+            version.text.title,
+            version.text.description,
+            version.text.creator,
+            version.text.publisher,
+            version.text.rights,
+            version.text.notes,
+            version.text.version_name,
         ])?;
         for keyword in &version.keywords {
             insert_keyword.execute(params![id, version.version, keyword])?;
@@ -1311,11 +1412,11 @@ fn open_or_quarantine(path: &Path) -> Option<Connection> {
     }
     match open_conn(path) {
         Ok(conn) => {
-            eprintln!("morfPhoto local catalog reset after startup error ({first})");
+            eprintln!("Immage Accelerator local catalog reset after startup error ({first})");
             Some(conn)
         }
         Err(second) => {
-            eprintln!("morfPhoto local catalog unavailable ({first}; {second})");
+            eprintln!("Immage Accelerator local catalog unavailable ({first}; {second})");
             None
         }
     }
@@ -1323,7 +1424,7 @@ fn open_or_quarantine(path: &Path) -> Option<Connection> {
 
 fn parse_status(bytes: &[u8]) -> Result<ServerStatus, Fail> {
     let value: Value =
-        serde_json::from_slice(bytes).map_err(|_| Fail::message("Invalid morfPhoto index status"))?;
+        serde_json::from_slice(bytes).map_err(|_| Fail::message("Invalid Immage Accelerator index status"))?;
     let text = |key: &str| {
         value
             .get(key)
@@ -1568,6 +1669,35 @@ pub(crate) fn open_reader(runtime: &Path) -> Option<Connection> {
     let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     conn.busy_timeout(Duration::from_secs(2)).ok()?;
     conn.pragma_update(None, "query_only", "ON").ok()?;
+    conn.create_scalar_function(
+        "find_text_contains",
+        2,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let text: Option<String> = context.get(0)?;
+            let lowered_query: String = context.get(1)?;
+            Ok(text.is_some_and(|text| text.to_lowercase().contains(&lowered_query)))
+        },
+    ).ok()?;
+    conn.create_scalar_function(
+        "find_text_blank",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let text: Option<String> = context.get(0)?;
+            Ok(text.as_deref().is_some_and(sf::descriptive_text_blank))
+        },
+    ).ok()?;
+    conn.create_scalar_function(
+        "find_megapixels",
+        2,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let width = u64::from(context.get::<u32>(0)?);
+            let height = u64::from(context.get::<u32>(1)?);
+            Ok((width * height) as f64 / 1_000_000.0)
+        },
+    ).ok()?;
     Some(conn)
 }
 
@@ -1762,6 +1892,9 @@ pub(crate) fn apply_to_images(
             focal: 0.0,
             bias: 0.0,
             mtime: None,
+            size: None,
+            width: 0,
+            height: 0,
         };
         let versions = own.iter().map(crate::mirror_overrides::version_from_image).collect();
         let Some(photo) = overrides.effective(&server, Some(PhotoRow { exif, versions })) else { continue };
@@ -1779,12 +1912,24 @@ pub(crate) fn apply_to_images(
             image.labels = version.labels & 31;
             image.edited = version.edited.unwrap_or(false);
             image.keywords = version.keywords;
+            if version.text != before.text {
+                image.metadata = version.text.metadata();
+                image.version_name = version.text.version_name;
+            }
             if version.taken_at != before.taken_at {
                 if let Some(taken) = version.taken_at {
                     image.exif.datetime = crate::morf_photo::exif_datetime(&taken);
                     image.exif.capture_time_raw = taken;
                     image.exif.file_datetime = String::new();
                 }
+            }
+            if (version.latitude, version.longitude) != (before.latitude, before.longitude) {
+                image.location = version.latitude.zip(version.longitude).and_then(|(lat, lon)| {
+                    Some(crate::bindings::Location {
+                        latitude: serde_json::Number::from_f64(lat)?,
+                        longitude: serde_json::Number::from_f64(lon)?,
+                    })
+                });
             }
             kept.push(image);
         }
@@ -1796,7 +1941,7 @@ fn added_images(config: &Config, overrides: &Overrides, server: &str, in_scope: 
     let Some(photo) = overrides.effective(server, None) else { return Vec::new() };
     let Ok(path) = config.local_file(server) else { return Vec::new() };
     let Some(filename) = path.file_name().and_then(|n| n.to_str()) else { return Vec::new() };
-    if !crate::library_cmds::photo_candidate(&path) || !in_scope(&path) {
+    if !crate::library_cmds::library_candidate(&path) || !in_scope(&path) {
         return Vec::new();
     }
     photo
@@ -1827,7 +1972,8 @@ pub(crate) fn added_outside(
 pub(crate) const ROW_COLUMNS: &str = "p.id, p.server_path, p.make, p.model, p.lens, p.body_serial,
     p.iso, p.aperture, p.focal, p.shutter_s, p.exp_bias, p.mtime,
     v.version, v.copy, v.rating, v.rejected, v.labels, v.edited, v.taken_at,
-    v.latitude, v.longitude";
+    v.latitude, v.longitude, p.original_width, p.original_height,
+    v.title, v.description, v.creator, v.publisher, v.rights, v.notes, v.version_name, p.size";
 
 pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
     let text = |i: usize| -> Result<String, rusqlite::Error> {
@@ -1850,6 +1996,9 @@ pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
             shutter: real(9)?,
             bias: real(10)?,
             mtime: r.get(11)?,
+            size: r.get(30)?,
+            width: r.get(21)?,
+            height: r.get(22)?,
         },
         version: VersionFields {
             version: r.get(12)?,
@@ -1861,6 +2010,15 @@ pub(crate) fn row_from(r: &rusqlite::Row) -> Result<Row, rusqlite::Error> {
             taken_at: r.get(18)?,
             latitude: r.get(19)?,
             longitude: r.get(20)?,
+            text: crate::morf_photo::VersionText {
+                title: r.get(23)?,
+                description: r.get(24)?,
+                creator: r.get(25)?,
+                publisher: r.get(26)?,
+                rights: r.get(27)?,
+                notes: r.get(28)?,
+                version_name: r.get(29)?,
+            },
             keywords: Vec::new(),
         },
     })
@@ -1935,14 +2093,14 @@ fn build_images(
         if !path.starts_with(local) || (!recursive && path.parent() != Some(local)) {
             continue;
         }
-        if !crate::library_cmds::photo_candidate(&path) {
+        if !crate::library_cmds::library_candidate(&path) {
             continue;
         }
         if fold_case {
             let key = path.to_string_lossy().to_lowercase();
             match winners.get(&key) {
                 Some(&first) if first != row.id => {
-                    eprintln!("morfPhoto local catalog: {} repeats a path in another case", row.path);
+                    eprintln!("Immage Accelerator local catalog: {} repeats a path in another case", row.path);
                     if row.id < first {
                         winners.insert(key, row.id);
                     }
@@ -2321,10 +2479,58 @@ mod tests {
     fn config(url: &str) -> Config {
         Config {
             enabled: true,
+            sync_thumbnails: false,
             url: url.into(),
             server_path: "/photos/".into(),
             local_path: "/mnt/photos".into(),
         }
+    }
+
+    #[test]
+    fn thumbnail_sweep_downloads_unvisited_photos_and_reuses_them_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = mirror();
+        let mut w = worker(dir.path());
+        let cache = DiskCache::new(dir.path().join("thumbs"), u64::MAX, false);
+        let jpeg = [0xff, 0xd8, 0xff, 0xd9];
+        let mut server = mockito::Server::new();
+        let first = server.mock("GET", "/api/v1/thumbnail/cached?path=%2Fphotos%2Fa.ARW")
+            .with_header("Content-Type", "image/jpeg")
+            .with_body(jpeg)
+            .create();
+        let second = server.mock("GET", "/api/v1/thumbnail/cached?path=%2Fphotos%2Fsub%2Fb.jpg")
+            .with_header("Content-Type", "image/jpeg")
+            .with_body(jpeg)
+            .create();
+        let mut config = config(&server.url());
+        config.sync_thumbnails = true;
+        config.local_path = dir.path().join("disconnected").to_string_lossy().into_owned();
+        apply(&m, &mut w.conn, vec![
+            item(1, 1, "/photos/a.ARW", vec![version(0, 0, &[])]),
+            item(2, 2, "/photos/sub/b.jpg", vec![version(0, 0, &[])]),
+        ], (10, i64::MAX), true);
+
+        let raw = Path::new(&config.local_path).join("a.ARW");
+        let scope = config.offline_thumbnail_scope().unwrap();
+        let old_name = crate::morf_photo::offline_thumbnail_name(&scope, "/photos/a.ARW");
+        let mut old_thumbnail = vec![b'a'; 64];
+        old_thumbnail.extend_from_slice(&jpeg);
+        cache.write(&old_name, &old_thumbnail).unwrap();
+        assert!(config.offline_thumbnail(&raw, &cache).is_none());
+
+        let mut api = config.client(Some("key")).unwrap();
+        let mut cursor = String::new();
+        for _ in 0..2 {
+            m.sync_thumbnails(&w.conn, &config, &mut api, &cache, &mut cursor, || false).unwrap();
+        }
+        assert_eq!(config.offline_thumbnail(&raw, &cache).as_deref(), Some(&jpeg[..]));
+        first.assert();
+        second.assert();
+        drop(server);
+        let path = Path::new(&config.local_path).join("sub/b.jpg");
+        assert_eq!(config.offline_thumbnail(&path, &cache).as_deref(), Some(&jpeg[..]));
+        config.sync_thumbnails = false;
+        assert!(config.offline_thumbnail(&path, &cache).is_none());
     }
 
     fn run_sync(m: &Mirror, w: &mut Worker, config: &Config) -> Result<(), Fail> {

@@ -21,6 +21,10 @@ on:
         description: Repack only the released x86_64 AppImage with the experimental launcher
         type: boolean
         default: false
+      appimagehub_check:
+        description: Start the released x86_64 AppImage as the AppImage catalog's test does
+        type: boolean
+        default: false
   # release.yml's builds reuse dependency caches and sign updater bundles
   # (app/src-tauri/tauri.release.conf.json)
   workflow_call:
@@ -46,6 +50,10 @@ jobs:
     if: ${{ inputs.launcher_experiment && !inputs.checks_only }}
     uses: $/.github/workflows/launcher-experiment.yml
 
+  appimagehub-check:
+    if: ${{ inputs.appimagehub_check }}
+    uses: $/.github/workflows/appimagehub-check.yml
+
   checks:
     if: ${{ !inputs.launcher_experiment }}
     runs-on: ubuntu-24.04
@@ -55,8 +63,18 @@ jobs:
           persist-credentials: false
           # the whole history, for gitleaks
           fetch-depth: 0
+      # The Linux AppImage's bundler runs the appstreamcli of the Linux build's
+      # runner (Ubuntu 22.04, appstream 0.15) and fails the bundle on a
+      # rejected file; check it here with that version, explained.
+      - name: AppStream metadata check
+        run: |
+          docker run --rm -v "$PWD/app/src-tauri/linux:/m:ro" ubuntu:22.04 sh -c \
+            'apt-get update -qq >/dev/null && apt-get install -y -qq appstream >/dev/null &&
+             appstreamcli --version && appstreamcli validate --no-net --explain /m/Immage.appdata.xml'
       - name: release asset checks
         run: python3 -I scripts/test_release_assets.py
+      - name: test Accelerator install commands
+        run: python3 -I scripts/test_accelerator_install_guide.py
       - name: model pin checks
         run: python3 -I scripts/test_pin_models.py
       - name: darktable translation import checks
@@ -101,6 +119,7 @@ jobs:
           node --test \
             verify/agx-profiles.test.mjs \
             verify/ai-mask-paste.test.mjs \
+            verify/pixel-mask-page.test.mjs \
             verify/batch-reset.test.mjs \
             verify/blocking-commands.test.mjs \
             verify/chord-actions.test.mjs \
@@ -135,6 +154,9 @@ jobs:
             verify/gpu-check.test.mjs \
             verify/grid-browse.test.mjs \
             verify/grid-size.test.mjs \
+            app/tests/aspectRatio.test.mjs \
+            app/tests/justifiedLayout.test.mjs \
+            app/tests/justifiedThumbnails.test.mjs \
             verify/import-view.test.mjs \
             verify/menus.test.mjs \
             verify/mask-module-flags.test.mjs \
@@ -144,6 +166,7 @@ jobs:
             verify/performance-tuner.test.mjs \
             verify/perf-tracing.test.mjs \
             verify/pixel-worker.test.mjs \
+            verify/preset-film.test.mjs \
             verify/preview-handoff.test.mjs \
             verify/saturation-curve.test.mjs \
             verify/colorzones-graph.test.mjs \
@@ -431,6 +454,15 @@ jobs:
           python3 -I app/scripts/check_webkit_bundle.py \
             app/src-tauri/target/release/bundle/appimage/Immage.AppDir 2.54.2 --max-glibc 2.35
           python3 -I app/scripts/check_appimage_launcher.py app/src-tauri/target/release/bundle/appimage/Immage.AppDir
+          python3 -I app/scripts/check_gstreamer_bundle.py app/src-tauri/target/release/bundle/appimage/Immage.AppDir
+      - name: verify packaged C++ runtimes
+        run: |
+          python3 -I scripts/test_engine_private_runtimes.py
+          image=$(realpath app/src-tauri/target/release/bundle/appimage/*.AppImage)
+          extracted=$(mktemp -d)
+          trap 'rm -rf "$extracted"' EXIT
+          (cd "$extracted" && "$image" --appimage-extract > /dev/null)
+          python3 -I app/scripts/check_engine_private_runtimes.py "$extracted/squashfs-root" --bundled
       - name: diagnostic build identity and instructions
         if: ${{ inputs.diagnostic_x64 }}
         working-directory: app/src-tauri/target/release/bundle/appimage

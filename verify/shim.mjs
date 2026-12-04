@@ -138,12 +138,13 @@ async function onEngineThread(req) {
   return r;
 }
 
-// main.rs, ai_outline: the paths, or with `backdrop` the paths and the
-// backdrop (its hue range and edge outline)
-async function aiOutline(req, backdrop) {
-  if (!backdrop) return (await onEngineThread(req)).paths;
-  const r = await onEngineThread({ ...req, backdrop: true });
-  return { paths: r.paths, backdrop: r.backdrop ?? null };
+// ai_cmds.rs, ai_outline: the paths, or with `backdrop` the paths and the
+// backdrop (its hue range and edge outline), and with `pixels` and a stored
+// mask, the paths, backdrop and pixels
+async function aiOutline(req, backdrop, pixels) {
+  const r = await onEngineThread({ ...req, ...(backdrop ? { backdrop: true } : {}), ...(pixels ? { pixels: true } : {}) });
+  if (!backdrop && !r.pixels) return r.paths;
+  return { paths: r.paths, backdrop: r.backdrop ?? null, pixels: r.pixels ?? null };
 }
 
 // it saves the open photo and writes its library before it exits; one
@@ -206,7 +207,8 @@ const COMMANDS = {
   history_discard: ({ imgid }) => request({ cmd: "history_discard", imgid }),
   spektra_stocks: async () => { const { ok, ms, ...r } = await request({ cmd: "spektra_stocks" }); return r; },
   spektra_fetch: async ({ action }) => { const { ok, ms, ...r } = await request({ cmd: "spektra_fetch", action }); return r; },
-  open_image: ({ path, imgid }) => request({ cmd: "open", path, imgid: imgid ?? -1 }),
+  open_image: ({ path, imgid, editOnly }) => request({ cmd: "open", path, imgid: imgid ?? -1,
+    ...(editOnly ? { pipe: "none", needs_decoded: editOnly === "decoded" } : {}) }),
   close_image: () => request({ cmd: "close" }).catch((e) => { if (e?.message !== "no image open") throw e; }),
   get_params: ({ modules }) => request({ cmd: "get", modules }),
   color_profiles: () => request({ cmd: "color_profiles" }),
@@ -221,7 +223,7 @@ const COMMANDS = {
   },
   masks: async ({ fields }) => (await request({ cmd: "masks", fields })).masks,
   spots: async ({ spots } = {}) => await request({ cmd: "spots", ...(spots ? { spots } : {}) }),
-  spots_fill: async ({ blend, opacity, ranges } = {}) => (await request({ cmd: "spots_fill", ...(blend != null ? { blend } : {}), ...(opacity != null ? { opacity } : {}), ...(ranges != null ? { ranges } : {}) })).fill,
+  spots_fill: async ({ layer, blend, opacity, ranges } = {}) => (await request({ cmd: "spots_fill", layer: layer ?? 0, ...(blend != null ? { blend } : {}), ...(opacity != null ? { opacity } : {}), ...(ranges != null ? { ranges } : {}) })).fill,
   spots_enable: ({ on }) => request({ cmd: "spots_enable", on }),
   mask_shapes: ({ name, shapes }) => request({ cmd: "mask", name, shapes }),
   mask_rename: ({ name, to }) => request({ cmd: "mask_rename", name, to }),
@@ -279,10 +281,10 @@ const COMMANDS = {
     new Uint8Array(out, 8).set(pixels);
     return out;
   },
-  sample: ({ x, y, area, stage }) => request({ cmd: "sample", x, y, box: area ?? null, stage: stage ?? null }),
+  sample: ({ x, y, area, stage, layer }) => request({ cmd: "sample", x, y, box: area ?? null, stage: stage ?? null, layer: layer ?? 0 }),
   // u32 width and height, then a byte a point
-  range_map: async ({ ranges, width, height, retouchInput }) =>
-    sized(width, height, await request({ cmd: "range_map", ranges, width, height, retouchInput, out: range })),
+  range_map: async ({ ranges, width, height, retouchInput, layer }) =>
+    sized(width, height, await request({ cmd: "range_map", ranges, width, height, retouchInput, layer: layer ?? 0, out: range })),
   mask_map: async ({ name, op, width, height, view }) => {
     const req = { cmd: "mask_map", width, height, out: range };
     if (name != null) req.name = name;
@@ -307,14 +309,14 @@ const COMMANDS = {
     cpSync(join(models.source, id), join(models.dir, id), { recursive: true });
   },
   // the main loop takes the edit and answers, then the denoise thread
-  ai_denoise: ({ strength }) => onEngineThread({ cmd: "ai_denoise", strength }),
-  ai_denoise_preview: ({ u, v, size }) =>
-    request({ cmd: "ai_denoise_preview", u, v, size, out: denoised }),
+  ai_denoise: ({ strength, imgid }) => onEngineThread({ cmd: "ai_denoise", strength, imgid }),
+  ai_denoise_preview: ({ u, v, size, imgid }) =>
+    request({ cmd: "ai_denoise_preview", u, v, size, imgid, out: denoised }),
   // the main loop renders the model's input and answers, then the AI thread
-  ai_object: ({ points, box, inset, backdrop }) =>
-    aiOutline({ cmd: "ai_object", points, ...(box ? { box } : {}), ...(inset === false ? { inset } : {}) }, backdrop),
-  ai_mask: ({ kind, range, inset, backdrop }) =>
-    aiOutline({ cmd: "ai_mask", kind, ...(range ? { range } : {}), ...(inset === false ? { inset } : {}) }, backdrop),
+  ai_object: ({ points, box, inset, backdrop, pixels }) =>
+    aiOutline({ cmd: "ai_object", points, ...(box ? { box } : {}), ...(inset === false ? { inset } : {}) }, backdrop, pixels),
+  ai_mask: ({ kind, range, inset, backdrop, pixels }) =>
+    aiOutline({ cmd: "ai_mask", kind, ...(range ? { range } : {}), ...(inset === false ? { inset } : {}) }, backdrop, pixels),
   ai_depth: ({ size }) => onEngineThread({ cmd: "ai_depth", size }),
   // on the export thread
   hdr_merge: ({ imgids, align }) => requestTagged({ cmd: "hdr_merge", imgids, align }),

@@ -4,10 +4,10 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, truncate } from 'node:fs/promises';
 import { constants, rmSync, readFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { dirname, resolve, join, basename } from 'node:path';
+import { dirname, resolve, join, basename, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AppDriver, until, pause } from './support/webdriver.mjs';
 import { resolveCases, suites, cases } from './suites.mjs';
@@ -46,7 +46,7 @@ for (let i = 0; i < args.length; i++) {
   else throw Error(`Unknown argument: ${args[i]}`);
 }
 const selectedCases = resolveCases(selected);
-if (!['configured','landscape','portrait','endpoints','negative','checker','camera-a','camera-b','camera-missing','hostile'].includes(fixtureName)) throw Error('Unknown synthetic fixture');
+if (!['configured','landscape','portrait','endpoints','negative','fur','checker','camera-a','camera-b','camera-missing','hostile'].includes(fixtureName)) throw Error('Unknown synthetic fixture');
 const id = `${new Date().toISOString().replaceAll(':', '-')}_${git('rev-parse', '--short', 'HEAD')}_${randomUUID().slice(0, 8)}`;
 const out = join(root, 'verify/results/gui', id);
 await mkdir(out, { recursive: true });
@@ -61,8 +61,9 @@ const journal = new Journal(out);
 journal.checkpoint(report);
 let monitor, monitoring = false, resourceFailure, driverStart;
 let driver, processDriver, lock, logHandle, acquired = false;
-// morfphoto-mirror only: a scratch tree on the 9p host share, and a private
-// session bus and keychain so the API key Save never reaches the user's own.
+// morfphoto-mirror: a scratch tree on the 9p host share, and (with
+// morfphoto-prefs) a private session bus and keychain so a saved API key never
+// reaches the user's own.
 // Everything here is this run's own: the daemons are its children (each in its
 // own process group) and only the one scratch tree and bus folder are removed.
 const SCRATCH_PREFIX = '/mnt/mac/.immage-gui-test-';
@@ -230,6 +231,27 @@ try {
   await mkdir(fixtures);
   for (const part of ['data', 'config', 'cache', 'state']) await mkdir(join(profile, part), { recursive: true });
   let copiedFixture = join(fixtures, basename(fixture));
+  if (selectedCases.includes('shared-cache-prefs')) {
+    const { LOCAL_STORAGE_FILE } = await import('./specs/settings-store.mjs');
+    const values = join(out, 'seed-cache-limits.json');
+    await writeFile(values, JSON.stringify({ 'immage.cacheLimits': JSON.stringify({
+      thumbs: 2 * 1024 ** 3, immichThumbs: 512 * 1024 ** 2, immichOriginals: 5 * 1024 ** 3,
+    }) }));
+    execFileSync('python3', ['-I', join(root, 'verify/gui/support/seed-localstorage.py'),
+      join(profile, 'data', 'app.immage', 'localstorage', LOCAL_STORAGE_FILE), values], { stdio: 'pipe' });
+    const cache = join(profile, 'cache', 'app.immage');
+    for (const [file, mib] of [
+      ['thumbs/plain.jpg', 2], ['thumbs/edit-fixture.jpg', 3],
+      ['morfphoto-offline/offline.jpg', 4], ['immich-thumbs/remote.jpg', 5],
+      ['immich-originals/edited/photo.raw', 6], ['immich-originals/edited/photo.raw.xmp', 0],
+      ['immich-originals/unedited/photo.raw', 7],
+    ]) {
+      const path = join(cache, file);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, "");
+      await truncate(path, mib * 64 * 1024 ** 2);
+    }
+  }
   if (selectedCases.includes('startup-restore')) {
     copiedFixture = join(fixtures, 'stairs-to-mountain.jpg');
     await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
@@ -283,18 +305,48 @@ try {
       join(profile, 'config', 'darktable', 'data.db')], { stdio: 'pipe' });
     report.agxFixture = 'Generated AgX v8 database: user preset plus excluded builtin and non-AgX rows';
   }
-  if (selectedCases.includes('ai-mask-paste')) {
+  const pixelMaskCases = ['pixel-mask-select', 'pixel-mask-subtract', 'pixel-mask-persist', 'pixel-mask-darktable'];
+  const pixelMask = pixelMaskCases.some(c => selectedCases.includes(c));
+  if (selectedCases.includes('ai-mask-paste') || pixelMask) {
     const { cp } = await import('node:fs/promises');
     const model = 'mask-object-sam21-small';
     await cp(join(root,'build/ai-models',model),join(profile,'data','app.immage','models',model),{recursive:true,dereference:true});
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
   }
-  if (selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste')) {
-    if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('batch-paste requires a JPEG fixture');
-    for (const name of ['batch-target-1.jpg', 'batch-target-2.jpg', 'batch-untouched.jpg'])
-      await copyFile(copiedFixture, join(fixtures, name));
-    report.batchFixtures = ['batch-target-1.jpg', 'batch-target-2.jpg', 'batch-untouched.jpg'];
+  if (selectedCases.includes('batch-denoise')) {
+    const ext = extname(copiedFixture);
+    if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
+      throw new Blocked('batch-denoise needs a configured Bayer RAW fixture');
+    const { cp } = await import('node:fs/promises');
+    const model = 'rawdenoise-nind';
+    await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', model),
+      { recursive: true, dereference: true });
+    for (const stem of ['denoise-first', 'denoise-second'])
+      await copyFile(copiedFixture, join(fixtures, stem + ext));
+    await rm(copiedFixture);
+    copiedFixture = join(fixtures, 'denoise-skip.jpg');
+    await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
+    report.batchDenoiseFixture = { extension: ext, model };
+  }
+  if (selectedCases.includes('pixel-mask-darktable')) {
+    // a copy of the launch photo carries an XMP and .dtdata whose mask holds an object darktable made (no Immage
+    // recipe); a copy, so that no other case sees that mask
+    const object = join(fixtures, 'darktable-object' + extname(copiedFixture));
+    await copyFile(copiedFixture, object);
+    try { execFileSync('python3', ['-I', join(root, 'verify/gui/support/pixel-object-fixture.py'), object], { stdio: 'pipe' }); }
+    catch (e) { throw new Blocked(`pixel-mask-darktable fixture: ${String(e.stderr ?? e.message).trim()}`); }
+    report.pixelObjectFixture = 'Sidecars written by verify/gui/support/pixel-object-fixture.py';
+  }
+  if (selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste') || pixelMask) {
+    const batch = selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste');
+    if (batch && !/\.jpe?g$/i.test(copiedFixture)) throw Error('batch-paste requires a JPEG fixture');
+    // the pixel-mask cases only switch photos, so another fixture (fur) gets copies of its own kind;
+    // pixel-mask-persist switches to batch-untouched.jpg, so it runs on a JPEG fixture
+    const ext = /\.jpe?g$/i.test(copiedFixture) ? '.jpg' : extname(copiedFixture);
+    const names = ['batch-target-1', 'batch-target-2', 'batch-untouched'].map(n => n + ext);
+    for (const name of names) await copyFile(copiedFixture, join(fixtures, name));
+    report.batchFixtures = names;
   }
   if (selectedCases.includes('advanced-sync')) {
     if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('advanced-sync requires a JPEG fixture');
@@ -324,6 +376,28 @@ try {
     for (const name of gridZoomFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.gridZoomFixtures = gridZoomFixtures.length;
   }
+  // back to the grid from the editor: enough photos for arrows to step well past the first screen
+  if (selectedCases.includes('grid-return')) {
+    const { gridReturnFixtures } = await import('./specs/grid-return.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of gridReturnFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
+    report.gridReturnFixtures = gridReturnFixtures.length;
+  }
+  // Search in must stay on the browsed folder after editing: two subfolders with different photos
+  if (selectedCases.includes('find-folder-return')) {
+    const { findFolderReturnFixtures } = await import('./specs/find-folder-return.mjs');
+    report.findFolderReturnFixtures = await findFolderReturnFixtures(fixtures, copiedFixture);
+  }
+  if (selectedCases.includes('justified-layout')) {
+    const { justifiedFixtures } = await import('./specs/justified-layout.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of justifiedFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
+    report.justifiedFixtures = justifiedFixtures.length;
+  }
+  if (selectedCases.includes('fit-preview')) {
+    const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');
+    for (const name of fitPreviewFixtures) await copyFile(copiedFixture, join(fixtures, name + extname(copiedFixture)));
+  }
   // a folder of 20,000 photos: hard links to the run's own copy, never the original
   if (selectedCases.includes('large-folder')) {
     const { largeFolderCount, largeFolderName } = await import('./specs/large-folder.mjs');
@@ -331,17 +405,59 @@ try {
     for (let i = 0; i < largeFolderCount; i++) await link(copiedFixture, join(fixtures, largeFolderName(i) + ext));
     report.largeFolderFixtures = largeFolderCount;
   }
+  // a folder read again after a relaunch: hard links to the run's own copy
+  if (selectedCases.includes('grid-return-reading')) {
+    const { readingCount, readingName } = await import('./specs/grid-return-reading.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (let i = 0; i < readingCount; i++) await link(copiedFixture, join(fixtures, readingName(i) + ext));
+    report.gridReturnReadingFixtures = readingCount;
+  }
   if (selectedCases.includes('library-menu-rate')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `rate-menu-${i}${ext}`));
   }
-  if (selectedCases.includes('grid-culling') || selectedCases.includes('grid-culling-controls')) {
+  if (selectedCases.includes('grid-culling') || selectedCases.includes('grid-culling-controls') || selectedCases.includes('culling-panel')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
     report.cullingFixtures = 3;
   }
+  if (selectedCases.includes('library-video')) {
+    const { videoFixtureName } = await import('./specs/library-video.mjs');
+    execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-filter_threads', '1',
+      '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=5',
+      '-f', 'lavfi', '-i', 'sine=frequency=220:duration=5',
+      '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+      '-movflags', '+faststart', join(fixtures, videoFixtureName)], { stdio: 'pipe', timeout: 30000 });
+  }
+  if (selectedCases.includes('photo-marks')) {
+    const ext = extname(copiedFixture);
+    for (const name of ['mark-a', 'mark-b']) await copyFile(copiedFixture, join(fixtures, name + ext));
+  }
+  if (selectedCases.includes('keyword-selection')) {
+    const { KEYWORD_FIXTURES } = await import('./specs/release-0490.mjs');
+    for (const name of KEYWORD_FIXTURES) await copyFile(copiedFixture, join(fixtures, name + extname(copiedFixture)));
+  }
+  if (selectedCases.includes('pick-flag')) await copyFile(copiedFixture, join(fixtures, `unpicked${extname(copiedFixture)}`));
+  if (selectedCases.includes('history-row-actions')) {
+    // Seed one saved edit on the disposable photo before launch. The GUI case
+    // only measures the History buttons and does not need to edit the photo.
+    const work = join(out, 'history-prep');
+    await mkdir(work, { recursive: true });
+    const input = [
+      { cmd: 'open', path: copiedFixture },
+      { cmd: 'set', op: 'exposure', enabled: true, params: { exposure: 0.25 } },
+      { cmd: 'save' },
+    ].map(request => JSON.stringify(request)).join('\n') + '\n';
+    const output = execFileSync(engine, ['--core', '--configdir', join(work, 'config'), '--cachedir', join(work, 'cache'),
+      '--conf', 'opencl=false', '--conf', 'resourcelevel=0'], {
+      input, timeout: 60000, encoding: 'utf8', env: { ...process.env, XDG_DATA_HOME: join(work, 'data') },
+    });
+    const replies = output.trim().split('\n').map(line => JSON.parse(line)).filter(reply => !('tag' in reply));
+    if (replies.length < 3 || replies.some(reply => reply.ok === false)) throw Error('Could not seed the History fixture');
+    await access(`${copiedFixture}.xmp`);
+  }
   // find-live: copies of the fixture, one of which the case rates
-  if (selectedCases.includes('find-live') || selectedCases.includes('find-no-clip')) {
+  if (selectedCases.includes('find-live') || selectedCases.includes('find-no-clip') || selectedCases.includes('find-missing')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `find-${String(i).padStart(2, '0')}${ext}`));
   }
@@ -416,6 +532,17 @@ try {
       'immage.library': JSON.stringify({ folders: [fixtures, share.nas, share.local], expanded: [] }) }, null, 2));
     report.unmountedShareFixtures = share;
   }
+  if (selectedCases.includes('remove-drive')) {
+    const { driveFixtures } = await import('./specs/remove-drive.mjs');
+    const { share, roots } = await driveFixtures(fixtures, copiedFixture);
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({
+      'immage.tour.done': '1',
+      'immage.immichPathMap': JSON.stringify({ immich: '/photos', local: share }),
+      'immage.library': JSON.stringify({ folders: [fixtures, ...roots], foldedVolumes: [share] }),
+    }, null, 2));
+  }
   // morfphoto-mirror: photos on a scratch folder of the 9p host share (the network
   // mount), the same names in a plain local twin, both seeded as library folders;
   // the private keychain starts here too, before the app is launched
@@ -436,6 +563,9 @@ try {
     journal.checkpoint(report);
     await startPrivateKeychain(profile, out);
   }
+  // morfphoto-prefs saves its API key as the field is left: the same private
+  // keychain, so the key never replaces the user's own Accelerator key
+  if (selectedCases.includes('morfphoto-prefs') && !mirrorRun.address) await startPrivateKeychain(profile, out);
   if (selectedCases.includes('rename-photos')) {
     const { renameFixtures } = await import('./specs/rename-photos.mjs');
     report.renameFixtures = await renameFixtures(fixtures, copiedFixture);
@@ -523,6 +653,16 @@ try {
     await writeFile(join(runtime, 'presets.json'), JSON.stringify({ version: 3, presets: [{ id: 'seed:agx-default',
       name: 'Seeded AgX', group: 'Import', rawOnly: true, values: { profile: 0, lens_profile: 1, lens_ca: 1 } }] }, null, 2));
     report.newPhotoDefaultsSeed = 'Profile Standard (1); New photos preset with profile AgX Default (0)';
+  }
+  if (selectedCases.includes('library-video')) {
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    const settings = join(runtime, 'settings.json');
+    const existing = await readFile(settings, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return '{}';
+    });
+    await writeFile(settings, JSON.stringify({ ...JSON.parse(existing), 'immage.tour.done': '1' }, null, 2));
   }
   const port = await freePort(); let nativePort = await freePort(); while (nativePort === port) nativePort = await freePort();
   const env = { ...process.env,

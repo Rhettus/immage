@@ -6,8 +6,9 @@ import { t } from "./i18n";
 
 // the whole image, the zoom levels, and a rectangle over the part the
 // viewer shows; dragging the rectangle pans
-export function Navigator({ thumb, zoom, placement: p, disabled, onZoom, onPan }: {
+export function Navigator({ thumb, zoom, placement: p, disabled, pin, onZoom, onPan }: {
   thumb: React.RefObject<HTMLCanvasElement | null>; zoom: Zoom; placement: Placement | null;
+  pin?: React.ReactNode;
   disabled: boolean; onZoom: (z: Zoom) => void; onPan: (x: number, y: number, done: boolean) => void;
 }) {
   const [live, setLive] = useState<{ x: number; y: number } | null>(null);
@@ -36,6 +37,7 @@ export function Navigator({ thumb, zoom, placement: p, disabled, onZoom, onPan }
                     onClick={() => onZoom(z)}>{label}</button>
           ))}
         </span>
+        {pin}
       </div>
       <div className="nav-image">
         <div className="nav-pic"

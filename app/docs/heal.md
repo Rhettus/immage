@@ -21,11 +21,13 @@ circle where its feather starts, and the dot its center.
 
 While you press and drag, the area being healed shows in the mask overlay
 color, with the brush's outer circle guide following the pointer so you can
-see the brush size while painting. The overlay disappears when you release;
-the outer circle remains as the pointer guide while it is over the photo.
+see the brush size while painting. After you release, **Show overlay**
+keeps the visible spots’ coverage tinted. The outer circle continues to
+follow the pointer over the photo.
 
 Immage finds a source for the patch: the area that best matches the
-spot's surroundings. It shows as an outline linked to the spot.
+spot's surroundings. With **Show overlay** on, it shows as an outline
+linked to the spot.
 
 - Drag the spot to move it.
 - Drag the source to move just the source.
@@ -52,9 +54,10 @@ spots** in the Heal panel. Size, Feather and Opacity apply to the whole
 selection in one Undo step per adjustment. The most recently selected spot
 sets which controls are shown. Fill and Blur controls apply to the
 selected spots of that type. Settings also become the brush's settings for
-new spots. The mode buttons switch selected spots within their pair (Heal
-and Clone, or Fill and Blur). Choosing a mode from the other pair than
-the most recently selected spot clears the selection and changes the brush.
+new spots. With Heal or Clone spots selected, the Heal and Clone buttons
+switch them between the two. Any other mode button changes only the brush
+for new spots and clears a selection of another mode, so choosing Blur
+never turns a fill spot into a blur spot.
 **Delete selected spots** removes the whole selection.
 
 ### Fill
@@ -66,9 +69,14 @@ the most recently selected spot clears the selection and changes the brush.
   its average color. The pick sets the color for selected Fill spots and
   for new strokes. A new spot made without a pick takes the average color
   from where you paint it. Sampling works within the visible crop.
-- **Hue** and **Saturation**: fine-tune the stored replacement color
-  while keeping its HSL lightness. Each selected Color Fill spot keeps its
-  own lightness and the color setting you left untouched.
+- **Hue**: shifts the replacement color's hue up to 30° either way from
+  the color you picked, so a skin tone can be nudged finely. It starts at 0
+  after each pick or selection, and double-clicking it returns to the
+  picked color. Hold Shift while dragging for a tenth of the movement.
+- **Saturation**: sets the replacement color's saturation.
+- Both keep the color's HSL lightness. With several Color Fill spots
+  selected, Hue shifts each spot's own color by the same amount, and each
+  spot keeps its own lightness and the setting you left untouched.
 - **Brightness**: -100 to 100, added to the color.
 
 ### Blur
@@ -76,19 +84,41 @@ the most recently selected spot clears the selection and changes the brush.
 - **Type**: **Gaussian** is a plain blur; **Bilateral** keeps edges.
 - **Radius (px)**: 0.1-200 pixels of the full-size photo.
 
-## Fill and blur settings
+## Layers
 
-A photo's fill and blur spots share one set of settings, which appear when
-Fill or Blur is chosen or the photo has such a spot. They do not change
-heal or clone spots. They apply to every fill and blur spot on the photo.
+Fill and blur spots are grouped in layers. Each layer has its own
+**Affects**, **Strength** and **Limit to color**, so you can even out
+redness in one layer, a yellow cast in another, and blur in a third, each
+set separately. The **Layers** list appears when Fill or Blur is chosen or
+the photo has such a spot.
+
+- Each row shows the layer's first fill color, whether it holds Fill or
+  Blur spots, and how many. Click a row to select the layer. Its settings
+  are shown below, and **Select spots** lists its spots.
+- **+** adds an empty layer and selects it. A photo holds up to 8 layers.
+- **×** removes a layer and its spots.
+- Selecting a fill or blur spot on the photo selects its layer.
+- A new spot goes to the selected layer when that layer is empty or holds
+  spots of the same mode. Otherwise it goes to the last layer of that mode,
+  or to a new layer, so Fill and Blur spots never share settings by
+  accident. Photos edited before layers keep their fill and blur spots
+  together in Layer 1.
+
+Layers apply in order, Layer 1 first. Heal and Clone spots stay apart from
+them.
+
+## Layer settings
+
+These settings apply to every spot in the selected layer. They do not
+change heal or clone spots or other layers.
 
 - **Affects**: **Color only** changes the color and keeps the photo's light
   and texture, the default. **Color and tone** also changes the tone.
-- **Strength**: 0-100, how much of the fill or blur shows. Click the eye
-  beside Strength to temporarily hide Fill and Blur while comparing the
-  photo. Click it again or leave Heal to show the effect. Heal and Clone
+- **Strength**: 0-100, how much of the layer's fill or blur shows. Click the
+  eye beside Strength to temporarily hide every Fill and Blur layer while
+  comparing the photo. Click it again or leave Heal to show the effect. Heal and Clone
   stay visible, and the comparison leaves saved edits and exports intact.
-- **Limit to color**: restricts the spots to a range of color inside them.
+- **Limit to color**: restricts the layer's spots to a range of color inside them.
   **Off** applies everywhere; **Range** takes a hue, a hue width, a minimum
   chroma and a smoothness, like a mask's color range, and the eyedropper sets
   them from the visible photo, including after cropping. **Custom** limits
@@ -97,7 +127,7 @@ heal or clone spots. They apply to every fill and blur spot on the photo.
 - Hover over the **Limit to color** controls to see a yellow overlay across
   the photo. A stronger tint shows a stronger match. Click the eye to keep
   the overlay visible while you use the eyedropper or adjust the range.
-  Press **O** to show or hide the overlay.
+  Press **Shift+O** to show or hide the color range overlay.
   The preview shows where the colors match, even outside your spots. The
   fill or blur itself still applies only inside the spots.
 
@@ -106,8 +136,9 @@ To even out skin redness: choose Fill, drag a circle over the blotch with
 only**, lower **Strength** to taste, and limit it to the red hues with
 **Limit to color**.
 
-The settings are saved with the photo as a second retouch module named
-"fill and blur", which darktable shows beside the first.
+Each layer is saved with the photo as a retouch module of its own:
+Layer 1 is named "fill and blur", later layers "fill and blur 2" and so on,
+which darktable shows beside the first retouch module.
 
 **Delete spot** removes the selected spot; **Clear all** removes every
 spot.
@@ -117,12 +148,19 @@ spot.
 **Show spots** chooses which spots appear on the photo:
 
 - **Always**: every spot, each as a pin you can click to select.
-- **Selected**: only the selected spots and the active spot’s source.
+- **Selected**: only the selected spots.
 - **Never**: no spots, to judge the retouch, such as on skin.
 
 H hides the spots, and pressing it again brings back your earlier choice.
 A hidden spot can't be clicked, so clicking there heals a new spot. The
 choice is remembered.
+
+**Show overlay** is on by default. It shows the coverage tint and size
+outlines for every spot under **Always**, or for each selected spot under
+**Selected**. The active spot also shows its source and destination controls.
+Press **O** to hide these overlays while keeping visible pins selectable. The brush cursor and painting preview stay visible.
+**Show overlay** is unavailable while **Show spots** is set to **Never**.
+Immage remembers your overlay setting and uses it when you show spots again.
 
 ## Visualize Spots
 
@@ -139,5 +177,7 @@ out. **Threshold** sets how much shows.
 | Space-drag | Pan a zoomed-in photo, without moving a spot |
 | A | Visualize spots |
 | H | Hide the spots, or show them again |
+| O | Toggle the spot overlay |
+| Shift+O | Toggle the Fill and Blur color range overlay |
 | Delete | Remove the selected spots |
 | Esc | Cancel the eyedropper or clear the selection |

@@ -108,6 +108,22 @@ node verify/mask-modules.test.mjs
 node verify/mask-module-flags.test.mjs
 ```
 
+The pixel AI mask check (headless, no GUI) runs the Select Object model on a
+synthetic photo and checks that the mask is stored as a darktable pixel form:
+one `.dtdata` entry beside the photo, applied inside the subject only, kept
+across a real engine quit and restart, refined (both entries present after a
+save, only the referenced one after `dtdata_sweep`), combined with a brush and
+a luminance range, read back as `{type: pixel, id}` when it has no Immage
+recipe, reported `missing` when the sidecar is gone, kept as paths for a
+backdrop request, refused on a held drive, its feather read back, and kept
+by a save that compresses the history before any adjustment uses it. It
+prints PASS, FAIL or SKIP per case and skips everything when the model is not
+in `build/ai-models` (or `--models`):
+
+```bash
+python3 -I verify/pixel-masks.py [--only abc] [--models DIR]
+```
+
 The export metadata check (headless, no GUI, needs the `exiv2` command) gives a
 TIFF every field the export dialog's Metadata section decides (GPS, serial
 numbers and owner, camera and exposure, title, description, creator, rights,
@@ -234,7 +250,11 @@ node --test --test-isolation=none verify/batch-paste.test.mjs
 It checks exact selection, untouched groups, custom AgX profiles and tone
 mapper switching, look/strength, native history
 undo/redo, virtual copies, mask/crop preservation, restart persistence, stale
-undo and sidecar failure recovery. The separate visible-app `batch-paste` case
+undo and sidecar failure recovery. It also checks that each target is opened
+once, and that a paste onto an edited photo opened for its edit alone (no raw
+decode, no pipe) saves the same sidecar as a full open. Set
+`IMMAGE_TEST_RAW=/path/to/photo.CR2` to check that on a raw as well as the
+sample JPEG. The separate visible-app `batch-paste` case
 is registered in `verify/gui/`; it requires an approved GUI run.
 
 The panel eye check (headless, real engine) holds a panel's eye through
@@ -970,3 +990,12 @@ thumbnail cache laid out as v0.40.0 named it) and fail if the current code
 resets, drops or no longer finds anything. The snapshot functions cannot be
 called from a Rust integration test, so their text is compared with v0.40.0's
 (`snapshot_path-v0.40.0.rs.txt`); change that fixture only with a migration.
+
+## Heal Fill and Blur layers
+
+`python3 verify/heal-layers.py` runs the real engine without a GUI on a
+synthetic TIFF. It checks that each Fill and Blur layer is its own retouch
+instance with its own blend, strength and color limit, that spots keep their
+layer and the photo renders the same after a save and reopen, that the
+comparison eye hides every layer, that the retouch pickers and range map read
+the layer asked for, and that emptying layers leaves the photo unedited.

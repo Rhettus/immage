@@ -12,6 +12,3 @@ export async function timeTunerWork<T>(name: string, work: () => Promise<T>): Pr
   try { const result = await work(); ok = true; return result; }
   finally { if (recording === target) target.push({ name, ms: performance.now() - at, ok }); }
 }
-export function recordTunerWork(name: string, ms: number, ok = true) {
-  if (recording) recording.push({ name, ms, ok });
-}

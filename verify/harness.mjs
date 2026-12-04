@@ -1007,6 +1007,9 @@ async function fixes(photo) {
         await invoke("ai_model_ensure", { id: BIREFNET });
         if (!(await invoke("ai_mask", { kind: "subject" }))?.length) return "Select Subject found nothing";
         const ran = rss();
+        // the subject model is unloaded right after its run (ai.c), so the
+        // engine is already back near its size without one: 501 MB on Linux
+        if (ran < 1500) return null;
         await new Promise((r) => setTimeout(r, 40000));
         const idle = rss();
         return idle > ran * 0.9
@@ -1725,7 +1728,9 @@ async function decisions(photo) {
         const was = await rimMask([{ type: "object", paths: inset }]);
         const now = await rimMask([subject]);
         const off = await rimMask([{ ...subject, backdrop: { ...subject.backdrop, off: true } }]);
-        const inv = await rimMask([subject, { type: "luminance", lo: null, hi: null, feather: 1 }], true);
+        // inverted, the backdrop still cuts the rim (an inverted range would
+        // be (1 - S) * (1 - r) since 7e99bb8, so the check inverts S alone)
+        const inv = await rimMask([subject], true);
         const pct = (v) => `${(100 * v).toFixed(0)}%`;
         // its paths show only the inset outline, so the overlay is the
         // engine's map, as the engine adds the backdrop: under a first shape
@@ -1737,7 +1742,7 @@ async function decisions(photo) {
           : now.out > 0.6 * was.out ? `outside the rim the mask holds ${pct(now.out)}, against ${pct(was.out)} inset`
           : now.in < was.in - 0.02 ? `inside the rim the mask holds ${pct(now.in)}, against ${pct(was.in)} inset`
           : now.patch < was.patch - 0.02 ? `over the subject's blue the mask holds ${pct(now.patch)}, against ${pct(was.patch)} inset`
-          : Math.abs(1 - inv.out - now.out) > 0.05 ? `inverted with a range, outside the rim it holds ${pct(inv.out)}, against ${pct(1 - now.out)}`
+          : Math.abs(1 - inv.out - now.out) > 0.05 ? `inverted, outside the rim it holds ${pct(inv.out)}, against ${pct(1 - now.out)}`
           : Math.abs(off.out - was.out) > 0.02 || Math.abs(off.in - was.in) > 0.02
             ? `turned off, the rim holds ${pct(off.out)} outside and ${pct(off.in)} inside, against ${pct(was.out)} and ${pct(was.in)} without a backdrop`
           : !off.kept?.backdrop?.off ? "turned off, it reads back on"

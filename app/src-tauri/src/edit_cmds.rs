@@ -238,10 +238,10 @@ pub(crate) async fn colormapping_acquire(state: State<'_, AppState>, which: Stri
 // image: u32 width and height, then one byte per point
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn range_map(state: State<'_, AppState>, ranges: Vec<Value>, width: u32, height: u32, retouch_input: Option<bool>) -> Result<bindings::Frame, String> {
+pub(crate) async fn range_map(state: State<'_, AppState>, ranges: Vec<Value>, width: u32, height: u32, retouch_input: Option<bool>, layer: Option<u32>) -> Result<bindings::Frame, String> {
     let mut engine = state.engine("range_map");
     engine.request(json!({ "cmd": "range_map", "ranges": ranges, "width": width, "height": height,
-                           "retouchInput": retouch_input.unwrap_or(false),
+                           "retouchInput": retouch_input.unwrap_or(false), "layer": layer.unwrap_or(0),
                            "out": state.range_path }))?;
     // read while the engine is still ours, so no other request overwrites it
     let map = frame_output::FrameOutput::read(&state.range_path).map_err(|e| format!("range map: {e}"))?;
@@ -341,14 +341,14 @@ pub(crate) async fn spots(state: State<'_, AppState>, spots: Option<Vec<Spot>>) 
     serde_json::from_value::<SpotsReply>(reply).map_err(|e| format!("spots: unexpected reply: {e}"))
 }
 
-// the settings the image's fill and blur spots share, those given: `blend`
+// the settings a fill and blur layer's spots share (`layer`, from 0), those given: `blend`
 // ("chromaticity" or "normal"), `opacity` (0-100) and `ranges` (the color
 // range it is limited to, as a mask's; empty for none)
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn spots_fill(state: State<'_, AppState>, blend: Option<String>, opacity: Option<serde_json::Number>,
+pub(crate) async fn spots_fill(state: State<'_, AppState>, layer: Option<u32>, blend: Option<String>, opacity: Option<serde_json::Number>,
                                ranges: Option<Vec<Value>>) -> Result<FillSettings, String> {
-    let mut req = json!({ "cmd": "spots_fill" });
+    let mut req = json!({ "cmd": "spots_fill", "layer": layer.unwrap_or(0) });
     if let Some(b) = blend {
         req["blend"] = json!(b);
     }

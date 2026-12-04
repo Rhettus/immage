@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 import { FILE_MANAGER } from "./ExportDialog";
-import { type ImageEntry, LABEL_COLORS, fileKind } from "./library";
+import { type ImageEntry, LABEL_COLORS, fileKind, isVideo } from "./library";
 import { type EditInAction } from "./plugins";
 import { isRemote } from "./immich";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -22,7 +22,7 @@ export const hdrBrackets = (list: ImageEntry[]) => {
 // Panorama Merge takes local photos, each source file once.
 export const panoFrames = (list: ImageEntry[]) => {
   const seen = new Set<string>();
-  return list.filter((i) => !isRemote(i) && !seen.has(i.path) && !!seen.add(i.path));
+  return list.filter((i) => !isRemote(i) && !isVideo(i) && !seen.has(i.path) && !!seen.add(i.path));
 };
 
 // a right-click menu's ref: any click outside it, a scroll, Escape or the
@@ -51,7 +51,7 @@ export function useMenuClose(onClose: () => void) {
 // whole search in Immich's web app. any click elsewhere, a scroll or Escape
 // closes it
 export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
-                    onRemoveCopies, onMergeHdr, onMergePano, onDelete, onEditIn, onSetUpPlugins, onShowInLibrary, onClose }: {
+                    onRemoveCopies, onMergeHdr, onMergePano, onDenoise, denoiseBusy, onDelete, onEditIn, onSetUpPlugins, onShowInLibrary, onClose }: {
   onSimilar?: () => void;
   onKeywords?: () => void;
   onRename?: () => void;
@@ -59,7 +59,7 @@ export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, capt
   // the photos it rates: the rating and the label bits all of them share, whether all are rejected;
   // null when none can be rated (Immich results)
   rate: { rating: number | null; labels: number; rejected: boolean;
-          setRating: (n: number) => void; toggleLabel: (bit: number) => void; toggleReject: () => void } | null;
+          setRating: (n: number) => void; toggleLabel: (bit: number) => void; toggleReject: () => void; picked: boolean; togglePick: () => void } | null;
   captureCount: number; onCaptureTime: () => void;
   canUndoCapture: boolean; onUndoCapture: () => void;
   resetCount?: number; onReset?: () => void;
@@ -77,6 +77,7 @@ export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, capt
   editIn: { action: EditInAction; label: string; why: string | null }[] | null;  // the plugins, and why one cannot take the photos
   onEditIn: (action: EditInAction) => void; onSetUpPlugins: () => void;
   onCopy: () => void; onRemoveCopies: () => void; onMergeHdr: () => void; onMergePano: () => void;
+  onDenoise?: () => void; denoiseBusy?: boolean;
   onDelete: () => void; onShowInLibrary?: () => void; onClose: () => void;
 }) {
   const ref = useMenuClose(onClose);
@@ -127,6 +128,10 @@ export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, capt
               ))}
             </div>
           </div>
+          <button className="hinted" onClick={() => { onClose(); rate.togglePick(); }}>
+            <span className="name">{t(rate.picked ? "library.menu.clearPick" : "library.menu.pick")}</span>
+            <span className="hint key">P</span>
+          </button>
           <button className="hinted" onClick={() => { onClose(); rate.toggleReject(); }}>
             <span className="name">{rate.rejected ? t("library.menu.unreject") : t("library.menu.reject")}</span>
             <span className="hint key">X</span>
@@ -167,8 +172,10 @@ export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, capt
           {copies > 1 ? t("library.menu.removeCopies", { count: copies }) : t("library.menu.removeCopy")}</button>}
         {(onShowInLibrary || reveal || photo || results || rejected !== null) && <div className="menu-sep" />}
       </>}
-      {(mergeable > 1 || stitchable > 1) && <>
+      {(mergeable > 1 || stitchable > 1 || onDenoise) && <>
         {mergeable > 1 && <button onClick={() => { onClose(); onMergeHdr(); }}>{t("library.menu.hdr")}</button>}
+        {onDenoise && <button disabled={denoiseBusy} onClick={() => { onClose(); onDenoise(); }}>
+          {t("library.menu.aiDenoise")}</button>}
         {stitchable > 1 && <button onClick={() => { onClose(); onMergePano(); }}>{t("library.menu.panorama")}</button>}
         <div className="menu-sep" />
       </>}

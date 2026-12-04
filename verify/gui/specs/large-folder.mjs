@@ -28,6 +28,9 @@ const strip = () => {
     scrollHeight: root.scrollHeight, scrollWidth: root.scrollWidth,
     box: { x: r.x, y: r.y, width: r.width, height: r.height },
     centreIsCell: !!centre && root.contains(centre),
+    // the status bar's read progress (App.tsx, ActivityBar): only cells in view
+    // are drawn, so no ghost in view does not mean the read is over
+    reading: [...document.querySelectorAll('.activity')].some((e) => e.textContent.includes('Reading photos')),
     active: active ? { left: active.left, right: active.right, top: active.top, bottom: active.bottom } : null,
   };
 };
@@ -43,11 +46,12 @@ export async function largeFolder(t) {
   await until(async () => {
     const asked = Date.now();
     s = await t.driver.observe(strip);
-    samples.push({ at: asked - started, answerMs: Date.now() - asked, drawn: s?.drawn ?? 0, ghosts: s?.ghosts ?? 0 });
+    samples.push({ at: asked - started, answerMs: Date.now() - asked, drawn: s?.drawn ?? 0, ghosts: s?.ghosts ?? 0,
+                   reading: !!s?.reading });
     await pause(500);
     // read once no file is left waiting, twice in a row
     const tail = samples.slice(-3);
-    return tail.length === 3 && tail.every((x) => x.ghosts === 0 && x.drawn > 0);
+    return tail.length === 3 && tail.every((x) => !x.reading && x.ghosts === 0 && x.drawn > 0);
   }, 'the folder read', 30 * 60 * 1000);
   const slowest = Math.max(...samples.map((x) => x.answerMs));
   const mostDrawn = Math.max(...samples.map((x) => x.drawn));

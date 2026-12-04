@@ -3,7 +3,7 @@
 // a fake morfPhoto server on loopback (node:http, below) serves five photos and
 // a change feed, and the share is a scratch folder on the 9p host share
 // (/mnt/mac/.immage-gui-test-<run id>/photos, made and removed by run.mjs, which
-// also gives the app a private keychain so the API key Save never touches the
+// also gives the app a private keychain so saving the API key never touches the
 // user's). The same names sit in a plain local twin beside the run's fixtures.
 //
 // Steps: (a) Preferences > Immage Accelerator, the Local catalog card fills;
@@ -14,6 +14,7 @@
 // local copy; (f) pointing the mapping at the twin (not a network mount) makes
 // it an unmounted share: red dots, a click says the drive is offline; (g) only
 // the scratch tree and the run folder were written, and the twin not at all.
+import { openFind } from './find.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -117,7 +118,15 @@ export class FakeMorf {
       case '/api/v1/index/status': {
         const tag = `"st-${CATALOG}-${this.highWater}"`;
         if (etag(tag)) return;
-        return send(200, { last_run: null, catalog_revision: rev, catalog_id: CATALOG, high_water: this.highWater }, { ETag: tag });
+        // catalog: the indexed media counts NAS activity shows (f567bb3)
+        return send(200, { state: 'idle', last_run: null, catalog_revision: rev, catalog_id: CATALOG, high_water: this.highWater,
+          catalog: { photos_present: this.files.size, videos_present: 2 } }, { ETag: tag });
+      }
+      case '/api/v1/index': {
+        // a full rescan request: accepted once, then already running (409)
+        if (req.method !== 'POST') return send(405, { error: 'method_not_allowed' });
+        this.rescans = (this.rescans ?? 0) + 1;
+        return this.rescans === 1 ? send(202, { accepted: true }) : send(409, { error: 'already_running' });
       }
       case '/api/v1/library/changes': {
         const num = (key, fallback, min) => {
@@ -177,7 +186,6 @@ const count = (t, selector) => t.driver.observe(s => document.querySelectorAll(s
 const row = path => `.folder-row[data-folder-path=${JSON.stringify(path)}]`;
 const cells = '.filmstrip.grid .thumb[data-imgid]';
 const field = label => `.prefs input[aria-label=${JSON.stringify(label)}]`;
-const SAVE = '.prefs [data-pref-label="Connection"] button:nth-child(2)';
 const pop = '.find-pop';
 const searchIn = `${pop} select[aria-label="Search in"]`;
 const titles = t => t.driver.observe(s => [...document.querySelectorAll(s)].map(e => e.title).sort(), cells);
@@ -210,7 +218,7 @@ async function replaceInto(t, label, text) {
 async function openAcceleratorTab(t) {
   if (!await present(t, '.prefs')) await click(t, 'button[data-tour="prefs"]');
   const tab = await until(() => t.driver.observe(() => {
-    const e = [...document.querySelectorAll('.prefs-tabs button')].find(b => b.textContent.trim() === 'Immage Accelerator (Experimental)');
+    const e = [...document.querySelectorAll('.prefs-tabs button')].find(b => b.textContent.trim() === 'Immage Accelerator');
     if (!e) return null;
     const r = e.getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -218,12 +226,14 @@ async function openAcceleratorTab(t) {
   await t.driver.point(tab.x, tab.y);
   await until(() => present(t, field('Server URL')), 'the Immage Accelerator settings');
 }
+// the settings save as they change: Tab leaves the field just typed in, which
+// saves it (typing cleared the last status, so the next one is this save's)
 async function savePrefs(t) {
-  await click(t, SAVE);
+  await t.driver.keys('\uE004');
   const text = await until(() => t.driver.observe(() => document.querySelector('.prefs .prefs-status')?.textContent.trim() ?? ''),
     'the save result', 20000);
   if (/Could not save/.test(text)) throw new Blocked(`the settings could not be saved (private keychain?): ${text}`);
-  assert.equal(text, 'morfPhoto settings saved.');
+  assert.equal(text, 'Immage Accelerator settings saved.');
 }
 async function closePrefs(t) {
   await textButton(t, '.prefs-foot', 'Done');
@@ -320,7 +330,7 @@ export async function morfphotoMirror(t) {
     const twinBefore = await snapshot(twin);
     t.measure({ name: 'fake-server', url: fake.url, share, twin: basename(twin), photos: files.length, camera });
 
-    // a. Preferences > Immage Accelerator: the mapping, the key, Enable, Save; the Local catalog card fills
+    // a. Preferences > Immage Accelerator: the mapping, the key, Enable (saved as they change); the Local catalog card fills
     await openAcceleratorTab(t);
     await typeInto(t, 'Server URL', fake.url);
     await typeInto(t, 'Folder on the server', SERVER_ROOT);
@@ -337,6 +347,32 @@ export async function morfphotoMirror(t) {
     }), 'the Local catalog card: 5 photos and a synced time', 60000);
     t.measure({ name: 'local-catalog-card', ...card });
     await t.evidence('local-catalog-card', '.prefs');
+
+    // a2. Library index: Rescan asks for a full scan once; the next press reports one already
+    // running. NAS activity shows the indexed photo and video counts (f567bb3)
+    const rescanStatus = () => t.driver.observe(() =>
+      document.querySelector('.prefs [data-pref-label="Rescan library"]')?.closest('.pref-card')?.querySelector('[role="status"]')?.textContent.trim() ?? '');
+    const rescanFrom = fake.log.length;
+    await textButton(t, '.prefs [data-pref-label="Rescan library"]', 'Rescan library now');
+    await until(async () => await rescanStatus() === 'Library rescan started on Immage Accelerator.', 'the rescan is accepted', 20000);
+    await until(() => t.driver.observe(() => [...document.querySelectorAll('.prefs [data-pref-label="Rescan library"] button')]
+      .some(b => b.textContent.trim() === 'Rescan library now' && !b.disabled)), 'the Rescan button is ready again');
+    await textButton(t, '.prefs [data-pref-label="Rescan library"]', 'Rescan library now');
+    await until(async () => await rescanStatus() === 'Immage Accelerator is already indexing its library.', 'a second rescan reports one running', 20000);
+    const rescans = fake.log.slice(rescanFrom).filter(r => r.pathname === '/api/v1/index');
+    assert.deepEqual(rescans.map(r => r.status), [202, 409], 'two rescan requests: accepted, then already running');
+    await t.evidence('accelerator-rescan', '.prefs');
+    if (!await t.driver.observe(() => document.querySelector('.prefs details.nas-metrics')?.open))
+      await click(t, '.prefs details.nas-metrics > summary');
+    const counts = await until(() => t.driver.observe(() => {
+      const metric = label => [...document.querySelectorAll('.prefs .nas-metrics .nas-metric')]
+        .find(e => e.querySelector('span')?.textContent.trim() === label)?.querySelector('strong')?.textContent.trim();
+      const photos = metric('Photos indexed'), videos = metric('Videos indexed');
+      return photos && photos !== '—' && { photos, videos };
+    }), 'NAS activity shows indexed counts', 30000);
+    assert.deepEqual(counts, { photos: String(files.length), videos: '2' }, 'NAS activity counts indexed photos and videos separately');
+    t.measure({ name: 'nas-activity-counts', ...counts });
+    await t.evidence('nas-activity-counts', '.prefs');
     await closePrefs(t);
     const synced = fake.log.length;
     assert(fake.log.some(r => r.pathname === '/api/v1/library/changes'), 'the sync read the change feed');
@@ -400,7 +436,7 @@ export async function morfphotoMirror(t) {
     assert(later.length > 0 && later.every(v => v === 3), `${rated} stays at three stars once the server says 3 (samples ${[...new Set(samples)]})`);
 
     // d. Find over All folders: the camera as darktable spells it, with its count
-    if (!await present(t, pop)) await click(t, '.find-button');
+    if (!await present(t, pop)) await openFind(t);
     await until(() => present(t, pop), 'Find column');
     await choose(t, searchIn, 'library');
     await openCategory(t, 'Camera');

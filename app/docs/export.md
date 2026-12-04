@@ -69,7 +69,10 @@ goes into the album without a second copy. See [Immich](immich.md).
 - **Same as original**
 - **Custom name + number**: for example `Paris-001`, `Paris-002`
 - **Built from photo info**: a pattern such as `{caption}-{datecaptured}`.
-  **Insert photo info…** adds a field; **Date style** sets how dates look.
+  Type `{` in the pattern to see all available tokens, then type more letters
+  to narrow the list. Click a suggestion or use ↑ and ↓ to highlight it and
+  press Enter or Tab to insert it at the cursor. Esc dismisses the suggestions.
+  **Insert photo info…** also adds a field. **Date style** sets how dates look.
 
 | Field | Gives |
 | --- | --- |
@@ -93,8 +96,8 @@ be called.
 - **Size**: **Original size**, **Fit long edge to…** a number of pixels,
   **Fixed canvas…**, or **AI upscale 2×** / **4×**.
 - **Color space**: **sRGB**, **Adobe RGB (1998)**, **Display P3** or
-  **ProPhoto RGB**. A file in any space other than sRGB carries its color
-  profile, so other apps show its colors correctly.
+  **ProPhoto RGB**. JPEG, PNG, TIFF, WebP and JPEG XL files carry the
+  chosen space's color profile, so other apps show their colors correctly.
 
 **Fixed canvas** makes every file exactly the width and height you give,
 filled with the canvas color. Each photo, with any frame from Frame &

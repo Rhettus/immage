@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{AgxAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, ToneKeyReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{AgxAutoReply, ColorProfiles, GetReply, PasteBatchReply, PreviewReply, RenderReply, RenderRequest, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -26,10 +26,27 @@ fn queue_refresh_off_thread(app: AppHandle, photo: crate::library_ids::Photo) {
     });
 }
 
+// `edit_only`, for a batch paste onto a photo already edited: its history
+// and params with no raw decoded and no pipe (session.c, _open_edit_only).
+// "decoded" when the engine still holds the record an earlier decode made,
+// "any" also from the library's record alone; a new photo opens as usual
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn open_image(state: State<'_, AppState>, path: String, imgid: Option<i64>) -> Result<OpenReply, String> {
-    let reply = state.request("open_image", json!({ "cmd": "open", "path": path, "imgid": imgid.unwrap_or(-1) }))?;
+pub(crate) async fn open_image(state: State<'_, AppState>, path: String, imgid: Option<i64>,
+                               edit_only: Option<String>) -> Result<OpenReply, String> {
+    if crate::typed_library::video_candidate(std::path::Path::new(&path)) {
+        return Err("This command requires a photo".into());
+    }
+    let mut req = json!({ "cmd": "open", "path": path, "imgid": imgid.unwrap_or(-1) });
+    match edit_only.as_deref() {
+        None => {}
+        Some(mode @ ("decoded" | "any")) => {
+            req["pipe"] = json!("none");
+            req["needs_decoded"] = json!(mode == "decoded");
+        }
+        Some(other) => return Err(format!("open_image: unknown edit_only '{other}'")),
+    }
+    let reply = state.request("open_image", req)?;
     serde_json::from_value(reply).map_err(|e| format!("open: unexpected reply: {e}"))
 }
 
@@ -104,17 +121,9 @@ pub(crate) async fn set_params(state: State<'_, AppState>, edit: ModuleEdit) -> 
 // negadoctor's input, for the Negative panel's pickers
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sample(state: State<'_, AppState>, x: serde_json::Number, y: serde_json::Number, area: Option<Vec<serde_json::Number>>, stage: Option<String>) -> Result<SampleReply, String> {
-    let reply = state.request("sample", json!({ "cmd": "sample", "x": x, "y": y, "box": area, "stage": stage }))?;
+pub(crate) async fn sample(state: State<'_, AppState>, x: serde_json::Number, y: serde_json::Number, area: Option<Vec<serde_json::Number>>, stage: Option<String>, layer: Option<u32>) -> Result<SampleReply, String> {
+    let reply = state.request("sample", json!({ "cmd": "sample", "x": x, "y": y, "box": area, "stage": stage, "layer": layer.unwrap_or(0) }))?;
     serde_json::from_value(reply).map_err(|e| format!("sample: unexpected reply: {e}"))
-}
-
-// the mean log2 luminance the tone mapper gets, for Auto's exposure
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn tone_key(state: State<'_, AppState>) -> Result<ToneKeyReply, String> {
-    let reply = state.request("tone_key", json!({ "cmd": "tone_key" }))?;
-    serde_json::from_value(reply).map_err(|e| format!("tone_key: unexpected reply: {e}"))
 }
 
 // Input and working profiles supported by the pinned darktable engine.

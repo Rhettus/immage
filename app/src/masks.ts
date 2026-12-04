@@ -39,7 +39,9 @@ export type Range = LuminanceRange | ColorRange | ParametricRange;
 // outline on its edge as `backdrop`; as a mask's first shape, the engine
 // makes it the edge outline less the color, or the inset `paths`
 // (_object_shapes), so the adjustment ends at the color instead of
-// feathering onto it as a halo. `plain` is the outline as it would be
+// feathering onto it as a halo. stored as `pixels`, the same from the
+// matte grown and eased (masks.c, _object_pixels), and its read-back
+// `backdrop.paths` is empty. `plain` is the outline as it would be
 // without one, which the engine uses elsewhere in the mask or turned `off`
 // (Fit to Background); none in one made before it was kept
 export type ObjectPath = { hole: boolean; points: number[][] };
@@ -47,9 +49,21 @@ export type Backdrop = { range: [number, number, number, number]; paths: ObjectP
                          off?: boolean };
 export type AiRecipe = { kind: string; points?: [number, number, number][];
                          box?: [number, number, number, number]; inset: boolean; backdrop: boolean };
+// a mask stored in the photo's .dtdata sidecar as a darktable pixel form, which
+// the engine writes when the model runs (ai.c, _pixels_json): its soft edge
+// (hair, fur) is kept where traced paths would round it. `paths` is then only
+// a coarse outline for the overlay and the panel; `missing` is set when the
+// sidecar's entry cannot be found, which leaves the object out of the mask
+export type PixelRef = { entry: string; width: number; height: number; bpc: number; producer: string };
 export type ObjectShape = { type: "object"; paths: ObjectPath[]; ai?: AiRecipe; depth?: [number, number]; feather?: number;
-                            backdrop?: Backdrop } & Mode;
-export type Shape = Ellipse | Gradient | Brush | Range | ObjectShape;
+                            backdrop?: Backdrop; pixels?: PixelRef | null; missing?: boolean } & Mode;
+// a mask darktable made from pixels (an AI object) or another module's raster
+// mask: kept as it is and listed, never drawn or edited here; its pixels belong
+// to this photo's sidecar, so it is not copied to other photos
+export type PixelShape = { type: "pixel" | "raster"; id: number; name?: string } & Mode;
+export type Shape = Ellipse | Gradient | Brush | Range | ObjectShape | PixelShape;
+export type Drawn = Exclude<Shape, Range | PixelShape>;
+export const isPixel = (s: Shape): s is PixelShape => s.type === "pixel" || s.type === "raster";
 export const isRange = (s: Shape): s is Range => s.type === "luminance" || s.type === "color" || s.type === "parametric";
 
 // darktable's starting boost for Jz and Cz, whose values are small
@@ -134,7 +148,7 @@ export function nextMaskName(masks: Mask[], base = "Mask"): string {
 // what a mask is called after its first shape
 export const MASK_KIND_NAMES: Record<Shape["type"], string> = {
   ellipse: "Radial", gradient: "Linear", brush: "Brush", color: "Color Range", luminance: "Luminance Range",
-  parametric: "Parametric", object: "Object",
+  parametric: "Parametric", object: "Object", pixel: "AI object", raster: "Raster mask",
 };
 export const maskKindName = (s: Shape) => (s.type === "object" && s.depth ? "Depth" : MASK_KIND_NAMES[s.type]);
 
@@ -145,6 +159,7 @@ export const flipMode = (mode: Shape["mode"]): Shape["mode"] => (mode === "subtr
 export const SHAPE_LABELS: Record<Shape["type"], string> = {
   ellipse: "Radial Gradient", gradient: "Linear Gradient", brush: "Brush",
   color: "Color Range", luminance: "Luminance Range", parametric: "Parametric", object: "Object",
+  pixel: "AI object (darktable)", raster: "Raster mask (darktable)",
 };
 export const shapeLabel = (s: Shape) => (s.type === "object" && s.depth ? "Depth Range" : SHAPE_LABELS[s.type]);
 
@@ -256,7 +271,7 @@ function objectRaster(s: ObjectShape, W: number, H: number) {
 
 // how strongly a shape covers the point (u, v) of a W x H image (u, v in
 // 0-1); lengths are measured in pixels so circles stay round
-function coverage(s: Exclude<Shape, Range>, u: number, v: number, W: number, H: number): number {
+function coverage(s: Drawn, u: number, v: number, W: number, H: number): number {
   if (s.type === "object") {
     const r = objectRaster(s, W, H);
     const i = Math.min(r.w - 1, Math.floor(u * r.w)), j = Math.min(r.h - 1, Math.floor(v * r.h));
@@ -299,7 +314,7 @@ const rangeAt = (ranges: RangeMap, u: number, v: number) => {
 };
 
 export function maskAt(m: Mask, u: number, v: number, W: number, H: number, ranges: RangeMap | null): number {
-  const drawn = m.shapes.filter((s): s is Exclude<Shape, Range> => !isRange(s));
+  const drawn = m.shapes.filter((s): s is Drawn => !isRange(s) && !isPixel(s));
   // ranges alone cover the whole image, then narrow it; so does a shape
   // taking away before any adds (the engine's whole-frame base)
   let a = !drawn.length || drawn[0].mode === "subtract" ? 1 : 0;
@@ -334,10 +349,10 @@ const gridOf = (w: number, h: number, at: Region, W: number, H: number): Grid =>
 // takes a painted stroke as its own ({ ...stroke, mode }); a few grids each,
 // the fitted overlay's and a zoomed one's
 const covers = new WeakMap<object, Map<string, Uint8Array>>();
-const coverKey = (s: Exclude<Shape, Range>, g: Grid) =>
+const coverKey = (s: Drawn, g: Grid) =>
   s.type === "brush" ? `${g.key}|${s.size},${s.hardness},${s.density}` : g.key;
-const coverOwner = (s: Exclude<Shape, Range>): object => (s.type === "brush" ? s.points : s);
-function keep(s: Exclude<Shape, Range>, g: Grid, cov: Uint8Array) {
+const coverOwner = (s: Drawn): object => (s.type === "brush" ? s.points : s);
+function keep(s: Drawn, g: Grid, cov: Uint8Array) {
   const byGrid = covers.get(coverOwner(s)) ?? new Map<string, Uint8Array>();
   covers.set(coverOwner(s), byGrid);
   byGrid.delete(coverKey(s, g));
@@ -403,7 +418,7 @@ function brushCover(s: Brush, g: Grid): Uint8Array {
   return st!.cov;
 }
 
-function cover(s: Exclude<Shape, Range>, g: Grid): Uint8Array {
+function cover(s: Drawn, g: Grid): Uint8Array {
   const hit = covers.get(coverOwner(s))?.get(coverKey(s, g));
   if (hit) return hit;
   let cov: Uint8Array;
@@ -454,7 +469,7 @@ export function overlayPixels(m: Mask, w: number, W: number, H: number, ranges: 
   const h = Math.max(1, Math.round((w * (y1 - y0) * H) / ((x1 - x0) * W)));
   // maskAt(), from each shape's coverage as kept (cover())
   const g = gridOf(w, h, at, W, H);
-  const drawn = m.shapes.filter((s): s is Exclude<Shape, Range> => !isRange(s));
+  const drawn = m.shapes.filter((s): s is Drawn => !isRange(s) && !isPixel(s));
   const covs = drawn.map((s) => cover(s, g));
   const sub = drawn.map((s) => s.mode === "subtract");
   const start = !drawn.length || sub[0] ? 1 : 0;

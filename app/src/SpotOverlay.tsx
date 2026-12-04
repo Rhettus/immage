@@ -8,7 +8,7 @@
 // crosshair to cover the spot. with Visualize Spots, the
 // image is replaced by its edges, where dust and specks stand out
 import { useEffect, useRef, useState } from "react";
-import { overlayPixels, type Region, type Rgb } from "./masks";
+import { overlayPixels, type Brush, type Region, type Rgb } from "./masks";
 import { anchorOf, hasSource, moveSpot, radiusOf, sourceOf, type NewSpot, type Spot } from "./spots";
 
 // the brush for new spots: heal and clone copy from a source; fill and blur
@@ -20,14 +20,13 @@ export type SpotTool = {
   blur_type: number; blur_radius: number;
 };
 // what a new fill or blur spot takes from the brush besides its shape
-export type NewSpotFill = Pick<Spot, "fill_mode" | "fill_color" | "fill_brightness" | "blur_type" | "blur_radius">;
 // which spots the overlay shows: all, only the selected one, or none. a
 // hidden spot can't be clicked, so a click there heals a new one
 export type ShowSpots = "always" | "selected" | "never";
 
 const PIN = 6;  // a pin's radius, in CSS pixels
 
-export function SpotOverlay({ boxRef, image, region, spots, selected, selection, tool, show, visualize, base, baseTick,
+export function SpotOverlay({ boxRef, image, region, spots, selected, selection, tool, show, showOverlay, visualize, base, baseTick,
                               overlayColor, picking, onSelect, onCreate, onChange, onPickPoint }: {
   boxRef: React.RefObject<HTMLDivElement | null>;
   image: { w: number; h: number };       // the shown image at 100%, for its aspect
@@ -37,6 +36,7 @@ export function SpotOverlay({ boxRef, image, region, spots, selected, selection,
   selection: number[];
   tool: SpotTool;
   show: ShowSpots;
+  showOverlay: boolean;
   visualize: number | null;              // Visualize Spots' threshold, 0-100, or off
   base: React.RefObject<HTMLCanvasElement | null>;  // the whole image as shown
   baseTick: number;                      // bumped when the base is redrawn
@@ -106,17 +106,25 @@ export function SpotOverlay({ boxRef, image, region, spots, selected, selection,
     c.getContext("2d")!.putImageData(out, 0, 0);
   }, [visualize, baseTick, base]);
 
-  // the stroke being painted, as soft as it will heal, drawn as the masks'
+  const sel = show !== "never" && selected !== null ? spots[selected] : undefined;
+  // the visible spots and live stroke, as soft as they will heal, drawn as the masks'
   // brush overlay is: an SVG blur filter in the image's coordinates came out
   // blocky. zoomed in, a sharper one of the part shown is cut out of the
   // whole image's
   useEffect(() => {
     const c = paint.current, fc = fine.current;
     if (!c || !fc) return;
-    if (!stroke) { c.width = 0; fc.width = 0; return; }
-    const m = { name: "", invert: false, values: {},
-                shapes: [{ type: "brush" as const, mode: "add" as const, points: stroke, size: tool.size,
-                           hardness: 1 - tool.feather, density: 1 }] };
+    const brush = (points: Brush["points"], size: number, feather: number): Brush =>
+      ({ type: "brush", mode: "add", points, size, hardness: 1 - feather, density: 1 });
+    const shapes = showOverlay && show !== "never"
+      ? spots.filter((_, k) => show === "always" || selection.includes(k)).map((spot) => (
+        spot.type === "circle" ? brush([anchorOf(spot)], spot.r * 2, spot.feather)
+          : brush(spot.points, spot.size, spot.feather)
+      ))
+      : [];
+    if (stroke) shapes.push(brush(stroke, tool.size, tool.feather));
+    if (!shapes.length) { c.width = 0; fc.width = 0; return; }
+    const m = { name: "", invert: false, values: {}, shapes };
     const put = (cv: HTMLCanvasElement, img: ImageData) => {
       cv.width = img.width;
       cv.height = img.height;
@@ -131,7 +139,7 @@ export function SpotOverlay({ boxRef, image, region, spots, selected, selection,
     c.style.clipPath = region ? `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${100 * region[0]}% ${100 * region[1]}%, `
       + `${100 * region[2]}% ${100 * region[1]}%, ${100 * region[2]}% ${100 * region[3]}%, ${100 * region[0]}% ${100 * region[3]}%, `
       + `${100 * region[0]}% ${100 * region[1]}%)` : "";
-  }, [stroke, tool.size, tool.feather, region?.join(), W, H, overlayColor.join()]);
+  }, [stroke, spots, selection, show, showOverlay, tool.size, tool.feather, region?.join(), W, H, overlayColor.join()]);
 
   const unit = W / cssWidth;  // image pixels per CSS pixel
   const at = (e: React.PointerEvent): [number, number] => {
@@ -150,7 +158,6 @@ export function SpotOverlay({ boxRef, image, region, spots, selected, selection,
   const outline = (s: Spot, cls: string) => s.type === "circle"
     ? <circle className={cls} cx={s.x * W} cy={s.y * H} r={s.r * W} />
     : null;
-  const sel = show !== "never" && selected !== null ? spots[selected] : undefined;
 
   return (
     <>
@@ -167,11 +174,11 @@ export function SpotOverlay({ boxRef, image, region, spots, selected, selection,
              }
              (e.target as Element).setPointerCapture(e.pointerId);
              // the selected spot's ends first, then any pin, then a new spot
-             if (sel && hasSource(sel) && near(p, sourceOf(sel))) {
+             if (showOverlay && sel && hasSource(sel) && near(p, sourceOf(sel))) {
                drag.current = { kind: "source", start: p, k: selected!, spot: sel, points: [] };
                return;
              }
-             if (sel && near(p, sel)) {
+             if (showOverlay && sel && near(p, sel)) {
                drag.current = { kind: "target", start: p, k: selected!, spot: sel, points: [] };
                return;
              }
@@ -237,14 +244,14 @@ export function SpotOverlay({ boxRef, image, region, spots, selected, selection,
         <rect className="mask-catch" x={0} y={0} width={W} height={H} />
         {show !== "never" && spots.map((s, k) => {
           const active = selection.includes(k);
-          if (k === selected || (show === "selected" && !active)) return null;
+          if ((showOverlay && k === selected) || (show === "selected" && !active)) return null;
           const [x, y] = anchorOf(s);
           return <g key={k} className={active ? "spot-sel" : undefined}>
-            {active && outline(s, "spot-target")}
-            <circle className={active ? "spot-target" : "spot-pin"} cx={x * W} cy={y * H} r={PIN * unit} />
+            {showOverlay && outline(s, "spot-target")}
+            <circle className={showOverlay && active ? "spot-target" : "spot-pin"} cx={x * W} cy={y * H} r={PIN * unit} />
           </g>;
         })}
-        {sel && (
+        {showOverlay && sel && (
           <g className="spot-sel">
             {hasSource(sel) && sel.sx != null && sel.sy != null && (
               <>

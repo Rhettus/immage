@@ -16,6 +16,12 @@ no catalog.
 
 Immage works with Immich 3.2 or newer.
 
+Immich search results can include videos. Immage can preview and cull them,
+with the same decoder-dependent playback and culling controls as local videos.
+Video marks from Immich-only results are kept in Immage's local catalog. For
+mounted, writable external-library folders, marks can be written to a video
+XMP sidecar.
+
 ## Setting it up
 
 ### 1. Make an API key in Immich
@@ -29,7 +35,7 @@ key. Give it the permissions for what you want to do:
 | `asset.view` | thumbnails of search results |
 | `asset.download` | downloading a result's original to edit it |
 | `asset.upload` | exporting to Immich |
-| `album.read` | listing albums to export to, and the Albums search filter |
+| `album.read` | listing albums in Collections, Find, and Export |
 | `album.create` | creating an album from the Export dialog |
 | `albumAsset.create` | adding exported photos to an album |
 | `person.read`, `tag.read` | the People and Tags search filters (optional) |
@@ -181,8 +187,19 @@ importer's path settings) and Immich answers with Smart Search enabled, Immage
 routes **Smart** searches in **This folder** and **All folders** to Immich and
 skips local CLIP background analysis for all photos in that folder (while still
 caching local EXIF/XMP metadata for local filters). Precedence per folder is
-**morfPhoto**, then **Immich**, then **local CLIP**; if Immich does not answer
+**Immage Accelerator**, then **Immich**, then **local CLIP**; if Immich does not answer
 or has Smart Search turned off, Immage falls through immediately to local CLIP.
+
+**Show more like this** also asks Immich, ranking by the photo itself: on an
+Immich result, or on a photo of a mapped folder that Immich has indexed (found
+by its path). The photo is left out of the results. A photo Immich does not have,
+or an Immich server too old to rank by a photo, leaves Immich out of the results.
+
+Use **Rating & flags** to set a minimum star rating with Smart search.
+Immage Accelerator applies that filter for folders it covers. For
+Immich-backed folders, Immich returns a single ranked batch of up to 1,000
+candidates per folder scope. Immage applies the remaining local filters to
+those candidates.
 
 ## Opening a result
 
@@ -190,6 +207,13 @@ Double-click a result to open it. If the file is in the folder set under
 **Opening search results**, Immage opens it in place and saves the edit beside it,
 like any other photo. Otherwise it downloads the original first ("downloading
 the original from Immich…") and edits the downloaded copy.
+
+To find picked photos from Immage, choose the `Pick` tag in Immich’s
+advanced search, or under **Keywords** in Immage’s Immich search. For
+external libraries, Immich needs to discover new XMP sidecars and sync
+those that changed. For exports sent to Immich, keep **Keywords** enabled
+in Export’s Metadata section. Immich gives its own sidecar tag list
+priority when that field is present. [Immich XMP sidecars](https://docs.immich.app/features/xmp-sidecars/)
 
 Until a result is opened, its stars show Immich's rating and can't be
 changed. After that, ratings and labels go into the photo's sidecar.

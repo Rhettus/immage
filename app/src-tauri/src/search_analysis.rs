@@ -274,6 +274,19 @@ pub fn start(
 // file is read; an open cannot cut that read short, so it is not started
 // while the user is working. one already under way still delays an open
 const SHARE_QUIET: Duration = Duration::from_secs(120);
+// every photo, local or shared, also waits for this long without photo work.
+// an analysis render holds one of the engine's thumbnail threads for ~0.4 s,
+// so while the queue ran during browsing a lightbox preview took 175-708 ms
+// instead of 12-27 ms (notes/perf/analysis-local-quiet-design.md). longer
+// than a slow culling look (6-10 s a photo), or analysis would start during
+// each look and the next arrow press would wait for its render. shorter in
+// tests, which wait it out
+const LOCAL_QUIET: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
+
+// whether analysis waits, given the time since the user's last photo work
+fn waits_for_quiet(quiet: Duration, on_network: bool) -> bool {
+    quiet < LOCAL_QUIET || (on_network && quiet < SHARE_QUIET)
+}
 
 impl Service {
     fn active_providers(&self) -> ActiveProviders {
@@ -283,15 +296,22 @@ impl Service {
         }
     }
 
-    // whether work on this photo waits for a quiet spell (SHARE_QUIET). the
-    // row stays pending and a later scan offers it again
+    // whether work on this photo waits for a quiet spell (LOCAL_QUIET, and
+    // SHARE_QUIET on a share). the row stays pending and a later scan offers it again
     // a network drive found slow (Tagged::slow) waits the same way
     fn deferred(&self, path: &str) -> bool {
-        (self.engine.quiet_for() < SHARE_QUIET && crate::volumes::on_network(Path::new(path)))
+        let quiet = self.engine.quiet_for();
+        // the local check first: it spares the share lookup while busy
+        waits_for_quiet(quiet, false)
+            || waits_for_quiet(quiet, crate::volumes::on_network(Path::new(path)))
             || self.engine.slow(path)
     }
 
     fn scan(self: &Arc<Self>, job: &Job) -> Result<(), String> {
+        // the user is working on photos: offer nothing, keep the cursor
+        if waits_for_quiet(self.engine.quiet_for(), false) {
+            return Ok(());
+        }
         // Verify the installed package before any lazy photo import/render.
         self.models.prepare_text("")?;
         if job.cancelled() {
@@ -750,6 +770,17 @@ mod tests {
             stop: Arc::new(AtomicBool::new(false)),
             progress: Arc::new(Progress::new()),
         }
+    }
+
+    #[test]
+    fn quiet_spell_applies_to_local_and_shared_photos() {
+        let busy = LOCAL_QUIET - Duration::from_millis(1);
+        assert!(waits_for_quiet(busy, false));
+        assert!(waits_for_quiet(busy, true));
+        assert!(!waits_for_quiet(LOCAL_QUIET, false));
+        assert!(!waits_for_quiet(SHARE_QUIET / 2, false));
+        assert!(waits_for_quiet(SHARE_QUIET / 2, true));
+        assert!(!waits_for_quiet(SHARE_QUIET, true));
     }
 
     #[test]
@@ -1305,6 +1336,21 @@ for line in sys.stdin:
             stop: Arc::new(AtomicBool::new(false)),
             progress: Arc::new(Progress::new()),
         });
+        // just after start the engine is not quiet: scan offers nothing and
+        // leaves the cursor alone, and the row's work is deferred
+        service.engine.mark_active();
+        assert!(service.deferred(photo.to_str().unwrap()));
+        let (stx, srx) = mpsc::channel();
+        let scan_service = service.clone();
+        assert!(service.queue.submit_foreground("scan-test".into(), move |job| {
+            stx.send(scan_service.scan(&job)).unwrap();
+        }));
+        srx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        assert_eq!(service.after.load(Ordering::Acquire), 0);
+        while service.engine.quiet_for() < LOCAL_QUIET {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!service.deferred(photo.to_str().unwrap()));
         let (tx, rx) = mpsc::channel();
         let task_service = service.clone();
         let task_row = row.clone();

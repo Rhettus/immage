@@ -156,6 +156,7 @@ def anywhere(img):
         R('paste_batch', action='begin', token=1, label='paste_batch begin empty'),
         R('paste_batch', action='begin', token=1, imgids=[0], label='paste_batch begin missing'),
         R('paste_batch', action='undo', token=77, label='paste_batch unknown token'),
+        R('paste_batch', action='rebase', token=77, imgids=[1], label='paste_batch rebase unknown token'),
         R('export_hold', job=5, imgids=[0]),
         R('folder', label='folder none'),
         R('folder', path='{tmp}/no-such-folder', label='folder missing'),
@@ -655,6 +656,9 @@ class Run:
             return [{'op': m['op'], 'priority': m['priority']} for m in mods]
 
         start = listing('order_info before moves')
+        assert all(m['name'].strip() for m in start if m['enabled']), start
+        display = next(m for m in start if m['op'] == 'gamma' and m['enabled'])
+        assert display['name'] != display['label'], display
         ops = names(start)
         i = ops.index(('colorbalancergb', 0))
         assert start[i]['hi'] > i and not start[i]['locked'], start[i]
@@ -700,6 +704,16 @@ class Run:
             R('import', files=[str(a)], label='import a'),
             R('import', files=[str(b), str(a)], label='import b and a'),
         ])
+        self.state('2 library', [
+            T('ai_denoise', strength=1.0, imgid=1, label='denoise library TIFF (tagged)'),
+            R('ai_denoise_preview', imgid=1, out='{out}/dn.rgba', label='denoise preview library TIFF'),
+        ])
+        for label in ('denoise library TIFF (tagged)', 'denoise preview library TIFF'):
+            reply = self.results[f'2 library / {label}']['replies'][0]
+            assert not reply['ok'] and reply['error'] in (
+                'AI denoise works on raw photos only',
+                'this engine was built without AI (USE_AI=OFF)',
+            ), reply
         work = library_work(1, 2, 0)
         self.state('2 library', work[:3])
         copy = self.results['2 library / copy a']['replies'][0]['image']['imgid']
@@ -711,7 +725,10 @@ class Run:
         self.state('2 library', [
             R('paste_batch', action='begin', token=0, imgids=[1], label='paste_batch begin'),
             R('history_discard', imgid=1, label='history_discard'),
+            R('paste_batch', action='rebase', token=last, imgids=[1], label='paste_batch rebase'),
+            R('paste_batch', action='rebase', token=last, imgids=[2], label='paste_batch rebase not a target'),
             R('paste_batch', action='commit', token=last, label='paste_batch commit'),
+            R('paste_batch', action='rebase', token=last, imgids=[1], label='paste_batch rebase committed'),
             R('paste_batch', action='undo', token=last, label='paste_batch undo'),
             R('paste_batch', action='redo', token=last, label='paste_batch redo'),
             R('paste_batch', action='release', token=last, label='paste_batch release'),
@@ -720,7 +737,10 @@ class Run:
         self.state('3 open', [R('open', path=str(a)), R('open', path=str(a), imgid=1, pipe='preview',
                                                          label='open preview pipe'),
                               R('open', label='open no path'),
-                              R('open', path='{tmp}/no-such.tif', label='open missing')])
+                              R('open', path='{tmp}/no-such.tif', label='open missing'),
+                              # a photo with no edit opens with its pipe all the same
+                              R('open', path=str(a), imgid=1, pipe='none', needs_decoded=False,
+                                label='open edit only')])
         self.state('3 open', [R('open', path=str(a), label='open again'),
                               R('history_discard', imgid=1, label='history_discard open')])
         self.order_cases(a)
@@ -775,6 +795,18 @@ class Run:
             self.state('6 forget folder', [R('open', path=str(moved), imgid=image['imgid'], label=label)])
             assert self.results[f'6 forget folder / {label}']['replies'][0]['ok']
         self.state('6 forget folder', [R('close', label='close moved photo')])
+        # The catalog lists text for each copy after it has re-read its XMP.
+        copy_id = next(image['imgid'] for image in images if image['version'] == 1)
+        metadata = {'title': 'Dawn', 'creator': 'Élodie', 'notes': 'First pass'}
+        edit = self.run_one('7 library metadata', R('meta_set', imgid=copy_id, **metadata))[0]
+        assert edit['ok'], edit
+        forget = self.run_one('7 library metadata', R('forget_folder', path=str(archived)))[0]
+        assert forget['ok'], forget
+        reloaded = self.run_one('7 library metadata', R('import', files=[str(moved)]))[0]['images']
+        copy = next(image for image in reloaded if image['version'] == 1)
+        original = next(image for image in reloaded if image['version'] == 0)
+        assert {key: copy['metadata'][key] for key in metadata} == metadata, copy
+        assert original['metadata']['title'] == '', original
         self.state('5 dated', [R('quit')])
 
 

@@ -313,7 +313,10 @@ static gboolean _cmd_open(JsonObject *req, JsonBuilder *b, char **err)
 // the preview pipe's budget does not
   const char *kind = json_object_get_string_member_with_default(req, "pipe", "full");
   const dt_imgid_t version = json_object_get_int_member_with_default(req, "imgid", NO_IMGID);
-  if(!path || !session_open_image(path, version, kind, err)) return FALSE;
+  const gboolean needs_decoded = json_object_get_boolean_member_with_default(req, "needs_decoded", TRUE);
+  if(!path || !session_open_image(path, version, kind, needs_decoded, err)) return FALSE;
+  json_builder_set_member_name(b, "pipeless");
+  json_builder_add_boolean_value(b, _s.pipeless);
   json_builder_set_member_name(b, "imgid");
   json_builder_add_int_value(b, _s.imgid);
   json_builder_set_member_name(b, "width");
@@ -868,17 +871,17 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     ? dt_opencl_lock_device(DT_DEV_PIXELPIPE_EXPORT) : DT_DEVICE_NONE;
 // "skip": ops left out of this one frame, every instance, so a slider
 // drag need not wait on grain or diffuse. "retouch:fill" leaves out only
-// Immage's Fill and Blur instance for a visual comparison. a disabled piece carries
+// Immage's Fill and Blur instances (every layer) for a visual comparison. a disabled piece carries
 // DT_INVALID_HASH (imageop.c, dt_iop_commit_params), which keeps these
 // frames off the full frames' cachelines. history is not touched
   JsonArray *skip = json_object_has_member(req, "skip")
     ? json_object_get_array_member(req, "skip") : NULL;
-  dt_iop_module_t *fill = NULL;
+  gboolean fill_all = FALSE;
   if(skip)
     for(guint k = 0; k < json_array_get_length(skip); k++)
       if(!g_strcmp0(json_array_get_string_element(skip, k), "retouch:fill"))
       {
-        fill = masks_fill_instance();
+        fill_all = TRUE;
         break;
       }
   typedef struct { dt_dev_pixelpipe_iop_t *piece; dt_hash_t hash; } skipped_t;
@@ -890,7 +893,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     for(guint k = 0; k < json_array_get_length(skip); k++)
     {
       const char *op = json_array_get_string_element(skip, k);
-      if(piece->module == fill || !g_strcmp0(piece->module->op, op))
+      if((fill_all && masks_is_fill_instance(piece->module)) || !g_strcmp0(piece->module->op, op))
       {
         const skipped_t s = { piece, piece->hash };
         g_array_append_val(skipped, s);
@@ -1090,6 +1093,7 @@ static gboolean _cmd_masks(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_sample(JsonObject *req, JsonBuilder *b, char **err)
 {
+  masks_retouch_layer(json_object_get_int_member_with_default(req, "layer", 0));
   if(!masks_sample(json_object_get_double_member_with_default(req, "x", 0.5),
               json_object_get_double_member_with_default(req, "y", 0.5),
               json_object_has_member(req, "box") && !json_object_get_null_member(req, "box")
@@ -1147,7 +1151,8 @@ static gboolean _cmd_ai_object(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_ai_denoise(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
-  if(!ai_denoise(json_object_get_double_member_with_default(req, "strength", 1.0),
+  if(!ai_denoise(json_object_get_int_member_with_default(req, "imgid", 0),
+                  json_object_get_double_member_with_default(req, "strength", 1.0),
                   json_object_get_int_member_with_default(req, "tag", 0), b, err))
     return FALSE;
 #else
@@ -1160,7 +1165,8 @@ static gboolean _cmd_ai_denoise(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_ai_denoise_preview(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
-  if(!ai_denoise_preview(json_object_get_double_member_with_default(req, "u", 0.5),
+  if(!ai_denoise_preview(json_object_get_int_member_with_default(req, "imgid", 0),
+                          json_object_get_double_member_with_default(req, "u", 0.5),
                           json_object_get_double_member_with_default(req, "v", 0.5),
                           json_object_get_int_member_with_default(req, "size", 512),
                           json_object_get_string_member_with_default(req, "out", NULL), b, err))
@@ -1168,6 +1174,16 @@ static gboolean _cmd_ai_denoise_preview(JsonObject *req, JsonBuilder *b, char **
 #else
   *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
   return FALSE;
+#endif
+  return TRUE;
+}
+
+// the page has dropped the undo steps that could name old pixel-mask entries:
+// the entries no saved history references go, on the AI thread (queued only)
+static gboolean _cmd_dtdata_sweep(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  ai_sweep(json_object_get_int_member_with_default(req, "imgid", 0));
 #endif
   return TRUE;
 }
@@ -1203,6 +1219,7 @@ static gboolean _cmd_range_map(JsonObject *req, JsonBuilder *b, char **err)
   const int h = json_object_get_int_member_with_default(req, "height", 213);
   const _stage_t stage = json_object_get_boolean_member_with_default(req, "retouchInput", FALSE)
     ? _STAGE_RETOUCH_IN : _STAGE_ANCHOR;
+  masks_retouch_layer(json_object_get_int_member_with_default(req, "layer", 0));
   if(!dest || !masks_range_map(ranges, w, h, stage, dest, err)) return FALSE;
   json_builder_set_member_name(b, "width");
   json_builder_add_int_value(b, w);
@@ -1435,8 +1452,9 @@ static const eng_cmd_t _commands[] =
   { "upright", _cmd_upright, _CMD_NEEDS_OPEN },
   { "points", _cmd_points, _CMD_NEEDS_OPEN },
   { "ai_object", _cmd_ai_object, _CMD_NEEDS_OPEN },
-  { "ai_denoise", _cmd_ai_denoise, _CMD_NEEDS_OPEN },
-  { "ai_denoise_preview", _cmd_ai_denoise_preview, _CMD_NEEDS_OPEN },
+  { "ai_denoise", _cmd_ai_denoise, 0 },
+  { "ai_denoise_preview", _cmd_ai_denoise_preview, 0 },
+  { "dtdata_sweep", _cmd_dtdata_sweep, 0 },
   { "ai_depth", _cmd_ai_depth, _CMD_NEEDS_OPEN },
   { "ai_mask", _cmd_ai_mask, _CMD_NEEDS_OPEN },
   { "range_map", _cmd_range_map, _CMD_NEEDS_OPEN },
@@ -1457,6 +1475,23 @@ static const eng_cmd_t _commands[] =
   { "export_release", _cmd_reader_only, _CMD_NEEDS_OPEN },
   { "merge_cancel", _cmd_reader_only, _CMD_NEEDS_OPEN },
 };
+
+// what a photo opened for its edit alone serves: the requests that read and
+// write module params, apply a look and save. any other that needs the open
+// photo draws, maps shapes or reads pixels through the pipe it lacks, as do
+// the GPU check's followers and soft proofing among the rest
+static gboolean _pipeless_serves(const eng_cmd_t *entry)
+{
+  // module_state switches off a tone mapper a pasted one replaces
+  // (Session.disableOtherToneMappers); close ends the last target's session
+  static const char *const edits[] = { "set", "get", "save", "baseline_end", "look", "look_amount",
+                                       "module_state", "close" };
+  if(!g_strcmp0(entry->name, "parity") || !g_strcmp0(entry->name, "softproof")) return FALSE;
+  if(!(entry->flags & _CMD_NEEDS_OPEN)) return TRUE;
+  for(size_t k = 0; k < G_N_ELEMENTS(edits); k++)
+    if(!g_strcmp0(entry->name, edits[k])) return TRUE;
+  return FALSE;
+}
 
 static void _handle(JsonObject *req, FILE *out)
 {
@@ -1487,6 +1522,11 @@ static void _handle(JsonObject *req, FILE *out)
   if(!entry)
   {
     err = g_strdup_printf("unknown cmd '%s'", cmd ? cmd : "(none)");
+    goto fail;
+  }
+  if(_s.open && _s.pipeless && !_pipeless_serves(entry))
+  {
+    err = g_strdup_printf("'%s' needs the photo opened with its pipe", cmd);
     goto fail;
   }
   if(!entry->fn(req, b, &err)) goto fail;
@@ -1617,7 +1657,7 @@ static void _trim_pipe(dt_dev_pixelpipe_t *pipe, const gboolean pressure)
 
 static void _trim(const gboolean pressure)
 {
-  if(_s.open)
+  if(_s.open && !_s.pipeless)
   {
     _trim_pipe(&_s.pipe, pressure);
     if(_s.ppipe_ok) _trim_pipe(&_s.ppipe, pressure);

@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Camera, SlidersHorizontal, Tag, X } from "lucide-react";
+import { Camera, Flag, SlidersHorizontal, Tag, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { easeZoom, ZOOM_EASE } from "./zoom";
 import { loadReadAhead } from "./Preferences";
 import { BanIcon, StarIcon } from "./icons";
 import { commands } from "./commands";
 import { cullingKey, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
-import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, type ImageEntry } from "./library";
+import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
 import { formatNumber, t } from "./i18n";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { settings } from "./settings";
+import { fetchImmichThumb, isRemote } from "./immich";
+import { CullingVideo, videoIdentity } from "./VideoMedia";
 
-export function GridCulling({ images, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onKeywords }: {
+export function GridCulling({ images, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords }: {
   images: ImageEntry[]; allImages: ImageEntry[]; selection: Set<number>; anchor: number | null;
   thumbnail: (id: number) => ImageBitmap | undefined;
   activeEditorId?: number;
@@ -23,6 +25,7 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
   refreshPending?: (imgid: number) => boolean;
   prepare: (id: number) => Promise<void>; onEdit: (image: ImageEntry) => void;
   onMeta: (image: ImageEntry, fields: Partial<ImageEntry>) => void;
+  onTogglePick: (image: ImageEntry) => void;
   onKeywords: (id: number, keywords: string[]) => void;
 }) {
   const zoomAnchor = useRef<{ix: number; iy: number; sx: number; sy: number} | null>(null);
@@ -61,6 +64,12 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
   const detailed = zoom !== null;
   const cameraFit = cameraPreviews && !detailed;
   const current = images.find(i => i.imgid === photo);
+  const video = !!current && isVideo(current);
+  const remotePhoto = !!current && isRemote(current) && !video;
+  const lightboxOpen = !!current;
+  useLayoutEffect(() => {
+    if (lightboxOpen) window.dispatchEvent(new Event("grid-video-hover-stop"));
+  }, [lightboxOpen]);
   // opening culling drops the render-ahead queue: culling fetches its own previews
   useEffect(() => { editedPreviews.culling(photo !== null, cameraPreviews); }, [photo, cameraPreviews]);
   useEffect(() => () => editedPreviews.culling(false, false), []);
@@ -88,7 +97,7 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     const el = viewport.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (!current) return;
+      if (!current || video || remotePhoto) return;
       e.preventDefault();
       const image = canvas.current?.getBoundingClientRect();
       const bounds = el.getBoundingClientRect();
@@ -102,22 +111,24 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [current?.imgid, current?.width, current?.height, detail, paintSize]);
+  }, [current?.imgid, current?.width, current?.height, detail, paintSize, video, remotePhoto]);
   const previousIndex = useRef(0);
   useEffect(() => { if (current) previousIndex.current = images.indexOf(current); else if (photo !== null) setPhoto(fallbackPhoto(images, previousIndex.current)); }, [images, photo]);
   const keywords = async (items: ImageEntry[]) => {
     const generation = ++keywordGeneration.current;
     setTargets(items); setLists([]); setError("");
     try {
-      const [meta, all] = await Promise.all([Promise.all(items.map(i => commands.meta(i.imgid))), commands.keywords()]);
+      const [meta, all] = await Promise.all([Promise.all(items.map(async i => isVideo(i)
+        ? (await commands.videoMetadata(...videoIdentity(i))).keywords
+        : (await commands.meta(i.imgid)).image.keywords)), commands.keywords()]);
       if (generation !== keywordGeneration.current) return;
-      setLists(meta.map(m => m.image.keywords)); setKnown(all);
+      setLists(meta); setKnown([...new Set([...all, ...items.flatMap(i => i.keywords ?? [])])]);
     } catch (e) { if (generation === keywordGeneration.current) setError(String(e)); }
   };
   useEffect(() => {
     const open = (event: Event) => {
       const ids = (event as CustomEvent<number[]>).detail;
-      void keywords(allImages.filter(i => ids.includes(i.imgid) && !i.remote));
+      void keywords(allImages.filter(i => ids.includes(i.imgid) && (!i.remote || isVideo(i))));
     };
     window.addEventListener("grid-keywords", open);
     return () => window.removeEventListener("grid-keywords", open);
@@ -141,8 +152,11 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
   });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
+      const k = e.code === "KeyP"
+        ? (e.shiftKey || e.repeat ? "" : "pick")
+        : e.key.toLowerCase();
       const focused = e.target as HTMLElement | null;
+      if (video && e.code === "Space" && focused?.closest(".culling-video")) return;
       const adjustSlider = !!focused?.closest('input[type="range"]') && (k === "arrowleft" || k === "arrowright");
       const chosen = keywordTargets(allImages, selection);
       const target = pickCullingTarget(images, undefined, document.querySelector(".filmstrip.grid .thumb:hover")?.getAttribute("data-imgid"), anchor, selection);
@@ -159,20 +173,29 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
       e.preventDefault();
       switch (action?.type) {
         case "closeKeywords": ++keywordGeneration.current; setTargets([]); break;
-        case "holdSpace": space.current = true; setSpaceHeld(true); break;
+        case "holdSpace": {
+          if (video) {
+            if (e.repeat) break;
+            const player = viewport.current?.querySelector("video");
+            if (player?.paused) void player.play().catch(() => {});
+            else player?.pause();
+          } else { space.current = true; setSpaceHeld(true); }
+          break;
+        }
         case "closeLightbox": setPhoto(null); break;
         case "toggleLightbox": direction.current = 1; setPhoto(photo ? null : target?.imgid ?? null); break;
-        case "keywords": void keywords(current ? [current] : keywordTargets(allImages, selection, target?.imgid)); break;
-        case "toggleZoom": zoomAnchor.current = null; setZoom(zoomRef.current === null ? 1 : null); break;
+        case "keywords": if (!remotePhoto) void keywords(current ? [current] : keywordTargets(allImages, selection, target?.imgid)); break;
+        case "toggleZoom": if (video || remotePhoto) break; zoomAnchor.current = null; setZoom(zoomRef.current === null ? 1 : null); break;
         case "step": {
           direction.current = action.by;
           const next = images[images.indexOf(current!) + direction.current];
           if (next) setPhoto(next.imgid);
           break;
         }
-        case "rate": onMeta(current!, { rating: action.value, rejected: false }); break;
-        case "label": onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); break;
-        case "toggleReject": onMeta(current!, { rejected: !current!.rejected }); break;
+        case "rate": if (!remotePhoto) onMeta(current!, { rating: action.value, rejected: false }); break;
+        case "label": if (!remotePhoto) onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); break;
+        case "togglePick": if (!remotePhoto) onTogglePick(current!); break;
+        case "toggleReject": if (!remotePhoto) onMeta(current!, { rejected: !current!.rejected }); break;
       }
     };
     window.addEventListener("keydown", key, true);
@@ -229,7 +252,8 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     animation.current.frame = requestAnimationFrame(step);
   }, [zoom, detail, paintSize, fitted.width, fitted.height, photo]);
   useLayoutEffect(() => {
-    if (!current) {
+    if (!current || video) {
+      setDetail(false); setBusy(false); setError("");
       ++previewEpoch.current;
       pendingPreviews.current.clear();
       for (const bitmap of previews.current.values()) bitmap.close();
@@ -327,6 +351,12 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
       }
     };
     const show = async () => {
+      if (remotePhoto) {
+        const bitmap = await fetchImmichThumb(current.imgid);
+        if (!stale) { draw(bitmap); setBusy(false); }
+        bitmap.close();
+        return;
+      }
       const cached = previews.current.get(key(current, size));
       if (cached) draw(cached);
       else {
@@ -342,7 +372,7 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
       setDetail(detailed); setBusy(false);
       if (detailed) return;
       const { count, both } = loadReadAhead();
-      const neighbors = previewNeighbors(images, current.imgid, direction.current, count, both);
+      const neighbors = previewNeighbors(images, current.imgid, direction.current, count, both).filter(i => !isVideo(i));
       if (!neighbors.length) return;
       const next = images[images.indexOf(current) + direction.current];
       // Give the next edited photo the full viewing time to render, once
@@ -355,7 +385,7 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     };
     void show().catch(e => { if (!stale) { setError(String(e)); setBusy(false); } });
     return () => { stale = true; clearTimeout(timer); q.replace(); };
-  }, [current?.imgid, current?.path, current?.version, current?.edited, current && revisionOf?.(current.imgid), activeEditorId, detailed, cameraFit, retry]);
+  }, [current?.imgid, current?.path, current?.version, current?.edited, current && revisionOf?.(current.imgid), activeEditorId, detailed, cameraFit, retry, video, remotePhoto]);
   useEffect(() => { setZoom(null); }, [photo]);
   useEffect(() => () => { queue.current.replace(); ++previewEpoch.current; pendingPreviews.current.clear(); for (const bitmap of previews.current.values()) bitmap.close(); previews.current.clear(); ++keywordGeneration.current; }, []);
   useEffect(() => {
@@ -367,7 +397,9 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     setWriting(true); setError("");
     try {
       const result = await Promise.allSettled(targets.map(async i => {
-        const list = await commands.keywordsSet(i.imgid, [...new Set(add.map(parseKeyword).filter(Boolean))], remove);
+        const names = [...new Set(add.map(parseKeyword).filter(Boolean))];
+        const list = isVideo(i) ? (await commands.videoMetadataSet(...videoIdentity(i), { add_keywords: names, remove_keywords: remove })).keywords
+          : await commands.keywordsSet(i.imgid, names, remove);
         onKeywords(i.imgid, list); return list;
       }));
       setLists(result.map((r, n) => r.status === "fulfilled" ? r.value : lists[n] ?? []));
@@ -394,21 +426,24 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
             <span className="culling-photo-count">{formatNumber(images.indexOf(current) + 1)}/{formatNumber(images.length)}</span>
           </div>
           <div className="culling-actions">
-            <button type="button" className="tool" aria-pressed={cameraPreviews}
+            {!video && !remotePhoto && <button type="button" className="tool" aria-pressed={cameraPreviews}
               aria-label={t("library.culling.cameraPreviews")}
               title={t("library.culling.cameraPreviewsHint")}
-              onClick={() => setCameraPreviews(value => !value)}><Camera size={16} aria-hidden="true" /></button>
-            <button type="button" className="tool" aria-label={t("library.culling.keywords")}
-              title={t("library.culling.keywords")} onClick={() => void keywords([current])}><Tag size={16} aria-hidden="true" /></button>
-            <button type="button" className="tool" aria-label={t("library.culling.edit")}
-              title={t("library.culling.edit")} onClick={() => onEdit(current)}><SlidersHorizontal size={16} aria-hidden="true" /></button>
+              onClick={() => setCameraPreviews(value => !value)}><Camera size={16} aria-hidden="true" /></button>}
+            {!remotePhoto && <button type="button" className="tool" aria-label={t("library.culling.keywords")}
+              title={t("library.culling.keywords")} onClick={() => void keywords([current])}><Tag size={16} aria-hidden="true" /></button>}
+            {!video && <button type="button" className="tool" aria-label={t("library.culling.edit")}
+              title={t("library.culling.edit")} onClick={() => onEdit(current)}><SlidersHorizontal size={16} aria-hidden="true" /></button>}
             <button type="button" className="tool" aria-label={t("library.culling.close")}
               title={t("library.culling.close")} onClick={() => setPhoto(null)}><X size={16} aria-hidden="true" /></button>
           </div>
         </div>
-        <div ref={viewport} style={{ flex: 1, overflow: "auto", minHeight: 0,
-          cursor: detailed && spaceHeld ? (panning ? "grabbing" : "grab") : detailed ? "zoom-out" : "zoom-in" }}
+        {video ? <div ref={viewport} className="culling-video-viewport">
+          <CullingVideo key={current.imgid} entry={current} suspended={targets.length > 0} />
+        </div> : <div ref={viewport} style={{ flex: 1, overflow: "auto", minHeight: 0,
+          cursor: remotePhoto ? "default" : detailed && spaceHeld ? (panning ? "grabbing" : "grab") : detailed ? "zoom-out" : "zoom-in" }}
           onClick={e => {
+            if (remotePhoto) return;
             if (panClick.current || space.current) { panClick.current = false; return; }
             if (e.detail === 1) {
               const image = canvas.current?.getBoundingClientRect();
@@ -435,9 +470,9 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
           <div style={{ minWidth: "100%", minHeight: "100%", width: "max-content", height: "max-content", display: "grid", placeItems: "center" }}>
             <canvas ref={canvas} style={{ maxWidth: "none", flexShrink: 0 }} />
           </div>
-        </div>
+        </div>}
         <div className="culling-bottom-bar">
-          <div className="culling-rating-controls">
+          {!remotePhoto && <div className="culling-rating-controls">
             <span className="tool-group" role="group" aria-label={t("library.culling.rating")}>
               <button className={`tool${current.rejected ? " on" : ""}`} aria-label={t("library.culling.reject")} aria-pressed={current.rejected}
                 title={t("library.culling.rejectShortcut")} onClick={() => onMeta(current, { rejected: !current.rejected })}><BanIcon /></button>
@@ -457,8 +492,10 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
                   onClick={() => onMeta(current, { labels: current.labels ^ (1 << n) })} />;
               })}
             </span>
-          </div>
-          <ZoomBar disabled={false} register={show => {
+            {video && <button className="tool" aria-label={t("library.filters.picked")} title={t("library.filters.picked")}
+              aria-pressed={isPicked(current)} onClick={() => onTogglePick(current)}><Flag size={16} aria-hidden="true" /></button>}
+          </div>}
+          {!video && !remotePhoto && <ZoomBar disabled={false} register={show => {
             zoomShow.current = show;
             show(zoomRef.current ?? fitScale(), zoomRef.current === null);
           }} fit={fitScale} onZoom={value => {
@@ -467,7 +504,7 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
           }} onToggle={() => {
             zoomAnchor.current = null;
             setZoom(zoomRef.current === null ? 1 : null);
-          }} />
+          }} />}
           <span className="culling-status" role="status">{busy ? t("library.culling.loading") : ""}</span>
         </div>
         {error && <div role="alert">{error}<button onClick={() => setRetry(n => n + 1)}>{t("library.culling.retry")}</button></div>}

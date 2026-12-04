@@ -3,10 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, copyFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, copyFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { startEngine, stopEngine, request, requestTagged } from './shim.mjs';
 const require = createRequire(new URL('../app/package.json', import.meta.url));
@@ -17,6 +17,13 @@ const bundle = await rolldown({ input: fileURLToPath(new URL('../app/src/filter.
     if (id.startsWith('@tauri-apps/') || id === '@immporter/api') return '\0' + id;
   }, load(id) {
     if (id.startsWith('\0')) return 'export const api = {}; export async function invoke() {} export async function listen() {}';
+  }, transform(code, id) {
+    // Vite expands eager locale imports in the app; expose the same catalogs in Node.
+    if (!id.endsWith('/i18n.ts')) return;
+    const dir = new URL('./locales/', pathToFileURL(id));
+    const catalogs = Object.fromEntries(readdirSync(dir).filter(f => f.endsWith('.json'))
+      .map(f => [`./locales/${f}`, JSON.parse(readFileSync(new URL(f, dir), 'utf8'))]));
+    return code.replace(/import\.meta\.glob<Dict>\([^;]+\)/, JSON.stringify(catalogs));
   } }] });
 const { output } = await bundle.generate({ format: 'esm' });
 await bundle.close();

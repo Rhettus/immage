@@ -3,7 +3,7 @@
 import { commands } from "./commands";
 import { loadPerfHud, perf } from "./perf";
 import * as prefs from "./Preferences";
-import { loadLimits, storeLimits, SIZES } from "./CachePrefs";
+import { loadLimits, storeLimits, SIZES, formatCacheSize } from "./CachePrefs";
 import { loadScreenScale, storeScreenScale, screenScale } from "./pixelRatio";
 import { loadSharedFrames, storeSharedFrames, sharedFramesAvailable } from "./sharedFrames";
 import { t } from "./i18n";
@@ -26,10 +26,11 @@ export async function tunerOptions(onOverlay: (on: boolean) => void): Promise<Tu
   if (screenScale() !== null) add("screenScale", t("dialogs.tuner.option.screenScale"), "editing", choices([false,true]), loadScreenScale(), (v) => storeScreenScale(v === "true"));
   add("readAhead", t("dialogs.tuner.option.readAhead"), "navigation", choices([0,1,2,3]), prefs.loadReadAhead().count, (v) => prefs.storeReadAhead({...prefs.loadReadAhead(),count:Number(v)}));
   add("readBoth", t("dialogs.tuner.option.readBoth"), "navigation", choices([false,true]), prefs.loadReadAhead().both, (v) => prefs.storeReadAhead({...prefs.loadReadAhead(),both:v === "true"}));
-  const limits = loadLimits();
-  for (const [id,label] of [["immichOriginals",t("dialogs.tuner.option.immichOriginals")]] as const) {
-    add(id,label,"navigation",SIZES[id].map((v) => ({ label:`${v / 1024 ** 2} MB`,value:String(v) })),limits[id],(v) => storeLimits({...loadLimits(),[id]:Number(v)}));
-  }
+  const { total } = loadLimits();
+  const cacheSizes = [...new Set([...SIZES, total])].sort((a, b) => a - b);
+  add("cache", t("cache.limit"), "navigation",
+    cacheSizes.map((value) => ({ label: formatCacheSize(value), value: String(value) })),
+    total, (value) => storeLimits({ total: Number(value) }));
   const [gpu, resources, renderer] = await Promise.allSettled([
     commands.gpuEdits(),
     commands.darktableResources(),

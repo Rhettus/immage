@@ -33,6 +33,7 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 | ⌃H | HDR Merge, of the selected raws (Ctrl+H on Windows and Linux) |
 | ⌃M | Panorama Merge, of the selected raws (Ctrl+M on Windows and Linux) |
 | ⌘A | Select every photo shown |
+| P | Pick or clear a pick on the current photo or selection |
 
 ## View
 
@@ -81,6 +82,25 @@ In full screen preview, Z, ⌘= ⌘-, Y, X, I, L, \, 0-9 and ← → still work.
 | Scroll | Over a slider: nudge it, when Preferences allows |
 | ⌥-drag | Some sliders: show what they affect |
 | ⌥-click | A panel's title: open it alone (in focus mode, alongside the others) |
+
+## Adjust mode
+
+In Simple editing, `` ` `` turns adjust mode on or off. While it is on, the
+letters below replace their usual shortcuts; other keys keep working. See
+[Adjust mode](adjustments.md#adjust-mode).
+
+| Key | Action |
+| --- | --- |
+| `` ` `` | Adjust mode on or off |
+| E C H S W B | Pick Exposure, Contrast, Highlights, Shadows, Whites or Blacks |
+| T N V A | Pick Temp, Tint, Vibrance or Saturation |
+| L X D | Pick Clarity, Texture or Dehaze |
+| Scroll, ↑ ↓ | Change the picked slider one step |
+| ⇧ | With either: a tenth of a step |
+| Page Up, Page Down | Change the picked slider ten steps |
+| 0-9 . , - then Enter | With a slider picked: set an exact value (without one, digits rate the photo) |
+| Backspace | Reset the picked slider |
+| Esc | Cancel a typed value; again, leave adjust mode |
 
 ## Crop
 

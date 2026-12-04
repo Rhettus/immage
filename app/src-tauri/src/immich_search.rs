@@ -82,7 +82,9 @@ fn next_day(day: &str) -> Option<String> {
 // same object, so Show Results in Immich uses it too
 pub fn filter(a: &SearchArgs) -> Value {
     let mut f = Map::new();
-    f.insert("type".into(), json!({ "eq": "IMAGE" }));
+    if a.smart() || a.raw_only {
+        f.insert("type".into(), json!({ "eq": "IMAGE" }));
+    }
     // search includes the trash, where Immich puts external-library photos
     // that are gone from disk; they cannot be opened
     f.insert("trashedAt".into(), json!({ "eq": null }));
@@ -289,6 +291,8 @@ fn asset(a: &Value, map: &PathMap) -> Asset {
         id: a["id"].as_str().unwrap_or("").into(),
         name: a["originalFileName"].as_str().unwrap_or("").into(),
         path: path.into(),
+        media_kind: (a["type"] == "VIDEO").then_some(crate::typed_library::MediaKind::Video),
+        video_metadata: None,
         local_path: local_path(path, map).map(|p| p.to_string_lossy().into_owned()),
         date: text(&a["localDateTime"]),
         rating: x["rating"].as_i64().unwrap_or(0).max(0),
@@ -320,10 +324,6 @@ impl Immich {
         let mut body = json!({ "filter": filter(a), "size": size, "withExif": true });
         let path = if a.smart() {
             body["query"] = json!(a.text.trim());
-            // smart search still pages by number, the metadata one by cursor
-            if let Some(p) = a.next.as_deref().and_then(|p| p.parse::<u64>().ok()) {
-                body["page"] = json!(p);
-            }
             "/search/smart"
         } else {
             body["orderBy"] = json!({ "field": "localDateTime", "direction": "desc" });
@@ -340,7 +340,7 @@ impl Immich {
         let items: Vec<Asset> = assets["items"].as_array()
             .map(|v| v.iter().filter(|x| x["isTrashed"] != true).map(|x| asset(x, map)).collect())
             .unwrap_or_default();
-        let next = if a.smart() { &assets["nextPage"] } else { &assets["nextCursor"] };
+        let next = if a.smart() { &Value::Null } else { &assets["nextCursor"] };
         let next = match next {
             Value::String(s) if !s.is_empty() => Some(s.clone()),
             Value::Number(n) => Some(n.to_string()),
@@ -492,9 +492,39 @@ impl Immich {
         Ok(missing.is_empty())
     }
 
+    /// The Immich asset at a path on this computer, found by exact
+    /// `originalPath`; `None` when the path is outside the mapped library or
+    /// Immich does not have it.
+    pub fn asset_id_for_path(
+        &self,
+        file: &Path,
+        map: &PathMap,
+        canonical_local: Option<&Path>,
+    ) -> Result<Option<String>, String> {
+        let Some(server) = local_to_server_folder(file, map, canonical_local) else {
+            return Ok(None);
+        };
+        let server = server.trim_end_matches(['/', '\\']);
+        let body = json!({ "originalPath": server, "size": 1, "withDeleted": false });
+        let response: Value = status(
+            self.http.post(self.url("/search/metadata")).json(&body).send().map_err(|e| e.to_string())?,
+        )?
+        .json()
+        .map_err(|e| e.to_string())?;
+        Ok(response["assets"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|a| a["originalPath"].as_str() == Some(server) && a["isTrashed"] != true)
+            .and_then(|a| a["id"].as_str())
+            .map(str::to_owned))
+    }
+
     /// Run Immich Smart Search scoped to a local mapped directory, returning
     /// local `LibraryImage` hits enriched with any cached local metadata and
-    /// filtered by `args.filters`.
+    /// filtered by `args.filters`. With `seed_asset` the search is by that
+    /// asset's image (`queryAssetId`) instead of by `args.text`, and leaves the
+    /// asset itself out.
     #[allow(clippy::too_many_arguments)]
     pub fn smart_in_folder(
         &self,
@@ -505,22 +535,11 @@ impl Immich {
         map: &PathMap,
         canonical_local: Option<&Path>,
         args: &crate::local_search::LocalSearchArgs,
+        seed_asset: Option<&str>,
         cache: &crate::search_cache::SearchCache,
         cancelled: impl Fn() -> bool,
     ) -> Result<crate::local_search::LocalPage, String> {
         use crate::local_search::{LocalHit, LocalPage};
-        const MAX_PAGES: usize = 4;
-
-        let mut start_page: u64 = 1;
-        if let Some(cursor) = args.next.as_deref() {
-            let page = cursor
-                .strip_prefix("immich:")
-                .and_then(|s| s.parse::<u64>().ok())
-                .filter(|p| *p >= 1)
-                .ok_or("Invalid Immich search cursor")?;
-            start_page = page;
-        }
-
         let mut immich_args = args.remote.clone();
         immich_args.mode = "smart".into();
         immich_args.text = args.text.clone();
@@ -549,84 +568,78 @@ impl Immich {
             immich_args.raw_only = true;
         }
 
+        // A server timestamp can use a different offset than the capture
+        // clock. Apply minute bounds to the enriched local hit instead.
+        let mut local_capture = SearchArgs::default();
+        if immich_args.taken_from.as_ref().is_some_and(|bound| bound.len() > 10) {
+            immich_args.taken_from = None;
+            local_capture.taken_from = args.remote.taken_from.clone();
+        }
+        if immich_args.taken_to.as_ref().is_some_and(|bound| bound.len() > 10) {
+            immich_args.taken_to = None;
+            local_capture.taken_to = args.remote.taken_to.clone();
+        }
+
+        let needs_local_capture = args.filters.taken_from.len() > 10 || args.filters.taken_to.len() > 10
+            || local_capture.taken_from.is_some() || local_capture.taken_to.is_some();
+
         let server_prefix = local_to_server_folder(folder, map, canonical_local);
         let canonical_folder = crate::volumes::answering(folder)
             .then(|| std::fs::canonicalize(folder).ok())
             .flatten()
             .filter(|c| c != folder);
 
-        let needed = args.size as usize + 1;
+        // Structured Smart Search returns one ranked batch, with no pagination.
+        // Request extra candidates because some filters can only run locally.
+        let mut body = json!({
+            "filter": filter(&immich_args),
+            "size": 1000,
+            "withExif": true,
+        });
+        match seed_asset {
+            Some(id) => body["queryAssetId"] = json!(id),
+            None => body["query"] = json!(immich_args.text.trim()),
+        }
+        if let Some(prefix) = server_prefix.as_deref() {
+            body["filter"]["originalPath"] = json!({ "startsWith": prefix });
+        }
+        let send = |body: &Value| {
+            if cancelled() {
+                return Err("Search cancelled".into());
+            }
+            status(self.http.post(self.url("/search/smart")).json(body).send().map_err(|e| e.to_string())?)
+        };
+        let response = match send(&body) {
+            Err(err)
+                if server_prefix.is_some()
+                    && err.starts_with("Immich: 400")
+                    && err.contains("originalPath") =>
+            {
+                body["filter"] = filter(&immich_args);
+                send(&body)?
+            }
+            response => response?,
+        };
+        if cancelled() {
+            return Err("Search cancelled".into());
+        }
+        let response: Value = response.json().map_err(|e| e.to_string())?;
         let mut hits: Vec<LocalHit> = Vec::new();
         let mut seen_paths = std::collections::HashSet::new();
-        let mut use_path_filter = server_prefix.is_some();
-        let mut current_page = start_page;
-        let mut next_server_page: Option<u64> = None;
-        let mut rank: usize = ((start_page.saturating_sub(1)) as usize).saturating_mul(250);
-        let empty_remote = SearchArgs::default();
-
-        for _ in 0..MAX_PAGES {
-            if cancelled() {
-                return Err("Search cancelled".into());
-            }
-            let mut f = filter(&immich_args);
-            if use_path_filter {
-                if let (Some(prefix), Some(obj)) = (server_prefix.as_deref(), f.as_object_mut()) {
-                    obj.insert("originalPath".into(), json!({ "startsWith": prefix }));
-                }
-            }
-            let body = json!({
-                "filter": f,
-                "query": immich_args.text.trim(),
-                "page": current_page,
-                "size": 250,
-                "withExif": true,
-            });
-            let response = self
-                .http
-                .post(self.url("/search/smart"))
-                .json(&body)
-                .send()
-                .map_err(|e| e.to_string())?;
-            let response = match status(response) {
-                Ok(ok) => ok,
-                Err(err)
-                    if use_path_filter
-                        && err.starts_with("Immich: 400")
-                        && err.contains("originalPath") =>
-                {
-                    // Defensive compatibility if a server rejects originalPath in SearchFilter.
-                    use_path_filter = false;
-                    let fallback_body = json!({
-                        "filter": filter(&immich_args),
-                        "query": immich_args.text.trim(),
-                        "page": current_page,
-                        "size": 250,
-                        "withExif": true,
-                    });
-                    status(
-                        self.http
-                            .post(self.url("/search/smart"))
-                            .json(&fallback_body)
-                            .send()
-                            .map_err(|e| e.to_string())?,
-                    )?
-                }
-                Err(err) => return Err(err),
-            };
-            if cancelled() {
-                return Err("Search cancelled".into());
-            }
-            let r: Value = response.json().map_err(|e| e.to_string())?;
-            let assets = &r["assets"];
-            let items = assets["items"].as_array().cloned().unwrap_or_default();
+        if let Some(items) = response["assets"]["items"].as_array() {
             for raw_asset in items {
                 if cancelled() {
                     return Err("Search cancelled".into());
                 }
-                if raw_asset["isTrashed"] == true {
+                if hits.len() >= args.size as usize {
+                    break;
+                }
+                if raw_asset["isTrashed"] == true
+                    || seed_asset.is_some_and(|id| raw_asset["id"].as_str() == Some(id))
+                {
                     continue;
                 }
-                let mapped_asset = asset(&raw_asset, map);
+                let mapped_asset = asset(raw_asset, map);
                 let Some(local_str) = mapped_asset.local_path.as_deref() else {
                     continue;
                 };
@@ -649,21 +662,28 @@ impl Immich {
                 {
                     continue;
                 }
+                if args.seed_path.as_deref() == Some(local_str) {
+                    continue;
+                }
                 if !seen_paths.insert(local_str.to_string()) {
                     continue;
                 }
                 let (image, capture, asset_id, variant_id) =
                     enrich_immich_hit(cache, local_str, &mapped_asset);
+                // The server fallback has no local GPS metadata and its date
+                // can be the upload date. Only a cached photo is authoritative.
+                if variant_id.is_none() && (args.filters.gps == "none" || needs_local_capture) {
+                    continue;
+                }
                 if !crate::search_filters::passes(
                     &image,
                     capture.as_deref(),
                     &args.filters,
-                    &empty_remote,
+                    &local_capture,
                 ) {
                     continue;
                 }
-                rank += 1;
-                let score = 1.0 / (60.0 + rank as f64);
+                let score = 1.0 / (61.0 + hits.len() as f64);
                 hits.push(LocalHit {
                     asset_id,
                     variant_id,
@@ -671,32 +691,11 @@ impl Immich {
                     score,
                     image,
                 });
-                if hits.len() >= needed {
-                    break;
-                }
             }
-            let next_raw = match &assets["nextPage"] {
-                Value::String(s) => s.parse::<u64>().ok(),
-                Value::Number(n) => n.as_u64(),
-                _ => None,
-            };
-            next_server_page = next_raw.filter(|p| *p > current_page);
-            if hits.len() >= needed || next_server_page.is_none() {
-                break;
-            }
-            current_page = next_server_page.unwrap();
         }
-
-        let has_more = hits.len() > args.size as usize || next_server_page.is_some();
-        hits.truncate(args.size as usize);
-        let next = if has_more {
-            next_server_page.map(|p| format!("immich:{p}"))
-        } else {
-            None
-        };
         Ok(LocalPage {
             items: hits,
-            next,
+            next: None,
             revision: "immich".into(),
         })
     }
@@ -741,6 +740,8 @@ fn asset_to_library_image(local_path: &str, a: &Asset) -> crate::typed_library::
     let zero = || serde_json::Number::from(0);
     crate::typed_library::LibraryImage {
         imgid: 0,
+        media_kind: a.media_kind,
+        video_fingerprint: None,
         path: local_path.to_string(),
         filename,
         rating: a.rating.clamp(0, 5) as u8,
@@ -750,6 +751,8 @@ fn asset_to_library_image(local_path: &str, a: &Asset) -> crate::typed_library::
         width: u32::try_from(a.width).unwrap_or(0),
         height: u32::try_from(a.height).unwrap_or(0),
         location: None,
+        metadata: None,
+        version_name: None,
         exif: crate::bindings::MetaExif {
             maker: a.exif.make.clone().unwrap_or_default(),
             model: a.exif.model.clone().unwrap_or_default(),
@@ -834,7 +837,7 @@ mod tests {
     #[test]
     fn filter_defaults_to_external_photos() {
         let f = filter(&SearchArgs::default());
-        assert_eq!(f, json!({ "type": { "eq": "IMAGE" }, "trashedAt": { "eq": null }, "libraryId": { "ne": null } }));
+        assert_eq!(f, json!({ "trashedAt": { "eq": null }, "libraryId": { "ne": null } }));
         let f = filter(&SearchArgs { library: "all".into(), ..Default::default() });
         assert!(f.get("libraryId").is_none());
     }
@@ -946,6 +949,18 @@ mod tests {
     }
 
     #[test]
+    fn structured_search_includes_videos_and_smart_search_selects_only_photos() {
+        let all = SearchArgs { mode: "filename".into(), ..Default::default() };
+        assert!(filter(&all).get("type").is_none());
+        let smart = SearchArgs { mode: "smart".into(), text: "sunrise".into(), ..Default::default() };
+        assert_eq!(filter(&smart)["type"]["eq"], "IMAGE");
+        let response = asset(&json!({
+            "type": "VIDEO", "id": "ab-12", "originalFileName": "clip.MOV",
+        }), &PathMap::default());
+        assert!(response.media_kind == Some(crate::typed_library::MediaKind::Video));
+    }
+
+    #[test]
     fn search_pages_and_maps_assets() {
         let mut server = mockito::Server::new();
         let _meta = server.mock("POST", "/api/search/metadata").match_header("x-api-key", "k")
@@ -954,9 +969,13 @@ mod tests {
                 "originalPath":"/nas/A.RAF","localDateTime":"2026-10-05T06:50:16.000Z","isFavorite":true,
                 "width":6000,"height":4000,"exifInfo":{"rating":4,"make":"FUJIFILM","fNumber":2.8}}],
                 "nextCursor":"c2"}}"#).create();
-        let _smart = server.mock("POST", "/api/search/smart")
-            .match_body(mockito::Matcher::PartialJson(json!({ "query": "beach", "page": 2 })))
-            .with_body(r#"{"albums":{},"assets":{"items":[],"nextPage":null}}"#).create();
+        let smart = server.mock("POST", "/api/search/smart")
+            .match_body(mockito::Matcher::Json(json!({
+                "query": "beach", "size": 250, "withExif": true,
+                "filter": { "type": { "eq": "IMAGE" }, "trashedAt": { "eq": null },
+                            "libraryId": { "ne": null }, "rating": { "gte": 3 } }
+            })))
+            .with_body(r#"{"albums":{},"assets":{"items":[],"nextPage":2,"nextCursor":"ignored"}}"#).create();
         let c = client(&server.url());
         let r = c.search(&SearchArgs { next: Some("c1".into()), ..Default::default() }, &PathMap::default()).unwrap();
         let r = serde_json::to_value(&r).unwrap();
@@ -965,9 +984,11 @@ mod tests {
         assert_eq!((a["id"].as_str(), a["name"].as_str(), a["rating"].as_i64()), (Some("a1"), Some("A.RAF"), Some(4)));
         assert_eq!((a["width"].as_i64(), a["exif"]["aperture"].as_f64()), (Some(6000), Some(2.8)));
         assert_eq!(a["localPath"], Value::Null);
-        let r = c.search(&SearchArgs { mode: "smart".into(), text: "beach".into(), next: Some("2".into()),
+        let r = c.search(&SearchArgs { mode: "smart".into(), text: " beach ".into(), min_rating: Some(3),
+                                       next: Some("2".into()),
                                        ..Default::default() }, &PathMap::default()).unwrap();
         assert_eq!(r.next, None);
+        smart.assert();
     }
 
     #[test]
@@ -1115,23 +1136,32 @@ mod tests {
             {"id":"2","originalFileName":"b.jpg","originalPath":"/mnt/photos/sub/b.jpg","localDateTime":"2026-05-02T10:00:00.000Z","exifInfo":{"rating":4}},
             {"id":"3","originalFileName":"h.jpg","originalPath":"/mnt/photos/hidden/h.jpg","localDateTime":"2026-05-03T10:00:00.000Z","exifInfo":{"rating":5}},
             {"id":"4","originalFileName":"m.jpg","originalPath":"/mnt/photos/morf/m.jpg","localDateTime":"2026-05-04T10:00:00.000Z","exifInfo":{"rating":5}}
-        ],"nextPage":null}}"#;
-        let _smart = server
+        ],"nextPage":2}}"#;
+        let smart = server
             .mock("POST", "/api/search/smart")
-            .match_body(mockito::Matcher::PartialJson(json!({
-                "query": "dog",
-                "filter": { "originalPath": { "startsWith": "/mnt/photos/" } }
+            .match_body(mockito::Matcher::Json(json!({
+                "query": "dog", "size": 1000, "withExif": true,
+                "filter": { "originalPath": { "startsWith": "/mnt/photos/" },
+                            "type": { "eq": "IMAGE" }, "trashedAt": { "eq": null },
+                            "libraryId": { "ne": null }, "rating": { "gte": 3 } }
             })))
             .with_body(body)
+            .expect(3)
             .create();
 
         let args = crate::local_search::LocalSearchArgs {
             text: "dog".into(),
             scope: "folder".into(),
+            filters: crate::search_filters::GridFilter { min_rating: 3, ..Default::default() },
             folder: Some(dir.to_string_lossy().into()),
             ..Default::default()
         };
         let canon = std::fs::canonicalize(&dir).unwrap();
+        let cancelled = client(&server.url()).smart_in_folder(
+            &dir, true, &[], &[], &map, Some(&canon), &args, None, &cache, || true,
+        );
+        assert_eq!(cancelled.err().as_deref(), Some("Search cancelled"));
+
         let non_rec = client(&server.url())
             .smart_in_folder(
                 &dir,
@@ -1141,6 +1171,7 @@ mod tests {
                 &map,
                 Some(&canon),
                 &args,
+                None,
                 &cache,
                 || false,
             )
@@ -1157,12 +1188,38 @@ mod tests {
                 &map,
                 Some(&canon),
                 &args,
+                None,
                 &cache,
                 || false,
             )
             .unwrap();
         let names: Vec<_> = rec.items.iter().map(|i| i.image.filename.as_str()).collect();
         assert_eq!(names, vec!["a.jpg", "b.jpg"]);
+        assert!(rec.items[0].score > rec.items[1].score);
+        assert_eq!(rec.next, None);
+
+        let limited = client(&server.url())
+            .smart_in_folder(
+                &dir,
+                true,
+                &[],
+                &[],
+                &map,
+                Some(&canon),
+                &crate::local_search::LocalSearchArgs {
+                    size: 1,
+                    next: Some("immich:2".into()),
+                    ..args.clone()
+                },
+                None,
+                &cache,
+                || false,
+            )
+            .unwrap();
+        assert_eq!(limited.items.len(), 1);
+        assert_eq!(limited.items[0].image.filename, "a.jpg");
+        assert_eq!(limited.next, None);
+        smart.assert();
 
         // Server rejecting originalPath with HTTP 400 triggers fallback without originalPath
         let mut server = mockito::Server::new();
@@ -1175,6 +1232,11 @@ mod tests {
             .create();
         let retry = server
             .mock("POST", "/api/search/smart")
+            .match_body(mockito::Matcher::Json(json!({
+                "query": "dog", "size": 1000, "withExif": true,
+                "filter": { "type": { "eq": "IMAGE" }, "trashedAt": { "eq": null },
+                            "libraryId": { "ne": null }, "rating": { "gte": 3 } }
+            })))
             .with_body(body)
             .expect(1)
             .create();
@@ -1187,6 +1249,7 @@ mod tests {
                 &map,
                 Some(&canon),
                 &args,
+                None,
                 &cache,
                 || false,
             )
@@ -1197,5 +1260,79 @@ mod tests {
         assert_eq!(fallback_page.items[0].image.filename, "a.jpg");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn seeded_smart_search_queries_by_asset_and_drops_it() {
+        let dir = test_dir("immich-smart-seed");
+        std::fs::write(dir.join("a.jpg"), b"a").unwrap();
+        std::fs::write(dir.join("b.jpg"), b"b").unwrap();
+        std::fs::write(dir.join("c.jpg"), b"c").unwrap();
+        let cache = crate::search_cache::SearchCache::open(&dir.join("cache.sqlite")).unwrap();
+        let map = PathMap { immich: "/mnt/photos".into(), local: dir.to_string_lossy().into() };
+        let mut server = mockito::Server::new();
+        let seed = "11111111-1111-1111-1111-111111111111";
+        let smart = server
+            .mock("POST", "/api/search/smart")
+            .match_body(mockito::Matcher::PartialJson(json!({ "queryAssetId": seed, "size": 1000 })))
+            .match_request(|req| !req.utf8_lossy_body().unwrap().contains(r#""query""#))
+            .with_body(format!(r#"{{"assets":{{"items":[
+                {{"id":"{seed}","originalFileName":"a.jpg","originalPath":"/mnt/photos/a.jpg","localDateTime":"2026-05-01T10:00:00.000Z","exifInfo":{{}}}},
+                {{"id":"2","originalFileName":"b.jpg","originalPath":"/mnt/photos/b.jpg","localDateTime":"2026-05-01T10:00:00.000Z","exifInfo":{{}}}},
+                {{"id":"3","originalFileName":"c.jpg","originalPath":"/mnt/photos/c.jpg","localDateTime":"2026-05-01T10:00:00.000Z","exifInfo":{{}}}}
+            ]}}}}"#))
+            .create();
+        let args = crate::local_search::LocalSearchArgs {
+            seed_immich_asset: Some(seed.into()),
+            seed_path: Some(dir.join("c.jpg").to_string_lossy().into()),
+            ..Default::default()
+        };
+        let canon = std::fs::canonicalize(&dir).unwrap();
+        let page = client(&server.url())
+            .smart_in_folder(&dir, true, &[], &[], &map, Some(&canon), &args, Some(seed), &cache, || false)
+            .unwrap();
+        smart.assert();
+        let names: Vec<_> = page.items.iter().map(|i| i.image.filename.as_str()).collect();
+        assert_eq!(names, vec!["b.jpg"]);
+
+        // an Immich that does not know the field refuses with 400
+        let mut old = mockito::Server::new();
+        let _refused = old
+            .mock("POST", "/api/search/smart")
+            .with_status(400)
+            .with_body(r#"{"message":["property queryAssetId should not exist"]}"#)
+            .create();
+        let err = client(&old.url())
+            .smart_in_folder(&dir, true, &[], &[], &map, Some(&canon), &args, Some(seed), &cache, || false)
+            .err()
+            .unwrap();
+        assert!(err.starts_with("Immich: 400"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn asset_for_a_path_is_found_by_exact_original_path() {
+        let map = PathMap { immich: "/mnt/photos".into(), local: "/Volumes/photos".into() };
+        let mut server = mockito::Server::new();
+        let found = server
+            .mock("POST", "/api/search/metadata")
+            .match_body(mockito::Matcher::PartialJson(json!({ "originalPath": "/mnt/photos/trip/a.jpg" })))
+            .with_body(r#"{"assets":{"items":[{"id":"abc-1","originalPath":"/mnt/photos/trip/a.jpg"}]}}"#)
+            .create();
+        let immich = client(&server.url());
+        assert_eq!(
+            immich.asset_id_for_path(Path::new("/Volumes/photos/trip/a.jpg"), &map, None).unwrap(),
+            Some("abc-1".into())
+        );
+        found.assert();
+        found.remove();
+        // not found, or another path returned
+        let _none = server
+            .mock("POST", "/api/search/metadata")
+            .with_body(r#"{"assets":{"items":[{"id":"x","originalPath":"/mnt/photos/trip/other.jpg"}]}}"#)
+            .create();
+        assert_eq!(immich.asset_id_for_path(Path::new("/Volumes/photos/trip/a.jpg"), &map, None).unwrap(), None);
+        // outside the mapped library: no request needed
+        assert_eq!(immich.asset_id_for_path(Path::new("/elsewhere/a.jpg"), &map, None).unwrap(), None);
     }
 }

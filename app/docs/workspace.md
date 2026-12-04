@@ -6,7 +6,7 @@ right, and the rail down the right edge.
 
 **If you've used another editor:** there are no separate library and
 develop modes. The filmstrip and grid browse a folder, and the right side
-edits the open photo (in the grid it holds Find). The rail stands in for a module picker.
+edits the open photo (in the grid it shows Library with Culling and Find). The rail stands in for a module picker.
 
 <a href="images/workspace.png"><img src="images/workspace.png" width="960" alt="Immage editing a RAW photo, with Library on the left, the viewer and filmstrip in the middle, and Adjustments and the tool rail on the right"></a>
 
@@ -18,7 +18,7 @@ in, edit them, send them out.
 | Button | What it opens |
 | --- | --- |
 | **Import** | the importer (⇧⌘I). See [Import](import.md). |
-| **Library** | the grid view of the folder (G); click again to return to the filmstrip. In the grid, Find fills the right-hand panel. See [Library](library.md). |
+| **Library** | the grid view of the folder (G); click again to return to the filmstrip. In the grid, the right sidebar shows Library with Culling and Find. See [Library](library.md). |
 | **Adjustments** | the develop panels. See [Adjustments](adjustments.md). |
 | **Crop** | the crop tool (R); a second click applies it. See [Crop](crop.md). |
 | **Masks** | local adjustments. See [Masks](masks.md). |
@@ -59,11 +59,16 @@ Down the left side, under the **Navigator**:
 - **Metadata**: title, caption, rating, label and the camera's settings
 - **Keywording**: the photo's keywords
 - **Folders**: the folders you have added, as a tree
+- **Collections**: manage saved Find filters and, when Immich is enabled and
+  configured, browse albums in the expandable **Immich** group
 - **History**: every step of the edit
 
-The toolbar's **Find** button opens search and filters, including Immich
-search once it is set up, and its ⌄ opens your saved filters. It is a popup
-over the photo; in the grid view Find is instead the right-hand panel.
+Use **Mark** in the compact bottom bar to assign stars, color labels, Pick
+and Reject in either the grid or the editor. The Library grid and Adjustments
+viewer use matching side margins and toolbar height. Open **Library** to find search
+and filters in the grid’s right-hand panel, including Immich search when set
+up. Find’s footer shows the result count, and its reset icon clears the
+search and filters.
 
 Click a card's title to fold or unfold it. See [Library](library.md) and
 [History, undo and copying settings](history-and-sync.md).
@@ -72,6 +77,10 @@ Click a card's title to fold or unfold it. See [Library](library.md) and
 
 **Zoom**
 
+- A newly opened photo starts fitted. Returning from Library refreshes the
+  photo preview for the current viewer size.
+- The slider in the center of the bottom bar controls photo zoom in the
+  editor and thumbnail size in the grid.
 - Click the photo to zoom to 100% at that point; click again to fit.
 - Scroll, or pinch on a touchpad, to zoom the photo around the pointer, from
   half of fit up to 400%. The zoom pauses at fit, 50% and 100% on the way.
@@ -178,13 +187,17 @@ the photo:
   a dark surround, or **White**, which shows the photo as on a print. L
   steps through them.
 
-The toolbar under the filmstrip also has buttons to show or hide the
-Library panel and the filmstrip. In Grid view, the **Find panel** button
-shows or hides Find. In the photo editing view, the **Adjustments panel**
-button controls the editing panel. Immage remembers each panel's width and
-whether it is open when you switch views or relaunch. If you use auto-hide,
+The toolbar sits at the bottom edge of the center pane. Its three adjacent
+buttons control the left sidebar, the filmstrip, and the right sidebar.
+In Grid view, the right sidebar shows Library. In the photo editing view,
+it shows the active editing panel. Each button independently shows or hides its panel; the
+highlight reflects whether the panel is visible. Hover to see whether the
+button will show or hide that panel. Library and Adjustments share the
+right sidebar width and each remember whether it is open. If you use auto-hide,
 each panel also remembers its own pin. Click its toolbar toggle to reopen a
 closed panel, or hover over the right rail to reveal one that has slid away.
+Undo, Redo and Culling Preview remain available from their existing menus and
+shortcuts.
 
 ## Menus
 
@@ -223,6 +236,9 @@ in the toolbar under the filmstrip. See [History, undo and copying
 settings](history-and-sync.md).
 
 ## Messages in the corners of the photo
+
+Opening or refreshing a folder finishes quietly. If Immage falls back to a
+local copy of the catalog, a notice appears at the bottom right.
 
 The status text at the bottom right and the notices at the bottom left (a
 finished export, a save error, "The engine keeps stopping") fade away after 15

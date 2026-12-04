@@ -310,7 +310,7 @@ fn plan(tree: Tree, ctx: &Ctx) -> Result<FolderMovePlan, String> {
 // A skipped photo or sidecar keeps the whole original file set together.
 // Each destination conflict still has its own Skip/Overwrite choice.
 fn related_photos(path: &Path) -> Vec<PathBuf> {
-    if crate::library_cmds::photo_candidate(path) {
+    if crate::library_cmds::library_candidate(path) {
         return vec![path.to_path_buf()];
     }
     let Some(file) = path.file_name().and_then(|name| name.to_str()) else {

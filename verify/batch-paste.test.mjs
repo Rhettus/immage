@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire, registerHooks } from 'node:module';
-import { mkdtempSync, copyFileSync, existsSync, readFileSync, rmSync, mkdirSync, renameSync, cpSync } from 'node:fs';
+import { mkdtempSync, copyFileSync, existsSync, readFileSync, rmSync, mkdirSync, renameSync, cpSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,6 +131,73 @@ test('Profile alone pastes a custom AgX profile and range onto a Sigmoid RAW', {
   }
 }));
 
+test('History restores custom AgX and highlight brilliance after replaying mapped controls', { timeout: 120000 }, async () => fixture(async ({ dir }) => {
+  const path = join(dir, 'history.dng');
+  await promisify(execFile)('python3', [join(root, 'verify/gui/hotpixels-fixture.py'), '--output', path]);
+  let pixels;
+  const errors = [];
+  const s = await Session.open(path, null, () => ({ ...view(), scale: 0.2, x: 0, y: 0 }),
+    frame => { pixels = frame.pixels; }, error => errors.push(error));
+  await s.settled();
+  const { defaults } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
+  setUserProfiles([{ value: 100, label: 'Custom AgX', params: {
+    ...defaults, red_inset: 0.1, red_rotation: 0, curve_shoulder_power: defaults.curve_shoulder_power * 1.4,
+  } }]);
+  try {
+    s.endBaseline();
+    s.setMany(Object.entries({ ...profileSelection(100), tm_mode: TM_AGX }));
+    await s.settled();
+    await s.loadAdvanced('agx', 0, AGX_FIELDS);
+    const readNative = async () => {
+      const { agx, colorbalancergb } = (await commands.getParams({
+        agx: AGX_FIELDS, colorbalancergb: ['brilliance_highlights'],
+      })).modules;
+      return { agx: agx.params, balance: { enabled: colorbalancergb.enabled, ...colorbalancergb.params } };
+    };
+    const snap = async () => {
+      assert.ok(pixels?.length, 'the edited RAW rendered');
+      return { values: { ...s.values }, advanced: new Map(s.advanced), customAgx: s.hasUnmappedAgxProfile(),
+        colorBalance: s.historyColorBalance(), native: await readNative(), pixels: pixels.slice() };
+    };
+    const restore = async (target) => {
+      const rewritten = new Set();
+      const restoreColorBalance = target.customAgx || s.hasUnmappedAgxProfile();
+      s.setMany(Object.entries(target.values), false, rewritten);
+      s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined);
+      await s.settled();
+      assert.deepEqual(errors, []);
+      assert.deepEqual(await readNative(), target.native);
+      assert.deepEqual(s.advanced.get('agx#0').params, target.native.agx);
+      assert.deepEqual(pixels, target.pixels);
+    };
+    for (const hasBrilliance of [false, true]) {
+      if (hasBrilliance) {
+        s.setMany(Object.entries(profileSelection(100)));
+        s.setMany([['whites', 5], ['whites_brilliance', 30]]);
+        await s.settled();
+      }
+      const preset = await snap();
+      s.setFields('agx', 0, { red_inset: 0.5208 });
+      await s.settled();
+      const edited = await snap();
+      assert.notEqual(edited.values.profile, preset.values.profile);
+      assert.notEqual(edited.values.whites, preset.values.whites);
+      assert.equal(preset.customAgx, false);
+      assert.equal(edited.customAgx, true);
+      assert.equal(edited.native.balance.enabled, hasBrilliance);
+      assert.equal(edited.native.balance.brilliance_highlights > 0, hasBrilliance);
+      assert.deepEqual(edited.native.balance, preset.native.balance);
+      assert.equal(edited.native.agx.red_rotation, preset.native.agx.red_rotation);
+      assert.equal(s.advanced.has('colorbalancergb#0'), false);
+      await restore(preset);
+      await restore(edited);
+    }
+  } finally {
+    setUserProfiles([]);
+    await s.close();
+  }
+}));
+
 test('Auto White Balance estimates the destination and is restored by batch undo and redo', { timeout: 120000 }, async () => fixture(async ({ images }) => {
   const groups = new Set(['basic:White Balance', 'auto-wb-on-paste', 'basic:Tone']);
   const source = { temp: 2400, tint: -120, exposure: 0.8 };
@@ -143,6 +210,11 @@ test('Auto White Balance estimates the destination and is restored by batch undo
   let s = await open(mono);
   s.setMany([['bw_mode', 1]]);
   await s.close();
+  // an edited photo the engine has decoded would otherwise open for its edit
+  // alone, with no pipe for the estimate's previews (editOnlyMode)
+  s = await open(color);
+  s.setMany([['contrast', 5]]);
+  await s.close();
   const whiteBalance = async (image) => {
     const session = await open(image);
     const { temp, tint } = session.values;
@@ -151,8 +223,11 @@ test('Auto White Balance estimates the destination and is restored by batch undo
   };
   const before = await whiteBalance(color);
   const monoBefore = await whiteBalance(mono);
-  const result = await runPaste([color, mono], clip, () => {}, () => {});
+  const asked = [];
+  sent.hook = (cmd, args) => { if (cmd === 'open_image') asked.push(args.editOnly ?? null); };
+  const result = await runPaste([color, mono], clip, () => {}, () => {}).finally(() => { sent.hook = null; });
   assert.equal(result.error, null);
+  assert.deepEqual(asked, [null, null], 'auto white balance opens each photo with its pipe');
   const adjusted = await whiteBalance(color);
   assert.notDeepEqual(adjusted, before);
   assert.deepEqual(await whiteBalance(mono), monoBefore);
@@ -252,8 +327,13 @@ test('new photos establish defaults before snapshot, preserving unticked preset 
   const path=join(dir,'fresh.jpg');copyFileSync(images[0].path,path);
   const fresh={path,imgid:(await requestTagged({cmd:'import',files:[path]})).images[0].imgid};
   const defaults={profile:0,compensation:0,auto:false,preset:{values:{vibrance:17,lens_profile:1,lens_ca:1,hp_enable:1},nonRaw:true}};
-  const result=await runPaste([fresh,images[1]],{values:{exposure:1}},()=>{},()=>{},s=>preparePastePhoto(s,defaults));
+  let opens=0;sent.hook=cmd=>{if(cmd==='open_image')opens++;};
+  const progress=[];
+  const result=await runPaste([fresh,images[1]],{values:{exposure:1}},(n,total)=>progress.push([n,total]),()=>{},s=>preparePastePhoto(s,defaults));
+  sent.hook=null;
   assert.equal(result.error,null);
+  assert.equal(opens,2,'each target is opened once, defaults and paste together');
+  assert.deepEqual(progress,[[0,2],[1,2],[2,2]],'one pass of progress');
   const pasted=await open(fresh);assert.equal(pasted.values.vibrance,17);assert.equal(pasted.values.exposure,1);
   assert.notEqual(pasted.values.lens_profile,1,'a JPEG keeps the camera\'s lens corrections');
   assert.notEqual(pasted.values.hp_enable,1,'a JPEG gets no raw-only settings');await pasted.close();
@@ -489,4 +569,96 @@ test('batch reset closes the active photo in the engine before discarding histor
   for (const i of targets) assert.equal((await commands.meta(i.imgid)).image.edited, false);
 
   await batch('release', reset.token);
+}));
+
+// A photo already edited is pasted onto without its raw decoded or a pipe
+// (runPaste's editOnlyMode, session.c _open_edit_only). Its saved edit must
+// be the one a full open saves: two copies edited alike, one pasted onto
+// through each open, in an engine that has decoded neither ("any", the
+// library's record) or both ("decoded", the record a decode leaves).
+// IMMAGE_TEST_RAW names raws (colon-separated) to check besides the sample
+// JPEG, as their defaults read what only a decode provides
+const editOnlyPhotos = [join(root,'app/sample/stairs-to-mountain.jpg'), ...(process.env.IMMAGE_TEST_RAW?.split(':').filter(Boolean) ?? [])];
+for (const photo of editOnlyPhotos)
+test(`an edited ${photo.split('.').pop()} is pasted onto without its raw or pipe, saving what a full open saves`, {timeout:300000}, async () => {
+  const { editOnlyMode }=await import('../app/src/batchPaste.ts');
+  const dir=mkdtempSync(join(tmpdir(),'immage-editonly-')), home=join(dir,'runtime'), ext=photo.split('.').pop();
+  const strip=x=>x.replace(/(xmp:\w*Date\w*|darktable:\w+_timestamp|xmpMM:DerivedFrom)="[^"]*"/g,'').replace(/[a-z]+\d\.\w+/g,'F');
+  const any={values:{exposure:0.8,contrast:14,vibrance:-12,tc_shadows:9}};
+  const decoded={values:{...any.values,temp:5600,tint:6,lens_profile:1,crop_l:0.05,crop_r:0.9}};
+  assert.equal(editOnlyMode(any),'any');
+  assert.equal(editOnlyMode(decoded),'decoded');
+  assert.equal(editOnlyMode({...any,masks:[]}),null,'masks are mapped through the pipe');
+  assert.equal(editOnlyMode({...decoded,autoWB:true}),null,'auto white balance measures a preview');
+  const cases=[['any',any],['decoded',decoded]];
+  const files=cases.flatMap((_,k)=>['full','edit'].map(w=>{const p=join(dir,`${w}${k}.${ext}`);copyFileSync(photo,p);return p;}));
+  try {
+    startEngine(join(root,'build/bin/darktable-engine'),home,null);
+    const imported=async()=>(await requestTagged({cmd:'import',files})).images.map((i,k)=>({path:files[k],imgid:i.imgid}));
+    for (const t of await imported()) { const s=await open(t); s.endBaseline(); s.setMany([['exposure',0.3],['shadows',11]]); await s.close(); }
+    await stopEngine();
+    // the library is in memory (main.c): a new engine imports the edits from the sidecars
+    startEngine(join(root,'build/bin/darktable-engine'),home,null);
+    const targets=await imported();
+    for (const [k,[mode,clip]] of cases.entries()) {
+      const [full,edit]=targets.slice(2*k,2*k+2);
+      if (mode==='decoded') await (await open(edit)).close();
+      const asked=[];sent.hook=(cmd,args)=>{if(cmd==='open_image')asked.push(args.editOnly);};
+      const pasted=await runPaste([edit],clip,()=>{},()=>{});
+      sent.hook=null;
+      assert.equal(pasted.error,null);assert.deepEqual(asked,[mode]);
+      const s=await Session.open(full.path,full.imgid,view,()=>{},()=>{},true);
+      assert.equal(s.pipeless,false);applyClip(s,clip,true);await s.close();
+      const xmp=f=>strip(readFileSync(`${f.path}.xmp`,'utf8'));
+      assert.equal(xmp(edit),xmp(full),`${mode}: the pipeless paste saved another edit`);
+      await batch('release',pasted.token);
+    }
+    // and the engine took it so: a pipeless session serves params alone
+    const s=await Session.open(targets[0].path,targets[0].imgid,view,()=>{},()=>{},true,'any');
+    assert.equal(s.pipeless,true);
+    await assert.rejects(request({cmd:'render',width:32,height:32,rgba:join(dir,'x.rgba')}),/needs the photo opened with its pipe/);
+    await s.close();
+    // a paste leaves its last target open: Reset Photos closes it first
+    await commands.closeImage();
+  } finally { sent.hook=null; await stopEngine(); rmSync(dir,{recursive:true,force:true}); }
+});
+
+// Pasting a tone mapper onto photos already edited with another one switches
+// the other off (module_state), which an edit-only open must serve
+const toneRaw = process.env.IMMAGE_TEST_RAW?.split(':').filter(Boolean)[0];
+test('an edit-only paste of AgX switches off the filmic an edited raw uses', {timeout:300000, skip: !toneRaw && 'set IMMAGE_TEST_RAW'}, async () => {
+  const dir=mkdtempSync(join(tmpdir(),'immage-editonly-tm-')), home=join(dir,'runtime');
+  const path=join(dir,'filmic.'+toneRaw.split('.').pop());copyFileSync(toneRaw,path);
+  const engine=join(root,'build/bin/darktable-engine');
+  try {
+    startEngine(engine,home,null);
+    const imported=async()=>({path,imgid:(await requestTagged({cmd:'import',files:[path]})).images[0].imgid});
+    let s=await open(await imported());
+    s.endBaseline(); s.setModuleState({op:'filmicrgb',priority:0},{enabled:true}); await s.close();
+    s=await open(await imported());
+    assert(s.activeToneMappers().some(t=>t.op==='filmicrgb'),'the raw starts with filmic on');await s.close();
+    await stopEngine();
+    startEngine(engine,home,null);
+    const target=await imported();
+    const asked=[];sent.hook=(cmd,args)=>{if(cmd==='open_image')asked.push(args.editOnly);};
+    const pasted=await runPaste([target],{values:{tm_mode:TM_AGX}},()=>{},()=>{}).finally(()=>{sent.hook=null;});
+    assert.equal(pasted.error,null);assert.deepEqual(asked,['any']);
+    s=await open(target);
+    assert.deepEqual(s.activeToneMappers().map(t=>t.op),['agx']);await s.close();
+    await batch('release',pasted.token);
+  } finally { sent.hook=null; await stopEngine(); rmSync(dir,{recursive:true,force:true}); }
+});
+
+// a record an earlier decode left is trusted only while the file is the one
+// decoded: one saved over since has its EXIF read again but keeps the old
+// decode's black levels and coefficients, so it is opened in full
+test('a photo changed on disk since its decode is opened with its pipe', {timeout:120000}, async () => fixture(async ({images}) => {
+  const [, target] = images;
+  await (await open(target)).close();
+  let s = await Session.open(target.path, target.imgid, view, () => {}, () => {}, true, 'decoded');
+  assert.equal(s.pipeless, true, 'decoded and unchanged: edit only');await s.close();
+  const later = new Date(Date.now() + 5000);
+  utimesSync(target.path, later, later);
+  s = await Session.open(target.path, target.imgid, view, () => {}, () => {}, true, 'decoded');
+  assert.equal(s.pipeless, false, 'saved over since: opened in full');await s.close();
 }));

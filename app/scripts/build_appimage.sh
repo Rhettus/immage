@@ -38,6 +38,10 @@ rm -f app/src-tauri/target/release/bundle/appimage/*.AppImage*
 # Tauri has now deployed dependencies and generated the normal AppRun. Install
 # the selector, then regenerate the image BEFORE its final updater signature.
 bundle_dir="$root/app/src-tauri/target/release/bundle/appimage"
+# The bundled WebKit plays video only with plugins from its own GStreamer
+echo "== GStreamer plugins"
+sh app/scripts/build_gst_libav.sh "$root/build/gst-libav"
+python3 -I app/scripts/bundle_gstreamer.py "$bundle_dir/Immage.AppDir" "$root/build/gst-libav"
 # Reuse the exact output plugin downloaded by Tauri (no second tool download).
 # tauri-bundler 2.11 (CLI 2.13) caches it per architecture; older ones did not.
 tauri_cache="${XDG_CACHE_HOME:-$HOME/.cache}/tauri"

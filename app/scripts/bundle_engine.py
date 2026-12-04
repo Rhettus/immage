@@ -47,14 +47,11 @@ def resolve(ref, loader):
                 return os.path.realpath(cand)
     return None
 
-# what an AppImage must take from the system it runs on: glibc, the C++
-# runtime (a host library the engine loads, such as an OpenCL driver, may
-# need a newer one than the build system's), the graphics drivers, X11, and
-# the font stack, whose configuration is the host's. the same split as
-# AppImage's own excludelist
+# Take glibc, graphics drivers, X11 and the font stack from the host.
+# The engine needs the build's C++ ABI even on hosts with an older runtime.
+CXX_RUNTIMES = ("libstdc++.so.6", "libgcc_s.so.1")
 SYSTEM_LIBS = re.compile(r"(ld-linux.*|linux-vdso.*"
                          r"|lib(c|m|mvec|dl|pthread|rt|resolv|util|nsl|anl|BrokenLocale|thread_db|crypt)"
-                         r"|libstdc\+\+|libgcc_s"
                          r"|lib(GL|GLX|GLdispatch|EGL|OpenGL|GLESv2|gbm|drm|vulkan|OpenCL)"
                          r"|libX11|libX11-xcb|libxcb.*|libfontconfig|libfreetype|libharfbuzz|libexpat)"
                          r"\.so(\.[0-9.]+)?")
@@ -121,6 +118,9 @@ if LINUX:
             os.chmod(target, 0o755)
             copied[name] = (path, target)
             queue.append(target)
+    for name in CXX_RUNTIMES:
+        if not os.path.isfile(os.path.join(deps_dir, name)):
+            sys.exit(f"engine dependency bundle is missing {name}")
     # our files keep their own $ORIGIN entries (the engine's ../lib/darktable)
     for f in ours:
         rel = os.path.relpath(deps_dir, os.path.dirname(f))

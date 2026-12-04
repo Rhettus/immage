@@ -71,9 +71,23 @@ pub(crate) async fn immich_browse_check(app: AppHandle) -> Result<Vec<String>, S
 pub(crate) async fn immich_search(app: AppHandle, args: immich_search::SearchArgs, map: Option<immich_search::PathMap>)
     -> Result<SearchPage, String> {
     let permit = SearchPermit::acquire()?;
+    let runtime = app.state::<crate::AppState>().runtime.clone();
     immich_call(&app, move |c| {
         let _permit = permit;
-        c.search(&args, &map.unwrap_or_default())
+        let mut page = c.search(&args, &map.unwrap_or_default())?;
+        for asset in &mut page.items {
+            if asset.media_kind != Some(crate::typed_library::MediaKind::Video) {
+                continue;
+            }
+            let base = crate::video::VideoMetadata {
+                rating: asset.rating.clamp(0, 5) as u8,
+                ..Default::default()
+            };
+            crate::video::advertise_immich(&c.base, &asset.id, asset.local_path.as_deref(), base.clone());
+            asset.video_metadata = Some(crate::video::immich_metadata(&runtime, &c.base, &asset.id,
+                asset.local_path.as_deref().map(std::path::Path::new), base));
+        }
+        Ok(page)
     }).await
 }
 

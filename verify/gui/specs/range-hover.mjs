@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Hovering a mask range previews its selection; O hides and restores it while
 // the pointer stays over the range controls. Heal's Fill range has the same
-// hover and keyboard behavior.
+// hover, toggled with Shift+O: in Heal, O alone toggles the spot overlay
+// (b7626da).
 import assert from 'node:assert/strict';
 import { click, openTool, reveal } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
+import { settledPhoto } from './smoke.mjs';
 
 const alpha = () => {
   let max = 0, count = 0;
@@ -61,14 +63,30 @@ async function maskRange(t, name, control) {
   await until(() => t.driver.observe(() => !document.querySelector('.mask-list > li')), `${name} mask deleted`);
 }
 
+// Heal's Fill range overlay; O alone is Show overlay for the spots
+const shiftO = t => t.driver.chord('\uE008', 'O');
+
+// an earlier case can leave the grid showing: opening a tool from there
+// switches views under the next click, so leave it and let the photo settle
+async function editorView(t) {
+  if (await t.driver.observe(() => !!document.querySelector('.filmstrip.grid'))) {
+    await click(t, '.rail .library-toggle');
+    await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid')), 'the editor view');
+  }
+  await settledPhoto(t);
+}
+
 export async function maskRangeHover(t) {
+  await editorView(t);
   await openTool(t, 'masks');
   await maskRange(t, 'Color Range', 'r_ch');
   await maskRange(t, 'Luminance Range', 'r_lo');
 }
 
 export async function healRangeHover(t) {
+  await editorView(t);
   await openTool(t, 'heal');
+  await until(() => t.driver.observe(() => !!document.querySelector('.heal-mode')), 'the Heal panel');
   await textButton(t, '.heal-mode', 'Fill');
   await textButton(t, '.seg.heal-mode', 'Range');
   await until(() => t.driver.observe(() => [...document.querySelectorAll('.heal-row')]
@@ -85,7 +103,7 @@ export async function healRangeHover(t) {
   });
   await t.driver.move(photo.x, photo.y);
   if ((await t.driver.observe(alpha))?.count) {
-    await t.driver.keys('o');
+    await shiftO(t);
     await hidden(t, 'Heal baseline overlay off');
   }
   await t.driver.move(box.x, box.y);
@@ -96,13 +114,13 @@ export async function healRangeHover(t) {
   await hidden(t, 'Heal temporary preview clears when pointer leaves Limit to color');
   await t.driver.move(box.x, box.y);
   await shown(t, 'Heal Limit to color hover preview returns');
-  await t.driver.keys('o');
-  await hidden(t, 'Heal preview toggled off with O while hovered');
-  await t.driver.keys('o');
-  await shown(t, 'Heal preview toggled on with O while hovered');
+  await shiftO(t);
+  await hidden(t, 'Heal preview toggled off with Shift+O while hovered');
+  await shiftO(t);
+  await shown(t, 'Heal preview toggled on with Shift+O while hovered');
   await t.driver.move(photo.x, photo.y);
-  await shown(t, 'Heal O-enabled overlay stays on after pointer leaves');
-  await t.driver.keys('o');
-  await hidden(t, 'Heal O turns off the persistent overlay');
+  await shown(t, 'Heal Shift+O-enabled overlay stays on after pointer leaves');
+  await shiftO(t);
+  await hidden(t, 'Heal Shift+O turns off the persistent overlay');
   await textButton(t, '.seg.heal-mode', 'Off');
 }

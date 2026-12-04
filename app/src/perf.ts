@@ -371,7 +371,7 @@ class Perf {
       if (this.measurement !== measurement) return;
       const paint = performance.now();
       if (t.kind === "edit") this.work("inputToRaf.latestCarriedInput", paint - (t.latestInputAt ?? t.inputAt ?? t.setStart), label);
-      const [lock, request, pipeline, write, read, probe, sent] = t.rust;
+      const [lock, request, pipeline, , read, probe, sent] = t.rust;
       const start = t.kind === "edit" ? (t.inputAt ?? t.setStart) : t.setStart;
       const stages: Record<Stage, number> = {
         queue: t.kind === "edit" && t.inputAt !== null ? t.setStart - t.inputAt : 0,

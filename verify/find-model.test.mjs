@@ -55,6 +55,15 @@ test('folderSearch returns to the open folder with no words, keeping filters and
   assert.equal(needsSearch({ search: q, filter: NO_FILTER }, true), false);
 });
 
+test('opening an Immich album searches all server libraries with no other filters', () => {
+  const album = M.immichAlbumFind('album-id');
+  assert.deepEqual(album, st({ source: 'immich', library: 'all', albumIds: ['album-id'] }));
+  assert.deepEqual(reach(album.search, true), { local: false, immich: true, skipped: false });
+  assert.equal(needsSearch(album, true), true);
+  assert.equal(sameFind(album, M.immichAlbumFind('other-album')), false);
+  assert.equal(sameFind(album, { ...album, search: { ...album.search, text: 'sunset' } }), false);
+});
+
 test('reach', () => {
   for (const source of ['immich', 'both']) {
     assert.deepEqual(reach({ ...NO_SEARCH, source }, false), { local: true, immich: false, skipped: true });
@@ -79,15 +88,33 @@ test('visibleCategories', () => {
   const hidden = ['place', 'people', 'albums', 'favorites'];
   const local = keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true));
   for (const k of hidden) assert.ok(!local.includes(k));
-  assert.equal(local.length, 9);
+  assert.equal(local.length, 12);
   assert.equal(local[local.indexOf('rating') + 1], 'edits');
   assert.ok(!keys(visibleCategories({ ...NO_SEARCH, source: 'immich' }, true)).includes('edits'));
   const im = keys(visibleCategories({ ...NO_SEARCH, source: 'immich' }, true));
   assert.ok(!im.includes('bodies') && !im.includes('exposure'));
+  for (const k of ['gps', 'geometry', 'metadata']) {
+    assert.ok(local.includes(k));
+    assert.ok(!im.includes(k));
+  }
   for (const k of hidden) assert.ok(im.includes(k));
   const both = visibleCategories({ ...NO_SEARCH, source: 'both' }, true);
-  assert.equal(both.length, 13);
+  assert.equal(both.length, 16);
   assert.deepEqual(both, CATEGORIES);
+});
+
+test('local metadata filters keep saved values while Immich uses only capture days', () => {
+  const base = st({ source: 'both' }, { gps: 'none', orientations: ['portrait'], textField: 'title', textQuery: 'Sun' });
+  const state = setTaken(base, '2024-03-05T14:01', '2024-03-05T14:07');
+  assert.equal(state.search.takenFrom, '2024-03-05');
+  assert.equal(state.filter.takenFrom, '2024-03-05T14:01');
+  const localOnly = ['gps', 'geometry', 'metadata', 'taken'];
+  assert.deepEqual(chips(state, true).filter((c) => c.excludes === 'immich').map((c) => c.key).sort(), localOnly.sort());
+  const immich = { ...state, search: withSearchIn(state.search, 'immich') };
+  assert.deepEqual(effectiveFilter(immich, true), { ...NO_FILTER, takenFrom: '2024-03-05', takenTo: '2024-03-05' });
+  assert.deepEqual(settingOf('taken', immich, true), { from: '2024-03-05', to: '2024-03-05' });
+  assert.deepEqual(normalizeFind(JSON.parse(JSON.stringify(state))), state);
+  assert.deepEqual(clearAll(state).filter, NO_FILTER);
 });
 
 const busy = () => st({ source: 'immich' }, { cameras: ['A'], keywords: ['k'], rejected: 'hide', minRating: 3, takenFrom: '2020-01-01',
@@ -265,4 +292,33 @@ test('File type ticks: All RAW, one raw extension, legacy kinds', async () => {
   // RAW alone still narrows the server to Raw only; an extension does not
   assert.equal(setKinds(st(), ['RAW']).search.rawOnly, true);
   assert.equal(setKinds(st(), ['ORF']).search.rawOnly, false);
+});
+
+test('missing information filters use known local metadata and round-trip as Find choices', async () => {
+  const { passes, passesSearch, needsRead } = await import('../app/src/filter.ts');
+  const filter = { ...NO_FILTER, unrated: true, noKeywords: true, noMetadataText: true };
+  const image = {
+    filename: 'photo.jpg', rating: 0, rejected: false, edited: false, labels: 0, exif: {},
+    keywords: ['Pick'], version_name: 'Copy', metadata: {
+      title: '\u00a0', description: '', creator: '', publisher: '', rights: '', notes: '\t',
+    },
+  };
+  for (const matches of [passes, passesSearch]) {
+    assert.equal(matches(image, filter), true);
+    for (const change of [
+      { rating: 1 }, { rejected: true }, { keywords: ['Pick', 'Trip'] }, { keywords: undefined },
+      { metadata: undefined }, { metadata: { title: '' } }, { metadata: { ...image.metadata, notes: 'Trip' } },
+    ]) assert.equal(matches({ ...image, ...change }, filter), false);
+  }
+  assert.equal(needsRead(filter), true);
+  const saved = normalizeFind(JSON.parse(JSON.stringify({ ...NO_FIND, filter })));
+  assert.deepEqual(chips(saved, false).map((chip) => chip.key), ['rating', 'keywords', 'metadata']);
+  assert.equal(setStars(saved, 3).filter.unrated, false);
+  assert.equal(clearCategory({ ...saved, filter: { ...filter, keywords: ['Pick'] } }, 'keywords').filter.keywords[0], 'Pick');
+  assert.deepEqual(clearAll(saved).filter, NO_FILTER);
+  const both = { ...saved, search: withSearchIn(saved.search, 'both') };
+  assert.ok(chips(both, true).every((chip) => chip.excludes === 'immich'));
+  const immich = { ...saved, search: withSearchIn(saved.search, 'immich') };
+  assert.deepEqual(effectiveFilter(immich, true), NO_FILTER);
+  assert.equal(normalizeFind({ filter: {} }).filter.noMetadataText, false);
 });

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { open } from "@tauri-apps/plugin-dialog";
 
 // outline icons in the style of the rest of the interface
 export const icon = (path: React.ReactNode) => (
@@ -9,7 +8,7 @@ export const icon = (path: React.ReactNode) => (
        strokeLinecap="round" strokeLinejoin="round">{path}</svg>
 );
 export const CullingIcon = () => icon(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M8 9H5M5 9V12M16 15h3M19 15v-3" /></>);
-export const MagnifierIcon = () => icon(<><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /><path d="M8 10.5h5M10.5 8v5" /></>);
+export const StackedImagesIcon = () => icon(<><rect x="7" y="3" width="14" height="12" rx="1.5" /><path d="M17 18H5a2 2 0 0 1-2-2V6" /><path d="M14 21H4a2 2 0 0 1-2-2" /></>);
 // the library: a row of photos stood on their edges, the last one leaning
 export const LibraryIcon = () => icon(<><rect x="3.5" y="5" width="4" height="15" rx="1" /><rect x="9.5" y="5" width="4" height="15" rx="1" />
   <path d="m16.4 7.2 3.6-1 2.6 12.6-3.6 1z" /></>);
@@ -53,9 +52,6 @@ export const KeyboardIcon = () => icon(<><rect x="2.5" y="6" width="19" height="
 export const LayersIcon = () => icon(<><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /></>);
 export const PresetsIcon = () => icon(<><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" />
   <rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></>);
-export const UndoIcon = ({ redo = false }: { redo?: boolean }) => icon(
-  <g transform={redo ? "matrix(-1 0 0 1 24 0)" : undefined}>
-    <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></g>);
 export const BeforeAfterIcon = () => icon(<><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path d="M12 4.5v15" />
                                       <path d="M12 4.5h6a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5h-6z" fill="currentColor" /></>);
 export const CompareIcon = () => icon(<><rect x="2.5" y="6" width="8.5" height="12" rx="1.5" />
@@ -92,7 +88,6 @@ export const ExportIcon = () => icon(<><path d="M12 15V4" /><path d="m7.5 8.5 4.
                                   <path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" /></>);
 export const PrintIcon = () => icon(<><path d="M7 9V4h10v5" /><rect x="3.5" y="9" width="17" height="7.5" rx="2" />
                                 <path d="M7 14h10v6H7z" /></>);
-export const FilterIcon = () => icon(<path d="M4 5h16l-6 7.5V19l-4 2v-8.5z" />);
 export const PanelIcon = ({ side }: { side: "left" | "bottom" | "right" }) => icon(<>
   <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
   {side === "left" && <path d="M9 4.5v15" />}

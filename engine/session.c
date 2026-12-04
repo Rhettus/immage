@@ -31,8 +31,11 @@ static void _follow(dt_engine_follower_t *f, const dt_dev_pixelpipe_change_t fla
 
 void session_changed(const dt_dev_pixelpipe_change_t flags)
 {
-  _s.pipe.changed |= flags;
-  dt_dev_pixelpipe_change(&_s.pipe, &_s.dev);
+  if(!_s.pipeless)
+  {
+    _s.pipe.changed |= flags;
+    dt_dev_pixelpipe_change(&_s.pipe, &_s.dev);
+  }
   _follow(&_s.drag, flags);
   _follow(&_s.base, flags);
   _follow(&_s.check, flags);
@@ -56,10 +59,14 @@ void session_close_session(void)
   session_follower_cleanup(&_s.drag);
   session_follower_cleanup(&_s.base);
   session_follower_cleanup(&_s.check);
-  dt_dev_pixelpipe_cleanup(&_s.pipe);
-  dt_mipmap_cache_release(&_s.buf);
+  if(!_s.pipeless)
+  {
+    dt_dev_pixelpipe_cleanup(&_s.pipe);
+    dt_mipmap_cache_release(&_s.buf);
+  }
   dt_dev_cleanup(&_s.dev);
   _s.open = FALSE;
+  _s.pipeless = FALSE;
   _s.unsaved = FALSE;
   _s.before = FALSE;
   _s.fresh = FALSE;
@@ -75,6 +82,9 @@ void session_close_session(void)
 // when the export reaches them (session_hold_take). either way the export renders
 // the edit as it was when it was asked for
 GMutex session_hold_lock;
+// a history compress and the AI thread's sidecar writes, one at a time
+// (engine.h, ENG_LOCK_DTDATA)
+GMutex session_dtdata_lock;
 GHashTable *session_holds = NULL;
 
 static void _hold_free(gpointer data)
@@ -291,15 +301,74 @@ static gboolean _prune_off(const dt_imgid_t imgid)
   return pruned > 0;
 }
 
+// the photo's .dtdata as it is, at `kept`: a hard link, which dtdata's writers
+// leave as it was, as they replace the file by a rename and never write into
+// it; a copy where there are none (Windows, some shares). FALSE when neither
+static gboolean _keep_dtdata(const char *data, const char *kept)
+{
+  g_unlink(kept);
+#ifndef _WIN32
+  if(link(data, kept) == 0) return TRUE;
+#endif
+  GFile *src = g_file_new_for_path(data);
+  GFile *dst = g_file_new_for_path(kept);
+  const gboolean ok = g_file_copy(src, dst, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, NULL);
+  g_object_unref(src);
+  g_object_unref(dst);
+  return ok;
+}
+
 // the history down to one entry per module instance, as darktable's
 // "compress history stack", less the modules switched off; the client
-// keeps its own undo. dt_history_compress() writes the sidecar itself
+// keeps its own undo. dt_history_compress() writes the sidecar itself.
+// it also sweeps the .dtdata entries no saved history references
+// (history.c, dt_history_compress_on_image), final in darktable, which has
+// no undo there. here the page's undo may still name one, or a mask saved
+// before the adjustment that uses it: the entries go back after the
+// compress, and only the page's dtdata_sweep removes them (ai.c, ai_sweep).
+// the merge adds just what is missing, under dtdata's lock. an entry the AI
+// thread wrote after the link and before the sweep would be in neither, so
+// its writes wait on session_dtdata_lock while this holds it
+static void _compress_history_locked(const dt_imgid_t imgid);
 static void _compress_history(const dt_imgid_t imgid)
 {
+  eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  _compress_history_locked(imgid);
+  eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+}
+
+static void _compress_history_locked(const dt_imgid_t imgid)
+{
+  char data[PATH_MAX] = { 0 };
+  dt_dtdata_path(imgid, data, sizeof(data));
+  gchar *kept = data[0] && g_file_test(data, G_FILE_TEST_EXISTS) ? g_strdup_printf("%s.keep", data) : NULL;
+  // with no way to put the entries back, the history stays long rather
+  // than a mask losing its pixels
+  if(kept && !_keep_dtdata(data, kept))
+  {
+    dt_print(DT_DEBUG_ALWAYS, "[engine] history of image %d not compressed: cannot keep '%s'", imgid, data);
+    g_free(kept);
+    return;
+  }
+  // test only: hold the window between keeping the sidecar and the sweep
+  // open, so an AI write lands in it (verify/pixel-masks.py, case l)
+  static gint64 delay_ms = -1;
+  if(delay_ms < 0)
+  {
+    const char *delay = g_getenv("IMMAGE_TEST_COMPRESS_DELAY_MS");
+    delay_ms = delay ? (gint64)g_ascii_strtoull(delay, NULL, 10) : 0;
+  }
+  if(delay_ms) g_usleep(1000 * delay_ms);
   if(_history_bloated(imgid)) dt_history_compress(imgid);
   // after the compress, so only an instance's last entry decides; the
   // second compress closes the gaps in the numbering
   if(_prune_off(imgid)) dt_history_compress(imgid);
+  if(!kept) return;
+  if(dt_dtdata_file_merge(kept, data))
+    g_unlink(kept);
+  else
+    dt_print(DT_DEBUG_ALWAYS, "[engine] could not restore '%s'; its entries are in '%s'", data, kept);
+  g_free(kept);
 }
 
 // an entry of the `history` reply: the module, its instance label, on or off.
@@ -382,10 +451,52 @@ static void _pipe_use_display(dt_dev_pixelpipe_t *pipe)
   dt_colorspaces_get_display_output(DT_COLORSPACE_DISPLAY, &pipe->output);
 }
 
+// dt_dev_load_image() without its raw decode (develop.c, _dt_dev_load_raw):
+// the modules read their defaults from the image cache's record as it is.
+// a decode fills that record (mipmap_cache.c, dt_mipmap_cache_get, FULL),
+// and the database's has no black levels per channel, white balance
+// coefficients, camera matrix or sensor crop (image_cache.c,
+// _image_cache_allocate). `needs_decoded`: only when an earlier decode left
+// its record in the cache, which darktable marks with a loader. a new photo
+// always has its raw decoded: its first history records those defaults
+static gboolean _open_edit_only(const dt_imgid_t imgid, const gboolean fresh,
+                                const gboolean needs_decoded)
+{
+  if(fresh) return FALSE;
+  const dt_image_t *image = dt_image_cache_get(imgid, 'r');
+  if(!image) return FALSE;
+  // a file changed on disk has its EXIF read again and its sizes zeroed
+  // (library.c, library_refresh_changed), but keeps the old decode's loader,
+  // black levels and coefficients: only a decode sets the sizes again.
+  // without a decode the record also lacks a DNG's baseline exposure, which
+  // only dt_exif_read() fills (exif.cc, _check_baseline_exposure) and
+  // exposure's defaults add (exposure.c, reload_defaults)
+  const gboolean decoded = image->loader != LOADER_UNKNOWN;
+  const char *ext = strrchr(image->filename, '.');
+  const gboolean dng = ext && !g_ascii_strcasecmp(ext, ".dng");
+  const gboolean usable = image->exif_inited && image->p_width > 0 && image->p_height > 0
+                          && (decoded || (!needs_decoded && !dng));
+  if(usable) _s.dev.image_storage = *image;
+  dt_image_cache_read_release(image);
+  if(!usable) return FALSE;
+
+  dt_lock_image(imgid);
+  _s.dev.requested_id = imgid;
+  _s.dev.first_load = TRUE;
+  dt_pthread_mutex_lock(&darktable.dev_threadsafe);
+  _s.dev.iop = dt_iop_load_modules(&_s.dev);
+  dt_dev_read_history_ext(&_s.dev, imgid, FALSE);
+  dt_pthread_mutex_unlock(&darktable.dev_threadsafe);
+  _s.dev.first_load = FALSE;
+  dt_unlock_image(imgid);
+  return TRUE;
+}
+
 // `version` picks one of the file's versions by imgid, and any other value
-// its lowest
+// its lowest. `pipe_kind` "none" opens an edited photo for its edit alone
+// (_open_edit_only), and any other photo as "full"
 gboolean session_open_image(const char *path, const dt_imgid_t version, const char *pipe_kind,
-                            char **err)
+                            const gboolean needs_decoded, char **err)
 {
   session_close_session();
 
@@ -416,10 +527,24 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   const gboolean fresh = !_has_history(imgid);
 
   dt_dev_init(&_s.dev, FALSE);
-  dt_dev_load_image(&_s.dev, imgid);
+  const gboolean pipeless = !g_strcmp0(pipe_kind, "none") && _open_edit_only(imgid, fresh, needs_decoded);
+  if(!pipeless) dt_dev_load_image(&_s.dev, imgid);
   masks_repair_brushes();
   // load_image reads the history but does not replay it into module params
   dt_dev_pop_history_items_ext(&_s.dev, _s.dev.history_end);
+  if(pipeless)
+  {
+    dt_ioppr_resync_modules_order(&_s.dev);
+    memset(&_s.pipe, 0, sizeof(_s.pipe));
+    memset(&_s.buf, 0, sizeof(_s.buf));
+    _s.pipe.processed_width = _s.dev.image_storage.p_width;
+    _s.pipe.processed_height = _s.dev.image_storage.p_height;
+    _s.imgid = imgid;
+    _s.open = TRUE;
+    _s.pipeless = TRUE;
+    _s.fresh = _s.baseline = fresh;
+    return TRUE;
+  }
 
   dt_mipmap_cache_get(&_s.buf, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
   if(!_s.buf.buf || !_s.buf.width || !_s.buf.height)
@@ -649,6 +774,27 @@ static gboolean _read_profile(dt_iop_module_t *mod, const gboolean defaults, con
   return TRUE;
 }
 
+// the input profiles this photo carries itself, which colorin.c's menu
+// lists before the global ones (update_profile_list): an embedded ICC
+// profile (a JPEG's, a TIFF's), a DNG's or EXR's embedded matrix, a DNG's
+// forward matrix and its look table. writes `types`, returns their number
+static int _image_profiles(dt_colorspaces_color_profile_type_t types[4])
+{
+  int n = 0;
+  const dt_image_t *img = dt_image_cache_get(_s.dev.image_storage.id, 'r');
+  const gboolean icc = img && img->profile, look = img && img->profile_hsm_data;
+  dt_image_cache_read_release(img);
+  const dt_image_t *st = &_s.dev.image_storage;
+  if(icc) types[n++] = DT_COLORSPACE_EMBEDDED_ICC;
+  if(dt_is_valid_colormatrix(st->d65_color_matrix[0]))
+  {
+    types[n++] = DT_COLORSPACE_EMBEDDED_MATRIX;
+    if(!dt_is_valid_colormatrix(st->dng_forward_matrix[0]) && look) types[n++] = DT_COLORSPACE_DNG_LOOK;
+  }
+  if(dt_is_valid_colormatrix(st->dng_forward_matrix[0])) types[n++] = DT_COLORSPACE_FORWARD_MATRIX;
+  return n;
+}
+
 static gboolean _write_profile(dt_iop_module_t *mod, const gboolean work, const double num, char **err)
 {
   int *type; char *filename;
@@ -676,9 +822,14 @@ static gboolean _write_profile(dt_iop_module_t *mod, const gboolean work, const 
     }
     chosen = p;
   }
-  // Camera profiles are image-specific, outside the global profile list.
-  if(!chosen && !work && (num == DT_COLORSPACE_STANDARD_MATRIX + 1
-                         || num == DT_COLORSPACE_ENHANCED_MATRIX + 1))
+  // Camera profiles are image-specific, outside the global profile list,
+  // as are the profiles the photo carries itself
+  dt_colorspaces_color_profile_type_t own[4];
+  const int n_own = !chosen && !work ? _image_profiles(own) : 0;
+  gboolean image_specific = !chosen && !work && (num == DT_COLORSPACE_STANDARD_MATRIX + 1
+                                                 || num == DT_COLORSPACE_ENHANCED_MATRIX + 1);
+  for(int k = 0; k < n_own; k++) image_specific |= num == own[k] + 1;
+  if(image_specific)
   {
     *type = (int)num - 1;
     filename[0] = '\0';
@@ -2094,7 +2245,7 @@ static void _order_modules(JsonBuilder *b)
     json_builder_begin_object(b);
     engine_add_string(b, "op", m->op);
     engine_add_int(b, "priority", m->multi_priority);
-    engine_add_string(b, "name", m->multi_name_hand_edited ? m->multi_name : "");
+    engine_add_string(b, "name", m->name());
     const gboolean labeled = m->multi_name[0] && g_strcmp0(m->multi_name, "0");
     gchar *label = !labeled ? g_strdup("") : m->multi_name_hand_edited ? g_strdup(m->multi_name)
                    : dt_util_localize_segmented_name(m->multi_name, FALSE);
@@ -2677,15 +2828,23 @@ gboolean session_color_profiles(JsonBuilder *b, char **err)
     json_builder_set_member_name(b, work ? "working" : "input");
     json_builder_begin_array(b);
     _profile_option(b, "Default for Photo", 0);
-    if(!work)
-    {
-      _profile_option(b, "Camera Standard Matrix", DT_COLORSPACE_STANDARD_MATRIX + 1);
-      _profile_option(b, "Camera Enhanced Matrix", DT_COLORSPACE_ENHANCED_MATRIX + 1);
-    }
     int *type; char *filename;
     if(!_profile_fields(mod, mod->params, work, &type, &filename, err)) return FALSE;
     const guint64 current = _profile_id(*type, filename);
-    gboolean found = !work && (*type == DT_COLORSPACE_STANDARD_MATRIX || *type == DT_COLORSPACE_ENHANCED_MATRIX);
+    gboolean found = FALSE;
+    if(!work)
+    {
+      dt_colorspaces_color_profile_type_t own[4];
+      const int n_own = _image_profiles(own);
+      for(int k = 0; k < n_own; k++)
+      {
+        _profile_option(b, dt_colorspaces_get_name(own[k], ""), own[k] + 1);
+        found |= current == (guint64)own[k] + 1;
+      }
+      _profile_option(b, "Camera Standard Matrix", DT_COLORSPACE_STANDARD_MATRIX + 1);
+      _profile_option(b, "Camera Enhanced Matrix", DT_COLORSPACE_ENHANCED_MATRIX + 1);
+      found |= *type == DT_COLORSPACE_STANDARD_MATRIX || *type == DT_COLORSPACE_ENHANCED_MATRIX;
+    }
     for(const GList *l = darktable.color_profiles->profiles; l; l = l->next)
     {
       const dt_colorspaces_color_profile_t *p = l->data;
@@ -3026,6 +3185,9 @@ gboolean session_save(char **err)
   }
   dt_mipmap_cache_remove(_s.imgid);
   _s.unsaved = FALSE;
+  // no sweep of the sidecar's pixel-mask entries here: the page's undo stack
+  // survives saves and may restore a mask that names an older entry. the page
+  // asks (dtdata_sweep) once it has dropped those steps
   return TRUE;
 }
 
@@ -3131,6 +3293,30 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       if(!dt_is_valid_imgid(i->after)) { *err = g_strdup("could not snapshot pasted settings"); return FALSE; }
     }
     batch->committed = TRUE;
+    return TRUE;
+  }
+  // A new photo's defaults are written in the same session as the paste, so
+  // each target is opened once: its undo point is taken again after them.
+  if(!g_strcmp0(action, "rebase"))
+  {
+    if(batch->committed) { *err = g_strdup("paste already committed"); return FALSE; }
+    JsonArray *ids = json_object_get_array_member(req, "imgids");
+    for(guint n = 0; ids && n < json_array_get_length(ids); n++)
+    {
+      const dt_imgid_t id = json_array_get_int_element(ids, n);
+      paste_image_t *i = NULL;
+      for(guint k = 0; !i && k < batch->images->len; k++)
+        if(g_array_index(batch->images, paste_image_t, k).imgid == id) i = &g_array_index(batch->images, paste_image_t, k);
+      if(!i) { *err = g_strdup_printf("photo %d is not in the paste", id); return FALSE; }
+      if(_s.open && _s.imgid == id && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
+      const dt_imgid_t snap = _paste_snapshot(id);
+      if(!dt_is_valid_imgid(snap)) { *err = g_strdup("could not snapshot paste targets"); return FALSE; }
+      library_snapshot_remove(i->before);
+      i->before = snap;
+      dt_history_hash_free(&i->before_hash);
+      i->before_hash = (dt_history_hash_values_t){ 0 };
+      dt_history_hash_read(id, &i->before_hash);
+    }
     return TRUE;
   }
   const gboolean back = !g_strcmp0(action, "undo") || !g_strcmp0(action, "abort");

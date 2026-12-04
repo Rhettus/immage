@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// the Find popup's saved filters: the Saved menu (also the toolbar's Find
-// split button), the name line of an applied one, the name prompt and the
+// Find's saved-filter menu, the name line for an applied filter, the name prompt and the
 // Manage dialog. the list is savedFilters.ts
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -139,9 +138,9 @@ export function ManageSavedDialog({ onClose }: { onClose: () => void }) {
               </> : <>
                 <button type="button" className="btn small" onMouseDown={(e) => e.preventDefault()}
                         onClick={() => { done.current = false; setRenaming({ id: f.id, text: f.name }); }}>{t("library.find.saved.rename")}</button>
-                <button type="button" className="btn small icon" aria-label={t("library.find.saved.moveUp")} title={t("library.find.saved.moveUp")}
+                <button type="button" className="btn small saved-move" aria-label={t("library.find.saved.moveUp")} title={t("library.find.saved.moveUp")}
                         disabled={i === 0} onClick={() => moveSaved(f.id, i - 1)}><ChevronUp size={12} strokeWidth={1.8} /></button>
-                <button type="button" className="btn small icon" aria-label={t("library.find.saved.moveDown")} title={t("library.find.saved.moveDown")}
+                <button type="button" className="btn small saved-move" aria-label={t("library.find.saved.moveDown")} title={t("library.find.saved.moveDown")}
                         disabled={i === saved.length - 1} onClick={() => moveSaved(f.id, i + 1)}><ChevronDown size={12} strokeWidth={1.8} /></button>
                 <button type="button" className="btn small" onClick={() => setConfirm(f.id)}>{t("library.find.saved.delete")}</button>
               </>}

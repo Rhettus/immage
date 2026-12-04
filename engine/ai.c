@@ -102,6 +102,8 @@ static gint64 _ai_used = 0, _ai_released = 0;
 typedef struct _ai_job_t
 {
   gint64 tag;
+  gboolean sweep;    // not a selection: dt_dtdata_sweep(imgid), queued by ai_sweep() on the page's dtdata_sweep
+  gboolean tag_req;  // the request has a tag: the AI thread runs it
   JsonObject *req;
   int kind;          // in _mask_kinds, or -1 for an object
   gboolean map;      // ai_depth: the depth map itself
@@ -113,6 +115,12 @@ typedef struct _ai_job_t
   int gw, gh;
   float *hues;       // the request's `backdrop`: _hue_map() at half the guide's size
   int hw, hh;
+  // the request's `pixels`: the mask stored as a darktable pixel form. the
+  // main loop makes the map (_pixel_map) because the distort transform reads
+  // the edit it may change; the AI thread only samples through it
+  float *pmap;       // ptw x pth pairs: where each input pixel centre lies in the guide (its pixel
+                     // index), or -1 outside the shown image
+  int ptw, pth;
 } _ai_job_t;
 
 // outlines are traced at this size, about twice the models' own, against
@@ -318,8 +326,10 @@ static void _snap_edges(float *p, const int w, const int h, const uint8_t *guide
   g_free(tmp);
 }
 
-// a mask's probabilities (w x h) as the paths _ai_object() replies with
-static void _paths_json(JsonBuilder *b, const char *member, float *mask, const int mw, const int mh)
+// a mask's probabilities (w x h) as the paths _ai_object() replies with. with
+// `xf`, each point (0-1 across the mask) goes through it first
+static void _paths_json_xf(JsonBuilder *b, const char *member, float *mask, const int mw, const int mh,
+                           void (*xf)(float, float, float *, float *))
 {
   const size_t len = (size_t)mw * mh;
   // ras2forms traces where the mask is below the threshold, so it gets
@@ -344,13 +354,12 @@ static void _paths_json(JsonBuilder *b, const char *member, float *mask, const i
     for(const GList *p = f->points; p; p = g_list_next(p))
     {
       const dt_masks_point_path_t *pt = p->data;
+      float v[6] = { pt->corner[0] / mw, pt->corner[1] / mh, pt->ctrl1[0] / mw,
+                     pt->ctrl1[1] / mh, pt->ctrl2[0] / mw, pt->ctrl2[1] / mh };
+      if(xf)
+        for(int c = 0; c < 6; c += 2) xf(v[c], v[c + 1], &v[c], &v[c + 1]);
       json_builder_begin_array(b);
-      json_builder_add_double_value(b, pt->corner[0] / mw);
-      json_builder_add_double_value(b, pt->corner[1] / mh);
-      json_builder_add_double_value(b, pt->ctrl1[0] / mw);
-      json_builder_add_double_value(b, pt->ctrl1[1] / mh);
-      json_builder_add_double_value(b, pt->ctrl2[0] / mw);
-      json_builder_add_double_value(b, pt->ctrl2[1] / mh);
+      for(int c = 0; c < 6; c++) json_builder_add_double_value(b, v[c]);
       json_builder_end_array(b);
     }
     json_builder_end_array(b);
@@ -359,6 +368,39 @@ static void _paths_json(JsonBuilder *b, const char *member, float *mask, const i
   json_builder_end_array(b);
   g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
   g_list_free(signs);
+}
+
+static void _paths_json(JsonBuilder *b, const char *member, float *mask, const int mw, const int mh)
+{
+  _paths_json_xf(b, member, mask, mw, mh, NULL);
+}
+
+// a stored mask's outline for the overlay and the panel only, never for
+// rendering: `mask` (w x h, 0-1, which this takes over) scaled to at most
+// _OUTLINE_SIZE across by averaging, so thin strands the area covers count,
+// and traced at 0.5. `mask` is left as it is. `xf` as _paths_json_xf
+#define _OUTLINE_SIZE 512
+void ai_outline_json(JsonBuilder *b, const char *member, const float *mask, const int w, const int h,
+                     void (*xf)(float, float, float *, float *))
+{
+  const double k = fmin(1.0, (double)_OUTLINE_SIZE / MAX(w, h));
+  const int ow = MAX(1, (int)lround(w * k)), oh = MAX(1, (int)lround(h * k));
+  float *o = g_malloc0((size_t)ow * oh * sizeof(float));
+  float *n = g_malloc0((size_t)ow * oh * sizeof(float));
+  for(int y = 0; y < h; y++)
+  {
+    const int oy = MIN(oh - 1, (int)((y + 0.5) * oh / h));
+    for(int x = 0; x < w; x++)
+    {
+      const int ox = MIN(ow - 1, (int)((x + 0.5) * ow / w));
+      o[(size_t)oy * ow + ox] += mask[(size_t)y * w + x];
+      n[(size_t)oy * ow + ox] += 1.0f;
+    }
+  }
+  for(size_t q = 0; q < (size_t)ow * oh; q++) o[q] = n[q] > 0.0f ? o[q] / n[q] : 0.0f;
+  g_free(n);
+  _paths_json_xf(b, member, o, ow, oh, xf);
+  g_free(o);
 }
 
 // the selection (p >= 0.5) shrunk by `r` pixels, as 0 or 1, in place.
@@ -391,8 +433,136 @@ static void _inset(float *p, const int w, const int h, const float r)
   g_array_free(disc, TRUE);
 }
 
+static gboolean _backdrop(const _ai_job_t *job, const float *p, JsonBuilder *b);
+
+// where the pixel form's store grid lies in the guide. the main loop's part
+// of `pixels`, run in _ai_job(): mirrors dt_masks_pixel_store_size and the
+// transform of dt_masks_pixel_store (pixel_mask.c:1339-1414), which read
+// darktable.develop, not this engine's develop (session.c, _preview_commit),
+// so the same arithmetic runs on _s.dev and the preview pipe `_s.ppipe`
+// the guide was rendered by. the store is in input-image space at about the
+// guide's density, as darktable stores an object it made; the transform
+// takes every centre of it forward to the shown image in one call, as
+// liquify maps a point by the extent of all it is given
+static void _pixel_map(_ai_job_t *job)
+{
+  const float wd = job->pw, ht = job->ph;
+  const float iw = _s.ppipe.iwidth, ih = _s.ppipe.iheight;
+  // image_storage, not iwidth/iheight, as pixel_mask.c:1355 says: the cap
+  const float fw = _s.dev.image_storage.width, fh = _s.dev.image_storage.height;
+  if(wd <= 0.0f || ht <= 0.0f || iw <= 0.0f || ih <= 0.0f || job->gw <= 0 || job->gh <= 0) return;
+  const float d = fmaxf(job->gw / wd, job->gh / ht);
+  const float w = ceilf(d * iw), h = ceilf(d * ih);
+  float cap = DT_MASKS_PIXEL_MAX_STORED / fmaxf(w, h);
+  if(fw > 0.0f && fh > 0.0f) cap = fminf(cap, fminf(fw / w, fh / h));
+  cap = fminf(cap, 1.0f);
+  const int tw = MAX(1, (int)(w * cap)), th = MAX(1, (int)(h * cap));
+  const size_t n = (size_t)tw * th;
+  float *pts = g_try_malloc_n(2 * n, sizeof(float));
+  if(!pts) return;
+  DT_OMP_FOR(collapse(2))
+  for(int y = 0; y < th; y++)
+    for(int x = 0; x < tw; x++)
+    {
+      const size_t k = (size_t)y * tw + x;
+      pts[2 * k] = (x + 0.5f) * iw / tw;
+      pts[2 * k + 1] = (y + 0.5f) * ih / th;
+    }
+  if(!dt_dev_distort_transform_plus(&_s.dev, &_s.ppipe, 0, DT_DEV_TRANSFORM_DIR_ALL, pts, n))
+  {
+    g_free(pts);
+    return;
+  }
+  // the guide's pixel index of a point of the shown image: the pipe puts
+  // render pixel j at j / scale, not at (j + 0.5) / scale (interpolation.c:469,
+  // 882), which is what dt_masks_pixel_grid_to_preview and the "less half a
+  // pixel" of pixel_mask.c:1433-1440 come to for a mask the size of its
+  // render: index = point * scale. the guide is the render, and the frame
+  // is the shown image of wd x ht (ai_shown_rgb)
+  const float scale = fminf(1.0f, (float)_TRACE_SIZE / MAX(job->pw, job->ph));
+  const float kx = scale * job->pw / wd, ky = scale * job->ph / ht;
+  const float mx = job->gw - 1.0f, my = job->gh - 1.0f;
+  DT_OMP_FOR()
+  for(size_t k = 0; k < n; k++)
+  {
+    const float px = pts[2 * k], py = pts[2 * k + 1];
+    // dt_isnan first: a NaN from the transform (ashift.c:1074) passes every
+    // range test (pixel_mask.c:1426)
+    if(dt_isnan(px) || dt_isnan(py) || px < 0.0f || py < 0.0f || px > wd || py > ht)
+      pts[2 * k] = pts[2 * k + 1] = -1.0f;
+    else
+    {
+      pts[2 * k] = CLAMPF(px * kx, 0.0f, mx);
+      pts[2 * k + 1] = CLAMPF(py * ky, 0.0f, my);
+    }
+  }
+  job->pmap = pts;
+  job->ptw = tw;
+  job->pth = th;
+}
+
+// the soft mask `p` (the guide's size) stored as a pixel form's entry in the
+// photo's sidecar, replied as `pixels` {entry, width, height, bpc, producer},
+// with its coarse outline as `paths` for the overlay and panel. 1 when
+// stored, 0 when it could not be (the caller traces paths instead, as
+// darktable's object tool does, object.c:1612), -1 with *err when the
+// photo's drive does not answer (drives.c: a write there would hold dtdata's
+// lock, and with it every render of a pixel mask). runs on the AI thread
+// with no engine lock held; the write takes session_dtdata_lock, then
+// dtdata's own
+static int _pixels_json(const _ai_job_t *job, JsonBuilder *b, const float *p, const char *producer, char **err)
+{
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(job->imgid, path, sizeof(path), &from_cache);
+  if(path[0] && drives_path_held(path))
+  {
+    *err = g_strdup("the photo's drive is not answering");
+    return -1;
+  }
+  const size_t n = (size_t)job->ptw * job->pth;
+  float *buf = dt_alloc_align_float(n);
+  if(!buf) return 0;
+  DT_OMP_FOR()
+  for(size_t k = 0; k < n; k++)
+  {
+    const float x = job->pmap[2 * k], y = job->pmap[2 * k + 1];
+    buf[k] = x < 0.0f ? 0.0f : CLIP(dt_masks_pixel_bilinear(p, job->gw, job->gh, x, y));
+  }
+  dt_dtdata_ref_t ref = { { 0 } };
+  char sidecar[PATH_MAX] = { 0 };
+  dt_dtdata_path(job->imgid, sidecar, sizeof(sidecar));
+  // not while a save compresses history, whose sweep would take an entry
+  // written between its keeping the sidecar and the sweep (session.c,
+  // _compress_history)
+  eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  const gboolean ok = sidecar[0]
+    && dt_dtdata_file_write_gray(sidecar, DT_DTDATA_KIND_MASK, DT_DTDATA_ORIGIN_REGENERABLE, producer,
+                                 buf, job->ptw, job->pth, 8, &ref);
+  eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  dt_free_align(buf);
+  if(!ok) return 0;
+  json_builder_set_member_name(b, "pixels");
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "entry");
+  json_builder_add_string_value(b, ref.entry);
+  json_builder_set_member_name(b, "width");
+  json_builder_add_int_value(b, ref.width);
+  json_builder_set_member_name(b, "height");
+  json_builder_add_int_value(b, ref.height);
+  json_builder_set_member_name(b, "bpc");
+  json_builder_add_int_value(b, ref.bpc);
+  json_builder_set_member_name(b, "producer");
+  json_builder_add_string_value(b, ref.producer);
+  json_builder_end_object(b);
+  ai_outline_json(b, "paths", p, job->gw, job->gh, NULL);
+  return 1;
+}
+
 // probabilities at the guide's size, snapped to its edges by `snap`
-// pixels at _TRACE_SIZE, traced into the reply's paths. darktable feathers
+// pixels at _TRACE_SIZE, then stored as pixels when the request asked for
+// them (`producer` names the model; NULL for a depth band, which stays
+// paths), else traced into the reply's paths. darktable feathers
 // a path outward only, fading linearly (path.c), so a selection the mask
 // adds (the request's `inset`, by default) is traced half a default
 // feather inside its edge: the mask is about half on there, as a soft
@@ -400,22 +570,28 @@ static void _inset(float *p, const int w, const int h, const float r)
 // into the background around it; a whole feather inside, the subject's
 // own rim, its crest or a beak's edge, was left out. a selection the mask
 // takes away, or inverts (Background), is traced on its edge, its feather
-// already falling on the side that is selected
-static gboolean _backdrop(const _ai_job_t *job, const float *p, JsonBuilder *b);
-
-static void _trace_json(const _ai_job_t *job, JsonBuilder *b, float *p, const float snap, const gboolean add)
+// already falling on the side that is selected. a selection over a plain
+// backdrop is stored as pixels too, with the backdrop's color beside it
+// (masks.c, _object_pixels); its paths serve where pixels cannot be stored
+static gboolean _trace_json(const _ai_job_t *job, JsonBuilder *b, float *p, const float snap, const gboolean add,
+                            const char *producer, char **err)
 {
   if(snap > 0.0f)
     _snap_edges(p, job->gw, job->gh, g_bytes_get_data(job->guide, NULL),
                 snap * MAX(job->gw, job->gh) / _TRACE_SIZE);
+  const gboolean inset = add && json_object_get_boolean_member_with_default(job->req, "inset", TRUE);
   // with a backdrop's edge outline as well, a whole feather inside, so its
   // feather ends at the edge (_object_shapes)
-  if(add && json_object_get_boolean_member_with_default(job->req, "inset", TRUE))
+  const gboolean bd = inset && job->hues && _backdrop(job, p, b);
+  if(job->pmap && producer)
   {
-    const gboolean bd = job->hues && _backdrop(job, p, b);
-    _inset(p, job->gw, job->gh, (bd ? 1.0f : 0.5f) * _OBJECT_FEATHER * MIN(job->gw, job->gh));
+    const int r = _pixels_json(job, b, p, producer, err);
+    if(r < 0) return FALSE;
+    if(r > 0) return TRUE;
   }
+  if(inset) _inset(p, job->gw, job->gh, (bd ? 1.0f : 0.5f) * _OBJECT_FEATHER * MIN(job->gw, job->gh));
   _paths_json(b, "paths", p, job->gw, job->gh);
+  return TRUE;
 }
 
 // select an object: `points` [[x, y, include], ...] and/or `box`
@@ -462,9 +638,9 @@ static gboolean _ai_object(const _ai_job_t *job, JsonBuilder *b, char **err)
   }
   float *p = _resample(mask, mw, mh, job->gw, job->gh);
   g_free(mask);
-  _trace_json(job, b, p, _SEG_SNAP, TRUE);
+  const gboolean ok = _trace_json(job, b, p, _SEG_SNAP, TRUE, _SEG_MODEL, err);
   g_free(p);
-  return TRUE;
+  return ok;
 }
 
 // one-click masks (Lightroom's Select Subject and friends): a model that
@@ -676,6 +852,15 @@ static const _mask_kind_t *_mask_run(const _ai_job_t *job, char **err)
     _mask_cache[k].ph = job->ph;
     _mask_cache[k].imgid = job->imgid;
     eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
+    // the model goes as soon as it has run: ONNX Runtime's CPU arena keeps
+    // a run's peak until the session goes, about 6.5 GB after BiRefNet on
+    // any photo, which held for _AI_IDLE_US took a paste or an 11 GB
+    // computer into swap and the OOM killer. its result stays above, and
+    // loading it again costs little beside a run
+    eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
+    dt_ai_unload_model(_mask_ctx[k]);
+    _mask_ctx[k] = NULL;
+    eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
   }
   return mk;
 }
@@ -702,9 +887,9 @@ static gboolean _ai_mask(const _ai_job_t *job, JsonBuilder *b, char **err)
       p[q] = CLAMP(0.5f + 50.0f * fminf(p[q] - l, r - p[q]), 0.0f, 1.0f);
   }
   // a Depth Range keeps its band's own feather, and its edge
-  _trace_json(job, b, p, mm->snap, !mm->depth);
+  const gboolean ok = _trace_json(job, b, p, mm->snap, !mm->depth, mm->depth ? NULL : mm->id, err);
   g_free(p);
-  return TRUE;
+  return ok;
 }
 
 // the depth map, about `size` across, as 0 (nearest) to 255 by rows: for
@@ -733,6 +918,7 @@ static gboolean _ai_depth(const _ai_job_t *job, JsonBuilder *b, char **err)
 static void _ai_job_free(_ai_job_t *job)
 {
   json_object_unref(job->req);
+  g_free(job->pmap);
   g_free(job->rgb);
   g_free(job->hues);
   if(job->guide) g_bytes_unref(job->guide);
@@ -769,6 +955,7 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
   job->req = json_object_ref(req);
   job->kind = kind;
   job->map = !g_strcmp0(cmd, "ai_depth");
+  job->tag_req = json_object_get_int_member_with_default(req, "tag", 0) != 0;
   job->imgid = _s.imgid;
   dt_dev_pixelpipe_get_dimensions(&_s.ppipe, &_s.dev, _s.ppipe.iwidth, _s.ppipe.iheight, &job->pw, &job->ph);
   const int model = kind < 0 ? -1 : _mask_kinds[kind].model;
@@ -814,6 +1001,16 @@ static _ai_job_t *_ai_job(JsonObject *req, char **err)
     job->hues = _hue_map(job->hw, job->hh, &e);
     g_free(e);
   }
+  // `pixels` only for a tagged request, which runs on the AI thread: the
+  // write is file work, which the main loop does not do. dt_dtdata_enabled()
+  // is not asked: main() sets write_sidecar_files to "never" because the
+  // engine writes the XMP itself, which would turn the sidecar off for good
+  // (dt_dtdata_write_gray refuses then), and the engine always writes its
+  // sidecars; _pixels_json writes through dt_dtdata_file_write_gray, which
+  // does not ask either
+  if(json_object_get_boolean_member_with_default(req, "pixels", FALSE) && job->tag_req && !job->map
+     && (kind < 0 || !_mask_models[model].depth))
+    _pixel_map(job);
   if(!held)
     job->rgb = _shrink_rgb(g_bytes_get_data(job->guide, NULL), job->gw, job->gh,
                            model < 0 ? _SEG_SIZE : _mask_models[model].size, &job->w, &job->h);
@@ -832,12 +1029,13 @@ static gboolean _ai_do(const _ai_job_t *job, JsonBuilder *b, char **err)
 GThreadPool *ai_pool = NULL;
 static GMutex _ai_pool_lock;
 
-// the selection models are let go once none has been asked for in this
-// long. ONNX Runtime keeps a session's peak working memory in its arena
-// until the session goes: after Select Subject, about 14 GB of a 24 GB
-// Mac, which darktable gives no option to turn off. loading them again
-// costs little beside a run (BiRefNet's is within a run's own variation),
-// and their last results stay, so the same photo needs no model at all
+// Select Object's model is let go once none has been asked for in this
+// long (the mask models go after each run, _mask_run). ONNX Runtime keeps
+// a session's peak working memory in its arena until the session goes:
+// after Select Subject, about 14 GB of a 24 GB Mac, which darktable gives
+// no option to turn off. loading them again costs little beside a run
+// (BiRefNet's is within a run's own variation), and their last results
+// stay, so the same photo needs no model at all
 #define _AI_IDLE_US (30 * G_USEC_PER_SEC)
 static _ai_job_t _ai_release_job;
 static gint _ai_release_queued = 0;
@@ -894,6 +1092,19 @@ void ai_run(gpointer data, gpointer user_data)
     return;
   }
   _ai_job_t *job = data;
+  if(job->sweep)
+  {
+    // the entries no saved history row references go; queued after the
+    // photo's stores, which this one thread runs in order. skipped on a
+    // drive that is held, whose sidecar this would wait on with dtdata's
+    // lock, and so every render of a pixel mask
+    char path[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(job->imgid, path, sizeof(path), &from_cache);
+    if(path[0] && !drives_path_held(path)) dt_dtdata_sweep(job->imgid);
+    g_free(job);
+    return;
+  }
   FILE *out = user_data;
   char *err = NULL;
   JsonBuilder *b = json_builder_new();
@@ -913,6 +1124,25 @@ void ai_run(gpointer data, gpointer user_data)
   engine_reply(out, b);
   g_object_unref(b);
   g_free(err);
+}
+
+// the dtdata_sweep command: the photo's sidecar entries its saved history no
+// longer references are dropped, on the AI thread (file work), in order after
+// any store already queued, so a dropped reply's entry is swept too. the page
+// asks only once it has discarded the undo steps that could name an older
+// entry (a photo switch, compress history), never on a save: an autosave
+// would sweep an entry Undo restores, or one whose masks_mask has not arrived
+void ai_sweep(const dt_imgid_t imgid)
+{
+  if(!dt_is_valid_imgid(imgid)) return;
+  _ai_job_t *job = g_new0(_ai_job_t, 1);
+  job->sweep = TRUE;
+  job->imgid = imgid;
+  eng_lock(&_ai_pool_lock, ENG_LOCK_POOL);
+  const gboolean queued = ai_pool != NULL;
+  if(queued) g_thread_pool_push(ai_pool, job, NULL);
+  eng_unlock(&_ai_pool_lock, ENG_LOCK_POOL);
+  if(!queued) g_free(job);
 }
 
 // before darktable's caches go: the selections asked for finish
@@ -1170,12 +1400,13 @@ static void _denoise_inherit(const dt_imgid_t src, const dt_imgid_t dst)
   dt_history_copy_and_paste_on_image(src, dst, FALSE, NULL, TRUE, FALSE, FALSE);
 }
 
-// the open raw, saved, described and classified, with its model loaded.
+// the requested raw, described and classified, with its model loaded.
 // both the DNG and the preview start from the edit as the client sees it,
 // and the preview's pipe reads it from the library
-static gboolean _denoise_source(dt_image_t *meta, dt_restore_sensor_class_t *cls, char **err)
+static gboolean _denoise_source(dt_imgid_t imgid, dt_image_t *meta, dt_restore_sensor_class_t *cls, char **err)
 {
-  if(!_s.open)
+  if(!imgid && _s.open) imgid = _s.imgid;
+  if(!dt_is_valid_imgid(imgid))
   {
     *err = g_strdup("no image open");
     return FALSE;
@@ -1185,13 +1416,13 @@ static gboolean _denoise_source(dt_image_t *meta, dt_restore_sensor_class_t *cls
     *err = g_strdup("AI Denoise is still writing a DNG");
     return FALSE;
   }
-  if(_s.unsaved && !_s.before && !session_save(err)) return FALSE;
+  if(_s.open && imgid == _s.imgid && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
   // load the raw so that buf_dsc describes the sensor
   dt_mipmap_buffer_t warm;
-  dt_mipmap_cache_get(&warm, _s.imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  dt_mipmap_cache_get(&warm, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
   const gboolean loaded = warm.buf != NULL;
   dt_mipmap_cache_release(&warm);
-  const dt_image_t *img = loaded ? dt_image_cache_get(_s.imgid, 'r') : NULL;
+  const dt_image_t *img = loaded ? dt_image_cache_get(imgid, 'r') : NULL;
   if(!img)
   {
     *err = g_strdup("cannot load the photo");
@@ -1213,7 +1444,7 @@ static gboolean _denoise_source(dt_image_t *meta, dt_restore_sensor_class_t *cls
 // (u, v) of the edited photo, rendered through the edit from the raw and
 // from the raw denoised at full strength. both go to `out` as float linear
 // Rec.709 RGB, before then after; the client mixes them at the Amount
-gboolean ai_denoise_preview(const float u, const float v, const int size, const char *out,
+gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
                             JsonBuilder *b, char **err)
 {
   if(!out)
@@ -1223,7 +1454,7 @@ gboolean ai_denoise_preview(const float u, const float v, const int size, const 
   }
   dt_image_t meta;
   dt_restore_sensor_class_t cls;
-  if(!_denoise_source(&meta, &cls, err)) return FALSE;
+  if(!_denoise_source(imgid, &meta, &cls, err)) return FALSE;
   const gboolean linear = cls != DT_RESTORE_SENSOR_CLASS_BAYER;
   if(_dn.imgid != meta.id || _dn.linear != linear || !_dn.full)
   {
@@ -1321,10 +1552,17 @@ gboolean ai_denoise_preview(const float u, const float v, const int size, const 
   json_builder_set_member_name(b, "height");
   json_builder_add_int_value(b, h);
   // its share of the edited photo, for the client's rectangle
+  int full_w = 0, full_h = 0;
+  if(_s.open && meta.id == _s.imgid)
+  {
+    full_w = _s.pipe.processed_width;
+    full_h = _s.pipe.processed_height;
+  }
+  if(full_w <= 0 || full_h <= 0) dt_image_get_final_size(meta.id, &full_w, &full_h);
   json_builder_set_member_name(b, "rect_w");
-  json_builder_add_double_value(b, _s.pipe.processed_width > 0 ? (double)w / _s.pipe.processed_width : 0.0);
+  json_builder_add_double_value(b, full_w > 0 ? MIN(1.0, (double)w / full_w) : 0.0);
   json_builder_set_member_name(b, "rect_h");
-  json_builder_add_double_value(b, _s.pipe.processed_height > 0 ? (double)h / _s.pipe.processed_height : 0.0);
+  json_builder_add_double_value(b, full_h > 0 ? MIN(1.0, (double)h / full_h) : 0.0);
   return TRUE;
 }
 
@@ -1432,12 +1670,12 @@ void ai_denoise_wait(void)
 // beside it, darktable's default name (neural_restore/output_pattern), or
 // _1, _2... when taken. with a `tag`, the denoise goes to its thread and
 // this replies at once; the DNG's reply then comes with the tag
-gboolean ai_denoise(const float strength, const gint64 tag, JsonBuilder *b, char **err)
+gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err)
 {
   _denoise_job_t *job = g_new0(_denoise_job_t, 1);
   job->tag = tag;
   job->strength = CLAMP(strength, 0.0f, 1.0f);
-  if(!_denoise_source(&job->meta, &job->cls, err))
+  if(!_denoise_source(imgid, &job->meta, &job->cls, err))
   {
     g_free(job);
     return FALSE;

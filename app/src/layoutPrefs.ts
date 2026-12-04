@@ -28,14 +28,14 @@ export function saveLibrary(change: Partial<Library>) {
 // be unavailable, so it is only ever a convenience
 export type PanelKey = "left" | "strip" | "right" | "find";
 export type Layout = { left: boolean; strip: boolean; right: boolean; find: boolean;
-                leftWidth: number; rightWidth: number; findWidth: number; stripHeight: number };
+                leftWidth: number; rightWidth: number; stripHeight: number };
 export const DEFAULT_LAYOUT: Layout = { left: true, strip: true, right: true, find: true,
-                                 leftWidth: 300, rightWidth: 360, findWidth: 360, stripHeight: 150 };
+                                 leftWidth: 300, rightWidth: 360, stripHeight: 150 };
 export function loadLayout(): Layout {
   try {
-    const saved = JSON.parse(settings.get("immage.layout") ?? "{}");
+    const { findWidth: _oldFindWidth, ...saved } = JSON.parse(settings.get("immage.layout") ?? "{}") ?? {};
     const layout = { ...DEFAULT_LAYOUT, ...saved };
-    return { ...layout, find: saved?.find ?? layout.right, findWidth: saved?.findWidth ?? layout.rightWidth };
+    return { ...layout, find: saved.find ?? layout.right };
   } catch {
     return DEFAULT_LAYOUT;
   }

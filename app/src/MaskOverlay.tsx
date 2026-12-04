@@ -6,7 +6,7 @@
 // placeLayers), so a point here is simply a fraction of the image
 import { useEffect, useRef, useState } from "react";
 import { flipMode, isRange, mapPixels, overlayPixels, type Rgb, type Brush, type Ellipse, type Gradient, type Mask, type RangeMap,
-         type Region, type Shape } from "./masks";
+         isPixel, type Region, type Shape } from "./masks";
 
 // parametric is made from the menu at once; picker is its set range picker
 export type MaskTool = "ellipse" | "gradient" | "brush" | "color" | "luminance" | "parametric" | "object" | "depth"
@@ -165,7 +165,7 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   // dragging a handle of the selected shape
   const editShape = (kind: string, s: Shape, from: [number, number], to: [number, number]): Shape => {
     const dx = to[0] - from[0], dy = to[1] - from[1];
-    if (isRange(s) || s.type === "object") return s;
+    if (isRange(s) || isPixel(s) || s.type === "object") return s;
     if (kind === "move" && s.type !== "brush") return { ...s, x: s.x + dx, y: s.y + dy };
     if (kind === "move" && s.type === "brush")
       return { ...s, points: s.points.map(([x, y]) => [x + dx, y + dy] as [number, number]) };
@@ -238,7 +238,7 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   };
 
   const handles = (s: Shape, k: number) => {
-    if (isRange(s) || s.type === "object") return [];
+    if (isRange(s) || isPixel(s) || s.type === "object") return [];
     if (s.type === "ellipse") {
       const a = (s.angle * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
       const cx = s.x * W, cy = s.y * H, rx = s.rx * W, ry = s.ry * W, inner = 1 - s.feather;
@@ -355,7 +355,7 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
              }
              const done = shapes.slice();
              const m = done[d.k];
-             if (d.kind === "move" && m && m.type !== "brush" && !isRange(m) && m.type !== "object") {
+             if (d.kind === "move" && m && m.type !== "brush" && !isRange(m) && !isPixel(m) && m.type !== "object") {
                const [x, y] = onPhoto([m.x, m.y]);
                done[d.k] = { ...m, x, y };
              }

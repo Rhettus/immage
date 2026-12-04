@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { openFind } from './find.mjs';
 import assert from 'node:assert/strict';
 import { click,reveal,inspect,openTool } from '../support/controls.mjs';
 import { panel,textButton,Blocked,openMaskGroup } from '../support/scenario.mjs';
@@ -123,7 +124,7 @@ export async function detailFitDrag(t){
 }
 export async function cameraBody(t){
  if(!['camera-a','camera-b','camera-missing'].includes(t.fixture.name))throw new Blocked('Requires --fixture camera-a (synthetic camera family)');
- await click(t,'.find-button');
+ await openFind(t);
  // the filter rows are in the Find column; Camera body opens its editor beneath its row
  const row='.find-pop #find-row-bodies';
  await until(()=>t.driver.observe(s=>!!document.querySelector(s),row),'Camera body row');
@@ -160,8 +161,8 @@ export async function grainHover(t){
  // the toolbar slides while a panel closes: wait until it stops before the next click,
  // or the click lands on its neighbour (Library)
  const still=async sel=>{let last;await until(async()=>{const b=await t.driver.observe(x=>JSON.stringify(document.querySelector(x)?.getBoundingClientRect()),sel);const ok=b===last;last=b;return ok&&b;},`${sel} stopped moving`);};
- for(const title of ['library panel','filmstrip']){
-  const sel=`button.tool[title="${title}"]`;await still(sel);
+ for(const title of ['left','strip']){
+  const sel=`button.tool[data-panel-toggle="${title}"]`;await still(sel);
   if(await t.driver.observe(x=>document.querySelector(x)?.classList.contains('on'),sel)){await click(t,sel);await until(()=>t.driver.observe(x=>!document.querySelector(x)?.classList.contains('on'),sel),`${title} collapsed`);}
  }
  await still('button.tool.library-toggle');

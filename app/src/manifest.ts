@@ -2178,6 +2178,12 @@ export const panels: Panel[] = [
 export const allControls = panels.flatMap((p) => p.sections.flatMap((s) => s.controls));
 export const controlById = new Map(allControls.map((c) => [c.id, c]));
 export const mapOf = new Map(modules.flatMap((m) => m.controls.map((id) => [id, m] as const)));
+
+// whether a control can be edited for this photo: a converted negative or a
+// film simulation owns some, the session maps others, rawOnly ones need a raw
+export const controlUsable = (c: Control, values: Values, raw: boolean | undefined) =>
+  !((values.neg_on === 1 && NEG_GREYED.has(c.id)) || (values.sf_on === 1 && SF_GREYED.has(c.id)))
+  && mapOf.has(c.id) && !(c.rawOnly && !raw);
 export const mapsFor = (op: string) => modules.filter((m) => m.op === op);
 // every map a control drives: most drive one, the tone mapper's two
 export const mapsWith = (id: string) => modules.filter((m) => m.controls.includes(id));

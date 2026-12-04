@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, FilesReply, FolderReply, KeywordsReply, LibraryImage, SubFolder, ThumbReply};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use crate::AppState;
+use crate::typed_library::{video_candidate, MediaKind};
 use crate::volumes;
 use crate::cache;
 use crate::plugins;
@@ -92,7 +93,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     let Early { known, listing, scope, config } = early;
     if let Some(known) = known {
         let _ = app.emit("folder-progress", json!({ "token": token, "done": 0, "total": 0, "images": [],
-                                                    "known": known }));
+                                                    "known": known, "syncedThumbnails": config.sync_thumbnails }));
     }
     // the copy served this read, or will stand in for it: have the sync catch up
     let mut mirror = listing.zip(scope);
@@ -154,7 +155,8 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                     }
                     let mut batch = Vec::with_capacity(page_images.len());
                     for mut image in page_images {
-                        image.imgid = state.tagged.cached_photo(&image.path, i64::from(image.version));
+                        identify_library_image(&state.tagged, &mut image);
+                        apply_video_metadata(&state.runtime, &mut image);
                         streamed_files.push(image.path.clone());
                         if let Ok(value) = serde_json::to_value(&image) {
                             batch.push(value);
@@ -184,7 +186,8 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                         }
                         let mut batch = Vec::with_capacity(extra.len());
                         for mut image in extra {
-                            image.imgid = state.tagged.cached_photo(&image.path, i64::from(image.version));
+                            identify_library_image(&state.tagged, &mut image);
+                            apply_video_metadata(&state.runtime, &mut image);
                             streamed_files.push(image.path.clone());
                             if let Ok(value) = serde_json::to_value(&image) {
                                 batch.push(value);
@@ -203,6 +206,9 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                         images.extend(overlay.finish(&seen));
                         if let Some(index) = state.search_cache.as_deref() {
                             supplement_morf_folder_metadata(index, &mut images, cancelled);
+                        }
+                        for image in &mut images {
+                            apply_video_metadata(&state.runtime, image);
                         }
                         Ok(Some(Supplied { mapped, images, files: None, cache_write, streamed: false, note }))
                     }
@@ -248,7 +254,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             return Ok(FolderReply { images, unanswered: Vec::new() });
         }
         for mut image in images {
-            image.imgid = state.tagged.cached_photo(&image.path, i64::from(image.version));
+            identify_library_image(&state.tagged, &mut image);
             supplied_files.push(image.path.clone());
             supplied_images.push(serde_json::to_value(image).map_err(|e| e.to_string())?);
         }
@@ -346,6 +352,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         }
         let batch = &files[done..total.min(done + size)];
         let cached_index = state.search_cache.clone();
+        let runtime = state.runtime.clone();
         let cached_listing = listed_cache.clone();
         let candidates = batch.to_vec();
         let (mut cached, list, batch_len) = tauri::async_runtime::spawn_blocking(move || {
@@ -353,7 +360,11 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             let mut cached_mode = None;
             let mut count = 0;
             for path in candidates {
-                let found = cached_folder_metadata(cached_index.as_deref(), &cached_listing, &path);
+                let found = if video_candidate(&path) {
+                    Some(video_row(&runtime, &path).into_iter().collect())
+                } else {
+                    cached_folder_metadata(cached_index.as_deref(), &cached_listing, &path)
+                };
                 let hit = found.is_some();
                 if cached_mode.is_some_and(|mode| mode != hit) { break; }
                 cached_mode = Some(hit); count += 1;
@@ -365,7 +376,11 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         if state.folder_token.load(Ordering::SeqCst) != token { return Err("superseded".into()); }
         for image in &mut cached {
             if let (Some(path), Some(version)) = (image["path"].as_str(), image["version"].as_i64()) {
-                image["imgid"] = json!(state.tagged.cached_photo(path, version));
+                image["imgid"] = json!(if video_candidate(Path::new(path)) {
+                    crate::video::mounted_id(path)
+                } else {
+                    state.tagged.cached_photo(path, version)
+                });
             }
         }
         // Each group is a contiguous hit/miss prefix. The engine's budgeted
@@ -394,7 +409,8 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         // read. Not awaited: a slow cache write never delays folder-progress.
         if let Some(index) = state.search_cache.clone() {
             let listed = listed_cache.clone();
-            let metadata = got.clone();
+            let mut metadata = got.clone();
+            metadata.extend(cached.iter().filter(|row| row["media_kind"] == "video").cloned());
             let handle = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 if handle.state::<AppState>().folder_token.load(Ordering::SeqCst) == token {
@@ -566,6 +582,10 @@ fn mirror_supplied(handle: &AppHandle, listing: crate::morf_mirror::MirrorListin
     if let Some(index) = state.search_cache.as_deref() {
         supplement_morf_folder_metadata(index, &mut images, cancelled);
     }
+    for image in &mut images {
+        if cancelled() { break; }
+        apply_video_metadata(&state.runtime, image);
+    }
     Supplied { mapped: scope, images, files: None, cache_write: None, streamed: false,
                note: Some(SourceNote { local_copy, synced_at }) }
 }
@@ -610,7 +630,9 @@ pub(crate) fn supplement_morf_metadata(image: &mut LibraryImage, cached: &Librar
     if image.path != cached.path || image.version != cached.version || image.filename != cached.filename {
         return;
     }
-    (image.width, image.height) = (cached.width, cached.height);
+    if cached.width > 0 && cached.height > 0 {
+        (image.width, image.height) = (cached.width, cached.height);
+    }
     let (target, source) = (&mut image.exif, &cached.exif);
     target.focus_distance = source.focus_distance.clone();
     target.crop_factor = source.crop_factor.clone();
@@ -618,7 +640,9 @@ pub(crate) fn supplement_morf_metadata(image: &mut LibraryImage, cached: &Librar
     target.flash.clone_from(&source.flash);
     target.exposure_program.clone_from(&source.exposure_program);
     target.metering_mode.clone_from(&source.metering_mode);
-    (target.file_width, target.file_height) = (source.file_width, source.file_height);
+    if target.file_width == 0 || target.file_height == 0 {
+        (target.file_width, target.file_height) = (source.file_width, source.file_height);
+    }
     (target.sensor_width, target.sensor_height) = (source.sensor_width, source.sensor_height);
 }
 
@@ -968,6 +992,87 @@ impl Progress {
     }
 }
 
+pub(crate) fn library_candidate(path: &Path) -> bool {
+    video_candidate(path) || photo_candidate(path)
+}
+
+pub(crate) fn identify_library_image(engine: &crate::engine::Tagged, image: &mut LibraryImage) {
+    if image.media_kind == Some(MediaKind::Video) || video_candidate(Path::new(&image.path)) {
+        image.media_kind = Some(MediaKind::Video);
+        image.imgid = crate::video::mounted_id(&image.path);
+    } else {
+        image.imgid = engine.cached_photo(&image.path, i64::from(image.version));
+    }
+}
+
+pub(crate) fn apply_video_metadata(runtime: &Path, image: &mut LibraryImage) {
+    if image.media_kind != Some(MediaKind::Video) {
+        return;
+    }
+    crate::video::mounted_id(&image.path);
+    let marks = crate::video::mounted_metadata(runtime, Path::new(&image.path),
+        crate::video::VideoMetadata {
+            rating: image.rating, rejected: image.rejected, labels: image.labels,
+            keywords: image.keywords.clone(),
+        });
+    image.rating = marks.rating;
+    image.rejected = marks.rejected;
+    image.labels = marks.labels;
+    image.keywords = marks.keywords;
+}
+
+fn video_override(marks: &crate::video::VideoMetadata) -> crate::mirror_overrides::FieldOverride {
+    crate::mirror_overrides::FieldOverride {
+        rating: Some(marks.rating), rejected: Some(marks.rejected), labels: Some(marks.labels),
+        keywords: Some(marks.keywords.clone()), ..Default::default()
+    }
+}
+
+pub(crate) fn with_video_mirror_overrides(
+    runtime: &Path,
+    config: &crate::morf_photo::Config,
+    mut overrides: crate::mirror_overrides::Overrides,
+) -> crate::mirror_overrides::Overrides {
+    for (path, marks) in crate::video::mounted_fallbacks(runtime) {
+        if let Ok(server) = config.server_folder(&path) {
+            overrides.note_fields(&server, 0, video_override(&marks), Instant::now());
+        }
+    }
+    overrides
+}
+
+pub(crate) fn refresh_video_search_metadata(app: &AppHandle, path: &Path, marks: &crate::video::VideoMetadata) {
+    let state = app.state::<AppState>();
+    let config = crate::morf_photo::load(&state.runtime);
+    state.mirror.fields_changed(&config, path, 0, video_override(marks));
+    if !volumes::answering(path) { return; }
+    let Some(mut row) = video_row(&state.runtime, path) else { return };
+    row["rating"] = json!(marks.rating);
+    row["rejected"] = json!(marks.rejected);
+    row["labels"] = json!(marks.labels);
+    row["keywords"] = json!(marks.keywords);
+    index_imported_metadata(state.search_cache.as_deref(), &Mutex::new(cache::Listed::default()), &[row]);
+}
+
+// Collect only library metadata. The decoder opens the original on demand.
+pub(crate) fn video_row(runtime: &Path, path: &Path) -> Option<Value> {
+    let filename = path.file_name()?.to_str()?;
+    let path_text = path.to_str()?;
+    let stat = volumes::answering(path).then(|| std::fs::metadata(path).ok()).flatten();
+    let file_datetime = stat.as_ref().and_then(|m| m.modified().ok()).map(|modified| chrono::DateTime::<chrono::Local>::from(modified).format("%Y:%m:%d %H:%M:%S").to_string())
+        .unwrap_or_default();
+    let marks = crate::video::mounted_metadata(runtime, path, crate::video::VideoMetadata::default());
+    Some(json!({
+        "imgid": 0, "media_kind": "video", "path": path_text, "filename": filename,
+        "video_fingerprint": stat.as_ref().map(cache::stamp),
+        "rating": marks.rating, "rejected": marks.rejected, "labels": marks.labels, "keywords": marks.keywords,
+        "edited": false, "width": 0, "height": 0, "location": null, "version": 0, "copy": false,
+        "exif": { "maker": "", "model": "", "lens": "", "exposure": 0, "aperture": 0, "iso": 0,
+            "focal_length": 0, "exposure_bias": 0, "focus_distance": 0, "datetime": "",
+            "file_datetime": file_datetime }
+    }))
+}
+
 // Candidate formats from darktable/data/supported_extensions.cmake and the
 // optional readers in darktable/src/CMakeLists.txt. Keep the optional formats
 // here too: the engine still decides whether this build can decode a photo.
@@ -1019,7 +1124,7 @@ fn folder_files(dir: &Path, recursive: bool, skip: &HashSet<PathBuf>, out: &mut 
             continue;
         }
         stamps.push((p.clone(), e.stamp));
-        if photo_candidate(&p) {
+        if library_candidate(&p) {
             files.push((name, p));
         }
     }
@@ -1068,6 +1173,42 @@ pub(crate) async fn path_kind(path: String) -> Option<&'static str> {
         let p = std::fs::canonicalize(&path).ok()?;
         if p.is_dir() { Some("dir") } else if p.is_file() { Some("file") } else { None }
     }).await.ok().flatten()
+}
+
+// starts a system drag of the original files out of the window, to drop into
+// another application. a sync command on purpose: GTK (Linux) and AppKit
+// (macOS) must start a drag on the main thread, which is the event loop that
+// runs it. it only hands the paths over (no file or database work, no lock),
+// so it returns at once; the drag itself runs on after it returns. "drag-out-done"
+// is emitted when the drop happens or the drag is cancelled
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| p.is_absolute()).collect();
+    if files.is_empty() {
+        return Err("no files to drag".into());
+    }
+    let app = window.app_handle().clone();
+    // the drag's picture: a small icon, as the originals can be raw files the
+    // toolkit cannot draw
+    let image = drag::Image::Raw(include_bytes!("../icons/64x64.png").to_vec());
+    let done = move |_: drag::DragResult, _: drag::CursorPosition| {
+        let _ = app.emit("drag-out-done", ());
+    };
+    #[cfg(target_os = "linux")]
+    let target = window.gtk_window().map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "linux"))]
+    let target = &window;
+    drag::start_drag(
+        #[cfg(target_os = "linux")]
+        &target,
+        #[cfg(not(target_os = "linux"))]
+        target,
+        drag::DragItem::Files(files),
+        image,
+        done,
+        drag::Options::default(),
+    ).map_err(|e| e.to_string())
 }
 
 // rejected photos to the system's Trash. the engine, not the client, says
@@ -1509,24 +1650,30 @@ pub(crate) async fn thumb_cached(state: State<'_, AppState>, caches: State<'_, C
 // may be of the photo as it was. thumb_cached() is the one to trust
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn thumb_known(caches: State<'_, Caches>, path: String, version: i64, size: u32) -> Result<bindings::Frame, String> {
+pub(crate) async fn thumb_known(state: State<'_, AppState>, caches: State<'_, Caches>,
+    path: String, version: i64, size: u32, morfphoto: Option<bool>) -> Result<bindings::Frame, String> {
     let thumbs = caches.thumbs.clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || thumbs.read_known(Path::new(&path), version, size))
-        .await.map_err(|e| e.to_string())?;
+    let offline = caches.morfphoto_offline.clone();
+    let runtime = state.runtime.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        if version == 0 && morfphoto.unwrap_or(false) {
+            if let Some(jpeg) = crate::morf_photo::load(&runtime).offline_thumbnail(path, &offline) {
+                return Some(jpeg);
+            }
+        }
+        thumbs.read_known(path, version, size)
+    }).await.map_err(|e| e.to_string())?;
     Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
 }
 
-// Preferences' size limits for the caches, in bytes; lowering one evicts at once
+// Preferences' shared disk cache limit, in bytes
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cache_limits(caches: State<'_, Caches>, limits: cache::Limits) -> Result<(), String> {
-    let list = [(caches.thumbs.clone(), limits.thumbs), (caches.immich_thumbs.clone(), limits.immich_thumbs),
-                (caches.immich_originals.clone(), limits.immich_originals)];
-    tauri::async_runtime::spawn_blocking(move || {
-        for (c, l) in list {
-            c.set_limit(l);
-        }
-    }).await.map_err(|e| e.to_string())
+    let thumbs = caches.thumbs.clone();
+    tauri::async_runtime::spawn_blocking(move || thumbs.set_limit(limits.total))
+        .await.map_err(|e| e.to_string())
 }
 
 // how much each cache holds, in bytes
@@ -1534,25 +1681,42 @@ pub(crate) async fn cache_limits(caches: State<'_, Caches>, limits: cache::Limit
 #[specta::specta]
 pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usage, String> {
     let (a, b, c) = (caches.thumbs.clone(), caches.immich_thumbs.clone(), caches.immich_originals.clone());
+    let offline = caches.morfphoto_offline.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (thumbs, thumbs_edited) = a.usage_split();
-        cache::Usage { thumbs, thumbs_edited, immich_thumbs: b.usage(), immich_originals: c.usage() }
+        let morfphoto_thumbs = offline.usage();
+        cache::Usage {
+            thumbs: thumbs + morfphoto_thumbs,
+            thumbs_edited,
+            morfphoto_thumbs,
+            immich_thumbs: b.usage(),
+            immich_originals: c.usage(),
+        }
     }).await.map_err(|e| e.to_string())
 }
 
-// empties one cache ("thumbs", "immichThumbs" or "immichOriginals"); an
-// edited original stays
+// Clear the shared disk cache and morfPhoto thumbnails. Edited originals stay.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn cache_clear(caches: State<'_, Caches>, which: String) -> Result<(), String> {
-    let c = caches.by_name(&which).ok_or_else(|| format!("no cache {which}"))?.clone();
-    let morf = (which == "thumbs").then(|| caches.morfphoto_thumbs.clone());
+pub(crate) async fn cache_clear(state: State<'_, AppState>, caches: State<'_, Caches>, which: String) -> Result<(), String> {
+    let mut clear = if which == "all" {
+        vec![caches.thumbs.clone(), caches.immich_thumbs.clone(), caches.immich_originals.clone()]
+    } else {
+        vec![caches.by_name(&which).ok_or_else(|| format!("no cache {which}"))?.clone()]
+    };
+    let clear_morfphoto = matches!(which.as_str(), "all" | "thumbs");
+    if clear_morfphoto {
+        clear.extend([caches.morfphoto_thumbs.clone(), caches.morfphoto_offline.clone()]);
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        c.clear();
-        if let Some(morf) = morf {
-            morf.clear();
+        for cache in clear {
+            cache.clear();
         }
-    }).await.map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?;
+    if clear_morfphoto {
+        state.mirror.kick();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1688,6 +1852,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let config = crate::morf_photo::Config {
             enabled: false,
+            sync_thumbnails: false,
             server_path: "/srv/photos/".into(),
             local_path: temp.path().to_str().unwrap().into(),
             ..crate::morf_photo::Config::default()
@@ -1795,6 +1960,20 @@ mod tests {
         let root = PathBuf::from("share");
         assert!(!visible_morf_path(&root.join("nested/2026/a.raw"), &root,
             &HashSet::from([root.join("nested")])));
+    }
+
+    #[test]
+    fn video_candidates_are_library_items_without_darktable_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Clip.Mp4");
+        std::fs::write(&path, b"test fixture").unwrap();
+        assert!(library_candidate(&path));
+        assert!(!photo_candidate(&path));
+        let first: LibraryImage = serde_json::from_value(video_row(dir.path(), &path).unwrap()).unwrap();
+        assert_eq!(first.filename, "Clip.Mp4");
+        assert!(first.media_kind == Some(MediaKind::Video));
+        assert!(!first.exif.file_datetime.is_empty());
+        assert_eq!(crate::search_filters::kind(&first.filename), "VIDEO");
     }
 
     #[test]
@@ -1952,7 +2131,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         // Files in the current folder come first. Then folders are traversed
         // in case-insensitive name order (link, Photos Library, sub).
-        let mut want = vec!["A.CR3", "b.jpg"];
+        let mut want = vec!["A.CR3", "b.jpg", "movie.mp4"];
         if cfg!(unix) {
             want.push("link/c.jpg");
         }
@@ -2076,6 +2255,7 @@ mod tests {
         use crate::mirror_overrides::{FieldOverride, Overrides};
         let config = crate::morf_photo::Config {
             enabled: true,
+            sync_thumbnails: false,
             url: "http://nas.example:8080".into(),
             server_path: "/photos/".into(),
             local_path: "/mnt/photos".into(),

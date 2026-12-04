@@ -24,6 +24,7 @@ use std::{
 };
 
 pub(crate) const SETTINGS: &str = "native.morfphoto";
+pub(crate) const SYNC_THUMBNAILS: &str = "native.morfphoto.syncThumbnails";
 pub(crate) const PAGE_SIZE: usize = 500;
 pub(crate) const MAX_PAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_INDEX_STATUS_BYTES: u64 = 65536;
@@ -68,9 +69,24 @@ struct CachedSubfolders {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Config {
     pub enabled: bool,
+    #[serde(default)]
+    pub sync_thumbnails: bool,
     pub url: String,
     pub server_path: String,
     pub local_path: String,
+}
+
+pub(crate) fn offline_thumbnail_name(scope: &str, server_path: &str) -> String {
+    format!("{}.thumb", sha256_hex(&format!("{scope}\0{server_path}")))
+}
+
+// Older RAW previews can be sideways even when their source metadata is unchanged.
+pub(crate) fn offline_thumbnail_stamp(server_path: &str, key: &str) -> String {
+    let mut stamp = sha256_hex(key);
+    if crate::search_filters::is_raw_file(server_path) {
+        stamp.replace_range(..1, "r");
+    }
+    stamp
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -136,23 +152,31 @@ impl CatalogCacheWrite {
 }
 
 pub(crate) fn load(runtime: &Path) -> Config {
-    crate::settings::read_key(runtime, SETTINGS)
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+    let Some(settings) = crate::settings::read_persisted(runtime) else {
+        return Config::default();
+    };
+    let mut config: Config = settings.get(SETTINGS)
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
+    // Older settings stored the thumbnail preference with the connection.
+    if let Some(enabled) = settings.get(SYNC_THUMBNAILS).and_then(|raw| raw.parse().ok()) {
+        config.sync_thumbnails = enabled;
+    }
+    config
 }
 
 pub(crate) fn entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new("app.immage", "morfphoto-api-key")
-        .map_err(|_| "morfPhoto keychain is unavailable".into())
+        .map_err(|_| "Immage Accelerator keychain is unavailable".into())
 }
 
 pub(crate) fn credential(entry: &keyring::Entry) -> Result<Option<Credential>, String> {
     match entry.get_password() {
         Ok(raw) => serde_json::from_str(&raw)
             .map(Some)
-            .map_err(|_| "Invalid morfPhoto keychain entry".into()),
+            .map_err(|_| "Invalid Immage Accelerator keychain entry".into()),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(_) => Err("morfPhoto keychain is unavailable".into()),
+        Err(_) => Err("Immage Accelerator keychain is unavailable".into()),
     }
 }
 
@@ -184,7 +208,7 @@ fn http_client() -> Result<&'static Client, String> {
                 .pool_max_idle_per_host(8)
                 .tcp_nodelay(true)
                 .build()
-                .map_err(|_| "Could not create morfPhoto client".to_string())
+                .map_err(|_| "Could not create Immage Accelerator client".to_string())
         })
         .as_ref()
         .map_err(Clone::clone)
@@ -197,10 +221,10 @@ fn subfolder_cache() -> &'static Mutex<SubfolderCacheState> {
 fn build_auth_header(key: &str) -> Result<HeaderValue, String> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
-        return Err("morfPhoto API key is required".into());
+        return Err("Immage Accelerator API key is required".into());
     }
     let mut auth = HeaderValue::from_str(&format!("Bearer {trimmed}"))
-        .map_err(|_| "Invalid morfPhoto API key")?;
+        .map_err(|_| "Invalid Immage Accelerator API key")?;
     auth.set_sensitive(true);
     Ok(auth)
 }
@@ -208,7 +232,7 @@ fn build_auth_header(key: &str) -> Result<HeaderValue, String> {
 fn load_fresh_credential(origin: &str) -> Result<Credential, String> {
     let found = credential(&entry()?)?
         .filter(|value| value.origin == origin)
-        .ok_or("morfPhoto API key is required for this server")?;
+        .ok_or("Immage Accelerator API key is required for this server")?;
     if let Ok(mut guard) = CREDENTIAL_CACHE.lock() {
         *guard = Some(found.clone());
     }
@@ -241,9 +265,9 @@ pub(crate) fn read_response_body(
     } else {
         response.take(limit + 1).read_to_end(&mut body)
     };
-    read_result.map_err(|_| "Could not read morfPhoto response".to_string())?;
+    read_result.map_err(|_| "Could not read Immage Accelerator response".to_string())?;
     if body.len() as u64 > limit {
-        return Err("morfPhoto response exceeded its size limit".into());
+        return Err("Immage Accelerator response exceeded its size limit".into());
     }
     Ok(body)
 }
@@ -256,7 +280,7 @@ pub(crate) fn encode_plus_query(url: &mut Url) {
     }
 }
 
-fn sha256_hex(input: &str) -> String {
+pub(crate) fn sha256_hex(input: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(input.as_bytes());
     hasher
@@ -352,9 +376,16 @@ fn clean_server(path: &str) -> bool {
         && !path.split('/').any(|part| part == "." || part == "..")
 }
 
+/// The query of a "Show more like this" search: a photo's embedding, and the
+/// server path of the photo to leave out.
+pub(crate) struct SeedQuery<'a> {
+    pub vector: &'a [f32],
+    pub exclude_path: Option<&'a str>,
+}
+
 impl Config {
     pub(crate) fn endpoint(&self) -> Result<Url, String> {
-        let mut url = Url::parse(self.url.trim()).map_err(|_| "Invalid morfPhoto server URL")?;
+        let mut url = Url::parse(self.url.trim()).map_err(|_| "Invalid Immage Accelerator server URL")?;
         if !matches!(url.scheme(), "https" | "http")
             || url.host().is_none()
             || !url.username().is_empty()
@@ -362,10 +393,10 @@ impl Config {
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err("Invalid morfPhoto server URL".into());
+            return Err("Invalid Immage Accelerator server URL".into());
         }
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto server URL")?
+            .map_err(|_| "Invalid Immage Accelerator server URL")?
             .pop_if_empty()
             .extend(["api", "v1", "library"]);
         Ok(url)
@@ -383,13 +414,13 @@ impl Config {
     pub(crate) fn validate_mapping(&self) -> Result<(), String> {
         if !clean_server(self.server_path.trim()) || !clean_local(Path::new(self.local_path.trim()))
         {
-            return Err("morfPhoto requires absolute server and local paths".into());
+            return Err("Immage Accelerator requires absolute server and local paths".into());
         }
         Ok(())
     }
 
     // the configured local folder, with no mount-table or server check: what
-    // morfPhoto owns for local background work even while its server is down
+    // Immage Accelerator owns for local background work even while its server is down
     pub(crate) fn configured_root(&self) -> Option<PathBuf> {
         (self.enabled && self.validate_mapping().is_ok()).then(|| PathBuf::from(self.local_path.trim()))
     }
@@ -428,15 +459,15 @@ impl Config {
     pub(crate) fn server_folder(&self, path: &Path) -> Result<String, String> {
         let relative = path
             .strip_prefix(self.local_path.trim())
-            .map_err(|_| "Folder is outside the morfPhoto mount")?;
+            .map_err(|_| "Folder is outside the Immage Accelerator mount")?;
         let mut server = self.server_path.trim().trim_end_matches('/').to_owned();
         for part in relative.components() {
             let Component::Normal(name) = part else {
-                return Err("Invalid morfPhoto folder path".into());
+                return Err("Invalid Immage Accelerator folder path".into());
             };
-            let name = name.to_str().ok_or("Invalid morfPhoto folder name")?;
+            let name = name.to_str().ok_or("Invalid Immage Accelerator folder name")?;
             if name.contains(['\\', '\0']) {
-                return Err("Invalid morfPhoto folder name".into());
+                return Err("Invalid Immage Accelerator folder name".into());
             }
             server.push('/');
             server.push_str(name);
@@ -518,16 +549,6 @@ impl Config {
         Ok(())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn thumbnail(&self, path: &Path) -> Option<Vec<u8>> {
-        if !self.covers(path) {
-            return None;
-        }
-        let server_path = self.server_folder(path).ok()?;
-        let mut api = self.client(None).ok()?;
-        api.thumbnail(&server_path)
-    }
-
     pub(crate) fn thumbnail_cached(&self, path: &Path, cache: &DiskCache) -> Option<Vec<u8>> {
         if !self.covers(path) {
             return None;
@@ -536,15 +557,59 @@ impl Config {
         self.thumbnail_cached_with_api(path, cache, &mut api)
     }
 
+    pub(crate) fn thumbnail_variant(&self, path: &Path, cache: &DiskCache, edge: u32) -> Option<Vec<u8>> {
+        if !matches!(edge, 800 | 1600 | 2400) || !(self.covers(path) || self.covers_local_copy(path)) {
+            return None;
+        }
+        let mut api = self.client(None).ok()?;
+        self.thumbnail_cached_at_size(path, cache, &mut api, Some(edge))
+    }
+
+    pub(crate) fn offline_thumbnail_scope(&self) -> Option<String> {
+        let endpoint = self.endpoint().ok()?;
+        Some(format!("{endpoint}\0{}", self.server_root()))
+    }
+
+    pub(crate) fn offline_thumbnail(&self, path: &Path, cache: &DiskCache) -> Option<Vec<u8>> {
+        if !(self.enabled && self.sync_thumbnails && clean_local(path)) {
+            return None;
+        }
+        let scope = self.offline_thumbnail_scope()?;
+        let server_path = self.server_folder(path).ok()?;
+        let mut bytes = cache.read(&offline_thumbnail_name(&scope, &server_path))?;
+        if crate::search_filters::is_raw_file(&server_path) && !bytes.starts_with(b"r") {
+            return None;
+        }
+        let jpeg = bytes.get(64..)?;
+        if !jpeg.starts_with(&[0xff, 0xd8]) {
+            return None;
+        }
+        bytes.drain(..64);
+        Some(bytes)
+    }
+
     fn thumbnail_cached_with_api(
         &self,
         path: &Path,
         cache: &DiskCache,
         api: &mut Api,
     ) -> Option<Vec<u8>> {
+        self.thumbnail_cached_at_size(path, cache, api, None)
+    }
+
+    fn thumbnail_cached_at_size(
+        &self,
+        path: &Path,
+        cache: &DiskCache,
+        api: &mut Api,
+        edge: Option<u32>,
+    ) -> Option<Vec<u8>> {
         let server_path = self.server_folder(path).ok()?;
         let origin = self.origin().ok()?;
-        let stem = sha256_hex(&format!("{origin}\0{server_path}"));
+        let stem = match edge {
+            Some(edge) => sha256_hex(&format!("{origin}\0{server_path}\0{edge}")),
+            None => sha256_hex(&format!("{origin}\0{server_path}")),
+        };
         let jpg_name = format!("{stem}.jpg");
         let etag_name = format!("{stem}.etag");
         let cached_jpg = cache.read(&jpg_name);
@@ -554,7 +619,7 @@ impl Config {
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
         let send_etag = cached_jpg.as_ref().and(cached_etag.as_deref());
-        match api.thumbnail_with_etag(&server_path, send_etag)? {
+        match api.thumbnail_at_size(&server_path, send_etag, edge)? {
             ThumbnailOutcome::NotModified | ThumbnailOutcome::Unreachable => cached_jpg,
             ThumbnailOutcome::Ok { bytes, etag } => {
                 let _ = cache.write(&jpg_name, &bytes);
@@ -564,17 +629,6 @@ impl Config {
                 Some(bytes)
             }
         }
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn list(
-        &self,
-        path: &Path,
-        recursive: bool,
-        cancelled: impl Fn() -> bool + Sync,
-    ) -> Result<Vec<LibraryImage>, String> {
-        let (images, _) = self.list_streaming(None, path, recursive, cancelled, |_, _, _| {})?;
-        Ok(images)
     }
 
     pub(crate) fn list_cached(
@@ -610,16 +664,16 @@ impl Config {
         let mut page_images = Vec::new();
         for item in items {
             if !seen.insert(item.path.clone()) {
-                return Err("Duplicate morfPhoto path in listing".into());
+                return Err("Duplicate Immage Accelerator path in listing".into());
             }
             let mapped = self.local_file(&item.path)?;
             if !mapped.starts_with(path) || (!recursive && mapped.parent() != Some(path)) {
                 if folder.is_none() {
                     continue;
                 }
-                return Err("morfPhoto returned a path outside the requested folder".into());
+                return Err("Immage Accelerator returned a path outside the requested folder".into());
             }
-            if !crate::library_cmds::photo_candidate(&mapped) {
+            if !crate::library_cmds::library_candidate(&mapped) {
                 continue;
             }
             page_images.extend(item.images(&mapped)?);
@@ -654,7 +708,7 @@ impl Config {
         let deadline = started + LIST_TIMEOUT;
         let failure = |page: usize, reason: String| {
             format!(
-                "morfPhoto catalog page {page} after {} ms (recursive={recursive}): {reason}",
+                "Immage Accelerator catalog page {page} after {} ms (recursive={recursive}): {reason}",
                 started.elapsed().as_millis()
             )
         };
@@ -663,7 +717,7 @@ impl Config {
             .saturating_duration_since(Instant::now())
             .min(REQUEST_TIMEOUT);
         if timeout.is_zero() {
-            return Err(failure(1, "morfPhoto listing timed out".into()));
+            return Err(failure(1, "Immage Accelerator listing timed out".into()));
         }
 
         let (page1, etag1, rev1) = match api
@@ -685,7 +739,7 @@ impl Config {
 
         if let Some(total) = page1.total {
             if page1.items.len() != total.min(PAGE_SIZE) {
-                return Err(failure(1, "morfPhoto listing changed during pagination".into()));
+                return Err(failure(1, "Immage Accelerator listing changed during pagination".into()));
             }
         }
 
@@ -723,7 +777,7 @@ impl Config {
                     .saturating_duration_since(Instant::now())
                     .min(REQUEST_TIMEOUT);
                 if timeout.is_zero() {
-                    return Err(failure(2, "morfPhoto listing timed out".into()));
+                    return Err(failure(2, "Immage Accelerator listing timed out".into()));
                 }
                 let (page2, rev2) = match api
                     .page(folder, recursive, None, 2, PAGE_SIZE, timeout)
@@ -740,7 +794,7 @@ impl Config {
                 {
                     return Err(failure(
                         2,
-                        "morfPhoto listing changed during pagination".into(),
+                        "Immage Accelerator listing changed during pagination".into(),
                     ));
                 }
                 let page2_images = self
@@ -749,7 +803,7 @@ impl Config {
                 if seen.len() != total {
                     return Err(failure(
                         2,
-                        "morfPhoto listing changed during pagination".into(),
+                        "Immage Accelerator listing changed during pagination".into(),
                     ));
                 }
                 on_page(page2_images.clone(), seen.len(), Some(total));
@@ -789,7 +843,7 @@ impl Config {
                             abort.store(true, Ordering::Release);
                             let _ = tx.send(Err(failure(
                                 page_num,
-                                "morfPhoto listing timed out".into(),
+                                "Immage Accelerator listing timed out".into(),
                             )));
                             break;
                         }
@@ -844,7 +898,7 @@ impl Config {
                                 abort.store(true, Ordering::Release);
                                 return Err(failure(
                                     page_num,
-                                    "morfPhoto listing changed during pagination".into(),
+                                    "Immage Accelerator listing changed during pagination".into(),
                                 ));
                             }
                             let page_images = self
@@ -864,7 +918,7 @@ impl Config {
                         Err(mpsc::RecvTimeoutError::Timeout) => {
                             if Instant::now() >= deadline {
                                 abort.store(true, Ordering::Release);
-                                return Err(failure(2, "morfPhoto listing timed out".into()));
+                                return Err(failure(2, "Immage Accelerator listing timed out".into()));
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -872,7 +926,7 @@ impl Config {
                                 abort.store(true, Ordering::Release);
                                 return Err(failure(
                                     received_pages + 2,
-                                    "morfPhoto listing stopped unexpectedly".into(),
+                                    "Immage Accelerator listing stopped unexpectedly".into(),
                                 ));
                             }
                             break;
@@ -885,7 +939,7 @@ impl Config {
             if seen.len() != total {
                 return Err(failure(
                     total_pages,
-                    "morfPhoto listing changed during pagination".into(),
+                    "Immage Accelerator listing changed during pagination".into(),
                 ));
             }
             let all_images: Vec<LibraryImage> =
@@ -906,7 +960,7 @@ impl Config {
                 return Ok((all_images, write));
             }
             let Some(cursor) = next_cursor.take() else {
-                return Err(failure(page_num, "Invalid morfPhoto pagination".into()));
+                return Err(failure(page_num, "Invalid Immage Accelerator pagination".into()));
             };
             if cancelled() {
                 return Err("cancelled".into());
@@ -915,7 +969,7 @@ impl Config {
                 .saturating_duration_since(Instant::now())
                 .min(REQUEST_TIMEOUT);
             if timeout.is_zero() {
-                return Err(failure(page_num, "morfPhoto listing timed out".into()));
+                return Err(failure(page_num, "Immage Accelerator listing timed out".into()));
             }
             let (reply, rev) = api
                 .cursor_page(folder, recursive, &cursor, PAGE_SIZE, timeout)
@@ -923,7 +977,7 @@ impl Config {
             if rev1.is_some() && rev != rev1 {
                 return Err(failure(
                     page_num,
-                    "morfPhoto listing changed during pagination".into(),
+                    "Immage Accelerator listing changed during pagination".into(),
                 ));
             }
             let page_images = self
@@ -934,7 +988,7 @@ impl Config {
             has_more = reply.has_more;
             next_cursor = reply.next_cursor;
         }
-        Err("morfPhoto listing exceeded its page limit".into())
+        Err("Immage Accelerator listing exceeded its page limit".into())
     }
 
     pub(crate) fn subfolders(&self, path: &Path) -> Result<Vec<(PathBuf, bool)>, String> {
@@ -980,7 +1034,7 @@ impl Config {
 
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto endpoint")?
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
             .push("subfolders");
         url.query_pairs_mut()
             .append_pair("folder_path", &server_folder);
@@ -1028,7 +1082,7 @@ impl Config {
             .map(|folder| {
                 let mapped = self.local_file(&folder.path)?;
                 if mapped.parent() != Some(path) {
-                    return Err("morfPhoto returned a folder outside the requested parent".into());
+                    return Err("Immage Accelerator returned a folder outside the requested parent".into());
                 }
                 Ok((mapped, folder.has_children))
             })
@@ -1068,10 +1122,49 @@ impl Config {
         self.metrics_with_api(&mut api)
     }
 
+    pub(crate) fn rescan(&self) -> Result<bool, String> {
+        let mut api = self.client(None)?;
+        self.rescan_with_api(&mut api)
+    }
+
+    fn rescan_with_api(&self, api: &mut Api) -> Result<bool, String> {
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["index"]);
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .post(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .header(CONTENT_TYPE, "application/json")
+                    .timeout(REQUEST_TIMEOUT)
+                    .json(&json!({ "mode": "full" }))
+            })
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "Immage Accelerator rescan request timed out"
+                } else {
+                    "Could not reach Immage Accelerator to start a rescan"
+                }
+            })?;
+        if response.status() == StatusCode::CONFLICT {
+            return Ok(false);
+        }
+        if !response.status().is_success() {
+            return Err(format!(
+                "Immage Accelerator could not start a rescan (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+        Ok(true)
+    }
+
     fn metrics_with_api(&self, api: &mut Api) -> Result<Value, String> {
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto endpoint")?
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
             .pop()
             .extend(["index", "status"]);
         let response = api
@@ -1083,33 +1176,101 @@ impl Config {
                     .timeout(REQUEST_TIMEOUT)
             })
             .and_then(|response| response.error_for_status())
-            .map_err(|_| "morfPhoto index status unavailable")?;
+            .map_err(|_| "Immage Accelerator index status unavailable")?;
         let body = read_response_body(response, MAX_INDEX_STATUS_BYTES)
-            .map_err(|_| "Invalid morfPhoto index status")?;
-        serde_json::from_slice(&body).map_err(|_| "Invalid morfPhoto index status".into())
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn catalog_revision(&self) -> Result<Option<String>, String> {
-        let mut api = self.client(None)?;
-        self.catalog_revision_with_api(&mut api)
-    }
-
-    #[allow(dead_code)]
-    fn catalog_revision_with_api(&self, api: &mut Api) -> Result<Option<String>, String> {
-        let metrics = self.metrics_with_api(api)?;
-        Ok(metrics
-            .get("catalog_revision")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned))
+            .map_err(|_| "Invalid Immage Accelerator index status")?;
+        serde_json::from_slice(&body).map_err(|_| "Invalid Immage Accelerator index status".into())
     }
 
     pub(crate) fn semantic(
         &self,
         folder: &Path,
         args: &crate::local_search::LocalSearchArgs,
+    ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
+        self.semantic_with_api(folder, args, &mut self.client(None)?)
+    }
+
+    /// Rank the folder's photos by a query vector ("Show more like this"),
+    /// leaving `seed.exclude_path` out. Only for a server that took the vector
+    /// (`morf_photo_semantic_vector`): an older one would read the missing text
+    /// as an empty query.
+    pub(crate) fn semantic_seeded(
+        &self,
+        folder: &Path,
+        args: &crate::local_search::LocalSearchArgs,
+        seed: &SeedQuery,
+    ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
+        self.semantic_inner(folder, args, Some(seed), &mut self.client(None)?)
+    }
+
+    /// The stored embedding of a photo on the server, to rank by when the local
+    /// index has none. `None` when the server cannot give one: it is too old or
+    /// embeds with another model, or has not analyzed the photo.
+    pub(crate) fn seed_embedding(&self, seed: &Path, metrics: &Value) -> Result<Option<Vec<f32>>, String> {
+        self.seed_embedding_with_api(seed, metrics, &mut self.client(None)?)
+    }
+
+    fn seed_embedding_with_api(
+        &self,
+        seed: &Path,
+        metrics: &Value,
+        api: &mut Api,
+    ) -> Result<Option<Vec<f32>>, String> {
+        #[derive(Deserialize)]
+        struct Reply {
+            vector: Vec<f32>,
+            model_revision: String,
+        }
+        if !crate::clip_providers::morf_photo_semantic_vector(metrics) {
+            return Ok(None);
+        }
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["search", "embedding"]);
+        let payload = json!({ "path": self.server_folder(seed)? });
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .post(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .timeout(REQUEST_TIMEOUT)
+                    .json(&payload)
+            })
+            .map_err(|_| "Immage Accelerator embedding request failed")?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let body = read_response_body(response, 64 * 1024).unwrap_or_default();
+            if String::from_utf8_lossy(&body).contains("seed-not-indexed") {
+                return Ok(None);
+            }
+            return Err(format!("HTTP {status}"));
+        }
+        let body = read_response_body(response, MAX_PAGE_BYTES)?;
+        let reply: Reply = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+        if reply.model_revision != crate::clip_models::REVISION {
+            return Ok(None);
+        }
+        crate::local_search::validate_vector(&reply.vector)?;
+        Ok(Some(reply.vector))
+    }
+
+    fn semantic_with_api(
+        &self,
+        folder: &Path,
+        args: &crate::local_search::LocalSearchArgs,
+        api: &mut Api,
+    ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
+        self.semantic_inner(folder, args, None, api)
+    }
+
+    fn semantic_inner(
+        &self,
+        folder: &Path,
+        args: &crate::local_search::LocalSearchArgs,
+        seed: Option<&SeedQuery>,
+        api: &mut Api,
     ) -> Result<(crate::local_search::LocalPage, usize, usize), String> {
         use crate::local_search::{LocalHit, LocalPage};
         #[derive(Deserialize)]
@@ -1125,23 +1286,23 @@ impl Config {
             indexed: usize,
             eligible: usize,
         }
-        let mut api = self.client(None)?;
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
-            .map_err(|_| "Invalid morfPhoto endpoint")?
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
             .pop()
             .extend(["search", "semantic"]);
         let f = &args.filters;
+        let min_rating = f.min_rating.max(args.remote.min_rating.unwrap_or(0));
         let next = args
             .next
             .as_deref()
             .map(|cursor| cursor.strip_prefix("morfphoto:").ok_or("Local search cursor"))
             .transpose()?;
-        let payload = json!({
+        let mut payload = json!({
             "text": args.text, "folder_path": self.server_folder(folder)?,
             "recursive": args.recursive, "size": args.size, "next": next,
             "filters": {
-                "min_rating": f.min_rating, "labels": f.labels,
+                "min_rating": min_rating, "labels": f.labels,
                 "rejected": f.rejected, "unlabeled": if f.unlabeled {"true"} else {"false"},
                 "kind": f.kinds, "camera": f.cameras, "body": f.bodies,
                 "lens": f.lenses, "keyword": f.keywords, "iso": f.iso,
@@ -1149,6 +1310,13 @@ impl Config {
                 "taken_from": f.taken_from, "taken_to": f.taken_to,
             }
         });
+        if let Some(seed) = seed {
+            payload.as_object_mut().map(|p| p.remove("text"));
+            payload["vector"] = json!(seed.vector);
+            if let Some(path) = seed.exclude_path {
+                payload["exclude_path"] = json!(path);
+            }
+        }
         let response = api
             .send_authed(|api| {
                 api.client
@@ -1160,9 +1328,9 @@ impl Config {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto semantic search timed out"
+                    "Immage Accelerator semantic search timed out"
                 } else {
-                    "morfPhoto semantic request failed"
+                    "Immage Accelerator semantic request failed"
                 }
             })?;
         if !response.status().is_success() {
@@ -1176,7 +1344,7 @@ impl Config {
             if !mapped.starts_with(folder)
                 || (!args.recursive && mapped.parent() != Some(folder))
             {
-                return Err("morfPhoto semantic result outside scope".into());
+                return Err("Immage Accelerator semantic result outside scope".into());
             }
             if !crate::library_cmds::photo_candidate(&mapped) {
                 continue;
@@ -1223,13 +1391,13 @@ impl Config {
 
     pub(crate) fn local_file(&self, path: &str) -> Result<PathBuf, String> {
         if !clean_server(path) {
-            return Err("Invalid morfPhoto photo path".into());
+            return Err("Invalid Immage Accelerator photo path".into());
         }
         let root = self.server_path.trim().trim_end_matches('/');
         let relative = path
             .strip_prefix(root)
             .and_then(|s| s.strip_prefix('/'))
-            .ok_or("morfPhoto photo is outside its mapped root")?;
+            .ok_or("Immage Accelerator photo is outside its mapped root")?;
         let mut mapped = PathBuf::from(self.local_path.trim());
         for segment in relative.split('/') {
             let mut components = Path::new(segment).components();
@@ -1237,7 +1405,7 @@ impl Config {
                 || components.next().is_some()
                 || (cfg!(windows) && (segment.contains(':') || segment.ends_with(['.', ' '])))
             {
-                return Err("Invalid morfPhoto filename".into());
+                return Err("Invalid Immage Accelerator filename".into());
             }
             mapped.push(segment);
         }
@@ -1276,7 +1444,7 @@ pub(crate) enum PageOutcome {
     },
 }
 
-enum ThumbnailOutcome {
+pub(crate) enum ThumbnailOutcome {
     NotModified,
     // the request did not get through: the copy kept here stands in
     Unreachable,
@@ -1317,7 +1485,7 @@ impl Api {
         Ok(response)
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     fn thumbnail(&mut self, server_path: &str) -> Option<Vec<u8>> {
         match self.thumbnail_with_etag(server_path, None)? {
             ThumbnailOutcome::Ok { bytes, .. } => Some(bytes),
@@ -1325,17 +1493,29 @@ impl Api {
         }
     }
 
-    fn thumbnail_with_etag(
+    pub(crate) fn thumbnail_with_etag(
         &mut self,
         server_path: &str,
         if_none_match: Option<&str>,
+    ) -> Option<ThumbnailOutcome> {
+        self.thumbnail_at_size(server_path, if_none_match, None)
+    }
+
+    fn thumbnail_at_size(
+        &mut self,
+        server_path: &str,
+        if_none_match: Option<&str>,
+        edge: Option<u32>,
     ) -> Option<ThumbnailOutcome> {
         let mut url = self.endpoint.clone();
         url.path_segments_mut()
             .ok()?
             .pop()
-            .extend(["thumbnail", "cached"]);
+            .extend(["thumbnail", if edge.is_some() { "variant" } else { "cached" }]);
         url.query_pairs_mut().append_pair("path", server_path);
+        if let Some(edge) = edge {
+            url.query_pairs_mut().append_pair("edge", &edge.to_string());
+        }
         encode_plus_query(&mut url);
         let response = self
             .send_authed(|api| {
@@ -1343,7 +1523,7 @@ impl Api {
                     .client
                     .get(url.clone())
                     .header(AUTHORIZATION, api.auth.clone())
-                    .timeout(THUMBNAIL_TIMEOUT);
+                    .timeout(if edge.is_some() { Duration::from_secs(12) } else { THUMBNAIL_TIMEOUT });
                 if let Some(etag) = if_none_match {
                     if let Ok(value) = HeaderValue::from_str(etag) {
                         req = req.header(IF_NONE_MATCH, value);
@@ -1440,7 +1620,7 @@ impl Api {
         }
         if !response.status().is_success() {
             return Err(format!(
-                "morfPhoto returned HTTP {}",
+                "Immage Accelerator returned HTTP {}",
                 response.status().as_u16()
             ));
         }
@@ -1448,12 +1628,12 @@ impl Api {
         let revision = header_str(response.headers(), "x-catalog-revision");
         let bytes = read_response_body(response, MAX_PAGE_BYTES)?;
         let reply: Page =
-            serde_json::from_slice(&bytes).map_err(|_| "Invalid morfPhoto library response")?;
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid Immage Accelerator library response")?;
         if expected_page.is_some_and(|p| reply.page.is_some_and(|got| got != p))
             || reply.page_size.is_some_and(|got| got != size)
             || reply.items.len() > size
         {
-            return Err("Invalid morfPhoto pagination".into());
+            return Err("Invalid Immage Accelerator pagination".into());
         }
         Ok(PageOutcome::Ok {
             page: reply,
@@ -1489,9 +1669,9 @@ impl Api {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto catalog request timed out"
+                    "Immage Accelerator catalog request timed out"
                 } else {
-                    "morfPhoto catalog request failed"
+                    "Immage Accelerator catalog request failed"
                 }
             })?;
         Self::decode_page_response(response, size, Some(page))
@@ -1516,9 +1696,9 @@ impl Api {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto catalog request timed out"
+                    "Immage Accelerator catalog request timed out"
                 } else {
-                    "morfPhoto catalog request failed"
+                    "Immage Accelerator catalog request failed"
                 }
             })?;
         Self::decode_page_response(response, size, Some(page))
@@ -1543,9 +1723,9 @@ impl Api {
             })
             .map_err(|error| {
                 if error.is_timeout() {
-                    "morfPhoto catalog request timed out"
+                    "Immage Accelerator catalog request timed out"
                 } else {
-                    "morfPhoto catalog request failed"
+                    "Immage Accelerator catalog request failed"
                 }
             })?;
         match Self::decode_page_response(response, size, None)? {
@@ -1563,7 +1743,7 @@ pub(crate) struct Photo {
     pub(crate) exif: serde_json::Map<String, Value>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Version {
     pub(crate) version: u32,
     pub(crate) copy: bool,
@@ -1575,6 +1755,8 @@ pub(crate) struct Version {
     pub(crate) latitude: Option<f64>,
     pub(crate) longitude: Option<f64>,
     pub(crate) keywords: Vec<String>,
+    #[serde(flatten)]
+    pub(crate) text: VersionText,
 }
 
 // the listing fields of a photo that every one of its versions shares
@@ -1590,9 +1772,16 @@ pub(crate) struct ExifFields {
     pub(crate) focal: f64,
     pub(crate) bias: f64,
     pub(crate) mtime: Option<i64>,
+    pub(crate) size: Option<i64>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 impl ExifFields {
+    pub(crate) fn dimension(exif: &serde_json::Map<String, Value>, key: &str) -> u32 {
+        exif.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
+    }
+
     fn from_listing(exif: &serde_json::Map<String, Value>) -> Self {
         let text = |key: &str| exif.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let number = |key: &str| exif.get(key).and_then(Value::as_f64).unwrap_or(0.0);
@@ -1607,26 +1796,113 @@ impl ExifFields {
             focal: number("focal_length"),
             bias: number("exposure_compensation"),
             mtime: exif.get("mtime").and_then(Value::as_i64),
+            size: exif.get("size").and_then(Value::as_i64),
+            width: Self::dimension(exif, "original_width"),
+            height: Self::dimension(exif, "original_height"),
         }
     }
 }
 
-// one version's fields, from the server's listing or from the local copy
-#[derive(Clone, Debug)]
-pub(crate) struct VersionFields {
-    pub(crate) version: u32,
-    pub(crate) copy: bool,
-    pub(crate) rating: u8,
-    pub(crate) rejected: bool,
-    pub(crate) labels: u32,
-    pub(crate) edited: Option<bool>,
-    pub(crate) taken_at: Option<String>,
-    pub(crate) latitude: Option<f64>,
-    pub(crate) longitude: Option<f64>,
-    pub(crate) keywords: Vec<String>,
+pub(crate) type VersionFields = Version;
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub(crate) struct VersionText {
+    #[serde(default, deserialize_with = "catalog_text")]
+    pub(crate) title: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
+    pub(crate) description: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
+    pub(crate) creator: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
+    pub(crate) publisher: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
+    pub(crate) rights: Option<String>,
+    #[serde(default, deserialize_with = "catalog_text")]
+    pub(crate) notes: Option<String>,
+    pub(crate) version_name: Option<String>,
 }
 
-// The one mapping from a morfPhoto photo version to a library image: the
+// Keep explicit blanks as strings so SQLite NULL continues to mean omitted.
+fn catalog_text<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    Ok(Some(Option::<String>::deserialize(value)?.unwrap_or_default()))
+}
+
+impl VersionText {
+    pub(crate) fn from_request(fields: &serde_json::Map<String, Value>) -> Self {
+        let field = |key| fields.get(key).and_then(Value::as_str).map(str::to_owned);
+        Self {
+            title: field("title"),
+            description: field("description"),
+            creator: field("creator"),
+            publisher: field("publisher"),
+            rights: field("rights"),
+            notes: field("notes"),
+            version_name: None,
+        }
+    }
+
+    pub(crate) fn merge(&mut self, later: Self) {
+        self.title = later.title.or(self.title.take());
+        self.description = later.description.or(self.description.take());
+        self.creator = later.creator.or(self.creator.take());
+        self.publisher = later.publisher.or(self.publisher.take());
+        self.rights = later.rights.or(self.rights.take());
+        self.notes = later.notes.or(self.notes.take());
+        self.version_name = later.version_name.or(self.version_name.take());
+    }
+
+    pub(crate) fn converged(&self, server: &Self) -> bool {
+        [
+            (&self.title, &server.title),
+            (&self.description, &server.description),
+            (&self.creator, &server.creator),
+            (&self.publisher, &server.publisher),
+            (&self.rights, &server.rights),
+            (&self.notes, &server.notes),
+            (&self.version_name, &server.version_name),
+        ]
+        .into_iter()
+        .all(|(wanted, actual)| {
+            wanted.as_deref().is_none_or(|text| text == actual.as_deref().unwrap_or_default())
+        })
+    }
+
+    pub(crate) fn from_image(image: &LibraryImage) -> Self {
+        let Some(meta) = &image.metadata else {
+            return Self { version_name: image.version_name.clone(), ..Self::default() };
+        };
+        Self {
+            title: Some(meta.title.clone()),
+            description: Some(meta.description.clone()),
+            creator: Some(meta.creator.clone()),
+            publisher: Some(meta.publisher.clone()),
+            rights: Some(meta.rights.clone()),
+            notes: Some(meta.notes.clone()),
+            version_name: image.version_name.clone(),
+        }
+    }
+
+    pub(crate) fn metadata(&self) -> Option<crate::bindings::MetaText> {
+        let fields = [&self.title, &self.description, &self.creator, &self.publisher, &self.rights, &self.notes];
+        // Partial catalogs can still supply searchable text. Only materialize
+        // an all-blank object when the catalog supplied all six fields.
+        if fields.iter().any(|field| field.is_none())
+            && fields.iter().all(|field| field.as_deref().is_none_or(crate::search_filters::descriptive_text_blank))
+        {
+            return None;
+        }
+        Some(crate::bindings::MetaText {
+            title: self.title.clone().unwrap_or_default(),
+            description: self.description.clone().unwrap_or_default(),
+            creator: self.creator.clone().unwrap_or_default(),
+            publisher: self.publisher.clone().unwrap_or_default(),
+            rights: self.rights.clone().unwrap_or_default(),
+            notes: self.notes.clone().unwrap_or_default(),
+        })
+    }
+}
+
+// The one mapping from a Immage Accelerator photo version to a library image: the
 // server's listing and the local copy both go through it, so a folder looks
 // the same from either.
 // darktable's "YYYY:MM:DD HH:MM:SS" spelling of a stored capture time
@@ -1667,22 +1943,28 @@ pub(crate) fn library_image(
     // ExifTool's spelling of the camera and lens, as darktable spells them
     let (maker, model) = crate::camera_names::make_model(&exif.maker, &exif.model);
     let lens = crate::camera_names::lens(&exif.lens);
+    let video = crate::typed_library::video_candidate(path);
+    let fingerprint = if video { exif.mtime.zip(exif.size).map(|(time, size)| format!("{time}:{size}")) } else { None };
     serde_json::from_value(json!({
         "imgid": 0, "path": path, "filename": filename,
+        "media_kind": video.then_some("video"),
+        "video_fingerprint": fingerprint,
         "rating": version.rating.min(5), "rejected": version.rejected,
         "labels": version.labels & 31, "edited": version.edited.unwrap_or(false),
         "width": 0, "height": 0, "location": location, "keywords": version.keywords,
         "version": version.version, "copy": version.copy,
+        "metadata": version.text.metadata(), "version_name": version.text.version_name,
         "morfphotoPreview": true,
         "exif": {
             "maker": maker, "model": model, "lens": lens,
             "body_serial": exif.body_serial, "exposure": exif.shutter,
             "aperture": exif.aperture, "iso": exif.iso, "focal_length": exif.focal,
             "exposure_bias": exif.bias, "focus_distance": 0,
-            "datetime": datetime, "capture_time_raw": capture, "file_datetime": file_datetime
+            "datetime": datetime, "capture_time_raw": capture, "file_datetime": file_datetime,
+            "file_width": exif.width, "file_height": exif.height
         }
     }))
-    .map_err(|_| "Invalid morfPhoto metadata".into())
+    .map_err(|_| "Invalid Immage Accelerator metadata".into())
 }
 
 impl Photo {
@@ -1693,32 +1975,16 @@ impl Photo {
             .ok_or("Invalid mapped filename")?;
         let mut versions = HashSet::new();
         if self.versions.is_empty() {
-            return Err("morfPhoto photo has no versions".into());
+            return Err("Immage Accelerator photo has no versions".into());
         }
         let exif = ExifFields::from_listing(&self.exif);
         self.versions
             .into_iter()
             .map(|version| {
                 if !versions.insert(version.version) {
-                    return Err("Duplicate morfPhoto version".into());
+                    return Err("Duplicate Immage Accelerator version".into());
                 }
-                library_image(
-                    path,
-                    filename,
-                    &exif,
-                    VersionFields {
-                        version: version.version,
-                        copy: version.copy,
-                        rating: version.rating,
-                        rejected: version.rejected,
-                        labels: version.labels,
-                        edited: version.edited,
-                        taken_at: version.taken_at,
-                        latitude: version.latitude,
-                        longitude: version.longitude,
-                        keywords: version.keywords,
-                    },
-                )
+                library_image(path, filename, &exif, version)
             })
             .collect()
     }
@@ -1734,6 +2000,40 @@ mod tests {
         sync::Arc,
         thread,
     };
+
+    #[test]
+    fn catalog_distinguishes_blank_descriptive_text_from_omissions() {
+        let fields = |json| serde_json::from_value::<VersionText>(json).unwrap();
+        assert!(fields(json!({})).metadata().is_none());
+        assert!(fields(json!({"title": " ", "notes": null})).metadata().is_none());
+        assert_eq!(fields(json!({"title": "Trip"})).metadata().unwrap().title, "Trip");
+        let blank = fields(json!({"title": null, "description": null, "creator": null,
+            "publisher": null, "rights": null, "notes": null})).metadata().unwrap();
+        assert!(blank.title.is_empty());
+        assert!(blank.notes.is_empty());
+    }
+
+    #[test]
+    fn thumbnail_preference_survives_connection_saves() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::settings::Settings::load(temp.path());
+        let mut connection = Config {
+            sync_thumbnails: true,
+            local_path: "/photos".into(),
+            ..Config::default()
+        };
+        store.set(SETTINGS, &serde_json::to_string(&connection).unwrap()).unwrap();
+        assert!(load(temp.path()).sync_thumbnails);
+
+        store.set(SYNC_THUMBNAILS, "false").unwrap();
+        assert!(!load(temp.path()).sync_thumbnails);
+        assert_eq!(load(temp.path()).local_path, "/photos");
+
+        connection.local_path = "/new-photos".into();
+        store.set(SETTINGS, &serde_json::to_string(&connection).unwrap()).unwrap();
+        assert!(!load(temp.path()).sync_thumbnails);
+        assert_eq!(load(temp.path()).local_path, "/new-photos");
+    }
 
     #[test]
     fn maps_components_in_both_directions() {
@@ -1852,6 +2152,37 @@ mod tests {
     }
 
     #[test]
+    fn rescan_posts_a_full_scan_and_reports_one_already_running() {
+        let temp = tempfile::tempdir().unwrap();
+        let (url, server) = mock_api(vec![
+            (202, json!({"accepted": true})),
+            (409, json!({"error": "already_running"})),
+            (500, json!({"error": "internal"})),
+        ]);
+        let config = Config {
+            url,
+            server_path: "/srv/photos".into(),
+            local_path: temp.path().to_str().unwrap().into(),
+            enabled: true,
+            sync_thumbnails: false,
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        assert_eq!(config.rescan_with_api(&mut api), Ok(true));
+        assert_eq!(config.rescan_with_api(&mut api), Ok(false));
+        let failed = config.rescan_with_api(&mut api).unwrap_err();
+        assert!(failed.contains("HTTP 500"), "{failed}");
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 3);
+        for request in &requests {
+            let lower = request.to_ascii_lowercase();
+            assert!(request.starts_with("POST /api/v1/index "), "{request}");
+            assert!(lower.contains("authorization: bearer test-key"), "{request}");
+            assert!(lower.contains("content-type: application/json"), "{request}");
+            assert!(lower.contains(&format!("content-length: {}", r#"{"mode":"full"}"#.len())), "{request}");
+        }
+    }
+
+    #[test]
     fn authenticated_listing_encodes_folder_and_keeps_versions() {
         let temp = tempfile::tempdir().unwrap();
         let (url, server) = mock_api(vec![(
@@ -1866,6 +2197,7 @@ mod tests {
             server_path: "/srv/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         // No physical directory or original is needed to construct the listing.
         let folder = temp.path().join("June + July");
@@ -1926,6 +2258,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let list = |config: &Config| {
             config.list_with_api(
@@ -1952,12 +2285,157 @@ mod tests {
         let Err(error) = list(&config) else {
             panic!("a failed second page must discard the listing");
         };
-        assert!(error.starts_with("morfPhoto catalog page 2 after "), "{error}");
+        assert!(error.starts_with("Immage Accelerator catalog page 2 after "), "{error}");
         assert!(
-            error.ends_with(" (recursive=true): morfPhoto returned HTTP 503"),
+            error.ends_with(" (recursive=true): Immage Accelerator returned HTTP 503"),
             "{error}"
         );
         assert_eq!(failing_server.join().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn semantic_sends_the_stricter_minimum_rating() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = mockito::Server::new();
+        let config = Config {
+            url: server.url(),
+            server_path: "/photos".into(),
+            local_path: folder.path().to_str().unwrap().into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        for (local, remote, expected) in [
+            (0, None, 0),
+            (3, None, 3),
+            (0, Some(4), 4),
+            (2, Some(4), 4),
+            (5, Some(3), 5),
+        ] {
+            let request = server
+                .mock("POST", "/api/v1/search/semantic")
+                .match_body(mockito::Matcher::PartialJson(json!({
+                    "text": "mountains",
+                    "folder_path": "/photos",
+                    "next": "first",
+                    "filters": { "min_rating": expected },
+                })))
+                .with_body(r#"{"items":[],"next":"second","revision":"rev","indexed":10,"eligible":12}"#)
+                .create();
+            let mut args = crate::local_search::LocalSearchArgs {
+                text: "mountains".into(),
+                next: Some("morfphoto:first".into()),
+                ..Default::default()
+            };
+            args.filters.min_rating = local;
+            args.remote.min_rating = remote;
+            let (page, indexed, eligible) = config.semantic_with_api(folder.path(), &args, &mut api).unwrap();
+            request.assert();
+            request.remove();
+            assert_eq!(page.next.as_deref(), Some("morfphoto:second"));
+            assert_eq!((indexed, eligible), (10, 12));
+        }
+    }
+
+    fn unit_vector() -> Vec<f32> {
+        let mut v = vec![0.0f32; 512];
+        v[0] = 1.0;
+        v
+    }
+
+    #[test]
+    fn semantic_seeded_sends_the_vector_and_excluded_path_without_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = mockito::Server::new();
+        let config = Config {
+            url: server.url(),
+            server_path: "/photos".into(),
+            local_path: folder.path().to_str().unwrap().into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        let args = crate::local_search::LocalSearchArgs {
+            seed_path: Some(folder.path().join("a.jpg").to_str().unwrap().into()),
+            ..Default::default()
+        };
+        let vector = unit_vector();
+        let request = server
+            .mock("POST", "/api/v1/search/semantic")
+            .match_body(mockito::Matcher::PartialJson(json!({
+                "vector": vector, "exclude_path": "/photos/a.jpg", "folder_path": "/photos",
+            })))
+            .match_request(|req| !req.utf8_lossy_body().unwrap().contains(r#""text""#))
+            .with_body(r#"{"items":[],"next":null,"revision":"rev","indexed":1,"eligible":1}"#)
+            .create();
+        let seed = SeedQuery { vector: &vector, exclude_path: Some("/photos/a.jpg") };
+        config
+            .semantic_inner(folder.path(), &args, Some(&seed), &mut api)
+            .unwrap();
+        request.assert();
+    }
+
+    #[test]
+    fn seed_embedding_is_asked_only_of_a_server_with_this_model() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut server = mockito::Server::new();
+        let config = Config {
+            url: server.url(),
+            server_path: "/photos".into(),
+            local_path: folder.path().to_str().unwrap().into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("test-key")).unwrap();
+        let seed = folder.path().join("trip").join("a.jpg");
+        let rev = crate::clip_models::REVISION;
+        let refused = server.mock("POST", "/api/v1/search/embedding").expect(0).create();
+        for metrics in [
+            json!({}),
+            json!({"clip": {"semantic_vector": true}}),
+            json!({"clip": {"semantic_vector": true, "model_revision": "other"}}),
+        ] {
+            assert_eq!(config.seed_embedding_with_api(&seed, &metrics, &mut api).unwrap(), None);
+        }
+        refused.assert();
+        refused.remove();
+
+        let metrics = json!({"clip": {"semantic_vector": true, "model_revision": rev}});
+        let vector = unit_vector();
+        let found = server
+            .mock("POST", "/api/v1/search/embedding")
+            .match_body(mockito::Matcher::Json(json!({"path": "/photos/trip/a.jpg"})))
+            .with_body(json!({"vector": vector, "model_revision": rev, "embedding_version": 1}).to_string())
+            .create();
+        assert_eq!(
+            config.seed_embedding_with_api(&seed, &metrics, &mut api).unwrap(),
+            Some(vector)
+        );
+        found.assert();
+        found.remove();
+
+        // a reply from another model, or a malformed vector, is not used
+        let other = server
+            .mock("POST", "/api/v1/search/embedding")
+            .with_body(json!({"vector": unit_vector(), "model_revision": "other"}).to_string())
+            .create();
+        assert_eq!(config.seed_embedding_with_api(&seed, &metrics, &mut api).unwrap(), None);
+        other.remove();
+        let short = server
+            .mock("POST", "/api/v1/search/embedding")
+            .with_body(json!({"vector": [1.0], "model_revision": rev}).to_string())
+            .create();
+        assert!(config.seed_embedding_with_api(&seed, &metrics, &mut api).is_err());
+        short.remove();
+
+        for status in [404, 409] {
+            let missing = server
+                .mock("POST", "/api/v1/search/embedding")
+                .with_status(status)
+                .with_body(r#"{"error":"seed-not-indexed"}"#)
+                .create();
+            assert_eq!(config.seed_embedding_with_api(&seed, &metrics, &mut api).unwrap(), None);
+            missing.remove();
+        }
+        let _broken = server.mock("POST", "/api/v1/search/embedding").with_status(500).create();
+        assert!(config.seed_embedding_with_api(&seed, &metrics, &mut api).is_err());
     }
 
     #[test]
@@ -2009,6 +2487,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let gzipped = config
             .list_with_api(
@@ -2040,7 +2519,7 @@ mod tests {
             .err()
             .unwrap();
         assert!(
-            err.contains("morfPhoto response exceeded its size limit"),
+            err.contains("Immage Accelerator response exceeded its size limit"),
             "{err}"
         );
 
@@ -2094,6 +2573,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("key")).unwrap();
         config.catalog_available_with_api(temp.path(), &mut api).unwrap();
@@ -2156,6 +2636,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: photos_dir.to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
 
         // 1. Cold miss writes cache
@@ -2318,6 +2799,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
         let mut batches = Vec::new();
@@ -2354,6 +2836,10 @@ mod tests {
             .collect();
         let items_p3 = vec![photo(format!("/photos/{}.jpg", PAGE_SIZE * 2))];
 
+        // Pages 2 and 3 are fetched at once and mock_raw answers in the order
+        // connections arrive, so either request may get either reply. Neither
+        // reply names its page and both carry the new revision, so whichever
+        // arrives first reports the revision change.
         let (url, server1) = mock_raw(vec![
             (
                 200,
@@ -2371,7 +2857,7 @@ mod tests {
                     ("Content-Type", "application/json".into()),
                     ("X-Catalog-Revision", "rev-b".into()),
                 ],
-                json!({"page": 2, "page_size": PAGE_SIZE, "total": total, "items": items_p2})
+                json!({"page_size": PAGE_SIZE, "total": total, "items": items_p2})
                     .to_string()
                     .into_bytes(),
             ),
@@ -2379,9 +2865,9 @@ mod tests {
                 200,
                 vec![
                     ("Content-Type", "application/json".into()),
-                    ("X-Catalog-Revision", "rev-a".into()),
+                    ("X-Catalog-Revision", "rev-b".into()),
                 ],
-                json!({"page": 3, "page_size": PAGE_SIZE, "total": total, "items": items_p3})
+                json!({"page_size": PAGE_SIZE, "total": total, "items": items_p3})
                     .to_string()
                     .into_bytes(),
             ),
@@ -2392,6 +2878,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
         let err = config
@@ -2453,6 +2940,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
         let mut totals = Vec::new();
@@ -2498,6 +2986,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         clear_caches(None);
         let mut api = config.client(Some("k")).unwrap();
@@ -2548,6 +3037,7 @@ mod tests {
             server_path: "/photos".into(),
             local_path: temp.path().join("mount").to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
 
@@ -2576,7 +3066,38 @@ mod tests {
     }
 
     #[test]
-    fn catalog_available_and_catalog_revision_use_lightweight_gzip_requests() {
+    fn thumbnail_variant_keeps_the_standard_cache_and_etag_separate() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = Caches::new(&temp.path().join("cache")).morfphoto_thumbs;
+        let mount = temp.path().join("mount");
+        let photo = mount.join("pano.jpg");
+        let standard = vec![0xff, 0xd8, 1];
+        let larger = vec![0xff, 0xd8, 2];
+        let (url, server) = mock_raw(vec![
+            (200, vec![("Content-Type", "image/jpeg".into()), ("ETag", "\"standard\"".into())], standard.clone()),
+            (200, vec![("Content-Type", "image/jpeg".into()), ("ETag", "\"larger\"".into())], larger.clone()),
+            (304, vec![], vec![]),
+        ]);
+        let config = Config {
+            url,
+            local_path: mount.to_string_lossy().into_owned(),
+            server_path: "/photos".into(),
+            ..Config::default()
+        };
+        let mut api = config.client(Some("k")).unwrap();
+
+        assert_eq!(config.thumbnail_cached_at_size(&photo, &cache, &mut api, None), Some(standard));
+        assert_eq!(config.thumbnail_cached_at_size(&photo, &cache, &mut api, Some(800)), Some(larger.clone()));
+        assert_eq!(config.thumbnail_cached_at_size(&photo, &cache, &mut api, Some(800)), Some(larger));
+
+        let requests = server.join().unwrap();
+        assert!(requests[1].starts_with("GET /api/v1/thumbnail/variant?path=%2Fphotos%2Fpano.jpg&edge=800 "));
+        assert!(!requests[1].contains("if-none-match:"));
+        assert!(requests[2].contains("if-none-match: \"larger\""));
+    }
+
+    #[test]
+    fn catalog_available_and_metrics_use_lightweight_gzip_requests() {
         let temp = tempfile::tempdir().unwrap();
         let status_body = gzip_bytes(
             json!({"catalog_revision": "abcdef0123456789"})
@@ -2605,12 +3126,13 @@ mod tests {
             server_path: "/srv/photos".into(),
             local_path: temp.path().to_str().unwrap().into(),
             enabled: true,
+            sync_thumbnails: false,
         };
         let mut api = config.client(Some("k")).unwrap();
         config.catalog_available_with_api(temp.path(), &mut api).unwrap();
         assert_eq!(
-            config.catalog_revision_with_api(&mut api).unwrap().as_deref(),
-            Some("abcdef0123456789")
+            config.metrics_with_api(&mut api).unwrap()["catalog_revision"],
+            "abcdef0123456789"
         );
         let requests = server.join().unwrap();
         assert!(requests[0].contains("page=1&page_size=1&folder_path=%2Fsrv%2Fphotos&recursive=true"));

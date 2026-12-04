@@ -30,7 +30,10 @@ The rest is compared with a stored baseline (verify/memory-baseline.json):
 `--record` writes the measurements, the default compares and fails when a
 number is more than --tolerance (default 1.5x, plus 300 MB of slack) the
 baseline's. The baseline is one machine's; record your own before comparing,
-and compare on the same architecture. Numbers do not depend on timing.
+and compare on the same architecture. Numbers do not depend on timing, but the
+idle ones depend on free memory: when the system is short of it (under a
+tenth available) the engine empties its caches instead of keeping them, so a
+run that saw that while idle neither compares nor records its idle numbers.
 
     flock <lock> python3 -I verify/memory.py [--engine build/bin/darktable-engine]
         [--record | --compare] [--edits 10] [--opens 50] [--size 8000x6000]"""
@@ -54,6 +57,28 @@ MIB = 1024.0
 
 def mb(kib):
     return kib / MIB
+
+
+def pressed():
+    """Whether the system is short of memory as the engine judges it
+    (engine/main.c, engine_memory_pressure: under a tenth available)."""
+    info = {}
+    with open('/proc/meminfo') as f:
+        for line in f:
+            key, value = line.split(':', 1)
+            info[key] = int(value.split()[0])
+    return info.get('MemAvailable', 0) < info.get('MemTotal', 0) / 10
+
+
+def idle(seconds):
+    """Wait `seconds` without a request; True when the system was short of
+    memory at any point, which makes the engine empty its caches instead of
+    the idle trim's keeping what the next edit reuses."""
+    end, short = time.monotonic() + seconds, False
+    while time.monotonic() < end:
+        short |= pressed()
+        time.sleep(0.5)
+    return short
 
 
 def slope(values):
@@ -117,7 +142,7 @@ def measure(args, work, report):
 
         before_idle = mb(rss_kib(pid))
         print(f'idle: waiting {args.idle_wait:.0f} s')
-        time.sleep(args.idle_wait)
+        out['idle_pressure'] = idle(args.idle_wait)
         out['idle_rss_mb'] = mb(rss_kib(pid))
         out['idle_before_mb'] = before_idle
         print(f"idle: RSS {before_idle:.0f} -> {out['idle_rss_mb']:.0f} MB")
@@ -127,9 +152,12 @@ def measure(args, work, report):
             report.ok(f"idle RSS {out['idle_rss_mb']:.0f} MB, {before_idle - out['idle_rss_mb']:.0f} MB given back")
         eng.ok({'cmd': 'close'})
         big.unlink()
-        time.sleep(args.idle_wait)
+        out['idle_pressure'] |= idle(args.idle_wait)
         out['closed_idle_rss_mb'] = mb(rss_kib(pid))
         print(f"idle after closing the photo: RSS {out['closed_idle_rss_mb']:.0f} MB")
+        if out['idle_pressure']:
+            print('  the system was short of memory while idle: the engine emptied its caches, '
+                  'so the idle numbers are not comparable')
         if out['closed_idle_rss_mb'] > out['idle_rss_mb'] + 50:
             report.fail(f"RSS after closing and idling ({out['closed_idle_rss_mb']:.0f} MB) is above the open photo's "
                         f"({out['idle_rss_mb']:.0f} MB)")
@@ -177,6 +205,8 @@ def measure(args, work, report):
 
 COMPARED = ('open_rss_mb', 'open_peak_mb', 'edit_peak_mb', 'idle_rss_mb', 'closed_idle_rss_mb', 'opens_final_mb',
             'opens_peak_mb')
+# measured idle: emptied under memory pressure, kept otherwise (engine/main.c, _trim)
+IDLE_KEYS = ('idle_rss_mb', 'closed_idle_rss_mb')
 
 
 def compare(out, base, args, report):
@@ -185,6 +215,10 @@ def compare(out, base, args, report):
         return
     for key in COMPARED:
         if key not in base:
+            continue
+        if key in IDLE_KEYS and (out.get('idle_pressure') or base.get('idle_pressure')):
+            print(f'{key}: not compared, the system was short of memory while idle '
+                  f"({'this run' if out.get('idle_pressure') else 'the baseline'})")
             continue
         limit = base[key] * args.tolerance + 300
         text = f'{key}: {out[key]:.0f} MB, baseline {base[key]:.0f} MB (limit {limit:.0f})'
@@ -222,6 +256,10 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
     import platform
     out |= {'size': args.size, 'edits': args.edits, 'opens': args.opens, 'arch': platform.machine()}
+    if args.record and out.get('idle_pressure'):
+        print('not recording: the system was short of memory while idle, so the idle numbers '
+              'show the caches emptied, not the idle trim; record again with more memory free')
+        sys.exit(2)
     if args.record:
         args.baseline.write_text(json.dumps({k: (round(v, 1) if isinstance(v, float) else v) for k, v in out.items()
                                              if not k.endswith('series_mb') and k != 'edit_rss_mb'},

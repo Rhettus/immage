@@ -1,5 +1,7 @@
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
+import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
+import { batchDenoise } from './specs/batch-denoise.mjs';
 import { colorRange } from './specs/color-range.mjs';
 import { colorProfiles } from "./specs/color-profiles.mjs";
 import { maskFold } from './specs/mask-fold.mjs';
@@ -10,6 +12,7 @@ import { maskInvertRange } from './specs/mask-invert-range.mjs';
 import { negativeProfileMemory } from './specs/negative-profile-memory.mjs';
 import { agxPresets } from './specs/agx-presets.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { photoMarks } from './specs/photo-marks.mjs';
 import { startup, exposure, splash } from './specs/smoke.mjs';
 import { sliderInput, sliderClick, history, rail, sliders, panelScroll, leftScroll } from './specs/controls.mjs';
 import { moduleOptions, preferencesHelp } from './specs/preferences.mjs';
@@ -60,6 +63,8 @@ import { healRangeHover, maskRangeHover } from './specs/range-hover.mjs';
 import { panelPeek } from './specs/panel-peek.mjs';
 import { eyeOrder } from './specs/eye-order.mjs';
 import { gridZoom } from './specs/grid-zoom.mjs';
+import { gridReturn } from './specs/grid-return.mjs';
+import { gridReturnReading } from './specs/grid-return-reading.mjs';
 import { largeFolder } from './specs/large-folder.mjs';
 import { movePhotos, moveCopy } from './specs/move-photos.mjs';
 import { moveFolders } from './specs/move-folders.mjs';
@@ -69,11 +74,14 @@ import { exportNumberFields } from './specs/export-number-fields.mjs';
 import { renamePhotos } from './specs/rename-photos.mjs';
 import { unmountedShare } from './specs/unmounted-share.mjs';
 import { folderMenu } from './specs/folder-menu.mjs';
+import { removeDrive } from './specs/remove-drive.mjs';
 import { libraryMenuRate } from './specs/library-menu-rate.mjs';
 import { immichPrefs } from './specs/immich-prefs.mjs';
+import { sharedCachePrefs } from './specs/shared-cache-prefs.mjs';
 import { morfphotoPrefs } from './specs/morfphoto-prefs.mjs';
 import { morfphotoMirror } from './specs/morfphoto-mirror.mjs';
 import { detailGroup } from './specs/detail-group.mjs';
+import { recentKeywords } from './specs/recent-keywords.mjs';
 import { gridCulling, gridCullingControls, gridCullingPriority, virtualCopyKeywords } from './specs/grid-culling.mjs';
 import { editedCullingPreview } from './specs/edited-culling-preview.mjs';
 import { openFailureRecovery } from './specs/open-failure.mjs';
@@ -82,21 +90,37 @@ import { startupRestore } from './specs/startup-restore.mjs';
 import { dngThumbnail } from './specs/dng-thumbnail.mjs';
 import { libraryWorkers } from './specs/library-workers.mjs';
 import { localSearch } from './specs/local-search.mjs';
+import { findFolderReturn } from './specs/find-folder-return.mjs';
 import { newPhotoDefaults } from './specs/new-photo-defaults.mjs';
-import { findLive, findNoClip, findPanelMemory, findSizes, findSaved } from './specs/find.mjs';
+import { findLive, findNoClip, findPanelMemory, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
 import { wheelUndo } from './specs/wheel-undo.mjs';
-import { historyPaint } from './specs/history-paint.mjs';
+import { adjustMode } from './specs/adjust-mode.mjs';
+import { historyPaint, historyRowActions } from './specs/history-paint.mjs';
+import { libraryVideo } from './specs/library-video.mjs';
+import { cullingPanel } from './specs/culling-panel.mjs';
+import { justifiedLayout } from './specs/justified-layout.mjs';
+import { fitPreview } from './specs/fit-preview.mjs';
+import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
+  'batch-denoise': batchDenoise,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,
   'history-paint': historyPaint,
+  'history-row-actions': historyRowActions,
   'panel-peek': panelPeek,
   'eye-order': eyeOrder,
   'grid-zoom': gridZoom,
+  'grid-return': gridReturn,
+  'grid-return-reading': gridReturnReading,
   'large-folder': largeFolder,
+  'recent-keywords': recentKeywords,
   'grid-culling': gridCulling,
+  'library-video': libraryVideo,
+  'justified-layout': justifiedLayout,
+  'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,
+  'culling-panel': cullingPanel,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
   'edited-culling-preview': editedCullingPreview,
@@ -106,13 +130,18 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'dng-thumbnail': dngThumbnail,
   'library-workers': libraryWorkers,
   'local-search': localSearch,
+  'find-folder-return': findFolderReturn,
   'new-photo-defaults': newPhotoDefaults,
   'find-live': findLive,
   'find-no-clip': findNoClip,
   'find-sizes': findSizes,
   'find-panel-memory': findPanelMemory,
   'find-saved': findSaved,
+  'saved-filters-sidebar': savedFiltersSidebar,
+  'pick-flag': pickFlag,
+  'photo-marks': photoMarks,
   'wheel-undo': wheelUndo,
+  'adjust-mode': adjustMode,
   'move-photos': movePhotos,
   'move-folders': moveFolders,
   'rename-photos': renamePhotos,
@@ -124,8 +153,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'export-subfolders': exportSubfolders,
   'export-number-fields': exportNumberFields,
   'folder-menu': folderMenu,
+  'remove-drive': removeDrive,
   'library-menu-rate': libraryMenuRate,
   'immich-prefs': immichPrefs,
+  'shared-cache-prefs': sharedCachePrefs,
   'morfphoto-prefs': morfphotoPrefs,
   'morfphoto-mirror': morfphotoMirror,
   'detail-group': detailGroup,
@@ -133,6 +164,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'color-profiles': colorProfiles,
   'mask-fold': maskFold,
   'mask-hidden-edit': maskHiddenEdit,
+  'pixel-mask-select': pixelMaskSelect,
+  'pixel-mask-subtract': pixelMaskSubtract,
+  'pixel-mask-persist': pixelMaskPersist,
+  'pixel-mask-darktable': pixelMaskDarktable,
   'mask-menu': maskMenu,
   'overlay-overshoot': overlayOvershoot,
   'mask-invert-range': maskInvertRange,
@@ -191,6 +226,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'heal-fill': healFill,
   'mask-range-hover': maskRangeHover,
   'heal-range-hover': healRangeHover,
+  'heal-overlay': healOverlay,
+  'export-tokens': exportTokens,
+  'keyword-selection': keywordSelection,
+  'find-missing': findMissing,
 };
 for(const [name,definition] of Object.entries(cases)) if(definition.kind)
   implementations[name] = t => ({range:rangeContract,choice:choiceContract,module:moduleOutput}[definition.kind])(t,definition);

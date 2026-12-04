@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Find (FindPanel.tsx, SavedFilterMenus.tsx): filters that apply as they change, and
 // saved filters (Alt+1 to Alt+9). Find lives only in the grid's right-hand column
-// (`.find-pop` inside `aside.right`): the toolbar's Find button enters the grid and
-// focuses the box, and leaving the grid (the Library button) hides it. Everything is
+// (`.find-pop` inside `aside.right`): Library enters the grid, and the
+// right-panel toggle shows or hides Find. Everything is
 // driven by WebDriver pointer and key actions inside the test webview.
 import assert from 'node:assert/strict';
 import { click, reveal } from '../support/controls.mjs';
 import { textButton } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
+import { dismissTour } from './smoke.mjs';
 
 const pop = '.find-pop';
+const savedMenu = `${pop} .saved-menu-button`;
 const ESC = '', ENTER = '', ALT = '', CONTROL = '';
 const cells = '.filmstrip .thumb[data-imgid]';
 const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
@@ -23,7 +25,7 @@ const rectOf = (t, selector) => t.driver.observe(s => {
 // the filters that are on: their rows (the accordion has no chips), with their summaries
 const filtersOn = t => t.driver.observe(() => [...document.querySelectorAll('.find-pop .fr-row.on')].map(r => ({
   category: r.querySelector('.fr-title')?.textContent.trim(), text: r.querySelector('.fr-sum')?.textContent.trim() ?? '' })));
-const findClass = (t, name) => t.driver.observe(n => document.querySelector('.find-button')?.classList.contains(n), name);
+const hasFilters = t => t.driver.observe(() => !!document.querySelector('.find-pop .find-active')?.textContent.trim());
 
 // flip a General preference switch by its row (PrefRow's data-pref-label)
 async function preference(t, label, on) {
@@ -41,10 +43,11 @@ async function preference(t, label, on) {
   await until(async () => !await present(t, '.prefs'), 'Preferences closes');
 }
 
-// the toolbar's Find button enters the grid and shows the column (it stays open there)
-async function openFind(t) {
-  if (!await present(t, pop)) await click(t, '.find-button');
+export async function openFind(t) {
+  if (!await present(t, '.filmstrip.grid') || !await present(t, pop)) await click(t, '.rail .library-toggle');
   await until(() => present(t, pop), 'Find column');
+  if (await present(t, '.right-slot.closed')) await click(t, '[data-panel-toggle="find"]');
+  await until(async () => !await present(t, '.right-slot.closed'), 'Find column opens');
 }
 // Find lives in the grid only: leaving the grid (the Library button) hides it
 async function closeFind(t) {
@@ -73,7 +76,7 @@ const near = (a, b, label, tolerance = 1.5) => {
 };
 // open a filter's editor under its row (a no-op when it is open already)
 // observe() sends only the callback's source to the page, so each callback finds its row itself
-async function category(t, name) {
+export async function category(t, name) {
   if (await t.driver.observe(n => [...document.querySelectorAll('.find-pop .fr-row')]
     .find(c => c.querySelector('.fr-title')?.textContent === n)?.getAttribute('aria-expanded') === 'true', name)) return;
   const id = await until(() => t.driver.observe(n => [...document.querySelectorAll('.find-pop .fr-row')]
@@ -98,7 +101,13 @@ export async function findLive(t) {
   assert(await t.driver.observe(s => document.querySelector(s).classList.contains('on'), library), 'the Library button is on in the grid');
   const all = await count(t, cells);
 
-  // rate one copy three stars through its hover footer, so a rating filter has something to keep
+  // rate one copy three stars through its hover footer, so a rating filter has something to keep.
+  // the grid centers its rows after it first draws: measure once the cell stops moving
+  let lastBox;
+  await until(async () => {
+    const b = await t.driver.observe(s => JSON.stringify(document.querySelectorAll(s)[1]?.getBoundingClientRect()), cells);
+    const still = b && b === lastBox; lastBox = b; return still;
+  }, 'the grid cells settle');
   const target = await t.driver.observe(s => {
     const r = document.querySelectorAll(s)[1].getBoundingClientRect();
     return { id: document.querySelectorAll(s)[1].dataset.imgid, x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -113,7 +122,7 @@ export async function findLive(t) {
   await settle(t);
   assert.equal((await filtersOn(t)).length, 0, 'no filter is on before anything is set');
   assert(!await present(t, `${pop} .find-chip`), 'there are no chips');
-  assert(!await findClass(t, 'on'), 'the toolbar Find button is not on without filters');
+  assert(!await hasFilters(t), 'Find has no active filters');
 
   // 1. a rating, from the Rating & flags editor (open first)
   await category(t, 'Rating & flags');
@@ -121,7 +130,7 @@ export async function findLive(t) {
   await until(async () => (await filtersOn(t)).some(c => c.category === 'Rating & flags' && c.text === '3+ stars'), 'the Rating & flags row shows 3+ stars');
   await until(async () => await count(t, cells) < all, 'the grid narrows without pressing Show');
   assert.equal(await count(t, cells), 1, 'only the rated photo remains');
-  assert(await findClass(t, 'on'), 'the toolbar Find button is on');
+  assert(await hasFilters(t), 'Find counts the active filter');
   await t.evidence('find-live-rating');
 
   // the row's x removes it and the grid is whole again
@@ -154,9 +163,9 @@ export async function findLive(t) {
   await click(t, `${pop} .find-text`);
   await t.driver.keys(ESC);
   assert(await present(t, pop) && await present(t, '.filmstrip.grid'), 'Escape in the box keeps the column and the grid');
-  assert(await findClass(t, 'on'), 'the Find button stays on');
+  assert(await hasFilters(t), 'Find keeps the active filter');
   assert.equal(await count(t, cells), 1, 'Escape keeps the filter');
-  await click(t, '.toolbar .clear-filters');
+  await click(t, `${pop} .find-clear`);
   await until(async () => await count(t, cells) === all, 'clearing the filters restores the grid');
 
   // 5. the title bar's reset icon clears the search words and every filter; it is disabled
@@ -199,51 +208,53 @@ export async function findLive(t) {
   await click(t, `${pop} .find-clear`);
   await until(async () => await count(t, cells) === all, 'clearing the words restores the grid');
 
-  // With auto-hide, the Find pin sits beside Reset in the title row.
-  assert.equal(await t.driver.observe(s => document.querySelector(`${s} .panel-head h1`)?.textContent, pop), 'Find', 'the column is titled Find');
+  // With auto-hide, the shared column pin sits in the Library title row (67af85c).
+  assert.equal(await t.driver.observe(s => document.querySelector(`${s} .panel-title-toggle`)?.textContent, pop), 'Find', 'the column is titled Find');
   await preference(t, 'Auto-hide panels', true);
   try {
-    await until(() => present(t, `${pop} .panel-head .pin`), 'the pin in the Find title row');
-    const g = await t.driver.observe(s => {
-      const box = q => document.querySelector(`${s} ${q}`).getBoundingClientRect();
-      const head = document.querySelector(`${s} .panel-head`), cs = getComputedStyle(head);
-      const pin = box('.panel-head .pin'), title = box('.panel-head h1'), reset = box('.panel-head .find-clear');
-      return { pinMid: pin.top + pin.height / 2, titleMid: title.top + title.height / 2, pinRight: pin.right,
-               resetLeft: reset.left, resetRight: reset.right,
-               end: head.getBoundingClientRect().right - parseFloat(cs.paddingRight), inRow: !document.querySelector(`${s} .find-head .pin`) };
-    }, pop);
-    assert(g.inRow, 'the pin is not in the search row');
-    assert(Math.abs(g.pinMid - g.titleMid) <= 2, `the pin is centered on the title (${g.pinMid} vs ${g.titleMid})`);
-    assert(g.pinRight <= g.resetLeft && Math.abs(g.resetRight - g.end) <= 1, 'the pin precedes Reset at the end of the title row');
+    const HEAD = '.panel-head:has(~ .library-right-panels)';
+    await until(() => present(t, `${HEAD} .head-tools .pin`), 'the pin in the Library title row');
+    const g = await t.driver.observe((s, head) => {
+      const box = q => document.querySelector(q).getBoundingClientRect();
+      const pin = box(`${head} .head-tools .pin`), title = box(`${head} h1`);
+      return { pinMid: pin.top + pin.height / 2, titleMid: title.top + title.height / 2,
+               pinLeft: pin.left, titleRight: title.right,
+               inRow: !document.querySelector(`${s} .find-head .pin`) && !document.querySelector('.culling-card .pin') };
+    }, pop, HEAD);
+    assert(g.inRow, 'the shared column pin is not in the Find search row or the Culling card');
+    assert(Math.abs(g.pinMid - g.titleMid) <= 2, `the pin is centered on the Library title (${g.pinMid} vs ${g.titleMid})`);
+    assert(g.pinLeft >= g.titleRight, 'the shared pin sits after the Library title');
     // pinned, the column stays shown for the picture: rest on the rail to bring it in first
     // the reveal is a hover, so the pointer rests on the rail until the column is in view
     // (one move can land before the rail has its hover, and nothing else would re-send it)
     const rail = await rectOf(t, '.rail');
     const restOnRail = async () => {
       await t.driver.move(rail.left + rail.width / 2, rail.top + rail.height * 0.6);
-      return t.driver.observe(s => document.querySelector(s).getBoundingClientRect().right <= innerWidth, `${pop} .panel-head .pin`);
+      return t.driver.observe(() => document.querySelector('.panel-head:has(~ .library-right-panels) .head-tools .pin')?.getBoundingClientRect().right <= innerWidth);
     };
     await until(restOnRail, 'the column comes in from the rail', 8000);
-    await click(t, `${pop} .panel-head .pin`);
-    await until(() => present(t, `${pop} .panel-head .pin.on`), 'the right column pinned');
+    await click(t, '.panel-head:has(~ .library-right-panels) .head-tools .pin');
+    await until(() => present(t, '.panel-head:has(~ .library-right-panels) .head-tools .pin.on'), 'the right column pinned');
     await pause(400);
     await t.evidence('find-live-pin');
-    await click(t, `${pop} .panel-head .pin`);
-    await until(async () => !await present(t, `${pop} .panel-head .pin.on`), 'the right column unpinned');
+    await click(t, '.panel-head:has(~ .library-right-panels) .head-tools .pin');
+    await until(async () => !await present(t, '.panel-head:has(~ .library-right-panels) .head-tools .pin.on'), 'the right column unpinned');
   } finally {
     await preference(t, 'Auto-hide panels', false);
   }
 
-  // the toolbar's Find button focuses the box of the column that is already there
-  await click(t, '.toolbar .find-button');
-  await until(() => t.driver.observe(() => document.activeElement?.classList.contains('find-text')), 'the Find button focuses the search box');
+  // the grid keeps Find in the right column
+  await openFind(t);
+  await click(t, `${pop} .find-text`);
   assert(await present(t, pop), 'no popup opens in the grid');
 
-  // the magnifier: only in the grid, and it opens the culling lightbox
+  // the Culling panel action opens the culling lightbox without changing Find's selection
   const lightbox = '.modal-backdrop[aria-label="Culling preview"]';
   // nothing is selected or hovered here: it opens the first photo
-  await click(t, '.toolbar button.culling-open');
-  await until(() => present(t, lightbox), 'the magnifier opens the culling preview');
+  await click(t, 'button[data-tour="culling"]');
+  await until(() => present(t, '.right .culling-action:not(:disabled)'), 'Culling panel action is available');
+  await click(t, '.right .culling-action:not(:disabled)');
+  await until(() => present(t, lightbox), 'the Culling panel opens the culling preview');
   await t.driver.keys(ESC);
   await until(async () => !await present(t, lightbox), 'the preview closes');
 
@@ -256,7 +267,6 @@ export async function findLive(t) {
   await until(async () => !await present(t, '.filmstrip.grid'), 'a double-click opens the photo and leaves the grid');
   assert(!await present(t, pop), 'Find is gone outside the grid');
   assert(await present(t, 'aside.right .panels'), 'the normal right panel is back');
-  assert(!await present(t, 'button.culling-open'), 'no magnifier outside the grid');
   assert(!await t.driver.observe(s => document.querySelector(s).disabled, library), 'the Library button is enabled with a photo open');
   await click(t, library);
   await until(() => present(t, '.filmstrip.grid'), 'the Library button returns to the grid');
@@ -270,7 +280,7 @@ export async function findLive(t) {
 
 // Find is only the grid's right-hand column, entered and left with the grid (see findSizes)
 // Find is only the grid's right-hand column: outside the grid there is no column, and the
-// toolbar's Find button enters the grid, shows it in aside.right and focuses its box. From
+// Library button enters the grid and shows it in aside.right. From
 // the Print panel the same button brings Find back in place of Print. Leaving the grid
 // removes the column and brings the Adjustments panel back
 export async function findSizes(t) {
@@ -281,11 +291,11 @@ export async function findSizes(t) {
   assert(!await present(t, pop), 'there is no Find column in the filmstrip view');
   assert(await adjustmentsVisible(t), 'the Adjustments panel shows in the filmstrip view');
 
-  // the toolbar's Find button enters the grid and shows Find in the right column
-  await click(t, '.find-button');
+  // Library enters the grid and shows Find in the right column
+  await openFind(t);
   await until(() => present(t, pop), 'Find column');
   assert(await t.driver.observe(() => !!document.querySelector('aside.right .find-pop')), 'Find is in the right-hand column');
-  await until(() => t.driver.observe(() => document.activeElement?.classList.contains('find-text')), 'the Find button focuses the search box');
+  await click(t, `${pop} .find-text`);
   assert(await present(t, '.filmstrip.grid'), 'the grid is shown');
   assert(!await adjustmentsVisible(t), 'the Adjustments panel is not visible while Find is');
   const shape = await t.driver.observe(() => {
@@ -300,13 +310,9 @@ export async function findSizes(t) {
   // from the Print panel, the same button brings Find back in place of Print
   await click(t, 'button[data-tour="print"]');
   await until(async () => !await present(t, pop), 'Print replaces Find in the column');
-  await click(t, '.find-button');
+  await openFind(t);
   await until(() => present(t, pop), 'Find comes back from Print');
   assert(!await adjustmentsVisible(t), 'Find is shown, not Print or Adjustments, after Print');
-
-  // pressing the button again in the grid keeps Find open
-  await click(t, '.find-button');
-  assert(await present(t, pop), 'the Find button keeps Find open in the grid');
 
   // leaving the grid removes the column and brings the Adjustments panel back
   await closeFind(t);
@@ -357,8 +363,8 @@ export async function findPanelMemory(t) {
   assert(!await present(t, pop), 'Find is absent in editing view');
   await t.evidence('adjustments-resized');
 
-  await click(t, '.toolbar .find-button');
-  const gridPanel = await findPanel(true);
+  await openFind(t);
+  const gridPanel = await findPanel(true, 390);
   assert.notEqual(gridPanel.title, editPanel.title, 'Find and Adjustments have distinct tooltips');
   assert(!await adjustmentsVisible(t), 'Adjustments is hidden in the grid');
   await resize(500, findPanel);
@@ -367,14 +373,14 @@ export async function findPanelMemory(t) {
   await click(t, find);
   await findPanel(false);
   await click(t, library);
-  await adjustments(true, 390);
+  await adjustments(true, 500);
   await click(t, library);
   await findPanel(false);
   await click(t, find);
   await findPanel(true, 500);
 
   await click(t, library);
-  await adjustments(true, 390);
+  await adjustments(true, 500);
   await click(t, adjust);
   await adjustments(false);
   await click(t, library);
@@ -382,7 +388,7 @@ export async function findPanelMemory(t) {
   await click(t, adjustRail);
   await adjustments(false);
   await click(t, adjust);
-  await adjustments(true, 390);
+  await adjustments(true, 500);
   await click(t, library);
   await findPanel(true, 500);
   await click(t, find);
@@ -399,12 +405,12 @@ export async function findPanelMemory(t) {
   await t.driver.move(rail.left + rail.width / 2, rail.top + rail.height * 0.6);
   await reveal(t, `${pop} .find-text`);
   await preference(t, 'Auto-hide panels', false);
-  t.measure({ name: 'find-panel-memory', adjustmentsWidth: 390, findWidth: 500 });
+  t.measure({ name: 'find-panel-memory', adjustmentsWidth: 500, findWidth: 500 });
 }
 
 // Save filter… and its name line, "changed" and Update, Alt+1 on a cleared
-// filter, and the Manage dialog's rename and delete
-export async function findSaved(t) {
+// filter, and shared setup for both management paths.
+async function setupSavedFilters(t, second = false) {
   await until(() => present(t, cells), 'a photo in the library', 120000);
   await openFind(t);
   await settle(t);
@@ -435,8 +441,24 @@ export async function findSaved(t) {
   await click(t, `${pop} .fr-editor .segmented button:nth-child(2)`);
   await until(() => present(t, `${pop} .saved-changed`), 'the line says changed');
   await t.evidence('find-saved-changed');
+  await openFind(t);
+  await click(t, savedMenu);
+  await until(() => present(t, '.saved-list .saved-item'), 'the saved list after changing a setting');
+  assert.equal(await t.driver.observe(() => document.querySelector('.saved-list .saved-item')?.getAttribute('aria-checked')),
+    'false', 'changing a setting unchecks the saved filter before Update');
+  await click(t, savedMenu);
   await textButton(t, `${pop} .saved-line`, 'Update');
   await until(async () => !await present(t, `${pop} .saved-changed`), 'Update takes the change in');
+
+  if (second) {
+    await category(t, 'Rating & flags');
+    await click(t, stars(4));
+    await until(async () => (await filtersOn(t)).some(c => c.category === 'Rating & flags'), 'the second rating state is on');
+    await click(t, `${pop} .find-save`);
+    await dialogName('Second filter');
+    await t.driver.keys(ENTER);
+    await until(() => t.driver.observe(() => document.querySelector('.find-pop .saved-line .saved-name')?.textContent === 'Second filter'), 'second filter is saved');
+  }
 
   // clear everything, close, and Alt+1 re-applies it. Escape folds an open editor before it
   // closes the popup, and Edit status's editor is still open here: fold it first
@@ -445,10 +467,20 @@ export async function findSaved(t) {
   if (await t.driver.observe(() => [...document.querySelectorAll('.find-pop .fr-row')].some(r => r.getAttribute('aria-expanded') === 'true')))
     await t.driver.keys(ESC);
   await closeFind(t);
-  assert(!await findClass(t, 'on'), 'no filter is on once cleared');
-  await t.driver.chord(ALT, '1');
-  await until(() => findClass(t, 'on'), 'Alt+1 applies the saved filter');
   await openFind(t);
+  assert(!await hasFilters(t), 'no filter is on once cleared');
+  await click(t, savedMenu);
+  await until(() => present(t, '.saved-list .saved-item'), 'the saved list after clearing');
+  const clearedItem = await t.driver.observe(() => {
+    const item = document.querySelector('.saved-list .saved-item');
+    return { checked: item.getAttribute('aria-checked'), mark: item.querySelector('.check').textContent };
+  });
+  assert.deepEqual(clearedItem, { checked: 'false', mark: '' }, 'the cleared filter is unchecked');
+  await click(t, savedMenu);
+  await closeFind(t);
+  await t.driver.chord(ALT, '1');
+  await openFind(t);
+  await until(() => hasFilters(t), 'Alt+1 applies the saved filter');
   const back = await filtersOn(t);
   const rating = back.find(c => c.category === 'Rating & flags');
   assert(rating, 'the rating row is on again');
@@ -459,9 +491,13 @@ export async function findSaved(t) {
     'the saved name shows');
   await t.evidence('find-saved-applied');
   await closeFind(t);
+}
 
-  // the menu on the toolbar's Find split button lists it with its shortcut, and opens Manage
-  await click(t, '.find-saved .saved-menu-button');
+export async function findSaved(t) {
+  await setupSavedFilters(t, true);
+  // Find's Load menu lists it with its shortcut and opens Manage.
+  await openFind(t);
+  await click(t, savedMenu);
   const item = await until(() => t.driver.observe(() => {
     const e = document.querySelector('.saved-list .saved-item');
     return e && { name: e.querySelector('.name').textContent, tag: e.querySelector('.tag')?.textContent ?? '', checked: e.getAttribute('aria-checked') };
@@ -473,26 +509,184 @@ export async function findSaved(t) {
   await until(() => present(t, '.saved-manage'), 'Manage dialog');
   await t.evidence('find-saved-manage');
 
+  const savedRows = '.saved-manage .saved-rows .row';
+  const beforeOrder = await t.driver.observe(() => [...document.querySelectorAll('.saved-manage .saved-rows .row')]
+    .map(row => row.querySelector('.name')?.textContent.trim()));
+  assert.deepEqual(beforeOrder, ['Find test', 'Second filter'], 'saved filters keep their creation order');
+  const arrowGeometry = await t.driver.observe(() => {
+    const row = [...document.querySelectorAll('.saved-manage .saved-rows .row')]
+      .find(e => e.querySelector('.name')?.textContent.trim() === 'Find test');
+    const center = el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    return row && { row: center(row), arrows: [...row.querySelectorAll('.saved-move')].map(e => ({
+      button: center(e), icon: center(e.querySelector('svg')), disabled: e.disabled,
+    })) };
+  });
+  assert.equal(arrowGeometry.arrows.length, 2, 'both reorder arrows are present');
+  t.measure({ name: 'saved-filter-arrows', ...arrowGeometry });
+  for (const { button, icon } of arrowGeometry.arrows) {
+    assert(Math.abs(button.y - arrowGeometry.row.y) <= 1, 'reorder buttons align with the saved-filter row');
+    assert(Math.abs(button.x - icon.x) <= 1 && Math.abs(button.y - icon.y) <= 1, 'the arrow is centered in its button');
+  }
+  const down = '.saved-manage .saved-rows .row:first-child button[aria-label="Move down"]';
+  await click(t, down);
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.saved-manage .saved-rows .row .name')]
+    .map(e => e.textContent.trim()).join('|') === 'Second filter|Find test'), 'saved filters reorder');
+
   // rename
-  await textButton(t, '.saved-manage', 'Rename');
+  await textButton(t, `${savedRows}:last-child`, 'Rename');
   const input = '.saved-manage input[type="text"]';
   await until(() => present(t, input), 'rename field');
   await click(t, input);
   await t.driver.chord(CONTROL, 'a');
   await t.driver.keys(...'Renamed filter', ENTER);
-  await until(() => t.driver.observe(() => document.querySelector('.saved-manage .row .name')?.textContent === 'Renamed filter'), 'the new name shows');
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.saved-manage .row .name')].some(e => e.textContent === 'Renamed filter')), 'the new name shows');
 
   // delete, with its confirmation
-  await textButton(t, '.saved-manage', 'Delete');
+  await textButton(t, `${savedRows}:last-child`, 'Delete');
   await until(() => t.driver.observe(() => document.querySelector('.saved-manage')?.textContent.includes('Delete this filter?')), 'delete asks first');
-  await textButton(t, '.saved-manage', 'Delete');
-  await until(async () => await count(t, '.saved-manage .saved-rows .row') === 0, 'the saved filter is deleted');
+  await textButton(t, `${savedRows}:last-child`, 'Delete');
+  await until(async () => await count(t, '.saved-manage .saved-rows .row') === 1, 'the saved filter is deleted');
   await textButton(t, '.saved-manage .modal-foot', 'Done');
   await until(async () => !await present(t, '.saved-manage'), 'Manage closes');
 
   // leave the filter off
-  if (await findClass(t, 'on')) await click(t, '.toolbar .clear-filters');
+  if (await hasFilters(t)) await click(t, `${pop} .find-clear`);
   t.measure({ name: 'find-saved' });
+}
+
+export async function savedFiltersSidebar(t) {
+  await setupSavedFilters(t, true);
+  const title = '.saved-filters-panel .panel-title';
+  const row = i => `.saved-filter-rows > li:nth-child(${i})`;
+  const name = i => `${row(i)} .saved-filter-name`;
+  const input = '.saved-filter-input';
+  const confirm = 'dialog.saved-filter-confirm[open]';
+  const readRows = () => t.driver.observe(() => [...document.querySelectorAll('.saved-filter-rows .saved-filter-name')]
+    .map(e => [e.querySelector('.saved-filter-label').textContent, e.getAttribute('aria-pressed') === 'true']));
+  const expectRows = async (expected, message) => {
+    await until(async () => JSON.stringify(await readRows()) === JSON.stringify(expected), message);
+  };
+  const showSidebar = async () => {
+    await until(() => present(t, title), 'left sidebar Collections title');
+    if (!await present(t, '.saved-filter-rows')) await click(t, title);
+    await until(() => present(t, '.saved-filter-rows'), 'Collections rows');
+  };
+  const readMenu = () => t.driver.observe(() => [...document.querySelectorAll('.saved-list .saved-item')]
+    .map(e => [e.querySelector('.name').textContent, e.querySelector('.tag').textContent, e.getAttribute('aria-checked') === 'true']));
+  const expectMenu = async expected => {
+    await click(t, savedMenu);
+    await until(() => present(t, '.saved-list .saved-item'), 'Find saved filters menu');
+    const actual = await readMenu();
+    assert.deepEqual(actual.map(([label, tag, checked], i) => [label, tag.endsWith(String(i + 1)), checked]),
+      expected.map(([label, checked]) => [label, true, checked]), 'Find menu order, shortcuts and checkmarks match the sidebar');
+    await click(t, savedMenu);
+  };
+
+  await showSidebar();
+  await expectRows([['Find test', true], ['Second filter', false]], 'saved sidebar shows the initial order and selection');
+  await click(t, name(2));
+  await expectRows([['Find test', false], ['Second filter', true]], 'single click applies the second filter');
+  await openFind(t);
+  assert((await filtersOn(t)).some(state => state.category === 'Rating & flags' && state.text.includes('4+ stars')),
+    'sidebar click updates the Find rating');
+  await expectMenu([['Find test', false], ['Second filter', true]]);
+
+  // Observe the active Find filter while the inline rename editor is open.
+  await click(t, name(1), 2);
+  await until(() => present(t, input), 'double-click starts inline rename');
+  await t.driver.keys(...'Discarded');
+  await pause(600);
+  assert.equal(await t.driver.observe(() => document.querySelector('.saved-filter-input')?.value), 'Discarded',
+    'double-click rename selects the old name');
+  assert.equal(await t.driver.observe(() => document.querySelector('.find-pop .saved-name')?.textContent), 'Second filter',
+    'double-click does not apply the row after the single-click delay');
+  await t.evidence('saved-filter-inline-rename');
+  await t.driver.keys(ESC);
+  await expectRows([['Find test', false], ['Second filter', true]], 'Escape cancels the rename');
+  await until(() => t.driver.observe(() => document.activeElement?.title === 'Find test'), 'rename cancellation restores row focus');
+  await t.driver.keys('\uE032'); // F2
+  await until(() => present(t, input), 'F2 opens inline rename');
+  await t.driver.keys(...'Renamed filter', ENTER);
+  await expectRows([['Renamed filter', false], ['Second filter', true]], 'Enter commits the inline rename');
+
+  const drag = async (fromIndex, toIndex, fraction) => {
+    const from = await reveal(t, name(fromIndex));
+    const to = await reveal(t, name(toIndex));
+    await t.driver.drag({ x: from.x, y: from.y }, { x: to.x, y: to.y + to.bounds.height * fraction });
+  };
+  await drag(1, 2, 1 / 4);
+  await expectRows([['Second filter', true], ['Renamed filter', false]], 'dropping on the lower half moves a row after its target');
+  await drag(2, 1, -1 / 4);
+  await expectRows([['Renamed filter', false], ['Second filter', true]], 'dropping on the upper half moves a row before its target');
+  await drag(1, 2, 1 / 4);
+  await pause(600);
+  await expectRows([['Second filter', true], ['Renamed filter', false]], 'drag reorders the rows without applying the dragged filter');
+  await expectMenu([['Second filter', true], ['Renamed filter', false]]);
+  await t.driver.chord(ALT, '2');
+  await expectRows([['Second filter', false], ['Renamed filter', true]], 'Alt+2 follows the new order');
+  await t.evidence('saved-filter-reordered');
+  await click(t, `${pop} .find-clear`);
+
+  await t.restart();
+  await dismissTour(t);
+  await until(() => present(t, cells), 'a photo after restart', 120000);
+  await showSidebar();
+  assert.deepEqual((await readRows()).map(([label]) => label), ['Second filter', 'Renamed filter'], 'the drag order and new name survive restart');
+  await openFind(t);
+  await click(t, savedMenu);
+  await click(t, '.saved-list .saved-item:nth-child(2)');
+  await expectRows([['Second filter', false], ['Renamed filter', true]], 'Find menu applies and checks a sidebar row after restart');
+
+  await click(t, `${row(2)} .saved-filter-delete`);
+  await until(() => present(t, confirm), 'delete opens confirmation');
+  assert((await t.driver.observe(s => document.querySelector(s).textContent, confirm)).includes('Renamed filter'),
+    'the confirmation names the filter');
+  await t.evidence('saved-filter-delete-confirmation');
+  await textButton(t, confirm, 'Cancel');
+  await until(async () => !await present(t, confirm), 'Cancel dismisses deletion');
+  assert.equal((await readRows()).length, 2, 'Cancel leaves both filters');
+  await click(t, `${row(2)} .saved-filter-delete`);
+  await until(() => present(t, confirm), 'delete confirmation reopens');
+  await textButton(t, confirm, 'Delete');
+  await until(async () => (await readRows()).length === 1, 'confirming deletes the filter');
+  assert.equal((await readRows())[0][0], 'Second filter');
+  await openFind(t);
+  await click(t, savedMenu);
+  await until(() => present(t, '.saved-list .saved-item'), 'Find menu after deletion');
+  assert.deepEqual((await readMenu()).map(([label]) => label), ['Second filter'], 'deletion updates the Find menu');
+  await click(t, savedMenu);
+  if (await hasFilters(t)) await click(t, `${pop} .find-clear`);
+  t.measure({ name: 'saved-filters-sidebar' });
+}
+
+export async function pickFlag(t) {
+  await openFind(t);
+  const grid = '.filmstrip.grid .thumb[data-imgid]';
+  const target = `${grid}[title=${JSON.stringify(t.fixture.file)}]`;
+  await until(async () => await count(t, grid) === 2, 'the fixture and one unpicked control photo');
+  const cell = await click(t, target);
+  await t.driver.move(cell.x, cell.y);
+  const preview = '.modal-backdrop[aria-label="Culling preview"]';
+  await t.driver.keys('f');
+  await until(() => present(t, preview), 'the culling preview opens');
+  await t.driver.keys('p');
+  const savedPick = async () => (await t.sidecarsNamed()).some(({ file, text }) =>
+    file === `${t.fixture.file}.xmp` && /<rdf:li>Pick<\/rdf:li>/.test(text));
+  await until(savedPick, 'the Pick shortcut writes the keyword to the photo sidecar', 15000);
+  await t.driver.keys(ESC);
+  await until(async () => !await present(t, preview), 'the culling preview closes');
+
+  await category(t, 'Rating & flags');
+  await textButton(t, `${pop} .fr-editor`, 'Picked');
+  await until(async () => await count(t, grid) === 1 && await present(t, target), 'Picked filters out the unpicked photo');
+  const photo = await reveal(t, target);
+  await t.driver.rightClick(photo.x, photo.y);
+  await until(() => present(t, '.context-menu'), 'the picked photo’s context menu');
+  await textButton(t, '.context-menu', 'Clear pick');
+  await until(async () => !await savedPick() && await count(t, grid) === 0,
+    'Clear pick updates the sidecar and removes the photo from the picked results', 15000);
+  await click(t, `${pop} .find-clear`);
+  await until(async () => await count(t, grid) === 2, 'both photos return after clearing the filter');
 }
 
 // Find with no CLIP model (the isolated profile has none) and no Immich: the

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import importlib.util
+import math
 import struct
 import tempfile
 import unittest
@@ -41,6 +42,16 @@ class Fixtures(unittest.TestCase):
             self.assertNotEqual(first["camera-a"]["sha256"], first["camera-b"]["sha256"])
             self.assertEqual(first["camera-missing"]["serial"], "")
             self.assertEqual(first["portrait"]["orientation"], 6)
+
+    def test_fur_fixture_has_a_body_fine_strands_and_a_distinct_backdrop(self):
+        data = fixtures.tiff(256, 192, "fur")
+        tags = entries(data)
+        self.assertEqual(len(data) - tags[273][2], 256 * 192 * 3)
+        # the body centre differs from the corner; strands put fur-coloured pixels beyond the body edge
+        self.assertNotEqual(fixtures.fur_pixel(0.5, 0.55), fixtures.fur_pixel(0.02, 0.02))
+        ring = {fixtures.fur_pixel(0.5 + 0.22 * r * math.cos(a / 40 * math.tau), 0.55 + 0.26 * r * math.sin(a / 40 * math.tau))
+                for r in (1.1, 1.2) for a in range(400)}
+        self.assertGreater(len(ring), 20, "strands and gaps alternate beyond the body")
 
     def test_hostile_fixture_carries_markup_in_name_and_metadata(self):
         data = fixtures.tiff(64, 48, "color", 1, "", True)

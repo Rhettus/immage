@@ -18,9 +18,9 @@ const mocks={
  // FindPanel's hooks run as plain calls: state is its initial value, effects are collected for the test to run
  react:'export const useState=v=>[typeof v==="function"?v():v,()=>{}];export const useEffect=f=>globalThis.__searchUI.effects.push(f);export const useLayoutEffect=useEffect;export const useRef=v=>({current:v});export const useMemo=f=>f();export const useCallback=f=>f;export const useId=()=>"id";',
  'react-dom':'export const createPortal=c=>c;',
- './icons':'export const StarIcon="star";export const ResetIcon="reset";',
+ '@tauri-apps/plugin-dialog':'export const open=()=>Promise.resolve(null);',
  './AnalysisStatus':'export const AnalysisStatus=()=>null;',
- './library':'export const LABEL_COLORS=["#f00","#ff0","#0f0","#00f","#a0f"];export const fileKind=()=>"";export const fileExt=()=>"";export const kindsInclude=()=>true;export const takenAt=()=>0;',
+ './library':'export const PICK_KEYWORD="Pick";export const LABEL_COLORS=["#f00","#ff0","#0f0","#00f","#a0f"];export const fileKind=()=>"";export const isVideo=()=>false;export const fileExt=()=>"";export const kindsInclude=()=>true;export const takenAt=()=>0;',
  './exportTokens':'export const shutter=v=>String(v);',
  './i18n':i18nMock,
 };
@@ -90,8 +90,19 @@ test('similar photo query selects local all-roots while retaining filter fields'
  const form={...NO_SEARCH,source:'both',scope:'folder',text:'old text',mode:'filename',favorites:true,minRating:4};
  const q=similarSearch(form);assert.equal(q.source,'local');assert.equal(q.scope,'library');assert.equal(q.text,'');assert.equal(q.mode,'smart');assert.equal(q.favorites,true);assert.equal(q.minRating,4);
  let sent;globalThis.__searchUI={commands:{async localSearch(args){sent=args;return{items:[],next:null};}}};
- await localSearch(q,{labels:2},'/photos',false,null,new AbortController().signal,'123');
- assert.equal(sent.imageVariant,'123');assert.equal(sent.text,'');assert.equal(sent.scope,'library');assert.deepEqual(sent.filters,{labels:2});
+ await localSearch(q,{labels:2},'/photos',false,null,new AbortController().signal,{imageVariant:'123'});
+ assert.equal(sent.imageVariant,'123');assert.equal(sent.seedPath,null);assert.equal(sent.seedImmichAsset,null);assert.equal(sent.text,'');assert.equal(sent.scope,'library');assert.deepEqual(sent.filters,{labels:2});
+});
+
+test('a similar photo query sends every part of the seed, with no text, from a path or an Immich asset alone',async()=>{
+ let sent;globalThis.__searchUI={commands:{async localSearch(args){sent=args;return{items:[],next:null};}}};
+ const form={...NO_SEARCH,text:'old',mode:'filename'};
+ await localSearch(form,{},'/photos',false,null,new AbortController().signal,{imageVariant:'7',path:'/nas/a.jpg',immichAsset:'abc-1'});
+ assert.deepEqual([sent.imageVariant,sent.seedPath,sent.seedImmichAsset,sent.text,sent.mode],['7','/nas/a.jpg','abc-1','','smart']);
+ await localSearch(form,{},'/photos',false,null,new AbortController().signal,{immichAsset:'abc-1'});
+ assert.deepEqual([sent.imageVariant,sent.seedPath,sent.seedImmichAsset,sent.text,sent.mode],[undefined,null,'abc-1','','smart']);
+ await localSearch(form,{},'/photos',false,null,new AbortController().signal);
+ assert.deepEqual([sent.seedPath,sent.seedImmichAsset,sent.text,sent.mode],[null,null,'old','filename']);
 });
 
 test('local queries wait for pending metadata saves and cancellation prevents a delayed native query',async()=>{

@@ -68,11 +68,15 @@ fn write(runtime: &Path, map: &Map) -> Result<(), String> {
     result.map_err(|e| e.to_string())
 }
 
+pub(crate) fn read_persisted(runtime: &Path) -> Option<Map> {
+    parse(&std::fs::read_to_string(runtime.join(FILE)).ok()?)
+}
+
 // one key, without the store: renderer::init runs before Tauri exists. a
 // native key still in its old loose file is read from there, so a first run
 // after the move sees the user's choice before migrate has rewritten it
 pub fn read_key(runtime: &Path, key: &str) -> Option<String> {
-    let from_file = std::fs::read_to_string(runtime.join(FILE)).ok().and_then(|t| parse(&t)).and_then(|mut m| m.remove(key));
+    let from_file = read_persisted(runtime).and_then(|mut map| map.remove(key));
     from_file.or_else(|| {
         let name = LOOSE.iter().find(|(k, _)| *k == key)?.1;
         std::fs::read_to_string(runtime.join(name)).ok().map(|s| s.trim().to_string())

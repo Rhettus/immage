@@ -10,9 +10,9 @@ import { boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, loca
          TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnRect, type ImageContext,
          MASK_MODULES, type ModuleChoice, type ModuleMap, type Params, type Turn, type Values } from "./manifest";
 import { loadModuleChoice } from "./moduleChoice";
-import { isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
+import { isPixel, isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
 import { planMerge, type MergePlan } from "./localMerge";
-import { DEFAULT_FILL, orderSpots, type FillSettings, type Spot } from "./spots";
+import { DEFAULT_FILL, hasSource, orderSpots, type FillSettings, type Spot } from "./spots";
 import { begin, end, progress } from "./activity";
 import { perf, type Trace } from "./perf";
 import { FRAME_HEAD, renderFrame } from "./sharedFrames";
@@ -23,6 +23,7 @@ import { commands, type GetReply, type HistoryItem, type Instance, type Instance
 
 // one Advanced card's instance: its darktable fields as the client has them
 export type AdvancedState = { op: string; priority: number; enabled: boolean; params: Params; defaults: Params };
+export type HistoryColorBalance = Pick<ModuleInfo, "params" | "enabled">;
 // a card instance menu action (engine session_instance()); `other` and
 // `after` place a move, `name` is a rename's ("" for darktable's own)
 // "order" sets the whole pipe order (Module order dialog): `order` is the full
@@ -230,11 +231,16 @@ export class Session {
   // heal, clone, fill and blur spots, in the engine's order (heal and clone
   // first): all of them go whenever one changes, being few
   spots: Spot[] = [];
-  // what the fill and blur spots share (the engine's second retouch instance)
-  fill: FillSettings = DEFAULT_FILL;
+  // each fill and blur layer's settings, which its spots share (a retouch
+  // instance of its own in the engine); there is always one
+  layers: FillSettings[] = [DEFAULT_FILL];
   // whether the image had an edit when it was opened, which decides whether
   // the new-photos defaults apply
   wasEdited = true;
+  // opened for its edit alone (open's `editOnly`): no raw decoded and no
+  // pipe, so no masks, spots, renders or previews; the engine serves params,
+  // looks and saves only (main.c, _pipeless_serves)
+  pipeless = false;
   // a new photo, whose saves record those defaults as its unedited baseline
   // until the user's first change (endBaseline()), and whether the engine
   // has yet to hear that it came
@@ -363,7 +369,8 @@ export class Session {
     }
   }
   private spotsDirty = false;
-  private fillDirty = false;
+  // the layers whose settings the engine has yet to hear
+  private fillDirty = new Set<number>();
   // whether the engine has them on: the Before view takes them off
   private spotsOn = true;
   // masks and spots are kept in the shown frame, which a turn, a crop or a
@@ -421,12 +428,17 @@ export class Session {
     private background = false,
   ) {}
 
-  // `imgid` picks one of the file's versions; without it, the original
+  // `imgid` picks one of the file's versions; without it, the original.
+  // `editOnly` asks a batch's background session for the edit alone, which
+  // the engine gives only to a photo already edited (`pipeless`)
   static async open(path: string, imgid: number | null, size: Session["size"], onFrame: Session["onFrame"],
-                    onError: Session["onError"], background = false): Promise<Session> {
-    const opened = await traced("open_image", () => commands.openImage(path, imgid !== null && imgid > 0 ? imgid : null));
+                    onError: Session["onError"], background = false,
+                    editOnly: "decoded" | "any" | null = null): Promise<Session> {
+    const opened = await traced("open_image", () =>
+      commands.openImage(path, imgid !== null && imgid > 0 ? imgid : null, background ? editOnly : null));
     const s = new Session(size, onFrame, onError, background);
     s.imgid = opened.imgid;
+    s.pipeless = opened.pipeless ?? false;
     s.wasEdited = !opened.fresh;
     s.baseline = opened.fresh;
     s.raw = opened.raw;
@@ -473,9 +485,9 @@ export class Session {
           s.values[id] = s.snap(id, current[id] ?? neutral, neutral);
       }
     }
-    await s.loadMasks();
+    if (!s.pipeless) await s.loadMasks();
     s.chooseModules();
-    s.readSpots(await traced("spots", () => commands.spots(null)));
+    if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null)));
     await s.refreshWb();
     s.requestRender();
     return s;
@@ -745,13 +757,17 @@ export class Session {
   }
 
   private get spotsPending() {
-    return this.spotsDirty || this.fillDirty || this.spotsOn !== !this.before;
+    return this.spotsDirty || this.fillDirty.size > 0 || this.spotsOn !== !this.before;
   }
 
-  // the engine's spots and the settings its fill and blur ones share
-  private readSpots(r: { spots: Spot[]; fill?: FillSettings | null }) {
+  // the engine's spots and its layers' settings; a layer emptied and left
+  // last (its instance stays, off) is not shown again
+  private readSpots(r: { spots: Spot[]; layers?: FillSettings[] | null }) {
     this.spots = orderSpots(r.spots);
-    this.fill = r.fill ?? DEFAULT_FILL;
+    const layers = r.layers ?? [];
+    let n = layers.length;
+    while (n > 1 && !this.spots.some((x) => (x.layer ?? 0) === n - 1)) n--;
+    this.layers = n ? layers.slice(0, n) : [DEFAULT_FILL];
   }
 
   // the engine's view changed with no edit (the soft proof): the frames
@@ -769,12 +785,35 @@ export class Session {
     void this.pump();
   }
 
-  // the fill and blur settings, those given
-  setFill(patch: Partial<FillSettings>) {
-    this.fill = { ...this.fill, ...patch };
-    this.fillDirty = true;
+  // a fill and blur layer's settings, those given
+  setFill(layer: number, patch: Partial<FillSettings>) {
+    this.layers = this.layers.map((l, k) => (k === layer ? { ...l, ...patch } : l));
+    this.fillDirty.add(layer);
     this.needRender = true;
     void this.pump();
+  }
+
+  // every layer's settings at once (undo), with the spots that go with them
+  setLayers(layers: FillSettings[]) {
+    this.layers = layers.length ? layers : [DEFAULT_FILL];
+    this.layers.forEach((_, k) => this.fillDirty.add(k));
+    this.needRender = true;
+    void this.pump();
+  }
+
+  // a new, empty layer at the end, with the default settings; its index
+  addLayer(): number {
+    this.setLayers([...this.layers, DEFAULT_FILL]);
+    return this.layers.length - 1;
+  }
+
+  // layer k and its spots gone; the layers after it move down one
+  removeLayer(k: number) {
+    const spots = this.spots.filter((x) => hasSource(x) || (x.layer ?? 0) !== k)
+      .map((x) => (!hasSource(x) && (x.layer ?? 0) > k ? { ...x, layer: (x.layer ?? 0) - 1 } : x));
+    const layers = this.layers.filter((_, i) => i !== k);
+    this.setSpots(spots);
+    this.setLayers(layers);
   }
 
   // mask changes the engine has yet to hear
@@ -980,14 +1019,16 @@ export class Session {
     const m = this.mask(name);
     if (!m) return;
     if (adjustments) {
-      this.masks = [...this.masks, { ...structuredClone(m), name: to }];
+      // a pixel mask stays with the mask whose group holds it (masks.c)
+      this.masks = [...this.masks, { ...structuredClone(m), name: to, shapes: structuredClone(m.shapes.filter((s) => !isPixel(s))) }];
       this.maskStatesPending.set(to, structuredClone(m.moduleStates ?? {}));
       this.maskStatesSource.set(to, name);
       this.dirtyShapes.add(to);
       this.markLocal(to, [...(this.maskOps.get(name) ?? [])]);
       return;
     }
-    const { shapes, invert, opacity, refine } = structuredClone(m);
+    const { shapes: all, invert, opacity, refine } = structuredClone(m);
+    const shapes = all.filter((s) => !isPixel(s));
     this.masks = [...this.masks, { name: to, shapes, invert, opacity, ...(refine ? { refine } : {}),
       values: { ...neutralLocal(), ...Object.fromEntries(
         MASK_MODULE_CHOICES.map((c) => [c.control, loadModuleChoice(c.id, "masks")])) } }];
@@ -1321,7 +1362,7 @@ export class Session {
   }
 
   // several controls at once, as one round of edits (a point curve drag)
-  setMany(entries: [string, number][], coalesce = false) {
+  setMany(entries: [string, number][], coalesce = false, rewritten?: Set<string>) {
     const nextTm = entries.find(([id]) => id === "tm_mode")?.[1] ?? this.values.tm_mode;
     entries = [...new Map(entries)].filter(([id, v]) => {
       if (!mapOf.has(id) || this.values[id] === v) return false;
@@ -1343,6 +1384,7 @@ export class Session {
         if (this.skipToneMapper(m.op)) continue;
         this.foreign.delete(m);
         this.dirty.add(m.op);
+        rewritten?.add(m.op);
       }
     }
     this.needRender = true;
@@ -1385,7 +1427,7 @@ export class Session {
   instances: Instance[] = [];
   advanced = new Map<string, AdvancedState>();
   private advancedFields = new Map<string, string[]>();
-  private advancedDirty = new Map<string, { op: string; priority: number; params: Params }>();
+  private advancedDirty = new Map<string, { op: string; priority: number; params: Params; enabled: boolean; readSliders: boolean }>();
   // cards whose instance another edit changed (a Simple slider on the same
   // module, a reset): read back once the engine has it
   private advancedStale = new Set<string>();
@@ -1451,15 +1493,36 @@ export class Session {
     this.setAdvanced(op, priority, {}, on);
   }
 
+  // Whites can write both AgX and Color Balance RGB. Keep the actual RGB
+  // settings even when its Advanced card has never been opened.
+  historyColorBalance(): HistoryColorBalance {
+    const info = this.info.colorbalancergb;
+    const mapped = this.dirty.has("colorbalancergb") ? this.moduleEdit("colorbalancergb", this.values) : undefined;
+    const advanced = this.advancedDirty.get("colorbalancergb#0");
+    return { enabled: advanced?.enabled ?? mapped?.enabled ?? info.enabled,
+      params: { ...info.params, ...mapped?.params, ...advanced?.params } };
+  }
+
   // undo: put the cards back as a snapshot had them, after any module
   // state it restores (the pump sends module_state first)
-  restoreAdvanced(target: Map<string, AdvancedState>) {
+  restoreAdvanced(target: Map<string, AdvancedState>, rewritten: ReadonlySet<string>,
+                  customAgx: boolean, colorBalance?: HistoryColorBalance) {
+    const replayBalance = colorBalance && rewritten.has("colorbalancergb");
     for (const [key, want] of target) {
       const now = this.advanced.get(key);
-      if (!now) continue;
-      const params = Object.fromEntries(Object.entries(want.params).filter(([p, x]) => now.params[p] !== x));
-      if (Object.keys(params).length || want.enabled !== now.enabled)
+      if (!now || (replayBalance && key === "colorbalancergb#0")) continue;
+      // Mapped writes can overwrite fields that match the current card.
+      const replay = customAgx && key === "agx#0" && rewritten.has("agx");
+      const params = replay ? want.params
+        : Object.fromEntries(Object.entries(want.params).filter(([p, x]) => now.params[p] !== x));
+      if (replay || Object.keys(params).length || want.enabled !== now.enabled)
         this.setAdvanced(want.op, want.priority, params, want.enabled);
+    }
+    if (replayBalance) {
+      const params = { ...target.get("colorbalancergb#0")?.params, ...colorBalance.params };
+      // The snapshot already supplies the Simple controls. A reread of an
+      // off RGB module would replace Whites, which AgX still holds.
+      this.setAdvanced("colorbalancergb", 0, params, colorBalance.enabled, false, false);
     }
   }
 
@@ -1484,7 +1547,7 @@ export class Session {
     this.setAdvanced(to, 0, {}, true);
   }
 
-  private setAdvanced(op: string, priority: number, params: Params, enabled: boolean, coalesce = false) {
+  private setAdvanced(op: string, priority: number, params: Params, enabled: boolean, coalesce = false, readSliders = true) {
     const key = `${op}#${priority}`;
     const inst = this.instances.find((i) => i.op === op && i.priority === priority);
     if (inst?.owner === "mask" && inst.mask) {
@@ -1492,11 +1555,11 @@ export class Session {
       const disabled = !!this.mask(inst.mask)?.disabledModules?.includes(maskOp);
       if (disabled === enabled) this.setMaskModuleEnabled(inst.mask, maskOp, enabled);
     }
-    this.cardsShown.add(key);
+    if (readSliders) this.cardsShown.add(key);
     const card = this.advanced.get(key);
     if (card) this.advanced.set(key, { ...card, enabled, params: { ...card.params, ...params } });
     const queued = this.advancedDirty.get(key);
-    this.advancedDirty.set(key, { op, priority, params: { ...queued?.params, ...params } });
+    this.advancedDirty.set(key, { op, priority, enabled, readSliders, params: { ...queued?.params, ...params } });
     this.needRender = true;
     this.submitEdits(coalesce);
   }
@@ -1731,14 +1794,18 @@ export class Session {
     return mapsFor(op).some((m) => this.foreign.has(m));
   }
 
+  hasUnmappedAgxProfile() {
+    return mapsWith("profile").some((m) => m.op === "agx" && this.foreign.has(m));
+  }
+
   // a mapped module's sliders read again after the engine changed it
   // (setModuleState), as Session.open reads them
-  private async reread(op: string) {
+  private async reread(op: string, readSliders = true) {
     const fields = boundFields()[op];
     if (!fields) return;
     const reply = await traced("get_params", () => commands.getParams({ [op]: fields }));
     const info = this.info[op] = reply.modules[op];
-    if (this.skipToneMapper(op)) return;
+    if (!readSliders || this.skipToneMapper(op)) return;
     for (const m of mapsFor(op)) {
       // a tool's other module (Blacks on exposure while it runs on the tone
       // mapper) does not hold its sliders: read, it would claim the tool, as
@@ -1787,6 +1854,19 @@ export class Session {
     const [real, instance] = op.split("#");
     return { op: real, params, enabled, ...(instance ? { instance } : {}), ...(after ? { after } : {}),
              ...(before ? { before } : {}) };
+  }
+
+  private mappedEdit(op: string) {
+    const edit = this.moduleEdit(op);
+    if (op === "colorbalancergb" && !this.viewing) this.rememberColorBalance(edit);
+    return edit;
+  }
+
+  private rememberColorBalance({ enabled, params }: HistoryColorBalance) {
+    const info = this.info.colorbalancergb;
+    const mapped = Object.fromEntries(Object.keys(info.params)
+      .filter((field) => field in params).map((field) => [field, params[field]]));
+    this.info.colorbalancergb = { ...info, enabled, params: { ...info.params, ...mapped } };
   }
 
   // the whole image, small, for the histogram and the navigator while the
@@ -2180,23 +2260,27 @@ export class Session {
         if (this.dirty.has("flip") || framing) {
           const ops = [...this.dirty];
           this.dirty.clear();
-          for (const op of ops) await this.pumpTyped("set_params", () => commands.setParams(this.moduleEdit(op)));
+          const edits = ops.map((op) => this.mappedEdit(op));
+          for (const edit of edits) await this.pumpTyped("set_params", () => commands.setParams(edit));
           this.changed();
-          if (framing) this.reshape = true;
+          // a background paste reads no shapes: a pipeless session has none to map
+          if (framing && !this.pipeless) this.reshape = true;
           if (!this.before) this.markUnsaved();
           this.needRender = true;
           continue;
         }
         if (this.spotsPending) {
-          const dirty = this.spotsDirty, fillDirty = this.fillDirty, on = !this.before;
+          const dirty = this.spotsDirty, fillDirty = [...this.fillDirty], on = !this.before;
           this.spotsDirty = false;
-          this.fillDirty = false;
+          this.fillDirty.clear();
           if (dirty) await this.pumpTyped("spots", () => commands.spots(this.spots));
           // after the spots: the first fill or blur spot makes the instance
           // these are the settings of
-          if (fillDirty) {
-            const { blend, opacity, ranges } = this.fill;
-            await this.pumpTyped("spots_fill", () => commands.spotsFill(blend, opacity, ranges));
+          for (const layer of fillDirty) {
+            const settings = this.layers[layer];
+            if (!settings) continue;
+            const { blend, opacity, ranges } = settings;
+            await this.pumpTyped("spots_fill", () => commands.spotsFill(layer, blend, opacity, ranges));
           }
           // a new set of spots comes on with them; the Before view turns
           // them off after
@@ -2372,11 +2456,12 @@ export class Session {
         // Advanced cards' edits: after the sliders' and module states, so an
         // undo restores whole instances first and the cards' fields last
         if (this.advancedDirty.size && !this.dirty.size) {
+          const balance = this.advancedDirty.get("colorbalancergb#0");
+          if (balance) this.rememberColorBalance(balance);
           const sent = [...this.advancedDirty.values()];
           this.advancedDirty.clear();
-          for (const { op, priority, params } of sent) {
+          for (const { op, priority, params, enabled, readSliders } of sent) {
             const key = `${op}#${priority}`;
-            const enabled = this.advanced.get(key)?.enabled ?? true;
             const inst = this.instances.find((i) => i.op === op && i.priority === priority);
             if (inst?.owner === "mask" && inst.mask) {
               const mask = this.mask(inst.mask), maskOp = maskOpKey(inst);
@@ -2398,7 +2483,7 @@ export class Session {
               ? enabled && !this.mask(inst.mask)?.hidden && !this.before : enabled;
             await this.pumpTyped("set_params", () => commands.setParams({ op, priority, params, enabled: wireEnabled }));
             // Simple's sliders on the same instance read it again
-            if (priority === 0 && boundFields()[op]) await this.reread(op);
+            if (priority === 0 && boundFields()[op]) await this.reread(op, readSliders);
             // a lens pick also sets the lens method and geometry, which the card reads back
             if ("lens_pick" in params) this.advancedStale.add(key);
             // an acquire or a cleared count changes the cluster arrays the previews draw
@@ -2513,7 +2598,7 @@ export class Session {
         const edits = ops.map((op) => {
           this.draftKeep.add(op.split("#")[0]);
           this.staleAdvanced(op);
-          return this.moduleEdit(op);
+          return this.mappedEdit(op);
         });
         if (ops.length) this.changed();
         // the Before view and a peek are only for looking: nothing of it reaches the sidecar

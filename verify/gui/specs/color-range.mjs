@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { click, reveal, inspect, openTool, rangeSelector } from '../support/controls.mjs';
+import { click, reveal, inspect, openTool, rangeSelector, undoRedo } from '../support/controls.mjs';
 import { textButton, openMaskGroup } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { startup, settledPhoto } from './smoke.mjs';
@@ -69,10 +69,10 @@ export async function colorRange(t) {
   await type(t, 'r_ch', 120);
   await leave(t);
   const edited = await settledPhoto(t);
-  await click(t, 'button.tool[title^="undo ("]');
+  await undoRedo(t, 'undo');
   await settings(t);
   await until(async () => Math.abs(+(await t.driver.observe(inspect, rangeSelector('r_ch'))).value - 240) < 1, 'undo restores hue');
-  await click(t, 'button.tool[title^="redo ("]');
+  await undoRedo(t, 'redo');
   await until(async () => Math.abs(+(await t.driver.observe(inspect, rangeSelector('r_ch'))).value - 120) < 1, 'redo restores hue');
   await leave(t);
   await openMaskGroup(t, 'Tone');

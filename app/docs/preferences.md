@@ -60,7 +60,8 @@ starts with default settings. To start with defaults on purpose, see
   chooses the first supported language from the system’s language preferences
   at startup, with English as the fallback. Choosing a language explicitly
   overrides the system setting. Changes apply on the next launch; **Relaunch**
-  saves the current photo and restarts Immage. English and French are bundled.
+  saves the current photo and restarts Immage. English, French, German and Spanish
+  are bundled.
   Translations include menus, Preferences, editing fields, library tools,
   status messages, dialogs, export and print settings. Remaining untranslated text falls back to English. Advanced
   module terminology comes from the pinned darktable translation catalog.
@@ -177,7 +178,7 @@ The optional CLIP model that lets Find search by what is in a photo.
   files from Hugging Face only when you press **Download or repair**. Valid local
   files are checked and reused. **Cancel** stops further download work after the
   current network read returns; a stalled read times out after a minute.
-  Until the model is downloaded (and without morfPhoto CLIP or an Immich
+  Until the model is downloaded (and without Immage Accelerator CLIP or an Immich
   connection), Find searches file names only and **Show more like this** is not
   offered; both appear when the download finishes or Preferences is closed.
 - **Model check** tests both CPU inference towers using a test prompt and a
@@ -186,13 +187,13 @@ The optional CLIP model that lets Find search by what is in a photo.
   the relevance of search results. Model downloads have their own Cancel button
   and are independent of Pause.
 
-Per-folder CLIP precedence is **morfPhoto**, then **Immich**, then **local CLIP**.
-Folders already served by morfPhoto or Immich CLIP skip local CLIP background
+Per-folder CLIP precedence is **Immage Accelerator**, then **Immich**, then **local CLIP**.
+Folders already served by Immage Accelerator or Immich CLIP skip local CLIP background
 analysis (including edited photos and virtual copies). Immich folders fall
 through to local CLIP automatically if the Immich server stops answering.
-While morfPhoto is set up, Immage never analyzes photos in the morfPhoto folder
-or on any other network drive itself, even when the morfPhoto server is slow or
-not answering. Their Smart search comes from the morfPhoto server, and photos
+While Immage Accelerator is set up, Immage never analyzes photos in the Immage Accelerator folder
+or on any other network drive itself, even when the Immage Accelerator server is slow or
+not answering. Their Smart search comes from the Immage Accelerator server, and photos
 on drives in your computer are analyzed as before.
 
 While CLIP analyses your photos in the background, Immage's performance is
@@ -221,7 +222,7 @@ parts that exist are offered:
 
 The file is named **Immage Backup YYYY-MM-DD.zip** by default. Photos and their
 XMP sidecars are never included: they are your files, so back them up with your
-photos. API keys for Immich, morfPhoto, and map search stay in the system
+photos. API keys for Immich, Immage Accelerator, and map search stay in the system
 keychain and are not in a backup, so enter them again on another computer.
 
 **Restore…** opens a backup. It shows the date and the version of Immage that
@@ -296,6 +297,13 @@ same for the settled Fit frame. GTK 3 still draws the window, and frames of a
 zoomed-in photo, at the next integer scale (200% at 125% or 150%), which can
 increase rendering and presentation time. Using 100% scaling or `GDK_BACKEND=x11` can reduce this overhead;
 performance depends on the system.
+
+The AppImage also carries private copies of `libstdc++.so.6` and
+`libgcc_s.so.1` for Immage's photo-processing engine and bundled libraries.
+Bundled WebKitGTK uses the same files through AppDir symlinks, without a second
+copy. This lets the AppImage run on supported hosts whose system C++ runtime is
+older. The AppImage still uses the host's glibc. When the launcher selects
+system WebKitGTK, that webview and its dependencies come from the host.
 
 Starting with 0.41.1, normal AppImage launch handles the resolved NVIDIA/X11
 startup issue automatically: the launcher chooses the WebKitGTK installed by
@@ -489,22 +497,26 @@ scale**; zoomed-in frames still use the full webview resolution.
 
 **Cache**
 
-How much disk each cache may take, with what it holds now. **Clear**
-empties one.
+The cache shows disk use against one shared size limit. The default is
+11.5 GB. If you set individual limits in an earlier version, Immage uses
+their sum. Hover over the usage bar to see the space used by each color.
 
-- **Library thumbnails**: so a folder seen before opens at once. 1 GB by
-  default.
-- **Library thumbnails** also shows, as a second segment on its bar and a
-  caption below the rows, how much of it is previews of edited photos. Those
-  are kept longest when the cache is trimmed, up to half the limit; beyond that
-  they go with the other thumbnails, oldest first. Raise the limit to keep more.
-  **Clear** empties them too.
-- **Immich thumbnails**: search results scrolled through. 512 MB by
-  default.
-- **Immich originals**: photos opened from Immich. One you have edited is
-  kept whatever the limit, as its edit is beside it. 10 GB by default.
+- **Standard thumbnails** help previously viewed folders open quickly.
+- **Edited previews** are kept longest when the cache is trimmed, up to half
+  the limit. Older edited previews beyond that share are trimmed along with
+  the other entries, oldest first.
+- **Synced Immage Accelerator thumbnails** are downloaded when **Sync thumbnails for
+  offline browsing** is enabled in **Immage Accelerator**. They are kept
+  outside the shared limit. The cache’s **Clear** button and **Forget** in the
+  Accelerator preferences both remove them. If syncing stays enabled after
+  you clear the cache, the background sync downloads them again.
+- **Immich thumbnails** are previews of browsed Immich results.
+- **Immich originals** are photos opened from Immich. An original with a
+  saved edit is kept so its edit stays with it.
 
-The thumbnail caches keep nothing while the disk has under 5 GB free.
+**Clear** removes cached entries across these categories and keeps Immich
+originals with saved edits. The cache skips writing new thumbnails while the
+disk has under 5 GB free.
 
 **Local photo cache** (below Cache)
 
@@ -530,14 +542,14 @@ analyses it has (older cache entries may include original analyses, which
 Find no longer uses). Directory
 status appears below in a fixed-height
 scrollable box, with one row per path, a badge showing the active CLIP provider
-(**morfPhoto**, **Immich**, or **Local**), and a right-aligned green (connected)
+(**Immage Accelerator**, **Immich**, or **Local**), and a right-aligned green (connected)
 or red (offline) dot. Hover a truncated path to see it in full; hover its badge
 or dot for CLIP provider or connection details. The list can also be focused
 and scrolled with the keyboard.
 
 After downloading the optional CLIP package, background CPU analysis fills
 an embedding of each photo as edited in folders using local CLIP (folders served
-by morfPhoto or Immich CLIP skip local CLIP analysis). Reconciled paths receive
+by Immage Accelerator or Immich CLIP skip local CLIP analysis). Reconciled paths receive
 bounded metadata imports before analysis, including folders you have not browsed.
 Pause stops new jobs; active jobs can finish. Clear cancels old jobs and removes
 their cached output. Rebuild checks your saved folders again before backfilling
@@ -706,10 +718,17 @@ module chosen here. See [Adjustments](adjustments.md#contrast-equalizer)
 for the equalizer graph. Defringe, global and in masks, always uses
 chromatic aberrations: darktable deprecates its older defringe module.
 
-## Immage Accelerator (Experimental)
+## Immage Accelerator
 
-Set the server URL, key, and path mapping for indexed photos on a network
-share. See [Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
+Set the server URL, key, and path mapping for indexed photos and videos on a
+network share. **Sync thumbnails for offline browsing** is off by default;
+turn it on to save the preference immediately and download thumbnails for the
+mapped catalog in the background. You can browse previously synced photos
+when the share is disconnected.
+Opening the original still requires the share. Use **Rescan library now** to
+start a full scan on the NAS and expand **NAS activity** for catalog counts and
+scan progress. The Immage Accelerator credit appears at the bottom of this tab. See
+[Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
 
 ## Immich
 

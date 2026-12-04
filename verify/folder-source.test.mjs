@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isOffline, mirrorChangeTouches, within } from "../app/src/folderSource.ts";
 
 test("within compares whole path parts", () => {
@@ -41,4 +42,14 @@ test("too many changes to name touch every folder shown from the mapped root", (
   assert.ok(mirrorChangeTouches("/mnt", true, "/mnt/nas", all));
   assert.ok(!mirrorChangeTouches("/mnt", false, "/mnt/nas", all));
   assert.ok(!mirrorChangeTouches("/Users/me", true, "/mnt/nas", all));
+});
+
+test("normal folder loads and refreshes have no count popup and preserve the local catalog notice", () => {
+  const app = readFileSync(new URL("../app/src/App.tsx", import.meta.url), "utf8");
+  const start = app.indexOf("const showFolder = async");
+  const end = app.indexOf("return sorted;", start);
+  assert.ok(start >= 0 && end > start, "finds the successful folder-load path");
+  const success = app.slice(start, end);
+  assert.doesNotMatch(success, /app\.status\.photoCount/);
+  assert.match(success, /if \(shown\?\.localCopy\) \{\s*setStatus\(t\("app\.status\.localCatalog"/);
 });

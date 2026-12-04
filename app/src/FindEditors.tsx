@@ -6,13 +6,15 @@
 // pickers, ...). Each writes through findModel.ts's functions, as the Filters
 // popup's bodies did; the facets they list are computed when one is open.
 // FindFilters.tsx draws the rows, FindPanel.tsx the panel
-import { useEffect, useState } from "react";
+import { ChevronDown, Flag } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { commands, type Named } from "./commands";
-import { bodyLabel, EXPOSURE, facetsWithin, rejectedOptions, type ExposureKey, type Facets, type Filter } from "./filter";
-import { MOST_USED, shownValues, type LibraryFacets } from "./libraryFacets";
+import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE, facetsWithin, ORIENTATIONS, rejectedOptions, TEXT_FIELDS, timeOfBound,
+         type ExposureKey, type Facets, type Filter, type GpsFilter, type Orientation, type TextField } from "./filter";
+import { shownValues, type LibraryFacets } from "./libraryFacets";
 import { pickKinds, setKinds, setRawOnly, setStars, setTaken, type CategoryKey, type FindState } from "./findModel";
-import { StarIcon } from "./icons";
-import { fileKind, LABEL_COLORS, type ImageEntry } from "./library";
+import { BanIcon, StarIcon } from "./icons";
+import { fileKind, LABEL_COLORS, PICK_KEYWORD, type ImageEntry } from "./library";
 import type { ImmichSearch } from "./immich";
 import { formatDate, formatNumber, t } from "./i18n";
 
@@ -114,14 +116,113 @@ function recent(): Span[] {
   ];
 }
 const same = (s: Span, from: string, to: string) => s.from === from && s.to === to;
+const boundLabel = (bound: string) => {
+  const time = timeOfBound(bound);
+  const date = new Date(`${dateOfBound(bound)}T${time || "00:00"}:00Z`);
+  return Number.isNaN(date.valueOf()) ? bound
+    : formatDate(date, { dateStyle: "medium", timeStyle: time ? "short" : undefined, timeZone: "UTC" });
+};
 // a span by its name where it has one
 export const dates = (from: string, to: string) => {
   if (!from && !to) return "";
   const named = recent().find((s) => same(s, from, to))
     ?? (/^\d{4}-01-01$/.test(from) && same(yearSpan(from.slice(0, 4)), from, to) ? yearSpan(from.slice(0, 4)) : undefined)
     ?? (/-01$/.test(from) && same(monthSpan(from.slice(0, 7)), from, to) ? monthSpan(from.slice(0, 7)) : undefined);
-  return named ? named.label : from && to ? `${from} – ${to}` : from ? t("library.filters.fromDate", { date: from }) : t("library.filters.toDate", { date: to });
+  return named ? named.label : from && to ? `${boundLabel(from)} – ${boundLabel(to)}`
+    : from ? t("library.filters.fromDate", { date: boundLabel(from) }) : t("library.filters.toDate", { date: boundLabel(to) });
 };
+
+export const gpsLabel = (v: GpsFilter) => v === "any" ? t("library.filters.any")
+  : v === "has" ? t("library.filters.hasGps") : t("library.filters.noGps");
+
+export function textFieldLabel(field: TextField): string {
+  switch (field) {
+    case "any": return t("library.filters.allTextFields");
+    case "title": return t("dialogs.metadata.field.title");
+    case "description": return t("dialogs.metadata.field.caption");
+    case "creator": return t("dialogs.metadata.field.creator");
+    case "publisher": return t("library.filters.publisher");
+    case "rights": return t("dialogs.metadata.field.copyright");
+    case "notes": return t("library.filters.notes");
+    case "version_name": return t("library.filters.versionName");
+  }
+}
+
+export const orientationLabel = (v: Orientation) => {
+  switch (v) {
+    case "landscape": return t("dialogs.print.orientation.landscape");
+    case "portrait": return t("dialogs.print.orientation.portrait");
+    case "square": return t("library.filters.square");
+  }
+};
+
+const RATIOS = ["1:1", "5:4", "4:3", "3:2", "16:9"];
+export const ratioLabel = (v: string) => v.split(":").map((n) => formatNumber(Number(n))).join(":");
+type DimensionKey = "width" | "height" | "minMegapixels" | "maxMegapixels";
+const dimensionKeys: DimensionKey[] = ["width", "height", "minMegapixels", "maxMegapixels"];
+export const dimensionLabel = (key: DimensionKey) => {
+  switch (key) {
+    case "width": return t("library.filters.pixelWidth");
+    case "height": return t("library.filters.pixelHeight");
+    case "minMegapixels": return t("library.filters.minMegapixels");
+    case "maxMegapixels": return t("library.filters.maxMegapixels");
+  }
+};
+
+function Geometry({ filter, set }: { filter: Filter; set: (p: Partial<Filter>, now?: boolean) => void }) {
+  const [custom, setCustom] = useState("");
+  const ratio = aspectRatio(custom);
+  const addRatio = () => {
+    if (!ratio) return;
+    if (!filter.aspectRatios.includes(ratio)) set({ aspectRatios: [...filter.aspectRatios, ratio] });
+    setCustom("");
+  };
+  return (
+    <>
+      <div className="fe-sec">
+        <div className="fe-label">{t("library.filters.orientation")}</div>
+        <div className="segmented small" role="group" aria-label={t("library.filters.orientation")}>
+          {ORIENTATIONS.map((v) => {
+            const active = filter.orientations.includes(v);
+            return <button key={v} className={active ? "active" : ""} aria-pressed={active}
+                           onClick={() => set({ orientations: active ? filter.orientations.filter((o) => o !== v) : [...filter.orientations, v] })}>
+              {orientationLabel(v)}
+            </button>;
+          })}
+        </div>
+      </div>
+      <div className="fe-sec">
+        <div className="fe-label">{t("library.filters.aspectRatio")}</div>
+        <Ticks items={[...new Set([...RATIOS, ...filter.aspectRatios])].map((v) => [v, 0])} chosen={filter.aspectRatios}
+               onChange={(aspectRatios) => set({ aspectRatios })} show={ratioLabel} empty="" counts={false} />
+        <div className="filter-custom-ratio">
+          <input className="field" aria-label={t("library.filters.customAspectRatio")} placeholder={t("library.filters.customAspectRatio")}
+                 value={custom} onChange={(e) => setCustom(e.target.value)} onKeyDown={(e) => {
+                   if (e.code !== "Enter" && e.code !== "NumpadEnter") return;
+                   e.stopPropagation();
+                   addRatio();
+                 }} />
+          <button className="btn" type="button" disabled={!ratio} onClick={addRatio}>{t("library.filters.addAspectRatio")}</button>
+        </div>
+      </div>
+      <div className="fe-sec meta-grid">
+        {dimensionKeys.map((key) => {
+          const pixels = key === "width" || key === "height";
+          return (
+            <label className="filter-field-pair" key={key}>
+              <span>{dimensionLabel(key)}</span>
+              <input className="field" type="number" min={0} max={pixels ? 4294967295 : undefined}
+                     step={pixels ? 1 : "any"} value={filter[key] || ""}
+                     onChange={(e) => {
+                       if (e.target.validity.valid) set({ [key]: e.target.valueAsNumber || 0 }, false);
+                     }} />
+            </label>
+          );
+        })}
+      </div>
+    </>
+  );
+}
 
 // the capture dates: typed, or picked from recent spans, years and the
 // months of the year picked. `months` are those the photos hold, with
@@ -129,6 +230,10 @@ export const dates = (from: string, to: string) => {
 function Captured({ from, to, months, onChange }: {
   from: string; to: string; months: [string, number][] | null; onChange: (from: string, to: string) => void;
 }) {
+  const dateFrom = dateOfBound(from), dateTo = dateOfBound(to);
+  const timeFrom = timeOfBound(from), timeTo = timeOfBound(to);
+  const bound = (date: string, time: string) => date && time ? `${date}T${time}` : date;
+  const selectedFrom = months ? from : dateFrom, selectedTo = months ? to : dateTo;
   const now = new Date().getFullYear();
   const years: [string, number | null][] = months
     ? [...months.reduce((m, [ym, n]) => m.set(ym.slice(0, 4), (m.get(ym.slice(0, 4)) ?? 0) + n), new Map<string, number>())]
@@ -139,17 +244,26 @@ function Captured({ from, to, months, onChange }: {
     : months ? months.filter(([ym]) => ym.startsWith(year))
     : Array.from({ length: 12 }, (_, k) => [`${year}-${pad(k + 1)}`, null]);
   const row = (s: Span, n: number | null, indent = false) => (
-    <button key={s.label} role="checkbox" aria-checked={same(s, from, to)} className={`${same(s, from, to) ? "on" : ""}${indent ? " indent" : ""}`}
-            onClick={() => (same(s, from, to) ? onChange("", "") : onChange(s.from, s.to))}>
-      <span className="tick" aria-hidden="true">{same(s, from, to) ? "✓" : ""}</span><span className="name">{s.label}</span>
+    <button key={s.label} role="checkbox" aria-checked={same(s, selectedFrom, selectedTo)} className={`${same(s, selectedFrom, selectedTo) ? "on" : ""}${indent ? " indent" : ""}`}
+            onClick={() => (same(s, selectedFrom, selectedTo) ? onChange("", "") : onChange(s.from, s.to))}>
+      <span className="tick" aria-hidden="true">{same(s, selectedFrom, selectedTo) ? "✓" : ""}</span><span className="name">{s.label}</span>
       {n !== null && <span className="count">{formatNumber(n)}</span>}</button>
   );
   return (
     <>
       <div className="filter-range">
-        <input className="field" type="date" aria-label={t("library.filters.from")} value={from} onChange={(e) => onChange(e.target.value, to)} />
+        <input className="field" type="date" aria-label={t("library.filters.from")} value={dateFrom}
+               onChange={(e) => onChange(bound(e.target.value, months ? timeFrom : ""), to)} />
         <span>{t("library.filters.to")}</span>
-        <input className="field" type="date" aria-label={t("library.filters.through")} value={to} onChange={(e) => onChange(from, e.target.value)} />
+        <input className="field" type="date" aria-label={t("library.filters.through")} value={dateTo}
+               onChange={(e) => onChange(from, bound(e.target.value, months ? timeTo : ""))} />
+        {months && <>
+          <input className="field" type="time" aria-label={t("library.filters.fromTime")} value={timeFrom} disabled={!dateFrom}
+                 onChange={(e) => onChange(bound(dateFrom, e.target.value.slice(0, 5)), to)} />
+          <span aria-hidden="true" />
+          <input className="field" type="time" aria-label={t("library.filters.toTime")} value={timeTo} disabled={!dateTo}
+                 onChange={(e) => onChange(from, bound(dateTo, e.target.value.slice(0, 5)))} />
+        </>}
       </div>
       <div className="filter-ticks">
         <div className="filter-group">{t("library.filters.recent")}</div>
@@ -223,9 +337,15 @@ const ids = (all: Named[], picked: string[], onChange: (ids: string[]) => void, 
 
 const LABEL_NAMES = ["red", "yellow", "green", "blue", "purple"] as const;
 
-// Rejected: three exclusive choices, as radios (arrows move between them)
-function RejectedRadios({ images, f, patch }: { images: ImageEntry[]; f: Filter; patch: (p: Partial<Filter>) => void }) {
-  const names = { all: t("library.search.allPhotos"), hide: t("library.filters.hideRejected"), only: t("library.filters.onlyRejected") };
+const rejectedLabels = {
+  all: "library.search.allPhotos",
+  hide: "library.filters.hideRejected",
+  only: "library.filters.onlyRejected",
+} as const;
+
+function RejectedRadios({ images, f, patch, onChoose }: {
+  images: ImageEntry[]; f: Filter; patch: (p: Partial<Filter>) => void; onChoose: () => void;
+}) {
   const opts = rejectedOptions(images, f);
   const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
@@ -240,8 +360,8 @@ function RejectedRadios({ images, f, patch }: { images: ImageEntry[]; f: Filter;
     <div className="fe-radios" role="radiogroup" aria-label={t("library.filters.rejected")} onKeyDown={move}>
       {opts.map(({ value, count: n }) => (
         <button key={value} role="radio" aria-checked={f.rejected === value} tabIndex={f.rejected === value ? 0 : -1}
-                className={f.rejected === value ? "on" : ""} onClick={() => patch({ rejected: value })}>
-          <span className="fe-dot" aria-hidden="true" /><span className="name">{names[value]}</span>
+                className={f.rejected === value ? "on" : ""} onClick={() => { patch({ rejected: value }); onChoose(); }}>
+          <span className="fe-dot" aria-hidden="true" /><span className="name">{t(rejectedLabels[value])}</span>
           <span className="count">{formatNumber(n)}</span>
         </button>
       ))}
@@ -252,48 +372,72 @@ function RejectedRadios({ images, f, patch }: { images: ImageEntry[]; f: Filter;
 function Rating({ state, send, images, local }: {
   state: FindState; send: (n: FindState) => void; images: ImageEntry[]; local: boolean;
 }) {
+  const [showRejected, setShowRejected] = useState(false);
+  const rejectedId = useId();
+  const rejectedButton = useRef<HTMLButtonElement>(null);
+  const closeRejected = () => {
+    setShowRejected(false);
+    rejectedButton.current?.focus({ preventScroll: true });
+  };
   const f = state.filter;
   const stars = f.minRating || state.search.minRating;
+  const picked = f.keywords.includes(PICK_KEYWORD);
   const patch = (p: Partial<Filter>) => send({ ...state, filter: { ...f, ...p } });
   return (
     <>
-      <div className="fe-sec">
-        <div className="fe-label">
-          <span>{t("library.find.minRating")}</span>
-          <button className="fe-link" aria-pressed={stars === 0} onClick={() => send(setStars(state, 0))}>{t("library.filters.any")}</button>
-        </div>
-        <div className="fe-stars" role="group" aria-label={t("library.find.minRating")}>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} className={stars >= n ? "on" : ""} aria-label={t("library.toolbar.starsAndUp", { count: n })}
-                    title={t("library.toolbar.starsAndUp", { count: n })} aria-pressed={stars === n}
-                    onClick={() => send(setStars(state, stars === n ? 0 : n))}>
-              <StarIcon filled={stars >= n} />
-            </button>
-          ))}
-        </div>
+      <div className="fe-stars" role="group" aria-label={t("library.find.minRating")}>
+        {local && <button type="button" className="fe-unrated" aria-pressed={f.unrated}
+                          onClick={() => send({ ...setStars(state, 0), filter: { ...f, minRating: 0, unrated: !f.unrated } })}>
+          {t("library.find.unrated")}
+        </button>}
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} className={stars >= n ? "on" : ""} aria-label={t("library.toolbar.starsAndUp", { count: n })}
+                  title={t("library.toolbar.starsAndUp", { count: n })} aria-pressed={stars === n}
+                  onClick={() => send(setStars(state, stars === n ? 0 : n))}>
+            <StarIcon filled={stars >= n} />
+          </button>
+        ))}
       </div>
       {local && <>
-        <div className="fe-sec">
-          <div className="fe-label"><span>{t("library.find.colorLabel")}</span></div>
-          <div className="fe-swatches" role="group" aria-label={t("library.find.colorLabel")}>
-            {LABEL_COLORS.map((c, k) => {
-              const on = !!(f.labels & (1 << k)), name = t(`library.menu.label-${LABEL_NAMES[k]}`);
-              return (
-                <button key={c} className={on ? "on" : ""} aria-label={name} title={name} aria-pressed={on}
-                        onClick={() => patch({ labels: f.labels ^ (1 << k) })}>
-                  <i style={{ background: c }}>{on && <span aria-hidden="true">✓</span>}</i>
-                </button>
-              );
-            })}
-            <button className={f.unlabeled ? "on" : ""} aria-label={t("library.find.noLabel")} title={t("library.find.noLabel")}
-                    aria-pressed={f.unlabeled} onClick={() => patch({ unlabeled: !f.unlabeled })}>
-              <i className="none">{f.unlabeled && <span aria-hidden="true">✓</span>}</i>
+        <div className="fe-swatches" role="group" aria-label={t("library.find.colorLabel")}>
+          {LABEL_COLORS.map((c, k) => {
+            const on = !!(f.labels & (1 << k)), name = t(`library.menu.label-${LABEL_NAMES[k]}`);
+            return (
+              <button key={c} className={on ? "on" : ""} aria-label={name} title={name} aria-pressed={on}
+                      onClick={() => patch({ labels: f.labels ^ (1 << k) })}>
+                <i style={{ background: c }}>{on && <span aria-hidden="true">✓</span>}</i>
+              </button>
+            );
+          })}
+          <button className={f.unlabeled ? "on" : ""} aria-label={t("library.find.noLabel")} title={t("library.find.noLabel")}
+                  aria-pressed={f.unlabeled} onClick={() => patch({ unlabeled: !f.unlabeled })}>
+            <i className="none">{f.unlabeled && <span aria-hidden="true">✓</span>}</i>
+          </button>
+        </div>
+        <div className="fe-flags" onKeyDown={(e) => {
+          if (showRejected && e.key === "Escape") {
+            e.stopPropagation();
+            closeRejected();
+          }
+        }}>
+          <div className="fe-flag-buttons">
+            <button type="button" className={`fe-pick-filter${picked ? " on" : ""}`} aria-pressed={picked}
+                    onClick={() => patch({ keywords: picked
+                      ? f.keywords.filter((keyword) => keyword !== PICK_KEYWORD) : [...f.keywords, PICK_KEYWORD] })}>
+              <Flag aria-hidden="true" fill={picked ? "currentColor" : "none"} />
+              {t("library.filters.picked")}
+            </button>
+            <button type="button" ref={rejectedButton} className={f.rejected === "all" ? "" : "on"}
+                    aria-expanded={showRejected} aria-controls={rejectedId}
+                    onClick={() => setShowRejected(!showRejected)}>
+              <BanIcon />
+              {t(f.rejected === "all" ? "library.filters.rejected" : rejectedLabels[f.rejected])}
+              <ChevronDown aria-hidden="true" />
             </button>
           </div>
-        </div>
-        <div className="fe-sec">
-          <div className="fe-label"><span>{t("library.filters.rejected")}</span></div>
-          <RejectedRadios images={images} f={f} patch={patch} />
+          <div id={rejectedId} hidden={!showRejected}>
+            {showRejected && <RejectedRadios images={images} f={f} patch={patch} onChoose={closeRejected} />}
+          </div>
         </div>
       </>}
     </>
@@ -303,7 +447,7 @@ function Rating({ state, send, images, local }: {
 export type EditorProps = {
   cat: CategoryKey;
   state: FindState;
-  send: (next: FindState) => void;
+  send: (next: FindState, now?: boolean) => void;
   images: ImageEntry[];
   local: boolean;        // this computer's photos are searched
   server: boolean;       // the server's pickers stand in for the folder's lists
@@ -319,7 +463,7 @@ export type EditorProps = {
 export function FilterEditor({ cat, state, send, images, local, server, people, tags, albums, library, busy = false }: EditorProps) {
   const { search: s, filter: f } = state;
   const patchSearch = (p: Partial<ImmichSearch>) => send({ ...state, search: { ...s, ...p } });
-  const patchFilter = (p: Partial<Filter>) => send({ ...state, filter: { ...f, ...p } });
+  const patchFilter = (p: Partial<Filter>, now = true) => send({ ...state, filter: { ...f, ...p } }, now);
   // a list from the library when it has one, else from the photos shown
   const list: List = (key, clear) => library?.[key] ?? facetsWithin(images, f, clear)[key];
   const byName = !!library;
@@ -347,14 +491,24 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
                    onChange={(e) => send(setRawOnly(state, e.target.checked))} />
           </div>
         : <Ticks items={list("kinds", { kinds: [] })} chosen={f.kinds} onChange={(kinds) => send(setKinds(state, pickKinds(f.kinds, kinds)))}
-                 show={(v) => v === "RAW" ? t("library.find.allRaw") : v} indent={(v) => v !== "RAW" && fileKind(`.${v}`) === "RAW"}
+                 show={(v) => v === "RAW" ? t("library.find.allRaw") : v === "VIDEO" ? t("library.video.plural") : v} indent={(v) => v !== "RAW" && fileKind(`.${v}`) === "RAW"}
                  empty={t("library.filters.noPhotos")} />;
-    case "keywords":
-      return server
-        ? ids(tags, s.tagIds, (tagIds) => patchSearch({ tagIds }), t("library.filters.noTags"))
-        // every one ticked, and a keyword covers those under it
-        : <Ticks items={list("keywords", { keywords: [] })} chosen={f.keywords} onChange={(keywords) => patchFilter({ keywords })}
-                 show={keyword} empty={t("library.keywording.none")} find={t("library.filters.findKeyword")} byName={byName} busy={busy} />;
+    case "keywords": {
+      if (server) return ids(tags, s.tagIds, (tagIds) => patchSearch({ tagIds }), t("library.filters.noTags"));
+      const picked = f.keywords.includes(PICK_KEYWORD);
+      const pickedOnly = picked ? [PICK_KEYWORD] : [];
+      const items = list("keywords", { keywords: pickedOnly, noKeywords: false });
+      return <>
+        <label className="fe-missing">
+          <input type="checkbox" checked={f.noKeywords}
+                 onChange={(e) => patchFilter({ noKeywords: e.target.checked, keywords: pickedOnly })} />
+          {t("library.find.noKeywords")}
+        </label>
+        <Ticks items={items.filter(([value]) => value !== PICK_KEYWORD)} chosen={f.keywords.filter((value) => value !== PICK_KEYWORD)}
+                    onChange={(keywords) => patchFilter({ noKeywords: false, keywords: [...keywords, ...pickedOnly] })}
+                    show={keyword} empty={t("library.keywording.none")} find={t("library.filters.findKeyword")} byName={byName} busy={busy} />
+      </>;
+    }
     case "cameras":
       return server
         ? <Camera v={s} set={patchSearch} />
@@ -379,6 +533,41 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
       return <Captured from={f.takenFrom || s.takenFrom} to={f.takenTo || s.takenTo}
                        months={local ? list("months", { takenFrom: "", takenTo: "" }) : null}
                        onChange={(from, to) => send(setTaken(state, from, to))} />;
+    case "gps":
+      return (
+        <div className="segmented small" role="group" aria-label={t("library.filters.gps")}>
+          {(["any", "has", "none"] as const).map((gps) => (
+            <button key={gps} className={f.gps === gps ? "active" : ""} aria-pressed={f.gps === gps}
+                    onClick={() => patchFilter({ gps })}>{gpsLabel(gps)}</button>
+          ))}
+        </div>
+      );
+    case "geometry":
+      return <Geometry filter={f} set={patchFilter} />;
+    case "metadata":
+      return (
+        <>
+          <label className="fe-missing">
+            <input type="checkbox" checked={f.noMetadataText}
+                   onChange={(e) => patchFilter({ noMetadataText: e.target.checked, textQuery: "" })} />
+            {t("library.find.noMetadataText")}
+          </label>
+          <div className="meta-grid filter-text-meta">
+            <label className="filter-field-pair">
+              <span>{t("library.filters.textField")}</span>
+              <select className="field" value={f.textField} disabled={f.noMetadataText} onChange={(e) => patchFilter({ textField: e.target.value as TextField })}>
+                {TEXT_FIELDS.map((field) => <option key={field} value={field}>{textFieldLabel(field)}</option>)}
+              </select>
+            </label>
+            <label className="filter-field-pair">
+              <span>{t("library.filters.textContains")}</span>
+              <input className="field" type="search" value={f.textQuery} disabled={f.noMetadataText}
+                     onChange={(e) => patchFilter({ textQuery: e.target.value }, false)}
+                     onKeyDown={(e) => { if (e.code === "Enter" || e.code === "NumpadEnter") send(state); }} />
+            </label>
+          </div>
+        </>
+      );
     case "place":
       return <Place v={s} set={patchSearch} />;
     case "people":

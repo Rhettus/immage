@@ -21,7 +21,7 @@ pub const BROWSE_PERMISSIONS: &[&str] = &["asset.read", "asset.view", "asset.dow
 
 pub struct Immich {
     pub(crate) http: Client,
-    base: String,
+    pub(crate) base: String,
 }
 
 pub(crate) fn status(r: reqwest::blocking::Response) -> Result<reqwest::blocking::Response, String> {

@@ -11,11 +11,28 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};
 use specta::Type;
 
-// an image as the engine's library lists it (`import`, `copy`): `meta`'s
-// image without the text fields, which a listing leaves out
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaKind {
+    Photo,
+    Video,
+}
+
+pub const VIDEO_EXTENSIONS: &[&str] = &["mov", "mp4", "m4v", "mts", "m2ts", "avi", "webm", "mkv"];
+
+pub fn video_candidate(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str())
+        .is_some_and(|e| VIDEO_EXTENSIONS.iter().any(|v| e.eq_ignore_ascii_case(v)))
+}
+
+// an image as the engine's library lists it (`import`, `copy`)
 #[derive(Clone, Serialize, Deserialize, Type)]
 pub struct LibraryImage {
     pub imgid: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_kind: Option<MediaKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_fingerprint: Option<String>,
     pub path: String,
     pub filename: String,
     // 0-5; 0 when rejected
@@ -28,6 +45,10 @@ pub struct LibraryImage {
     pub height: u32,
     pub location: Option<Location>,
     pub exif: MetaExif,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<crate::bindings::MetaText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_name: Option<String>,
     // darktable's tags, "|" between levels
     pub keywords: Vec<String>,
     // the file's version: every one but the lowest is a virtual copy

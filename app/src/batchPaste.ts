@@ -2,10 +2,10 @@
 // Copyright (C) 2026 the Immage authors
 import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
-import { CONVERSIONS, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS } from "./manifest";
+import { CONVERSIONS, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules } from "./manifest";
 import { filterValuesForPhoto } from "./pasteDefaults";
 import { withModel } from "./aiModel";
-import { NO_REFINE, type ObjectShape, type Backdrop, type Mask } from "./masks";
+import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
 import { commands, type PasteUpdate } from "./commands";
 import { anchored, cameraUsedAutoWB, neutralize, whitePatch, wbConverged, WB_REFINEMENTS } from "./wb";
 
@@ -94,16 +94,25 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
     const model = kind === "depth" ? "mask-depth-da2-small" : kind === "object" ? "mask-object-sam21-small"
       : kind === "subject" || kind === "background" ? "mask-subject-birefnet-lite" : "mask-scene-segformer-b2";
     try {
-      const select = () => kind === "depth" ? commands.aiMask(kind, shape.depth!, null, null)
+      const select = () => kind === "depth" ? commands.aiMask(kind, shape.depth!, null, null, null)
         : kind === "object"
-          ? commands.aiObject(recipe!.points ?? [], recipe!.box ?? null, recipe!.inset, recipe!.backdrop)
-          : commands.aiMask(kind, null, recipe!.inset, recipe!.backdrop);
-      const reply = await withModel(model, select) as ObjectShape["paths"] | { paths: ObjectShape["paths"]; backdrop: Backdrop | null };
+          ? commands.aiObject(recipe!.points ?? [], recipe!.box ?? null, recipe!.inset, recipe!.backdrop, true)
+          : commands.aiMask(kind, null, recipe!.inset, recipe!.backdrop, true);
+      const reply = await withModel(model, select) as ObjectShape["paths"]
+        | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels?: PixelRef | null };
       const paths = Array.isArray(reply) ? reply : reply.paths;
       if (!paths.length) throw Error("nothing found");
-      const { backdrop: oldBackdrop, ...rest } = shape;
+      // the source photo's stored pixels stay with it. the engine stored this
+      // photo's own (its `.dtdata`, written while the target is open), with
+      // the backdrop it found there, if any
+      const { backdrop: oldBackdrop, pixels: _pixels, missing: _missing, ...rest } = shape;
       const backdrop = Array.isArray(reply) ? null : reply.backdrop;
-      m.shapes[i] = { ...rest, paths, ...(backdrop && { backdrop: { ...backdrop, off: oldBackdrop?.off } }) };
+      const pixels = Array.isArray(reply) ? null : reply.pixels;
+      if (_pixels !== undefined || pixels) delete rest.feather;
+      // a pixel source's feather is the blur its owner chose, kept; a traced
+      // source's is a path border, which a pixel mask does not take
+      m.shapes[i] = { ...rest, paths, ...(backdrop && { backdrop: { ...backdrop, off: oldBackdrop?.off } }),
+        ...(pixels && { pixels, feather: _pixels !== undefined ? shape.feather ?? 0 : 0 }) };
     } catch (e) { throw Error(`AI mask "${m.name}": ${e}`); }
   }
   return result;
@@ -146,23 +155,44 @@ async function rollbackBatch(token: number, e: unknown, saved: (update: PasteUpd
   }
 }
 
+// What a paste needs of a photo already edited beyond its history: an open
+// for the edit alone skips the raw decode and the pipe, the costliest steps
+// (session.c, _open_edit_only). Masks, Advanced instances and a conversion
+// need the pipe (masks.c maps shapes through it; module_state); "decoded"
+// is every other map, written exactly as with the pipe while the engine
+// holds the record of an earlier decode; "any" the maps whose defaults read
+// nothing the decode provides, which the library's record alone serves.
+// verify/batch-paste.test.mjs compares the saved edits of both opens.
+const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#bw", "colorin", "demosaic",
+  "hotpixels", "cacorrectrgb", "denoiseprofile", "highlights", "rawprepare", "vignette", "negadoctor",
+  "crop", "ashift", "lens", "flip"]);
+// a control a raw-record map shares (B&W's bw_mode, with HSL's colorequal)
+const RAW_RECORD_CONTROLS = new Set(modules.filter(m => RAW_RECORD.has(m.op)).flatMap(m => m.controls));
+export function editOnlyMode(c: Clip): "decoded" | "any" | null {
+  // auto white balance measures each photo through a preview (estimatePasteWB)
+  if (c.masks || c.advanced?.length || c.autoWB) return null;
+  if (CONVERSIONS.some(v => c.values[v.flag] === 1)) return null;
+  const ids = Object.keys(c.values);
+  return ids.every(id => !RAW_RECORD_CONTROLS.has(id) && !RAW_RECORD.has(mapOf.get(id)?.op ?? "")) ? "any" : "decoded";
+}
+
 // The caller must quiesce the viewer session, block editing/navigation, and
 // reopen it in finally. A failed batch rolls back all targets; failed recovery
 // writes retain their snapshots so Undo can retry instead of discarding edits.
+// Each target is opened once: a new photo takes `prepare`'s defaults in the
+// same session, saved as its baseline, and its undo point is taken again
+// after them ("rebase"). A new photo always has its raw decoded: rawspeed
+// measures many raws' black levels from their masked pixels
+// (imageio_rawspeed.cc, calculateBlackAreas), and its first history records
+// them. Decoding the next targets ahead on the prefetch threads gained
+// nothing measurable: the loop reached each photo before its decode was done.
 export async function runPaste(targets: PasteTarget[], clip: Clip,
                                progress: (done: number, total: number) => void,
                                saved: (update: PasteUpdate) => void,
                                prepare?: (s: Session) => Promise<void>) {
   const c = structuredClone(clip);
   validateAiPaste(c);
-  if (prepare) {
-    for (const [n, target] of targets.entries()) {
-      progress(n, targets.length);
-      const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
-      try { await prepare(s); }
-      finally { await s.close(); }
-    }
-  }
+  const editOnly = editOnlyMode(c);
   const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
   try {
@@ -170,8 +200,13 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
       progress(n, targets.length);
       let failure: string | null = null;
       const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }),
-        () => {}, e => { failure ??= e; }, true);
+        () => {}, e => { failure ??= e; }, true, editOnly);
       try {
+        if (prepare && !s.wasEdited) {
+          await prepare(s);
+          if (failure) throw Error(failure);
+          await commands.pasteBatch("rebase", token, [s.imgid]);
+        }
         const wb = c.autoWB ? await estimatePasteWB(s) : null;
         applyClip(s, { ...c, values: wb ? { ...c.values, ...wb } : c.values, masks: undefined }, true);
         await s.settled();

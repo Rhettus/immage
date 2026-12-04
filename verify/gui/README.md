@@ -41,6 +41,20 @@ batch paste, Previous, undo/redo and saved-mask reopening. When using a developm
 engine, set `DT_ORT_LIBRARY` to its installed ONNX Runtime library if that library
 is outside the engine's normal search path. The report records this selection.
 
+The `pixel-mask-select`, `pixel-mask-subtract`, `pixel-mask-persist` (suite
+`pixel-masks`) and `pixel-mask-darktable` cases use the same model for AI masks
+stored as pixels. `--fixture fur` is a synthetic body with fine strands for the
+soft-edge check. For `pixel-mask-darktable` the runner writes, before launch, an XMP and `.dtdata`
+beside a copy of the launch photo (`darktable-object.<ext>`) with
+`verify/gui/support/pixel-object-fixture.py` (an object without an Immage
+recipe, as darktable's own tool leaves it). All four are written but not yet
+run live; the engine half is `verify/pixel-masks.py`.
+
+The `batch-denoise` case uses a configured Bayer RAW and the installed model in
+`build/ai-models/rawdenoise-nind/`. It copies two RAWs and the bundled JPEG,
+previews a RAW through the Library menu, and checks that batch progress and both
+generated DNGs appear in the Library while the JPEG is skipped.
+
 Exposure includes startup as its prerequisite. A comma list runs several cases
 in one launch, after startup. The runner launches a new driver and app, dismisses
 the tour with Escape, and uses the app's supported file argument to open the copy.
@@ -72,12 +86,20 @@ Failed assertions also exit 1. Signals clean up only the run's own process group
 reports and copied fixtures remain available. No automatic retries or reference
 acceptance are provided.
 
+## Video playback case
+
+Run `--case library-video` with approval and `ffmpeg` available. The runner
+generates a short H.264 MP4 in the copied fixture folder. The case checks muted
+hover playback and cleanup, single-click selection, double-click playback
+controls, rating persistence in a video sidecar, and navigation to a photo in
+the same lightbox.
+
 ## Local search and Find cases
 
-Find exists only in the grid, as the right-hand column (`.find-pop` in `aside.right`,
-`role="search"`). The toolbar's Find button enters the grid from any view, shows the
-column, and focuses its box; pressing it again in the grid keeps Find open. Leaving the
-grid (the rail's Library button) removes the column and brings the Adjustments panel
+Find exists only in the grid, in the right-hand column (`.find-pop` in `aside.right`,
+`role="search"`), below the Culling card. The Library rail button enters the grid,
+where the right-panel icon shows or hides both cards. Focus mode collapses the other
+card when one expands. Leaving the grid removes the column and brings the Adjustments panel
 back, and filters stay on. There is no popup, no Show N, no grip, and no Escape or
 click-away close. Find's rows are `.fr-row` (`.on` when active, `aria-expanded` when
 open), with `.fr-x`, `.fr-editor`, `.find-clear` and `.find-active`.
@@ -86,7 +108,14 @@ open), with `.fr-x`, `.fr-editor`, `.find-clear` and `.find-active`.
 server or CLIP model: Search in offers This folder and All folders only, Filename mode,
 the words typed and Enter pressed (there is no Search button). It waits for a cached
 local result and thumbnail, rates only the disposable copy, retains a rating filter,
-and returns to its folder.
+and returns to its folder. It checks that reopening Find restores All folders
+and that the choice survives an isolated app restart.
+
+`--case find-folder-return` (also in `--suite search`) checks that the folder browsed in
+Folders survives a trip through the editor: with Search in All folders it opens a
+subfolder (`scope-a/`, beside `scope-b/`, three photos each, made by the runner), opens one
+of its photos, presses G, and requires Search in to stay This folder with only that
+folder's photos in the grid. Run it in a launch of its own.
 
 `--case find-no-clip` (the `find` suite also runs it) checks the grid's Find column in
 the isolated profile, which has no CLIP model: the Smart/Filename switch shown with
@@ -99,15 +128,34 @@ Show more like this in the photo menu.
 `--suite find` runs `find-live` (a filter narrows the grid as it is set; a filter row
 turns on and its x turns it off; one editor is open at a time under its row; the Filters
 title bar's reset icon (Clear search and filters) clears every filter and the search words, keeping Search in and the mode; the column is titled Find and, with auto-hide,
-its pin ends the title row; the Library button enters and leaves the grid; the magnifier
-opens the culling preview), `find-sizes` (Find only in the grid: no column in the
-filmstrip view; the toolbar button enters the grid, shows Find in `aside.right` and
-focuses the box; Adjustments hides while Find shows; Find is not a floating popup and has
+the shared Culling header pin; the Library button enters and leaves the grid; the Culling
+panel opens the culling preview), `find-sizes` (Find only in the grid: no column in the
+filmstrip view; Library enters the grid and shows Find in `aside.right`; Adjustments hides while Find shows; Find is not a floating popup and has
 no grip or Show N; from the Print panel the same button brings Find back; leaving the
 grid removes Find and restores Adjustments), `find-saved` (Save filter…, changed and
 Update, Alt+1 after Clear, Manage) and `find-no-clip`. The `filters` and `camera-body`
 cases open Find's rows and their inline editors. Whether each case has passed live is
 recorded in `suites.mjs` (`liveValidated`) and its verification note.
+
+Run `--case saved-filters-sidebar` on its own so it starts with an empty saved
+list. It saves two filters, checks the sidebar and Find’s Load menu together,
+renames inline, drags in both directions, verifies shortcut order, and restarts
+the isolated app to check persistence before testing delete confirmation.
+
+`--suite release-0490` runs the 0.49.0 cases written after the release review:
+`heal-overlay` (Show overlay and O for Heal spots, kept across a restart),
+`export-tokens` (file-name token completion in Export), `keyword-selection`
+(removing a keyword from every selected photo, and a dismissed recent keyword
+left out of autocomplete; the runner copies `kwsel-a` and `kwsel-b`),
+`find-missing` (Unrated, No keywords, GPS and orientation; it uses the
+`find-NN` copies), and the changed `library-menu-rate` (Pick and Clear pick),
+`heal-range-hover` (Shift+O in Heal) and `advanced-module-order` (a name on
+every row). `morfphoto-mirror` also checks Rescan and NAS activity counts; it
+runs alone.
+
+`--case photo-marks` checks single-tile and selection marking, Find result
+counts and reset, compact thumbnails, keyboard focus, pointer isolation, and whether
+marks persist after reopening the test folder.
 
 `--case find-panel-memory` exercises the bottom toolbar's view-specific toggles,
 drags both panel splitters to different widths, and checks that switching views
@@ -599,7 +647,10 @@ starts its own `dbus-daemon --session` on a socket in a private temp folder and
 `gnome-keyring-daemon --foreground --components=secrets --unlock` (empty password
 on stdin) as its own children, and hands the app only that
 `DBUS_SESSION_BUS_ADDRESS`, so saving the API key never reaches the user's
-keyring; either daemon failing to start makes the case Blocked. The case waits
+keyring; either daemon failing to start makes the case Blocked.
+`morfphoto-prefs` gets the same private bus and keychain whenever it is
+selected (including in `all`), because leaving its API key field saves the
+key. The mirror case waits
 for the 60 s sync tick twice, so allow about five minutes. It runs alone, after
 startup, and is left out of `all`:
 `node verify/gui/run.mjs --config verify/gui/local.json --case morfphoto-mirror`.

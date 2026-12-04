@@ -51,5 +51,5 @@ test('download errors are visible and do not start inference',async()=>{
  const f=fixture(ClipPrefs);f.commands.searchModelDownload=async()=>{throw Error('download failed');};try{await f.mount();button(f,'Download or repair').onClick();await tick();assert.ok(nodes(f.render()).some(n=>n.props?.role==='alert'&&String(n.props.children).includes('download failed')));assert.equal(f.calls.some(c=>c[0]==='probe'),false);}finally{f.cleanup();}
 });
 test('directory status renders per-folder CLIP provider badges including remote-only roots',async()=>{
- const f=fixture(SearchPrefs);try{await f.mount();const all=nodes(f.render());const badges=all.filter(n=>typeof n.props?.className==='string'&&n.props.className.includes('cache-directory-provider')).map(n=>n.props.children);assert.deepEqual(badges,['morfPhoto','Local']);}finally{f.cleanup();}
+ const f=fixture(SearchPrefs);try{await f.mount();const all=nodes(f.render());const badges=all.filter(n=>typeof n.props?.className==='string'&&n.props.className.includes('cache-directory-provider')).map(n=>n.props.children);assert.deepEqual(badges,['Immage Accelerator','Local']);}finally{f.cleanup();}
 });

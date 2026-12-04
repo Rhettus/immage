@@ -10,8 +10,12 @@ import "./morfPhotoMetrics.css";
 type State = "idle" | "indexing" | "warming" | "paused" | "disabled" | "starting" | "retrying" | "error";
 type Metrics = {
   state?: State;
-  progress?: { files_seen?: number; files_total?: number };
+  progress?: { files_seen?: number; files_total?: number | null; files_total_final?: boolean };
   last_run?: { files_seen?: number; errors_count?: number };
+  catalog?: {
+    photos_present?: number;
+    videos_present?: number;
+  };
   thumbnails?: { state?: State; workers?: number; checked?: number; generated?: number; cached?: number };
   clip?: { state?: State; eligible?: number; indexed?: number; failed?: number };
 };
@@ -27,7 +31,7 @@ const states = {
   error: "morfphoto.metrics.error",
 } as const;
 
-const number = (value?: number) => typeof value === "number" ? formatNumber(value) : "—";
+const number = (value?: number | null) => typeof value === "number" ? formatNumber(value) : "—";
 const state = (value?: State) => value && Object.hasOwn(states, value)
   ? t(states[value]) : t("morfphoto.metrics.unavailable");
 
@@ -68,16 +72,30 @@ function MetricsRows() {
   if (metrics === undefined && !unavailable) {
     return <PrefRow label={t("morfphoto.metrics.loading")} children={null} />;
   }
-  const { progress, last_run: lastRun, thumbnails, clip } = metrics ?? {};
+  const { progress, last_run: lastRun, catalog, thumbnails, clip } = metrics ?? {};
+  const scanRows: [string, string][] = [
+    [t("morfphoto.metrics.status"), state(metrics?.state)],
+  ];
+  if (progress) {
+    scanRows.push(
+      [t("morfphoto.metrics.visited"), number(progress.files_seen)],
+      [
+        t(progress.files_total_final ? "morfphoto.metrics.scanSize" : "morfphoto.metrics.estimatedScanSize"),
+        number(progress.files_total),
+      ],
+    );
+  } else {
+    scanRows.push([t("morfphoto.metrics.lastScan"), number(lastRun?.files_seen)]);
+  }
+  scanRows.push([t("morfphoto.metrics.errors"), number(lastRun?.errors_count)]);
   return <>
     {unavailable || !metrics
       ? <PrefRow label={t("morfphoto.metrics.unavailable")} children={null} />
       : <>
-        <MetricGroup title={t("morfphoto.metrics.scan")} rows={[
-          [t("morfphoto.metrics.status"), state(metrics?.state)],
-          [t("morfphoto.metrics.scanned"), number(progress?.files_seen ?? lastRun?.files_seen)],
-          [t("morfphoto.metrics.total"), number(progress?.files_total ?? lastRun?.files_seen)],
-          [t("morfphoto.metrics.errors"), number(lastRun?.errors_count)],
+        <MetricGroup title={t("morfphoto.metrics.scan")} rows={scanRows} />
+        <MetricGroup title={t("morfphoto.metrics.catalog")} rows={[
+          [t("morfphoto.metrics.photos"), number(catalog?.photos_present)],
+          [t("morfphoto.metrics.videos"), number(catalog?.videos_present)],
         ]} />
         <MetricGroup title={t("morfphoto.metrics.thumbnails")} rows={[
           [t("morfphoto.metrics.status"), state(thumbnails?.state)],

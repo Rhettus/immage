@@ -73,6 +73,8 @@ CC=gcc-12 CXX=g++-12 sh app/scripts/build_webkitgtk.sh
 CC=gcc-12 CXX=g++-12 scripts/build.sh
 python3 -I app/scripts/check_webkit_bundle.py \
   app/src-tauri/target/release/bundle/appimage/Immage.AppDir 2.54.2 --max-glibc 2.35
+python3 -I app/scripts/check_gstreamer_bundle.py \
+  app/src-tauri/target/release/bundle/appimage/Immage.AppDir
 ```
 
 ### Native ARM64 builds
@@ -83,8 +85,12 @@ from `ppa:ubuntu-toolchain-r/test` (replace the GCC 12 packages and commands
 above) and builds missing image libraries with `build_linux_deps.sh` instead
 of installing `libjxl-dev`, `libsharpyuv-dev` and `libopenexr-dev`.
 Packaging fails if the bundled WebKit libraries do not report 2.54.2,
-helpers are missing, or any packaged ELF imports glibc newer than 2.35.
-This keeps the runtime baseline compatible with Linux Mint 22.x.
+helpers are missing, or any packaged ELF imports glibc newer than 2.35. The
+AppImage includes private `libstdc++.so.6` and `libgcc_s.so.1` files for the
+engine and bundled libraries; bundled WebKitGTK uses them through symlinks.
+System WebKitGTK continues to use host libraries. The host still supplies
+glibc, so this keeps the baseline compatible with Linux Mint 22.x without
+requiring a recent host C++ runtime.
 
 The Linux build scripts also build natively on an ARM64 host. The Rust app,
 darktable engine, OpenCV and ONNX Runtime use the host architecture; the

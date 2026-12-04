@@ -226,7 +226,7 @@ and one undo after Done.
 
 | File | Responsibility |
 |---|---|
-| [masks.ts](../../src/masks.ts) | `Mask` and `Shape` (ellipse, gradient, brush, luminance/color/parametric ranges, AI object or depth), in shown-image units 0-1; overlay and thumbnail pixels. The overlay's opacity (Preferences, `OverlayColor.opacity`, default `OVERLAY_OPACITY`) rides as the optional fourth entry of the `Rgb` that `maskOverlayRgb` returns, so the overlays' existing color dependencies redraw on a change; `tint` scales alpha by it. The overlay keeps each shape's coverage per grid (`cover`), and a brush stroke being painted is stamped around its newest segment only (`brushCover`). |
+| [masks.ts](../../src/masks.ts) | `Mask` and `Shape` (ellipse, gradient, brush, luminance/color/parametric ranges, AI object or depth, and `pixel`/`raster`: darktable's own pixel-form and raster members, carried by form id and never drawn, edited or copied to other photos), in shown-image units 0-1; overlay and thumbnail pixels. The overlay's opacity (Preferences, `OverlayColor.opacity`, default `OVERLAY_OPACITY`) rides as the optional fourth entry of the `Rgb` that `maskOverlayRgb` returns, so the overlays' existing color dependencies redraw on a change; `tint` scales alpha by it. The overlay keeps each shape's coverage per grid (`cover`), and a brush stroke being painted is stamped around its newest segment only (`brushCover`). |
 | [localMerge.ts](../../src/localMerge.ts) | `planMerge`: which masks share instances of a `merge` module (color balance rgb, color equalizer for HSL, diffuse for Texture, denoise, chromatic aberrations for Defringe), grouped by direction or by slider and sign, whichever needs fewer; each shared instance's strength and each mask's opacity in its combined mask. Masks share only with masks of the same ranges and refinements, which the shared instance carries; an inverted mask with ranges, ranges alone and refine Contrast keep their own instances (`canMerge`). |
 | [MaskOverlay.tsx](../../src/MaskOverlay.tsx), [MasksPanel.tsx](../../src/MasksPanel.tsx), [ParametricEditor.tsx](../../src/ParametricEditor.tsx) | Drawing shapes on the photo; the Masks panel; darktable's parametric (blendif) editor. |
 | [spots.ts](../../src/spots.ts), [SpotOverlay.tsx](../../src/SpotOverlay.tsx), [HealPanel.tsx](../../src/HealPanel.tsx) | Heal/Clone spots, sent to darktable's retouch module. |
@@ -338,7 +338,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | File | Responsibility |
 |---|---|
 | [main.rs](../../src-tauri/src/main.rs) | `AppState` (the engine, scratch file paths, looks and models folders, the folder-read token, perf state) and its `engine(op)` helper, `main()` and its setup. Every command lives in one of the `*_cmds.rs` files below, which `bindings.rs` lists in `collect_commands!`. |
-| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `tone_key`, `color_profiles`, `agx_auto`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `history_discard`, `baseline_end`, `before_view` and `preview`. |
+| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `history_discard`, `baseline_end`, `before_view` and `preview`. |
 | [library_cmds.rs](../../src-tauri/src/library_cmds.rs) | Folders and their import (`open_folder`, snapshots, the folder-read token), `list_subfolders`, `create_folder` (the tree's New Folder: one new folder, the name checked as a single, visible folder), `folder_volumes`, thumbnails and their caches, `meta` and `meta_set`, keywords, `capture_times`, trash and virtual copies, `path_exists`, `path_kind`, `sample_folder` and launch-file handling (`Launch`, `launch_path`). |
 | [export_cmds.rs](../../src-tauri/src/export_cmds.rs) | Export (naming conflicts, `export_images` and `export_cancel`), HDR and Panorama merges, `positive_export`, `export_preview`, `shared_import`, the export and look presets files, and the file pickers (`pick_files`, `pick_save`) with `path_inside`. |
 | [immich_cmds.rs](../../src-tauri/src/immich_cmds.rs) | The `immich_*` commands: albums, the browse and export checks, search, libraries, suggestions, people, tags, thumbnails and path resolving, over `immich_call`. |
@@ -363,7 +363,7 @@ Commands by what they reach:
 
 | Reaches | Commands |
 |---|---|
-| The open photo, through the engine | `open_image`, `get_params`, `set_params`, `module_state`, `render`, `cancel_base`, `preview`, `save`, `before_view`, `history`, `masks`, `mask_shapes`, `combine`, `mask_delete`, `mask_rename`, `mask_map`, `range_map`, `sample`, `zones`, `tone_key`, `lenses`, `agx_auto`, `spots`, `spots_enable`, `spot_source`, `look_apply`, `look_amount`, `positive_export`, `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview` |
+| The open photo, through the engine | `open_image`, `get_params`, `set_params`, `module_state`, `render`, `cancel_base`, `preview`, `save`, `before_view`, `history`, `masks`, `mask_shapes`, `combine`, `mask_delete`, `mask_rename`, `mask_map`, `range_map`, `sample`, `zones`, `lenses`, `agx_auto`, `spots`, `spots_enable`, `spot_source`, `look_apply`, `look_amount`, `positive_export`, `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview` |
 | The library, through the engine | `open_folder` (engine `import` in batches), `thumb`, `thumb_cached`, `thumb_known`, `prefetch`, `meta`, `meta_set`, `capture_times`, `keywords`, `keywords_set`, `create_virtual_copy`, `remove_virtual_copy`, `hdr_merge`, `hdr_can_align`, `pano_merge`, `pano_can_merge`, `trash_files`, `export_images`, `export_cancel`, `export_preview`, `fonts`, `print_photo`, `print_profiles`, `printers`, `printer_info`, `softproof`, `spektra_stocks`, `spektra_fetch`, `ai_accel`, `about` |
 | Files only | `list_subfolders`, `create_folder`, `folder_volumes`, `path_exists`, `path_kind`, `export_existing`, `presets_load`, `presets_save`, `export_presets_load`, `export_presets_save`, `looks_list`, `sample_folder`, `launch_file` |
 | Files the user picks (the dialog opens in Rust, so the page never names the path; each returns null or false on cancel) | `export_presets_export`, `export_presets_import`, `shared_import` (presets and looks), `look_export`, `print_profile_add`, `agx_presets_pick`, and the PDF of `print_photo` and `print_sheet` (the page sends only a suggested `pdf_name`, any `pdf` in the request is dropped by `without_pdf`, and the reply carries the chosen path as `pdf`; the capability grants `dialog:allow-open` and `allow-message` but not `allow-save`) (and `agx_presets` for darktable's own data.db). `look_apply`, `look_export` and `look_delete` accept only a path inside the looks folders (`path_inside`) |
@@ -578,7 +578,10 @@ each frame by its fit before the seams are found and before the blend.
 Fits with too few samples fall back to OpenCV's `GainCompensator`; an
 implausible vignetting fit falls back to gains alone.
 `python3 verify/pano-photometric.py` stitches synthetic frames with known
-exposures, tints and vignetting and checks the sky for bands. `_pano_frame`
+exposures, tints and vignetting and checks the sky for bands and for color
+shifts at the overlaps. A second, bright pass fills the top of the blend's
+log codes (`_BLEND_CODE_MAX`), where overflowing 16-bit accumulators once
+turned overlaps yellow-green. `_pano_frame`
 in export.c renders each raw through an export pipe with only the modules
 before `colorin` (`_pano_keep`) and its white balance divided out, so
 the panorama stays in the camera's color;
@@ -658,8 +661,8 @@ match it (`verify/batch-paste.test.mjs`, "a fresh photo renders the same").
 | HDR Merge (export.c) | `export_hdr_merge` (hdrmerge.c's `hdr_merge`, on the export thread when tagged) |
 | Panorama Merge (`HAVE_PANO`, export.c) | `export_pano_merge`, `_pano_frame` (pano.cc's `pano_stitch`, dng.c's `dng_write_linear_half`, on the export thread when tagged) |
 | Export (export.c) | `export_export` (darktable's export with flags, then `strip_metadata` in [strip.cc](../../../engine/strip.cc), with exiv2, for what the flags do not reach: serial numbers, camera info, the source's own text fields and keywords); `_frame_style` (borders and a watermark SVG as a temporary style; a fixed canvas as one last border, sized so the file comes out exactly W x H); the AI upscale proxy format (`_upscale_ctx`) |
-| Masks (masks.c) | `masks_mask` (shapes into a darktable flexi mask group, prefixed `immage: `, with its ranges as parametric elements in a product group, prefixed `immage ranges: `; `_flatten` reads any flexi tree back to shapes), `masks_masks` (with `merged_in`), `masks_mask_delete`, `masks_mask_rename`, `masks_attach_mask`. The [mask anchor](masks.md#where-the-instances-run), `colorbalancergb`, is where every mask's instances run, so a range sampled at its output holds for all of them. `masks_combine`: a flexi sum of the masks' groups, each at its opacity (prefixed `immage combined: `), with the members' ranges, driving a shared instance, which `masks_attach_mask` attaches only to a combined mask; `_combined_member_changed` keeps it current when a member is reshaped or deleted. `_prune_off` keeps a mask's own switched-off instances (`_holds_mask_settings`). `masks_named_instance` places a mask's own instance after the shared ones of its module |
-| AI (`HAVE_AI`, ai.c, device.c) | `_ai_object` (SAM), `_ai_mask` (sky, subject, ...), `_ai_depth` (with a tag, the main loop renders the model's input unless its last result holds, `_ai_job`, and answers; the model runs on the AI thread, `ai_run`, which answers again with the tag); outlines are traced at `_TRACE_SIZE` against the photo rendered at it (`_guide`, which the models' inputs are made from), moved onto its edges first by `_snap_edges`, a guided filter kept to where the model is unsure (`_trace_json`), `ai_denoise` (darktable's raw denoise into a DNG, repeating `src/libs/neural_restore.c`'s job on its public calls; with a tag, the main loop snapshots the edit and answers, and the denoise runs on its own thread, `ai_denoise_run`, answering again with the tag), `ai_denoise_preview` (its 1:1 before and after, as the lib's raw preview makes them); on Linux, `device_ort_exports` keeps darktable from probing a GPU provider the bundled ONNX Runtime lacks, and `main()` sets the provider to CPU when it has none |
+| Masks (masks.c) | `masks_mask` (shapes into a darktable flexi mask group, prefixed `immage: `, with its ranges as parametric elements in a product group, prefixed `immage ranges: `; `_flatten` reads any flexi tree back to shapes; an AI object with `pixels` is one `DT_MASKS_OBJECT` form (`_object_pixels`: the `dt_dtdata_ref_t`, then the clicks as prompts, one member, a subtracted one with `DT_MASKS_STATE_DIFFERENCE`, `feather` as the member's element blur; with a `backdrop` as the mask's first added shape, a grown copy of the entry ∩ the hue shape ∪ the entry eased, as [masks.md](masks.md) describes) and is read back as `{type: "object", pixels, ai, paths}` when it has an Immage recipe chunk (`_pixel_object_json`: the outline is traced from the entry once per entry, `_pixel_paths_json`, a file read on the request thread, skipped for a held drive; `missing` when the entry is gone); a pixel or raster form is read as `{type: "pixel"|"raster", id, name}`, with no sidecar read, and written back by putting the same form in the group again with its old opacity and refinement, never recreated), `masks_masks` (with `merged_in`), `masks_mask_delete`, `masks_mask_rename`, `masks_attach_mask`. The [mask anchor](masks.md#where-the-instances-run), `colorbalancergb`, is where every mask's instances run, so a range sampled at its output holds for all of them. `masks_combine`: a flexi sum of the masks' groups, each at its opacity (prefixed `immage combined: `), with the members' ranges, driving a shared instance, which `masks_attach_mask` attaches only to a combined mask; `_combined_member_changed` keeps it current when a member is reshaped or deleted. `_prune_off` keeps a mask's own switched-off instances (`_holds_mask_settings`). `masks_named_instance` places a mask's own instance after the shared ones of its module |
+| AI (`HAVE_AI`, ai.c, device.c) | `_ai_object` (SAM), `_ai_mask` (sky, subject, ...), `_ai_depth` (with a tag, the main loop renders the model's input unless its last result holds, `_ai_job`, and answers; the model runs on the AI thread, `ai_run`, which answers again with the tag); outlines are traced at `_TRACE_SIZE` against the photo rendered at it (`_guide`, which the models' inputs are made from), moved onto its edges first by `_snap_edges`, a guided filter kept to where the model is unsure (`_trace_json`). With the request's `pixels` (tagged, `dt_dtdata_enabled()`, not Depth Range; with a backdrop found, its `backdrop` goes beside them), `_ai_job` makes the store grid on the main loop (`_pixel_map`: darktable's `dt_masks_pixel_store_size` and the distort transform of `dt_masks_pixel_store`, run on `_s.dev` and `_s.ppipe`, since those read `darktable.develop`) and the AI thread samples the soft mask through it and writes one `.dtdata` entry (`_pixels_json`, `dt_dtdata_write_gray`; refused when `drives_path_held`), replying `pixels` and a coarse outline (`ai_outline_json`); the page's `dtdata_sweep` command (sent when it drops its undo steps: a photo switch, compress history; never on a save) queues `ai_sweep` on the same thread, which runs `dt_dtdata_sweep`; `ai_denoise` (darktable's raw denoise into a DNG, repeating `src/libs/neural_restore.c`'s job on its public calls; with a tag, the main loop snapshots the edit and answers, and the denoise runs on its own thread, `ai_denoise_run`, answering again with the tag), `ai_denoise_preview` (its 1:1 before and after, as the lib's raw preview makes them); on Linux, `device_ort_exports` keeps darktable from probing a GPU provider the bundled ONNX Runtime lacks, and `main()` sets the provider to CPU when it has none |
 | Spots (masks.c) | `masks_spots_set`, `masks_spots_json`, `masks_spot_source` (the retouch module) |
 | Ranges and zones (masks.c) | `masks_sample` (at the mask anchor, or with `stage` "negadoctor" at negadoctor's input), `masks_range_map`, `masks_zones`, `masks_mask_map`, `masks_tone_key`, `masks_agx_auto` |
 | Looks (looks.c) | `looks_look`, `looks_look_amount` (a darktable style, its instances scaled) |
@@ -779,9 +782,8 @@ darktable is, and it has AI features when darktable is configured with
 | Frames, thumbnails, previews, maps | `frame.rgba`, `thumb-<tag>.rgba`, `preview.rgba`, `range.bin` in `/dev/shm/immage-engine-XXXXXX` on Linux (the runtime folder if it can't be made; shared-memory objects on the Mac and Windows) | overwritten per request; a thumbnail's deleted once read; the folder goes when the app quits, and one a killed app left (no lock held on its `owner.lock`) at the next start |
 | Frames handed to the page (Linux) | `/dev/shm/immage-frame-<token>-<id>` | until the page reads it; left over past a minute, deleted at the next start |
 | AI models | `build/ai-models` (dev) or `<app data>/models` | until deleted |
-| Library thumbnails | `cache/thumbs`: a JPEG named for the photo, its sidecar and their times; a `.last` beside, by path alone, naming the newest | cache |
+| Library and Immich thumbnails and originals | `cache/thumbs`, `cache/immich-thumbs`, `cache/immich-originals`: separate directories retain their existing formats and edited Immich originals stay protected; one shared byte budget evicts the oldest eligible entries across all three | cache |
 | Folder snapshots | `folders/` in the runtime folder: each folder's photos as its last whole read found them | permanent; written again at each read |
-| Immich thumbnails and originals | `cache/immich-thumbs`, `cache/immich-originals` | cache |
 | Import catalog, Immich key | the immporter's SQLite catalog under the app data folder (`immporter/`); the key in the system keychain | permanent |
 | spektrafilm data packs | `<user data>/darktable/spektrafilm/packs/<hash>/` (`~/.local/share` on Linux), downloaded by darktable's `spektra_fetch.c` from darktable-org/darktable-spektrafilm; a hand-installed pack in `<user data>/darktable/spektrafilm` wins | permanent, shared with darktable |
 | Benchmark results | `benchmarking/results/` (see [benchmarking guide](../../../benchmarking/README.md)) (GUI reports under `gui/` in a dev build, `<app data>/benchmarks` in a release) | permanent, tracked |
@@ -914,6 +916,14 @@ presets in `data.presets`. Saving waits for queued edits so it captures the
 current instance. `presetLabel` formats built-in names for display. The pump reloads `instances` after
 a preset or restore, since darktable relabels the instance from its preset.
 
+[adjustMode.ts](../../src/adjustMode.ts) holds the adjust mode's pure helpers:
+`ADJUST_KEYS` (letter to slider id and its keyboard step), `adjustIdForCode`,
+`adjustStep` (along the track for a control with a `slider` mapping) with
+`FINE_FACTOR` and `COARSE_FACTOR`, and the typed-value parsing (`isTypedKey`,
+`typedAfter`, `parseTyped`). [AdjustBar.tsx](../../src/AdjustBar.tsx) draws the
+bar at the photo's bottom edge. App.tsx owns the mode state, key and wheel
+handling, and turns the mode off when another tool opens.
+
 [ModuleSwitch.tsx](../../src/ModuleSwitch.tsx) is the icon and fixed-position
 menu beside a tool's name, for a `MODULE_CHOICES` entry with two or more
 options. `PanelView` (PanelView.tsx) finds each choice's host with `switchHosts`:
@@ -1034,14 +1044,44 @@ look path fails rather than removing the look silently. Each target opens a
 background Session: normal per-image mappings and mask transports run, but
 previews and delayed autosaves do not. Explicit close drains all pending work
 (including native module changes), propagates background pump failures and
-saves before advancing. Before snapshots, `pasteDefaults.preparePastePhoto`
-establishes an unedited baseline for never-opened photos using the frozen
-new-photo profile, exposure compensation, capture sharpening, preset and Auto
-preferences. Existing saved edits are untouched. Auto may request a small
-measurement preview; ordinary target edits do not render full previews.
+saves before advancing. Each target is opened once, as opening is the
+batch's main cost (a full raw decode and pipe sync). In that same session,
+`pasteDefaults.preparePastePhoto` first establishes an unedited baseline for a
+never-opened photo using the frozen new-photo profile, exposure compensation,
+capture sharpening, preset and Auto preferences, saved as its baseline; the
+batch's `rebase` then retakes that photo's undo snapshot, so undo returns to
+the defaults. Existing saved edits are untouched. A new photo's raw is always
+decoded: rawspeed measures many raws' black levels from their masked pixels,
+and its first history records them (rawprepare's defaults). Auto may request a
+small measurement preview; ordinary target edits do not render full previews.
+
+A photo already edited is opened for its edit alone when the clip allows
+(`batchPaste.editOnlyMode`, `Session.open`'s `editOnly`, `open_image`'s
+`edit_only`): the engine's `open` with `"pipe": "none"` loads the history and
+the modules' params from the image cache's record, with no raw decode and no
+pipe (`session.c`, `_open_edit_only`; about 9 ms against 170 ms for a 20 MP
+CR2), and replies `pipeless`. Such a session serves only `set`, `get`, `save`,
+`baseline_end`, `look`, `look_amount`, `module_state` (a pasted tone mapper
+switches the others off), `close` and the requests that need no open photo,
+besides `parity` and `softproof` (`main.c`, `_pipeless_serves`);
+Session reads no masks or spots and skips the shape reload after a framing
+edit. The record a decode leaves in the image cache (a loader set) makes the
+modules' defaults what a full open gives them, so `"decoded"` (needs_decoded)
+covers every map; the library's record alone has no per-channel black levels,
+white balance coefficients, camera matrix or sensor crop, so `"any"` covers
+only maps outside `RAW_RECORD` (white balance, profile, raw-level and
+framing modules, B&W, Vignette), and never a DNG, whose baseline exposure
+only an EXIF read fills (exposure's defaults add it). Either needs the
+record's sizes: a file changed on disk since its decode has them zeroed
+(`library_refresh_changed`) but keeps the old decode's other fields, so it
+opens in full. Masks, non-empty Advanced copies, Auto WB on Paste (its
+estimate renders previews) and conversions always open the photo fully. `verify/batch-paste.test.mjs`
+compares the sidecars of both opens, with `IMMAGE_TEST_RAW` naming a raw to
+check besides the sample JPEG. Decoding the next targets ahead (`prefetch`)
+gained nothing measurable, so the loop does not.
 
 The Rust `paste_batch` command serializes each engine request. Engine
-`session_paste_batch` supports `begin`, `commit`, `undo`, `redo`, `abort`, `release`.
+`session_paste_batch` supports `begin`, `rebase`, `commit`, `undo`, `redo`, `abort`, `release`.
 Begin validates all ids/paths/duplicates before taking private native history
 snapshots with `library_snapshot`. Commit records the completed state. Restore copies
 full history, module order and mask data, restores baseline/current hashes and
@@ -1065,7 +1105,8 @@ Verification: `node --test --test-isolation=none verify/batch-paste.test.mjs`
 runs production Session/mapping/batch code through `verify/shim.mjs` and the real
 engine in isolated temporary photo/runtime directories. It covers targeting,
 native look parameters/strength, rendered undo/redo, untouched groups, virtual copies, mask/crop preservation,
-persistence, undo/redo, stale edits and failed sidecar recovery. The separate
+persistence, undo/redo, stale edits and failed sidecar recovery, one open per
+target, and edit-only opens saving what full opens save. The separate
 `batch-paste` visible-app case uses actual Copy/Paste controls and modifier
 selection, then checks values, look amount, rendered output, both sidecars,
 undo/redo, reopening and an unselected image. See the GUI coverage ledger for
@@ -1259,7 +1300,12 @@ and ARM64's source-built OpenEXR/Imath. WebKit keeps video and WebAudio enabled;
 MPEG-TS and GStreamer WebRTC are disabled. The pinned WebKit source is patched
 by `patches/webkitgtk-optional-mpegts.patch` so its CMake component list honors
 `USE_GSTREAMER_MPEGTS=OFF` with video enabled; upstream's C++ code already guards
-the MPEG-TS includes and calls with that flag. Apply the patch to the pinned
+the MPEG-TS includes and calls with that flag. Either WebKit plays media
+through the host's GStreamer: without gst-plugins-good it finds no
+`autoaudiosink` and its web process aborts on any video element, muted or
+not, so `video_playback_ready` (video.rs) looks for `libgstautodetect.so` in
+the plugin folders once, and `VideoMedia.tsx` makes no video element when it
+is missing. Apply the patch to the pinned
 tarball and check CMake component resolution with the flag both off and on when
 updating WebKit. The patch hash participates in the staged WebKit cache key.
 CI pins libunwind runtime and headers to Ubuntu together and removes conflicting LLVM 14 development headers.
@@ -1276,6 +1322,23 @@ jobs can reuse these caches when dispatched on the branch that owns them; see
 [Releasing](releasing.md).
 WebKit compilation uses two jobs and the Linux job allows six hours.
 
+Video in the bundled runtime: the bundled WebKit links the build system's
+GStreamer (1.20 on ARM64; 1.24 from the savoury PPA on x86-64) and GLib 2.72,
+and a newer host's plugins need functions those lack (on Ubuntu 24.04, 99 of the 103 base and good plugins), so videos showed
+no frame and the player stalled. `app/scripts/bundle_gstreamer.py` copies an
+allowlist of the build system's plugins (base, good, and three plugins-bad files
+extracted from its package without installing it) and `gst-plugin-scanner`
+into the AppDir before the repack, with linuxdeploy deploying their
+libraries. `app/scripts/build_gst_libav.sh` builds gst-libav 1.20.3 against
+an FFmpeg 4.4 with only the decoders camera and phone videos use and no
+external libraries (about 5 MB), as Ubuntu's FFmpeg packages conflict with
+the image libraries on ARM64. In bundled mode the launcher sets `GST_PLUGIN_SYSTEM_PATH_1_0` to
+them, unsets the host's plugin paths and keeps a registry of its own in
+`~/.cache/immage`; system mode leaves GStreamer to the host.
+`app/scripts/check_gstreamer_bundle.py` makes every element WebKit's player
+and the camera formats need from the bundled plugins only, and fails the
+build otherwise.
+
 After packaging, `app/scripts/check_webkit_bundle.py` requires both bundled
 libraries to report 2.54.2 and checks for WebKitWebProcess, WebKitNetworkProcess
 and the injected bundle. `--max-glibc 2.35` scans undefined dynamic symbols in
@@ -1286,7 +1349,11 @@ establish library versions and the glibc baseline, not a complete desktop
 compatibility test; launch the resulting AppImage on Mint and benchmark it.
 Packaging regressions run with `python3 -I scripts/test_webkit_bundle.py`,
 including missing helpers/libraries, mismatched JavaScriptCore and newer glibc
-imports. GUI reports obtain the runtime version through `tauri::webview_version()`.
+imports. The AppImage also includes private `libstdc++.so.6` and `libgcc_s.so.1`
+files required by the engine and its C++ dependencies; bundled WebKitGTK uses
+them through AppDir symlinks. System WebKitGTK continues to use host libraries.
+The host still supplies glibc, so the glibc symbol check remains necessary.
+GUI reports obtain the runtime version through `tauri::webview_version()`.
 The published 0.41.0 bundled runtime showed a Mint/X11/NVIDIA regression;
 selecting Mesa after an initial launch with
 `GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Immage.AppImage` was the

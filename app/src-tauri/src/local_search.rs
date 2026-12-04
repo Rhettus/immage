@@ -18,6 +18,12 @@ pub const ANALYSIS_VERSION: i64 = 1;
 /// Prefix of the error a search returns when the index changed under it. The
 /// page matches this marker (`INDEX_CHANGED` in localSearch.ts), not the text.
 pub const INDEX_CHANGED: &str = "index-changed";
+/// Prefix of the error a "Show more like this" search returns when no source
+/// can rank by the photo: it has no embedding (locally or on the Immage
+/// Accelerator), the server is too old to rank by one, and Immich does not know
+/// the photo. The page matches this marker
+/// (`SIMILAR_UNAVAILABLE` in localSearch.ts), not the text.
+pub const SIMILAR_UNAVAILABLE: &str = "similar-unavailable";
 pub const MODEL_VERSION: &str = crate::clip_models::REVISION;
 #[derive(Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -25,6 +31,12 @@ pub struct LocalSearchArgs {
     pub text: String,
     pub mode: String,
     pub image_variant: Option<String>,
+    /// Absolute local path of the photo "Show more like this" was asked for:
+    /// left out of the results, and where the seed's embedding is looked for on
+    /// the Immage Accelerator or Immich when the local index has none.
+    pub seed_path: Option<String>,
+    /// The Immich asset id of the photo, when it was found by an Immich search.
+    pub seed_immich_asset: Option<String>,
     pub subject: String,
     pub scope: String,
     pub folder: Option<String>,
@@ -43,6 +55,8 @@ impl Default for LocalSearchArgs {
             text: String::new(),
             mode: "smart".into(),
             image_variant: None,
+            seed_path: None,
+            seed_immich_asset: None,
             subject: "edited".into(),
             scope: "library".into(),
             folder: None,
@@ -56,6 +70,10 @@ impl Default for LocalSearchArgs {
     }
 }
 impl LocalSearchArgs {
+    /// A "Show more like this" search: ranked by a photo, not by text.
+    pub fn seeded(&self) -> bool {
+        self.image_variant.is_some() || self.seed_path.is_some() || self.seed_immich_asset.is_some()
+    }
     pub fn validate(&self) -> Result<(), String> {
         if self.text.len() > 65536
             || !matches!(self.mode.as_str(), "smart" | "filename")
@@ -75,8 +93,16 @@ impl LocalSearchArgs {
         {
             return Err("Choose a current folder for local search".into());
         }
-        if self.image_variant.is_some() && (!self.text.trim().is_empty() || self.mode != "smart") {
+        if self.seeded() && (!self.text.trim().is_empty() || self.mode != "smart") {
             return Err("Choose text or an image query".into());
+        }
+        if self.seed_path.as_ref().is_some_and(|p| !Path::new(p).is_absolute() || p.len() > 4096)
+            || self
+                .seed_immich_asset
+                .as_deref()
+                .is_some_and(|id| crate::immich_search::safe_id(id).is_err())
+        {
+            return Err("Invalid photo to compare with".into());
         }
         search_filters::validate(&self.filters, &self.remote)
     }
@@ -144,7 +170,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<f32>, String> {
     validate_vector(&values)?;
     Ok(values)
 }
-fn validate_vector(values: &[f32]) -> Result<(), String> {
+pub(crate) fn validate_vector(values: &[f32]) -> Result<(), String> {
     if values.len() != 512 || values.iter().any(|v| !v.is_finite()) {
         return Err("Invalid embedding values".into());
     }
@@ -223,10 +249,9 @@ impl ProviderMetadata {
         })
     }
 
-    fn vector_excluded(&self, path: &Path) -> bool {
-        self.excluded_vector_scopes
-            .iter()
-            .any(|scope| path.starts_with(scope))
+    // Locally ranked text queries can omit subtrees already searched remotely.
+    pub(crate) fn includes_in_local_query(&self, path: &Path, rank_by_vector: bool) -> bool {
+        !rank_by_vector || !self.excluded_vector_scopes.iter().any(|scope| path.starts_with(scope))
     }
 
     fn hash(&self, hash: &mut Sha256, cancelled: &impl Fn() -> bool) -> Result<(), String> {
@@ -273,9 +298,11 @@ pub fn retrieve_with_provider(
             .ok_or("Invalid indexed photo identity")?;
         let (asset, bytes) = cache
             .image_query(id, &args.subject, ANALYSIS_VERSION, MODEL_VERSION)?
-            .ok_or("This photo has no current local embedding")?;
+            .ok_or_else(|| {
+                format!("{SIMILAR_UNAVAILABLE}: this photo has no current local embedding")
+            })?;
         (Some(decode(&bytes)?), Some(asset))
-    } else if args.mode == "smart" && !args.text.trim().is_empty() {
+    } else if args.mode == "smart" && (!args.text.trim().is_empty() || args.seeded()) {
         (text_vector, None)
     } else {
         (None, None)
@@ -285,6 +312,9 @@ pub fn retrieve_with_provider(
     }
     if args.mode == "smart" && !args.text.trim().is_empty() && vector.is_none() {
         return Err("Local text analysis is unavailable".into());
+    }
+    if args.seeded() && vector.is_none() {
+        return Err(format!("{SIMILAR_UNAVAILABLE}: this photo has no local embedding"));
     }
     let mut parameters = serde_json::to_value(args).map_err(|e| e.to_string())?;
     parameters.as_object_mut().unwrap().remove("next");
@@ -432,9 +462,11 @@ pub fn retrieve_with_provider(
             if cancelled() {
                 return Err("Search cancelled".into());
             }
-            if exclude == Some(row.asset_id)
+            if (vector.is_some() && crate::typed_library::video_candidate(Path::new(&row.path)))
+                || exclude == Some(row.asset_id)
+                || args.seed_path.as_deref() == Some(row.path.as_str())
                 || !in_scope(Path::new(&row.path), args, roots, hidden)
-                || (vector.is_some() && provider.vector_excluded(Path::new(&row.path)))
+                || !provider.includes_in_local_query(Path::new(&row.path), vector.is_some())
             {
                 continue;
             }
@@ -556,6 +588,73 @@ pub fn retrieve_with_provider(
 mod tests {
     use super::*;
     use crate::search_cache::Variant;
+
+    #[test]
+    fn a_seed_is_a_smart_image_query_without_text() {
+        let seeded = |text: &str, mode: &str, seed: &str| LocalSearchArgs {
+            text: text.into(),
+            mode: mode.into(),
+            seed_path: Some(seed.into()),
+            ..Default::default()
+        };
+        assert!(seeded("", "smart", "/nas/a.jpg").validate().is_ok());
+        assert!(seeded("cat", "smart", "/nas/a.jpg").validate().is_err());
+        assert!(seeded("", "filename", "/nas/a.jpg").validate().is_err());
+        assert!(seeded("", "smart", "").validate().is_err());
+        assert!(seeded("", "smart", "relative/a.jpg").validate().is_err());
+        let asset = |id: &str, text: &str| LocalSearchArgs {
+            text: text.into(),
+            seed_immich_asset: Some(id.into()),
+            ..Default::default()
+        };
+        assert!(asset("11111111-2222-3333-4444-555555555555", "").validate().is_ok());
+        assert!(asset("11111111-2222-3333-4444-555555555555", "cat").validate().is_err());
+        assert!(asset("", "").validate().is_err());
+        assert!(asset("../etc", "").validate().is_err());
+    }
+
+    #[test]
+    fn a_path_seed_ranks_by_its_vector_and_leaves_the_photo_out() {
+        let f = fixture();
+        // the vector came from the Accelerator, so no variant is given
+        let a = f.roots[0].join("a.jpg");
+        let args = LocalSearchArgs {
+            seed_path: Some(a.to_string_lossy().into()),
+            ..Default::default()
+        };
+        let page = run(&f, &args).unwrap();
+        let paths: Vec<_> = page.items.iter().map(|i| i.image.path.clone()).collect();
+        // neither a.jpg nor its virtual copy; b (same direction) before nested/c
+        assert_eq!(
+            paths,
+            vec![
+                f.roots[0].join("b.jpg").to_string_lossy().to_string(),
+                f.roots[0].join("nested/c.jpg").to_string_lossy().to_string(),
+                f.roots[1].join("e.jpg").to_string_lossy().to_string(),
+            ]
+        );
+        assert!(page.items[0].score > page.items[1].score);
+        // no vector to rank by: unavailable, never a metadata listing
+        let error = retrieve(&f.cache, &args, &f.roots, &f.hidden, None, || false).err().unwrap();
+        assert!(error.starts_with(SIMILAR_UNAVAILABLE), "{error}");
+    }
+
+    #[test]
+    fn remote_coverage_excludes_only_whole_subtrees_from_vector_queries() {
+        let share = Path::new("/library/share");
+        let remote = share.join("remote");
+        let mut provider = ProviderMetadata::default();
+        assert!(provider.includes_in_local_query(&remote, true));
+        provider.exclude_vector_scopes(vec![remote.clone()]);
+
+        assert!(!provider.includes_in_local_query(&remote, true));
+        assert!(!provider.includes_in_local_query(&remote.join("sub/photo.jpg"), true));
+        assert!(provider.includes_in_local_query(share, true));
+        assert!(provider.includes_in_local_query(&share.join("remote-other"), true));
+        assert!(provider.includes_in_local_query(&remote, false));
+        assert!(provider.includes_in_local_query(&remote.join("sub/photo.jpg"), false));
+    }
+
     fn unit(x: f32, y: f32) -> Vec<f32> {
         let mut v = vec![0.0; 512];
         v[0] = x;

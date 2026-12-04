@@ -27,7 +27,6 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::search_cmds::search_pause,
         crate::search_cmds::search_analysis_status,
         crate::search_cmds::search_cache_clear,
-        crate::clip_models::search_model_status,
         crate::clip_infer::search_model_probe,
         crate::clip_models::search_model_download,
         crate::clip_models::search_model_cancel,
@@ -36,6 +35,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::library_cmds::meta_set,
         crate::session_cmds::points,
         crate::library_cmds::path_kind,
+        crate::library_cmds::drag_out,
         crate::app_cmds::build,
         crate::app_cmds::about,
         crate::map_tiles::map_tile,
@@ -47,7 +47,6 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::get_params,
         crate::session_cmds::set_params,
         crate::session_cmds::sample,
-        crate::session_cmds::tone_key,
         crate::session_cmds::color_profiles,
         crate::session_cmds::agx_auto,
         crate::session_cmds::render,
@@ -123,6 +122,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::ai_cmds::ai_model_reinstall,
         crate::ai_cmds::ai_mask,
         crate::ai_cmds::ai_depth,
+        crate::ai_cmds::dtdata_sweep,
         crate::ai_cmds::ai_denoise,
         crate::ai_cmds::ai_denoise_preview,
         crate::ai_cmds::ai_accel,
@@ -205,9 +205,16 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::immich_cmds::immich_tags,
         crate::immich_cmds::immich_thumb,
         crate::immich_cmds::immich_resolve,
+        crate::video::video_playback_ready,
+        crate::video::video_open,
+        crate::video::video_close,
+        crate::video::video_metadata,
+        crate::video::video_metadata_set,
         crate::morf_photo_cmds::morf_photo_status,
         crate::morf_photo_cmds::morf_photo_metrics,
+        crate::morf_photo_cmds::morf_photo_rescan,
         crate::morf_photo_cmds::morf_photo_thumbnail,
+        crate::morf_photo_cmds::morf_photo_set_sync_thumbnails,
         crate::morf_photo_cmds::morf_photo_save,
         crate::morf_photo_cmds::morf_photo_test,
         crate::morf_photo_cmds::morf_photo_forget,
@@ -302,7 +309,7 @@ pub struct MetaImage {
     // the file's version: every one but the lowest is a virtual copy
     pub version: u32,
     pub copy: bool,
-    // the text fields, which `meta` (unlike a folder listing) always sends
+    // the text fields, which `meta` always sends
     pub metadata: MetaText,
 }
 
@@ -361,7 +368,7 @@ pub struct MetaExif {
     pub file_datetime: String,
 }
 
-#[derive(Serialize, Deserialize, Type)]
+#[derive(Clone, Serialize, Deserialize, Type)]
 pub struct MetaText {
     pub title: String,
     pub description: String,
@@ -447,7 +454,6 @@ mod tests {
         ("module_state", reads::<ModuleStateReply>),
         ("get", reads::<GetReply>),
         ("sample", reads::<SampleReply>),
-        ("tone_key", reads::<ToneKeyReply>),
         ("color_profiles", reads::<ColorProfiles>),
         ("agx_auto", reads::<AgxAutoReply>),
         ("save", reads::<SaveReply>),

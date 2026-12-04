@@ -70,7 +70,7 @@ fn walk(
         } else if kind.is_file() {
             let metadata = entry.metadata().map_err(|e| e.to_string())?;
             stamps.push((at.clone(), Some(cache::stamp(&metadata))));
-            if crate::library_cmds::photo_candidate(&at) {
+            if crate::library_cmds::library_candidate(&at) {
                 scan.files.push(at);
             }
         }
@@ -92,6 +92,7 @@ struct Observation<'a> {
 fn reconcile(
     index: &SearchCache,
     root: &Path,
+    runtime: &Path,
     hidden: &[PathBuf],
     job: &Job,
     observed: Observation<'_>,
@@ -193,6 +194,7 @@ fn reconcile(
         ns: Option<i64>,
         raw: Option<String>,
         offset: Option<i32>,
+        metadata: Option<String>,
     }
     fn flush(index: &SearchCache, job: &Job, pending: &mut Vec<Pending>) -> Result<(), String> {
         if pending.is_empty() {
@@ -208,7 +210,7 @@ fn reconcile(
                 capture_time_ns: p.ns,
                 capture_time_raw: p.raw.as_deref(),
                 timezone_offset_seconds: p.offset,
-                metadata: None,
+                metadata: p.metadata.as_deref(),
             })
             .collect();
         job.commit(|| index.upsert_metadata_batch(&items))
@@ -227,8 +229,12 @@ fn reconcile(
             pending_dir = photo.parent().map(Path::to_path_buf);
         }
         let Some(path) = photo.to_str() else { continue };
-        let Some(versions) = listed.lock().unwrap().versions(&photo) else {
-            continue;
+        let video = crate::typed_library::video_candidate(&photo);
+        let versions = if video {
+            vec![0]
+        } else {
+            let Some(versions) = listed.lock().unwrap().versions(&photo) else { continue };
+            versions
         };
         let old = index.path_variants(path)?;
         for version in &versions {
@@ -258,6 +264,8 @@ fn reconcile(
                 ns,
                 raw: raw.map(str::to_string),
                 offset,
+                metadata: video.then(|| crate::library_cmds::video_row(runtime, &photo))
+                    .flatten().map(|row| row.to_string()),
             });
         }
         for v in old {
@@ -369,6 +377,7 @@ pub fn startup(index: Option<Arc<SearchCache>>, runtime: &Path, queue: &Analysis
             if let Err(error) = reconcile(
                 &index,
                 Path::new(&root),
+                &runtime,
                 &hidden,
                 &job,
                 Observation {
@@ -414,6 +423,7 @@ mod tests {
         assert!(queue.submit("scan".into(), move |job| tx
             .send(reconcile(
                 &index,
+                &root,
                 &root,
                 &hidden,
                 &job,
@@ -508,6 +518,7 @@ mod tests {
         assert!(queue.submit("disconnect".into(), move |job| tx
             .send(reconcile(
                 &cache,
+                &at,
                 &at,
                 &[],
                 &job,

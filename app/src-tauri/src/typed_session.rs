@@ -30,6 +30,10 @@ pub struct OpenReply {
     pub sensor: Option<String>,
     // a photo with no history yet, whose defaults are its baseline
     pub fresh: bool,
+    // opened for its edit alone, with no raw decoded and no pipe: only
+    // params, looks and saves are served (`open_image`'s `edit_only`)
+    #[serde(default)]
+    pub pipeless: bool,
 }
 
 // an item of the image's darktable history, as darktable's history module
@@ -208,11 +212,6 @@ pub struct SampleReply {
     // only at negadoctor's input
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picker: Option<PickerStats>,
-}
-
-#[derive(Serialize, Deserialize, Type)]
-pub struct ToneKeyReply {
-    pub ev: Number,
 }
 
 #[derive(Serialize, Deserialize, Type)]

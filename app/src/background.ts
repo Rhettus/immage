@@ -164,6 +164,13 @@ export function runInBackground<R>(what: string, run: () => Promise<R>, summariz
   return track(start(what, 0, null), run, summarize, failed);
 }
 
+// A series of independent photos processed by an existing single-photo command.
+export function runPhotoBatch<R>(what: string, total: number, run: (advance: (done: number) => void) => Promise<R>,
+                                 summarize: (r: R) => Outcome): Promise<R | null> {
+  const id = start(what, total, null);
+  return track(id, () => run((done) => update(id, { done })), summarize, what);
+}
+
 // stops an export before its next image, a merge before its next photo, a
 // move at once (the photo being copied stays where it was)
 export function stopJob(job: Job) {

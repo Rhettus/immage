@@ -49,8 +49,8 @@ const copyCode=transformSync('copy.ts',source.slice(copyStart,copyEnd)).code;
 const createCopy=new Function('env',`with(env) { ${copyCode}; return s.onCopy; }`);
 function copyFixture() {
   const calls=[],pending=[];
-  const s={};
-  const env={s,session:ref(s),copyCanvas:ref({getContext(){return {drawImage(){calls.push('pixels');}};}}),
+  const s={},token={};
+  const env={s,session:ref(s),token,frameOwner:ref(token),copyCanvas:ref({getContext(){return {drawImage(){calls.push('pixels');}};}}),
     copyGen:ref(0),copyMeta:ref(null),placed:f=>f,placeLayers(){calls.push('place');},setCopyOn(on){calls.push(on);},
     ImageData:class {},createImageBitmap(){return new Promise(resolve=>pending.push(resolve));},
     perf:{begin(){calls.push('begin');return 1;},finish(){calls.push('finish');},
@@ -67,4 +67,14 @@ test('a late copy bitmap is closed and recorded as discarded',async()=>{
   const {copy,f,pending,calls,env}=copyFixture();copy(f);env.session.current=null;
   pending[0]({close(){calls.push('close');}});await new Promise(setImmediate);
   assert.deepEqual(calls,['begin','finish','close','copy-bitmap-obsolete']);
+});
+test('opening a photo prevents the previous copy from repainting the cleared canvas', async () => {
+  const {copy, f, pending, calls, env} = copyFixture();
+  copy(f);
+  env.frameOwner.current = {};
+  copy(f);
+  assert.equal(pending.length, 1);
+  pending[0]({close() { calls.push('close'); }});
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, ['begin', 'finish', 'close', 'copy-bitmap-obsolete']);
 });

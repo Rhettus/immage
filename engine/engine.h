@@ -161,6 +161,10 @@ typedef struct dt_engine_session_t
   // saves record what it applies to a new photo as darktable's automatic
   // baseline (history_auto_hash), so those defaults do not mark it altered
   gboolean fresh, baseline;
+  // opened for its edit alone (`open` with "pipe": "none"): the history and
+  // the modules' params, with no raw decoded and no pipe, for a batch paste.
+  // only the commands that edit params and save are served (main.c, _handle)
+  gboolean pipeless;
   // instances Advanced mode deleted (`instance` "delete"): switched off and
   // left out of `instances` until undone, their entries dropped at each save.
   // kept, not freed, so undo brings one back at the same priority
@@ -265,21 +269,26 @@ typedef enum _stage_t
 //                      AI load lock: export -> _upscale_ctx loads a model
 //   2  import          film roll and image lookup and insert
 //   3  hold            per-job photo snapshots
-//   4  format_conf     darktable format conf keys around get_params
-//   5  ai_load         AI provider conf while a model loads (slow)
-//   6  ai_cache        segmentation and mask caches
-//   7  pool            the five thread-pool pointers, and the prefetch queue
-//   8  probe           quarantine table; a folder probe's finished flag; the
+//   4  dtdata          the open photo's .dtdata while a history compress
+//                      sweeps and restores it (session.c, _compress_history)
+//                      and while the AI thread writes an entry (ai.c,
+//                      _pixels_json): outer to darktable's own dtdata lock
+//   5  format_conf     darktable format conf keys around get_params
+//   6  ai_load         AI provider conf while a model loads (slow)
+//   7  ai_cache        segmentation and mask caches
+//   8  pool            the five thread-pool pointers, and the prefetch queue
+//   9  probe           quarantine table; a folder probe's finished flag; the
 //                      drive table and import slots (drives.c); the file
-//                      stamps (library.c, library_refresh_changed). each rank-8
+//                      stamps (library.c, library_refresh_changed). each rank-9
 //                      lock is taken alone, never with another of them
-//   9  cancel, fg      base and merge cancel flags; foreground busy flag
-//   10 reply           stdout line writes (taken from everywhere, leaf)
+//   10 cancel, fg      base and merge cancel flags; foreground busy flag
+//   11 reply           stdout line writes (taken from everywhere, leaf)
 typedef enum eng_lock_rank_t
 {
   ENG_LOCK_UP = 1,
   ENG_LOCK_IMPORT,
   ENG_LOCK_HOLD,
+  ENG_LOCK_DTDATA,
   ENG_LOCK_FORMAT_CONF,
   ENG_LOCK_AI_LOAD,
   ENG_LOCK_AI_CACHE,
@@ -349,6 +358,7 @@ void session_changed(const dt_dev_pixelpipe_change_t flags);
 void session_follower_cleanup(dt_engine_follower_t *f);
 void session_close_session(void);
 extern GMutex session_hold_lock;
+extern GMutex session_dtdata_lock;
 extern GHashTable *session_holds;
 void session_hold(const gint64 job, JsonArray *imgids, const dt_imgid_t open_imgid);
 dt_imgid_t session_hold_take(const gint64 job, const dt_imgid_t imgid);
@@ -358,7 +368,7 @@ void session_history_item(JsonBuilder *b, const char *op, const char *name, cons
                           const int priority, const dt_iop_module_t *mod);
 void session_saved_history(JsonBuilder *b);
 gboolean session_open_image(const char *path, const dt_imgid_t version, const char *pipe_kind,
-                            char **err);
+                            const gboolean needs_decoded, char **err);
 dt_iop_module_t *session_module(const char *op, char **err);
 dt_iop_module_t *session_module_at(const char *op, const int priority, char **err);
 void *session_field_in(dt_iop_module_t *mod, void *base, const char *path,
@@ -502,7 +512,11 @@ gboolean masks_combine(const char *name, JsonArray *members, JsonArray *ranges, 
 void masks_add_num(JsonBuilder *b, const char *name, const double v);
 gboolean masks_spots_set(JsonArray *spots, char **err);
 gboolean masks_spots_json(JsonBuilder *b, char **err);
-dt_iop_module_t *masks_fill_instance(void);
+// the most fill and blur layers a photo holds, each a retouch instance
+#define MASKS_FILL_LAYERS 8
+dt_iop_module_t *masks_fill_instance(const int layer);
+gboolean masks_is_fill_instance(const dt_iop_module_t *m);
+void masks_retouch_layer(const int layer);
 gboolean masks_spots_enable(const gboolean on, char **err);
 gboolean masks_fill_set(JsonObject *req, JsonBuilder *b, char **err);
 gboolean masks_spot_source(JsonObject *o, JsonBuilder *b, char **err);
@@ -601,14 +615,17 @@ gpointer ai_idle_watch(gpointer data);
 void ai_run(gpointer data, gpointer user_data);
 void ai_wait(void);
 gboolean ai_select(JsonObject *req, JsonBuilder *b, char **err);
+void ai_sweep(const dt_imgid_t imgid);
+void ai_outline_json(JsonBuilder *b, const char *member, const float *mask, const int w, const int h,
+                     void (*xf)(float, float, float *, float *));
 void ai_denoise_forget(void);
 void ai_forget_image(const dt_imgid_t imgid);
-gboolean ai_denoise_preview(const float u, const float v, const int size, const char *out,
+gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
                             JsonBuilder *b, char **err);
 extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);
-gboolean ai_denoise(const float strength, const gint64 tag, JsonBuilder *b, char **err);
+gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err);
 #endif
 
 // device.c

@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Headless Panorama Merge check: frames of one scene shot at different
 exposures, tints and with lens vignetting must stitch into a sky without
-steps or bands at the overlaps."""
+steps or bands at the overlaps, and without color patches where frames
+overlap (2ecc403: the blend's 16-bit accumulators overflowed into
+yellow-green)."""
 import argparse
 import base64
 import json
@@ -22,6 +24,12 @@ YAWS = [0.0, 35.0, 70.0, 105.0]
 EVS = [0.0, 0.6, -0.5, 0.3]
 TINTS = [(1.0, 1.0, 1.0), (1.06, 1.0, 0.95), (0.95, 1.0, 1.05), (1.03, 1.0, 0.97)]
 VIGNETTING = 0.35  # V(r) = 1 - 0.35 r^2, r 1 at the corner
+SKY = 0.32  # the sky's luminance at the horizon, set per pass
+# (name, sky, band limit, tint limit). The bright pass fills the top of the
+# blend's log codes, where 2ecc403's overflow turned overlaps yellow-green
+# (tint shift about 5.6 before the fix); its brightest frames clip, which
+# leaves a small genuine step, hence the looser limits
+PASSES = [('normal', 0.32, 0.015, 0.08), ('bright', 0.9, 0.1, 0.5)]
 
 
 def _cell(i, j):
@@ -32,7 +40,7 @@ def _cell(i, j):
 def scene(phi, h):
     """Linear sRGB: a sky that depends on height alone over textured ground."""
     if h < 0.08:
-        lum = 0.32 - 0.25 * (0.08 - h)
+        lum = SKY - 0.25 * (0.08 - h)
         return (0.55 * lum, 0.75 * lum, 1.0 * lum)
     v = 0.04 + 0.3 * _cell(math.floor(phi * 45), math.floor(h * 45))
     v *= 0.8 + 0.2 * math.sin(phi * 131.0) * math.cos(h * 97.0)
@@ -115,19 +123,45 @@ def bands(reply):
     return max(abs(p - (coef[0] + coef[1] * x + coef[2] * x * x)) for x, p in zip(xs, smooth))
 
 
+def tint_shift(reply):
+    """The sky's largest swing in log(blue/red), per column and smoothed over
+    9 columns, from the median column. Yellow patches in an overlap drop
+    the blue channel against red there"""
+    w, h = reply['width'], reply['height']
+    x0, y0, cw, ch = reply['crop']
+    rgba = base64.b64decode(reply['rgba'])
+    lut = [_linear(e / 255) for e in range(256)]
+    ratios = []
+    for x in range(x0 + cw // 20, x0 + cw - cw // 20):
+        red = blue = 0.0
+        for y in range(y0 + ch // 20, y0 + ch // 4):
+            i = 4 * (y * w + x)
+            if rgba[i + 3]:
+                red += lut[rgba[i]]
+                blue += lut[rgba[i + 2]]
+        if red > 0 and blue > 0:
+            ratios.append(math.log(blue / red))
+    smooth = [sum(ratios[max(0, i - 4):i + 5]) / len(ratios[max(0, i - 4):i + 5]) for i in range(len(ratios))]
+    middle = sorted(smooth)[len(smooth) // 2]
+    return max(abs(v - middle) for v in smooth)
+
+
 def main():
+    global SKY
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
-    parser.add_argument('--limit', type=float, default=0.015,
-                        help='largest sky deviation allowed, in natural log units')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='immage-pano-photometric-') as tmp:
         work = Path(tmp)
-        files = []
-        for k in range(len(YAWS)):
-            path = work / f'frame{k}.tif'
-            path.write_bytes(tiff16(k))
-            files.append(str(path))
+        frames = {}
+        for name, sky, _, _ in PASSES:
+            SKY = sky
+            (work / name).mkdir()
+            frames[name] = []
+            for k in range(len(YAWS)):
+                path = work / name / f'frame{k}.tif'
+                path.write_bytes(tiff16(k))
+                frames[name].append(str(path))
         with (work / 'engine.log').open('w') as log:
             child = subprocess.Popen(
                 [str(args.engine.resolve()), '--core', '--configdir', str(work / 'config'),
@@ -154,15 +188,22 @@ def main():
                 if not version.get('pano'):
                     print('OpenCV stitching unavailable; skipped')
                     return
-                images = request({'cmd': 'import', 'files': files})['images']
-                reply = request({'cmd': 'pano_preview', 'tag': 1, 'projection': 'cylindrical',
-                                 'imgids': [i['imgid'] for i in images]}, timeout=300)
-                assert reply['used'] == len(YAWS), reply['used']
-                deviation = bands(reply)
-                print(f'sky deviation {deviation:.4f} (limit {args.limit})')
+                failures = []
+                for tag, (name, sky, limit, tint_limit) in enumerate(PASSES, 1):
+                    images = request({'cmd': 'import', 'files': frames[name]})['images']
+                    reply = request({'cmd': 'pano_preview', 'tag': tag, 'projection': 'cylindrical',
+                                     'imgids': [i['imgid'] for i in images]}, timeout=300)
+                    assert reply['used'] == len(YAWS), reply['used']
+                    deviation, shift = bands(reply), tint_shift(reply)
+                    print(f'{name} sky {sky}: deviation {deviation:.4f} (limit {limit}); '
+                          f'tint shift {shift:.4f} (limit {tint_limit})')
+                    if deviation >= limit:
+                        failures.append(f'{name}: the sky shows steps or bands at the overlaps')
+                    if shift >= tint_limit:
+                        failures.append(f'{name}: the sky changes color at the overlaps (blend overflow)')
                 request({'cmd': 'quit'})
                 child.wait(timeout=15)
-                assert deviation < args.limit, 'the sky shows steps or bands at the overlaps'
+                assert not failures, '; '.join(failures)
                 print('panorama exposure matching passed; no GUI launched')
             except BaseException:
                 log.flush()

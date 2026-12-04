@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The photo right-click menu's Rating, Color Label, Reject and Keywords group
-// (FileMenu.tsx): the same paths as the 0-9 and X keys, on the right-clicked
+// The photo right-click menu's Rating, Color Label, Pick, Reject and Keywords group
+// (FileMenu.tsx): the same paths as the 0-9, P and X keys, on the right-clicked
 // photo or the selection that includes it. Runs on three copies of the fixture
 import assert from 'node:assert/strict';
 import { Blocked, textButton } from '../support/scenario.mjs';
@@ -14,7 +14,7 @@ const SUB = '.context-menu.submenu';
 let group = [];
 const everything = t => t.driver.observe((sel) => [...document.querySelectorAll(sel)].map(e => ({
   title: e.title, selected: e.classList.contains('selected'), rejected: e.classList.contains('rejected'),
-  stars: e.querySelectorAll('.thumb-stars button.on').length,
+  stars: e.querySelectorAll('.thumb-stars button.on').length, picked: !!e.querySelector('.mark-pick.on'),
   labels: [...e.querySelectorAll('.labels .dot')].map(d => d.style.background),
 })), cells);
 // the three selected photos; the fourth must never change
@@ -26,6 +26,7 @@ const buttons = (t, scope) => t.driver.observe((sel) => [...document.querySelect
   .filter(b => sel === '.context-menu' || b.offsetParent !== null).map(b => {
   const r = b.getBoundingClientRect(), q = c => b.querySelector(c)?.textContent ?? null;
   return { name: q('.name') ?? b.textContent.trim(), check: q('.check'), hint: q('.hint'), dot: !!b.querySelector('.dot'),
+    nameLeft: b.querySelector('.name')?.getBoundingClientRect().left ?? null,
     inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
 }), scope);
 
@@ -65,7 +66,11 @@ export async function libraryMenuRate(t) {
   const top = await buttons(t, MENU);
   t.measure({ name: 'menu', top });
   const labelsOf = top.map(b => b.name);
-  assert.deepEqual(labelsOf.slice(0, 4), ['Rating', 'Color Label', 'Reject', 'Keywords…'], `group leads the menu: ${labelsOf}`);
+  assert.deepEqual(labelsOf.slice(0, 5), ['Rating', 'Color Label', 'Pick', 'Reject', 'Keywords…'], `group leads the menu: ${labelsOf}`);
+  assert.equal(top.find(b => b.name === 'Pick').hint, 'P');
+  // Pick's label lines up with Reject's (03bee95: a stray check column pushed it right)
+  const nameLeft = n => top.find(b => b.name === n).nameLeft;
+  assert(Math.abs(nameLeft('Pick') - nameLeft('Reject')) <= 1, `Pick and Reject labels align (${nameLeft('Pick')} vs ${nameLeft('Reject')})`);
   assert.equal(top.find(b => b.name === 'Reject').hint, 'X');
   assert.equal(top.find(b => b.name === 'Keywords…').hint, 'K');
   assert(top.every(b => b.inside), 'every menu button is inside the window');
@@ -127,13 +132,27 @@ export async function libraryMenuRate(t) {
   await textButton(t, MENU, 'Unreject');
   await until(async () => (await state(t)).every(x => !x.rejected), 'all three unrejected');
 
+  // Pick, then Clear pick, aligned with Reject in both states
+  await openMenu(t, names[1]);
+  await textButton(t, MENU, 'Pick');
+  await until(async () => (await state(t)).every(x => x.picked), 'all three picked');
+  await openMenu(t, names[1]);
+  const picked = await buttons(t, MENU);
+  const pickedNames = picked.map(b => b.name);
+  assert(pickedNames.includes('Clear pick') && !pickedNames.includes('Pick'), `the item reads Clear pick: ${pickedNames}`);
+  const left = n => picked.find(b => b.name === n).nameLeft;
+  assert(Math.abs(left('Clear pick') - left('Reject')) <= 1, `Clear pick and Reject labels align (${left('Clear pick')} vs ${left('Reject')})`);
+  await t.evidence('library-menu-clear-pick');
+  await textButton(t, MENU, 'Clear pick');
+  await until(async () => (await state(t)).every(x => !x.picked), 'all three unpicked');
+
   // No Rating clears the stars
   await openMenu(t, names[1]);
   await pick(t, 'Rating');
   await textButton(t, SUB, 'No Rating');
   await until(async () => (await state(t)).every(x => x.stars === 0), 'no stars');
   const other = await fourth(t);
-  assert(other.stars === 0 && !other.rejected && !other.labels.length, 'the unselected photo never changed');
+  assert(other.stars === 0 && !other.rejected && !other.picked && !other.labels.length, 'the unselected photo never changed');
 
   // Keywords… opens the keyword dialog for the three selected photos
   await openMenu(t, names[1]);
@@ -141,4 +160,12 @@ export async function libraryMenuRate(t) {
   const heading = await until(() => t.driver.observe(() => document.querySelector('[aria-label="Grid keywords"] h2')?.textContent ?? null),
     'the keyword dialog');
   assert.match(heading, /^Keywords · 3 photos$/, 'Keywords… acts on the whole selection');
+  // close it so a following case finds the window uncovered
+  const close = await reveal(t, '[aria-label="Grid keywords"] button[aria-label="Close (F / Esc)"]');
+  await t.driver.point(close.x, close.y);
+  await until(() => t.driver.observe(() => !document.querySelector('[aria-label="Grid keywords"]')), 'the keyword dialog closed');
+  // leave one photo selected, as the case found it: single-photo tools follow
+  const one = await reveal(t, `.filmstrip.grid .thumb[title=${JSON.stringify(names[0])}]`);
+  await t.driver.point(one.x, one.y);
+  await until(async () => (await everything(t)).filter(x => x.selected).length <= 1, 'one photo selected');
 }
