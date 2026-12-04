@@ -1322,11 +1322,11 @@ jobs can reuse these caches when dispatched on the branch that owns them; see
 [Releasing](releasing.md).
 WebKit compilation uses two jobs and the Linux job allows six hours.
 
-Video in the bundled runtime: the bundled WebKit links Ubuntu 22.04's
-GStreamer 1.20 and GLib 2.72, and a newer host's plugins need functions those
-lack (on Ubuntu 24.04, 99 of the 103 base and good plugins), so videos showed
+Video in the bundled runtime: the bundled WebKit links the build system's
+GStreamer (1.20 on ARM64; 1.24 from the savoury PPA on x86-64) and GLib 2.72,
+and a newer host's plugins need functions those lack (on Ubuntu 24.04, 99 of the 103 base and good plugins), so videos showed
 no frame and the player stalled. `app/scripts/bundle_gstreamer.py` copies an
-allowlist of 22.04's plugins (base, good, and three plugins-bad files
+allowlist of the build system's plugins (base, good, and three plugins-bad files
 extracted from its package without installing it) and `gst-plugin-scanner`
 into the AppDir before the repack, with linuxdeploy deploying their
 libraries. `app/scripts/build_gst_libav.sh` builds gst-libav 1.20.3 against

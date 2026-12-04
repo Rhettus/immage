@@ -43,7 +43,10 @@ echo "== GStreamer plugins"
 sh app/scripts/build_gst_libav.sh "$root/build/gst-libav"
 python3 -I app/scripts/bundle_gstreamer.py "$bundle_dir/Immage.AppDir" "$root/build/gst-libav"
 # Reuse the exact output plugin downloaded by Tauri (no second tool download).
-plugin="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/linuxdeploy-plugin-appimage.AppImage"
+# tauri-bundler 2.11 (CLI 2.13) caches it per architecture; older ones did not.
+tauri_cache="${XDG_CACHE_HOME:-$HOME/.cache}/tauri"
+plugin="$tauri_cache/linuxdeploy-plugin-appimage-$(uname -m)/linuxdeploy-plugin-appimage.AppImage"
+[ -x "$plugin" ] || plugin="$tauri_cache/linuxdeploy-plugin-appimage.AppImage"
 [ -x "$plugin" ] || { echo "Missing Tauri AppImage output plugin: $plugin" >&2; exit 1; }
 for image in "$bundle_dir"/*.AppImage; do
     rm -f "$image.sig"

@@ -80,7 +80,7 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 # the webview's GTK events, for the touchpad pinch (pinch.rs); the version
 # tauri uses (already in the tree)
-gtk = "0.18"
+gtk = "0.19"
 
 # WebView2's shared buffers, for frames (main.rs, shared_frame); the versions
 # wry uses (already in the tree, via tauri)
@@ -94,3 +94,10 @@ mockito = "1.7.2"
 # the importer's decoding and hashing crawl unoptimized; keep dependencies fast in dev
 [profile.dev.package."*"]
 opt-level = 3
+
+# drag 2.1.1, the newest release, needs gtk 0.18; Tauri 2.13 is on gtk 0.19
+# and only one gtk-sys may link gtk-3. vendor/drag is 2.1.1 with its Linux
+# gtk, gdk and gdkx11 requirements at 0.19 and glib's ObjectExt imported from
+# glib::object. Drop it once a drag release supports gtk 0.19.
+[patch.crates-io]
+drag = { path = "vendor/drag" }
