@@ -38,6 +38,8 @@ Bug fixes
 - A mask's Dehaze on a converted negative now works on the positive picture.
   It used to work on the film before the conversion, where its result did
   not match what Dehaze does elsewhere.
+- On Linux, videos in the Library show a still frame on their tile instead of
+  a blank tile.
 
 ## 0.49.0
 
