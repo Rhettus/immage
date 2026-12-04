@@ -5503,5 +5503,7 @@
   "app.adjustMode.unavailable": "indisponible pour cette photo",
   "app.adjustMode.toggle": "Mode ajustement : choisissez un curseur avec une lettre, puis utilisez la molette ou les flèches (`)",
   "app.adjustMode.toggleLabel": "Mode ajustement",
-  "app.status.resetError": "échec de la réinitialisation : {error}"
+  "app.status.resetError": "échec de la réinitialisation : {error}",
+  "fields.checker.normalizationExposure": "Normalisation indisponible avec plusieurs instances d’Exposition, un masque, une fusion ou l’exposition automatique",
+  "fields.checker.normalizationFit": "Les valeurs de normalisation calculées ne peuvent pas être réglées dans le module Exposition"
 }

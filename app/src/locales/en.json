@@ -5503,5 +5503,7 @@
   "app.adjustMode.unavailable": "not available for this photo",
   "app.adjustMode.toggle": "Adjust mode: pick a slider with a letter, then use the wheel or arrow keys (`)",
   "app.adjustMode.toggleLabel": "Adjust mode",
-  "app.status.resetError": "reset failed: {error}"
+  "app.status.resetError": "reset failed: {error}",
+  "fields.checker.normalizationExposure": "Normalization unavailable with multiple Exposure instances, masking, blending, or automatic exposure",
+  "fields.checker.normalizationFit": "The fitted normalization values can’t be set in Exposure"
 }

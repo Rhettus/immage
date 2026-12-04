@@ -4,15 +4,10 @@
 
 """Put ONNX Runtime into build/_deps before darktable is configured.
 
-darktable's FindONNXRuntime.cmake downloads the Linux and macOS archives from
-github.com/microsoft/onnxruntime, which has answered 404 since November 2026.
-Microsoft's NuGet package carries the same libraries, so this unpacks it where
-that module looks first, in the layout of the GitHub archive. Windows is left
-out: darktable already takes its DirectML package from NuGet.
-
-This stands in until darktable settles on its own source. It steps aside once
-darktable's module no longer downloads from that repository; delete it then,
-with its call in scripts/build.sh and its test.
+Install the NuGet runtime for Linux and macOS in the build tree, with the
+library names darktable installs and a license archive for the Immage bundler.
+The Windows build uses darktable's DirectML NuGet download and bundles its
+licenses directly from that package.
 """
 
 import argparse
@@ -29,8 +24,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "darktable/cmake/modules/FindONNXRuntime.cmake"
-GITHUB_DOWNLOAD = "github.com/microsoft/onnxruntime/releases/download"
-
 VERSION = "1.24.4"
 NUPKG_URL = ("https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/"
              f"{VERSION}/microsoft.ml.onnxruntime.{VERSION}.nupkg")
@@ -107,9 +100,6 @@ def main():
     args = parser.parse_args()
 
     module = args.module.read_text()
-    if GITHUB_DOWNLOAD not in module:
-        print("ONNX Runtime: darktable no longer downloads it from GitHub, leaving it to darktable")
-        return
     wanted = re.search(r'set\(ONNXRUNTIME_VERSION "([^"]+)"', module)
     if not wanted or wanted.group(1) != VERSION:
         found = wanted.group(1) if wanted else "an unknown version"

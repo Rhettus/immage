@@ -22,7 +22,7 @@ import { CZ_CATMULL_ROM, CZ_HUE, CZ_MAX_NODES, czDefaultPoints, czMinNodes, type
 import { fromNodes, toNodes } from "./colorequal";
 import { cbHueTrack, displayHue } from "./colorgrading";
 import { FILM_BW, FILM_COLOR, NEG_RANGES } from "./negadoctor";
-import { DIFFUSION_FILTERS, SF_FIELDS, sfId } from "./spektrafilm";
+import { DIFFUSION_FILTERS, filmPackValues, SF_FIELDS, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import { PLACE_BOOST, PLACE_FIELDS, PLACE_FIRST, PLACE_MAX, PLACEMENT_OP, ROMAN, ZONE_GRAY,
          placeIds } from "./zones";
 
@@ -1713,6 +1713,14 @@ export const modules: ModuleMap[] = [
     write: (v) => Object.fromEntries(SF_FIELDS.map((x) => [x.field, v[sfId(x.field)]])),
     enabled: (v) => v.sf_on === 1,
   },
+  // Read the pack identity even when Film Simulation is off.
+  {
+    op: "spektrafilm", keepOn: false, gate: "sf_on",
+    controls: SF_PACK_FIELDS.map(sfId), fields: [...SF_PACK_FIELDS],
+    read: filmPackValues,
+    write: (v) => Object.fromEntries(SF_PACK_FIELDS.map((field) => [field, v[sfId(field)]])),
+    enabled: () => false,
+  },
   transformMap,
   flipMap,
   cropMap,
@@ -2220,6 +2228,9 @@ export const panels: Panel[] = [
           : { id: sfId(x.field), label: x.label, min: x.min, max: x.max, step: x.step, note: x.note,
               readsPast: x.soft || x.field.endsWith("_hash"),
               format: (x.signed ? signed : plain)(x.digits, x.unit ?? "") }),
+        ...SF_PACK_FIELDS.map((field): Control => ({
+          id: sfId(field), label: field, min: 0, max: 0xffffffff, step: 1, neutral: 0, format: plain(0),
+        })),
       ],
     }],
   },

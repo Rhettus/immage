@@ -35,6 +35,11 @@ Improvements
 
 Bug fixes
 
+- Updated the darktable engine to development revision `b06f8befde`.
+  It fixes brighter output on some Bayer photos after AI Denoise and improves
+  OpenCL stability and consistency with CPU rendering. Film Simulation lists
+  the stocks from the pack used by the edit. Color Checker uses the sampled
+  Exposure settings for normalization and reports when it cannot normalize.
 - A mask's Dehaze on a converted negative now works on the positive picture.
   It used to work on the film before the conversion, where its result did
   not match what Dehaze does elsewhere.

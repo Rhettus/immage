@@ -105,7 +105,15 @@ static void _sf_follow_pack(void)
   session_changed(DT_DEV_PIPE_SYNCH);
 }
 
-// the installed spektrafilm data pack, the one a new edit renders with, and
+void film_spektra_stamp(dt_iop_module_t *mod)
+{
+  if(strcmp(mod->op, "spektrafilm") || !mod->so->module) return;
+  void (*stamp)(dt_iop_module_t *) = NULL;
+  if(g_module_symbol(mod->so->module, "immage_spektra_stamp", (gpointer *)&stamp))
+    stamp(mod);
+}
+
+// the installed spektrafilm data pack that renders the current edit, and
 // its films and papers, read as the module reads them (spektrafilm.c,
 // _scan_profiles()): { pack: { dir, lut_id, lut_hash, hand_installed } or
 // null, stocks: [{ hash, stock, name, printing, positive, bw,
@@ -115,7 +123,16 @@ void film_spektra_stocks(JsonBuilder *b)
   _sf_follow_pack();
   char dir[1024];
   gboolean exact = FALSE;
-  const gboolean found = sf_fetch_resolve_pack_dir(0, dir, sizeof dir, &exact);
+  dt_iop_module_t *mod = _s.open ? dt_iop_get_module_by_op_priority(_s.dev.iop, "spektrafilm", 0) : NULL;
+  gboolean (*edit_pack)(dt_iop_module_t *, char *, size_t) = NULL;
+  const gboolean have_resolver = mod && mod->so->module
+    && g_module_symbol(mod->so->module, "immage_spektra_edit_pack", (gpointer *)&edit_pack);
+  const gboolean found = have_resolver ? edit_pack(mod, dir, sizeof dir)
+    : sf_fetch_resolve_pack_dir(0, dir, sizeof dir, &exact);
+  gboolean (*presets_published)(void) = NULL;
+  if(mod && mod->so->module
+     && g_module_symbol(mod->so->module, "immage_spektra_presets_published", (gpointer *)&presets_published))
+    engine_add_bool(b, "shipped_presets", presets_published());
   json_builder_set_member_name(b, "pack");
   GList *list = NULL;
   if(!found)

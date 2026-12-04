@@ -7,9 +7,9 @@ can then be edited with darktable’s modules.
 ## Compatibility
 
 **If you already edit in a stable darktable, try Immage on test images
-first.** Immage is built from darktable's development branch (5.7 at
-present), not from a stable release, so its modules can be newer than
-yours. Once Immage saves an edit, the photo's XMP sidecar may hold module
+first.** Immage 0.50.0 uses darktable development revision `b06f8befde`,
+from the 5.7 development cycle leading to darktable 5.8. Its modules can
+be newer than yours. Once Immage saves an edit, the photo's XMP sidecar may hold module
 versions that a stable darktable cannot read: it then warns of a version
 mismatch and leaves those modules out, or resets them to their defaults,
 so the photo looks different there. Masks are saved in the format of

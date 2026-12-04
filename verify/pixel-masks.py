@@ -28,16 +28,19 @@ Cases (each prints PASS, FAIL or SKIP):
      applies inside the subject
   l  an AI write landing while a save compresses history waits for it and is
      kept (the compress held open by IMMAGE_TEST_COMPRESS_DELAY_MS)
+  m  the stored pixel mask aligns with the guide outline through lens
+     correction, rotation and crop, then survives a restart (--transformed-raw)
 
 The cases that run the Select Object model are skipped when it is not in
 build/ai-models (or --models). Exit 1 on any FAIL. Photos are synthetic and
-live in a temp directory.
+live in a temp directory. Case m uses a copy of the supplied RAW.
 """
 import argparse
 import json
 import math
 import os
 from pathlib import Path
+import shutil
 import struct
 import sys
 import tempfile
@@ -105,11 +108,15 @@ def flat_subject(u, v):
 class Case:
     """One photo, one work folder, engines started on demand."""
 
-    def __init__(self, base, name, engine, models, pixel=ramp_subject, env=None):
+    def __init__(self, base, name, engine, models, pixel=ramp_subject, env=None, source=None):
         self.work = base / name
         self.work.mkdir()
-        self.photo = self.work / 'photo.tif'
-        self.photo.write_bytes(tiff(W, H, pixel))
+        if source:
+            self.photo = self.work / f'photo{source.suffix}'
+            shutil.copyfile(source, self.photo)
+        else:
+            self.photo = self.work / 'photo.tif'
+            self.photo.write_bytes(tiff(W, H, pixel))
         self.engine = engine
         self.models = models
         self.env = env or {}
@@ -716,7 +723,54 @@ def case_l(base, engine, models):
         c.stop()
 
 
-CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l]
+def case_m(base, engine, models, source):
+    if source is None:
+        say('SKIP', 'm: no lens-correctable RAW supplied (--transformed-raw)')
+        return
+
+    c = Case(base, 'm', engine, models, source=source)
+    try:
+        eng = c.start()
+        eng.ok({'cmd': 'set', 'op': 'ashift', 'enabled': True, 'params': {'rotation': 5.0}})
+        eng.ok({'cmd': 'set', 'op': 'crop', 'enabled': True,
+                'params': {'cx': 0.10, 'cy': 0.14, 'cw': 0.85, 'ch': 0.83}})
+        eng.ok({'cmd': 'set', 'op': 'lens', 'enabled': False, 'params': {}})
+        uncorrected = c.render()
+        eng.ok({'cmd': 'set', 'op': 'lens', 'enabled': True, 'params': {}})
+        corrected = c.render()
+        if not check('m: lens correction changes the cropped and rotated RAW', corrected != uncorrected):
+            return
+
+        reply = c.ai(points=[[0.5, 0.5, 1]], inset=False)
+        if not check('m: AI returns a stored mask and its guide outline', reply.get('pixels') and reply.get('paths'),
+                     reply.get('error', '')):
+            return
+        pixel_shape = c.object_shape(reply)
+        outline_shape = dict(pixel_shape)
+        del outline_shape['pixels']
+        c.mask('Obj', [pixel_shape])
+        c.mask('Outline', [outline_shape], expose=0.0)
+        pixels, w, h = c.map('Obj', 1000, 1000)
+        outline, ow, oh = c.map('Outline', 1000, 1000)
+        assert (w, h) == (ow, oh), ((w, h), (ow, oh))
+        assert 0.01 < sum(value >= 128 for value in outline) / len(outline) < 0.99, 'unsuitable centered subject'
+        # The outlines are traced from the same guide, but the bezier fit
+        # and feather round the contour a little at the half-opacity edge.
+        union = sum(a >= 128 or b >= 128 for a, b in zip(pixels, outline))
+        overlap = sum(a >= 128 and b >= 128 for a, b in zip(pixels, outline)) / union
+        check('m: stored pixels align with the outline on the transformed RAW', overlap > 0.97, f'{overlap:.2%}')
+
+        rendered = c.render()
+        eng.ok({'cmd': 'save'})
+        assert c.quit() == 0, 'engine failed to quit'
+        c.start()
+        check('m: saved mask keeps its position after reopening', c.map('Obj', 1000, 1000) == (pixels, w, h))
+        check('m: saved edit renders identically after reopening', c.render() == rendered)
+    finally:
+        c.stop()
+
+
+CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l, case_m]
 
 
 def main():
@@ -724,7 +778,10 @@ def main():
     parser.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
     parser.add_argument('--models', type=Path, default=ROOT / 'build/ai-models')
     parser.add_argument('--only', help='run the cases whose letters are in this text, e.g. abd')
+    parser.add_argument('--transformed-raw', type=Path, help='RAW with lens correction and a centered subject for case m')
     args = parser.parse_args()
+    if args.transformed_raw and not args.transformed_raw.is_file():
+        parser.error(f'RAW is not a file: {args.transformed_raw}')
     if not args.engine.exists():
         print(f'SKIP everything: no engine at {args.engine}')
         return 0
@@ -739,7 +796,10 @@ def main():
             if args.only and letter not in args.only:
                 continue
             try:
-                fn(base, args.engine, args.models)
+                if fn is case_m:
+                    fn(base, args.engine, args.models, args.transformed_raw)
+                else:
+                    fn(base, args.engine, args.models)
             except es.EngineDied as e:
                 say('FAIL', f'{letter}: the engine died', str(e)[:300])
             except (AssertionError, KeyError, IndexError, TypeError) as e:

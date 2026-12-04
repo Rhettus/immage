@@ -7,6 +7,7 @@ import { filterValuesForPhoto } from "./pasteDefaults";
 import { withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
 import { commands, type PasteUpdate } from "./commands";
+import { SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import { anchored, cameraUsedAutoWB, neutralize, neutralizeNegative, whitePatch, wbConverged, NEGATIVE_WB_REFINEMENTS, WB_REFINEMENTS } from "./wb";
 
 export type PasteTarget = { imgid: number; path: string };
@@ -59,7 +60,8 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (values.tm_mode === TM_AGX || values.tm_mode === TM_SIGMOID) {
     s.disableOtherToneMappers({ op: values.tm_mode === TM_AGX ? "agx" : "sigmoid", priority: 0 });
   }
-  s.setMany(Object.entries(values));
+  s.setMany(Object.entries(values), false, undefined,
+    SF_PACK_FIELDS.every((field) => sfId(field) in values));
   if (converts.length) {
     const done = new Set<string>();
     for (const h of s.history) {

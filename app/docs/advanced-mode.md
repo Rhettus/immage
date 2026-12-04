@@ -183,6 +183,9 @@ Besides exposure, the Basic group has these darktable modules:
   module's output so you can check the calibration after applying it. Immage
   saves the chart corners with the photo's Color calibration settings after a
   successful measurement, so you can return to the same alignment later.
+  The report also suggests an exposure and black offset for normalization.
+  Color calibration remains available when the report cannot suggest these
+  settings, for example with a masked Exposure instance or automatic exposure.
   If a measurement is invalid, Immage stops the fit and leaves the current
   calibration in place.
 

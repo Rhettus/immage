@@ -5503,5 +5503,7 @@
   "app.adjustMode.unavailable": "no disponible para esta foto",
   "app.adjustMode.toggle": "Modo de ajuste: elige un control deslizante con una letra y usa la rueda o las flechas (`)",
   "app.adjustMode.toggleLabel": "Modo de ajuste",
-  "app.status.resetError": "error al restablecer: {error}"
+  "app.status.resetError": "error al restablecer: {error}",
+  "fields.checker.normalizationExposure": "La normalización no está disponible con varias instancias de Exposición, máscaras, fusión o exposición automática",
+  "fields.checker.normalizationFit": "Los valores de normalización calculados no se pueden ajustar en Exposición"
 }

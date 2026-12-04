@@ -657,4 +657,5 @@ gboolean looks_look(const char *path, char **err);
 
 // film.c
 void film_spektra_stocks(JsonBuilder *b);
+void film_spektra_stamp(dt_iop_module_t *mod);
 gboolean film_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err);

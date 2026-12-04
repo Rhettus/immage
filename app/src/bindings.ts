@@ -396,6 +396,7 @@ export type CheckerReply = {
 	centers: number[] | null,
 	report: number[] | null,
 	fields: { [key in string]: number } | null,
+	normalization_unavailable: string | null,
 };
 
 export type ChosenFile = {
@@ -560,6 +561,7 @@ export type FilmStock = {
 export type FilmStocks = {
 	pack: FilmPack | null,
 	stocks: FilmStock[],
+	shipped_presets?: boolean | null,
 };
 
 export type FindFacetsArgs = {

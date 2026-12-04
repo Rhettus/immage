@@ -1131,6 +1131,11 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
                             || !memcmp(&was_blend, mod->blend_params, sizeof(was_blend)));
   g_free(was);
   if(same) return TRUE;
+  // A supplied triplet is a complete copy of the source's native identity.
+  // It can explicitly be unbound, as in a shipped look or an older edit.
+  const gboolean explicit_film_pack = params && json_object_has_member(params, "lut_hash")
+    && json_object_has_member(params, "pack_hash") && json_object_has_member(params, "upsampling_hash");
+  if(mod->enabled && !explicit_film_pack) film_spektra_stamp(mod);
   // with a mask, the history item carries the shapes too
   if(mask) dt_dev_add_masks_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
   else dt_dev_add_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
@@ -2032,9 +2037,11 @@ void session_instances(JsonBuilder *b)
     // photo: an auto-applied module left alone is not an edit
     engine_add_bool(b, "changed", m->enabled != m->default_enabled
                     || (m->params_size && memcmp(m->params, m->default_params, m->params_size)));
-    // darktable's copy of history leaves it out (dt_history_module_skip_copy:
-    // per-camera, hidden or deprecated modules), so Copy Settings does too
-    engine_add_bool(b, "copyable", !dt_history_module_skip_copy(m->flags()));
+    // A Copy Settings clip can be pasted onto arbitrary targets. Leave out
+    // modules whose raw parameters require a destination sensor check.
+    const int flags = m->flags();
+    engine_add_bool(b, "copyable", !dt_history_module_skip_copy(flags)
+                                   && !(flags & IOP_FLAGS_INPUT_SPECIFIC_COPY));
     // a drawn mask's shapes belong to this photo
     engine_add_bool(b, "masked", m->blend_params && m->blend_params->mask_id > 0);
     // darktable hides the switch of a module that cannot apply to this

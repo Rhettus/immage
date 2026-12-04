@@ -17,7 +17,7 @@
   along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Calibration math copied from src/iop/channelmixerrgb.c at 1c4eaea9df.
+// Calibration math copied from src/iop/channelmixerrgb.c at b06f8befde.
 // The engine supplies the sampled pipe image and returns numeric results.
 #include "engine.h"
 #include "chart/colorchart.h"
@@ -97,11 +97,19 @@ typedef enum dt_solving_strategy_t
 } dt_solving_strategy_t;
 
 
+typedef enum checker_normalization_t
+{
+  CHECKER_NORMALIZATION_KNOWN,
+  CHECKER_NORMALIZATION_UPSTREAM_UNKNOWN,
+  CHECKER_NORMALIZATION_BAD_FIT,
+} checker_normalization_t;
+
 typedef struct checker_fit_t
 {
   dt_color_checker_t *checker;
   dt_solving_strategy_t optimization;
   float safety_margin;
+  checker_normalization_t normalization;
   float exposure_ev, black;
   float homography[9], inverse_homography[9];
   float *delta_E_in;
@@ -314,18 +322,46 @@ static inline void _compute_patches_delta_E(const float *const restrict patches,
       w = sqrtf(expf(-sqf(delta_hue) / 2.f));
 
 
-typedef struct {
-  float black;
-  float exposure;
-} extraction_result_t;
+// Include the producer of the sampled pixels. For a checker input sample,
+// the producer can be Exposure itself.
+static gboolean _upstream_exposure(const dt_dev_pixelpipe_iop_t *producer,
+                                    float *offset, float *scale, float *compensation)
+{
+  gboolean found = FALSE;
+  for(GList *nodes = producer->pipe->nodes; nodes; nodes = g_list_next(nodes))
+  {
+    const dt_dev_pixelpipe_iop_t *node = nodes->data;
+    if(node->enabled && dt_iop_module_is(node->module, "exposure"))
+    {
+      const dt_develop_blend_params_t *bp = node->blendop_data;
+      if(found || (bp && bp->mask_mode != DEVELOP_MASK_DISABLED)) return FALSE;
+      found = TRUE;
+#ifdef IMMAGE_PIPE_LINEAR_EXPOSURE
+      if(!node->linear.valid) return FALSE;
+      *offset = node->linear.offset;
+      *scale = node->linear.scale;
+      *compensation = node->linear.compensation;
+#else
+      // The earlier pin does not expose the executed transform.
+      (void)offset;
+      (void)scale;
+      (void)compensation;
+      return FALSE;
+#endif
+    }
+    if(node == producer) break;
+  }
+  return TRUE;
+}
 
-static const extraction_result_t _extract_patches(const float *const restrict in,
+static gboolean _extract_patches(const float *const restrict in,
                                                   const dt_iop_roi_t *const roi_in,
                                                   checker_fit_t *g,
                                                   const dt_colormatrix_t RGB_to_XYZ,
                                                   const dt_colormatrix_t XYZ_to_CAM,
                                                   float *const restrict patches,
-                                                  const gboolean normalize_exposure)
+                                                  const gboolean normalize_exposure,
+                                                  const dt_dev_pixelpipe_iop_t *piece)
 {
   const size_t width = roi_in->width;
   const size_t height = roi_in->height;
@@ -335,7 +371,7 @@ static const extraction_result_t _extract_patches(const float *const restrict in
 
   if(g->delta_E_in == NULL)
     g->delta_E_in = dt_alloc_align_float(g->checker->patches);
-  if(!g->delta_E_in) return (extraction_result_t){ NAN, NAN };
+  if(!g->delta_E_in) return FALSE;
 
   /* Get the average color over each patch */
   for(size_t k = 0; k < g->checker->patches; k++)
@@ -399,7 +435,7 @@ static const extraction_result_t _extract_patches(const float *const restrict in
         }
       }
 
-    if(!num_elem) return (extraction_result_t){ NAN, NAN };
+    if(!num_elem) return FALSE;
     for_three_channels(c)
       patches[k * 4 + c] /= (float)num_elem;
 
@@ -424,6 +460,7 @@ static const extraction_result_t _extract_patches(const float *const restrict in
   // white exposure depends on camera settings and raw white point,
   // we want our profile to be independent from that
   float exposure = white_ref_norm / white_test_norm;
+  if(!isfinite(exposure) || exposure <= 0.f) return FALSE;
 
   /* Exposure compensation */
   // Ensure the relative luminance of the test patch (compared to white patch)
@@ -455,10 +492,13 @@ static const extraction_result_t _extract_patches(const float *const restrict in
   // so we convert back the patches to camera RGB space and search the best fit of
   // RGB_ref = exposure * (RGB_test - offset) for offset.
   float black = 0.f;
-  const float user_exposure = exp2f(g->exposure_ev);
-  const float user_black = g->black;
+  const float white_norm = normalize_exposure ? exposure : 1.f;
+  float upstream_offset = 0.f, upstream_scale = 1.f, compensation = 0.f;
+  g->normalization = CHECKER_NORMALIZATION_UPSTREAM_UNKNOWN;
+  const gboolean upstream_known = _upstream_exposure(piece, &upstream_offset, &upstream_scale,
+                                                     &compensation);
 
-  if(XYZ_to_CAM)
+  if(upstream_known && XYZ_to_CAM)
   {
     float mean_ref = 0.f;
     float mean_test = 0.f;
@@ -477,7 +517,7 @@ static const extraction_result_t _extract_patches(const float *const restrict in
 
       // Undo exposure module settings
       for_three_channels(c)
-        RGB_test[c] = RGB_test[c] / user_exposure / exposure + user_black;
+        RGB_test[c] = RGB_test[c] / white_norm / upstream_scale + upstream_offset;
 
       // From now on, we have all the reference and test data in camera RGB space
       // where exposure and black level are applied
@@ -508,7 +548,7 @@ static const extraction_result_t _extract_patches(const float *const restrict in
       // Undo exposure module settings
       for_three_channels(c)
       {
-        RGB_test[c] = RGB_test[c] / user_exposure / exposure + user_black;
+        RGB_test[c] = RGB_test[c] / white_norm / upstream_scale + upstream_offset;
       }
 
       for_three_channels(c)
@@ -524,23 +564,31 @@ static const extraction_result_t _extract_patches(const float *const restrict in
     // using :
     //   exposure = covariance(RGB_test, RGB_ref) / variance(RGB_test)
     //   offset = mean(RGB_ref) - exposure * mean(RGB_test)
-    exposure = covariance / variance;
+    exposure = variance > 0.f ? covariance / variance : 0.f;
     black = mean_ref - exposure * mean_test;
   }
 
   // the exposure module applies output  = (input - offset) * exposure
   // but we compute output = input * exposure + offset
   // so, rescale offset to adapt our offset to exposure module GUI
-  black /= -exposure;
-
-  const extraction_result_t result = { black, exposure };
-  return result;
-}
-
-static gboolean _valid_extraction(const float *patches, size_t count, extraction_result_t result)
-{
-  if(!isfinite(result.exposure) || result.exposure <= 0.f || !isfinite(result.black)) return FALSE;
-  for(size_t k = 0; k < count * 4; k++)
+  if(upstream_known)
+  {
+    g->normalization = CHECKER_NORMALIZATION_BAD_FIT;
+    if(exposure > 0.f && isfinite(exposure))
+    {
+      black /= -exposure;
+      // Exposure uses scale = 1 / (2^-EV - black), including automatic bias.
+      const float white = 1.f / exposure + black;
+      const float exposure_ev = white > 0.f ? -log2f(white) - compensation : NAN;
+      if(isfinite(exposure_ev) && fabsf(exposure_ev) <= 18.f && fabsf(black) <= 1.f)
+      {
+        g->exposure_ev = exposure_ev;
+        g->black = black;
+        g->normalization = CHECKER_NORMALIZATION_KNOWN;
+      }
+    }
+  }
+  for(size_t k = 0; k < g->checker->patches * 4; k++)
     if(!isfinite(patches[k])) return FALSE;
   return TRUE;
 }
@@ -550,17 +598,14 @@ static gboolean _extract_color_checker(const float *const restrict in,
                                    checker_fit_t *g,
                                    const dt_colormatrix_t RGB_to_XYZ,
                                    const dt_colormatrix_t XYZ_to_CAM,
-                                   const dt_adaptation_t kind, float report[9])
+                                   const dt_adaptation_t kind, const dt_dev_pixelpipe_iop_t *piece,
+                                   float report[9])
 {
   float *const restrict patches = dt_alloc_align_float(g->checker->patches * 4);
 
   if(!patches) return FALSE;
 
-  extraction_result_t extraction_result =
-    _extract_patches(in, roi_in, g, RGB_to_XYZ, XYZ_to_CAM,
-                     patches, TRUE);
-
-  if(!_valid_extraction(patches, g->checker->patches, extraction_result))
+  if(!_extract_patches(in, roi_in, g, RGB_to_XYZ, XYZ_to_CAM, patches, TRUE, piece))
   {
     dt_free_align(patches);
     return FALSE;
@@ -819,7 +864,7 @@ static gboolean _extract_color_checker(const float *const restrict in,
   _check_if_close_to_daylight(x, y, &temperature, &test_illuminant, NULL);
   const float values[] = { post_mix_delta_E, post_mix_max_delta_E,
     pre_wb_delta_E, pre_wb_max_delta_E, post_wb_delta_E, post_wb_max_delta_E,
-    log2f(extraction_result.exposure), extraction_result.black, temperature };
+    g->exposure_ev, g->black, temperature };
   memcpy(report, values, sizeof values);
   dt_free_align(patches);
   return TRUE;
@@ -831,14 +876,13 @@ static gboolean _validate_color_checker(const _working_t *w, checker_fit_t *g,
 {
   float *patches = dt_alloc_align_float(4 * g->checker->patches);
   if(!patches) return FALSE;
-  const extraction_result_t result = _extract_patches(w->data, &w->roi, g, rgb_to_xyz,
-                                                       xyz_to_cam, patches, FALSE);
-  const gboolean valid = _valid_extraction(patches, g->checker->patches, result);
+  const gboolean valid = _extract_patches(w->data, &w->roi, g, rgb_to_xyz,
+                                          xyz_to_cam, patches, FALSE, w->piece);
   if(valid)
   {
     _compute_patches_delta_E(patches, g->checker, g->delta_E_in, report, report + 1);
-    report[6] = log2f(result.exposure);
-    report[7] = result.black;
+    report[6] = g->exposure_ev;
+    report[7] = g->black;
   }
   dt_free_align(patches);
   return valid;
@@ -930,20 +974,6 @@ gboolean checker_analyze(JsonObject *req, JsonBuilder *b, char **err)
   const dt_adaptation_t kind = (*illuminant == DT_ILLUMINANT_CAMERA || *illuminant == DT_ILLUMINANT_FROM_WB)
     ? DT_ADAPTATION_CAT16 : *adaptation;
 
-  // The exposure GUI proxy is absent in the engine. Read the same fields
-  // from the enabled base instance for the normalization report.
-  dt_iop_module_t *exposure = dt_iop_get_module_by_op_priority(_s.dev.iop, "exposure", 0);
-  if(exposure && exposure->enabled)
-  {
-    const int *mode = session_field_in(exposure, exposure->params, "mode", &field, err);
-    const float *ev = mode ? session_field_in(exposure, exposure->params,
-      *mode == 1 ? "deflicker_target_level" : "exposure", &field, err) : NULL;
-    const float *black = ev ? session_field_in(exposure, exposure->params, "black", &field, err) : NULL;
-    if(!black) return FALSE;
-    g.exposure_ev = *ev;
-    g.black = *black;
-  }
-
   _working_t w = { 0 };
   if(!masks_working_checker(&w, mod, validate, err)) return FALSE;
   masks_to_working(&w, points, 4);
@@ -971,7 +1001,8 @@ gboolean checker_analyze(JsonObject *req, JsonBuilder *b, char **err)
   float report[9] = { 0 };
   const gboolean success = validate
     ? _validate_color_checker(&w, &g, rgb_to_xyz, input ? xyz_to_cam : NULL, report)
-    : _extract_color_checker(w.data, &w.roi, &g, rgb_to_xyz, input ? xyz_to_cam : NULL, kind, report);
+    : _extract_color_checker(w.data, &w.roi, &g, rgb_to_xyz, input ? xyz_to_cam : NULL, kind,
+                             w.piece, report);
   if(g.delta_E_in) dt_free_align(g.delta_E_in);
   gboolean finite = success;
   for(size_t k = 0; k < G_N_ELEMENTS(report); k++) finite &= isfinite(report[k]);
@@ -991,6 +1022,10 @@ gboolean checker_analyze(JsonObject *req, JsonBuilder *b, char **err)
   json_builder_begin_array(b);
   for(size_t k = 0; k < G_N_ELEMENTS(report); k++) json_builder_add_double_value(b, report[k]);
   json_builder_end_array(b);
+  if(g.normalization == CHECKER_NORMALIZATION_UPSTREAM_UNKNOWN)
+    engine_add_string(b, "normalization_unavailable", "upstream_exposure");
+  else if(g.normalization == CHECKER_NORMALIZATION_BAD_FIT)
+    engine_add_string(b, "normalization_unavailable", "bad_fit");
   if(!validate)
   {
     json_builder_set_member_name(b, "fields");

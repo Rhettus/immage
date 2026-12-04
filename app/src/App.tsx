@@ -46,7 +46,7 @@ import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_
          storePrintSettings, type Paper, type Printer, type PrinterInfo, type PrintSettings, type Profile, type Proof,
          type SheetPhoto } from "./print";
 import { PositiveFooter } from "./PositiveFooter";
-import { filmChanges, paperChanges, presetValues as sfPresetValues, SF_PRESETS, type FetchStatus,
+import { filmChanges, paperChanges, presetValues as sfPresetValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
          type Stocks } from "./spektrafilm";
 import { ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
 import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
@@ -5028,6 +5028,7 @@ export default function App() {
         // engine read on the way to the next photo
         const advanced = loadCopyGroups().has("advanced") ? await o.copyAdvanced().catch(() => undefined) : undefined;
         if (o.masks.length) await o.refreshMaskStates();
+        await o.refreshFilmPackIdentity().catch(() => undefined);
         previous.current = { values: { ...o.values }, look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
                              masks: structuredClone(o.masks), advanced };
         await o.close();
@@ -5466,6 +5467,7 @@ export default function App() {
     try {
       advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
       if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
+      if (on.has("film")) await s.refreshFilmPackIdentity();
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
     if (session.current !== s) return;
@@ -5949,7 +5951,9 @@ export default function App() {
   // papers, read when the panel opens, and its download, followed while it
   // runs. a photo is a film simulation or a converted negative, not both;
   // switching asks first
-  const [sfStocks, setSfStocks] = useState<Stocks | null>(null);
+  const sfPackKey = SF_PACK_FIELDS.map((field) => values[sfId(field)] ?? 0).join("/");
+  const [sfStockList, setSfStockList] = useState<{ photo: Opened; packKey: string; stocks: Stocks } | null>(null);
+  const sfStocks = sfStockList?.photo === current && sfStockList.packKey === sfPackKey ? sfStockList.stocks : null;
   sfStocksRef.current = sfStocks;
   const [sfFetch, setSfFetch] = useState<FetchStatus | null>(null);
   const [exclusive, setExclusive] = useState<{ title: string; body: string; go: () => void } | null>(null);
@@ -5958,17 +5962,28 @@ export default function App() {
   const [orderOpen, setOrderOpen] = useState(false);
   useEffect(() => { setOrderOpen(false); }, [current]);
   const filmView = !!current && layout.right && rightMode === "film";
+  const sfDownloadDone = sfFetch?.state === "done";
+  const sfEnabled = values.sf_on === 1;
   useEffect(() => {
-    if (!filmView || sfStocks?.pack) return;
-    void commands.spektraStocks().then(setSfStocks).catch((e) => setStatus(t("app.status.filmDataError", { error: e })));
-  }, [filmView]);   // eslint-disable-line react-hooks/exhaustive-deps
+    if (!filmView || !current) return;
+    const s = session.current;
+    if (!s) return;
+    let active = true;
+    void s.settled().then(async () => {
+      if (!active || session.current !== s) return;
+      const stocks = await commands.spektraStocks();
+      if (active && session.current === s) setSfStockList({ photo: current, packKey: sfPackKey, stocks });
+    }).catch((e) => {
+      if (active) setStatus(t("app.status.filmDataError", { error: e }));
+    });
+    return () => { active = false; };
+  }, [current, filmView, sfDownloadDone, sfEnabled, sfPackKey, t]);
   useEffect(() => {
     if (sfFetch?.state !== "running") return;
     const t = window.setTimeout(() => {
       void commands.spektraFetch("status").then((f) => {
         setSfFetch(f);
         if (f.state === "done") {
-          void commands.spektraStocks().then(setSfStocks);
           // the module renders with the pack from its next frame
           session.current?.requestRender();
         }
@@ -5988,21 +6003,27 @@ export default function App() {
   const negOffEntries = (s: Session): [string, number][] =>
     [["neg_on", 0], ...Object.keys(NEG_CHOICES).map((id): [string, number] => [id, s.neutral[id]])];
   // on, with the module's defaults or a preset's settings, as one undo step
-  const sfTurnOn = (preset?: string, swap = false) => {
+  const sfTurnOn = async (preset?: string, swap = false) => {
     const s = session.current;
     if (!s) return;
     if (s.values.neg_on === 1 && !swap) {
       setExclusive({ title: "Film Simulation",
                      body: "Film simulation turns off this photo's negative conversion: the film is exposed from "
                        + "the photo as a positive.",
-                     go: () => sfTurnOn(preset, true) });
+                     go: () => { if (session.current === s) void sfTurnOn(preset, true); } });
       return;
     }
     // without a preset, the settings it had when last turned off
     const p = SF_PRESETS.find((x) => x.name === preset);
+    if (p) {
+      try { await s.refreshFilmPackIdentity(); }
+      catch (e) { if (session.current === s) setStatus(t("app.status.filmDataError", { error: e })); return; }
+      if (session.current !== s) return;
+    }
     const settings = p ? sfPresetValues(p) : [];
     changeMany([...(s.values.neg_on === 1 ? negOffEntries(s) : []), ["sf_on", 1], ...settings,
-                ...Object.entries(SF_CHOICES)], p ? `Film Simulation: ${p.name.split("|").pop()}` : "Film Simulation");
+                ...Object.entries(SF_CHOICES)], p ? `Film Simulation: ${p.name.split("|").pop()}` : "Film Simulation",
+                undefined, !!p);
     offUnmapped(s, SF_OFF, SF_OFF_UNMAPPED);
   };
   const sfFilm = (hash: number) => {
@@ -6466,7 +6487,7 @@ export default function App() {
   pastePreviousRef.current = () => pastePrevious();
   startOverRef.current = () => void startOver();
 
-  const changeMany = (entries: [string, number][], label?: string, gesture?: number) => {
+  const changeMany = (entries: [string, number][], label?: string, gesture?: number, explicitFilmPack = false) => {
     const s = session.current;
     entries = [...new Map(entries)];
     if (!entries.length || entries.every(([id, v]) => s?.values[id] === v)) return;
@@ -6482,7 +6503,7 @@ export default function App() {
     record(entries.map(([id]) => id), label, gesture);
     baseStale.current = true;
     setValues((old) => ({ ...old, ...Object.fromEntries(entries) }));
-    session.current?.setMany(entries, dragging.current);
+    session.current?.setMany(entries, dragging.current, undefined, explicitFilmPack);
   };
 
   const change = (c: Control, v: number) => perf.time("slider.handler", () => {
@@ -8680,8 +8701,8 @@ export default function App() {
           )}
           {rightMode === "film" && !cropping && (
             <FilmPanel darkroomChanged={advancedEdited(filmAdvancedIds(values), values, session.current?.neutral ?? {})} values={values} disabled={!current} on={values.sf_on === 1} stocks={sfStocks} fetch={sfFetch}
-                       onDownload={sfDownload} onCancel={sfCancel} onTurnOn={() => sfTurnOn()}
-                       onPreset={(name) => sfTurnOn(name)} onFilm={sfFilm} onPaper={sfPaper}
+                       onDownload={sfDownload} onCancel={sfCancel} onTurnOn={() => void sfTurnOn()}
+                       onPreset={(name) => void sfTurnOn(name)} onFilm={sfFilm} onPaper={sfPaper}
                        preview={(key) => previews.current!.get(key)}
                        onWant={(keys) => { wantedTiles.current = keys; requestTiles(); }} onHover={hoverTile}
                        renderControl={(id, override, onChange, value) => {

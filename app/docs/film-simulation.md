@@ -22,6 +22,14 @@ data is saved in darktable's own data folder
 (`~/.local/share/darktable/spektrafilm` on Linux), so darktable on the same
 computer uses the same copy, and so does a copy you installed there by hand.
 
+New edits record the data pack they use. When you reopen an edit, the film
+and paper lists follow the pack darktable resolves for that edit. If the
+original pack is missing, darktable can render with a substitute while keeping
+the original pack identity in the edit. The built-in presets are offered
+when the default pack is recognized as a published darktable pack. Applying
+one starts on that default pack. **Copy Settings** and **Previous** carry
+the source edit's pack and table when Film Simulation is selected.
+
 The data comes from the darktable-spektrafilm repository and is licensed
 under CC BY-SA 4.0. The download needs HTTPS access to
 `raw.githubusercontent.com`. On Windows, the Immage installer includes
@@ -31,7 +39,7 @@ the certificates the downloader uses to verify GitHub's connection.
 
 Once the film data is on your computer, the **Convert** step holds
 **Convert to Film**. It switches the module on with darktable's defaults:
-Kodak Gold 200, printed on the paper made for it. Below it, the **Start
+Kodak Gold 200, printed on the paper made for it. When available, the **Start
 from a preset…** menu converts the photo with one of darktable's built-in
 spektrafilm looks instead, so you start from that look rather than the
 defaults.

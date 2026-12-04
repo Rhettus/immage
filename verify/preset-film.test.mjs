@@ -57,3 +57,14 @@ test('film simulation controls are preset controls, and survive a shared preset 
   const [got] = P.readSharedPresets(file, []);
   assert.deepEqual(got.values, film);
 });
+
+test('a missing Film Simulation stock follows the native print or scan fallback', () => {
+  const stock = (name, positive, bw) => ({ stock: name, hash: S.stockHash(name), printing: false, positive, bw });
+  const gold = stock('kodak_gold_200', false, false);
+  const slide = stock('fujifilm_velvia_100', true, false);
+  const monochromeSlide = stock('black_and_white_slide', true, true);
+  const stocks = [monochromeSlide, slide, gold];
+  assert.equal(S.filmOf(stocks, 123, false), gold);
+  assert.equal(S.filmOf(stocks, 123, true), slide);
+  assert.equal(S.filmOf(stocks, gold.hash, true), gold);
+});

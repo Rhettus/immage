@@ -18,6 +18,7 @@ import { perf, type Trace } from "./perf";
 import { FRAME_HEAD, renderFrame } from "./sharedFrames";
 import { isDetailControl } from "./detailPreview";
 import { advancedCopies, pasteTarget, type AdvancedCopy } from "./advancedEdits";
+import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
 import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type OrderEntry, type OrderModule, type Value } from "./commands";
 
@@ -1386,7 +1387,7 @@ export class Session {
   }
 
   // several controls at once, as one round of edits (a point curve drag)
-  setMany(entries: [string, number][], coalesce = false, rewritten?: Set<string>) {
+  setMany(entries: [string, number][], coalesce = false, rewritten?: Set<string>, explicitFilmPack = false) {
     const nextTm = entries.find(([id]) => id === "tm_mode")?.[1] ?? this.values.tm_mode;
     entries = [...new Map(entries)].filter(([id, v]) => {
       if (!mapOf.has(id) || this.values[id] === v) return false;
@@ -1395,6 +1396,10 @@ export class Session {
       return true;
     });
     if (!entries.length) return;
+    if (explicitFilmPack) {
+      this.filmPackExplicit = true;
+      this.dirty.add("spektrafilm");
+    }
     perf.input(entries.map(([id]) => id));
     this.activeDetailControl = null;
     this.onDetailControl?.(null);
@@ -1850,6 +1855,27 @@ export class Session {
     }
   }
 
+  private filmPackExplicit = false;
+  private filmPackMayHaveChanged = false;
+
+  // Darktable binds an unbound edit when a stock or slider changes.
+  // Copy and preset replacement need the engine's current identity for the
+  // clip or the undo snapshot, even if Simple did not write that identity.
+  async refreshFilmPackIdentity() {
+    if (!this.filmPackMayHaveChanged && !this.dirty.has("spektrafilm")) return;
+    await this.settled();
+    if (this.dead || this.viewing) return;
+    const old = SF_PACK_FIELDS.map((field) => this.values[sfId(field)]);
+    const reply = await traced("get_params", () => commands.getParams({ spektrafilm: [...SF_PACK_FIELDS] }));
+    if (this.dead || this.viewing || this.dirty.has("spektrafilm")
+        || SF_PACK_FIELDS.some((field, index) => this.values[sfId(field)] !== old[index])) return;
+    const params = reply.modules.spektrafilm.params;
+    const current = this.info.spektrafilm;
+    this.info.spektrafilm = { ...current, params: { ...current.params, ...params } };
+    Object.assign(this.values, filmPackValues(params));
+    this.filmPackMayHaveChanged = false;
+  }
+
   // every map that shares the module contributes its fields to one edit
   private moduleEdit(op: string, values: Values = this.sent(),
                      skip: (m: ModuleMap) => boolean = (m) => this.foreign.has(m)) {
@@ -1874,6 +1900,10 @@ export class Session {
     }
     const enabled = this.bypassed.has(op) || conversionsOn(values).some((c) => c.off.has(op)) ? false
       : keepOn ? info.enabled || on : on;
+    // An ordinary stock or slider edit leaves darktable's binding intact.
+    // A preset, paste or undo that changes it writes the whole triplet.
+    if (op === "spektrafilm" && SF_PACK_FIELDS.every((field) => params[field] === info.params[field]))
+      for (const field of SF_PACK_FIELDS) delete params[field];
     // "op#name" is the instance of op so named, made on first use
     const [real, instance] = op.split("#");
     return { op: real, params, enabled, ...(instance ? { instance } : {}), ...(after ? { after } : {}),
@@ -1883,6 +1913,20 @@ export class Session {
   private mappedEdit(op: string) {
     const edit = this.moduleEdit(op);
     if (op === "colorbalancergb" && !this.viewing) this.rememberColorBalance(edit);
+    if (op === "spektrafilm" && !this.viewing) {
+      const current = this.info.spektrafilm;
+      if (this.filmPackExplicit) {
+        for (const field of SF_PACK_FIELDS) edit.params[field] = this.values[sfId(field)];
+        this.filmPackExplicit = false;
+      }
+      if ("lut_hash" in edit.params) {
+        const pack = Object.fromEntries(SF_PACK_FIELDS.map((field) => [field, edit.params[field]]));
+        this.info.spektrafilm = { ...current, params: { ...current.params, ...pack } };
+        this.filmPackMayHaveChanged = false;
+      } else if (edit.enabled && !current.params.lut_hash) {
+        this.filmPackMayHaveChanged = true;
+      }
+    }
     return edit;
   }
 

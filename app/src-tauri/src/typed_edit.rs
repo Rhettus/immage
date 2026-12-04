@@ -202,6 +202,7 @@ pub struct CheckerReply {
     pub centers: Option<Vec<Number>>,
     pub report: Option<Vec<Number>>,
     pub fields: Option<BTreeMap<String, Number>>,
+    pub normalization_unavailable: Option<String>,
 }
 
 // `colormapping_acquire`: the clusters found. mean and var are a, b pairs
@@ -381,6 +382,8 @@ pub struct FilmPack {
 pub struct FilmStocks {
     pub pack: Option<FilmPack>,
     pub stocks: Vec<FilmStock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shipped_presets: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Type, Clone, Copy)]

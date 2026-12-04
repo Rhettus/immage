@@ -27,11 +27,15 @@ export function stockHash(stock: string): number {
 }
 
 // the film a hash of 0, or one the pack no longer has, renders with
-// (spektrafilm.c, _current_film_entry(), _resolve_stock())
-export function filmOf(stocks: Stock[], hash: number): Stock | undefined {
+// (spektrafilm.c, _current_film_entry(), _fallback_film())
+export function filmOf(stocks: Stock[], hash: number, scan: boolean): Stock | undefined {
   const films = stocks.filter((s) => !s.printing);
+  const gold = films.find((s) => s.stock === "kodak_gold_200");
   return (hash ? films.find((s) => s.hash === hash) : undefined)
-    ?? films.find((s) => s.stock === "kodak_gold_200") ?? films[0];
+    ?? (gold?.positive === scan ? gold : undefined)
+    ?? films.find((s) => s.positive === scan && !s.bw)
+    ?? films.find((s) => s.positive === scan)
+    ?? gold ?? films[0];
 }
 // the paper "auto" prints on: the film's target print, else a paper of its
 // channel model, else the first (spektrafilm.c, _auto_paper_entry())
@@ -66,10 +70,11 @@ export const PAPER_AUTO = 0;
 export const PAPER_SCAN = -1;
 // what choosing a paper sets (spektrafilm.c, _paper_changed())
 export function paperChanges(stocks: Stock[], v: Values, pick: number): [string, number][] {
-  const scan: [string, number] = ["sf_scan_film", pick === PAPER_SCAN ? 1 : 0];
+  const direct = pick === PAPER_SCAN;
+  const scan: [string, number] = ["sf_scan_film", direct ? 1 : 0];
   if (pick === PAPER_AUTO || pick === PAPER_SCAN)
     return [scan, ["sf_paper_hash", 0],
-            ["sf_print_development_min", developmentDefault(autoPaper(stocks, filmOf(stocks, v.sf_film_hash)))]];
+            ["sf_print_development_min", developmentDefault(autoPaper(stocks, filmOf(stocks, v.sf_film_hash, direct)))]];
   const paper = stocks.find((s) => s.printing && s.hash === pick);
   return paper ? [scan, ["sf_paper_hash", paper.hash], ["sf_print_development_min", developmentDefault(paper)]] : [];
 }
@@ -189,6 +194,9 @@ export const SF_FIELDS: SfField[] = [
   f("grain_blur_base", "Grain Blur Base", 0.5, 1.5, 0.01, 2, "darktable: the grain's base blur"),
 ];
 export const sfId = (field: string) => `sf_${field}`;
+export const SF_PACK_FIELDS = ["lut_hash", "pack_hash", "upsampling_hash"] as const;
+export const filmPackValues = (params: Record<string, number>): Values =>
+  Object.fromEntries(SF_PACK_FIELDS.map((field) => [sfId(field), params[field] ?? 0]));
 
 // _preset_defaults(): the presets' starting point, each field not named
 // here at 0. not the $DEFAULTs, which have moved on since the presets were
@@ -257,7 +265,9 @@ export const presetLabel = (name: string) => {
 // the module's params
 export function presetValues(p: SfPreset): [string, number][] {
   const params = { ...PRESET_BASE, ...p.params };
-  return SF_FIELDS.map((x): [string, number] => [sfId(x.field),
+  const entries = SF_FIELDS.map((x): [string, number] => [sfId(x.field),
     x.field === "film_hash" ? (p.film ? stockHash(p.film) : 0)
       : x.field === "paper_hash" ? (p.paper ? stockHash(p.paper) : 0) : params[x.field] ?? 0]);
+  // Like a darktable preset, a shipped look starts on the default pack.
+  return [...entries, ...Object.entries(filmPackValues({}))];
 }

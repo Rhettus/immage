@@ -97,8 +97,8 @@ export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onC
   const [stepOpen, setStepOpen] = useStepOpen("film");
   // only the open step's tiles are rendered
   const allStocks = stocks?.stocks ?? [];
-  const film = filmOf(allStocks, values.sf_film_hash ?? 0);
   const scan = values.sf_scan_film === 1;
+  const film = filmOf(allStocks, values.sf_film_hash ?? 0, scan);
   const slide = !!film?.positive;
   const stepNow = openStep(stepLayout(on, slide, scan), stepOpen);
   const wanted = !on ? [] : stepNow === "stock" ? allStocks.filter((x) => !x.printing).map((x) => filmTileKey(x.hash))
@@ -116,7 +116,7 @@ export function FilmPanel({ values, disabled, on, stocks, fetch, onDownload, onC
   const hasPack = stocks.pack && stocks.stocks.length > 0;
   const auto = autoPaper(stocks.stocks, film);
   const paper = paperOf(stocks.stocks, values.sf_paper_hash ?? 0, film);
-  const presetMenu = (
+  const presetMenu = stocks.shipped_presets !== false && (
     <div className="choice-row">
       <span>{t("fields.film.preset")}</span>
       <select className="field" data-action="film-preset" value={on ? preset : ""} disabled={disabled}

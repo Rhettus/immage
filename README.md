@@ -43,8 +43,8 @@ fixed workflow, and Advanced mode adds darktable’s own modules; photographers
 who need every pipeline control can continue editing in a compatible version of
 darktable.
 
-**Using darktable already?** Try Immage on copies first. Immage uses a
-development version of darktable, and stable releases may not read its newer
+**Using darktable already?** Try Immage on copies first. Immage 0.50.0 uses
+darktable development revision `b06f8befde`, and stable releases may not read its newer
 module or mask formats. See [darktable compatibility](app/docs/darktable.md).
 Immage-specific sidecar conventions are documented in the
 [developer XMP inventory](app/docs/dev/xmp-conventions.md).

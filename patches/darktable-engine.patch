@@ -1,16 +1,3 @@
-diff --git a/cmake/modules/FindONNXRuntime.cmake b/cmake/modules/FindONNXRuntime.cmake
-index 6827133a6d..2cd7c9f630 100644
---- a/cmake/modules/FindONNXRuntime.cmake
-+++ b/cmake/modules/FindONNXRuntime.cmake
-@@ -152,7 +152,7 @@ if(NOT _ORT_HEADER OR NOT _ORT_LIBRARY)
-   endif()
- 
-   if(_ORT_NUGET)
--    set(_ORT_URL "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime.DirectML/${_ORT_VER}")
-+    set(_ORT_URL "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/${_ORT_VER}/${_ORT_PACKAGE}")
-   else()
-     set(_ORT_URL "https://github.com/microsoft/onnxruntime/releases/download/v${_ORT_VER}/${_ORT_PACKAGE}")
-   endif()
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
 index 277ad84d46..63106dc4dd 100644
 --- a/src/CMakeLists.txt
@@ -1306,3 +1293,38 @@ index 9547076132..321c1ba6a1 100644
  // max iccprofile file name length
  // must be in synch with dt_colorspaces_color_profile_t
  #define DT_IOP_COLOR_ICC_LEN 512
+diff --git a/src/iop/spektrafilm.c b/src/iop/spektrafilm.c
+--- a/src/iop/spektrafilm.c
++++ b/src/iop/spektrafilm.c
+@@ -4154,6 +4154,19 @@
+   if(curp && unbound) p->pack_hash = curp;
+ }
+
++/* Immage uses the same pack selection and identity as the GUI and renderer. */
++G_MODULE_EXPORT gboolean immage_spektra_edit_pack(dt_iop_module_t *self,
++                                                  char *dir,
++                                                  size_t size)
++{
++  return _edit_pack_dir(self->params, dir, size, NULL) != SF_EDIT_PACK_NONE;
++}
++
++G_MODULE_EXPORT void immage_spektra_stamp(dt_iop_module_t *self)
++{
++  _stamp_lut_hash(self);
++}
++
+ /* both halves of the hanatos sensitivity adaptation belong to the irradiance
+    formula; sf_sim_build() does not run them for a reflectance table. Shown
+    inert there rather than left live, which would offer two switches that
+@@ -5199,6 +5212,11 @@
+   return sf_fetch_pack_is_published(dir);
+ }
+
++G_MODULE_EXPORT gboolean immage_spektra_presets_published(void)
++{
++  return _presets_published();
++}
++
+ void init_presets(dt_iop_module_so_t *self)
+ {
+   /* The scene-referred preset below exists only under one workflow, so the
