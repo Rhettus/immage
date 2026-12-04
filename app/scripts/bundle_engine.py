@@ -67,7 +67,13 @@ def needed(path):
     # SYSTEM_LIBS library needs comes from the host along with it, since the
     # loader searches that library's paths, not ours
     direct = run("patchelf", "--print-needed", path).split()
-    out = subprocess.run(["ldd", path], capture_output=True, text=True).stdout
+    # the build links against build_linux_deps.sh's libraries in /usr/local/lib.
+    # on ARM64 Ubuntu the loader searches the system's own folder first
+    # (aarch64-linux-gnu.conf sorts before libc.conf), so ldd alone found the
+    # runner's older libheif 1.12, which lacks heif_init, and the bundled
+    # engine could not start
+    env = os.environ | {"LD_LIBRARY_PATH": "/usr/local/lib"}
+    out = subprocess.run(["ldd", path], capture_output=True, text=True, env=env).stdout
     found = {}
     for line in out.splitlines():
         m = re.match(r"\s*(\S+) => (?:not found|(\S+) \(0x)", line)

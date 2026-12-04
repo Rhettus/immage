@@ -463,6 +463,9 @@ jobs:
           trap 'rm -rf "$extracted"' EXIT
           (cd "$extracted" && "$image" --appimage-extract > /dev/null)
           python3 -I app/scripts/check_engine_private_runtimes.py "$extracted/squashfs-root" --bundled
+          # The bundled engine must start: a library bundled at the wrong
+          # version fails only at load time (exit 127, symbol lookup error).
+          timeout 300 "$extracted/squashfs-root/usr/lib/Immage/darktable/bin/darktable-engine" < /dev/null > /dev/null
       - name: diagnostic build identity and instructions
         if: ${{ inputs.diagnostic_x64 }}
         working-directory: app/src-tauri/target/release/bundle/appimage

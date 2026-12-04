@@ -40,6 +40,8 @@ Bug fixes
   not match what Dehaze does elsewhere.
 - On Linux, videos in the Library show a still frame on their tile instead of
   a blank tile.
+- The Linux ARM64 AppImage now starts. It used to close at launch with an
+  error that its engine could not start.
 
 ## 0.49.0
 
