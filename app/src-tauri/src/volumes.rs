@@ -198,12 +198,16 @@ static DRIVES: LazyLock<Mutex<HashMap<String, Drive>>> = LazyLock::new(Default::
 // whether the path can be touched without waiting for ever: its drive has
 // answered a stat within DRIVE_WAIT
 pub fn answering(path: &Path) -> bool {
+    answering_with(path, &DRIVES)
+}
+
+fn answering_with(path: &Path, drives: &'static Mutex<HashMap<String, Drive>>) -> bool {
     if unmounted_share(path).is_some() {
         return false;
     }
     let drive = drive_of(path).map(|v| v.mount).unwrap_or_default();
     {
-        let mut drives = DRIVES.lock().unwrap();
+        let mut drives = drives.lock().unwrap();
         let s = drives.entry(drive.clone()).or_default();
         if s.stuck {
             return false;
@@ -217,7 +221,7 @@ pub fn answering(path: &Path) -> bool {
     std::thread::spawn(move || {
         // not found is an answer too
         let _ = std::fs::metadata(&at);
-        let mut drives = DRIVES.lock().unwrap();
+        let mut drives = drives.lock().unwrap();
         let s = drives.entry(key).or_default();
         s.stuck = false;
         s.answered = Some(Instant::now());
@@ -228,7 +232,7 @@ pub fn answering(path: &Path) -> bool {
     }
     // under the lock the stat's thread answers with, so a late answer is
     // never overwritten
-    let mut drives = DRIVES.lock().unwrap();
+    let mut drives = drives.lock().unwrap();
     if rx.try_recv().is_ok() {
         return true;
     }
@@ -500,15 +504,16 @@ nas:/export/photos /mnt/My\\040Photos nfs4 rw 0 0
     // a stuck drive is not tried again, and answers once its stat returns
     #[test]
     fn stuck_drive() {
+        static TEST_DRIVES: LazyLock<Mutex<HashMap<String, Drive>>> = LazyLock::new(Default::default);
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        assert!(answering(&dir));
+        assert!(answering_with(&dir, &TEST_DRIVES));
         let drive = drive_of(&dir).map(|v| v.mount).unwrap_or_default();
-        DRIVES.lock().unwrap().entry(drive.clone()).or_default().stuck = true;
+        TEST_DRIVES.lock().unwrap().entry(drive.clone()).or_default().stuck = true;
         let start = Instant::now();
-        assert!(!answering(&dir));
+        assert!(!answering_with(&dir, &TEST_DRIVES));
         assert!(start.elapsed() < Duration::from_millis(100));
-        DRIVES.lock().unwrap().remove(&drive);
-        assert!(answering(&dir));
+        TEST_DRIVES.lock().unwrap().remove(&drive);
+        assert!(answering_with(&dir, &TEST_DRIVES));
     }
 
     const ROOTS_TABLE: &str = "\
