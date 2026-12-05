@@ -2435,10 +2435,19 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-capture { display: grid; gap: 8px; padding: 12px; }
 .om-capture h3 { margin-block: 8px 0; }
 .om-capture label { display: grid; gap: 3px; }
+.tethering-pref-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .om-capture input { min-inline-size: 0; }
-.om-live-view { position: absolute; inset: 0; z-index: 28; background: #121212; }
-.library-grid .om-live-view { display: none; }
+.om-viewer-overlay { position: absolute; inset: 0; z-index: 28; background: #121212; }
+.library-grid .om-viewer-overlay { display: none; }
 .om-preview { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
+.om-capture-review { display: grid; place-items: center; color: #fff; }
+.om-capture-review canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: contain; }
+.om-review-controls {
+  position: absolute; inset-inline: 8px; inset-block-end: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 8px; border-radius: 6px; background: var(--panel); color: var(--text);
+}
+.om-review-controls span { flex: 1; overflow-wrap: anywhere; }
 
 
 /* the History panel: newest step at the top; those above the current one

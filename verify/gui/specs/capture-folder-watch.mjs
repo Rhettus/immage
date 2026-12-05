@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { click } from '../support/controls.mjs';
-import { Blocked } from '../support/scenario.mjs';
+import { Blocked, textButton } from '../support/scenario.mjs';
 import { pause, until } from '../support/webdriver.mjs';
 
 const start = '.om-capture button[data-capture-watch][aria-label="Watch for OM Capture RAWs"]';
 const stop = '.om-capture button[data-capture-watch][aria-label="Stop capture watch"]';
-const rail = 'button[data-tool="tethering"]';
+const rail = '.rail button[aria-label="Tethering"]';
 const preference = '[data-pref-label="Experimental tethering"] .switch';
 const tile = name => `.filmstrip .thumb[data-imgid][title="${name}"]`;
 const count = (t, selector) => t.driver.observe(s => document.querySelectorAll(s).length, selector);
@@ -29,8 +29,10 @@ export async function captureFolderWatch(t) {
   await until(() => count(t, current), 'the existing photo open in the editor');
   assert.equal(await count(t, rail), 0, 'The experimental tool is hidden by default');
   await click(t, 'button[data-tour="prefs"]');
+  await textButton(t, ".prefs-tabs", "Tethering");
   await click(t, preference);
   await click(t, '.prefs-foot button');
+  assert.equal(await count(t, rail), 1, 'Enabling tethering shows exactly one rail button');
   await click(t, rail);
   await click(t, start);
   await until(() => t.driver.observe(s => document.querySelector(s)?.textContent === 'Stop capture watch', stop),
@@ -42,9 +44,15 @@ export async function captureFolderWatch(t) {
     const fields = [process.env.IMMAGE_CAMERA_ADDRESS, process.env.IMMAGE_CAMERA_NAME,
       process.env.IMMAGE_CAMERA_GUID];
     if (!fields.every(Boolean)) throw new Blocked('Paired camera details are required');
+    await click(t, '.om-capture [data-om-preferences]');
+    const labels = ["Camera IPv4 address", "Paired computer name", "Paired PTP/IP GUID (32 hex digits)"];
     for (const [index, value] of fields.entries()) {
-      await t.driver.enterPrivateText(`.om-capture label:nth-of-type(${index + 1}) input`, value);
+      const field = `.prefs input[aria-label="${labels[index]}"]:not(:disabled)`;
+      await until(() => count(t, field), 'the pairing field is available');
+      await t.driver.enterPrivateText(field, value);
     }
+    await click(t, '[data-om-use-session]:not(:disabled)');
+    await click(t, '.prefs-foot button');
     if (preview) {
       await click(t, '.om-preview-start:not(:disabled)');
       const source = () => t.driver.observe(() => {
@@ -77,6 +85,14 @@ export async function captureFolderWatch(t) {
     }, 'the native camera RAW saved to the isolated folder', 95000);
     await until(() => count(t, tile(filename)), 'the native camera RAW in the filmstrip');
     assert.equal(await count(t, tile(filename)), 1);
+    const review = '.viewer .om-capture-review';
+    await until(() => t.driver.observe(({ selector, name }) => {
+      const canvas = document.querySelector(selector)?.querySelector('canvas');
+      return canvas?.getAttribute('aria-label') === name && !canvas.hidden;
+    }, { selector: review, name: filename }), 'the new capture rendered in the main viewer');
+    assert.equal(await count(t, current), 1);
+    await click(t, `${review} button:last-child`);
+    await until(async () => (await count(t, review)) === 0, 'the capture review closed');
     assert.equal(await count(t, current), 1);
     await click(t, stop);
     await until(() => count(t, start), 'capture watch stopped');
@@ -108,6 +124,7 @@ export async function captureFolderWatch(t) {
   await writeFile(join(t.fixtureDir, afterStop), original);
   await staysAbsent(t, tile(afterStop));
   await click(t, 'button[data-tour="prefs"]');
+  await textButton(t, ".prefs-tabs", "Tethering");
   await click(t, preference);
   await click(t, '.prefs-foot button');
   assert.equal(await count(t, rail), 0, 'Disabling tethering hides the rail icon');

@@ -515,6 +515,52 @@ fn connection_settings(
     Ok((SocketAddr::from((address, 15740)), identity))
 }
 
+#[derive(serde::Deserialize, serde::Serialize, specta::Type)]
+pub(crate) struct OmPairing {
+    address: String,
+    name: String,
+    guid: String,
+}
+
+fn pairing_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new("app.immage", "om-wifi-pairing").map_err(|_| "keychain".into())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn load_om_pairing() -> Result<Option<OmPairing>, String> {
+    tauri::async_runtime::spawn_blocking(|| match pairing_entry()?.get_password() {
+        Ok(value) => {
+            let pairing: OmPairing = serde_json::from_str(&value).map_err(|_| "settings")?;
+            connection_settings(&pairing.address, &pairing.name, &pairing.guid)?;
+            Ok(Some(pairing))
+        }
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err("keychain".into()),
+    })
+    .await
+    .map_err(|_| "keychain".to_owned())?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_om_pairing(pairing: Option<OmPairing>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(pairing) = pairing {
+            connection_settings(&pairing.address, &pairing.name, &pairing.guid)?;
+            let value = serde_json::to_string(&pairing).map_err(|_| "settings")?;
+            pairing_entry()?.set_password(&value).map_err(|_| "keychain".into())
+        } else {
+            match pairing_entry()?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(_) => Err("keychain".into()),
+            }
+        }
+    })
+    .await
+    .map_err(|_| "keychain".to_owned())?
+}
+
 pub(crate) mod preview;
 
 #[tauri::command]
@@ -525,7 +571,7 @@ pub(crate) async fn take_om_photo(
     address: String,
     name: String,
     guid: String,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let (address, identity) = connection_settings(&address, &name, &guid)?;
     let recovery = preview::recovery_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -539,7 +585,14 @@ pub(crate) async fn take_om_photo(
         {
             return Err("destination");
         }
-        shoot(address, &name, identity, &folder, Some(&recovery)).map(|_| ())
+        let saved = shoot(address, &name, identity, &folder, Some(&recovery))?;
+        // The watch lists entries under the selected folder, which can be an
+        // alias of the canonical destination. Return only the generated name.
+        saved
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+            .ok_or("save")
     })
     .await
     .map_err(|_| "uncertain")?

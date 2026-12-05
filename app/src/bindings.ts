@@ -57,7 +57,9 @@ export const commands = {
 	openFolder: (path: string, recursive: boolean | null, skip: string[] | null, token: number) => __TAURI_INVOKE<FolderReply>("open_folder", { path, recursive, skip, token }),
 	registerCapture: (path: string, checkOrf: boolean | null) => __TAURI_INVOKE<FolderReply>("register_capture", { path, checkOrf }),
 	captureCandidates: (path: string) => __TAURI_INVOKE<string[]>("capture_candidates", { path }),
-	takeOmPhoto: (folder: string, address: string, name: string, guid: string) => __TAURI_INVOKE<null>("take_om_photo", { folder, address, name, guid }),
+	loadOmPairing: () => __TAURI_INVOKE<OmPairing | null>("load_om_pairing"),
+	saveOmPairing: (pairing: OmPairing | null) => __TAURI_INVOKE<null>("save_om_pairing", { pairing }),
+	takeOmPhoto: (folder: string, address: string, name: string, guid: string) => __TAURI_INVOKE<string>("take_om_photo", { folder, address, name, guid }),
 	omPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("om_preview_recovery_pending"),
 	discardOmPreviewRecovery: (address: string, name: string, guid: string) => __TAURI_INVOKE<null>("discard_om_preview_recovery", { address, name, guid }),
 	startOmPreview: (address: string, name: string, guid: string, recover: boolean) => __TAURI_INVOKE<number>("start_om_preview", { address, name, guid, recover }),
@@ -1043,6 +1045,12 @@ export type NativeMenu = {
 export type NativeRole = "about" | "services" | "hide" | "hideOthers" | "showAll" | "quit" | "closeWindow" | "cut" | "copy" | "paste" | "minimize" | "zoom" | "fullscreen";
 
 export type NewSpot = { type: "circle"; x: number; y: number; r: number; mode: SpotMode; feather: number; opacity: number } | { type: "brush"; points: ([number, number])[]; size: number; mode: SpotMode; feather: number; opacity: number };
+
+export type OmPairing = {
+	address: string,
+	name: string,
+	guid: string,
+};
 
 export type OpenReply = {
 	imgid: number,

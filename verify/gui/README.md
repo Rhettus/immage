@@ -102,19 +102,27 @@ hover playback and cleanup, single-click selection, double-click playback
 controls, rating persistence in a video sidecar, and navigation to a photo in
 the same lightbox.
 
+## Tethering preferences case
+
+Run `--case tethering-preferences` on its own. The runner starts a private
+D-Bus session and keychain, saves synthetic pairing values through the
+Tethering tab, and restarts Immage to check that it reloads and forgets
+them. It also checks the preference and rail button. No camera is needed.
+
 ## OM Capture folder watch case
 
-The case enables **Experimental tethering** under **Preferences → General →
-Library** and opens the Tethering panel from the right rail.
+The case enables **Experimental tethering** under **Preferences → Tethering**
+and opens the Tethering panel from the right rail.
 
 To verify Immage's own **Take photo** button, set
 `IMMAGE_GUI_NATIVE_CAPTURE=1` and supply `IMMAGE_CAMERA_ADDRESS`,
 `IMMAGE_CAMERA_NAME`, and `IMMAGE_CAMERA_GUID` through the local environment.
 Use a paired OM-1 Mark II in PC Connection mode with RAW and single-shot
 drive enabled, and obtain approval for the visible run and its one shutter
-release. The case types the pairing fields through WebDriver without
-including the values in the action log, triggers one capture, and verifies
-that one ORF reaches the filmstrip while the original photo remains active.
+release. The case enters the pairing in Preferences for the current session
+without logging the values or writing the system keychain. It triggers one
+capture and verifies that one ORF reaches the filmstrip and is reviewed in
+the main viewer while the original photo remains active.
 
 For a preview-only run, set `IMMAGE_GUI_NATIVE_PREVIEW=1` and supply the
 same local pairing fields. Obtain approval for the visible run. The case

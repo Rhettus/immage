@@ -563,9 +563,14 @@ try {
     journal.checkpoint(report);
     await startPrivateKeychain(profile, out);
   }
-  // morfphoto-prefs saves its API key as the field is left: the same private
-  // keychain, so the key never replaces the user's own Accelerator key
-  if (selectedCases.includes('morfphoto-prefs') && !mirrorRun.address) await startPrivateKeychain(profile, out);
+  if (selectedCases.includes('tethering-preferences')) {
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }));
+  }
+  // These cases save credentials into the test profile's private keychain.
+  if (['morfphoto-prefs', 'tethering-preferences'].some(name => selectedCases.includes(name)) && !mirrorRun.address)
+    await startPrivateKeychain(profile, out);
   if (selectedCases.includes('rename-photos')) {
     const { renameFixtures } = await import('./specs/rename-photos.mjs');
     report.renameFixtures = await renameFixtures(fixtures, copiedFixture);

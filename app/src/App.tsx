@@ -165,6 +165,7 @@ import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
 import { commands, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
 import { OmPreview } from "./OmPreview";
+import { useOmPairing } from "./TetheringPrefs";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
 
@@ -836,6 +837,7 @@ export default function App() {
   // what the right-hand panel shows: the adjustments, or the presets
   const [rightMode, setRightMode] = useState<RightMode>("adjust");
   const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
+  const omCamera = useOmPairing(tethering);
   const tetherPanel = tethering && rightMode === "tether" && !cropping;
   // Only tools that work with the grid can open alongside it.
   const rightOpen = layout.right && (!grid || rightMode === "print" || rightMode === "culling" || tetherPanel);
@@ -3531,9 +3533,6 @@ export default function App() {
   const [captureReady, setCaptureReady] = useState(false);
   const capturePollInFlight = useRef(false);
   const [omRecoveryCheck, setOmRecoveryCheck] = useState(0);
-  const [omAddress, setOmAddress] = useState("");
-  const [omName, setOmName] = useState("");
-  const [omGuid, setOmGuid] = useState("");
   const [omShooting, setOmShooting] = useState(false);
   const omShotInFlight = useRef(false);
   const updateImages = (next: ImageEntry[]) => {
@@ -3790,13 +3789,16 @@ export default function App() {
   const takeOmPhoto = async () => {
     if (omShotInFlight.current || !captureReady || !captureAvailable
       || !captureFolder || folder !== captureFolder) return;
+    const pairing = omCamera.pairing;
+    if (!pairing) return;
     const destination = captureFolder;
     omShotInFlight.current = true;
     setOmShooting(true);
     setStatus(t("app.library.omTakingPhoto"));
     try {
-      await commands.takeOmPhoto(destination, omAddress.trim(), omName, omGuid.trim());
+      const filename = await commands.takeOmPhoto(destination, pairing.address, pairing.name, pairing.guid);
       setStatus(t("app.library.omSaved", { folder: destination }));
+      return filename;
     } catch (error) {
       const messages: Record<string, string> = {
         busy: "app.library.omPreviewBusy",
@@ -7077,7 +7079,7 @@ export default function App() {
     const onWheel = (e: WheelEvent) => {
       if (!session.current || !full.current || !viewZ.current || croppingRef.current) return;
       e.preventDefault();
-      if ((e.target as Element).closest(".cand-pane, .om-live-view")) return;
+      if ((e.target as Element).closest(".cand-pane, .om-viewer-overlay")) return;
       if (adjustWheelRef.current(e)) return;
       if (brushWheelRef.current(e)) return;
       const a = anim.current;
@@ -8647,20 +8649,15 @@ export default function App() {
               </button>
               {rightOpen && captureFolder === folder && captureReady && <>
                 <h3>{t("app.library.omCamera")}</h3>
-                <label>{t("app.library.omAddress")}
-                  <input className="field" value={omAddress} onChange={(event) => setOmAddress(event.target.value)} />
-                </label>
-                <label>{t("app.library.omName")}
-                  <input className="field" value={omName} onChange={(event) => setOmName(event.target.value)} />
-                </label>
-                <label>{t("app.library.omGuid")}
-                  <input className="field" value={omGuid} maxLength={32} type="password"
-                    autoComplete="off" onChange={(event) => setOmGuid(event.target.value)} />
-                </label>
-                <OmPreview key={captureFolder} address={omAddress.trim()} name={omName} guid={omGuid.trim()} recoveryCheck={omRecoveryCheck}
-                  disabled={!omAddress.trim() || !omName || !/^[a-fA-F0-9]{32}$/.test(omGuid.trim())}
-                  capturing={omShooting} onCapture={() => void takeOmPhoto()}
-                  onStart={() => setGrid(false)} viewer={viewer} />
+                <button className="btn" data-om-preferences onClick={() => setPrefsOpen("tethering")}>
+                  {t("prefs.tethering.open")}
+                </button>
+                {omCamera.pairing && <OmPreview key={captureFolder}
+                  address={omCamera.pairing.address} name={omCamera.pairing.name} guid={omCamera.pairing.guid}
+                  recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
+                  capturing={omShooting} onCapture={takeOmPhoto} images={images}
+                  onOpenCapture={(photo) => void openEntry(photo)}
+                  showViewer={() => setGrid(false)} viewer={viewer} />}
               </>}
             </> : <p>{t("app.library.tetheringFolder")}</p>}
           </div>}
@@ -9256,7 +9253,7 @@ export default function App() {
     })()}
     <AgxPresetLoader ready={!!current} onPick={(v) => change(controlById.get("profile")!, v)} />
     {prefsOpen && (
-      <PreferencesDialog tethering={tethering} onTethering={(enabled) => {
+      <PreferencesDialog tethering={tethering} omCamera={omCamera} onTethering={(enabled) => {
         settings.set("immage.tethering", enabled ? "1" : "0");
         setTethering(enabled);
         if (!enabled) {

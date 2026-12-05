@@ -125,7 +125,7 @@ If the last folder is unavailable, Immage tries your other recent folders.
 
 ### Experimental tethering
 
-Tethering is off by default. Under **Preferences → General → Library**, turn on
+Tethering is off by default. Under **Preferences → Tethering**, turn on
 **Experimental tethering** to show the camera icon on the right rail. Click
 the camera icon to open the **Tethering** panel. Turning the preference off
 hides the tool, stops the watch, and ends live view.
@@ -154,16 +154,23 @@ folder on a local drive.
    network and close OM Capture. Use the camera's existing PC pairing.
 2. Set the camera to single-shot drive, RAW or RAW+JPEG, and a shutter speed
    of one second or faster.
-3. Open **OM-1 Mark II Wi-Fi camera**. Enter the camera's local IPv4 address,
-   the exact name of the paired computer, and its full 16-byte PTP/IP GUID
-   as 32 hexadecimal digits. Immage asks for the identity from an existing PC
-   pairing. The address, computer name, and GUID are held in memory for the
-   current app run. Immage does not ask for a separate password.
+3. In **Preferences → Tethering**, enter the camera’s local IPv4 address,
+   the exact paired computer name, and its full 16-byte PTP/IP GUID as 32
+   hexadecimal digits. **Save pairing** stores all three in the system
+   keychain for future app launches. **Use for this session** applies the
+   entered values until Immage quits and leaves any saved pairing intact.
+   **Forget pairing** clears the saved and active values. Immage uses an
+   existing PC pairing and asks for no separate password.
 4. Click **Take photo** and keep Immage open until the result appears.
 
 Immage saves the completed ORF under a unique filename in the original
 destination, and the camera keeps its card copy. Keep watching that folder
-to see the RAW enter the Library. If you switch folders during the shot,
+to see the RAW enter the Library. The main photo area briefly shows a review of the
+new capture and then returns to the active photo. Use **Capture review
+duration** to choose 3, 5, or 10 seconds. During review, **Hold review**
+keeps the capture visible, **Resume timer** restarts the countdown,
+**Dismiss review** returns to the previous view, and **Open in editor**
+opens the captured RAW for editing. If you switch folders during the shot,
 you can still return to the destination and open the saved RAW. If Immage
 reports an uncertain capture or an unconfirmed release, check the camera
 and card before shooting again. Immage sends each shutter request once.

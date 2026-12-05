@@ -165,10 +165,6 @@ starts with default settings. To start with defaults on purpose, see
 
 **Library**
 
-- **Experimental tethering** shows the camera icon on the right rail. It is
-  off by default. The icon opens the [Tethering panel](library.md#experimental-tethering)
-  for watching a folder, capturing RAWs, and starting live view.
-
 - **Stack RAW+JPEG pairs as one photo**: a raw and the JPEG, HEIF or OM
   System .ORI of the same name show as one. Stacked thumbnails can be
   expanded and collapsed from their format badge in Grid view or the filmstrip
@@ -733,6 +729,16 @@ Opening the original still requires the share. Use **Rescan library now** to
 start a full scan on the NAS and expand **NAS activity** for catalog counts and
 scan progress. The Immage Accelerator credit appears at the bottom of this tab. See
 [Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
+
+## Tethering
+
+**Experimental tethering** is off by default. Enable it to show the camera
+icon on the right rail. Enter the camera address, paired computer name,
+and PTP/IP GUID here. **Save pairing** stores them in the system keychain.
+**Use for this session** applies the entered values until Immage quits.
+**Forget pairing** clears the saved and active values. Turning off
+experimental tethering keeps the saved pairing available for later.
+[Tethering guide](library.md#experimental-tethering)
 
 ## Immich
 
