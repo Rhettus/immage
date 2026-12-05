@@ -27,11 +27,28 @@
       sel.addEventListener("change", function () { applyTheme(sel.value); });
     });
     applyTheme(store.get("ds.theme") || "dark");
-    $$("input[data-proposed-toggle]").forEach(function (cb) {
-      cb.checked = store.get("ds.proposed") === "1"; root.classList.toggle("proposed", cb.checked);
-      cb.addEventListener("change", function () { root.classList.toggle("proposed", cb.checked); store.set("ds.proposed", cb.checked ? "1" : "0"); doc.dispatchEvent(new CustomEvent("ds:theme")); });
-    });
+    setProposed(store.get("ds.proposed") === "1");
   }
+
+  function setProposed(on) {
+    root.classList.toggle("proposed", on);
+    store.set("ds.proposed", on ? "1" : "0");
+    $$("[data-proposed-mode]:not([data-proposed-dismiss])").forEach(function (button) {
+      var selected = (button.dataset.proposedMode === "proposed") === on;
+      button.setAttribute("aria-pressed", String(selected));
+      button.classList.toggle("active", selected);
+    });
+    var banner = $("[data-proposed-banner]");
+    if (banner) {
+      banner.hidden = !on;
+      $("[data-proposed-status]", banner).textContent = on ? "Proposed cleanup fixes are on. This is not the app as it ships." : "";
+    }
+    doc.dispatchEvent(new CustomEvent("ds:theme"));
+  }
+  on("click", "[data-proposed-mode]", function (e, button) {
+    setProposed(button.dataset.proposedMode === "proposed");
+    if (button.hasAttribute("data-proposed-dismiss")) $(".ds-top [data-proposed-mode=current]").focus();
+  });
 
   /* ---------------- sliders ---------------- */
   function fmt(input) {
@@ -140,27 +157,33 @@
     target.classList.toggle("open", open); b.setAttribute("aria-expanded", open ? "true" : "false");
     var ch = $(".chevron", b) || $(".chevron", b.parentElement); if (ch) ch.classList.toggle("open", open);
   });
-  on("click", ".module-power", function (e, b) {
-    var card = b.closest(".module-card"), off = !card.classList.contains("off");
-    card.classList.toggle("off", off); b.setAttribute("aria-pressed", off ? "false" : "true");
-    $$('input[type="range"]', card).forEach(function (i) { i.disabled = off; }); $$(".slider", card).forEach(function (s) { s.classList.toggle("disabled", off); });
+  on("change", ".module-card .switch", function (e, input) {
+    input.closest(".module-card").classList.toggle("off", !input.checked);
   });
   on("click", "[data-reset-scope]", function (e, b) { $$(".slider", b.closest(b.dataset.resetScope)).forEach(resetSlider); });
 
   /* ---------------- menus: buttons that open .context-menu, plus right-click menus ---------------- */
   var openMenu = null, menuOwner = null;
-  function items(m) { return $$(":scope > button:not(:disabled), :scope > .has-sub > button:not(:disabled)", m); }
+  function items(m) { return $$(":scope > button:not(:disabled), :scope > .has-sub > button:not(:disabled), :scope > [role=group]:not([hidden]) > button:not(:disabled)", m); }
   function closeMenu(restore) {
     if (!openMenu) return;
+    var landscape = $("[data-mask-landscape][aria-expanded=true]", openMenu);
+    if (landscape) landscape.click();
+    if (menuOwner) menuOwner.classList.remove("on");
     openMenu.hidden = true; $$(".has-sub.open", openMenu).forEach(function (s) { s.classList.remove("open"); });
-    if (menuOwner) { menuOwner.setAttribute("aria-expanded", "false"); if (restore) menuOwner.focus(); }
+    if (menuOwner) { menuOwner.setAttribute("aria-expanded", "false"); var caret = $(".plugin-caret", menuOwner); if (caret) caret.textContent = "▾"; if (restore) menuOwner.focus(); }
     openMenu = null; menuOwner = null;
   }
   window.dsCloseMenu = closeMenu;
   function showMenu(m, owner, x, y) {
     closeMenu(false);
     m.hidden = false; openMenu = m; menuOwner = owner;
-    if (owner) owner.setAttribute("aria-expanded", "true");
+    if (owner) { owner.setAttribute("aria-expanded", "true"); var caret = $(".plugin-caret", owner); if (caret) caret.textContent = "▴"; if (owner.matches(".create-mask")) owner.classList.add("on"); }
+    if (m.matches('.module-menu[role="menu"]')) {
+      var anchor = owner.getBoundingClientRect();
+      m.style.left = Math.max(8, Math.min(anchor.left, innerWidth - m.offsetWidth - 8)) + "px";
+      m.style.top = Math.max(8, Math.min(anchor.bottom + 4, innerHeight - m.offsetHeight - 8)) + "px";
+    }
     if (x !== undefined) { var box = m.offsetParent.getBoundingClientRect(); m.style.left = (x - box.left) + "px"; m.style.top = (y - box.top) + "px"; }
     var first = items(m)[0]; if (first) first.focus();
   }
@@ -190,7 +213,7 @@
     if (e.key === "Tab") closeMenu(false);
   }, true);
   on("click", ".context-menu .has-sub > button", function (e, b) { e.stopPropagation(); b.parentElement.classList.toggle("open"); var f = items($(".submenu", b.parentElement))[0]; if (f && b.parentElement.classList.contains("open")) f.focus(); });
-  on("click", ".context-menu button:not(.has-sub > button)", function (e, b) {
+  on("click", ".context-menu button:not(.has-sub > button, [data-mask-landscape])", function (e, b) {
     var menu = b.closest(".context-menu.select-menu");
     if (menu) { $$("button", menu).forEach(function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); }); if (menuOwner) $(".select-value", menuOwner) ? ($(".select-value", menuOwner).textContent = b.textContent) : (menuOwner.textContent = b.textContent); }
     var said = b.dataset.say; var owner = menuOwner; closeMenu(true);
@@ -252,10 +275,36 @@
   on("input", "[data-range-percent]", function (e, input) {
     input.nextElementSibling.value = input.value + "%";
   });
+  on("click", "[data-header-edit]", function (e, button) {
+    var right = button.closest(".right"), advanced = button.getAttribute("aria-pressed") === "false";
+    button.setAttribute("aria-pressed", String(advanced)); button.classList.toggle("on", advanced);
+    var label = advanced ? "Advanced mode is on: click for Simple’s sliders" : "switch to Advanced mode: darktable’s modules";
+    button.title = label; button.setAttribute("aria-label", label);
+    if (right) {
+      $("[data-shell-edit]", right).hidden = advanced;
+      $("[data-shell-advanced]", right).hidden = !advanced;
+    }
+  });
+  on("click", "[data-header-fold]", function (e, button) {
+    var right = button.closest(".right");
+    if (!right) return;
+    var folds = $$("[data-shell-edit] [data-collapse]", right);
+    var close = folds.some(function (fold) { return fold.getAttribute("aria-expanded") === "true"; });
+    folds.filter(function (fold) { return (fold.getAttribute("aria-expanded") === "true") === close; })
+      .forEach(function (fold) { fold.click(); });
+    button.title = close ? "expand all panels" : "collapse all panels (⌥-click a panel to open it alone)";
+    button.setAttribute("aria-label", button.title);
+    var paths = $$("path", button);
+    paths[0].setAttribute("d", close ? "m7 9 5-5 5 5" : "m7 4 5 5 5-5");
+    paths[1].setAttribute("d", close ? "m7 15 5 5 5-5" : "m7 20 5-5 5 5");
+  });
   on("click", "[data-shell-panel] button", function (e, b) {
-    var right = b.closest(".right"), library = b.textContent === "Library";
+    var right = b.closest(".right"), library = b.textContent === "Library", tools = $(".shell-head-tools", right);
+    var advanced = $('[data-header-edit]', right).getAttribute("aria-pressed") === "true";
     $("h1", right).textContent = b.textContent;
-    $("[data-shell-edit]", right).hidden = library;
+    tools.hidden = library;
+    $("[data-shell-edit]", right).hidden = library || advanced;
+    $("[data-shell-advanced]", right).hidden = library || !advanced;
     $("[data-shell-library]", right).hidden = !library;
   });
   on("click", "[data-thumbs] [data-single-item]", function (e, b) {
@@ -322,23 +371,167 @@
     if (action === "restart" || back.disabled) next.focus();
   });
 
-  on("click", "[data-folder-add]", function (e, b) {
-    var form = b.nextElementSibling;
-    form.hidden = !form.hidden;
-    b.setAttribute("aria-expanded", String(!form.hidden));
-    if (!form.hidden) $("input", form).focus();
+  function treeItems(tree) {
+    return $$('[role="treeitem"]', tree).filter(function (item) { return !item.closest("[hidden]"); });
+  }
+  function focusTreeItem(item) {
+    var tree = item.closest('[role="tree"]');
+    $$('[role="treeitem"][tabindex="0"]', tree).forEach(function (row) { row.tabIndex = -1; });
+    item.tabIndex = 0; item.focus();
+  }
+  function selectFolder(item) {
+    var tree = item.closest('[role="tree"]');
+    $$('[role="treeitem"]', tree).forEach(function (row) {
+      row.setAttribute("aria-selected", String(row === item));
+      row.firstElementChild.classList.toggle("active", row === item);
+    });
+  }
+  function toggleFolder(item, open) {
+    var group = item.querySelector(':scope > [role="group"]');
+    if (!group) return;
+    item.setAttribute("aria-expanded", String(open)); group.hidden = !open;
+    $(".twisty", item).classList.toggle("open", open);
+  }
+  function removeFolder(item) {
+    var tree = item.closest('[role="tree"]'), rows = treeItems(tree), index = rows.indexOf(item);
+    var next = rows.slice(index + 1).find(function (row) { return !item.contains(row); }) || rows[index - 1];
+    item.remove();
+    if (next) {
+      if (!$('[aria-selected="true"]', tree)) selectFolder(next);
+      focusTreeItem(next);
+    } else $("[data-folder-add]", tree.closest("[data-folder-tree]")).focus();
+  }
+  on("click", "[data-folder-tree] .folder-row", function (e, row) {
+    var item = row.parentElement;
+    if (e.target.closest("[data-folder-new]")) {
+      $(".folder-status", item.closest("[data-folder-tree]")).textContent = "New Folder… would open the folder name editor. Demo only.";
+    } else if (e.target.closest(".remove")) removeFolder(item);
+    else if (e.target.closest(".twisty")) {
+      focusTreeItem(item);
+      toggleFolder(item, item.getAttribute("aria-expanded") === "false");
+    } else { selectFolder(item); focusTreeItem(item); }
   });
-  on("submit", "[data-folder-form]", function (e, form) {
+  var treeSearch = new WeakMap();
+  on("keydown", "[data-folder-tree] [role=treeitem]", function (e, item) {
+    if (e.target !== item || e.altKey || e.ctrlKey || e.metaKey) return;
+    var tree = item.closest('[role="tree"]'), rows = treeItems(tree), index = rows.indexOf(item);
+    var next, open = item.getAttribute("aria-expanded");
+    switch (e.key) {
+      case "ArrowUp": next = rows[index - 1]; break;
+      case "ArrowDown": next = rows[index + 1]; break;
+      case "Home": next = rows[0]; break;
+      case "End": next = rows[rows.length - 1]; break;
+      case "ArrowRight":
+        if (open === "false") toggleFolder(item, true);
+        if (open === "true") next = rows[index + 1];
+        break;
+      case "ArrowLeft":
+        if (open === "true") toggleFolder(item, false);
+        else next = item.parentElement.closest('[role="treeitem"]');
+        break;
+      case " ": case "Enter": selectFolder(item); break;
+      case "Delete": removeFolder(item); break;
+      default:
+        if (e.key.length !== 1) return;
+        var last = treeSearch.get(tree), now = Date.now(), char = e.key.toLowerCase();
+        var prefix = (last && now - last.time < 650 ? last.prefix : "") + char;
+        treeSearch.set(tree, { time: now, prefix: prefix });
+        next = rows.slice(index + 1).concat(rows.slice(0, index + 1)).find(function (row) {
+          return row.getAttribute("aria-label").toLowerCase().startsWith(prefix);
+        });
+    }
     e.preventDefault();
-    var input = $("input", form), name = input.value.trim(), tree = form.parentElement;
-    if (!name) return;
-    var choice = doc.createElement("input"), label = doc.createElement("label");
-    choice.type = "radio"; choice.name = tree.dataset.folderTree;
-    label.className = "folder"; label.append(choice, name);
-    tree.insertBefore(label, form.previousElementSibling);
-    choice.checked = true;
-    form.reset(); form.hidden = true; $("[data-folder-add]", tree).setAttribute("aria-expanded", "false");
-    choice.focus();
+    if (next) focusTreeItem(next);
+  });
+  function syncPluginCards(pane) {
+    pane.querySelector("[data-plugins-empty]").hidden = !!pane.querySelector("[data-plugin-card]:not([hidden])");
+    $$("[data-plugin-add]", pane).forEach(function (button) {
+      button.disabled = !pane.querySelector('[data-plugin-card="' + button.dataset.pluginAdd + '"]').hidden;
+    });
+  }
+  on("click", "[data-plugin-add]", function (e, button) {
+    var pane = button.closest("[data-plugins]");
+    pane.querySelector('[data-plugin-card="' + button.dataset.pluginAdd + '"]').hidden = false;
+    syncPluginCards(pane);
+  });
+  on("click", "[data-plugin-remove]", function (e, button) {
+    var pane = button.closest("[data-plugins]");
+    button.closest("[data-plugin-card]").hidden = true;
+    syncPluginCards(pane); $(".plugin-add > button", pane).focus();
+  });
+  on("change", "[data-plugin-toggle]", function (e, input) {
+    var pane = input.closest("[data-plugins]");
+    pane.querySelector('[data-plugin-card="' + input.dataset.pluginToggle + '"]').hidden = !input.checked;
+    syncPluginCards(pane);
+  });
+  on("focusout", "[data-plugin-name]", function (e, input) {
+    if (!input.value.trim()) input.value = input.defaultValue;
+  });
+  on("click", "[data-pref-choose], [data-pref-rescan]", function (e, button) {
+    var pane = button.closest("[data-pref-service], [data-plugins]");
+    $(".prefs-status", pane).textContent = button.hasAttribute("data-pref-choose")
+      ? "The app opens your system’s picker." : "Library rescan requested in this demo.";
+  });
+  on("click", "[data-pref-footer]", function (e, button) {
+    $(".prefs-foot output", button.closest(".prefs")).textContent = button.dataset.prefFooter + " opens in the app.";
+  });
+  on("change", "[data-pref-reveal]", function (e, input) {
+    doc.getElementById(input.dataset.prefReveal).hidden = !input.checked;
+  });
+  function syncConnection(pane) {
+    var url = $("[data-pref-url]", pane), button = $("[data-pref-test]", pane);
+    $("[data-http-hint]", pane).hidden = !/^http:/i.test(url.value.trim());
+    button.disabled = !url.value.trim() || button.hasAttribute("aria-busy");
+  }
+  on("input", "[data-pref-url]", function (e, input) { syncConnection(input.closest("[data-pref-service]")); });
+  on("click", "[data-pref-test]", function (e, button) {
+    var pane = button.closest("[data-pref-service]"), hint = $("[data-test-hint]", pane);
+    var url = $("[data-pref-url]", pane), key = $("[data-pref-secret]", pane), saved = !$(".pill", key.parentElement).hidden;
+    var valid = url.validity.valid && /^https:/i.test(url.value.trim()) && (key.value.trim() || saved);
+    var label = button.textContent;
+    button.setAttribute("aria-busy", "true"); button.disabled = true; button.textContent = button.dataset.pending;
+    hint.className = ""; hint.textContent = button.dataset.pending;
+    setTimeout(function () {
+      hint.className = valid ? "good" : "warn";
+      hint.textContent = valid ? button.dataset.good : button.dataset.warn;
+      if (valid && !saved) {
+        key.value = ""; key.hidden = true;
+        $$(".pill, [data-key-action]", key.parentElement).forEach(function (el) { el.hidden = false; });
+      }
+      button.textContent = label; button.removeAttribute("aria-busy"); syncConnection(pane);
+    }, 300);
+  });
+  on("click", "[data-key-action]", function (e, button) {
+    var row = button.closest("[data-pref-key]"), input = $("input", row);
+    $$(".pill, [data-key-action]", row).forEach(function (el) { el.hidden = true; });
+    input.hidden = false; input.value = ""; input.focus();
+  });
+  on("click", "[data-paste-code]", function (e, button) {
+    var block = button.closest("[data-paste-panel]"), fields = $("[data-code-fields]", block);
+    var field = $("input", fields), trigger = $('[data-paste-code="open"]', block), alert = $('[role="alert"]', block);
+    var action = button.dataset.pasteCode;
+    if (action === "open") { fields.hidden = false; trigger.hidden = true; field.focus(); return; }
+    if (action === "apply") {
+      var text = field.value.trim(), prefix = "immage-accelerator:?", params = new URLSearchParams(text.slice(prefix.length));
+      var url = params.get("url"), key = params.get("key"), pane = block.closest("[data-pref-service]");
+      try {
+        var parsed = new URL(url);
+        if (!text.startsWith(prefix) || !key || !/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error();
+      } catch (error) { alert.hidden = false; return; }
+      $("[data-pref-url]", pane).value = url;
+      var secret = $("[data-pref-secret]", pane);
+      if (secret.hidden) $('[data-key-action="replace"]', pane).click();
+      secret.value = key; $("[data-pref-root]", pane).value = params.get("root") || "/photos";
+      syncConnection(pane); $("[data-pref-test]", pane).click();
+    }
+    fields.hidden = true; trigger.hidden = false; field.value = ""; alert.hidden = true; trigger.focus();
+  });
+  on("keydown", "[data-pasted-value]", function (e, input) {
+    if (e.key === "Enter") { e.preventDefault(); $('[data-paste-code="apply"]', input.parentElement).click(); }
+  });
+  on("click", "[data-folder-add], [data-folder-refresh]", function (e, button) {
+    $(".folder-status", button.closest("[data-folder-tree]")).textContent = button.hasAttribute("data-folder-add")
+      ? "The app opens your system’s folder picker." : "Folders refreshed.";
   });
   on("input", "[data-find] input, [data-find] select", function (e, input) {
     var find = input.closest("[data-find]"), query = $("input", find).value.trim().toLowerCase();
@@ -360,6 +553,12 @@
   });
   on("click", "[data-history-reset]", function (e, b) {
     $(".history-list button", b.closest(".panel-example")).click();
+  });
+  on("click", "[data-mask-landscape]", function (e, b) {
+    var group = doc.getElementById(b.getAttribute("aria-controls"));
+    group.hidden = !group.hidden;
+    b.setAttribute("aria-expanded", String(!group.hidden));
+    $(".more", b).textContent = group.hidden ? "▸" : "▾";
   });
   on("click", "[data-mask-type]", function (e, b) {
     var panel = b.closest(".panel-example"), row = doc.createElement("div"), toggle = doc.createElement("button");
@@ -407,17 +606,148 @@
   on("click", "[data-heal-visibility] button", function (e, b) {
     $("[data-heal-preview]", b.closest(".panel-example")).dataset.spots = b.textContent;
   });
-  on("input", "[data-advanced] input", function (e, input) {
-    var query = input.value.trim().toLowerCase();
-    $$(".demo-accordion", input.closest("[data-advanced]")).forEach(function (section) {
-      section.hidden = !section.textContent.toLowerCase().includes(query);
+  function showModule(card) {
+    var group = card.closest(".panel.adjust");
+    var groupFold = $(".panel-title", group), cardFold = $(".module-card-fold", card);
+    if (groupFold.getAttribute("aria-expanded") === "false") groupFold.click();
+    card.hidden = false;
+    if (cardFold.getAttribute("aria-expanded") === "false") cardFold.click();
+    var choice = $('[data-add-module="' + card.id + '"]', group);
+    if (choice) {
+      choice.disabled = true; choice.setAttribute("aria-checked", "true");
+      choice.title = choice.dataset.shownHint; $(".check", choice).textContent = "✓";
+    }
+    card.classList.remove("fresh");
+    requestAnimationFrame(function () {
+      card.classList.add("fresh");
+      cardFold.focus({ preventScroll: true });
+      card.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
+  }
+  on("animationend", ".module-card.fresh", function (e, card) {
+    if (e.animationName === "module-card-fresh") card.classList.remove("fresh");
   });
-  on("click", "[data-add-module]", function (e, b) {
-    var group = b.closest(".demo-accordion"), list = $(".advanced-module-list", group);
-    if (!list.textContent) list.textContent = b.dataset.addModule + " (sample entry)";
-    b.closest("details").open = false;
-    $("output", b.closest("[data-advanced]")).value = "Added " + b.dataset.addModule + ".";
+  on("click", "[data-add-module]", function (e, button) {
+    showModule(doc.getElementById(button.dataset.addModule));
+  });
+
+  function setModuleHit(input, option) {
+    var box = input.closest(".advanced-search");
+    $$('[role="option"]', box).forEach(function (b) {
+      b.setAttribute("aria-selected", String(b === option));
+    });
+    if (option) input.setAttribute("aria-activedescendant", option.id);
+    else input.removeAttribute("aria-activedescendant");
+  }
+  function closeModuleSearch(input, clear) {
+    $(".advanced-search-results", input.closest(".advanced-search")).hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    setModuleHit(input, null);
+    if (clear) input.value = "";
+  }
+  function moduleHits(input) {
+    var query = input.value.trim().toLowerCase();
+    if (query.length < 2) return [];
+    var titles = [], settings = [];
+    var stack = input.closest("[data-advanced]");
+    $$("[data-add-module]", stack).forEach(function (choice) {
+      var card = doc.getElementById(choice.dataset.addModule);
+      var hit = { card: card, group: choice.dataset.groupTitle, unavailable: choice.dataset.unavailable };
+      if (card.dataset.moduleName.toLowerCase().includes(query)) titles.push(hit);
+      else {
+        var label = card.dataset.moduleSettings.split("|").find(function (name) {
+          return name.toLowerCase().includes(query);
+        });
+        if (label) { hit.setting = label; settings.push(hit); }
+      }
+    });
+    return titles.concat(settings).slice(0, 12);
+  }
+  function renderModuleSearch(input) {
+    var list = $(".advanced-search-results", input.closest(".advanced-search")), hits = moduleHits(input);
+    list.replaceChildren();
+    if (!hits.length) { closeModuleSearch(input, false); return; }
+    hits.forEach(function (hit, index) {
+      var button = doc.createElement("button"), title = doc.createElement("span"), group = doc.createElement("span");
+      button.type = "button"; button.tabIndex = -1; button.id = list.id + "-" + index;
+      button.setAttribute("role", "option"); button.dataset.searchHit = hit.card.id;
+      button.disabled = Boolean(hit.unavailable); button.title = hit.unavailable || "";
+      title.className = "name"; title.textContent = hit.card.dataset.moduleName;
+      if (hit.setting) {
+        var setting = doc.createElement("span");
+        setting.className = "setting"; setting.textContent = " · " + hit.setting;
+        title.appendChild(setting);
+      }
+      group.className = "tag"; group.textContent = hit.group;
+      button.append(title, group); list.appendChild(button);
+    });
+    list.hidden = false; input.setAttribute("aria-expanded", "true");
+    setModuleHit(input, $('button:not(:disabled)', list));
+  }
+  function pickModule(input, option) {
+    if (!option || option.disabled) return;
+    closeModuleSearch(input, true);
+    showModule(doc.getElementById(option.dataset.searchHit));
+  }
+  var searchInput = '.advanced-search [role="combobox"]';
+  on("input", searchInput, function (e, input) { renderModuleSearch(input); });
+  on("focusin", searchInput, function (e, input) { renderModuleSearch(input); });
+  on("keydown", searchInput, function (e, input) {
+    var box = input.closest(".advanced-search");
+    if (e.key === "Escape") { closeModuleSearch(input, true); e.preventDefault(); e.stopPropagation(); return; }
+    if (e.key === "Tab") { closeModuleSearch(input, false); return; }
+    if (e.key === "Enter") {
+      if (input.getAttribute("aria-expanded") === "true") {
+        e.preventDefault(); pickModule(input, $('[aria-selected="true"]', box));
+      }
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    if (input.getAttribute("aria-expanded") !== "true") { renderModuleSearch(input); return; }
+    var options = $$('[role="option"]:not(:disabled)', box);
+    if (!options.length) return;
+    var current = options.indexOf($('[aria-selected="true"]', box));
+    var next = options[(current + (e.key === "ArrowDown" ? 1 : -1) + options.length) % options.length];
+    setModuleHit(input, next);
+    next.scrollIntoView({ block: "nearest" });
+  });
+  on("pointerover", "[data-search-hit]:not(:disabled)", function (e, option) {
+    setModuleHit($(searchInput, option.closest("[data-advanced]")), option);
+  });
+  on("click", "[data-search-hit]", function (e, option) {
+    pickModule($(searchInput, option.closest("[data-advanced]")), option);
+  });
+  doc.addEventListener("pointerdown", function (e) {
+    if (e.target.closest(".advanced-search")) return;
+    $$(searchInput + '[aria-expanded="true"]').forEach(function (input) { closeModuleSearch(input, false); });
+  });
+
+  on("click", ".module-card-head", function (e, head) {
+    if (!e.target.closest("button, input, .context-menu")) $(".module-card-fold", head).click();
+  });
+  on("click", "[data-family-option]", function (e, choice) {
+    $$('[role="menuitemradio"]', choice.parentElement).forEach(function (item) {
+      var selected = item === choice;
+      item.setAttribute("aria-checked", String(selected)); $(".check", item).textContent = selected ? "✓" : "";
+    });
+    var head = choice.closest(".module-card-head"), title = $(".module-card-title", head);
+    title.textContent = $(".name", choice).textContent;
+    $("input.switch", head).setAttribute("aria-label", title.textContent + " on or off");
+  });
+  on("click", "[data-instance-action='rename']", function (e, option) {
+    var card = option.closest(".module-card"), title = $(".module-card-title", card), field = doc.createElement("input");
+    field.className = "field module-card-rename"; field.value = title.textContent;
+    field.setAttribute("aria-label", "Name for " + title.textContent);
+    title.replaceWith(field); field.focus(); field.select();
+    field.addEventListener("blur", function () {
+      if (field.value.trim()) title.textContent = field.value.trim();
+      field.replaceWith(title);
+    }, { once: true });
+    field.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") { field.value = title.textContent; event.stopPropagation(); }
+      if (event.key === "Escape" || event.key === "Enter") $(".module-card-fold", card).focus();
+    });
   });
 
   doc.addEventListener("ds:close", function (e) {

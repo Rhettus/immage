@@ -65,16 +65,43 @@ def navigator(id):
         + f'</div><div class="nav-image" id="{id}"><div class="photo-fake dusk"></div></div></div>'
     )
 
+def outline(body, width=1.8, cls='icon'):
+    return (f'<svg class="{cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+            f'stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{body}</svg>')
+
+FOLDER_ICON = outline('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>')
+FOLDER_REFRESH = outline('<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 4v4h4"/>'
+                         '<path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 20v-4h-4"/>')
+FOLDER_SAMPLE = [('2024',True,[('06',True,[('14',False,[])]),('07',False,[('21',False,[])])])]
+
+def folder_items(nodes, depth=0, parents=()):
+    rows = []
+    for name, opened, children in nodes:
+        selected = (*parents,name) == ('2024','06','14')
+        path = '/'.join((*parents,name))
+        expanded = f' aria-expanded="{str(opened).lower()}"' if children else ''
+        rows.append(f'<li role="treeitem" aria-level="{depth+1}" aria-label="{name}" aria-selected="{str(selected).lower()}"'
+                    f' tabindex="{0 if selected else -1}"{expanded}>'
+                    f'<div class="folder-row{" active" if selected else ""}" style="padding-inline-start:{8+depth*14}px" title="{path}">'
+                    f'<button class="twisty{" open" if opened else ""}{"" if children else " none"}" type="button" tabindex="-1" aria-label="Toggle {name}">'
+                    + outline('<path d="m9 5 7 7-7 7"/>',2.6) + '</button>'
+                    + FOLDER_ICON + f'<span class="name">{name}</span>'
+                    + ('<button class="folder-new" type="button" aria-label="New Folder…" title="New Folder…" data-folder-new>'
+                       + outline('<path d="M12 6v12M6 12h12"/>',1.8) + '</button>' if depth >= 2 else '')
+                    + '<button class="remove" type="button" tabindex="-1" aria-label="Remove from List" title="Remove from List">×</button></div>'
+                    + (f'<ul role="group"{"" if opened else " hidden"}>{folder_items(children,depth+1,(*parents,name))}</ul>' if children else '')
+                    + '</li>')
+    return ''.join(rows)
+
 def folders(id):
-    rows = ''.join(
-        f'<details><summary>▱ {name}</summary><label class="folder"><input type="radio" name="{id}"> {child}</label></details>'
-        for name, child in [('Sample Photos','Landscapes'), ('Samples','Studio')]
-    )
-    return (
-        f'<div data-folder-tree="{id}">{rows}<button class="folder folder-add" aria-expanded="false" data-folder-add>+ Add folder...</button>'
-        '<form data-folder-form hidden><label>Folder name <input class="field" required></label>'
-        '<button type="submit" class="btn small">Add</button></form></div>'
-    )
+    return (f'<section class="panel folders-panel" data-folder-tree><div class="panel-title">'
+            '<span>Folders</span><button type="button" class="folder-refresh" aria-label="Refresh" data-folder-refresh>'
+            + FOLDER_REFRESH + f'</button><button type="button" class="folder-fold" aria-label="Folders" data-collapse="{id}" aria-controls="{id}" aria-expanded="true">'
+            + CH + f'</button></div><div class="collapse open" id="{id}"><div><div class="folders-body">'
+            '<label class="sub-toggle">Include subfolders <input type="checkbox" class="switch"></label>'
+            '<ul class="folders" role="tree" aria-label="Folders">' + folder_items(FOLDER_SAMPLE) + '</ul>'
+            '<button type="button" class="folder-add" data-folder-add>+ Add folder…</button>'
+            '<p class="folder-status pref-hint" role="status"></p></div></div></div></section>')
 
 
 def thumb(number, state='', negative=False):
@@ -90,18 +117,27 @@ def histogram():
     return '<div class="histogram"><canvas data-histogram aria-label="Histogram"></canvas><button class="clip clip-low" aria-label="Show shadow clipping" data-toggle aria-pressed="false"></button><button class="clip clip-high" aria-label="Show highlight clipping" data-toggle aria-pressed="true"></button><div class="hist-meta"><span>ISO 100</span><span>24 mm</span><span>f/16</span><span>1/20 s</span></div></div>'
 
 def panel_tools(reset_scope=''):
-    reset = f'data-reset-scope="{reset_scope}"' if reset_scope else 'data-toggle aria-pressed="false"'
-    actions = [('Presets','▤'),('Collapse groups','⌃'),('Module options','sliders')]
-    return ('<div class="head-tools">'
-            + ''.join(tool(label,glyph,'data-toggle aria-pressed="false"') for label,glyph in actions)
-            + tool('Reset adjustments','reset',reset) + '</div>')
+    modules = outline('<rect x="4" y="4" width="16" height="5" rx="1.5"/><rect x="4" y="11" width="16" height="4" rx="1.5"/>'
+                      '<rect x="4" y="17" width="16" height="3" rx="1.5"/><circle cx="7" cy="6.5" r=".6" fill="currentColor"/>')
+    fold = outline('<path d="m7 4 5 5 5-5"/><path d="m7 20 5-5 5 5"/>')
+    sliders = outline('<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',2)
+    reset = outline('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>')
+    actions = [
+        ('switch to Advanced mode: darktable’s modules',modules,'data-header-edit aria-pressed="false"'),
+        ('collapse all panels (⌥-click a panel to open it alone)',fold,'data-header-fold'),
+        ('Adjust mode: pick a slider with a letter, then use the wheel or arrow keys (`)',sliders,'data-toggle aria-pressed="false"'),
+        ('reset all: take the image back to its defaults, sliders, crop, look and masks (⌘Z undoes it)',reset,
+         f'data-reset-scope="{reset_scope}"' if reset_scope else 'disabled'),
+    ]
+    return '<div class="head-tools shell-head-tools">' + ''.join(
+        f'<button class="tool" type="button" title="{title}" aria-label="{title}" {attrs}>{icon}</button>'
+        for title,icon,attrs in actions)+'</div>'
 
 def shell():
     toggle = 'data-toggle aria-pressed="false"'
     left = navigator('shell-nav') + accordion('shell-meta','Metadata','ISO 100 · 24 mm · f/16')
     left += accordion('shell-kw','Keywording','<p class="note-plain">Expanded controls inferred.</p>')
-    left += accordion('shell-folders','Folders','<label class="row">Include subfolders <input class="switch" type="checkbox"></label>'+folders('shell-folder'),True,
-        tool('Refresh folders','reset','data-demo-message="Folders refreshed."')+'<output></output>')
+    left += folders('shell-folders')
     left += accordion('shell-collections','Collections','Save a filter from Find to see it here.',True)
     left += accordion('shell-history','History','Original',actions=tool('Reset history','reset','data-demo-message="Original selected."')+'<output></output>')
     marks = ''.join(tool(f'{i} stars','star',toggle) for i in range(1,6))
@@ -128,7 +164,8 @@ def shell():
         '<div class="right"><div class="panel-head"><h1>Adjustments</h1>' + panel_tools('.right')
         + '</div><div class="shell-tools">' + segments(['Library','Adjustments'],1,'aria-label="Right panel" data-shell-panel')
         + '<div data-shell-edit>' + histogram() + accordion('shell-basic','Basic',sl('Exposure',-5,5,0,0,'ev',0.01)+sl('Highlights',-100,100,-24,0,'signed',glyph='<span aria-hidden="true">⇄</span>'),True)
-        + '</div><div data-shell-library hidden>Find · Culling · Preview</div></div>'
+        + '</div><div data-shell-advanced hidden><a href="#c-advanced">Advanced adjustments</a></div>'
+        + '<div data-shell-library hidden>Find · Culling · Preview</div></div>'
         + '<div class="right-foot"><button class="btn" data-demo-message="Settings copied.">Copy…</button><button class="btn" disabled>Paste</button>'
         + '<button class="btn" data-reset-scope=".right">Previous</button><output></output></div></div><div class="rail">'+rail+'</div></div></div>'
     )
@@ -178,6 +215,248 @@ def swatch_choices(label, choices):
                       f'style="background:{fill}"{" checked" if i == 0 else ""}>'
                       for i,(color,fill) in enumerate(choices)) + '</div>')
 
+PREF_COPY = {
+    'plugins.none': 'none',
+    'plugins.notfound': '{name} was not found on this computer',
+    'immich.lead': 'Immage checks new photos against your Immich library while importing, can export to its albums, and searches it from the Library panel.',
+    'morfphoto.lead': 'Use Immage Accelerator to browse, filter, and search a mapped network share.',
+    'plugins.lead': 'Send photos to external editors with right-click › Edit In. Returned files appear beside their photo, ready to edit.',
+    'immich.card.duplicates': 'Duplicates',
+    'immich.card.opening': 'Opening search results',
+    'immich.card.server': 'Server',
+    'immich.example.opens': 'opens',
+    'immich.example.outside': 'downloads (not inside the external library path)',
+    'immich.key.forget': 'Forget',
+    'immich.key.paste': 'paste the key from Immich',
+    'immich.key.replace': 'Replace',
+    'immich.key.stored': 'stored',
+    'immich.local.notset': '⚠ not set: the importer has no destination folder. Results will download instead of opening.',
+    'immich.opening.lead': 'Photos in this external library open from this computer; anything else is downloaded first.',
+    'immich.row.certs': 'Self-signed certificate',
+    'immich.row.certs.hint': 'accept a server certificate no authority signed',
+    'immich.row.connection': 'Connection',
+    'immich.row.key': 'API key',
+    'immich.row.key.hint': 'kept in {store}; needs {permission}',
+    'immich.row.local': 'Folder on this computer',
+    'immich.row.local.hint': 'the same photos here: a network share, or a local or external drive',
+    'immich.row.matchpath': 'Match the folder path',
+    'immich.row.matchpath.hint': 'a photo only counts as in Immich at the path the import gives it',
+    'immich.row.path': 'External library path',
+    'immich.row.path.hint': 'as listed in Immich under Administration › External Libraries',
+    'immich.row.prefix': 'Destination as Immich sees it',
+    'immich.row.prefix.expected': 'expected as',
+    'immich.row.url': 'Server URL',
+    'immich.row.url.hint': 'plain http sends the key unencrypted',
+    'immich.row.use': 'Use Immich',
+    'immich.row.use.hint': 'enable Immich search, import checks and menu actions',
+    'immich.test.failed': 'could not connect: {error}',
+    'immich.test.idle': 'check the server and the key',
+    'immich.test.key': ', key "{name}"',
+    'immich.test.run': 'Test',
+    'immich.test.testing': 'Testing…',
+    'immich.test.version': 'Immich {version}',
+    'morfphoto.enable': 'Enable Immage Accelerator',
+    'morfphoto.keyHint': 'The system keychain keeps the key for this server.',
+    'morfphoto.localPathHint': 'Pick the mounted network folder that contains the same photos.',
+    'morfphoto.mapping': 'Path mapping',
+    'morfphoto.paste.apply': 'Apply',
+    'morfphoto.paste.button': 'Paste connection',
+    'morfphoto.paste.cancel': 'Cancel',
+    'morfphoto.paste.hint': 'Paste the code the NAS installer printed. It fills the server URL, key and server folder, then runs Test.',
+    'morfphoto.paste.invalid': 'That is not a valid Immage Accelerator connection code. Copy the whole line the installer printed.',
+    'morfphoto.paste.label': 'Connection code',
+    'morfphoto.paste.placeholder': 'immage-accelerator:?url=...',
+    'morfphoto.rescan.button': 'Rescan library now',
+    'morfphoto.rescan.hint': 'Ask the saved Immage Accelerator server to fully scan its configured folders and refresh its library index.',
+    'morfphoto.rescan.label': 'Rescan library',
+    'morfphoto.rescan.title': 'Library index',
+    'morfphoto.server': 'Immage Accelerator server',
+    'morfphoto.serverPath': 'Folder on the server',
+    'morfphoto.serverPathHint': 'The absolute path that Immage Accelerator sees, such as /photos.',
+    'morfphoto.syncThumbnails': 'Sync thumbnails for offline browsing',
+    'morfphoto.syncThumbnailsHint': 'Download available thumbnails for the mapped catalog in the background. Changes are saved automatically.',
+    'morfphoto.testFailed': 'Could not read the Immage Accelerator library. Check the URL, key and server configuration.',
+    'morfphoto.testPassed': 'Connected to the Immage Accelerator library.',
+    'plugins.add': 'Add Plugin',
+    'plugins.bracket': 'Choose a focus bracket; saved stacks return as DNG.',
+    'plugins.empty': 'No plugins yet.',
+    'plugins.kind.dxo-pureraw.note': 'set PureRAW to save DNG files. Immage waits while PureRAW works, and opens each DNG as it is saved',
+    'plugins.kind.dxo-pureraw.return.lens.hint': 'PureRAW has corrected the lens already',
+    'plugins.kind.dxo-pureraw.return.lens.label': 'Turn off lens corrections',
+    'plugins.kind.dxo-pureraw.return.noise.hint': 'PureRAW has removed the noise already',
+    'plugins.kind.dxo-pureraw.return.noise.label': 'Turn off noise reduction',
+    'plugins.kind.dxo-pureraw.return.sharpen.hint': 'if PureRAW’s lens sharpness was on',
+    'plugins.kind.dxo-pureraw.return.sharpen.label': 'Turn off sharpening',
+    'plugins.kind.helicon-focus.note': 'Choose RAWs, 16-bit TIFFs, or Auto DNG each time you use Edit In.',
+    'plugins.kind.macro-studio.note': 'select a focus bracket. Each stack opens in Macro Studio to check and retouch, and comes back here when it is saved there, as a DNG for the most latitude',
+    'plugins.kind.photocraft.note': 'Each selected photo opens as an editable layer in a TIFF or PSB beside the first photo.',
+    'plugins.look.default': 'Default',
+    'plugins.look.enhanced': 'Enhanced',
+    'plugins.look.natural': 'Natural',
+    'plugins.onreturn.hint': 'on a returned file, the first time it opens: {hint}',
+    'plugins.onreturn.summary': 'On first open: {hint}',
+    'plugins.pureraw': 'Save DNGs; Immage opens each when ready.',
+    'plugins.remove': 'Remove',
+    'plugins.row.app': 'Application',
+    'plugins.row.look': 'Look',
+    'plugins.row.look.hint': "Macro Studio's finish on the stack; Enhanced sharpens and adds clarity",
+    'plugins.row.look.summary': 'Macro Studio finish; Enhanced adds sharpness and clarity.',
+    'plugins.row.name': 'Name',
+    'plugins.row.name.hint': 'as the Edit In menu shows it',
+    'plugins.row.results': 'Results folder',
+    'plugins.row.results.summary': 'Override the usual location for returned files.',
+    'plugins.row.send': 'Send',
+    'plugins.send.orig.hint': 'TIFFs carry the edit so far; originals suit applications that read raws',
+    'plugins.send.orig.summary': 'TIFFs include edits; originals suit raw-aware apps.',
+    'plugins.send.originals': 'Originals',
+    'plugins.send.raw.hint': 'raws keep the most color and come back as a raw DNG, without the edit; TIFFs carry the edit so far, but very saturated colors can clip',
+    'plugins.send.raw.summary': 'RAWs return without edits; TIFFs bake edits and may clip saturated colors.',
+    'plugins.send.raws': 'Raws',
+    'plugins.send.tiff': '16-bit TIFFs',
+    'plugins.usual': 'the usual place',
+    'prefs.choose': 'Choose…',
+    'prefs.link.discord': 'Immage on Discord',
+    'prefs.link.github': 'Immage on GitHub',
+    'prefs.link.home': 'Immage homepage',
+}
+
+def copy_text(key, **values):
+    return html.escape(PREF_COPY[key].format(**values), quote=True)
+
+def pref_field(label, kind='text', placeholder='', value='', attrs=''):
+    return (f'<input class="field" type="{kind}" aria-label="{label}" placeholder="{placeholder}" '
+            f'value="{value}" {attrs}>')
+
+def pref_button(label, attrs='', style='small'):
+    return f'<button class="btn {style}" type="button" {attrs}>{label}</button>'
+
+def pref_inline(*controls):
+    return '<div class="pref-inline">' + ''.join(controls) + '</div>'
+
+def pref_choose(label, placeholder=''):
+    return pref_inline(pref_field(label, placeholder=placeholder), pref_button(copy_text('prefs.choose'), 'data-pref-choose'))
+
+def key_row(hint, placeholder=''):
+    return pref_row(copy_text('immich.row.key'),
+        '<div class="pref-inline" data-pref-key>'
+        + pref_field(copy_text('immich.row.key'),'password',placeholder,attrs='autocomplete="new-password" data-pref-secret')
+        + '<span class="pill ok" hidden>'+copy_text('immich.key.stored')+'</span>'
+        + pref_button(copy_text('immich.key.replace'),'data-key-action="replace" hidden')
+        + pref_button(copy_text('immich.key.forget'),'data-key-action="forget" hidden')+'</div>',hint)
+
+def connection_test(service):
+    idle = copy_text('immich.test.idle') if service == 'immich' else ''
+    good = (copy_text('immich.test.version',version='2.0') + copy_text('immich.test.key',name='demo')
+            if service == 'immich' else copy_text('morfphoto.testPassed'))
+    warn = (copy_text('immich.test.failed',error='demo server unavailable')
+            if service == 'immich' else copy_text('morfphoto.testFailed'))
+    test = pref_button(copy_text('immich.test.run'),
+        f'data-pref-test data-pending="{copy_text("immich.test.testing")}" data-good="{good}" data-warn="{warn}" disabled',
+        'small' if service == 'immich' else '')
+    return pref_row(copy_text('immich.row.connection'),test,f'<span data-test-hint role="status">{idle}</span>')
+
+def server_url():
+    label = copy_text('immich.row.url')
+    return pref_row(label,pref_field(label,'url',attrs='data-pref-url'),
+        '<span class="warn" data-http-hint hidden>'+copy_text('immich.row.url.hint')+'</span>')
+
+def immich_prefs():
+    server = pref_card(copy_text('immich.card.server'),
+        pref_row(copy_text('immich.row.use'),switch(copy_text('immich.row.use')),copy_text('immich.row.use.hint'))
+        + server_url() + key_row(copy_text('immich.row.key.hint',store='the macOS Keychain',permission='asset.read'),
+                               copy_text('immich.key.paste'))
+        + pref_row(copy_text('immich.row.certs'),switch(copy_text('immich.row.certs')),copy_text('immich.row.certs.hint'))
+        + connection_test('immich'))
+    prefix = copy_text('immich.row.prefix')
+    match = '<input class="switch" type="checkbox" data-pref-reveal="immich-match" aria-label="'+copy_text('immich.row.matchpath')+'">'
+    duplicates = pref_card(copy_text('immich.card.duplicates'),
+        pref_row(copy_text('immich.row.matchpath'),match,copy_text('immich.row.matchpath.hint'))
+        + '<div id="immich-match" hidden>'+pref_row(prefix,pref_field(prefix),copy_text('immich.row.prefix.expected')+' <code>photos/2024</code>')+'</div>')
+    external, local = copy_text('immich.row.path'), copy_text('immich.row.local')
+    opening = pref_card(copy_text('immich.card.opening'),
+        '<p class="pref-hint">'+copy_text('immich.opening.lead')+'</p>'
+        +pref_row(external,pref_field(external),copy_text('immich.row.path.hint'))
+        +pref_row(local,pref_choose(local),copy_text('immich.row.local.hint')
+          +'<br><span class="warn">'+copy_text('immich.local.notset')+'</span>')
+        +'<p class="pref-hint"><span class="good">✓ sample.tif</span> '+copy_text('immich.example.opens')
+        +' <code>photos/sample.tif</code><br><span class="warn">✗ sample.tif</span> '+copy_text('immich.example.outside')+'</p>')
+    return '<div data-pref-service="immich">'+server+duplicates+opening+'<p class="prefs-status" role="status"></p></div>'
+
+def accelerator_prefs():
+    code = copy_text('morfphoto.paste.label')
+    paste = ('<div data-paste-panel>'+pref_button(copy_text('morfphoto.paste.button'),'data-paste-code="open"')
+        +'<div class="pref-inline" data-code-fields hidden>'+pref_field(code,placeholder=copy_text('morfphoto.paste.placeholder'),attrs='data-pasted-value')
+        +pref_button(copy_text('morfphoto.paste.apply'),'data-paste-code="apply"')
+        +pref_button(copy_text('morfphoto.paste.cancel'),'data-paste-code="cancel"')+'</div>'
+        +'<p role="alert" class="pref-hint warn" hidden>'+copy_text('morfphoto.paste.invalid')+'</p></div>')
+    enable = copy_text('morfphoto.enable')
+    server = pref_card(copy_text('morfphoto.server'),
+        pref_row(enable,f'<input type="checkbox" class="switch" data-pref-reveal="accel-index" aria-label="{enable}">')
+        +pref_row(copy_text('morfphoto.syncThumbnails'),switch(copy_text('morfphoto.syncThumbnails')),copy_text('morfphoto.syncThumbnailsHint'))
+        +server_url()+pref_row(code,paste,copy_text('morfphoto.paste.hint'))+key_row(copy_text('morfphoto.keyHint')))
+    remote, local = copy_text('morfphoto.serverPath'),copy_text('immich.row.local')
+    paths = pref_card(copy_text('morfphoto.mapping'),
+        pref_row(remote,pref_field(remote,attrs='data-pref-root'),copy_text('morfphoto.serverPathHint'))
+        +pref_row(local,pref_choose(local),copy_text('morfphoto.localPathHint'))+connection_test('accelerator'))
+    index = pref_card(copy_text('morfphoto.rescan.title'),pref_row(copy_text('morfphoto.rescan.label'),
+        pref_button(copy_text('morfphoto.rescan.button'),'data-pref-rescan',''),copy_text('morfphoto.rescan.hint')))
+    return ('<div data-pref-service="accelerator">'+server+paths+'<div id="accel-index" hidden>'+index
+        + pref_card('Local catalog','<p class="pref-hint">Catalog metrics are unavailable in this example.</p>')
+        + pref_card('NAS activity','<p class="pref-hint">Server activity is unavailable in this example.</p>')+'</div>'
+        '<p class="prefs-status" role="status"></p><p class="pref-hint">Immage Accelerator grew out of morfPhoto.</p></div>')
+
+def plugin_prefs():
+    kinds = [
+        ('dxo-pureraw','DxO PureRAW'),('macro-studio','Macro Studio'),
+        ('helicon-focus','Helicon Focus'),('photocraft','PhotoCraft')
+    ]
+    integrated = ''.join(pref_row(label,
+        f'<input type="checkbox" class="switch" data-plugin-toggle="{kind}" aria-label="{label}">',
+        copy_text(f'plugins.kind.{kind}.note')) for kind,label in kinds[2:])
+    cards = []
+    name = copy_text('plugins.row.name')
+    app = copy_text('plugins.row.app')
+    for kind,label in kinds:
+        body = ''
+        if (kind,label) in kinds[:2]:
+            body += pref_row(name,pref_field(name,value=label,attrs='data-plugin-name'),copy_text('plugins.row.name.hint'))
+        missing = kind == 'macro-studio'
+        application = '<span class="pref-value">'+(copy_text('plugins.none') if missing else label)+'</span>'
+        body += pref_row(app,pref_inline(application,pref_button(copy_text('prefs.choose'),'data-pref-choose')),
+                         copy_text('plugins.notfound',name=label) if missing else '')
+        if kind in ('dxo-pureraw','macro-studio'):
+            mode = 'raw' if kind == 'dxo-pureraw' else 'orig'
+            send = segments([copy_text('plugins.send.raws' if mode=='raw' else 'plugins.send.originals'),copy_text('plugins.send.tiff')],
+                            attrs='aria-label="Send"')
+            body += pref_row(copy_text('plugins.row.send'),send,copy_text(f'plugins.send.{mode}.summary'),copy_text(f'plugins.send.{mode}.hint'))
+        if kind == 'dxo-pureraw':
+            results = copy_text('plugins.row.results')
+            body += pref_row(results,pref_choose(results, copy_text('plugins.usual')),copy_text('plugins.row.results.summary'),
+                             'Choose where PureRAW saves returned files.')
+            for setting in ('lens','noise','sharpen'):
+                key = f'plugins.kind.dxo-pureraw.return.{setting}'
+                return_label = copy_text(key+'.label')
+                control = switch(return_label)
+                if setting != 'sharpen':
+                    control = control.replace('class="switch"', 'class="switch" checked')
+                hint = PREF_COPY[key+'.hint']
+                body += pref_row(return_label,control,copy_text('plugins.onreturn.summary',hint=hint),copy_text('plugins.onreturn.hint',hint=hint))
+        if kind == 'macro-studio':
+            look = segments([copy_text('plugins.look.'+item) for item in ('natural','enhanced','default')],attrs='aria-label="Look"')
+            body += pref_row(copy_text('plugins.row.look'),look,copy_text('plugins.row.look.summary'),copy_text('plugins.row.look.hint'))
+        if (kind,label) in kinds[:2]:
+            body += pref_row('',pref_button(copy_text('plugins.remove'),'data-plugin-remove','small danger'),
+                             copy_text('plugins.pureraw' if kind=='dxo-pureraw' else 'plugins.bracket'))
+        cards.append(f'<div data-plugin-card="{kind}" hidden>'+pref_card(label,body)+'</div>')
+    menu = ''.join(f'<button role="menuitem" data-plugin-add="{kind}">{label}</button>' for kind,label in kinds[:2])
+    return ('<div data-plugins>'+pref_card('Edit In',integrated)+''.join(cards)
+        +'<p class="prefs-lead" data-plugins-empty>'+copy_text('plugins.empty')+'</p>'
+        '<div class="plugin-add"><button class="btn small" type="button" aria-haspopup="menu" aria-expanded="false" '
+        'aria-controls="plugin-kinds" data-menu="plugin-kinds">'+copy_text('plugins.add')
+        +' <span class="plugin-caret" aria-hidden="true">▾</span></button>'
+        '<div class="context-menu plugin-kinds" id="plugin-kinds" role="menu" hidden>'+menu+'</div></div>'
+        '<p class="prefs-status" role="status"></p></div>')
+
 def preferences():
     theme_actions = (
         '<div class="theme-prefs"><div class="pref-swatches" data-pref-swatches role="radiogroup" aria-label="Theme"></div>'
@@ -202,36 +481,39 @@ def preferences():
         + '<button class="btn small" data-reset-segments>Reset</button>','Balance detail and update speed.')
         + pref_row('Performance tuner',button('Tune...','Open Performance tuner in Dialogs.')+'<output></output>')
         + '<details><summary>Advanced settings</summary>'+pref_row('Cache size','<input type="number" class="field" min="1" value="4" aria-label="Cache size in GB">')+'</details>')
-    plugins = ('<details><summary class="btn small">Add Plugin ⌄</summary><label class="row">Name <input class="field"></label>'
-        '<label class="row">Command <input class="field"></label><button class="btn small" data-demo-message="Plugin settings saved in this example.">Add</button><output></output></details>')
     tabs = [
         ('General', '', editing + workspace),
         ('Performance', 'Control how Immage uses your computer to process photos.', performance),
         ('New Photos', 'Set starting adjustments for newly imported photos.', pref_card('Defaults',pref_row('Auto apply presets',switch('Auto apply presets')))),
         ('Modules', 'Choose which modules appear in Advanced adjustments.', pref_card('Module settings',pref_row('Show disabled modules',switch('Show disabled modules')))),
-        ('Immich', 'Connect to Immich to browse and send photos.', pref_card('Connection',pref_connection())),
-        ('Immage Accelerator', 'Connect to your shared photo library.', pref_card('Connection',pref_connection())),
-        ('Plugins', 'Send photos to external editors from Edit In. Returned files appear beside their photo.', pref_card('External editors',plugins)),
+        ('Immich', copy_text('immich.lead'), immich_prefs()),
+        ('Immage Accelerator', copy_text('morfphoto.lead'), accelerator_prefs()),
+        ('Plugins', copy_text('plugins.lead'), plugin_prefs()),
         ('About', 'Immage develops photos with the darktable engine.', pref_card('Version','<p>Immage 0.49.1</p><p>darktable 5.x</p>')),
     ]
     nav = []
     panels = []
     for i, (title, intro, body) in enumerate(tabs):
         graphic = f'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">{PREF_ICONS[i]}</svg>'
-        name = 'Immage<br>Accelerator' if title == 'Immage Accelerator' else title
+        name = 'Immage <br>Accelerator' if title == 'Immage Accelerator' else title
         nav.append(f'<button role="tab" id="pt{i}" aria-selected="{str(i==0).lower()}" aria-controls="pp{i}">{graphic}<span>{name}</span></button>')
         lead = f'<p class="prefs-lead">{intro}</p>' if intro else ''
         panels.append(f'<div id="pp{i}" role="tabpanel" aria-labelledby="pt{i}"{" hidden" if i else ""}>{lead}{body}</div>')
-    links = ''.join(f'<a href="{href}" aria-label="{label}">{glyph}</a>' for href,label,glyph in [
-        ('../README.md','Project guide','◈'),('#coverage','Design system coverage','ⓘ'),('#foundations','Foundations','↗')])
+    footer_icons = [
+        ('prefs.link.home', '<circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.900-3.500 8.500c-2.500-2.600-3.500-5.400-3.500-8.500s1-5.900 3.500-8.500z" />'),
+        ('prefs.link.discord', '<path d="M7 6.500c3-1.300 7-1.300 10 0 1.800 2.700 2.600 5.400 2.500 8.500-1.200.9-2.400 1.400-3.700 1.800l-.9-1.500M7 6.500C5.200 9.200 4.400 11.900 4.500 15c1.200.9 2.400 1.400 3.700 1.800l.9-1.500" /><circle cx="9.500" cy="12" r=".9" /><circle cx="14.500" cy="12" r=".9" />'),
+        ('prefs.link.github', '<path d="M9 19c-4 1.200-4-2-6-2.500m12 4.500v-3.100a2.700 2.700 0 0 0-.8-2.100c2.600-.3 5.300-1.300 5.300-5.700a4.400 4.400 0 0 0-1.200-3.100 4.100 4.100 0 0 0-.1-3.100s-1-.3-3.200 1.200a11 11 0 0 0-5.800 0C7.100 3.800 6.100 4.100 6.100 4.100a4.100 4.100 0 0 0-.1 3.100A4.400 4.400 0 0 0 4.800 10.300c0 4.400 2.700 5.400 5.300 5.700a2.700 2.700 0 0 0-.8 2.100V21" />'),
+    ]
+    links = ''.join(f'<button type="button" aria-label="{copy_text(key)}" title="{copy_text(key)}" '
+                    f'data-pref-footer="{copy_text(key)}">{outline(path,1.7)}</button>' for key,path in footer_icons)
     return (
         '<div class="prefs-frame"><div class="modal prefs" role="dialog" aria-labelledby="prefs-title"><nav class="prefs-tabs">'
         '<h2 id="prefs-title">Preferences</h2><div role="tablist" aria-orientation="vertical">'
-        + ''.join(nav) + '</div><div class="prefs-about"><span>Immage 0.49.1</span><span>darktable 5.x</span>'
-        + '<span>Immage and darktable</span><div class="prefs-links">'+links+'</div></div></nav>'
+        + ''.join(nav) + '</div><div class="prefs-about"><span>Immage 0.49.1</span><span>commit ff277a0ebf</span>'
+        + '<span>darktable 5.7.0+2302</span><div class="prefs-links">'+links+'</div></div></nav>'
         + '<div class="prefs-pane"><div class="prefs-scroll">'+''.join(panels)+'</div>'
         + '<div class="prefs-foot"><span class="prefs-note">changes apply as you make them</span>'
-        + '<button class="btn primary" data-demo-message="Preferences applied.">Done</button><output></output></div></div></div></div>'
+        + '<button class="btn primary" data-demo-message="Preferences applied.">Done</button><output role="status"></output></div></div></div></div>'
     )
 
 TOUR_STEPS = [
@@ -295,12 +577,206 @@ C.append(comp('c-help','Atom','Help button and tooltip','The "?" next to a Prefe
 C.append(comp('c-feedback','Atom','Spinner, progress, status, notes','System status: working indicator, progress bars, the status pill, warnings.',[('Copy','Status messages are lowercase "area: message" ("presets: {error}"); errors say what happened and that nothing changed.'),('Source','styles.css:232-248, 1059, 220, 2144-2165, 334, 1714')],
  [ex('Loading, progress, status, notes','<span class="working"><span class="spinner"></span></span><span class="spinner lg"></span><div class="progress" style="width:160px"><div class="bar" style="width:62%"></div></div><div class="progress indeterminate" style="width:160px"><div class="bar"></div></div><span class="status">5184 px × 2916 px (300 ppi)</span><div class="activity"><span>PhotoCraft: rendering</span><div class="bar"><div style="width:40%"></div></div></div><div class="activity"><span class="failed">PhotoCraft: nothing was saved</span></div><span class="note">raws only</span><span class="note-plain warn">changes apply next start</span>',dcls='on-panel')],
  'Say what is happening and offer an action when one exists.','Leave a spinner with no text for long jobs.'))
+def presence_panel():
+    def subcard(title, label):
+        return (f'<div class="subcard"><div class="subcard-head">{title}</div>'
+                + sl(label,-100,100,0,0,'signed')+'</div>')
+    return (
+        '<div class="panel adjust presence-example"><button type="button" class="panel-title" data-collapse="presence-basic" '
+        'aria-controls="presence-basic" aria-expanded="true">Basic'+CH+'</button>'
+        '<div id="presence-basic" class="collapse open"><div><div class="panel-body"><section>'
+        '<h3 class="fold"><button type="button" data-collapse="presence-section" aria-controls="presence-section" '
+        'aria-expanded="true">'+CH+'Presence</button></h3>'
+        '<div id="presence-section" class="collapse open"><div><div class="section-body">'
+        + subcard('Texture','Medium details') + subcard('Clarity','Medium details')
+        + '</div></div></div></section></div></div></div></div>'
+    )
+
+PROPOSED_HELP = 'Off shows the app as it ships today. On applies the proposed cleanup fixes (contrast, focus, tokens).'
+
+def preview_controls(place):
+    return (
+        f'<div class="ds-preview-mode"><div class="segmented small" role="group" aria-label="Design system mode" aria-describedby="{place}-mode-help">'
+        '<button type="button" class="active" data-proposed-mode="current" aria-pressed="true">Current app</button>'
+        '<button type="button" data-proposed-mode="proposed" aria-pressed="false">Proposed fixes</button></div>'
+        f'<span class="ds-mode-help" id="{place}-mode-help">{PROPOSED_HELP}</span></div>'
+    )
+
 C.append(comp('c-panel','Molecule','Panel head, panel card, fold, collapse','The expand/collapse structure of every side panel.',[('Behavior','Click a title to toggle; ⌥-click opens one alone; body eases 0.22s.'),('A11y','Titles are buttons with aria-expanded here; the app uses clickable divs in places.'),('Source','Collapse.tsx; styles.css:89-103, 290-351, 1566')],
- [ex('Click the titles (⌥-click = only this one)','<div style="width:300px;background:var(--panel);border-radius:14px;padding-bottom:6px"><div class="panel-head"><h1>Adjustments</h1><div class="head-tools"><button class="tool" aria-label="Reset all" data-reset-scope=".ds-adj">'+IC['reset']+'</button></div></div><div class="ds-adj" style="padding:0 8px"><div class="panel"><button class="panel-title" data-collapse="cp1" data-group="adj" aria-expanded="true"><span class="t">Basic</span>'+CH+'</button><div class="collapse open" id="cp1"><div><div class="panel-body"><h3 class="fold"><button data-collapse="cf1" aria-expanded="true"><svg class="chevron open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 15 6-6 6 6"/></svg>Tone</button></h3><div class="collapse open" id="cf1"><div>'+sl('Exposure',-5,5,0.35,0,'ev',0.01,'',True)+sl('Shadows',-100,100,0,0,'signed',1,'',True)+'</div></div></div></div></div></div><div class="panel"><button class="panel-title" data-collapse="cp2" data-group="adj" aria-expanded="false"><span class="t">Presence</span><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 15 6-6 6 6"/></svg></button><div class="collapse" id="cp2"><div><div class="panel-body">'+sl('Texture',-100,100,0,0,'signed',1,'',True)+sl('Clarity',-100,100,0,0,'signed',1,'',True)+'</div></div></div></div></div></div>',dcls='')],
- 'Keep chevron direction consistent: up = open.','Mix rotation conventions (panel vs fold chevrons differ today).'))
-C.append(comp('c-module','Molecule','Module card (inferred)','A darktable module: power, title, reset, menu, body.',[('States','on, off (title <code>--text-3</code>, sliders disabled), fresh (1.2s flash)'),('A11y','Reset and menu icons are about 20px (cleanup #9).'),('Source','ModuleCard.tsx; styles.css:3134-3156')],
- [ex('Toggle power, reset values','<div class="module-card" style="width:300px"><div class="module-card-head"><button class="module-power" aria-label="Turn module off" aria-pressed="true">'+IC['power']+'</button><button class="module-card-title" data-collapse="mc1" aria-expanded="true">color balance rgb</button><span class="module-card-tag">2</span><button class="module-card-reset" aria-label="Reset module" data-reset-scope=".module-card">'+IC['reset']+'</button></div><div class="collapse open" id="mc1"><div><div class="module-card-body">'+sl('vibrance',-100,100,20,0,'pct')+sl('contrast',-100,100,-10,0,'pct')+'</div></div></div></div>',dcls='on-card')],
- 'Label icon buttons and make them 24px.','Remove a module silently; offer undo.'))
+ [ex('Basic · Presence · Texture and Clarity',presence_panel(),'stack')],
+ 'Fold Basic and Presence independently. Use button, aria-expanded and aria-controls as a keyboard recommendation.',
+ 'Texture in Presence is seen in capture 13. Clarity and mask Color Grading are inferred. Section.group is unused. Subcard heads are captions without fold actions.'))
+MODULE_COPY = {
+    'dialogs.moduleOrder.title': 'Module order',
+    'fields.addModule.alreadyOn': "already on this photo; the card's ... menu adds another instance",
+    'fields.addModule.button': 'Add a module to {group}',
+    'fields.addModule.buttonLabel': 'Add module',
+    'fields.addModule.darktableModules': 'darktable modules',
+    'fields.advanced.noModules': 'No darktable modules yet',
+    'fields.advanced.notApplicable': 'darktable cannot apply this module to this photo',
+    'fields.advanced.openPhoto': 'Open a photo to add modules',
+    'fields.advanced.search': 'Search modules',
+    'fields.family.moduleFor': 'Module for {label}',
+    'fields.family.switch': 'Switch {label}',
+    'fields.instance.cannotDeleteFirst': "the first instance, which Simple's sliders show, can be switched off but not deleted",
+    'fields.instance.delete': 'Delete',
+    'fields.instance.duplicate': 'Duplicate',
+    'fields.instance.first': "already the first of this module's instances",
+    'fields.instance.instances': 'Instances',
+    'fields.instance.instancesOf': 'Instances of {name}',
+    'fields.instance.last': "already the last of this module's instances",
+    'fields.instance.moveDown': 'Move down in the pipe',
+    'fields.instance.moveUp': 'Move up in the pipe',
+    'fields.instance.new': 'New instance',
+    'fields.instance.rename': 'Rename…',
+    'fields.module.hidden': 'hidden',
+    'fields.module.hiddenHint': 'Hidden in Preferences > Modules; this photo uses it, so its card stays',
+    'fields.module.onOff': '{name} on or off',
+    'fields.module.reset': 'Reset {name}',
+    'fields.module.resetHint': "Reset to darktable's defaults",
+    'fields.module.simple': 'Simple',
+    'fields.module.simpleHint': "Simple's sliders also edit this module",
+    'fields.preset.duplicate': 'A preset with this name already exists for this module.',
+    'fields.preset.for': 'Presets for {name}',
+    'fields.preset.import': 'Import darktable preset…',
+    'fields.preset.saveNew': 'Save new preset…',
+    'fields.preset.title': 'Module presets',
+}
+
+def module_text(key, **values):
+    return html.escape(MODULE_COPY[key].format(**values))
+
+MODULE_ICONS = {
+    'order': '<path d="M7 4v16M4 7l3-3 3 3M4 17l3 3 3-3"/><path d="M14 8h7M14 12h7M14 16h7"/>',
+    'add': '<path d="M5 12h14M12 5v14"/>',
+    'presets': '<path d="M15 12H3M17 18H3M21 6H3"/>',
+    'reset': '<path d="M3 12a9 9 0 1 1 9 9 9.75 9.75 0 0 1-6.74-2.74L3 15"/><path d="M3 21v-6h6"/>',
+    'instances': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    'family': '<path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4"/>',
+}
+
+def module_menu(id, label, title, icon, rows, cls='module-card-menu'):
+    return (f'<button type="button" class="{cls}" data-menu="{id}" aria-controls="{id}" aria-expanded="false" '
+            f'aria-haspopup="menu" aria-label="{label}" title="{title}">{outline(MODULE_ICONS[icon])}'
+            + (module_text('fields.addModule.buttonLabel') if icon == 'add' else '')
+            + f'</button><div id="{id}" class="context-menu module-menu" role="menu" hidden>'
+            f'<div class="menu-label" role="presentation">{title}</div>{rows}</div>')
+
+def module_option(label, role='menuitem', checked=False, why='', attrs=''):
+    state = '' if role == 'menuitem' else f' aria-checked="{str(checked).lower()}"'
+    checkmark = '✓' if checked else ''
+    disabled = f' disabled title="{why}"' if why else ''
+    return (f'<button class="hinted" type="button" role="{role}"{state}{disabled} {attrs}>'
+            f'<span class="check" aria-hidden="true">{checkmark}</span><span class="name">{label}</span></button>')
+
+def module_card(id, name, settings, *, shown=True, enabled=True, opened=False, simple=False,
+                hidden_module=False, family=False, unavailable=''):
+    safe_name = html.escape(name)
+    presets = module_text('fields.preset.title')
+    preset_rows = ''.join(module_option(module_text(key),attrs=f'data-preset="{kind}"')
+                          for key,kind in [('fields.preset.import','import'),('fields.preset.saveNew','save')])
+    instances = module_text('fields.instance.instances')
+    instance_rows = ''.join(module_option(module_text('fields.instance.'+key),
+                              why=module_text(reason) if reason else '',attrs=f'data-instance-action="{action}"')
+                              for key,action,reason in [
+        ('new','new',''),('duplicate','duplicate',''),('rename','rename',''),
+        ('moveUp','up','fields.instance.first'),('moveDown','down','fields.instance.last'),
+        ('delete','delete','fields.instance.cannotDeleteFirst')])
+    families = ''
+    if family:
+        label = 'Tone mapper'
+        choices = module_option('AgX','menuitemradio',True,attrs='data-family-option="agx"')
+        choices += module_option('Sigmoid','menuitemradio',attrs='data-family-option="sigmoid"')
+        families = module_menu(id+'-family',module_text('fields.family.switch',label=label),
+                               module_text('fields.family.moduleFor',label=label),'family',choices)
+    tags = ''.join(f'<span class="module-card-tag" title="{module_text(key+"Hint")}">{module_text(key)}</span>'
+                   for use,key in [(hidden_module,'fields.module.hidden'),(simple,'fields.module.simple')] if use)
+    setting_names = html.escape('|'.join(label for label,*_ in settings))
+    sliders = ''.join(sl(label,low,high,value,default,style,step)
+                      for label,low,high,value,default,style,step in settings)
+    body = f'<div class="collapse{" open" if opened else ""}" id="{id}-body"><div><div class="module-card-body">{sliders}</div></div></div>'
+    return (f'<div id="{id}" class="module-card{"" if enabled else " off"}" data-module-name="{safe_name}" '
+            f'data-module-settings="{setting_names}" {"hidden" if not shown else ""}>'
+            f'<div class="module-card-head"><input class="switch" type="checkbox" aria-label="{module_text("fields.module.onOff",name=name)}"'
+            + (' checked' if enabled else '') + (f' disabled title="{unavailable}"' if unavailable else '')
+            + f'><span class="module-card-title">{safe_name}</span>{families}{tags}'
+            + module_menu(id+'-presets',module_text('fields.preset.for',name=name),presets,'presets',preset_rows)
+            + f'<button type="button" class="module-card-reset" data-reset-scope=".module-card" title="{module_text("fields.module.resetHint")}" '
+              f'aria-label="{module_text("fields.module.reset",name=name)}">{outline(MODULE_ICONS["reset"])}</button>'
+            + module_menu(id+'-instances',module_text('fields.instance.instancesOf',name=name),instances,'instances',instance_rows)
+            + f'<button class="module-card-fold" type="button" data-collapse="{id}-body" aria-expanded="{str(opened).lower()}" '
+              f'aria-controls="{id}-body" aria-label="{safe_name}">{CH if opened else CH.replace("chevron open","chevron")}</button>'
+            + '</div>'+body+'</div>')
+
+MODULE_GROUPS = [
+    ('Basic', [('exposure','Exposure', [('Exposure',-5,5,0.35,0,'ev',0.01),
+                                        ('Black level correction',-0.1,0.1,0,0,'ev',0.001)]),
+               ('tone-equalizer','Tone equalizer',[('Exposure',-4,4,0,0,'ev',0.01)]),
+               ('white-balance','White balance',[('Temperature',2000,15000,5000,5000,'kelvin',100)]),
+               ('color-calibration','Color calibration',[('Input saturation',-100,100,0,0,'pct',1)])]),
+    ('Tone Curve',[('agx','AgX',[('Exposure',-4,4,0,0,'ev',0.01),('Contrast',0,200,100,100,'pct',1)]),
+                   ('tone-curve','Tone curve',[('Contrast',0,200,100,100,'pct',1)])]),
+    ('HSL / Color',[('color-zones','Color zones',[('Saturation',-100,100,0,0,'pct',1)])]),
+    ('B&W',[('monochrome','Monochrome',[('Highlights',0,100,0,0,'pct',1)])]),
+    ('Color Grading',[]),
+    ('Detail',[('diffuse','Diffuse or sharpen',[('Iterations',1,20,1,1,'int',1)]),
+               ('sharpen','Sharpen',[('Radius',0,12,2,2,'ev',0.01)])]),
+    ('Lens Corrections',[('lens','Lens correction',[('Scale',50,200,100,100,'pct',1)])]),
+    ('Transform',[('rotate','Rotate and perspective',[('Rotation',-180,180,0,0,'ev',0.01)])]),
+    ('Effects',[('bloom','Bloom',[('Strength',0,100,25,25,'pct',1),('Exposure',0,100,0,0,'pct',1)]),
+                ('grain','Grain',[('Strength',0,100,25,25,'pct',1)])]),
+    ('Technical',[('raw-point','Raw black/white point',[('White point',0,65535,16383,16383,'int',1)])]),
+]
+
+def module_order_tool(photo=True):
+    order = module_text('dialogs.moduleOrder.title')
+    disabled = '' if photo else ' disabled'
+    return (f'<button type="button" class="tool" title="{order}" aria-label="{order}" data-dialog="audit-order"{disabled}>'
+            f'{outline(MODULE_ICONS["order"])}</button>')
+
+def advanced():
+    groups = []
+    for i,(group,modules) in enumerate(MODULE_GROUPS):
+        group_id = f'adv-group-{i}'
+        opened = group in ('Basic','Color Grading')
+        choices, cards = [], []
+        safe_group = html.escape(group)
+        for key,name,settings in modules:
+            id = f'adv-{key}'
+            on_photo = key in ('exposure','tone-equalizer')
+            unavailable = module_text('fields.advanced.notApplicable') if key == 'raw-point' else ''
+            disabled_reason = module_text('fields.addModule.alreadyOn') if on_photo else unavailable
+            choices.append(module_option(html.escape(name),'menuitemcheckbox',on_photo,disabled_reason,
+                           f'data-add-module="{id}" data-group-title="{safe_group}" data-unavailable="{unavailable}" '
+                           f'data-shown-hint="{module_text("fields.addModule.alreadyOn")}"'))
+            cards.append(module_card(id,name,settings,shown=on_photo,enabled=key!='tone-equalizer',
+                         opened=key=='exposure',simple=key=='exposure',family=key=='agx',unavailable=unavailable))
+        content = ''.join(cards)
+        if choices:
+            content += '<div class="add-module">'+module_menu(group_id+'-add',module_text('fields.addModule.button',group=group),
+                module_text('fields.addModule.darktableModules'),'add',''.join(choices),'add-module-button')+'</div>'
+        else:
+            content += f'<div class="advanced-empty">{module_text("fields.advanced.noModules")}</div>'
+        groups.append(f'<section class="panel adjust"><button class="panel-title" type="button" data-collapse="{group_id}" '
+                      f'data-group="advanced-groups" aria-controls="{group_id}" aria-expanded="{str(opened).lower()}">'
+                      f'<span>{safe_group}</span>{CH if opened else CH.replace("chevron open","chevron")}</button>'
+                      f'<div class="collapse{" open" if opened else ""}" id="{group_id}"><div><div class="panel-body">{content}</div></div></div></section>')
+    title = module_text('fields.advanced.search')
+    search = (f'<div class="advanced-search"><input class="field" type="search" role="combobox" aria-label="{title}" placeholder="{title}" '
+              f'aria-autocomplete="list" aria-expanded="false" aria-controls="advanced-search-results" spellcheck="false">'
+              + module_order_tool() +
+              '<div id="advanced-search-results" class="context-menu module-menu advanced-search-results" role="listbox" hidden></div></div>')
+    return ('<div class="advanced-stack" data-advanced><div class="panel-head"><h1>Adjustments</h1></div>'
+            +search+''.join(groups)+'</div>')
+
+C.append(comp('c-module','Molecule','Module card (source only)','A darktable module with a switch, fold button, and module actions.',
+ [('States','On, off, folded, and a 1.2s highlight when revealed. Hidden and Simple are the only tags.'),
+  ('Accessibility','A fold button with aria-expanded and aria-controls is recommended here. The app uses a clickable head.'),
+  ('Source','ModuleCard.tsx, PresetMenu.tsx, InstanceMenu.tsx, FamilySwitch.tsx; styles.css:3140–3164')],
+ [ex('Expanded module with a switch and actions','<div class="module-specimen">'+module_card(
+     'mc-balance','color balance rgb',[('Vibrance',-100,100,20,0,'pct',1),('Contrast',-100,100,-10,0,'pct',1)],
+     opened=True,hidden_module=True)+'</div>',dcls='on-card')],
+ 'Use the Instances menu to change the order of instances.','Add a drag handle or a modified badge.',seen='source only'))
 C.append(comp('c-pref','Molecule','Preferences row and card','Setting name and hint on the left, control on the right.',[('Copy','Label Sentence case; summary one sentence with a period; hint lowercase, no period (two styles, cleanup #10).'),('A11y','Hints use <code>--text-3</code>: 3.09:1 on card (cleanup #2).'),('Source','PrefsUI.tsx PrefRow; styles.css:2480-2498')],
  [ex('Rows','<div class="pref-card" style="width:100%;max-width:560px"><h4>Editing</h4><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Editing mode</span><span class="pref-hint">Simple sliders, or darktable’s modules.</span></div><div class="pref-control"><div class="segmented small" data-single style="width:150px"><button class="active" aria-pressed="true">Simple</button><button aria-pressed="false">Advanced</button></div></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Language</span><span class="pref-hint">interface language; takes effect when Immage next starts</span></div><div class="pref-control"><select class="select" aria-label="Language"><option>System default</option></select></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Include subfolders</span></div><div class="pref-control"><input type="checkbox" class="switch" aria-label="Include subfolders"></div></div></div>','stack','on-panel')],
  'One control per row; hint explains the effect.','Put two unrelated controls in one row.'))
@@ -335,6 +811,16 @@ def panel(title, body):
     return f'<section class="panel-example"><h3>{title}</h3>{body}</section>'
 
 def component(id, level, title, purpose, demo, label='Try the controls', seen='seen in audit captures'):
+    if id in ('c-folder-tree','c-accordion'):
+        return comp(id, level, title, purpose, [], [ex(label,demo,'stack','on-panel')],
+                    'Use the separate Add folder action below the tree to add a root.', 'The selected-day plus is an owner-observed variant with an inferred demo action.',
+                    seen='card seen · expanded, leaf and hover from source')
+    if id == 'c-advanced':
+        disabled = '<div class="advanced-search">' + module_order_tool(photo=False) + '</div>'
+        return comp(id, level, title, purpose, [], [ex(label,demo,'stack','on-panel'),
+                    ex('Module order with no photo open (source only)',disabled,dcls='on-panel')],
+                    'Group modules under their adjustment panels.', 'Reorder from the stack.',
+                    seen='stack seen · module cards from source')
     return comp(id, level, title, purpose, [], [ex(label,demo,'stack','on-panel')],
                 'Keep labels with their controls.', 'Use selection color as the only state cue.', seen=seen)
 
@@ -345,21 +831,49 @@ def grid():
         cells.append(f'<div>{thumb(i,"active" if i==1 else "")}<div class="grid-rating">{rating}' + tool('Pick','⚐','data-toggle aria-pressed="false"') + '</div></div>')
     return '<div class="grid-example" data-thumbs>' + ''.join(cells) + '</div>'
 
+MASK_ICONS = {
+    'subject': '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" /> <circle cx="12" cy="9.5" r="2.3" fill="currentColor" /><path d="M7.8 17c.6-2.3 2.2-3.5 4.2-3.5s3.6 1.2 4.2 3.5" fill="currentColor" />',
+    'sky': '<path d="M3.5 17.5h17" /><path d="M6 20.5h12" /> <path d="M7.5 13.5a3.2 3.2 0 0 1 .7-6.3 4.4 4.4 0 0 1 8.4 1.2 2.6 2.6 0 0 1-.1 5.1z" />',
+    'people': '<circle cx="9" cy="8" r="2.6" /><path d="M3.8 19c.5-3.2 2.5-5 5.2-5s4.7 1.8 5.2 5" /> <circle cx="16.5" cy="8.8" r="2.1" /><path d="M15.6 13.2c.3 0 .6-.1.9-.1 2.2 0 3.9 1.5 4.3 4.4" />',
+    'landscape': '<path d="M2.5 19.5l6-9 4 6 2.5-3.5 6.5 6.5z" /><circle cx="17" cy="6.5" r="2" />',
+    'background': '<rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" fill-opacity="0.45" /> <circle cx="12" cy="10" r="2.6" fill="#181818" stroke="none" /> <path d="M7.5 18.5c.6-2.6 2.3-4 4.5-4s3.9 1.4 4.5 4z" fill="#181818" stroke="none" />',
+    'brush': '<path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L12 15.6 8.4 12z" /> <path d="M8.4 12c-2.3 0-3.9 1.6-3.9 3.9 0 1.6-.7 2.7-2 3.6 4.4.6 8.2-.4 9.5-3.9z" />',
+    'gradient': '<defs><linearGradient id="mt-lg" x1="0%" y1="0%" x2="0%" y2="100%"> <stop offset="0" stop-color="currentColor" stop-opacity="0.9" /> <stop offset="1" stop-color="currentColor" stop-opacity="0" /></linearGradient></defs> <rect x="4" y="4" width="16" height="16" rx="2.5" fill="url(#mt-lg)" />',
+    'ellipse': '<defs><radialGradient id="mt-rg"> <stop offset="0" stop-color="currentColor" stop-opacity="0.95" /> <stop offset="1" stop-color="currentColor" stop-opacity="0" /></radialGradient></defs> <circle cx="12" cy="12" r="8.5" fill="url(#mt-rg)" /><circle cx="12" cy="12" r="8.5" />',
+    'color': '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.4-2l-.4-1a1.7 1.7 0 0 1 1.6-2.3H17a4 4 0 0 0 4-4c0-4.9-4-8.7-9-8.7z" /> <circle cx="7.5" cy="11" r="1.2" fill="currentColor" /><circle cx="10.5" cy="7" r="1.2" fill="currentColor" /> <circle cx="15.5" cy="7.5" r="1.2" fill="currentColor" />',
+    'object': '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" /> <path d="M10 9.5l6.5 2.6-2.8 1.1-1.1 2.8z" fill="currentColor" />',
+    'depth': '<path d="M3 17.5l5-3h13l-5 3z" /><path d="M5 12.5l4-2.4h10.5l-4 2.4z" opacity="0.75" /> <path d="M7 7.6l3-1.8h8l-3 1.8z" opacity="0.5" />',
+    'parametric': '<path d="M3 8h18M3 16h18" /><path d="M7 5l2 3H5zM15 5l2 3h-4z" fill="currentColor" /> <path d="M5 19l2-3 2 3zM17 19l2-3 2 3z" />',
+    'luminance': '<circle cx="12" cy="12" r="4" /> <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" />',
+}
+
 MASK_GROUPS = [
-    ('AI', [('✧','Subject',''),('☀','Sky',''),('▣','Background',''),('♙','People',''),('△','Landscape',''),('⌖','Select Object','')]),
-    ('Shapes', [('✎','Brush','K'),('▧','Linear Gradient','M'),('◉','Radial Gradient','⇧M')]),
-    ('Ranges', [('◇','Color Range','⌥C'),('☼','Luminance Range','⌥O'),('▤','Parametric',''),('◫','Depth Range','')]),
+    ('AI',[('subject','Subject',''),('sky','Sky',''),('background','Background',''),('people','People',''),
+           ('landscape','Landscape',''),('object','Select Object','')]),
+    ('Shapes',[('brush','Brush','K'),('gradient','Linear Gradient','M'),('ellipse','Radial Gradient','⇧M')]),
+    ('Ranges',[('color','Color Range','⇧J'),('luminance','Luminance Range','⇧Q'),('parametric','Parametric',''),('depth','Depth Range','')]),
 ]
+LANDSCAPE = ('Sky','Water','Vegetation','Mountains','Natural Ground','Architecture','Artificial Ground')
 
 def masks(id):
-    groups = []
-    for name, items in MASK_GROUPS:
-        groups.append(f'<div class="menu-label" role="presentation">{name}</div>')
-        groups.extend(f'<button class="hinted" role="menuitem" data-mask-type="{label}"><span aria-hidden="true">{glyph}</span>'
-                      f'<span class="name">{label}</span><span class="hint">{key}</span></button>' for glyph,label,key in items)
-    return panel('Masks',f'<div class="mask-picker"><button class="btn small" data-menu="{id}" aria-haspopup="menu" aria-expanded="false">'
-        f'<span class="mask-add">+</span> Create New Mask</button><div class="context-menu mask-menu" id="{id}" role="menu" hidden>'
-        + ''.join(groups) + '</div></div><div class="mask-list" data-mask-list></div>')
+    rows = []
+    for group, items in MASK_GROUPS:
+        rows.append(f'<div class="tool-kind" role="presentation">{group}</div>')
+        for key, label, hint in items:
+            ai = ' ai' if group == 'AI' or key == 'depth' else ''
+            icon = outline(MASK_ICONS[key].replace('mt-lg',f'{id}-lg').replace('mt-rg',f'{id}-rg'),1.7)
+            shortcut = f'<span class="key">{hint}</span>' if hint else ''
+            if key == 'landscape':
+                rows.append(f'<button class="mask-option{ai}" role="menuitem" data-mask-landscape aria-expanded="false" '
+                            f'aria-controls="{id}-landscape">{icon}<span>{label}</span><span class="more" aria-hidden="true">▸</span></button>')
+                rows.append(f'<div id="{id}-landscape" role="group" aria-label="Landscape" hidden>' + ''.join(
+                    f'<button class="mask-option ai sub-item" role="menuitem" data-mask-type="{name}">{name}</button>' for name in LANDSCAPE) + '</div>')
+            else:
+                rows.append(f'<button class="mask-option{ai}" role="menuitem" data-mask-type="{label}">{icon}<span>{label}</span>{shortcut}</button>')
+    plus = outline('<path d="M12 6v12M6 12h12"/>',2.2)
+    return panel('Masks',f'<div class="mask-picker"><button class="create-mask" data-menu="{id}" aria-haspopup="menu" aria-expanded="false" aria-controls="{id}">'
+        f'<span class="plus">{plus}</span>Create New Mask</button><div class="context-menu mask-menu" id="{id}" role="menu" hidden>'
+        + ''.join(rows) + '</div></div><div class="mask-list" data-mask-list></div>')
 
 def find():
     return panel('Find','<div data-find><input type="search" class="field find-field" aria-label="Find photos" placeholder="File name, such as IMG_2043">'
@@ -487,16 +1001,6 @@ def printing():
         + accordion('print-layout','Layout',segments(['Single Photo','Cells'],attrs='aria-label="Print layout"')+sl('Margin',0,50,12,12),True)
         + '<div>'+button('Print...','Print preview ready.')+'<output></output></div>')
 
-def advanced():
-    groups = [
-        ('Basic','Exposure'),('Tone Curve','Tone Equalizer'),('HSL / Color','Color Zones'),
-        ('B&W','Monochrome'),('Color Grading','Color Balance RGB'),('Detail','Diffuse or Sharpen'),
-        ('Lens Corrections','Lens Correction'),('Transform','Rotate and Perspective'),('Effects','Bloom'),('Technical','Raw Black/White Point'),
-    ]
-    return panel('Adjustments','<div data-advanced><input class="field find-field" type="search" placeholder="Search modules" aria-label="Search modules">'
-        + ''.join(accordion(f'adv{i}',label,'<div class="advanced-module-list"></div><details><summary>+ Add module</summary>'
-            + f'<button class="btn small" data-add-module="{module}">{module}</button></details>',i==0)
-            for i,(label,module) in enumerate(groups))+'<output></output></div>')
 
 HELP = ('<details class="help-example"><summary aria-label="About preview quality">?</summary><div class="help-popover">'
         '<strong>Preview quality</strong><p>Choose how much detail to render while you edit. A smaller preview can improve responsiveness.</p>'
@@ -504,9 +1008,8 @@ HELP = ('<details class="help-example"><summary aria-label="About preview qualit
 
 AUDIT_MOLECULES = [
     ('c-navigator','Navigator','Change the preview zoom.',navigator('nav-demo')),
-    ('c-accordion','Accordion with actions','Expand a group or use its separate action.',accordion('acc-demo','Folders',folders('acc-folders'),True,
-        tool('Refresh folders','reset','data-demo-message="Folders refreshed."')+'<output></output>')),
-    ('c-folder-tree','Folder tree','Expand a folder, select a child, or add a sample folder.',folders('tree-demo')),
+    ('c-accordion','Accordion with actions','Fold the Folders card or refresh its listing.',folders('acc-folders')),
+    ('c-folder-tree','Folder tree','Three levels demonstrate the folder row anatomy. The expanded example, leaf and hover states come from source. APG tree keyboard support is recommended here; the app has no arrow-key tree navigation. Use the arrow keys, Home or End, type a folder name, and press Enter or Space to select. Delete removes a demo row.',folders('tree-demo')),
     ('c-mask-menu','Grouped mask menu','Open the picker and choose from AI, Shapes, or Ranges.',masks('mask-picker-demo')),
     ('c-grid-thumb','Grid thumbnail and rating row','Select a tile or mark it below its thumbnail.',grid()),
     ('c-help-popover','Help popover','Open a short explanation from Preferences.',HELP),
@@ -532,7 +1035,7 @@ AUDIT_ORGANISMS = [
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
     ('c-collections','Collections empty state','Show where a saved Find filter appears.',
         accordion('collections-demo','Collections','Save a filter from Find to see it here.',True)),
-    ('c-advanced','Advanced module stack','Search the grouped accordion and add an entry. Individual module cards are inferred.',advanced()),
+    ('c-advanced','Advanced module stack','The ten group cards, search row, Module order tool, and empty group are seen in capture 56. Module cards, Add module, and search results are source only. The keyboard-operable folds are recommended. Use the Module Order dialog to reorder the pipe.',advanced()),
 ]
 PATTERN_EXAMPLES = [
     ('Viewer error strip','<div class="viewer-error" role="status"><strong>Preview unavailable</strong><span>Immage couldn’t open this photo.</span></div>'),
@@ -615,7 +1118,7 @@ def support():
 
 def order():
     names = ('Raw preparation','White Balance','Exposure','Tone Curve','Color Balance RGB','Output Color Profile')
-    return dialog('audit-order','Module Order','Apply',
+    return dialog('audit-order',module_text('dialogs.moduleOrder.title'),'Apply',
         '<p>Adjust the order in which modules process the photo.</p><ol class="order-demo">'
         + ''.join(f'<li class="shortcut-row"><span>{name}</span>'
             + ('<span>Locked</span>' if i in (0,5) else f'<div class="sample-actions"><button class="btn small" data-order="up" aria-label="Move {name} up">↑</button>'
@@ -706,16 +1209,19 @@ F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead
 <h3>Z-index and layout</h3><p>Overlay 5 · local tooltip 10 · drawer 30 · chrome 40 · menu 60 · modal 70 · tour 100 · drop target 110 · select menu 1000 · help tip 10000. Window grid 300 · 8 · 1fr · 8 · 360px. No media-query breakpoints; container queries at 220px (navigator) and 1020 / 775 / 550px (bottom toolbar).</p></section>'''
 COV='''<section id="coverage"><h2 class="ds-h2">Seen vs inferred</h2>
 <p><b>Seen in Immage 0.49.1 audit captures.</b> Dark, Light and Darktable Grey themes. Editor and Library shells, Navigator, Folders, Collections, Find, grid culling, filmstrip, toolbar, Metadata, History, Basic adjustments, Tone Curve Point and Parametric, and the Advanced stack. Masks, Crop, Heal, Zone System, Film Simulation loading, Film Negative and Print. All eight Preferences tabs, the Preferences help popover, and the seven-step tour with spotlight and callouts.</p>
+<p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin cards and Add Plugin menu, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
+<p><b>Folder tree.</b> Default, selected and collapsed rows are seen. Expanded, leaf and hover styling is from source. Selected day-row plus: seen in the app by the owner, not located in the source. Its styling and New Folder demo action are inferred. A fresh installed build showed only the Remove from List × on hover.</p>
 <p><b>Seen dialogs.</b> Export, Rename, Capture Time, HDR Merge, Panorama Merge, Denoise, Backup, Keyboard Shortcuts, Support Bundle, Copy Settings, Module Order, Performance tuner, and the Film Negative warning. Move uses a native picker outside the browser example scope.</p>
 <p><b>Inferred.</b> Update banner, Film Simulation controls beyond loading, Reset Photos confirmation, expanded Keywording, toasts, toolbar tooltips, per-control focus states, individual module cards, Windows menubar, number field, color wheel, keyword chips, curve RGB channels, and preset and film tiles.</p></section>'''
 page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Immage design system</title>
 <link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/site.css"><link rel="stylesheet" href="css/proposed.css"></head>
 <body class="ds"><a class="ds-skip btn" href="#main">Skip to content</a><span id="ds-probe" hidden></span>
-<header class="ds-top"><span class="brand">Immage design system<small>v0.49.1 audit</small></span><span class="spacer"></span><label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label><label><input type="checkbox" class="switch" data-proposed-toggle> Preview fixes</label></header>
+<header class="ds-top"><span class="brand">Immage design system<small>v0.49.1 audit</small></span><span class="spacer"></span><label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label>{preview_controls('header')}</header>
+<div class="ds-proposed-banner" data-proposed-banner hidden><span role="status" aria-live="polite" data-proposed-status></span><button class="btn small" type="button" data-proposed-mode="current" data-proposed-dismiss>Show current app</button></div>
 <nav class="ds-side" aria-label="Contents">{toc}</nav>
-<main class="ds-main" id="main"><section id="overview"><h1 class="ds-h1">Immage design system</h1><p class="lead">A working inventory of Immage's interface, built from <code>app/src</code> for prototyping before changing the app. Components look the way the app draws them today. Turn on <b>Preview fixes</b> to see the cleanup proposals applied. Examples sit next to their HTML and work from disk. Controls use sample data.</p><p class="lead">See <code>inventory.md</code> for the source map.</p></section>
+<main class="ds-main" id="main"><section id="overview"><h1 class="ds-h1">Immage design system</h1><p class="lead">A working inventory of Immage's interface, built from <code>app/src</code> for prototyping before changing the app. Components look the way the app draws them today. Choose <b>Proposed fixes</b> to preview the cleanup list. Examples sit next to their HTML and work from disk. Controls use sample data.</p><p class="lead">See <code>inventory.md</code> for the source map.</p></section>
 {F}<section id="atoms"><h2 class="ds-h2">Atoms</h2></section>{atoms}<section id="molecules"><h2 class="ds-h2">Molecules</h2></section>{mols}<section id="organisms"><h2 class="ds-h2">Organisms</h2></section>{orgs}{P}
-<section id="cleanup"><h2 class="ds-h2">Cleanup list (ranked)</h2><p class="lead">Ranked by how many screens and users each one touches. Ratios measured on the Dark theme unless noted.</p>{cl}</section>{COV}</main>
+<section id="cleanup"><h2 class="ds-h2">Cleanup list (ranked)</h2>{preview_controls('cleanup')}<p class="lead">Ranked by how many screens and users each one touches. Ratios measured on the Dark theme unless noted.</p>{cl}</section>{COV}</main>
 <script src="js/themes.js"></script><script src="js/components.js"></script><script src="js/site.js"></script></body></html>'''
 out=sys.argv[1] if len(sys.argv)>1 else D+'index.html'
 open(out,'w').write(page)

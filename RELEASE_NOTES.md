@@ -10,7 +10,9 @@ Improvements
 - **Design system:** Preview the editor, Library, Preferences, tour, and
   dialog layouts with interactive examples in Dark, Light, and Darktable Grey.
   Try the seven-step Film Negative workflow and choose any of the eight
-  Preferences themes with the arrow keys.
+  Preferences themes with the arrow keys. Explore the updated folder tree,
+  mask menu, connection panes, and Advanced module stack. Switch between Current app and Proposed
+  fixes to compare the audit styles.
 
 ## 0.49.1
 
