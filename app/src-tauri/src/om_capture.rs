@@ -256,8 +256,11 @@ impl Camera {
                     return Err(protocol());
                 }
                 let values = data[4..]
-                    .chunks_exact(4)
-                    .map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .copied()
+                    .map(u32::from_le_bytes);
                 if format == 0 {
                     handles.extend(values);
                 } else {
@@ -283,14 +286,17 @@ impl Camera {
     }
 }
 
-fn ptp_string<'a>(data: &mut &'a [u8]) -> io::Result<String> {
+fn ptp_string(data: &mut &[u8]) -> io::Result<String> {
     let (&units, tail) = data.split_first().ok_or_else(protocol)?;
     let length = usize::from(units) * 2;
     let text = tail.get(..length).ok_or_else(protocol)?;
     *data = &tail[length..];
     let units = text
-        .chunks_exact(2)
-        .map(|bytes| u16::from_le_bytes(bytes.try_into().unwrap()));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_le_bytes);
     Ok(char::decode_utf16(units)
         .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect::<String>()
@@ -509,7 +515,6 @@ fn connection_settings(
     Ok((SocketAddr::from((address, 15740)), identity))
 }
 
-#[path = "om_preview.rs"]
 pub(crate) mod preview;
 
 #[tauri::command]
