@@ -108,3 +108,36 @@
 
   color-scheme: dark;
 }
+
+/* Non-Dark themes derive the editor chrome from their palette. */
+:root[data-theme]:not([data-theme="dark"]) {
+  --ui-foreground: var(--text);
+  --ui-accent-e6e6e6: var(--accent);
+  --ui-border-000000: var(--border);
+  --ui-border-3a3a3a: var(--border);
+  --ui-border-444444: var(--border);
+  --ui-border-4a4a4a: var(--border);
+  --ui-border-8a8a8a: var(--border);
+  --ui-focus-9a9a9a: var(--focus);
+  --ui-focus-f2f2f2: var(--focus);
+  --ui-focus-f5f5f5: var(--focus);
+  --ui-hover-5a5a5a: var(--hover);
+  --ui-hover-9a9a9a: var(--hover);
+  --ui-inset-242424: var(--inset);
+  --ui-inset-282828: var(--inset);
+  --ui-inset-2c2c2c: var(--inset);
+  --ui-inset-303030: var(--inset);
+  --ui-inset-353535: var(--inset);
+  --ui-inset-3a3a3a: var(--inset);
+  --ui-panel-1c1c1c: var(--panel);
+  --ui-text-2-bbbbbb: var(--text-2);
+  --ui-text-3-3c3c3c: var(--text-3);
+  --ui-text-3-4a4a4a: var(--text-3);
+  --ui-text-3-4e4e4e: var(--text-3);
+  --ui-text-3-5e5e5e: var(--text-3);
+  --ui-text-dddddd: var(--text);
+  --ui-text-e8e8e8: var(--text);
+  --ui-window-141414: var(--window);
+  --ui-window-161616: var(--window);
+  --ui-window-171717: var(--window);
+}
