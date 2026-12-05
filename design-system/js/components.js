@@ -241,6 +241,33 @@
     d.classList.toggle("revealed", open); b.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
+  on("click", "[data-navigator] button", function (e, b) {
+    var group = b.closest("[data-navigator]"), view = doc.getElementById(group.dataset.navigator);
+    var scales = [0.5, 1, 1.25, 1.6, 2];
+    $(".photo-fake", view).style.transform = "scale(" + scales[$$("button", group).indexOf(b)] + ")";
+  });
+  on("input", "[data-range-percent]", function (e, input) {
+    input.nextElementSibling.value = input.value + "%";
+  });
+  on("click", "[data-shell-panel] button", function (e, b) {
+    var right = b.closest(".right"), library = b.textContent === "Library";
+    $("h1", right).textContent = b.textContent;
+    $("[data-shell-edit]", right).hidden = library;
+    $("[data-shell-library]", right).hidden = !library;
+  });
+  on("click", "[data-thumbs] [data-single-item]", function (e, b) {
+    $$("[data-single-item]", b.closest("[data-thumbs]")).forEach(function (item) {
+      item.classList.toggle("active", item === b);
+      item.setAttribute("aria-pressed", String(item === b));
+    });
+    var shell = b.closest(".shell");
+    if (shell) $(".viewer-file strong", shell).textContent = $(".thumb-name", b).textContent;
+  });
+  on("click", "[data-demo-message]", function (e, b) {
+    var output = b.parentElement.querySelector("output");
+    if (output) output.value = b.dataset.demoMessage;
+  });
+
   /* ---------------- keyword chips ---------------- */
   on("click", ".kw-chip button", function (e, b) { var chips = b.closest(".kw-chips"); b.parentElement.remove(); var f = $(".field", chips.parentElement); if (f) f.focus(); });
   on("keydown", "[data-kw-add]", function (e, f) {

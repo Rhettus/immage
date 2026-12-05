@@ -18,6 +18,82 @@ IC={'sliders':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="current
 CH='<svg class="chevron open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg>'
 def sl(lbl,mn,mx,v,neu,f='int',step=1,cls='',compact=False,glyph=''):
     return f'<div class="slider{" compact" if compact else ""}"><label title="{lbl}"><span>{lbl}</span>{glyph}</label><input type="range" class="{cls}" min="{mn}" max="{mx}" step="{step}" value="{v}" data-neutral="{neu}" data-format="{f}" aria-label="{lbl}"><button type="button" class="value"></button></div>'
+
+def tool(label, glyph, attrs=''):
+    mark = IC.get(glyph, f'<span aria-hidden="true">{glyph}</span>')
+    return f'<button type="button" class="tool" aria-label="{label}" {attrs}>{mark}</button>'
+
+def segments(labels, selected=0, attrs=''):
+    buttons = ''.join(
+        f'<button type="button" class="{"active" if i == selected else ""}" aria-pressed="{str(i == selected).lower()}">{label}</button>'
+        for i, label in enumerate(labels)
+    )
+    return f'<div class="segmented small" role="group" data-single {attrs}>{buttons}</div>'
+
+def accordion(id, title, body, opened=False, actions=''):
+    return (
+        f'<div class="demo-accordion"><div class="accordion-head"><button class="accordion-title" data-collapse="{id}" '
+        f'aria-expanded="{str(opened).lower()}" aria-controls="{id}">{title}<span aria-hidden="true">⌄</span></button>{actions}</div>'
+        f'<div class="collapse{" open" if opened else ""}" id="{id}"><div><div class="accordion-body">{body}</div></div></div></div>'
+    )
+
+def navigator(id):
+    return (
+        '<div class="navigator"><div class="nav-head"><span>Navigator</span>'
+        + segments(['1:2','Fit','Fill','1:1','2:1'], 1, f'aria-label="Navigator zoom" data-navigator="{id}"')
+        + f'</div><div class="nav-image" id="{id}"><div class="photo-fake dusk"></div></div></div>'
+    )
+
+def folders(id):
+    rows = ''.join(
+        f'<details><summary>▱ {name}</summary><label class="folder"><input type="radio" name="{id}"> {child}</label></details>'
+        for name, child in [('Sample Photos','Landscapes'), ('Samples','Studio')]
+    )
+    return rows + '<button class="folder folder-add" data-demo-message="Choose a folder to add.">+ Add folder...</button><output></output>'
+
+def thumb(number, state=''):
+    return (
+        f'<button class="thumb {state}" data-single-item aria-pressed="{str(state == "active").lower()}" aria-label="Sample {number:02d}">'
+        f'<span class="thumb-head"><span class="thumb-name">sample-{number:02d}.tif</span><span class="thumb-type">TIF</span></span>'
+        f'<span class="thumb-image"><span class="pic{" b" if number % 2 == 0 else ""}"></span></span><span class="thumb-foot"></span></button>'
+    )
+
+def shell():
+    toggle = 'data-toggle aria-pressed="false"'
+    left = navigator('shell-nav') + accordion('shell-meta','Metadata','ISO 100 · 24 mm · f/16')
+    left += accordion('shell-kw','Keywording','<p class="note-plain">Expanded controls inferred.</p>')
+    left += accordion('shell-folders','Folders',folders('shell-folder'),True)
+    left += accordion('shell-collections','Collections','Save a filter from Find to see it here.',True)
+    left += accordion('shell-history','History','Original',actions=tool('Reset history','reset','data-demo-message="Original selected."')+'<output></output>')
+    marks = ''.join(tool(f'{i} stars','star',toggle) for i in range(1,6))
+    colors = ''.join(f'<button class="swatch shell-swatch" style="background:var(--label-{color})" aria-label="{color.title()} label" {toggle}></button>' for color in ('red','yellow','green','blue','purple'))
+    views = segments(['▥','▦','▣','▤'],1,'aria-label="Library view"')
+    groups = [
+        [('Import','⇩'),('Library','▥')],
+        [('Adjustments','sliders'),('Crop','crop'),('Masks','◇'),('Heal and Clone','✧'),('Zone System','◉'),('Film Simulation','▤'),('Film Negative','◩'),('Presets','▦')],
+        [('Print','▧'),('Export','⇧')]
+    ]
+    rail = '<span class="rail-sep"></span>'.join(''.join(tool(label,glyph,'data-toggle aria-pressed="true"' if glyph=='sliders' else toggle) for label,glyph in group) for group in groups)
+    rail += '<span class="rail-fill"></span>' + tool('Help','ⓘ',toggle) + tool('Keyboard Shortcuts','⌨',toggle) + tool('Preferences','gear',toggle)
+    return (
+        '<div class="ds-frame tall shell-wrap"><div class="titlebar"><span class="lights"><i></i><i></i><i></i></span>Immage</div>'
+        f'<div class="shell"><div class="left">{left}</div><div class="center">'
+        '<div class="viewer shell-viewer"><div class="viewer-file"><strong>sample-01.tif</strong><span>Sample Photos<br>5184 × 2916</span></div>'
+        '<div class="shell-photo"><div class="photo-fake dusk"></div></div><span class="status viewer-opening">opening…</span></div>'
+        f'<div class="filmstrip" data-thumbs>{thumb(1,"active")}{thumb(2,"selected")}{thumb(3)}</div>'
+        f'<div class="toolbar"><div class="tool-group"><span>Mark</span>{marks}{colors}'
+        + tool('Pick','⚐',toggle) + tool('Reject','ban',toggle)
+        + '</div><div class="shell-zoom"><input type="range" min="10" max="200" value="100" data-range-percent aria-label="Viewer zoom"><output>100%</output></div>'
+        + views + '<button class="tool" data-drawer="drw1" aria-expanded="false" aria-label="Floating filmstrip">⌃</button></div>'
+        f'<div class="strip-slot" id="drw1"><div class="filmstrip">{thumb(4)}</div></div></div>'
+        '<div class="right"><div class="panel-head"><h1>Adjustments</h1>' + tool('Reset adjustments','reset','data-reset-scope=".right"')
+        + '</div><div class="shell-tools">' + segments(['Library','Adjustments'],1,'aria-label="Right panel" data-shell-panel')
+        + '<div data-shell-edit>' + accordion('shell-basic','Basic',sl('Exposure',-5,5,0,0,'ev',0.01)+sl('Highlights',-100,100,-24,0,'signed',glyph='<span aria-hidden="true">⇄</span>'),True)
+        + '</div><div data-shell-library hidden>Find · Culling · Preview</div></div>'
+        + '<div class="right-foot"><button class="btn" data-demo-message="Settings copied.">Copy...</button><button class="btn" disabled>Paste</button>'
+        + '<button class="btn" data-reset-scope=".right">Previous</button><output></output></div></div><div class="rail">'+rail+'</div></div></div>'
+    )
+
 TOK=['window','panel','card','inset','hover','text','text-2','text-3','track','thumb','accent','border','on-accent','focus','error','success','graph-bg','graph-grid']
 sw=''.join(f'<div class="ds-sw"><div class="chip" style="background:var(--{t})"></div><div class="t" data-token="{t}"><b>--{t}</b><span></span></div></div>' for t in TOK)
 fixed=[('x-danger','#ff6b6b','danger, reject'),('x-warn','#f5b041','warn'),('x-note','#d1ad62','note'),('x-good','#7fd18b','good'),('label-red','#e5484d','label'),('label-yellow','#f5c518','label'),('label-green','#46a758','label'),('label-blue','#3e7bfa','label'),('label-purple','#9b5de5','label')]
@@ -81,7 +157,7 @@ C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tab
  [ex('Click or arrow through tabs','<div class="ds-frame" style="background:var(--window);display:grid;place-items:center"><div class="modal prefs" role="dialog" aria-label="Preferences"><nav class="prefs-tabs"><h2>Preferences</h2><div role="tablist" aria-orientation="vertical" style="display:flex;flex-direction:column;gap:2px"><button role="tab" aria-selected="true" aria-controls="pp1">'+IC['gear']+'General</button><button role="tab" aria-selected="false" aria-controls="pp2">'+IC['sliders']+'Plugins</button></div><div class="prefs-about"><span>Immage 0.49.1</span><span>darktable 5.x</span></div></nav><div class="prefs-pane"><div class="prefs-scroll"><div id="pp1" role="tabpanel"><div class="pref-card"><h4>Workspace</h4><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Theme</span><span class="pref-hint">interface colors; applies immediately</span></div><div class="pref-control"><select class="select" data-theme-select aria-label="Theme"></select></div></div></div></div><div id="pp2" role="tabpanel" hidden><p class="prefs-lead">Send photos to external editors with right-click › Edit In. Returned files appear beside their photo, ready to edit.</p><div class="pref-card"><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">PhotoCraft</span><span class="pref-hint">Each selected photo opens as an editable layer in a TIFF or PSB beside the first photo.</span></div><div class="pref-control"><input type="checkbox" class="switch" checked aria-label="PhotoCraft"></div></div></div></div></div><div class="prefs-foot"><span class="prefs-note">changes apply as you make them</span><button class="btn primary">Done</button></div></div></div></div>','stack')],
  'Apply instantly and say so.','Add a second Save button to an instant sheet.'))
 C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip, drawer','Window layout: Library | viewer + filmstrip | Adjustments | rail.',[('Layout','Grid 300 · 8 · 1fr · 8 · 360 (scaled down here), 8px gutters, panels r14 on <code>--window</code>.'),('Behavior','Floating filmstrip drawer slides 0.22s.'),('Source','App.tsx; styles.css:60-88, 590, 753, 1226, 1398')],
- [ex('Toggle the floating filmstrip','<div class="ds-frame tall shell-wrap"><div class="titlebar"><span class="lights"><i></i><i></i><i></i></span>Immage</div><div class="shell"><div class="left"><div class="panel-head"><h1>Library</h1></div><div class="navigator" style="margin:0 10px"><div class="nav-head"><span>Navigator</span></div><div class="nav-image"><div class="photo-fake dusk"></div></div></div><div style="padding:10px"><button class="folder">Helicon Demo</button></div></div><div></div><div class="center"><div class="viewer"><div style="width:70%;aspect-ratio:3/2"><div class="photo-fake dusk"></div></div><span class="status" style="position:absolute;right:12px;bottom:8px">1/20 sec · ƒ/16</span></div><div class="filmstrip"><button class="thumb active" aria-label="Frame 01"><div class="thumb-head"><span class="thumb-name">Frame 01</span><span class="thumb-type">ARW</span></div><div class="thumb-image"><div class="pic"></div></div><div class="thumb-foot"></div></button><button class="thumb selected" aria-label="Frame 02"><div class="thumb-head"><span class="thumb-name">Frame 02</span><span class="thumb-type">ARW</span></div><div class="thumb-image"><div class="pic b"></div></div><div class="thumb-foot"></div></button><button class="thumb rejected" aria-label="Frame 03"><div class="thumb-head"><span class="thumb-name">Frame 03</span><span class="thumb-type">TIF</span></div><div class="thumb-image"><div class="placeholder"></div></div><div class="thumb-foot"></div></button></div><div class="toolbar"><div class="tool-group"><button class="tool" aria-label="1 star">'+IC['star']+'</button><button class="tool" aria-label="Reject">'+IC['ban']+'</button></div><button class="btn small" data-drawer="drw1" aria-expanded="false">Floating filmstrip</button></div><div class="strip-slot" id="drw1"><div class="filmstrip"><button class="thumb" aria-label="Frame 04"><div class="thumb-head"><span class="thumb-name">Frame 04</span></div><div class="thumb-image"><div class="pic"></div></div></button></div></div></div><div></div><div class="right"><div class="panel-head"><h1>Adjustments</h1></div><div style="padding:0 10px;flex:1">'+sl('Exposure',-5,5,0,0,'ev',0.01,'',True)+'</div><div class="right-foot"><button class="btn">Copy…</button><button class="btn" disabled>Paste</button><button class="btn">Previous</button></div></div><div></div><div class="rail"><button class="tool on" aria-label="Adjustments">'+IC['sliders']+'</button><button class="tool" aria-label="Crop">'+IC['crop']+'</button><span class="rail-fill"></span><button class="tool" aria-label="Preferences">'+IC['gear']+'</button></div></div></div>','stack')],
+ [ex('Editor workspace',shell(),'stack')],
  'Keep the photo the brightest thing on screen.','Add chrome color that competes with the image.'))
 C.append(comp('c-banner','Organism','Update banner and tour card','Non-blocking corner notice; onboarding spotlight card.',[('Source','UpdateBanner.tsx, Tour.tsx; styles.css:1078, 1833-1847')],
  [ex('Banner and tour card','<div class="update-banner"><b>Immage 0.50.0 is available</b><p class="note-plain">Restart to update; the current photo is saved first.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Later</button><button class="btn small on">Update</button></div></div><div class="tour-card"><div class="tour-count">3 of 17</div><h3>Adjustments</h3><p>The familiar develop panels. Drag a slider or scroll over it; double-click resets it.</p><div class="tour-foot"><span class="tour-dots"><span></span><span></span><span class="on"></span><span></span></span><button class="btn small">Back</button><button class="btn small on">Next</button></div></div>',dcls='')],
