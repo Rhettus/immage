@@ -15,6 +15,7 @@
     if (!th) return;
     Object.keys(th.colors).forEach(function (k) { root.style.setProperty("--" + k, th.colors[k]); });
     root.style.colorScheme = th.scheme; root.dataset.theme = th.id; root.style.setProperty("color-scheme", th.scheme);
+    $$("select[data-theme-select]").forEach(function (sel) { sel.value = th.id; });
     store.set("ds.theme", th.id);
     doc.dispatchEvent(new CustomEvent("ds:theme"));
   }
@@ -23,7 +24,7 @@
     $$("select[data-theme-select]").forEach(function (sel) {
       (window.IMMAGE_THEMES || []).forEach(function (t) { var o = doc.createElement("option"); o.value = t.id; o.textContent = t.name; sel.appendChild(o); });
       sel.value = store.get("ds.theme") || "dark";
-      sel.addEventListener("change", function () { applyTheme(sel.value); $$("select[data-theme-select]").forEach(function (s) { s.value = sel.value; }); });
+      sel.addEventListener("change", function () { applyTheme(sel.value); });
     });
     applyTheme(store.get("ds.theme") || "dark");
     $$("input[data-proposed-toggle]").forEach(function (cb) {
@@ -175,7 +176,9 @@
   on("keydown", "[data-context]", function (e, el) {
     if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") { var m = doc.getElementById(el.dataset.context), r = el.getBoundingClientRect(); e.preventDefault(); showMenu(m, el, r.left + 20, r.top + 30); }
   });
-  doc.addEventListener("click", function (e) { if (openMenu && !openMenu.contains(e.target)) closeMenu(false); });
+  doc.addEventListener("click", function (e) {
+    if (openMenu && !openMenu.contains(e.target) && !menuOwner.contains(e.target)) closeMenu(false);
+  });
   doc.addEventListener("keydown", function (e) {
     if (!openMenu) return;
     var active = doc.activeElement, menu = active && active.closest(".context-menu") || openMenu, list = items(menu), i = list.indexOf(active);
