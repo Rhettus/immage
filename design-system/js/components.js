@@ -321,8 +321,24 @@
   });
   doc.addEventListener("ds:theme", updatePrefThemes);
   on("change", "[data-pref-theme]", function (e, radio) { if (radio.checked) applyTheme(radio.dataset.prefTheme); });
-  on("click", "[data-reset-segments]", function (e, b) {
-    $$("button", b.previousElementSibling)[1].click();
+  $$("[data-performance-preview]").forEach(function (preview) {
+    var advanced = $(".pref-reveal-body", preview);
+    var reset = $("[data-reset-segments]", preview);
+    var defaults = $$("[data-single]", advanced).map(function (group) {
+      return $("button.active", group);
+    });
+    var switches = $$("input[type=checkbox]", advanced);
+    function updateReset() {
+      reset.disabled = defaults.every(function (button) { return button.classList.contains("active"); }) &&
+        switches.every(function (input) { return input.checked === input.defaultChecked; });
+    }
+    advanced.addEventListener("ds:pick", updateReset);
+    advanced.addEventListener("change", updateReset);
+    reset.addEventListener("click", function () {
+      defaults.forEach(function (button) { button.click(); });
+      switches.forEach(function (input) { input.checked = input.defaultChecked; });
+      updateReset();
+    });
   });
   on("click", "[data-tour-action]", function (e, b) {
     var tour = b.closest("[data-tour]"), layer = $("[data-tour-layer]", tour), steps = $$("[data-tour-step]", tour);
@@ -373,7 +389,9 @@
   }
   on("click", "[data-folder-tree] .folder-row", function (e, row) {
     var item = row.parentElement;
-    if (e.target.closest(".remove")) removeFolder(item);
+    if (e.target.closest(".folder-new")) {
+      $(".folder-status", item.closest("[data-folder-tree]")).textContent = "Add subfolder preview.";
+    } else if (e.target.closest(".remove")) removeFolder(item);
     else if (e.target.closest(".twisty")) {
       focusTreeItem(item);
       toggleFolder(item, item.getAttribute("aria-expanded") === "false");

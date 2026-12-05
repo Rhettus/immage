@@ -136,7 +136,9 @@ Negative example. Select **Film border picked** to unlock the conversion
 steps. In **Preferences**, the Theme row shows all eight themes. Use the arrow
 keys to move through the themes and apply each one as you select it.
 Open **Advanced** under **Performance**, or expand **Global**, **Masks**, and
-**Advanced modules** on the **Modules** tab to see additional settings.
+**Advanced modules** on the **Modules** tab to see additional settings. In the
+Performance example, **Reset** becomes available after you change a setting
+under **Advanced**.
 
 The preview works offline. It uses sample photos represented by CSS gradients.
 Dialogs and controls change the example state in the browser.

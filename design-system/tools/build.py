@@ -86,6 +86,8 @@ def folder_items(nodes, depth=0, parents=()):
                     f'<button class="twisty{" open" if opened else ""}{"" if children else " none"}" type="button" tabindex="-1" aria-label="Toggle {name}">'
                     + outline('<path d="m9 5 7 7-7 7"/>',2.6) + '</button>'
                     + FOLDER_ICON + f'<span class="name">{name}</span>'
+                    + (('<button class="folder-new" type="button" tabindex="-1" aria-label="Add subfolder" title="Add subfolder">'
+                        + outline('<path d="M12 6v12M6 12h12"/>', 2) + '</button>') if depth == 2 else '')
                     + '<button class="remove" type="button" tabindex="-1" aria-label="Remove from List" title="Remove from List">×</button></div>'
                     + (f'<ul role="group"{"" if opened else " hidden"}>{folder_items(children,depth+1,(*parents,name))}</ul>' if children else '')
                     + '</li>')
@@ -207,7 +209,7 @@ PREF_ICONS = [
     '<path d="M4 18a9 9 0 1 1 16 0m-8-5 4-5"/>',
     '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 17 6-6 4 4 2-2 4 4"/><circle cx="15" cy="8" r="1"/>',
     '<path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm13 0v6m-3-3h6"/>',
-    '<path d="M6 18a4 4 0 0 1-1-8 6 6 0 0 1 11-2 5 5 0 0 1 1 10z"/>',
+    '<path d="M7 17.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5 1.46A3.75 3.75 0 0 1 17.25 17.5zM12 10.5v5M9.8 12.7 12 10.5l2.2 2.2" stroke-linecap="round" stroke-linejoin="round"/>',
     '<rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6h.1m0 11h.1M12 6h5m-5 11h5"/>',
     '<path d="M5 6h5V4a2 2 0 0 1 4 0v2h5v5h-2a2 2 0 0 0 0 4h2v5h-5v-2a2 2 0 0 0-4 0v2H5z"/>',
     '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
@@ -223,7 +225,12 @@ def pref_row(label, control, hint='', help_text=''):
             f'{hint_markup}</div><div class="pref-control">{control}</div></div>')
 
 def select(label, choices, variant='v-chevron', selected=0):
-    return f'<select class="select {variant}" aria-label="{label}">' + ''.join(f'<option{" selected" if i == selected else ""}>{name}</option>' for i, name in enumerate(choices)) + '</select>'
+    control = f'<select class="select {variant}" aria-label="{label}">' + ''.join(
+        f'<option{" selected" if i == selected else ""}>{name}</option>' for i, name in enumerate(choices)) + '</select>'
+    if variant == 'v-stepper':
+        caret = outline('<path d="m5 10 7-6 7 6M5 14l7 6 7-6"/>', 3.2)
+        return f'<span class="select-stepper">{control}{caret}</span>'
+    return control
 
 def switch(label):
     return f'<input type="checkbox" class="switch" aria-label="{label}">'
@@ -622,7 +629,7 @@ def performance_prefs(include_gpu=False):
         return pref_row(t(key), control, t(f'{key}.summary'), t(f'{key}.hint'))
 
     profiles = choices('profile.perf', [t(f'prefs.profile.{label}') for label in ('quality', 'balanced', 'performance')], 1)
-    reset = f'<button class="btn small" type="button" data-reset-segments>{t("prefs.reset")}</button>'
+    reset = f'<button class="btn small" type="button" data-reset-segments disabled>{t("prefs.reset")}</button>'
     profile = pref_row(t('prefs.row.profile.perf'), profiles + reset, t('prefs.profile.balanced.summary'),
                        t('prefs.profile.balanced.hint'))
     rows = (
@@ -634,7 +641,7 @@ def performance_prefs(include_gpu=False):
         + setting('readahead', choices('readahead', [t('prefs.off'), '1', '2', '3'], 1))
         + setting('readaheadboth', switch(t('prefs.row.readaheadboth')))
     )
-    previews = pref_card(t('prefs.card.previews'), profile + pref_reveal(t('prefs.advanced'), rows))
+    previews = f'<div data-performance-preview>{pref_card(t("prefs.card.previews"), profile + pref_reveal(t("prefs.advanced"), rows))}</div>'
     if not include_gpu:
         return previews
     gpu = t('prefs.row.gpuedit')
@@ -642,14 +649,14 @@ def performance_prefs(include_gpu=False):
     provider = 'Apple CoreML'
     gpu_rows = (
         pref_row(gpu, f'<input class="switch" type="checkbox" checked aria-label="{gpu}">',
-                 t('prefs.row.gpuedit.summary'), t('prefs.row.gpuedit.hint'))
+                 'Using Apple graphics.', t('prefs.row.gpuedit.hint'))
         + pref_row(upscale, select(upscale, [t('prefs.gpu.auto').format(name=provider), provider], 'v-stepper'),
                    t('prefs.row.aiupscale.hint.some'))
     )
     memory = pref_card(t('prefs.card.memory'),
         pref_row(t('prefs.row.memory'),
              segments([t('prefs.memory.small'), t('prefs.default'), t('prefs.memory.large')], 1, 'aria-label="Memory"'),
-             t('prefs.row.memory.summary.default'),
+             t('prefs.row.memory.summary.default') + ' About 2 GB for views, 4 GB for thumbnails.',
              t('prefs.row.memory.hint').format(level=t('prefs.row.memory.hint.default')))
         + setting('workers', choices('workers', ['1', '2', '3', '4', '6', '8'], 1)))
     return pref_card(t('prefs.card.gpu'), gpu_rows) + previews + memory
@@ -691,7 +698,7 @@ def module_prefs():
     mask_rows += ''.join(module_value(t(f'fields.maskModule.{label}'), t(f'fields.darktable.{value}'))
                          for label, value in masks)
     mask_settings = pref_card(t('modules.maskcard'), mask_rows)
-    lut = (f'<div class="pref-module-tools"><input class="field" placeholder="{t("modules.lut.home")}" '
+    lut = (f'<div class="pref-module-tools lut-folder"><input class="field" value="{t("modules.lut.home")}" '
            f'aria-label="{t("modules.lut.card")}"><button class="btn" type="button" '
            f'data-demo-message="Select a folder.">{t("prefs.choose")}</button><output></output></div>')
     filter_tools = (f'<div class="pref-module-tools"><input class="field" type="search" '
@@ -733,7 +740,7 @@ def preferences():
         'Editing mode', segments(['Simple','Advanced'], attrs='aria-label="Editing mode"'),
         'Simple sliders, or darktable’s modules.', 'Simple shows Immage\'s sliders. Advanced shows the same groups with darktable\'s own modules. The photo and its edits do not change'))
     workspace = pref_card('Workspace', pref_row(
-        'Theme', theme_actions, 'interface colors; applies immediately', 'Choose the colors used by the interface.')
+        'Theme', theme_actions, 'interface colors; applies immediately')
         + pref_row('Language', select('Language',['System default','English','Deutsch','Français','Español'],'v-stepper'),
                    'interface language; takes effect when Immage next starts. Relaunch saves the current photo first')
         + pref_row('Canvas', swatch_choices('Canvas',[('Dark','#121212'),('Gray','#767676'),('White','#fff')]),
@@ -1114,10 +1121,11 @@ def masks(id):
         for key, label, hint in items:
             ai = ' ai' if group == 'AI' or key == 'depth' else ''
             icon = outline(MASK_ICONS[key].replace('mt-lg',f'{id}-lg').replace('mt-rg',f'{id}-rg'),1.7)
-            shortcut = f'<span class="key">{hint}</span>' if hint else ''
+            key_label = hint.replace('⇧', '<span class="shift">⇧</span>')
+            shortcut = f'<span class="key">{key_label}</span>' if hint else ''
             if key == 'landscape':
                 rows.append(f'<button class="mask-option{ai}" role="menuitem" data-mask-landscape aria-expanded="false" '
-                            f'aria-controls="{id}-landscape">{icon}<span>{label}</span><span class="more" aria-hidden="true">▸</span></button>')
+                            f'aria-controls="{id}-landscape">{icon}<span>{label}</span><span class="more" aria-hidden="true"></span></button>')
                 rows.append(f'<div id="{id}-landscape" role="group" aria-label="Landscape" hidden>' + ''.join(
                     f'<button class="mask-option ai sub-item" role="menuitem" data-mask-type="{name}">{name}</button>' for name in LANDSCAPE) + '</div>')
             else:
@@ -1500,7 +1508,7 @@ F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead
 COV='''<section id="coverage"><h2 class="ds-h2">Seen vs inferred</h2>
 <p><b>Seen in Immage 0.49.1 audit captures.</b> Dark, Light and Darktable Grey themes. Editor and Library shells, Navigator, Folders, Collections, Find, grid culling, filmstrip, toolbar, Metadata, History, Basic adjustments, Tone Curve Point and Parametric, and the Advanced stack. Masks, Crop, Heal, Zone System, Film Simulation loading, Film Negative and Print. All eight Preferences tabs, the Preferences help popover, and the seven-step tour with spotlight and callouts.</p>
 <p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin cards and Add Plugin menu, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The Performance and Modules disclosures follow fresh installed-app captures and share one markup pattern with the reveal molecule. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
-<p><b>Folder tree.</b> The three folder levels and selected row follow the installed-app capture. Hover the row to see Remove from List. Keyboard navigation in this example is a recommendation.</p>
+<p><b>Folder tree.</b> The three folder levels and selected row follow the installed-app capture. Hover the row to see Remove from List. The plus on the selected day-folder row was seen in the owner reference. Its action is illustrative. Keyboard navigation in this example is a recommendation.</p>
 <p><b>Seen dialogs.</b> Export, Rename, Capture Time, HDR Merge, Panorama Merge, Denoise, Backup, Keyboard Shortcuts, Support Bundle, Copy Settings, Module Order, Performance tuner, and the Film Negative warning. Move uses a native picker outside the browser example scope.</p>
 <p><b>Inferred.</b> Update banner, Film Simulation controls beyond loading, Reset Photos confirmation, expanded Keywording, toasts, toolbar tooltips, per-control focus states, individual module cards, Windows menubar, number field, color wheel, keyword chips, curve RGB channels, and preset and film tiles.</p></section>'''
 page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Immage design system</title>

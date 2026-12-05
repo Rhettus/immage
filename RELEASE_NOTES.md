@@ -13,7 +13,9 @@ Improvements
   Preferences themes with the arrow keys. Explore the updated folder tree,
   mask menu, connection panes, and Advanced module stack. The Folders, Masks,
   History, and Preferences examples match the spacing and controls of the
-  current app. The Cleanup list describes proposed changes separately.
+  current app. Preferences shows the native select chevrons and an inactive
+  Reset button until an advanced preview setting changes. The Cleanup list
+  describes proposed changes separately.
 
 ## 0.49.1
 
