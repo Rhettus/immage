@@ -19,8 +19,29 @@ CH='<svg class="chevron open" viewBox="0 0 24 24" fill="none" stroke="currentCol
 def sl(lbl,mn,mx,v,neu,f='int',step=1,cls='',compact=False,glyph=''):
     return f'<div class="slider{" compact" if compact else ""}"><label title="{lbl}"><span>{lbl}</span>{glyph}</label><input type="range" class="{cls}" min="{mn}" max="{mx}" step="{step}" value="{v}" data-neutral="{neu}" data-format="{f}" aria-label="{lbl}"><button type="button" class="value"></button></div>'
 
+TOOL_ICONS = {
+    '⇩': '<path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/>',
+    '▥': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>',
+    '◇': '<path d="m3 8 9-5 9 5-9 5zm0 5 9 5 9-5M3 17l9 5 9-5"/>',
+    '✧': '<path d="m5 19 14-14M8 4v6M5 7h6m5 6v6m-3-3h6"/>',
+    '◉': '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4v16"/>',
+    '▤': '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 4v16m8-16v16M4 9h4m8 0h4M4 15h4m8 0h4"/>',
+    '◩': '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M12 5v14m0 0 8-14"/>',
+    '▦': '<path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z"/>',
+    '▧': '<path d="M7 8V4h10v4M7 17H4V9h16v8h-3M7 13h10v7H7z"/>',
+    '⇧': '<path d="M12 17V4m-4 4 4-4 4 4M4 15v5h16v-5"/>',
+    'ⓘ': '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 3 3v2m0 3h.01"/>',
+    '⌨': '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M6 10h1m3 0h1m3 0h1m3 0h1M8 14h8"/>',
+    '⚐': '<path d="M5 21V4h13l-3 4 3 4H5"/>',
+}
+
 def tool(label, glyph, attrs=''):
-    mark = IC.get(glyph, f'<span aria-hidden="true">{glyph}</span>')
+    mark = IC.get(glyph)
+    if mark is None:
+        path = TOOL_ICONS.get(glyph)
+        mark = (f'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" '
+                f'stroke-linejoin="round" aria-hidden="true">{path}</svg>') if path else f'<span aria-hidden="true">{glyph}</span>'
+
     return f'<button type="button" class="tool" aria-label="{label}" {attrs}>{mark}</button>'
 
 def segments(labels, selected=0, attrs=''):
@@ -58,11 +79,15 @@ def thumb(number, state=''):
         f'<span class="thumb-image"><span class="pic{" b" if number % 2 == 0 else ""}"></span></span><span class="thumb-foot"></span></button>'
     )
 
+def histogram():
+    return '<div class="histogram"><canvas data-histogram aria-label="Histogram"></canvas><button class="clip clip-low" aria-label="Show shadow clipping" data-toggle aria-pressed="false"></button><button class="clip clip-high" aria-label="Show highlight clipping" data-toggle aria-pressed="true"></button><div class="hist-meta"><span>ISO 100</span><span>24 mm</span><span>f/16</span><span>1/20 s</span></div></div>'
+
 def shell():
     toggle = 'data-toggle aria-pressed="false"'
     left = navigator('shell-nav') + accordion('shell-meta','Metadata','ISO 100 · 24 mm · f/16')
     left += accordion('shell-kw','Keywording','<p class="note-plain">Expanded controls inferred.</p>')
-    left += accordion('shell-folders','Folders',folders('shell-folder'),True)
+    left += accordion('shell-folders','Folders','<label class="row">Include subfolders <input class="switch" type="checkbox"></label>'+folders('shell-folder'),True,
+        tool('Refresh folders','reset','data-demo-message="Folders refreshed."')+'<output></output>')
     left += accordion('shell-collections','Collections','Save a filter from Find to see it here.',True)
     left += accordion('shell-history','History','Original',actions=tool('Reset history','reset','data-demo-message="Original selected."')+'<output></output>')
     marks = ''.join(tool(f'{i} stars','star',toggle) for i in range(1,6))
@@ -88,7 +113,7 @@ def shell():
         f'<div class="strip-slot" id="drw1"><div class="filmstrip">{thumb(4)}</div></div></div>'
         '<div class="right"><div class="panel-head"><h1>Adjustments</h1>' + tool('Reset adjustments','reset','data-reset-scope=".right"')
         + '</div><div class="shell-tools">' + segments(['Library','Adjustments'],1,'aria-label="Right panel" data-shell-panel')
-        + '<div data-shell-edit>' + accordion('shell-basic','Basic',sl('Exposure',-5,5,0,0,'ev',0.01)+sl('Highlights',-100,100,-24,0,'signed',glyph='<span aria-hidden="true">⇄</span>'),True)
+        + '<div data-shell-edit>' + histogram() + accordion('shell-basic','Basic',sl('Exposure',-5,5,0,0,'ev',0.01)+sl('Highlights',-100,100,-24,0,'signed',glyph='<span aria-hidden="true">⇄</span>'),True)
         + '</div><div data-shell-library hidden>Find · Culling · Preview</div></div>'
         + '<div class="right-foot"><button class="btn" data-demo-message="Settings copied.">Copy...</button><button class="btn" disabled>Paste</button>'
         + '<button class="btn" data-reset-scope=".right">Previous</button><output></output></div></div><div class="rail">'+rail+'</div></div></div>'
@@ -241,7 +266,7 @@ C.append(comp('c-feedback','Atom','Spinner, progress, status, notes','System sta
 C.append(comp('c-panel','Molecule','Panel head, panel card, fold, collapse','The expand/collapse structure of every side panel.',[('Behavior','Click a title to toggle; ⌥-click opens one alone; body eases 0.22s.'),('A11y','Titles are buttons with aria-expanded here; the app uses clickable divs in places.'),('Source','Collapse.tsx; styles.css:89-103, 290-351, 1566')],
  [ex('Click the titles (⌥-click = only this one)','<div style="width:300px;background:var(--panel);border-radius:14px;padding-bottom:6px"><div class="panel-head"><h1>Adjustments</h1><div class="head-tools"><button class="tool" aria-label="Reset all" data-reset-scope=".ds-adj">'+IC['reset']+'</button></div></div><div class="ds-adj" style="padding:0 8px"><div class="panel"><button class="panel-title" data-collapse="cp1" data-group="adj" aria-expanded="true"><span class="t">Basic</span>'+CH+'</button><div class="collapse open" id="cp1"><div><div class="panel-body"><h3 class="fold"><button data-collapse="cf1" aria-expanded="true"><svg class="chevron open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 15 6-6 6 6"/></svg>Tone</button></h3><div class="collapse open" id="cf1"><div>'+sl('Exposure',-5,5,0.35,0,'ev',0.01,'',True)+sl('Shadows',-100,100,0,0,'signed',1,'',True)+'</div></div></div></div></div></div><div class="panel"><button class="panel-title" data-collapse="cp2" data-group="adj" aria-expanded="false"><span class="t">Presence</span><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 15 6-6 6 6"/></svg></button><div class="collapse" id="cp2"><div><div class="panel-body">'+sl('Texture',-100,100,0,0,'signed',1,'',True)+sl('Clarity',-100,100,0,0,'signed',1,'',True)+'</div></div></div></div></div></div>',dcls='')],
  'Keep chevron direction consistent: up = open.','Mix rotation conventions (panel vs fold chevrons differ today).'))
-C.append(comp('c-module','Molecule','Module card (Advanced mode)','A darktable module: power, title, reset, menu, body.',[('States','on, off (title <code>--text-3</code>, sliders disabled), fresh (1.2s flash)'),('A11y','Reset and menu icons are about 20px (cleanup #9).'),('Source','ModuleCard.tsx; styles.css:3134-3156')],
+C.append(comp('c-module','Molecule','Module card (inferred)','A darktable module: power, title, reset, menu, body.',[('States','on, off (title <code>--text-3</code>, sliders disabled), fresh (1.2s flash)'),('A11y','Reset and menu icons are about 20px (cleanup #9).'),('Source','ModuleCard.tsx; styles.css:3134-3156')],
  [ex('Toggle power, reset values','<div class="module-card" style="width:300px"><div class="module-card-head"><button class="module-power" aria-label="Turn module off" aria-pressed="true">'+IC['power']+'</button><button class="module-card-title" data-collapse="mc1" aria-expanded="true">color balance rgb</button><span class="module-card-tag">2</span><button class="module-card-reset" aria-label="Reset module" data-reset-scope=".module-card">'+IC['reset']+'</button></div><div class="collapse open" id="mc1"><div><div class="module-card-body">'+sl('vibrance',-100,100,20,0,'pct')+sl('contrast',-100,100,-10,0,'pct')+'</div></div></div></div>',dcls='on-card')],
  'Label icon buttons and make them 24px.','Remove a module silently; offer undo.'))
 C.append(comp('c-pref','Molecule','Preferences row and card','Setting name and hint on the left, control on the right.',[('Copy','Label Sentence case; summary one sentence with a period; hint lowercase, no period (two styles, cleanup #10).'),('A11y','Hints use <code>--text-3</code>: 3.09:1 on card (cleanup #2).'),('Source','PrefsUI.tsx PrefRow; styles.css:2480-2498')],
@@ -256,7 +281,7 @@ C.append(comp('c-search','Molecule','Search field and keyword chips','Find box; 
  [ex('Keyword chips and expanded Keywording (inferred)','<div style="width:300px"><input class="field" style="width:100%;margin-bottom:8px" placeholder="add keyword" aria-label="Add keyword" data-kw-add="kwc"><div class="kw-chips" id="kwc"><span class="kw-chip"><span>desert</span><button type="button" aria-label="Remove desert">×</button></span><span class="kw-chip"><span>sunset</span><button type="button" aria-label="Remove sunset">×</button></span></div></div>',dcls='on-card')],
  'Name the remove buttons ("Remove desert").','Use × with no accessible name.'))
 C.append(comp('c-graphs','Molecule','Histogram and point curve','Read tones (histogram with clip toggles) and shape them (curve).',[('Behavior','Curve: drag points, click to add, drag off or double-click a point to remove, double-click empty area resets. Keyboard (added here): Tab to a point, arrows move, Delete removes.'),('A11y','The app\'s curve points are not keyboard reachable (ContrastEqualizer uses role=slider; PointCurve does not).'),('Source','HistogramView.tsx, histogram.ts:95, PointCurve.tsx, tonecurve.ts; styles.css:256-289, 570-589, 1208')],
- [ex('Histogram','<div class="histogram" style="width:320px"><canvas data-histogram aria-label="Histogram"></canvas><button class="clip clip-low" aria-label="Show shadow clipping" data-toggle aria-pressed="false"></button><button class="clip clip-high" aria-label="Show highlight clipping" data-toggle aria-pressed="true"></button><div class="hist-meta"><span>ISO 100</span><span>24 mm</span><span>f/16</span><span>1/20 s</span></div></div>',dcls='on-panel'),
+ [ex('Histogram',histogram(),dcls='on-panel'),
   ex('Point curve RGB channels (inferred)','<div style="width:260px"><div class="segmented small" data-single data-curve-channel="crv1" style="margin-bottom:8px"><button class="active" aria-pressed="true" data-value="rgb">RGB</button><button aria-pressed="false" data-value="ch0">R</button><button aria-pressed="false" data-value="ch1">G</button><button aria-pressed="false" data-value="ch2">B</button></div><svg class="curve" id="crv1" data-curve data-points="[[0,0],[0.25,0.2],[0.75,0.82],[1,1]]" data-readout="crv1o" aria-label="Tone curve"></svg><p class="note-plain" id="crv1o"></p></div>',dcls='on-card')],
  'Offer numeric entry for points.','Make a curve point pointer-only.'))
 C.append(comp('c-dialog','Organism','Dialog','Confirm, choose or configure, blocking the window.',[('Anatomy','<code>.modal-head h2</code>, <code>.modal-body</code>, <code>.modal-foot</code> (Cancel, then primary on the right).'),('Behavior','Focus moves in; Tab trapped; Esc and outside click cancel; focus returns to the opener.'),('Copy','Title says the action; body says the consequence; buttons repeat the verb ("Reset", not "OK").'),('A11y','Two implementations in the app; some div dialogs lack role=dialog and a trap (cleanup #4). New dialogs (Edit In, plan v2) use a 2px <code>--focus</code> ring with a 2px offset on footer buttons (<code>.modal .btn:focus-visible</code>).'),('Source','ResetPhotosDialog.tsx, RenameDialog.tsx:132-150, App.tsx:9058-9110; styles.css:1009-1065')],
