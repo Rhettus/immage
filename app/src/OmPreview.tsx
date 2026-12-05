@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { commands } from "./commands";
 import { t } from "./i18n";
 
@@ -13,12 +14,16 @@ const messages: Record<string, string> = {
   settings: "app.library.omSettings",
 };
 
-export function OmPreview({ address, name, guid, disabled, recoveryCheck }: {
+export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, onCapture, onStart, viewer }: {
   address: string;
   name: string;
   guid: string;
   disabled: boolean;
   recoveryCheck: number;
+  capturing: boolean;
+  onCapture: () => void;
+  onStart: () => void;
+  viewer: RefObject<HTMLElement | null>;
 }) {
   const [id, setId] = useState<number | null>(null);
   const [status, setStatus] = useState("ended");
@@ -101,6 +106,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck }: {
   const start = async (recover: boolean) => {
     if (pending.current || session.current !== null) return;
     pending.current = true;
+    if (!recover) onStart();
     setConfirmDiscard(false);
     setStatus(recover ? "stopping" : "starting");
     try {
@@ -142,28 +148,39 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck }: {
   };
   const needsRecovery = status === "recovery" || status === "discardFailed";
 
+  const busy = disabled || capturing || checking || status === "starting" || status === "stopping";
+
   return <>
-    {image && <img className="om-preview" src={image} alt={t("app.library.omPreviewImage")} />}
+    {image && viewer.current && createPortal(
+      <div className="om-live-view">
+        <img className="om-preview" src={image} alt={t("app.library.omPreviewImage")} draggable={false} />
+      </div>,
+      viewer.current,
+    )}
     {messages[status] && <div role="status">{t(messages[status])}</div>}
     {running
-      ? <button className="folder add om-preview-stop" disabled={status === "stopping"} onClick={stop}>
+      ? <button className="btn om-preview-stop" disabled={status === "stopping"} onClick={stop}>
         {t("app.library.omPreviewStop")}
       </button>
-      : <button className="folder add om-preview-start" disabled={disabled || checking || status === "starting" || status === "stopping"}
+      : <button className="btn om-preview-start" disabled={busy}
         onClick={() => void start(needsRecovery)}>
         {t(needsRecovery ? "app.library.omPreviewRestore" : "app.library.omPreviewStart")}
       </button>}
+    <button className="btn om-take-photo" disabled={busy || running || needsRecovery}
+      onClick={onCapture}>
+      {t(capturing ? "app.library.omTakingPhoto" : "app.library.omTakePhoto")}
+    </button>
     {needsRecovery && (confirmDiscard
       ? <>
         <div>{t("app.library.omPreviewDiscardConfirm")}</div>
-        <button className="folder add" disabled={disabled} onClick={() => void discard()}>
+        <button className="btn" disabled={disabled} onClick={() => void discard()}>
           {t("app.library.omPreviewDiscard")}
         </button>
-        <button className="folder add" onClick={() => setConfirmDiscard(false)}>
+        <button className="btn" onClick={() => setConfirmDiscard(false)}>
           {t("app.library.omPreviewKeep")}
         </button>
       </>
-      : <button className="folder add" disabled={disabled} onClick={() => setConfirmDiscard(true)}>
+      : <button className="btn" disabled={disabled} onClick={() => setConfirmDiscard(true)}>
         {t("app.library.omPreviewDiscard")}
       </button>)}
   </>;

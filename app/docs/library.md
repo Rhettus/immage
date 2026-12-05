@@ -123,10 +123,17 @@ If the last folder is unavailable, Immage tries your other recent folders.
 ![The Folders card with one folder added and Include subfolders off](images/library-folders.png)
 <!-- screenshot: Library panel, Folders card open, Include subfolders off, one folder added -->
 
+### Experimental tethering
+
+Tethering is off by default. Under **Preferences → General → Library**, turn on
+**Experimental tethering** to show the camera icon on the right rail. Click
+the camera icon to open the **Tethering** panel. Turning the preference off
+hides the tool, stops the watch, and ends live view.
+
 ### Watching for OM Capture RAWs
 
 Open the destination folder in the Library and click **Watch for OM Capture
-RAWs** in the **Folders** card. When the button changes to **Stop capture
+RAWs** in the **Tethering** panel. When the button changes to **Stop capture
 watch**, take a photo in OM Capture. New OM-1 Mark II ORFs appear in the grid
 and filmstrip as their RAW data finishes arriving. The watch uses the
 original files in the folder and keeps your current photo and selection.
@@ -140,7 +147,7 @@ folders opened from the filesystem.
 ### Taking one OM-1 Mark II photo over Wi-Fi
 
 The experimental **OM-1 Mark II Wi-Fi camera** controls appear in the
-**Folders** card once the capture watch has started. Start with a writable
+**Tethering** panel once the capture watch has started. Start with a writable
 folder on a local drive.
 
 1. Put the camera in **Wi-Fi Connection → PC Connection** on the same local
@@ -149,8 +156,9 @@ folder on a local drive.
    of one second or faster.
 3. Open **OM-1 Mark II Wi-Fi camera**. Enter the camera's local IPv4 address,
    the exact name of the paired computer, and its full 16-byte PTP/IP GUID
-   as 32 hexadecimal digits. These fields are held for the current app run.
-   Immage uses an existing pairing and has no camera pairing setup.
+   as 32 hexadecimal digits. Immage asks for the identity from an existing PC
+   pairing. The address, computer name, and GUID are held in memory for the
+   current app run. Immage does not ask for a separate password.
 4. Click **Take photo** and keep Immage open until the result appears.
 
 Immage saves the completed ORF under a unique filename in the original
@@ -165,11 +173,12 @@ The capture path was tested with firmware 1.00 from Linux.
 ### Using OM-1 Mark II live view over Wi-Fi
 
 With the same pairing details and an active folder watch, select **Start live
-view** inside **OM-1 Mark II Wi-Fi camera**. The camera's preview appears in
-the Folders card while you work in the Library.
+view** inside **OM-1 Mark II Wi-Fi camera**. The main photo area displays
+the camera feed and returns to the active photo when live view ends.
 
 Select **Stop live view** before using **Take photo**. Wait for Immage to finish
-restoring the camera settings. Changing the watched folder ends live view.
+restoring the camera settings. Changing the watched folder or closing the
+Tethering panel also ends live view.
 If Immage reports that settings need to be restored, reconnect the camera
 using the same pairing and select **Restore camera settings**. If restoration
 fails, restart the camera’s Wi-Fi PC connection and try it again. If you

@@ -2432,12 +2432,13 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .folders-body { padding: 0 0 10px; }
 .folders-body .folders { padding: 0 6px; }
 .folders-body .folder.add { margin: 4px 12px 0; width: calc(100% - 24px); }
-.folders-body .om-capture { margin: 8px 12px 0; }
-.om-capture summary { cursor: pointer; }
-.om-capture label { display: grid; gap: 3px; margin-block-start: 6px; }
+.om-capture { display: grid; gap: 8px; padding: 12px; }
+.om-capture h3 { margin-block: 8px 0; }
+.om-capture label { display: grid; gap: 3px; }
 .om-capture input { min-inline-size: 0; }
-.om-preview { display: block; inline-size: 100%; margin-block-start: 8px; }
-.folders-body .om-capture .folder.add { margin-inline: 0; inline-size: 100%; }
+.om-live-view { position: absolute; inset: 0; z-index: 28; background: #121212; }
+.library-grid .om-live-view { display: none; }
+.om-preview { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
 
 
 /* the History panel: newest step at the top; those above the current one

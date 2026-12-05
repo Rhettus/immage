@@ -503,7 +503,7 @@ function rendererName(active: string): string {
 }
 
 export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurrent, focus, card, canvas, onCanvas, overlayColor, onOverlayColor, guideColor, onGuideColor,
-                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs,
+                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering,
                                     accel, plugins, onPlugins, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose }: {
   presets: Preset[];
   focus?: Tab;                           // a tab to open at
@@ -527,6 +527,8 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   onEditMode: (v: EditMode) => void;
   autoHide: boolean;
   onAutoHide: (on: boolean) => void;
+  tethering: boolean;
+  onTethering: (enabled: boolean) => void;
   stackPairs: boolean;
   onStackPairs: (on: boolean) => void;
   accel: AccelProvider[] | null;         // null until the engine has said
@@ -910,6 +912,9 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
               </PrefCard>
               <MapSearchPrefs />
               <PrefCard title={t("prefs.card.library")}>
+                <PrefRow id="Experimental tethering" label={t("prefs.row.tethering")} hint={t("prefs.row.tethering.hint")}>
+                  <PrefSwitch aria-label={t("prefs.row.tethering")} checked={tethering} onChange={onTethering} />
+                </PrefRow>
                 <PrefRow id="Stack RAW+JPEG pairs as one photo" label={t("prefs.row.stack")} summary={t("prefs.row.stack.summary")}
                          hint={t("prefs.row.stack.hint")}
                   ><PrefSwitch checked={stackPairs} onChange={onStackPairs} />

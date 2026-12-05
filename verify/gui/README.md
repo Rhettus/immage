@@ -104,6 +104,9 @@ the same lightbox.
 
 ## OM Capture folder watch case
 
+The case enables **Experimental tethering** under **Preferences → General →
+Library** and opens the Tethering panel from the right rail.
+
 To verify Immage's own **Take photo** button, set
 `IMMAGE_GUI_NATIVE_CAPTURE=1` and supply `IMMAGE_CAMERA_ADDRESS`,
 `IMMAGE_CAMERA_NAME`, and `IMMAGE_CAMERA_GUID` through the local environment.
@@ -115,7 +118,7 @@ that one ORF reaches the filmstrip while the original photo remains active.
 
 For a preview-only run, set `IMMAGE_GUI_NATIVE_PREVIEW=1` and supply the
 same local pairing fields. Obtain approval for the visible run. The case
-starts live view, checks that the camera image updates, then stops and
+starts live view, checks that the camera image updates in the main viewer, then stops and
 waits for the controls to report readiness again. It leaves the shutter
 untouched. Set both native flags to check one capture after verified
 preview cleanup. That run requires approval for the visible run and its

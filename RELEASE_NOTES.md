@@ -7,14 +7,11 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **OM Capture folder watch:** Watch an open Library folder and see new
-  OM-1 Mark II RAWs as they finish arriving, while continuing to edit.
-- **Experimental OM-1 Mark II Wi-Fi capture:** Use **Take photo** to send one
-  shutter request through an existing PC pairing and save the RAW to a
-  watched local folder.
-- **Experimental OM-1 Mark II live view:** Preview the camera over Wi-Fi from
-  the Library's Folders card. Stop live view and let Immage restore the camera
-  settings before taking a photo.
+- **Experimental OM-1 Mark II tethering:** Enable the Tethering tool in
+  Preferences to open its panel from the right rail. Watch a folder for OM
+  Capture RAWs, or use an existing Wi-Fi PC pairing for single-shot RAW
+  capture and live view in the main photo area. Stop live view and let
+  Immage restore the camera settings before taking a photo.
 - **Export destinations:** Use the Folder dropdown to save beside each original
   or to a chosen folder, with a subfolder option for either destination.
   Existing presets keep their saved destinations and subfolder patterns.

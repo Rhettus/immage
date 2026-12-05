@@ -82,9 +82,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md): getting started, editing tools, the Library and settings.
-- [OM Capture folder watch](app/docs/library.md#watching-for-om-capture-raws) for incoming OM-1 Mark II RAWs,
-  with [experimental Wi-Fi capture](app/docs/library.md#taking-one-om-1-mark-ii-photo-over-wi-fi)
-  and [live view](app/docs/library.md#using-om-1-mark-ii-live-view-over-wi-fi) through an existing PC pairing.
+- [Experimental tethering](app/docs/library.md#experimental-tethering) for the OM-1 Mark II, with an opt-in right-rail panel, folder watch, Wi-Fi capture, and live view in the main photo area.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.

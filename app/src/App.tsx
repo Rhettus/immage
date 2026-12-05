@@ -48,7 +48,7 @@ import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_
 import { PositiveFooter } from "./PositiveFooter";
 import { filmChanges, paperChanges, presetValues as sfPresetValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
          type Stocks } from "./spektrafilm";
-import { ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
+import { Camera, ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
 import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
 import { AdjustBar } from "./AdjustBar";
 
@@ -445,7 +445,7 @@ export default function App() {
   // a rail button: switch the right-hand panel to its mode, or, already
   // showing it, slide the panel shut
   const showRight = (mode: RightMode, alt = false) => {
-    if (mode !== "culling" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
+    if (mode !== "culling" && mode !== "tether" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
     // leaving the crop tool for the mode it was opened over is not a second click
     const wasCropping = croppingRef.current;
     if (wasCropping) leaveCrop(true);
@@ -456,8 +456,8 @@ export default function App() {
       setLayout((l) => l.find ? l : { ...l, find: true });
       return;
     }
-    // in the grid, a tool other than Print leaves it for the selected or open photo
-    const leaving = gridRef.current && mode !== "print" && mode !== "culling";
+    // Photo editing tools leave the grid for the selected or open photo.
+    const leaving = gridRef.current && mode !== "print" && mode !== "culling" && mode !== "tether";
     if (leaving) leaveGridRef.current();
     if (layout.right && rightMode === mode && !wasCropping && !leaving) { toggleSide("right"); return; }
     setRightMode(mode);
@@ -830,13 +830,17 @@ export default function App() {
     setLayout((l) => ({ ...l, left: true, right: true, strip: true }));
     setRightMode("adjust");
   }, [touring]);
+  // the crop tool: while it is open the crop module is bypassed, so the
+  // whole image shows under the rectangle, which is applied on Done
+  const [cropping, setCropping] = useState(false);
   // what the right-hand panel shows: the adjustments, or the presets
   const [rightMode, setRightMode] = useState<RightMode>("adjust");
-  // the grid hides the right-hand panel: its tools work on the open photo,
-  // which the grid covers. Print stays, as the grid picks its sheet's photos
-  const rightOpen = layout.right && (!grid || rightMode === "print" || rightMode === "culling");
+  const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
+  const tetherPanel = tethering && rightMode === "tether" && !cropping;
+  // Only tools that work with the grid can open alongside it.
+  const rightOpen = layout.right && (!grid || rightMode === "print" || rightMode === "culling" || tetherPanel);
   // in the grid the right-hand column holds Find, locked in place, in the tools' stead
-  const findLocked = grid && rightMode !== "print";
+  const findLocked = grid && rightMode !== "print" && !tetherPanel;
   const rightPanel = findLocked ? "find" : "right";
   const rightWidth = layout.rightWidth;
   const rightPanelOpen = layout[rightPanel];
@@ -1934,9 +1938,6 @@ export default function App() {
     if (done.length || failed.length)
       setStatus([done.length && t("app.status.importedSummary", { items: done.join(t("app.status.conjunction")) }), ...failed].filter(Boolean).join("; "));
   };
-  // the crop tool: while it is open the crop module is bypassed, so the
-  // whole image shows under the rectangle, which is applied on Done
-  const [cropping, setCropping] = useState(false);
   useEffect(() => {
     if (!healMode || !rightOpen || !current || cropping) return;
     const s = session.current;
@@ -3529,7 +3530,6 @@ export default function App() {
   const [captureFolder, setCaptureFolder] = useState<string | null>(null);
   const [captureReady, setCaptureReady] = useState(false);
   const capturePollInFlight = useRef(false);
-  const [omPanelOpen, setOmPanelOpen] = useState(false);
   const [omRecoveryCheck, setOmRecoveryCheck] = useState(0);
   const [omAddress, setOmAddress] = useState("");
   const [omName, setOmName] = useState("");
@@ -3786,10 +3786,6 @@ export default function App() {
       window.clearTimeout(timer);
     };
   }, [captureFolder, folder, captureAvailable]);
-
-  useEffect(() => {
-    if (captureFolder !== folder || !captureReady || !captureAvailable) setOmPanelOpen(false);
-  }, [captureFolder, folder, captureReady, captureAvailable]);
 
   const takeOmPhoto = async () => {
     if (omShotInFlight.current || !captureReady || !captureAvailable
@@ -7081,7 +7077,7 @@ export default function App() {
     const onWheel = (e: WheelEvent) => {
       if (!session.current || !full.current || !viewZ.current || croppingRef.current) return;
       e.preventDefault();
-      if ((e.target as Element).closest(".cand-pane")) return;
+      if ((e.target as Element).closest(".cand-pane, .om-live-view")) return;
       if (adjustWheelRef.current(e)) return;
       if (brushWheelRef.current(e)) return;
       const a = anim.current;
@@ -8154,38 +8150,6 @@ export default function App() {
                             setExpandedTo(next);
                           }} />
               <button className="folder add" onClick={addFolder}><span>{t("app.library.addFolder")}</span></button>
-              {folder && captureAvailable && <button className="folder add"
-                aria-label={t(captureFolder ? "app.library.stopCaptureWatch" : "app.library.watchCaptures")}
-                onClick={() => {
-                  setCaptureReady(false);
-                  setCaptureFolder(captureFolder ? null : folder);
-                }}>
-                <span>{t(captureFolder
-                  ? captureReady ? "app.library.stopCaptureWatch" : "app.library.startingCaptureWatch"
-                  : "app.library.watchCaptures")}</span>
-              </button>}
-              {captureFolder === folder && captureReady && captureAvailable && (
-                <details className="om-capture" onToggle={(event) => setOmPanelOpen(event.currentTarget.open)}>
-                  <summary>{t("app.library.omCamera")}</summary>
-                  <label>{t("app.library.omAddress")}
-                    <input className="field" value={omAddress} onChange={(event) => setOmAddress(event.target.value)} />
-                  </label>
-                  <label>{t("app.library.omName")}
-                    <input className="field" value={omName} onChange={(event) => setOmName(event.target.value)} />
-                  </label>
-                  <label>{t("app.library.omGuid")}
-                    <input className="field" value={omGuid} maxLength={32} type="password"
-                      autoComplete="off" onChange={(event) => setOmGuid(event.target.value)} />
-                  </label>
-                  {omPanelOpen && <OmPreview address={omAddress.trim()} name={omName} guid={omGuid.trim()} recoveryCheck={omRecoveryCheck}
-                    disabled={omShooting || !omAddress.trim() || !omName || !/^[a-fA-F0-9]{32}$/.test(omGuid.trim())} />}
-                  <button className="folder add om-take-photo" disabled={omShooting || !omAddress.trim()
-                    || !omName || !/^[a-fA-F0-9]{32}$/.test(omGuid.trim())}
-                    onClick={() => void takeOmPhoto()}>
-                    {t(omShooting ? "app.library.omTakingPhoto" : "app.library.omTakePhoto")}
-                  </button>
-                </details>
-              )}
             </div>
           )}
         </div>
@@ -8634,7 +8598,7 @@ export default function App() {
         <div className="panel-head"><h1>{cropping ? t("app.panel.crop") : RIGHT_TITLES[rightMode]}</h1>
           <div className="head-tools">
             {pinButton("right")}
-            {rightMode !== "culling" && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
+            {rightMode !== "culling" && !tetherPanel && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
                       onClick={() => chooseEditMode(editMode === "advanced" ? "simple" : "advanced")}
                       data-tour="advanced-mode"
                       aria-label={modeLabel}
@@ -8654,21 +8618,52 @@ export default function App() {
                   </span>
                 </>}
             </button>}
-            {rightMode !== "culling" && <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
+            {rightMode !== "culling" && !tetherPanel && <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
                       title={anyOpen ? keys(t("app.panels.collapseAll")) : t("app.panels.expandAll")}>
                 <FoldIcon open={anyOpen} /></button>}
-            {rightMode !== "culling" && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
+            {rightMode !== "culling" && !tetherPanel && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
                       disabled={!adjust.on && adjustBlocked} aria-pressed={adjust.on} aria-label={t("app.adjustMode.toggleLabel")}
                       title={t("app.adjustMode.toggle")}
                       onClick={() => setAdjust({ ...adjust, on: !adjust.on, typed: null })}><SlidersHorizontal size={16} /></button>}
-            {rightMode !== "culling" && <ResetAll disabled={!current} onReset={requestResetAll} />}
+            {rightMode !== "culling" && !tetherPanel && <ResetAll disabled={!current} onReset={requestResetAll} />}
           </div></div>
-        <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current} exif={currentEntry?.exif ?? null}
+        {!tetherPanel && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current} exif={currentEntry?.exif ?? null}
                        neutral={(id) => session.current?.neutral[id] ?? controlById.get(id)?.neutral ?? 0}
                        onChange={change} clip={clipOn} onClip={(end) => setClipOn((o) => ({ ...o, [end]: !o[end] }))}
-                       onClipPeek={setClipPeek} scope={scope} onScope={setScope} /></Profiler>
+                       onClipPeek={setClipPeek} scope={scope} onScope={setScope} /></Profiler>}
         <div className="panels" data-tour="panels" ref={panelsRef}
              onScroll={(e) => panelScroll.current.set(shownKey.current, e.currentTarget.scrollTop)}>
+          {tetherPanel && <div className="om-capture">
+            {folder && captureAvailable ? <>
+              <button className="btn" data-capture-watch
+                aria-label={t(captureFolder ? "app.library.stopCaptureWatch" : "app.library.watchCaptures")}
+                onClick={() => {
+                  setCaptureReady(false);
+                  setCaptureFolder(captureFolder ? null : folder);
+                }}>
+                {t(captureFolder
+                  ? captureReady ? "app.library.stopCaptureWatch" : "app.library.startingCaptureWatch"
+                  : "app.library.watchCaptures")}
+              </button>
+              {rightOpen && captureFolder === folder && captureReady && <>
+                <h3>{t("app.library.omCamera")}</h3>
+                <label>{t("app.library.omAddress")}
+                  <input className="field" value={omAddress} onChange={(event) => setOmAddress(event.target.value)} />
+                </label>
+                <label>{t("app.library.omName")}
+                  <input className="field" value={omName} onChange={(event) => setOmName(event.target.value)} />
+                </label>
+                <label>{t("app.library.omGuid")}
+                  <input className="field" value={omGuid} maxLength={32} type="password"
+                    autoComplete="off" onChange={(event) => setOmGuid(event.target.value)} />
+                </label>
+                <OmPreview key={captureFolder} address={omAddress.trim()} name={omName} guid={omGuid.trim()} recoveryCheck={omRecoveryCheck}
+                  disabled={!omAddress.trim() || !omName || !/^[a-fA-F0-9]{32}$/.test(omGuid.trim())}
+                  capturing={omShooting} onCapture={() => void takeOmPhoto()}
+                  onStart={() => setGrid(false)} viewer={viewer} />
+              </>}
+            </> : <p>{t("app.library.tetheringFolder")}</p>}
+          </div>}
           {rightMode === "culling" && !cropping && <CullingPanel disabled={!hasCullingPhotos}
             onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))} showHeader={false} />}
           {masksMode && !cropping && (
@@ -9095,14 +9090,14 @@ export default function App() {
                           turnOffTitle={t("app.film.turnOffTitle")} />
         )}
         </div>
-        <div className="right-foot">
+        {!tetherPanel && <div className="right-foot">
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping} onClick={() => setCopying(true)}
                   data-action="copy-settings" title={keys(t("app.action.copyHint"))}>{t("app.action.copy")}</button>
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping || !hasClip} onClick={() => void pasteSettings()}
                   data-action="paste-settings" title={keys(t("app.action.pasteHint"))}>{t("app.action.paste")}</button>
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping || !previous.current} onClick={pastePrevious}
                   data-action="paste-previous" title={keys(t("app.action.previousHint"))}>{t("app.action.previous")}</button>
-        </div>
+        </div>}
       </aside>
       </div>
       {/* the gap before the rail's column */}
@@ -9150,6 +9145,11 @@ export default function App() {
         <button className={`tool${(grid ? rightPanelOpen : rightOpen) && rightMode === "culling" ? " on" : ""}`} title={t("app.rail.culling")} data-tour="culling"
                 onClick={(e) => showRight("culling", e.altKey)}><StackedImagesIcon /></button>
         </div>
+        {tethering && <button className={`tool${rightOpen && tetherPanel ? " on" : ""}`}
+          title={t("app.rail.tethering")} aria-label={t("app.rail.tethering")}
+          aria-pressed={rightOpen && tetherPanel} data-tool="tethering" onClick={() => showRight("tether")}>
+          <Camera size={18} />
+        </button>}
         <div className="rail-sep" />
         <div className="rail-group" data-tour="send-out">
         <button className="tool" title={keys(t("app.rail.export"))} data-tour="export" disabled={videoSelected} onClick={() => setExporting(true)}><ExportIcon /></button>
@@ -9256,7 +9256,15 @@ export default function App() {
     })()}
     <AgxPresetLoader ready={!!current} onPick={(v) => change(controlById.get("profile")!, v)} />
     {prefsOpen && (
-      <PreferencesDialog openGenerated={openGenerated} onOpenGenerated={(on) => { storeOpenGenerated(on); setOpenGenerated(on); }} loupe={loupeEnabled} onLoupe={(on) => { storeLoupe(on); setLoupeEnabled(on); loupeEnabledRef.current = on; setLoupePicking(false); setLoupeShown(false); if (on && !gridRef.current) session.current?.requestLoupe(); }} presets={[...BUILTIN_PRESETS, ...presets]} newPhotos={newPhotos}
+      <PreferencesDialog tethering={tethering} onTethering={(enabled) => {
+        settings.set("immage.tethering", enabled ? "1" : "0");
+        setTethering(enabled);
+        if (!enabled) {
+          setCaptureFolder(null);
+          setCaptureReady(false);
+          if (rightMode === "tether") setRightMode("adjust");
+        }
+      }} openGenerated={openGenerated} onOpenGenerated={(on) => { storeOpenGenerated(on); setOpenGenerated(on); }} loupe={loupeEnabled} onLoupe={(on) => { storeLoupe(on); setLoupeEnabled(on); loupeEnabledRef.current = on; setLoupePicking(false); setLoupeShown(false); if (on && !gridRef.current) session.current?.requestLoupe(); }} presets={[...BUILTIN_PRESETS, ...presets]} newPhotos={newPhotos}
                          onNewPhotos={(id) => { setNewPhotos(id); storeNewPhotosPreset(id); }}
                          onSaveCurrent={current ? () => setNewPreset("newPhotos") : null}
                          focus={prefsOpen === true ? undefined : prefsOpen} card={prefsCard}
@@ -9394,7 +9402,7 @@ type Opened = { path: string; imgid: number | null };
 
 
 
-type RightMode = "adjust" | "presets" | "masks" | "heal" | "zones" | "film" | "negative" | "print" | "culling";
+type RightMode = "adjust" | "presets" | "masks" | "heal" | "zones" | "film" | "negative" | "print" | "culling" | "tether";
 // the photo area a film border pick reads before one is picked: darktable's
 // default picker box
 const NEG_AREA: [number, number, number, number] = [0.02, 0.02, 0.98, 0.98];
@@ -9411,5 +9419,5 @@ const LEFT_CARDS = ["metadata", "keywording", "folders", "savedFilters", "histor
 type LeftCard = typeof LEFT_CARDS[number];
 const RIGHT_TITLES: Record<RightMode, string> = { adjust: t("app.panel.adjustments"), presets: t("app.panel.presets"), masks: t("app.panel.masks"), heal: t("app.panel.heal"),
                                                   zones: t("app.panel.zoneSystem"), film: t("app.panel.filmSimulation"), negative: t("app.panel.negative"),
-                                                  print: t("app.panel.print"), culling: t("app.panel.culling") };
+                                                  print: t("app.panel.print"), culling: t("app.panel.culling"), tether: t("app.rail.tethering") };
 

@@ -165,6 +165,10 @@ starts with default settings. To start with defaults on purpose, see
 
 **Library**
 
+- **Experimental tethering** shows the camera icon on the right rail. It is
+  off by default. The icon opens the [Tethering panel](library.md#experimental-tethering)
+  for watching a folder, capturing RAWs, and starting live view.
+
 - **Stack RAW+JPEG pairs as one photo**: a raw and the JPEG, HEIF or OM
   System .ORI of the same name show as one. Stacked thumbnails can be
   expanded and collapsed from their format badge in Grid view or the filmstrip
