@@ -135,16 +135,14 @@ In **Film Simulation and Film Negative**, use **Next** to advance in the
 Negative example. Select **Film border picked** to unlock the conversion
 steps. In **Preferences**, the Theme row shows all eight themes. Use the arrow
 keys to move through the themes and apply each one as you select it.
+Open **Advanced** under **Performance**, or expand **Global**, **Masks**, and
+**Advanced modules** on the **Modules** tab to see additional settings.
 
 The preview works offline. It uses sample photos represented by CSS gradients.
 Dialogs and controls change the example state in the browser.
 
-
-In the design system, **Current app** shows the captured appearance.
-Choose **Proposed fixes** in the header or Cleanup list to preview contrast,
-focus, and token changes. A banner identifies the preview while it is active.
-Small help and module controls have larger clickable areas in this mode.
-Their icons and spacing stay the same.
+The design system shows the current app. The **Cleanup list** describes
+proposed changes and the components they affect.
 The folder demo includes recommended tree keyboard navigation. Connection
 tests, plugin pickers, and folder actions use sample states.
 In the Advanced example, **Search modules** opens results after two characters.

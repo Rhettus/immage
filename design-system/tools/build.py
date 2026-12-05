@@ -72,7 +72,7 @@ def outline(body, width=1.8, cls='icon'):
 FOLDER_ICON = outline('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>')
 FOLDER_REFRESH = outline('<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 4v4h4"/>'
                          '<path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 20v-4h-4"/>')
-FOLDER_SAMPLE = [('2024',True,[('06',True,[('14',False,[])]),('07',False,[('21',False,[])])])]
+FOLDER_SAMPLE = [('2024', True, [('06', True, [('14', False, [])])])]
 
 def folder_items(nodes, depth=0, parents=()):
     rows = []
@@ -86,8 +86,6 @@ def folder_items(nodes, depth=0, parents=()):
                     f'<button class="twisty{" open" if opened else ""}{"" if children else " none"}" type="button" tabindex="-1" aria-label="Toggle {name}">'
                     + outline('<path d="m9 5 7 7-7 7"/>',2.6) + '</button>'
                     + FOLDER_ICON + f'<span class="name">{name}</span>'
-                    + ('<button class="folder-new" type="button" aria-label="New Folder…" title="New Folder…" data-folder-new>'
-                       + outline('<path d="M12 6v12M6 12h12"/>',1.8) + '</button>' if depth >= 2 else '')
                     + '<button class="remove" type="button" tabindex="-1" aria-label="Remove from List" title="Remove from List">×</button></div>'
                     + (f'<ul role="group"{"" if opened else " hidden"}>{folder_items(children,depth+1,(*parents,name))}</ul>' if children else '')
                     + '</li>')
@@ -133,13 +131,46 @@ def panel_tools(reset_scope=''):
         f'<button class="tool" type="button" title="{title}" aria-label="{title}" {attrs}>{icon}</button>'
         for title,icon,attrs in actions)+'</div>'
 
+HISTORY_STEPS = (
+    ('original', ''), ('input color profile', ''), ('output color profile', ''),
+    ('display encoding', ''), ('orientation', ' • auto'),
+    ('Tone: Exposure', ''), ('Tone: Contrast', ''), ('Tone: Highlights', ''),
+)
+
+def history(id):
+    reset = outline('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>')
+    compress = outline('<path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3-3-3 3M15 5l-3 3-3-3"/>')
+    fold = outline('<path d="m6 15 6-6 6 6"/>', 2.2, 'chevron open')
+    current_step = len(HISTORY_STEPS) - 1
+    rows = ''.join(
+        f'<li><button type="button" data-history-step="{step}"'
+        + (' class="current" aria-current="step"' if step == current_step else '')
+        + (' disabled' if step < 4 else '')
+        + f'><span class="num">{step}</span><span class="name">{HISTORY_STEPS[step][0]}'
+        + (f'<span class="history-note">{HISTORY_STEPS[step][1]}</span>' if HISTORY_STEPS[step][1] else '')
+        + '</span></button></li>'
+        for step in range(current_step, -1, -1)
+    )
+    return (
+        '<section class="panel history" data-history>'
+        '<div class="history-header">'
+        f'<button type="button" class="panel-title" data-collapse="{id}" aria-controls="{id}" aria-expanded="true">'
+        f'<span>History</span>{fold}</button>'
+        '<div class="history-actions">'
+        f'<button type="button" class="compress" data-history-action="reset" aria-label="Start over" title="Start over">{reset}</button>'
+        f'<button type="button" class="compress" data-history-action="compress" aria-label="Compress history" title="Compress history">{compress}</button>'
+        '</div></div>'
+        f'<div id="{id}" class="collapse open"><div><ol class="history-list" aria-label="History">{rows}</ol></div></div>'
+        '</section>'
+    )
+
 def shell():
     toggle = 'data-toggle aria-pressed="false"'
     left = navigator('shell-nav') + accordion('shell-meta','Metadata','ISO 100 · 24 mm · f/16')
     left += accordion('shell-kw','Keywording','<p class="note-plain">Expanded controls inferred.</p>')
     left += folders('shell-folders')
     left += accordion('shell-collections','Collections','Save a filter from Find to see it here.',True)
-    left += accordion('shell-history','History','Original',actions=tool('Reset history','reset','data-demo-message="Original selected."')+'<output></output>')
+    left += history('shell-history')
     marks = ''.join(tool(f'{i} stars','star',toggle) for i in range(1,6))
     colors = ''.join(f'<button class="swatch shell-swatch" style="background:var(--label-{color})" aria-label="{color.title()} label" {toggle}></button>' for color in ('red','yellow','green','blue','purple'))
     views = segments(['▥','▦','▣','▤'],1,'aria-label="Library view"')
@@ -187,8 +218,9 @@ def pref_row(label, control, hint='', help_text=''):
         f'<details class="pref-help-disclosure"><summary class="help pref-help" aria-label="About {label}">?</summary>'
         f'<p class="pref-help-tip">{help_text}</p></details>' if help_text else ''
     )
+    hint_markup = f'<span class="pref-hint">{hint}</span>' if hint else ''
     return (f'<div class="pref-row"><div class="pref-label"><div class="pref-label-heading">{label}{help_button}</div>'
-            f'<span class="pref-hint">{hint}</span></div><div class="pref-control">{control}</div></div>')
+            f'{hint_markup}</div><div class="pref-control">{control}</div></div>')
 
 def select(label, choices, variant='v-chevron', selected=0):
     return f'<select class="select {variant}" aria-label="{label}">' + ''.join(f'<option{" selected" if i == selected else ""}>{name}</option>' for i, name in enumerate(choices)) + '</select>'
@@ -202,11 +234,13 @@ def button(label, message):
 def pref_card(title, body):
     return f'<div class="pref-card"><h4>{title}</h4>{body}</div>'
 
-def pref_connection():
-    return ('<form data-demo-form><input class="field" aria-label="Server address" placeholder="Server address">'
-            '<input class="field" type="password" aria-label="API key" placeholder="API key">'
-            '<button class="btn small" type="submit">Test</button>'
-            '<button class="btn small" type="button" data-paste-connection>Paste connection</button><output></output></form>')
+def pref_reveal(label, rows, expanded=False):
+    chevron = ('<svg class="pref-reveal-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+               'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+               '<path d="m6 15 6-6 6 6"/></svg>')
+    state = ' open' if expanded else ''
+    return (f'<details class="pref-reveal"{state}><summary>{label}{chevron}</summary>'
+            f'<div class="pref-reveal-body">{rows}</div></details>')
 
 def swatch_choices(label, choices):
     name = label.lower().replace(' ', '-')
@@ -457,35 +491,263 @@ def plugin_prefs():
         '<div class="context-menu plugin-kinds" id="plugin-kinds" role="menu" hidden>'+menu+'</div></div>'
         '<p class="prefs-status" role="status"></p></div>')
 
+PREF_REVEAL_COPY = {
+ 'prefs.card.memory': 'Memory',
+ 'prefs.row.memory': 'Memory',
+ 'prefs.row.memory.summary.default': 'About ½ of system memory.',
+ 'prefs.row.memory.hint': "how much memory Immage's caches use in total: the render caches, the views of the photo already shown and the library's thumbnails. {level}. the render part applies once Immage starts again; views and thumbnails follow at once",
+ 'prefs.row.memory.hint.default': "Default uses about half of this computer's memory",
+ 'prefs.memory.small': 'Small',
+ 'prefs.default': 'Default',
+ 'prefs.memory.large': 'Large',
+ 'prefs.row.workers': 'Library workers',
+ 'prefs.row.workers.hint': 'how many library thumbnails, metadata tasks and photo transfers run at the same time. These limits are separate, so this is not a shared total. Transfers keep each photo and its sidecars together. More workers can help on fast disks or network drives; fewer may be quicker when the drive is busy. Changes apply to subsequent import batches and new move or copy jobs',
+ 'prefs.row.workers.summary': 'Thumbnail, metadata and photo transfer workers. 2 by default.',
+
+ 'prefs.card.gpu': 'GPU',
+ 'prefs.row.aiupscale': 'AI upscaling',
+ 'prefs.row.aiupscale.hint.some': 'the GPU AI upscaling at export runs on',
+ 'prefs.gpu.auto': 'Automatic ({name})',
+ 'prefs.row.gpuedit': 'Edit on the GPU',
+ 'prefs.row.gpuedit.summary': 'Use the graphics card for edits.',
+ 'prefs.row.gpuedit.hint': 'renders the photo on the graphics card while you edit, as exports and the whole-photo render behind the viewer already are; off keeps edits on the CPU. without a usable GPU darktable uses the CPU either way. smaller drafts for slow sliders still apply, though on the GPU frames are seldom slow enough',
+ 'modules.shown': '{shown} of {total} shown',
+ 'prefs.advanced': 'Advanced',
+ 'prefs.card.previews': 'Previews',
+ 'prefs.reset': 'Reset',
+ 'prefs.off': 'Off',
+ 'prefs.choose': 'Choose…',
+ 'prefs.profile.quality': 'Quality',
+ 'prefs.profile.balanced': 'Balanced',
+ 'prefs.profile.performance': 'Performance',
+ 'prefs.profile.balanced.summary': '75% drag previews.',
+ 'prefs.profile.balanced.hint': 'for decent modern computers: drag previews at 75%, without grain, '
+                                "texture and diffuse or sharpen's sharpening, and in full on release",
+ 'prefs.row.profile.perf': 'Performance profile',
+ 'prefs.row.dragsize': 'Preview size while dragging',
+ 'prefs.row.dragsize.summary': 'Preview resolution during edits; full on release.',
+ 'prefs.row.dragsize.hint': 'while a slider, wheel or curve moves, the photo renders at this share of '
+                            'its full size, and in full on release. 100% turns off smaller drafts for '
+                            'slow sliders',
+ 'prefs.row.drafts': 'Smaller drafts for slow sliders',
+ 'prefs.row.drafts.summary': 'Reduce preview size when edits are slow.',
+ 'prefs.row.drafts.hint': "while a slider early in darktable's pipe moves (Exposure, White Balance, "
+                          'noise reduction), the photo renders smaller again, so each frame comes '
+                          'sooner. off keeps the preview size',
+ 'prefs.row.drafttime': 'Draft time',
+ 'prefs.row.drafttime.summary': 'Time before reducing preview resolution.',
+ 'prefs.row.drafttime.hint': 'how long darktable may take on a frame while a slider moves before the '
+                             'next one is smaller; less is quicker and softer. applies when smaller '
+                             'drafts are on',
+ 'prefs.row.loupe': 'Detail loupe',
+ 'prefs.row.loupe.summary': 'Show a 100% detail preview in Adjustments.',
+ 'prefs.row.loupe.hint': 'show a 100% preview in Adjustments; use its picker to inspect a point on the '
+                         'photo',
+ 'prefs.row.shared': 'Shared-memory frames',
+ 'prefs.row.shared.summary': 'Share viewer frames without copying.',
+ 'prefs.row.shared.hint': 'hands each frame to the window in memory both share, rather than copying it '
+                          'through Tauri. off to compare the two in the GUI benchmark',
+ 'prefs.row.screenscale': "Drag drafts at the screen's scale",
+ 'prefs.row.screenscale.summary': 'Match drag previews to the display scale.',
+ 'prefs.row.screenscale.hint': "while a slider moves, renders the photo for this screen's {screen}%, "
+                               'not the {window}% the window is drawn at and shrunk from: fewer pixels '
+                               'for darktable. the frame after letting go is full size either way. off '
+                               'to compare the two in the GUI benchmark',
+ 'prefs.row.fitscale': "Fit frames at the screen's scale",
+ 'prefs.row.fitscale.summary': 'Match Fit previews to the display scale; off for sharper detail.',
+ 'prefs.row.fitscale.hint': "renders the settled Fit frame for this screen's scale and lets the page "
+                            'enlarge it. turn it off if the photo looks soft. takes effect on the next '
+                            'frame',
+ 'prefs.row.readahead': 'Read ahead',
+ 'prefs.row.readahead.summary': 'Decode nearby RAW photos in advance.',
+ 'prefs.row.readahead.hint': 'photos whose raws are decoded while you edit, in the direction you last '
+                             'stepped, so the arrow keys open them without the decode (some 300 ms for '
+                             'a compressed raw). each holds its raw in memory, about 50 MB for 24 '
+                             'megapixels',
+ 'prefs.row.readaheadboth': 'Read ahead both ways',
+ 'prefs.row.readaheadboth.summary': 'Also decode photos behind the current one.',
+ 'prefs.row.readaheadboth.hint': 'as many photos behind the open one too, for stepping back',
+ 'modules.lead': 'Choose which darktable module each tool uses; it determines the sliders shown. '
+                 'Existing edits keep their modules, and new choices apply when Preferences closes. '
+                 'Global and Masks have separate choices.',
+ 'modules.title': 'Modules',
+ 'modules.row.summary.default': "darktable's AgX workflow defaults",
+ 'modules.row.hint.default': "the module darktable's AgX workflow uses for each tool, and contrast & "
+                             'texture for Clarity and Texture',
+ 'modules.mode.default': 'Default',
+ 'modules.mode.custom': 'Custom',
+ 'modules.global': 'Global',
+ 'modules.masks': 'Masks',
+ 'modules.maskcard': 'Mask adjustments',
+ 'modules.advanced': 'Advanced modules',
+ 'modules.advanced.lead': 'In Advanced mode, hidden modules leave Add module, the module search and '
+                          'the tone mapper switch. A photo that uses a hidden module still shows its '
+                          'card, marked hidden, so every edit stays reachable.',
+ 'modules.lut.card': '3D LUT folder',
+ 'modules.lut.row': 'LUT folder',
+ 'modules.lut.summary': 'Where the LUT 3D module finds its files.',
+ 'modules.lut.hint': "the LUT 3D card's file button opens here and refuses files outside it; a photo "
+                     "keeps the file's path relative to this folder. Empty uses your home folder, as "
+                     'darktable does',
+ 'modules.lut.home': 'Home folder',
+ 'modules.filter': 'Filter modules',
+ 'modules.essentials': 'Essentials only',
+ 'modules.showall': 'Show all',
+ 'modules.hideall': 'Hide all',
+ 'fields.maskModule.whiteBalance': 'White Balance',
+ 'fields.maskModule.exposureBlacks': 'Exposure and Blacks',
+ 'fields.maskModule.whitesHueSaturation': 'Whites, Hue and Saturation',
+ 'fields.maskModule.hsl': 'HSL',
+ 'fields.maskModule.colorGrading': 'Color Grading',
+ 'fields.maskModule.dehaze': 'Dehaze',
+ 'fields.maskModule.noise': 'Noise',
+ 'fields.darktable.colorCalibration': 'color calibration',
+ 'fields.darktable.exposure': 'exposure',
+ 'fields.darktable.colorBalanceRgb': 'color balance rgb',
+ 'fields.darktable.colorEqualizer': 'color equalizer',
+ 'fields.darktable.hazeRemoval': 'haze removal',
+ 'fields.darktable.denoiseProfiled': 'denoise (profiled)'}
+
+def pref_reveal_text(key):
+    return html.escape(PREF_REVEAL_COPY[key], quote=True)
+
+def performance_prefs(include_gpu=False):
+    t = pref_reveal_text
+
+    def choices(name, labels, selected=0):
+        return segments(labels, selected, f'aria-label="{t(f"prefs.row.{name}")}"')
+
+    def setting(name, control):
+        key = f'prefs.row.{name}'
+        return pref_row(t(key), control, t(f'{key}.summary'), t(f'{key}.hint'))
+
+    profiles = choices('profile.perf', [t(f'prefs.profile.{label}') for label in ('quality', 'balanced', 'performance')], 1)
+    reset = f'<button class="btn small" type="button" data-reset-segments>{t("prefs.reset")}</button>'
+    profile = pref_row(t('prefs.row.profile.perf'), profiles + reset, t('prefs.profile.balanced.summary'),
+                       t('prefs.profile.balanced.hint'))
+    rows = (
+        setting('dragsize', choices('dragsize', ['50%', '75%', '100%'], 1))
+        + setting('drafts', choices('drafts', [t('prefs.off'), '70%', '50%']))
+        + setting('drafttime', choices('drafttime', ['40 ms', '60 ms', '80 ms', '120 ms'], 1))
+        + setting('loupe', switch(t('prefs.row.loupe')))
+        + setting('shared', switch(t('prefs.row.shared')))
+        + setting('readahead', choices('readahead', [t('prefs.off'), '1', '2', '3'], 1))
+        + setting('readaheadboth', switch(t('prefs.row.readaheadboth')))
+    )
+    previews = pref_card(t('prefs.card.previews'), profile + pref_reveal(t('prefs.advanced'), rows))
+    if not include_gpu:
+        return previews
+    gpu = t('prefs.row.gpuedit')
+    upscale = t('prefs.row.aiupscale')
+    provider = 'Apple CoreML'
+    gpu_rows = (
+        pref_row(gpu, f'<input class="switch" type="checkbox" checked aria-label="{gpu}">',
+                 t('prefs.row.gpuedit.summary'), t('prefs.row.gpuedit.hint'))
+        + pref_row(upscale, select(upscale, [t('prefs.gpu.auto').format(name=provider), provider], 'v-stepper'),
+                   t('prefs.row.aiupscale.hint.some'))
+    )
+    memory = pref_card(t('prefs.card.memory'),
+        pref_row(t('prefs.row.memory'),
+             segments([t('prefs.memory.small'), t('prefs.default'), t('prefs.memory.large')], 1, 'aria-label="Memory"'),
+             t('prefs.row.memory.summary.default'),
+             t('prefs.row.memory.hint').format(level=t('prefs.row.memory.hint.default')))
+        + setting('workers', choices('workers', ['1', '2', '3', '4', '6', '8'], 1)))
+    return pref_card(t('prefs.card.gpu'), gpu_rows) + previews + memory
+
+def module_prefs():
+    t = pref_reveal_text
+
+    def module_value(label, value):
+        return pref_row(label, f'<span class="pref-value" title="{value}">{value}</span>')
+
+    modes = segments([t('modules.mode.default'), t('modules.mode.custom')], attrs='aria-label="Modules"')
+    settings = pref_card(t('modules.title'), pref_row(t('modules.title'), modes,
+        t('modules.row.summary.default'), t('modules.row.hint.default')))
+    global_rows = [
+        ('Profile', 'AgX, color balance rgb'),
+        ('Black &amp; White', 'color calibration'),
+        ('White Balance', 'color calibration'),
+        ('Tone', 'exposure, AgX, color balance rgb'),
+        ('Presence', 'contrast &amp; texture'),
+    ]
+    global_settings = pref_card('Basic', ''.join(module_value(label, value) for label, value in global_rows))
+    masks = [
+        ('whiteBalance', 'colorCalibration'),
+        ('exposureBlacks', 'exposure'),
+        ('whitesHueSaturation', 'colorBalanceRgb'),
+        ('hsl', 'colorEqualizer'),
+        ('colorGrading', 'colorBalanceRgb'),
+        ('dehaze', 'hazeRemoval'),
+        ('noise', 'denoiseProfiled'),
+    ]
+    selected_masks = [
+        ('Contrast', 'color balance rgb'),
+        ('Highlights and Shadows', 'tone equalizer'),
+        ('Texture', 'contrast &amp; texture'),
+        ('Clarity', 'contrast &amp; texture'),
+        ('Saturation', 'color balance rgb'),
+    ]
+    mask_rows = ''.join(module_value(label, value) for label, value in selected_masks)
+    mask_rows += ''.join(module_value(t(f'fields.maskModule.{label}'), t(f'fields.darktable.{value}'))
+                         for label, value in masks)
+    mask_settings = pref_card(t('modules.maskcard'), mask_rows)
+    lut = (f'<div class="pref-module-tools"><input class="field" placeholder="{t("modules.lut.home")}" '
+           f'aria-label="{t("modules.lut.card")}"><button class="btn" type="button" '
+           f'data-demo-message="Select a folder.">{t("prefs.choose")}</button><output></output></div>')
+    filter_tools = (f'<div class="pref-module-tools"><input class="field" type="search" '
+                    f'placeholder="{t("modules.filter")}" aria-label="{t("modules.filter")}">'
+                    f'<button type="button" class="btn small">{t("modules.essentials")}</button></div>')
+    visibility = (
+        f'<button type="button" class="btn small">{t("modules.showall")}</button>'
+        f'<button type="button" class="btn small">{t("modules.hideall")}</button>'
+    )
+    advanced = (f'<p class="prefs-lead">{t("modules.advanced.lead")}</p>'
+                + pref_card(t('modules.lut.card'), pref_row(t('modules.lut.row'), lut,
+                            t('modules.lut.summary'), t('modules.lut.hint')))
+                + filter_tools
+                + pref_card('Basic', pref_row(t('modules.title'), visibility,
+                                            t('modules.shown').format(shown=1, total=1))
+                            + pref_row('Exposure', switch('Exposure'))))
+    return (settings + pref_reveal(t('modules.global'), global_settings, expanded=True)
+            + pref_reveal(t('modules.masks'), mask_settings)
+            + pref_reveal(t('modules.advanced'), advanced))
+
 def preferences():
+    theme_icons = [
+        ('Import theme', '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>'
+                         '<path d="M14 2v5a1 1 0 0 0 1 1h5M12 18v-6m-3 3 3 3 3-3"/>',
+                         'data-demo-message="Select a theme file."'),
+        ('Export theme', '<path d="M12 2v13m4-9-4-4-4 4M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>',
+                         'data-demo-message="Theme export preview."'),
+        ('Remove theme', '<path d="M10 11v6m4-6v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+                         'disabled'),
+    ]
+    tools = ''.join(f'<button class="tool" type="button" title="{label}" aria-label="{label}" {attrs}>'
+                    f'{outline(path)}</button>' for label, path, attrs in theme_icons)
     theme_actions = (
         '<div class="theme-prefs"><div class="pref-swatches" data-pref-swatches role="radiogroup" aria-label="Theme"></div>'
-        '<div class="theme-prefs-bar"><span data-pref-theme-name></span>'
-        + tool('Import theme','⇩','data-demo-message="Select a theme file."')
-        + tool('Export theme','⇧','data-demo-message="Theme export preview."')
-        + tool('Remove theme','×','disabled') + '<output></output></div></div>'
+        '<div class="theme-prefs-bar"><span data-pref-theme-name></span><div class="theme-prefs-actions">'
+        + tools + '<output></output></div></div></div>'
     )
     editing = pref_card('Editing', pref_row(
         'Editing mode', segments(['Simple','Advanced'], attrs='aria-label="Editing mode"'),
-        'Simple sliders, or darktable’s modules.', 'Simple shows Immage’s sliders. Advanced shows darktable’s modules.'))
+        'Simple sliders, or darktable’s modules.', 'Simple shows Immage\'s sliders. Advanced shows the same groups with darktable\'s own modules. The photo and its edits do not change'))
     workspace = pref_card('Workspace', pref_row(
         'Theme', theme_actions, 'interface colors; applies immediately', 'Choose the colors used by the interface.')
-        + pref_row('Language', select('Language',['System default','English','Deutsch','Français','Español']),
+        + pref_row('Language', select('Language',['System default','English','Deutsch','Français','Español'],'v-stepper'),
                    'interface language; takes effect when Immage next starts. Relaunch saves the current photo first')
-        + pref_row('Canvas', swatch_choices('Canvas',[('Dark','#141414'),('Gray','#797979'),('White','#f5f5f5')]),
-                   'Background behind the photo. L cycles colors.', 'Use a neutral background to judge your photo’s tones.')
+        + pref_row('Canvas', swatch_choices('Canvas',[('Dark','#121212'),('Gray','#767676'),('White','#fff')]),
+                   'Background behind the photo. L cycles colors.', 'behind the photo, full screen too; neutral gray judges tones without a dark surround, white as on a print. L steps through them')
         + pref_row('Overlay color', swatch_choices('Overlay color',
-                   [('Yellow','var(--label-yellow)'),('Red','var(--label-red)'),('Blue','var(--label-blue)')]),
-                   'Mask overlay and heal brush.', 'Choose the color of the mask overlay and heal brush stroke.'))
-    performance = pref_card('Processing',pref_row('Preview quality',segments(['Fast','Balanced','Full'],1,'aria-label="Preview quality"')
-        + '<button class="btn small" data-reset-segments>Reset</button>','Balance detail and update speed.')
-        + pref_row('Performance tuner',button('Tune...','Open Performance tuner in Dialogs.')+'<output></output>')
-        + '<details><summary>Advanced settings</summary>'+pref_row('Cache size','<input type="number" class="field" min="1" value="4" aria-label="Cache size in GB">')+'</details>')
+                   [('Yellow','#fadc14'),('Red','#e62828'),('Custom',
+                    'radial-gradient(circle,#33ccff 0 53%,transparent 57%),'
+                    'conic-gradient(#f33,#fd3,#3d5,#3cf,#36f,#c3f,#f33)')]),
+                   'Mask overlay and heal brush.', 'a mask\'s overlay on the photo, and the heal brush\'s stroke as it is painted'))
     tabs = [
         ('General', '', editing + workspace),
-        ('Performance', 'Control how Immage uses your computer to process photos.', performance),
+        ('Performance', '', performance_prefs(include_gpu=True)),
         ('New Photos', 'Set starting adjustments for newly imported photos.', pref_card('Defaults',pref_row('Auto apply presets',switch('Auto apply presets')))),
-        ('Modules', 'Choose which modules appear in Advanced adjustments.', pref_card('Module settings',pref_row('Show disabled modules',switch('Show disabled modules')))),
+        ('Modules', pref_reveal_text('modules.lead'), module_prefs()),
         ('Immich', copy_text('immich.lead'), immich_prefs()),
         ('Immage Accelerator', copy_text('morfphoto.lead'), accelerator_prefs()),
         ('Plugins', copy_text('plugins.lead'), plugin_prefs()),
@@ -559,7 +821,7 @@ C.append(comp('c-field','Atom','Text field and select','Typed input in dialogs, 
  [ex('Field, select, error, disabled','<input class="field" placeholder="file name, such as IMG_0001" aria-label="Search"><select class="select" aria-label="Language"><option>System default</option><option>English</option></select><input class="field" aria-label="Name" aria-invalid="true" value="bad/name"><input class="field" aria-label="Disabled" disabled value="disabled">',dcls='on-card'),
   ex('The six text-field recipes in use (cleanup #4)','<input class="field" value="dialog 6/9 r7" aria-label="a"><input class="field v-meta" value="meta 4/7 r6" aria-label="b"><input class="field v-kw" value="keyword 5/8 r6" aria-label="c"><input class="field v-preset" value="preset 7/10 r9" aria-label="d"><input class="field v-tile" value="tile 1/4 r4" aria-label="e"><input class="field v-print" value="12" aria-label="f">',dcls='on-card')],
  'Use the dialog recipe everywhere; label every field.','Use a placeholder as the only label.'))
-C.append(comp('c-slider','Atom → Molecule','Slider and labeled slider row','The core editing control: label, value readout, 3px track, 13px ring thumb.',[('Behavior','Drag; wheel moves a notch; double-click label or track resets to neutral; double-click readout to type (Enter commits, Esc cancels).'),('States','default, at-neutral (readout <code>--text-3</code>), disabled, editing, gradient tracks (Temp, Tint)'),('A11y','Arrow keys work natively. Reset and typed entry are pointer-only today (cleanup #7). Here, Enter on the readout edits; with Preview fixes, Backspace resets.'),('Copy','Labels from darktable/Lightroom ("Exposure"); EV shown as +0.00.'),('Source','Controls.tsx:156-183; styles.css:445-531, 1941')],
+C.append(comp('c-slider','Atom → Molecule','Slider and labeled slider row','The core editing control: label, value readout, 3px track, 13px ring thumb.',[('Behavior','Drag; wheel moves a notch; double-click label or track resets to neutral; double-click readout to type (Enter commits, Esc cancels).'),('States','default, at-neutral (readout <code>--text-3</code>), disabled, editing, gradient tracks (Temp, Tint)'),('A11y','Arrow keys work natively. Reset and typed entry are pointer-only today (cleanup #7). Here, Enter on the readout edits.'),('Copy','Labels from darktable/Lightroom ("Exposure"); EV shown as +0.00.'),('Source','Controls.tsx:156-183; styles.css:445-531, 1941')],
  [ex('Basic panel rows (drag, wheel, double-click)','<div style="width:100%;max-width:320px">'+sl('Temp',2000,12000,3940,5000,'kelvin',10,'temp')+sl('Tint',-150,150,32,0,'signed',1,'tint',glyph='<span aria-hidden="true">⇄</span>')+sl('Exposure',-5,5,0,0,'ev',0.01,'',True)+sl('Contrast',-100,100,0,0,'signed',1,'',True)+sl('Highlights',-100,100,-24,0,'signed',1,'',True)+'<div class="slider compact disabled"><label>Whites</label><input type="range" min="-100" max="100" value="0" data-neutral="0" disabled aria-label="Whites"><button type="button" class="value"></button></div></div>',dcls='on-card')],
  'Keep neutral obvious (dimmed readout) and resettable.','Hide the numeric value; photographers read it.'))
 C.append(comp('c-switch','Atom','Switch, checkbox, radio','Binary settings (switch in Preferences), confirmations (native checkbox), single choice (Find radios).',[('States','off, on, disabled (.4), focus (UA)'),('A11y','Switch is a native checkbox, so Space toggles. Off track 1.21:1 vs card (cleanup #8). Radios: roving tabindex, arrows.'),('Copy','Checkbox labels are sentences: "Don’t show this confirmation again".'),('Source','PrefsUI.tsx PrefSwitch; styles.css:543-569, 1039, 2290-2299; FindEditors.tsx:360')],
@@ -590,16 +852,6 @@ def presence_panel():
         '<div id="presence-section" class="collapse open"><div><div class="section-body">'
         + subcard('Texture','Medium details') + subcard('Clarity','Medium details')
         + '</div></div></div></section></div></div></div></div>'
-    )
-
-PROPOSED_HELP = 'Off shows the app as it ships today. On applies the proposed cleanup fixes (contrast, focus, tokens).'
-
-def preview_controls(place):
-    return (
-        f'<div class="ds-preview-mode"><div class="segmented small" role="group" aria-label="Design system mode" aria-describedby="{place}-mode-help">'
-        '<button type="button" class="active" data-proposed-mode="current" aria-pressed="true">Current app</button>'
-        '<button type="button" data-proposed-mode="proposed" aria-pressed="false">Proposed fixes</button></div>'
-        f'<span class="ds-mode-help" id="{place}-mode-help">{PROPOSED_HELP}</span></div>'
     )
 
 C.append(comp('c-panel','Molecule','Panel head, panel card, fold, collapse','The expand/collapse structure of every side panel.',[('Behavior','Click a title to toggle; ⌥-click opens one alone; body eases 0.22s.'),('A11y','Titles are buttons with aria-expanded here; the app uses clickable divs in places.'),('Source','Collapse.tsx; styles.css:89-103, 290-351, 1566')],
@@ -795,7 +1047,7 @@ C.append(comp('c-graphs','Molecule','Histogram and point curve','Read tones (his
 C.append(comp('c-dialog','Organism','Dialog','Confirm, choose or configure, blocking the window.',[('Anatomy','<code>.modal-head h2</code>, <code>.modal-body</code>, <code>.modal-foot</code> (Cancel, then primary on the right).'),('Behavior','Focus moves in; Tab trapped; Esc and outside click cancel; focus returns to the opener.'),('Copy','Title says the action; body says the consequence; buttons repeat the verb ("Reset", not "OK").'),('A11y','Two implementations in the app; some div dialogs lack role=dialog and a trap (cleanup #4). New dialogs (Edit In, plan v2) use a 2px <code>--focus</code> ring with a 2px offset on footer buttons (<code>.modal .btn:focus-visible</code>).'),('Source','ResetPhotosDialog.tsx, RenameDialog.tsx:132-150, App.tsx:9058-9110; styles.css:1009-1065')],
  [ex('Reset Photos confirmation (inferred)','<div class="ds-frame short" style="background:var(--window)"><div style="padding:16px"><button class="btn" data-dialog="dlg1">Reset photo…</button></div><div class="modal-backdrop" id="dlg1" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlg1t" aria-describedby="dlg1d"><div class="modal-head"><h2 id="dlg1t">Reset photo</h2></div><div class="modal-body"><p id="dlg1d">Reset edits on this photo? Its edit history will be discarded and it will return to unedited.</p><label class="row check"><input type="checkbox"> Don’t show this confirmation again</label></div><div class="modal-foot"><button class="btn" data-close="cancel" data-autofocus>Cancel</button><button class="btn danger" data-close="ok">Reset</button></div></div></div></div>','stack')],
  'Default focus to the safe choice for destructive dialogs.','Use "OK"; name the action.'))
-C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx:693-705; styles.css:2062-2079, 2462-2478')],
+C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx and ModulePrefs.tsx; styles.css:2462–2494, 2878–2882')],
  [ex('Click or arrow through tabs',preferences(),'stack')],
  'Apply instantly and say so.','Add a second Save button to an instant sheet.'))
 C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip, drawer','Window layout: Library | viewer + filmstrip | Adjustments | rail.',[('Layout','Grid 300 · 8 · 1fr · 8 · 360 (scaled down here), 8px gutters, panels r14 on <code>--window</code>.'),('Behavior','Floating filmstrip drawer slides 0.22s.'),('Source','App.tsx; styles.css:60-88, 590, 753, 1226, 1398')],
@@ -813,8 +1065,8 @@ def panel(title, body):
 def component(id, level, title, purpose, demo, label='Try the controls', seen='seen in audit captures'):
     if id in ('c-folder-tree','c-accordion'):
         return comp(id, level, title, purpose, [], [ex(label,demo,'stack','on-panel')],
-                    'Use the separate Add folder action below the tree to add a root.', 'The selected-day plus is an owner-observed variant with an inferred demo action.',
-                    seen='card seen · expanded, leaf and hover from source')
+                    'Use the separate Add folder action below the tree to add a root.', 'Use the row’s remove action to take it out of the list.',
+                    seen='installed-app capture')
     if id == 'c-advanced':
         disabled = '<div class="advanced-search">' + module_order_tool(photo=False) + '</div>'
         return comp(id, level, title, purpose, [], [ex(label,demo,'stack','on-panel'),
@@ -871,9 +1123,16 @@ def masks(id):
             else:
                 rows.append(f'<button class="mask-option{ai}" role="menuitem" data-mask-type="{label}">{icon}<span>{label}</span>{shortcut}</button>')
     plus = outline('<path d="M12 6v12M6 12h12"/>',2.2)
-    return panel('Masks',f'<div class="mask-picker"><button class="create-mask" data-menu="{id}" aria-haspopup="menu" aria-expanded="false" aria-controls="{id}">'
-        f'<span class="plus">{plus}</span>Create New Mask</button><div class="context-menu mask-menu" id="{id}" role="menu" hidden>'
-        + ''.join(rows) + '</div></div><div class="mask-list" data-mask-list></div>')
+    eye = outline('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>'
+                  '<circle cx="12" cy="12" r="3"/><path class="mask-eye-slash" d="m3 3 18 18"/>', 1.7)
+    return ('<section class="panel adjust mask-panel"><div class="panel-title"><span>Masks</span>'
+        '<button type="button" class="mask-eye" data-toggle aria-label="Show overlay" aria-pressed="false">'
+        + eye + '</button></div><div class="mask-panel-body">'
+        f'<div class="mask-picker"><button type="button" class="create-mask" data-menu="{id}" aria-haspopup="menu" aria-expanded="false" aria-controls="{id}">'
+        f'<span class="plus">{plus}</span><span>Create New Mask</span></button>'
+        f'<div class="context-menu mask-menu" id="{id}" role="menu" hidden>'
+        + ''.join(rows) + '</div></div><div class="mask-list" data-mask-list></div>'
+        '<div class="note-plain mask-empty">pick a kind of mask to start one</div></div></section>')
 
 def find():
     return panel('Find','<div data-find><input type="search" class="field find-field" aria-label="Find photos" placeholder="File name, such as IMG_2043">'
@@ -888,12 +1147,6 @@ def find():
         + '<ul data-find-results><li>sample-01.tif</li><li>sample-02.tif</li><li>sample-03.tif</li></ul><output aria-live="polite">3 of 3</output>'
         + '<div class="sample-actions"><button class="btn small" data-find-reset>Reset</button>'
         + button('Save filter...','Filter saved for this example.')+'<output></output></div></div>')
-
-def history():
-    labels = ('Original','Exposure','White Balance','Contrast')
-    return panel('History','<div class="history-list" data-single role="group" aria-label="History">'+''.join(
-        f'<button class="folder{" active" if i==3 else ""}" aria-pressed="{str(i==3).lower()}">{label}</button>' for i,label in enumerate(labels))
-        + '</div><div class="sample-actions"><button class="btn small" data-history-reset>Original</button></div>')
 
 def metadata():
     return panel('Metadata','<dl class="meta-example"><dt>File</dt><dd>sample-01.tif</dd><dt>Dimensions</dt><dd>5184 × 2916</dd>'
@@ -1009,21 +1262,19 @@ HELP = ('<details class="help-example"><summary aria-label="About preview qualit
 AUDIT_MOLECULES = [
     ('c-navigator','Navigator','Change the preview zoom.',navigator('nav-demo')),
     ('c-accordion','Accordion with actions','Fold the Folders card or refresh its listing.',folders('acc-folders')),
-    ('c-folder-tree','Folder tree','Three levels demonstrate the folder row anatomy. The expanded example, leaf and hover states come from source. APG tree keyboard support is recommended here; the app has no arrow-key tree navigation. Use the arrow keys, Home or End, type a folder name, and press Enter or Space to select. Delete removes a demo row.',folders('tree-demo')),
+    ('c-folder-tree','Folder tree','Three levels follow the installed-app capture. APG tree keyboard support is recommended here; the app has no arrow-key tree navigation. Use the arrow keys, Home or End, type a folder name, and press Enter or Space to select. Delete removes a demo row.',folders('tree-demo')),
     ('c-mask-menu','Grouped mask menu','Open the picker and choose from AI, Shapes, or Ranges.',masks('mask-picker-demo')),
     ('c-grid-thumb','Grid thumbnail and rating row','Select a tile or mark it below its thumbnail.',grid()),
     ('c-help-popover','Help popover','Open a short explanation from Preferences.',HELP),
-    ('c-pref-actions','Preferences controls','Use a segmented choice, Reset, disclosure, and connection actions.',
-        panel('Preferences',pref_row('Preview quality',segments(['Fast','Balanced','Full'],1,'aria-label="Preview quality"')
-        +'<button class="btn small" data-reset-segments>Reset</button>')+ '<details><summary>Connection</summary>'+pref_connection()+'</details>'
-        + '<details><summary>Add Plugin ⌄</summary><label class="row">Name <input class="field"></label></details>'))
+    ('c-pref-actions','Preferences controls','Open Advanced to see how additional settings align with the profile row.',
+        '<div class="pref-reveal-demo">'+performance_prefs()+'</div>')
 ]
 AUDIT_ORGANISMS = [
     ('c-find','Find drawer','Search filenames and refine a photo query.',find()),
     ('c-culling','Culling drawer','Open and close a preview while reviewing the grid.',accordion('cull-demo','Culling',
         '<h4>Preview</h4><details><summary>Culling Preview <kbd>F</kbd></summary><div class="edit-preview"><div class="photo-fake dusk"></div></div></details>'+grid(),True)),
     ('c-metadata','Metadata panel','Read file details and edit descriptive fields.',metadata()),
-    ('c-history','History list','Select an edit or return to Original.',history()),
+    ('c-history','History list','Choose a numbered edit. The current step is highlighted and newer, undone edits are dimmed. The installed app capture shows no timestamps, snapshots, or section dividers.',history('history-demo')),
     ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks('mask-menu')),
     ('c-zone','Zone System','Convert the preview to black and white, then adjust zone placement.',zone()),
     ('c-film','Film Simulation and Film Negative','The Film Simulation loading state and Film Negative workflow were captured. Sample values and border selection in the Negative demo are inferred.',
@@ -1173,18 +1424,57 @@ P='''<section id="patterns"><h2 class="ds-h2">Patterns</h2><p class="lead">Recur
 <tr><td>Keyboard shortcuts</td><td>Single keys (X reject, K keywords, R crop), ⌘ combos; listed in Keyboard Shortcuts dialog grouped by area.</td><td>Flexibility and efficiency</td></tr>
 <tr><td>Edit In handoff</td><td>Right-click › Edit In › editor; status while preparing; returned file lands beside the source. PhotoCraft with one local TIFF adds the Original/Copy dialog (plan v2): <a href="prototypes/edit-in-dialog.html">prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
 <tr><td>Theming</td><td>18 tokens per theme, 8 built-ins plus imported JSON. Use the theme picker above to try them.</td><td>Consistency</td></tr></table></section>'''
-CL=[('Theme the filmstrip and toolbar','Light and Grey recolor the filmstrip and toolbar through 29 derived <code>--ui-*</code> aliases. Only <code>--ui-locked-row</code> keeps its fallback across themes.','Consistency'),
-('Raise hint text above 4.5:1','<code>--text-3</code> #6b6b6b is 3.09:1 on card and 2.84:1 on inset, used for Preferences and dialog hints and menu shortcut hints. Light: 4.04:1 on inset. Proposal #8e8e8e dark / #666 light; disabled via opacity.','Legibility, WCAG 1.4.3'),
-('One focus ring','Buttons, tools and segmented controls rely on the UA ring; about 7 different focus treatments exist; field fallback border #555 is 2.03:1 on inset.','Visibility of focus, WCAG 2.4.7'),
-('Merge near-duplicate components','6 text-field recipes, 3 menu looks, 4 spinners, 4 tooltip mechanisms, 2 dialog implementations (some div dialogs lack role=dialog and a focus trap).','Consistency and standards'),
-('Semantic colors from theme tokens','#ff6b6b / #e5484d / #f33 danger, #f5b041 warn and #d1ad62 note are literals. In Light: 2.26:1, 1.88:1, 1.94:1.','Theme tokens over literals'),
-('One semantic for segmented and tab controls','aria-pressed (Find), role=tab (Color zones), nothing (Preferences tabs).','Consistency; predictable assistive tech'),
-('Keyboard paths for reset and typed values','Double-click reset and double-click value entry have no keyboard equivalent; curve points are not focusable.','Flexibility; WCAG 2.1.1'),
-('Visible tracks','Slider and switch-off tracks are 1.21:1 against card.','Non-text contrast, WCAG 1.4.11'),
-('24px targets','Proposed fixes expand the hit areas around small module actions and help buttons without resizing them. The histogram clip control remains 15px.','Target size, WCAG 2.5.8'),
-('Copy style','Title casing mixed ("Module order", "Reset photo" vs "Adjust Capture Time"); 18 straight-quoted vs 12 curly-quoted names; hints lowercase without period vs summaries with period; <code>app.status.presetsSaved</code> = "presets: {error}".','Consistency'),
-('Off-scale values','14px text ×6 is off the type scale; 13 radius values vs 3 tokens; no spacing tokens; 23 z-index values.','Reduce decisions; a system')]
-cl='<ol class="ds-cleanup">'+''.join(f'<li><h4>{a}</h4><div class="why">{b}</div><span class="prin">{c}</span></li>' for a,b,c in CL)+'</ol>'
+CL = [
+    ('Theme the filmstrip and toolbar',
+     'One locked-row color still uses a dark fallback in every theme.',
+     'Derive the locked-row color from the active theme. Keep the existing aliases for the filmstrip and toolbar.',
+     '<code>--ui-locked-row</code>, theme tokens, and locked rows'),
+    ('Raise hint text above 4.5:1',
+     'Dark hint text is 3.09:1 on cards and 2.84:1 on inset surfaces. Light inset hints are 4.04:1.',
+     'Raise the hint color to #8e8e8e in Dark and #666 in Light. Use opacity for disabled controls.',
+     '<code>--text-3</code>, <code>--card</code>, <code>--inset</code>, Preferences and dialog hints, and menu shortcuts'),
+    ('Use one visible focus treatment',
+     'Focus looks different across inputs, buttons, and segmented controls. The field border can be as low as 2.03:1 against the inset.',
+     'Use a 2px focus ring, with a visible focus border on text fields and selects.',
+     '<code>--focus</code>, fields, selects, buttons, menus, and segmented controls'),
+    ('Merge near-duplicate components',
+     'Fields, menus, spinners, tooltips, and dialogs use multiple recipes. Some dialogs lack a role and focus trap.',
+     'Share the recurring variants and give dialogs a dialog role, focus trap, and focus return.',
+     'Text fields, menus, spinners, tooltips, and dialogs'),
+    ('Use semantic theme colors',
+     'Several danger and warning states use fixed colors that are low contrast in Light.',
+     'Use theme colors for error, success, and warning states. Choose a warning shade that stays legible across themes.',
+     '<code>--error</code>, <code>--success</code>, danger buttons, reject tools, and warning hints'),
+    ('Align segmented and tab semantics',
+     'Find choices expose pressed state, Color Zones uses tab roles, and app Preferences tabs expose neither state.',
+     'Use pressed state for mode buttons and tab semantics for controls that switch panes.',
+     'Find, Color Zones, Preferences tabs, and segmented controls'),
+    ('Add keyboard paths for slider values',
+     'Reset and typed entry rely on double-clicking. Curve points also lack keyboard focus in the app.',
+     'Provide keyboard actions for reset and typed entry, and let users focus and adjust curve points.',
+     'Slider tracks, value readouts, and curve points'),
+    ('Make tracks easier to see',
+     'Slider tracks and off switches are 1.21:1 against the card.',
+     'Mix the track color with a stronger foreground tone until it reaches 3:1 against the card.',
+     '<code>--track</code>, <code>--text-2</code>, slider tracks, and off switches'),
+    ('Provide 24px targets',
+     'Help, clipping, and small module controls can be smaller than 24px.',
+     'Extend their hit areas to 24px while keeping the visible icons and spacing.',
+     'Help, histogram clipping, module switches, and module card actions'),
+    ('Make interface copy consistent',
+     'Dialog titles and hints mix capitalization and quotation styles. The preset error string also reads like a status fragment.',
+     'Use sentence case and consistent punctuation. Give preset errors a clear message.',
+     'Dialog titles, Preferences hints, and <code>app.status.presetsSaved</code>'),
+    ('Put repeated dimensions on the scale',
+     'Type sizes, radii, spacing, and stack order include many one-off values.',
+     'Use the existing type and radius scale and name the recurring spacing and layer values.',
+     'Type, radius, spacing, and z-index tokens'),
+]
+cl = '<ol class="ds-cleanup">' + ''.join(
+    f'<li><h3>{title}</h3><dl><dt>Problem</dt><dd>{problem}</dd>'
+    f'<dt>Proposed change</dt><dd>{change}</dd><dt>Touches</dt><dd>{touches}</dd></dl></li>'
+    for title, problem, change, touches in CL
+) + '</ol>'
 TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
 TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
 TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
@@ -1209,19 +1499,18 @@ F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead
 <h3>Z-index and layout</h3><p>Overlay 5 · local tooltip 10 · drawer 30 · chrome 40 · menu 60 · modal 70 · tour 100 · drop target 110 · select menu 1000 · help tip 10000. Window grid 300 · 8 · 1fr · 8 · 360px. No media-query breakpoints; container queries at 220px (navigator) and 1020 / 775 / 550px (bottom toolbar).</p></section>'''
 COV='''<section id="coverage"><h2 class="ds-h2">Seen vs inferred</h2>
 <p><b>Seen in Immage 0.49.1 audit captures.</b> Dark, Light and Darktable Grey themes. Editor and Library shells, Navigator, Folders, Collections, Find, grid culling, filmstrip, toolbar, Metadata, History, Basic adjustments, Tone Curve Point and Parametric, and the Advanced stack. Masks, Crop, Heal, Zone System, Film Simulation loading, Film Negative and Print. All eight Preferences tabs, the Preferences help popover, and the seven-step tour with spotlight and callouts.</p>
-<p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin cards and Add Plugin menu, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
-<p><b>Folder tree.</b> Default, selected and collapsed rows are seen. Expanded, leaf and hover styling is from source. Selected day-row plus: seen in the app by the owner, not located in the source. Its styling and New Folder demo action are inferred. A fresh installed build showed only the Remove from List × on hover.</p>
+<p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin cards and Add Plugin menu, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The Performance and Modules disclosures follow fresh installed-app captures and share one markup pattern with the reveal molecule. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
+<p><b>Folder tree.</b> The three folder levels and selected row follow the installed-app capture. Hover the row to see Remove from List. Keyboard navigation in this example is a recommendation.</p>
 <p><b>Seen dialogs.</b> Export, Rename, Capture Time, HDR Merge, Panorama Merge, Denoise, Backup, Keyboard Shortcuts, Support Bundle, Copy Settings, Module Order, Performance tuner, and the Film Negative warning. Move uses a native picker outside the browser example scope.</p>
 <p><b>Inferred.</b> Update banner, Film Simulation controls beyond loading, Reset Photos confirmation, expanded Keywording, toasts, toolbar tooltips, per-control focus states, individual module cards, Windows menubar, number field, color wheel, keyword chips, curve RGB channels, and preset and film tiles.</p></section>'''
 page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Immage design system</title>
-<link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/site.css"><link rel="stylesheet" href="css/proposed.css"></head>
+<link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/site.css"></head>
 <body class="ds"><a class="ds-skip btn" href="#main">Skip to content</a><span id="ds-probe" hidden></span>
-<header class="ds-top"><span class="brand">Immage design system<small>v0.49.1 audit</small></span><span class="spacer"></span><label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label>{preview_controls('header')}</header>
-<div class="ds-proposed-banner" data-proposed-banner hidden><span role="status" aria-live="polite" data-proposed-status></span><button class="btn small" type="button" data-proposed-mode="current" data-proposed-dismiss>Show current app</button></div>
+<header class="ds-top"><span class="brand">Immage design system<small>v0.49.1 audit</small></span><span class="spacer"></span><label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label></header>
 <nav class="ds-side" aria-label="Contents">{toc}</nav>
-<main class="ds-main" id="main"><section id="overview"><h1 class="ds-h1">Immage design system</h1><p class="lead">A working inventory of Immage's interface, built from <code>app/src</code> for prototyping before changing the app. Components look the way the app draws them today. Choose <b>Proposed fixes</b> to preview the cleanup list. Examples sit next to their HTML and work from disk. Controls use sample data.</p><p class="lead">See <code>inventory.md</code> for the source map.</p></section>
+<main class="ds-main" id="main"><section id="overview"><h1 class="ds-h1">Immage design system</h1><p class="lead">A working inventory of Immage's interface, built from <code>app/src</code> for prototyping before changing the app. Components look the way the app draws them today. Examples sit next to their HTML and work from disk. Controls use sample data.</p><p class="lead">See <code>inventory.md</code> for the source map.</p></section>
 {F}<section id="atoms"><h2 class="ds-h2">Atoms</h2></section>{atoms}<section id="molecules"><h2 class="ds-h2">Molecules</h2></section>{mols}<section id="organisms"><h2 class="ds-h2">Organisms</h2></section>{orgs}{P}
-<section id="cleanup"><h2 class="ds-h2">Cleanup list (ranked)</h2>{preview_controls('cleanup')}<p class="lead">Ranked by how many screens and users each one touches. Ratios measured on the Dark theme unless noted.</p>{cl}</section>{COV}</main>
+<section id="cleanup"><h2 class="ds-h2">Cleanup list (ranked)</h2><p class="lead">These are recommendations for future changes. The component examples show the current app.</p>{cl}</section>{COV}</main>
 <script src="js/themes.js"></script><script src="js/components.js"></script><script src="js/site.js"></script></body></html>'''
 out=sys.argv[1] if len(sys.argv)>1 else D+'index.html'
 open(out,'w').write(page)

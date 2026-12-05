@@ -9,7 +9,7 @@
   function on(type, sel, fn, opts) { doc.addEventListener(type, function (e) { var t = e.target.closest && e.target.closest(sel); if (t) fn(e, t); }, opts); }
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 
-  /* ---------------- theme and "preview fixes" ---------------- */
+  /* ---------------- theme ---------------- */
   function applyTheme(id) {
     var list = window.IMMAGE_THEMES || [], th = list.filter(function (t) { return t.id === id; })[0] || list[0];
     if (!th) return;
@@ -27,28 +27,8 @@
       sel.addEventListener("change", function () { applyTheme(sel.value); });
     });
     applyTheme(store.get("ds.theme") || "dark");
-    setProposed(store.get("ds.proposed") === "1");
+    try { localStorage.removeItem("ds.proposed"); } catch (e) {}
   }
-
-  function setProposed(on) {
-    root.classList.toggle("proposed", on);
-    store.set("ds.proposed", on ? "1" : "0");
-    $$("[data-proposed-mode]:not([data-proposed-dismiss])").forEach(function (button) {
-      var selected = (button.dataset.proposedMode === "proposed") === on;
-      button.setAttribute("aria-pressed", String(selected));
-      button.classList.toggle("active", selected);
-    });
-    var banner = $("[data-proposed-banner]");
-    if (banner) {
-      banner.hidden = !on;
-      $("[data-proposed-status]", banner).textContent = on ? "Proposed cleanup fixes are on. This is not the app as it ships." : "";
-    }
-    doc.dispatchEvent(new CustomEvent("ds:theme"));
-  }
-  on("click", "[data-proposed-mode]", function (e, button) {
-    setProposed(button.dataset.proposedMode === "proposed");
-    if (button.hasAttribute("data-proposed-dismiss")) $(".ds-top [data-proposed-mode=current]").focus();
-  });
 
   /* ---------------- sliders ---------------- */
   function fmt(input) {
@@ -100,9 +80,8 @@
     ed.addEventListener("blur", function () { done(true); });
   }
   on("dblclick", ".slider .value", function (e, el) { editValue(el); });
-  // keyboard equivalents the app lacks today (cleanup #7): Enter on the readout edits, Backspace on the track resets
+  // The readout supports Enter as well as double-click.
   on("keydown", ".slider .value", function (e, el) { if (e.key === "Enter") { e.preventDefault(); editValue(el); } });
-  on("keydown", '.slider input[type="range"]', function (e, el) { if ((e.key === "Backspace" || e.key === "Delete") && root.classList.contains("proposed")) { e.preventDefault(); resetSlider(el.closest(".slider")); } });
 
   /* ---------------- single-choice groups: segmented, pills, tiles, swatch pickers ---------------- */
   on("click", "[data-single] > button, [data-single] > .tile", function (e, b) {
@@ -334,7 +313,7 @@
         radio.className = "swatch"; radio.type = "radio"; radio.name = "pref-theme";
         radio.dataset.prefTheme = theme.id;
         radio.setAttribute("aria-label", theme.name);
-        radio.style.background = theme.colors.window;
+        radio.style.background = theme.colors.panel;
         group.appendChild(radio);
       });
     });
@@ -344,15 +323,6 @@
   on("change", "[data-pref-theme]", function (e, radio) { if (radio.checked) applyTheme(radio.dataset.prefTheme); });
   on("click", "[data-reset-segments]", function (e, b) {
     $$("button", b.previousElementSibling)[1].click();
-  });
-  on("submit", "[data-demo-form]", function (e, form) {
-    e.preventDefault();
-    $("output", form).value = $("input", form).value.trim() ? "Connection details entered." : "Enter the server address.";
-  });
-  on("click", "[data-paste-connection]", function (e, b) {
-    var form = b.closest("form");
-    $("input", form).focus();
-    $("output", form).value = "Paste the server address into the address field.";
   });
   on("click", "[data-tour-action]", function (e, b) {
     var tour = b.closest("[data-tour]"), layer = $("[data-tour-layer]", tour), steps = $$("[data-tour-step]", tour);
@@ -403,9 +373,7 @@
   }
   on("click", "[data-folder-tree] .folder-row", function (e, row) {
     var item = row.parentElement;
-    if (e.target.closest("[data-folder-new]")) {
-      $(".folder-status", item.closest("[data-folder-tree]")).textContent = "New Folder… would open the folder name editor. Demo only.";
-    } else if (e.target.closest(".remove")) removeFolder(item);
+    if (e.target.closest(".remove")) removeFolder(item);
     else if (e.target.closest(".twisty")) {
       focusTreeItem(item);
       toggleFolder(item, item.getAttribute("aria-expanded") === "false");
@@ -551,8 +519,41 @@
     input.value = ""; $$("select", find).forEach(function (field) { field.selectedIndex = 0; });
     input.dispatchEvent(new Event("input", { bubbles: true })); input.focus();
   });
-  on("click", "[data-history-reset]", function (e, b) {
-    $(".history-list button", b.closest(".panel-example")).click();
+  function selectHistoryStep(panel, current) {
+    $$("[data-history-step]", panel).forEach(function (step) {
+      var selected = step === current;
+      step.classList.toggle("current", selected);
+      step.classList.toggle("undone", Number(step.dataset.historyStep) > Number(current.dataset.historyStep));
+      if (selected) step.setAttribute("aria-current", "step");
+      else step.removeAttribute("aria-current");
+    });
+  }
+  on("click", "[data-history-step]", function (e, step) {
+    selectHistoryStep(step.closest("[data-history]"), step);
+  });
+  on("click", "[data-history-action]", function (e, action) {
+    var panel = action.closest("[data-history]");
+    var steps = $$("[data-history-step]", panel);
+    if (action.dataset.historyAction === "reset") {
+      var original = steps[steps.length - 1];
+      steps.forEach(function (step) { step.parentElement.hidden = step !== original; });
+      original.disabled = false;
+      selectHistoryStep(panel, original);
+      $("[data-history-action=compress]", panel).disabled = true;
+      return;
+    }
+    var current = $("[aria-current=step]", panel);
+    if (e.ctrlKey || e.metaKey) {
+      steps.filter(function (step) { return step.classList.contains("undone"); })
+        .forEach(function (step) { step.parentElement.hidden = true; });
+      action.disabled = Number(current.dataset.historyStep) <= 4;
+      return;
+    }
+    steps.forEach(function (step) {
+      if (step.classList.contains("undone")) step.parentElement.hidden = true;
+      else step.disabled = step !== current;
+    });
+    action.disabled = true;
   });
   on("click", "[data-mask-landscape]", function (e, b) {
     var group = doc.getElementById(b.getAttribute("aria-controls"));
@@ -561,14 +562,14 @@
     $(".more", b).textContent = group.hidden ? "▸" : "▾";
   });
   on("click", "[data-mask-type]", function (e, b) {
-    var panel = b.closest(".panel-example"), row = doc.createElement("div"), toggle = doc.createElement("button");
+    var panel = b.closest(".mask-panel"), row = doc.createElement("div"), toggle = doc.createElement("button");
     row.className = "mask-row"; row.textContent = b.dataset.maskType;
     toggle.className = "btn small"; toggle.type = "button"; toggle.dataset.removeMask = "";
     toggle.setAttribute("aria-label", "Remove " + b.dataset.maskType + " mask"); toggle.textContent = "×";
     row.appendChild(toggle); $("[data-mask-list]", panel).appendChild(row); closeMenu(true);
   });
   on("click", "[data-remove-mask]", function (e, b) {
-    $("[data-menu]", b.closest(".panel-example")).focus(); b.parentElement.remove();
+    $(".create-mask", b.closest(".mask-panel")).focus(); b.parentElement.remove();
   });
   on("click", "[data-zone-convert]", function (e, b) {
     var controls = $("[data-zone-controls]", b.closest("[data-zone]"));
