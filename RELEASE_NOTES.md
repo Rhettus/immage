@@ -15,7 +15,9 @@ Improvements
   History, and Preferences examples match the spacing and controls of the
   current app. Preferences shows the native select chevrons and an inactive
   Reset button until an advanced preview setting changes. The Cleanup list
-  describes proposed changes separately.
+  describes proposed changes separately. The Theme picker fits on phones,
+  the folder action follows selection, and Preferences includes the native
+  New Photos and About panes.
 
 ## 0.49.1
 

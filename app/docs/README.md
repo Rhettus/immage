@@ -138,14 +138,16 @@ keys to move through the themes and apply each one as you select it.
 Open **Advanced** under **Performance**, or expand **Global**, **Masks**, and
 **Advanced modules** on the **Modules** tab to see additional settings. In the
 Performance example, **Reset** becomes available after you change a setting
-under **Advanced**.
+under **Advanced**. **New Photos** shows the profile, exposure, and Auto Tone
+defaults. **About** shows license and map attribution information.
 
 The preview works offline. It uses sample photos represented by CSS gradients.
 Dialogs and controls change the example state in the browser.
 
 The design system shows the current app. The **Cleanup list** describes
 proposed changes and the components they affect.
-The folder demo includes recommended tree keyboard navigation. Connection
+The folder demo includes recommended tree keyboard navigation. Select a folder
+with Enter, then press Tab to reach its Add subfolder demo action. Connection
 tests, plugin pickers, and folder actions use sample states.
 In the Advanced example, **Search modules** opens results after two characters.
 Open a group to try **Add module** and the module-card controls.

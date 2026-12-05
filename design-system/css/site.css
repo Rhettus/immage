@@ -123,9 +123,14 @@ body.ds { margin: 0; background: var(--window); color: var(--text); font: var(--
   html { scroll-padding-top: 64px; }
   .ds-top { min-height: 52px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 0; padding: 6px 10px; }
   .ds-top .spacer { display: none; }
+  .ds-top .brand { min-width: 0; overflow-wrap: anywhere; }
   .ds-top .brand small { display: none; }
-  .ds-top label { gap: 4px; }
-  .ds-top select { max-width: 132px; }
+  .ds-top label { gap: 4px; min-width: 0; }
+  .ds-top select { width: min(132px, 38vw); min-width: 0; }
+  .ds-table-scroll { max-width: 100%; overflow-x: auto; }
+  .ds-type-row { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .ds-type-row .meta { overflow-wrap: anywhere; }
+  .ds-type-row .meta:last-child { grid-column: 1 / -1; }
   .ds-side { display: none; }
   .ds-main { margin-left: 0; padding: 68px 10px 50px; }
 

@@ -72,4 +72,4 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 Light and Grey recolor the filmstrip and toolbar through 29 derived
 `--ui-*` aliases. Only `--ui-locked-row` keeps its fallback across themes.
 
-- **Selected day-folder plus (item 22).** Seen-not-sourced in the owner’s Negative panel reference. The icon is shown on the selected third-level row. Its label and demo action are illustrative.
+- **Selected day-folder plus (item 22).** Seen-not-sourced in the owner’s Negative panel reference. The demo shows the icon on the selected row and makes it reachable with Tab. Its label and demo action are illustrative.

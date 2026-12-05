@@ -86,8 +86,8 @@ def folder_items(nodes, depth=0, parents=()):
                     f'<button class="twisty{" open" if opened else ""}{"" if children else " none"}" type="button" tabindex="-1" aria-label="Toggle {name}">'
                     + outline('<path d="m9 5 7 7-7 7"/>',2.6) + '</button>'
                     + FOLDER_ICON + f'<span class="name">{name}</span>'
-                    + (('<button class="folder-new" type="button" tabindex="-1" aria-label="Add subfolder" title="Add subfolder">'
-                        + outline('<path d="M12 6v12M6 12h12"/>', 2) + '</button>') if depth == 2 else '')
+                    + '<button class="folder-new" type="button" aria-label="Add subfolder" title="Add subfolder">'
+                    + outline('<path d="M12 6v12M6 12h12"/>', 2) + '</button>'
                     + '<button class="remove" type="button" tabindex="-1" aria-label="Remove from List" title="Remove from List">×</button></div>'
                     + (f'<ul role="group"{"" if opened else " hidden"}>{folder_items(children,depth+1,(*parents,name))}</ul>' if children else '')
                     + '</li>')
@@ -228,7 +228,7 @@ def select(label, choices, variant='v-chevron', selected=0):
     control = f'<select class="select {variant}" aria-label="{label}">' + ''.join(
         f'<option{" selected" if i == selected else ""}>{name}</option>' for i, name in enumerate(choices)) + '</select>'
     if variant == 'v-stepper':
-        caret = outline('<path d="m5 10 7-6 7 6M5 14l7 6 7-6"/>', 3.2)
+        caret = outline('<path d="m5 9 7-5 7 5M5 15l7 5 7-5"/>', 3.2)
         return f'<span class="select-stepper">{control}{caret}</span>'
     return control
 
@@ -257,6 +257,15 @@ def swatch_choices(label, choices):
                       for i,(color,fill) in enumerate(choices)) + '</div>')
 
 PREF_COPY = {
+    'prefs.photos.lead': "What a photo starts with the first time it is opened, if it has no edit yet in Immage or darktable. Photos already edited keep their own settings. Keywords follow the photo's first edit instead.",
+    'prefs.row.profile.summary': 'Starting look for new RAW photos.',
+    'prefs.row.profile.hint': "the color look a raw starts with: one of AgX's own, or darktable's color balance rgb's; JPEGs keep the camera's",
+    'prefs.row.lensMethod.summary': 'Where new RAW photos take their lens data from.',
+    'prefs.row.lensMethod.hint': 'Lensfun database uses its profile for the lens when it has one; Embedded metadata uses the correction data in the raw file. Photos already edited keep their method',
+    'prefs.row.expcomp.summary': 'Base exposure for new RAW photos.',
+    'prefs.row.expcomp.hint': "added to a raw's exposure on a module of its own: Exposure still starts at 0 and adds to it, and Auto allows for it; JPEGs get none",
+    'prefs.row.autotone.summary': 'Apply Auto to new RAW photos.',
+    'prefs.row.autotone.hint': "Basic's Auto once a raw has rendered: Exposure, AgX's range, Contrast, Highlights, Shadows, Whites and Blacks",
     'plugins.none': 'none',
     'plugins.notfound': '{name} was not found on this computer',
     'immich.lead': 'Immage checks new photos against your Immich library while importing, can export to its albums, and searches it from the Library panel.',
@@ -501,6 +510,8 @@ def plugin_prefs():
 PREF_REVEAL_COPY = {
  'prefs.card.memory': 'Memory',
  'prefs.row.memory': 'Memory',
+ 'prefs.profile.reset': "return Advanced's preview settings to {profile}'s",
+ 'prefs.customized': '(customized)',
  'prefs.row.memory.summary.default': 'About ½ of system memory.',
  'prefs.row.memory.hint': "how much memory Immage's caches use in total: the render caches, the views of the photo already shown and the library's thumbnails. {level}. the render part applies once Immage starts again; views and thumbnails follow at once",
  'prefs.row.memory.hint.default': "Default uses about half of this computer's memory",
@@ -629,7 +640,9 @@ def performance_prefs(include_gpu=False):
         return pref_row(t(key), control, t(f'{key}.summary'), t(f'{key}.hint'))
 
     profiles = choices('profile.perf', [t(f'prefs.profile.{label}') for label in ('quality', 'balanced', 'performance')], 1)
-    reset = f'<button class="btn small" type="button" data-reset-segments disabled>{t("prefs.reset")}</button>'
+    reset_title = t('prefs.profile.reset')
+    reset = (f'<button class="btn small" type="button" data-reset-segments="{reset_title}" '
+             f'title="{reset_title.format(profile=t("prefs.profile.balanced"))}" disabled>{t("prefs.reset")}</button>')
     profile = pref_row(t('prefs.row.profile.perf'), profiles + reset, t('prefs.profile.balanced.summary'),
                        t('prefs.profile.balanced.hint'))
     rows = (
@@ -641,7 +654,8 @@ def performance_prefs(include_gpu=False):
         + setting('readahead', choices('readahead', [t('prefs.off'), '1', '2', '3'], 1))
         + setting('readaheadboth', switch(t('prefs.row.readaheadboth')))
     )
-    previews = f'<div data-performance-preview>{pref_card(t("prefs.card.previews"), profile + pref_reveal(t("prefs.advanced"), rows))}</div>'
+    advanced = f'<span>{t("prefs.advanced")}<span data-preview-customized hidden> {t("prefs.customized")}</span></span>'
+    previews = f'<div data-performance-preview>{pref_card(t("prefs.card.previews"), profile + pref_reveal(advanced, rows))}</div>'
     if not include_gpu:
         return previews
     gpu = t('prefs.row.gpuedit')
@@ -719,6 +733,61 @@ def module_prefs():
             + pref_reveal(t('modules.masks'), mask_settings)
             + pref_reveal(t('modules.advanced'), advanced))
 
+def new_photos_prefs():
+    profiles = (
+        ('AgX', ('AgX Default', 'Unmodified Primaries', 'Blender', 'Blender Punchy',
+                 'Sigmoid-like', 'Sigmoid-like Smooth', 'Smooth')),
+        ('Color Balance RGB', ('Standard', 'Natural Skin', 'Vibrant Colors', 'Legacy')),
+    )
+    def options(labels):
+        return ''.join(f'<option>{label}</option>' for label in labels)
+
+    def photo_select(label, choices):
+        caret = outline('<path d="m7 10 5 5 5-5"/>', 2.4)
+        return (f'<span class="prefs-photo-select"><select class="select" aria-label="{label}">'
+                f'{choices}</select>{caret}</span>')
+
+    profile_options = ''.join(f'<optgroup label="{group}">{options(labels)}</optgroup>'
+                              for group, labels in profiles)
+    exposure = ('<input type="checkbox" class="switch" data-new-photo-exposure '
+                'aria-label="Exposure compensation" aria-controls="new-photo-exposure-amount">')
+    amount = ('<input id="new-photo-exposure-amount" class="field prefs-photo-amount" type="number" '
+              'aria-label="Amount" min="-3" max="3" step="0.1" value="1" disabled>')
+    return (
+        pref_card('Profile', pref_row('Profile', photo_select('Profile', profile_options),
+                                      copy_text('prefs.row.profile.summary'), copy_text('prefs.row.profile.hint'))
+                  + pref_row('Lens correction method', photo_select('Lens correction method',
+                             options(('Lensfun database', 'Embedded metadata'))),
+                             copy_text('prefs.row.lensMethod.summary'), copy_text('prefs.row.lensMethod.hint')))
+        + pref_card('Exposure', pref_row('Exposure compensation', exposure,
+                                         copy_text('prefs.row.expcomp.summary'), copy_text('prefs.row.expcomp.hint'))
+                    + pref_row('Amount', amount, 'in EV, from -3 to +3'))
+        + pref_card('Auto Tone', pref_row('Apply Auto', switch('Apply Auto'),
+                                          copy_text('prefs.row.autotone.summary'), copy_text('prefs.row.autotone.hint')))
+    )
+
+def about_prefs():
+    return (
+        pref_card('Immage', '<div class="prefs-legal">'
+                  '<p>Immage 0.49.1 (commit ff277a0ebf), Copyright © 2026 the Immage authors</p>'
+                  '<p>Its raw processing engine is darktable 5.7.0+2302, Copyright © 2009–2026 darktable developers.</p>'
+                  '<p>Immage is free software: you can redistribute it and/or modify it under the terms of the GNU General '
+                  'Public License as published by the Free Software Foundation, either version 3 of the License, '
+                  'or (at your option) any later version.</p>'
+                  '<p>Immage is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even '
+                  'the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General '
+                  'Public License for more details.</p></div>')
+        + pref_card('Maps', '<div class="prefs-legal">'
+                    '<p>Map data © OpenStreetMap contributors, available under the Open Database License (ODbL). '
+                    'Map tiles provided by the OpenStreetMap Foundation.</p>'
+                    '<p>Interactive maps use Leaflet, Copyright © 2010–2023 Volodymyr Agafonkin '
+                    'and © 2010–2011 CloudMade, under the BSD 2-Clause license.</p>'
+                    '<button type="button" class="btn" data-demo-message="Immage opens the OpenStreetMap copyright page.">'
+                    'OpenStreetMap attribution</button> '
+                    '<button type="button" class="btn" data-demo-message="Immage opens the Leaflet license.">'
+                    'Leaflet license</button><output></output></div>')
+    )
+
 def preferences():
     theme_icons = [
         ('Import theme', '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>'
@@ -753,12 +822,12 @@ def preferences():
     tabs = [
         ('General', '', editing + workspace),
         ('Performance', '', performance_prefs(include_gpu=True)),
-        ('New Photos', 'Set starting adjustments for newly imported photos.', pref_card('Defaults',pref_row('Auto apply presets',switch('Auto apply presets')))),
+        ('New Photos', copy_text('prefs.photos.lead'), new_photos_prefs()),
         ('Modules', pref_reveal_text('modules.lead'), module_prefs()),
         ('Immich', copy_text('immich.lead'), immich_prefs()),
         ('Immage Accelerator', copy_text('morfphoto.lead'), accelerator_prefs()),
         ('Plugins', copy_text('plugins.lead'), plugin_prefs()),
-        ('About', 'Immage develops photos with the darktable engine.', pref_card('Version','<p>Immage 0.49.1</p><p>darktable 5.x</p>')),
+        ('About', '', about_prefs()),
     ]
     nav = []
     panels = []
@@ -916,7 +985,7 @@ MODULE_ICONS = {
 
 def module_menu(id, label, title, icon, rows, cls='module-card-menu'):
     return (f'<button type="button" class="{cls}" data-menu="{id}" aria-controls="{id}" aria-expanded="false" '
-            f'aria-haspopup="menu" aria-label="{label}" title="{title}">{outline(MODULE_ICONS[icon])}'
+            f'aria-haspopup="menu" aria-label="{label}" title="{label}">{outline(MODULE_ICONS[icon])}'
             + (module_text('fields.addModule.buttonLabel') if icon == 'add' else '')
             + f'</button><div id="{id}" class="context-menu module-menu" role="menu" hidden>'
             f'<div class="menu-label" role="presentation">{title}</div>{rows}</div>')
@@ -934,7 +1003,6 @@ def module_card(id, name, settings, *, shown=True, enabled=True, opened=False, s
     presets = module_text('fields.preset.title')
     preset_rows = ''.join(module_option(module_text(key),attrs=f'data-preset="{kind}"')
                           for key,kind in [('fields.preset.import','import'),('fields.preset.saveNew','save')])
-    instances = module_text('fields.instance.instances')
     instance_rows = ''.join(module_option(module_text('fields.instance.'+key),
                               why=module_text(reason) if reason else '',attrs=f'data-instance-action="{action}"')
                               for key,action,reason in [
@@ -962,7 +1030,7 @@ def module_card(id, name, settings, *, shown=True, enabled=True, opened=False, s
             + module_menu(id+'-presets',module_text('fields.preset.for',name=name),presets,'presets',preset_rows)
             + f'<button type="button" class="module-card-reset" data-reset-scope=".module-card" title="{module_text("fields.module.resetHint")}" '
               f'aria-label="{module_text("fields.module.reset",name=name)}">{outline(MODULE_ICONS["reset"])}</button>'
-            + module_menu(id+'-instances',module_text('fields.instance.instancesOf',name=name),instances,'instances',instance_rows)
+            + module_menu(id+'-instances',module_text('fields.instance.instancesOf',name=name),safe_name,'instances',instance_rows)
             + f'<button class="module-card-fold" type="button" data-collapse="{id}-body" aria-expanded="{str(opened).lower()}" '
               f'aria-controls="{id}-body" aria-label="{safe_name}">{CH if opened else CH.replace("chevron open","chevron")}</button>'
             + '</div>'+body+'</div>')
@@ -1021,9 +1089,14 @@ def advanced():
                       f'<span>{safe_group}</span>{CH if opened else CH.replace("chevron open","chevron")}</button>'
                       f'<div class="collapse{" open" if opened else ""}" id="{group_id}"><div><div class="panel-body">{content}</div></div></div></section>')
     title = module_text('fields.advanced.search')
-    search = (f'<div class="advanced-search"><input class="field" type="search" role="combobox" aria-label="{title}" placeholder="{title}" '
-              f'aria-autocomplete="list" aria-expanded="false" aria-controls="advanced-search-results" spellcheck="false">'
-              + module_order_tool() +
+    search_icon = outline('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>', 2.2)
+    clear_icon = outline('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>', 2.2)
+    search = ('<div class="advanced-search"><div class="advanced-search-field">'
+              + search_icon
+              + f'<input class="field" type="search" role="combobox" aria-label="{title}" placeholder="{title}" '
+                f'aria-autocomplete="list" aria-expanded="false" aria-controls="advanced-search-results" spellcheck="false">'
+                '<button type="button" class="advanced-search-clear" aria-label="Clear search" hidden>'
+              + clear_icon + '</button></div>' + module_order_tool() +
               '<div id="advanced-search-results" class="context-menu module-menu advanced-search-results" role="listbox" hidden></div></div>')
     return ('<div class="advanced-stack" data-advanced><div class="panel-head"><h1>Adjustments</h1></div>'
             +search+''.join(groups)+'</div>')
@@ -1421,8 +1494,8 @@ AUDIT_DIALOGS = [
         'Immage will set up the profiles and tools for negative conversion.</p>'+check('Don’t show this confirmation again'))),
 ]
 
-P='''<section id="patterns"><h2 class="ds-h2">Patterns</h2><p class="lead">Recurring compositions. Each uses the components above.</p>
-<table class="ds-table"><tr><th>Pattern</th><th>How Immage does it</th><th>Principle</th></tr>
+P='''<section id="patterns"><h2 class="ds-h2" id="patterns-title">Patterns</h2><p class="lead">Recurring compositions. Each uses the components above.</p>
+<div class="ds-table-scroll" role="region" aria-labelledby="patterns-title" tabindex="0"><table class="ds-table"><tr><th>Pattern</th><th>How Immage does it</th><th>Principle</th></tr>
 <tr><td>Expand/collapse</td><td>Panel titles and folds toggle a Collapse body (0.22s); ⌥-click opens one alone. Demo: <a href="#c-panel">Panels</a>.</td><td>Progressive disclosure</td></tr>
 <tr><td>Reset to default</td><td>Double-click a slider label or track; module reset icon; panel "reset all" (⌘Z undoes). No keyboard path today.</td><td>User control and freedom</td></tr>
 <tr><td>Confirm / cancel</td><td>Dialog, Cancel then verb button; destructive dialogs focus Cancel; optional "Don’t show this confirmation again".</td><td>Error prevention</td></tr>
@@ -1431,7 +1504,7 @@ P='''<section id="patterns"><h2 class="ds-h2">Patterns</h2><p class="lead">Recur
 <tr><td>Errors</td><td>Status line "area: message" and saying nothing changed ("Nothing was exported.").</td><td>Help users recover</td></tr>
 <tr><td>Keyboard shortcuts</td><td>Single keys (X reject, K keywords, R crop), ⌘ combos; listed in Keyboard Shortcuts dialog grouped by area.</td><td>Flexibility and efficiency</td></tr>
 <tr><td>Edit In handoff</td><td>Right-click › Edit In › editor; status while preparing; returned file lands beside the source. PhotoCraft with one local TIFF adds the Original/Copy dialog (plan v2): <a href="prototypes/edit-in-dialog.html">prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
-<tr><td>Theming</td><td>18 tokens per theme, 8 built-ins plus imported JSON. Use the theme picker above to try them.</td><td>Consistency</td></tr></table></section>'''
+<tr><td>Theming</td><td>18 tokens per theme, 8 built-ins plus imported JSON. Use the theme picker above to try them.</td><td>Consistency</td></tr></table></div></section>'''
 CL = [
     ('Theme the filmstrip and toolbar',
      'One locked-row color still uses a dark fallback in every theme.',
@@ -1497,7 +1570,7 @@ P = P.replace('</section>', ''.join(ex(label,demo,'stack') for label,demo in PAT
 orgs += comp('c-captured-dialogs','Organism','Captured dialogs','Compare dialog widths, choices, and footer layouts.', [], [ex(label,demo,'stack') for label,demo in AUDIT_DIALOGS], 'Name the action on the primary button.', 'Use one width for every dialog.', seen='seen in audit captures')
 F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead">All values come from <code>app/src/styles.css</code> and <code>themes.ts</code>; see <code>css/tokens.css</code> for line refs. Swatches and ratios update with the theme picker.</p>
 <h3>Theme colors (18 tokens)</h3><div class="ds-swatches">{sw}</div><h3>Hard-coded colors</h3><div class="ds-swatches">{sw2}</div>
-<h3>Contrast (live, WCAG 2.2 AA)</h3><table class="ds-table"><tr><th></th><th>Use</th><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr>{ct}</table>
+<h3 id="contrast-title">Contrast (live, WCAG 2.2 AA)</h3><div class="ds-table-scroll" role="region" aria-labelledby="contrast-title" tabindex="0"><table class="ds-table"><tr><th></th><th>Use</th><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr>{ct}</table></div>
 <h3>Type</h3><p>Poppins (bundled by the app, OFL), default weight 500, line-height 1.4.</p>
 {''.join(f'<div class="ds-type-row"><span class="meta">--fs-{k} {v}px</span><span style="font-size:{v}px;font-weight:{w}">{s}</span><span class="meta">{u}</span></div>' for k,v,w,s,u in [('title',18,700,'Adjustments','panel and dialog titles, 700'),('card',15,600,'Basic','card titles, 600'),('body',13,500,'Exposure, menus, tabs','body, 500'),('small',12,500,'interface colors; applies immediately','hints, small buttons'),('caption',11,600,'<span style="letter-spacing:.06em;text-transform:uppercase">Workspace</span>','group labels, caps'),('micro',10,600,'ARW','badges')])}
 <h3>Spacing (observed; no tokens in source)</h3><div class="ds-scale">{''.join(f'<figure><div class="box" style="width:{v}px;height:{v}px"></div>{v}px</figure>' for v in [2,4,6,8,10,12,16,24])}</div>
@@ -1506,12 +1579,14 @@ F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead
 <h3>Motion</h3><p>Fast 0.12s, base 0.15s, fade 0.18s, slide 0.22s with <code>cubic-bezier(0.2, 0.8, 0.2, 1)</code>; spinner 0.8s. Reduced motion honored only in Find and analysis spinners today.</p><div class="ds-motion-track" id="mt1" style="transition:none"><div class="ds-motion" style="transition:left .22s cubic-bezier(.2,.8,.2,1)"></div></div><p><button class="btn small" data-motion="mt1">Play 0.22s slide</button></p>
 <h3>Z-index and layout</h3><p>Overlay 5 · local tooltip 10 · drawer 30 · chrome 40 · menu 60 · modal 70 · tour 100 · drop target 110 · select menu 1000 · help tip 10000. Window grid 300 · 8 · 1fr · 8 · 360px. No media-query breakpoints; container queries at 220px (navigator) and 1020 / 775 / 550px (bottom toolbar).</p></section>'''
 COV='''<section id="coverage"><h2 class="ds-h2">Seen vs inferred</h2>
-<p><b>Seen in Immage 0.49.1 audit captures.</b> Dark, Light and Darktable Grey themes. Editor and Library shells, Navigator, Folders, Collections, Find, grid culling, filmstrip, toolbar, Metadata, History, Basic adjustments, Tone Curve Point and Parametric, and the Advanced stack. Masks, Crop, Heal, Zone System, Film Simulation loading, Film Negative and Print. All eight Preferences tabs, the Preferences help popover, and the seven-step tour with spotlight and callouts.</p>
+<p><b>Seen in Immage 0.49.1 audit captures.</b> Dark, Light and Darktable Grey themes. Editor and Library shells, Navigator, Folders, Collections, Find, grid culling, filmstrip, toolbar, Metadata, History, Basic adjustments, Tone Curve Point and Parametric, and the Advanced stack. Masks, Crop, Heal, Zone System, Film Simulation loading, Film Negative and Print. The Preferences help popover and the seven-step tour with spotlight and callouts.</p>
+<p><b>New Photos and About.</b> Capture 37 shows Profile, Exposure and the Auto Tone heading. The Apply Auto row follows the app source below the capture boundary. Capture 42 shows the Immage license notice and the Maps attribution. The two Maps buttons preview their actions on this site.</p>
 <p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin cards and Add Plugin menu, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The Performance and Modules disclosures follow fresh installed-app captures and share one markup pattern with the reveal molecule. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
 <p><b>Folder tree.</b> The three folder levels and selected row follow the installed-app capture. Hover the row to see Remove from List. The plus on the selected day-folder row was seen in the owner reference. Its action is illustrative. Keyboard navigation in this example is a recommendation.</p>
 <p><b>Seen dialogs.</b> Export, Rename, Capture Time, HDR Merge, Panorama Merge, Denoise, Backup, Keyboard Shortcuts, Support Bundle, Copy Settings, Module Order, Performance tuner, and the Film Negative warning. Move uses a native picker outside the browser example scope.</p>
 <p><b>Inferred.</b> Update banner, Film Simulation controls beyond loading, Reset Photos confirmation, expanded Keywording, toasts, toolbar tooltips, per-control focus states, individual module cards, Windows menubar, number field, color wheel, keyword chips, curve RGB channels, and preset and film tiles.</p></section>'''
 page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Immage design system</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/site.css"></head>
 <body class="ds"><a class="ds-skip btn" href="#main">Skip to content</a><span id="ds-probe" hidden></span>
 <header class="ds-top"><span class="brand">Immage design system<small>v0.49.1 audit</small></span><span class="spacer"></span><label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label></header>

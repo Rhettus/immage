@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Prototype: Edit In › PhotoCraft dialog</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../css/tokens.css">
 <link rel="stylesheet" href="../css/components.css">
 <link rel="stylesheet" href="../css/site.css">
@@ -283,8 +284,12 @@
   function openDialog() {
     setupDialog();
     window.dsOpenDialog(back, $("#photo"));
-    var f = grp.querySelector('[aria-checked="true"]') || grp.querySelector('[tabindex="0"]');
-    if (f) f.focus();
+    requestAnimationFrame(function () {
+      if (!back.hidden && !back.contains(document.activeElement)) {
+        var initial = grp.querySelector('[aria-checked="true"]');
+        if (initial) initial.focus();
+      }
+    });
   }
 
   function invoke() {
@@ -393,7 +398,8 @@
 
   applyHash();
   syncChrome();
-  if (/open=1/.test(location.hash || "")) window.addEventListener("load", invoke);
+  if (/open=1/.test(location.hash || "")) invoke();
+  else $("#openbtn").focus({ preventScroll: true });
 })();
 </script>
 </body>
