@@ -20,6 +20,7 @@ and Linux. **All builds are alpha; bugs are expected.**
 
 - **Edit** with familiar tone, color, detail and lens tools, or switch to
   [Advanced mode](app/docs/advanced-mode.md) for darktable's own modules.
+  Check black and white points with [RGB or luminance clipping warnings](app/docs/workspace.md#histogram-and-scopes).
 - **Make local adjustments** with brushes, gradients, range masks and
   [AI selections](app/docs/masks.md), and [heal, clone and fill](app/docs/heal.md).
 - **Go further** with [film simulation](app/docs/film-simulation.md) and its

@@ -217,6 +217,8 @@ export const cases = {
   filters:{scope:'every Find filter row opens its own editor beneath it, one at a time',verification: 'Rewritten for the accordion; not yet run live. The earlier list-and-pane version passed 2026-11-16T11-05-54.465Z_0bed922_0ed36188.', liveValidated: false},
   presets:{scope:'available preset application and reset',liveValidated:false},
   shortcuts:{scope:'shortcut dialog open/read/close',liveValidated:false},
+  'clipping-mode': { scope: 'Both histogram clipping menus, RGB and luminance highlight overlays, left-click and J toggles, Escape and saved mode after restart', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true,
+    verification: 'Linux ARM64, WebKitGTK 2.54.2, maximized 1788x948 on isolated workspace 9. Run 2026-12-05T01-10-17.595Z_4b615740_2fc919c6.' },
   'histogram-endpoints':{scope:'visible histogram endpoint columns',fixture:'endpoints',commits:['de6adf7'],liveValidated:false},
   'preview-alignment':{scope:'scaled final frame geometry after drag',commits:['630672c'],liveValidated:false},
   'loupe-grid':{scope:'loupe delivered-frame counter remains stable in grid',commits:['29b1591'],liveValidated:false},

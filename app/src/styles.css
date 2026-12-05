@@ -1495,6 +1495,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .histogram.turning.live .hist-area { cursor: grab; }
 .histogram.turning.live .hist-area:active { cursor: grabbing; }
 /* the scope chooser in the card's corner, shown on hover */
+.histogram .clip-menu { top: 30px; z-index: 6; }
+.histogram .clip-menu-low { left: 12px; right: auto; }
+.histogram .clip-menu-high { right: 12px; }
+.histogram .clip-menu button[aria-pressed="true"] { color: var(--accent); }
+
 .scope-menu { position: absolute; top: 12px; right: 12px; z-index: 5; }
 /* beside the highlight clipping triangle, which keeps the corner */
 .histogram.scope-histogram .scope-menu { right: 32px; }

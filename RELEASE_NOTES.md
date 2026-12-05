@@ -7,6 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Clipping warnings:** Right-click either histogram triangle to switch
+  both warnings between RGB channels and luminance only. Luminance only
+  helps set black and white points, and Immage remembers your choice.
 - **Film Simulation data updates:** Check for newer film and paper data from
   the Film Simulation panel and install it alongside your existing packs.
 - **Crop & Straighten in Negative:** A new step after Border & Photo Area opens

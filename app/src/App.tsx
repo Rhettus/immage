@@ -2434,8 +2434,8 @@ export default function App() {
   }), []);
   const [clipPeek, setClipPeek] = useState<"low" | "high" | null>(null);
   const clipShown: ClipShow = { low: clipOn.low || clipPeek === "low", high: clipOn.high || clipPeek === "high" };
-  const clipRef = useRef(clipShown);
-  clipRef.current = clipShown;
+  const clipRef = useRef({ ...clipShown, mode: scope.clipMode });
+  clipRef.current = { ...clipShown, mode: scope.clipMode };
   const invalidateClip = (layer: "base" | "sharp") => {
     frameGenerations[layer].next();
     pixelWorker.current?.cancel(layer === "base" ? "clipBase" : "clipSharp");
@@ -2453,19 +2453,20 @@ export default function App() {
       const generation = sourceGeneration.capture();
       if (dst.width !== src.width || dst.height !== src.height) { dst.width = src.width; dst.height = src.height; }
       dst.getContext("2d")!.clearRect(0, 0, dst.width, dst.height);
-      const show = { ...clipRef.current }, width = src.width, height = src.height, owner = session.current;
+      const { mode: clipMode, ...show } = clipRef.current;
+      const width = src.width, height = src.height, owner = session.current;
       if (!width || !height || (!show.low && !show.high)) continue;
       const pixels = frame?.pixels ?? perf.time("pixels.canvasReadback", () => src.getContext("2d")!.getImageData(0, 0, width, height).data);
-      pixelsWorker().submit(key, { kind: "clipping", pixels, width, height, show }, result => {
+      pixelsWorker().submit(key, { kind: "clipping", pixels, width, height, show, clipMode }, result => {
         if (session.current !== owner || !sourceGeneration.matches(generation) || src.width !== width || src.height !== height
-            || show.low !== clipRef.current.low || show.high !== clipRef.current.high) return;
+            || show.low !== clipRef.current.low || show.high !== clipRef.current.high || clipMode !== clipRef.current.mode) return;
         perf.time("pixels.clippingUpload", () => dst.getContext("2d")!.putImageData(new ImageData(result as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0));
       });
     }
   };
   useEffect(() => {
     paintClip("both");
-  }, [clipShown.low, clipShown.high]);
+  }, [clipShown.low, clipShown.high, scope.clipMode]);
   const baseMeta = useRef<Placed | null>(null);
   // a control in the panels, the histogram or the mask editor held down (or
   // a wheel turning one): frames are drafts until it lets go, and then one
