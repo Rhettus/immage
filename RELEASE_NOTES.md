@@ -37,6 +37,7 @@ Improvements
 
 Bug fixes
 
+- Long Metadata labels wrap and leave room for EXIF values to stay readable.
 - Updated the darktable engine to development revision `b06f8befde`.
   It fixes brighter output on some Bayer photos after AI Denoise and improves
   OpenCL stability and consistency with CPU rendering. Film Simulation lists

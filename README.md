@@ -27,7 +27,9 @@ and Linux. **All builds are alpha; bugs are expected.**
   conversion, HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
 - **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
   label, pick, keyword, rename, move and [find](app/docs/library.md#find)
-  photos and videos, with optional Smart search.
+  photos and videos, with optional Smart search. The
+  [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
+  you edit photo details.
 - **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.

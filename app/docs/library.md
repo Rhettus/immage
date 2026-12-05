@@ -977,6 +977,9 @@ Right-click a photo, or a selection, for:
 
 ## Metadata
 
+Long labels wrap within their column, leaving at least half of the available
+column space for the values.
+
 The **Metadata** card shows the open photo's:
 
 - **File Name** and **Folder**

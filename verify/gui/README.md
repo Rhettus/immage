@@ -86,6 +86,14 @@ Failed assertions also exit 1. Signals clean up only the run's own process group
 reports and copied fixtures remain available. No automatic retries or reference
 acceptance are provided.
 
+## Metadata layout case
+
+Run `--case metadata-labels` on its own with a JPEG fixture and `exiftool`
+available. The runner adds focal length tags to the disposable copy and starts
+the isolated profile in French. It opens Metadata and checks that the French
+35 mm equivalent focal length label wraps and the value has at least as much
+column space as the label.
+
 ## Video playback case
 
 Run `--case library-video` with approval and `ffmpeg` available. The runner

@@ -664,6 +664,16 @@ try {
     });
     await writeFile(settings, JSON.stringify({ ...JSON.parse(existing), 'immage.tour.done': '1' }, null, 2));
   }
+  if (selectedCases.includes('metadata-labels')) {
+    if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('The metadata-labels case requires a JPEG fixture.');
+    execFileSync('exiftool', ['-overwrite_original', '-FocalLength=25',
+      '-FocalLengthIn35mmFormat=50', copiedFixture], { stdio: 'pipe' });
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({
+      'immage.language': 'fr', 'immage.tour.done': '1',
+    }));
+  }
   const port = await freePort(); let nativePort = await freePort(); while (nativePort === port) nativePort = await freePort();
   const env = { ...process.env,
     XDG_DATA_HOME: join(profile, 'data'), XDG_CONFIG_HOME: join(profile, 'config'),
