@@ -29,7 +29,9 @@ export async function captureFolderWatch(t) {
   await until(() => t.driver.observe(s => document.querySelector(s)?.textContent === 'Stop capture watch', stop),
     'capture baseline complete');
 
-  if (process.env.IMMAGE_GUI_NATIVE_CAPTURE === '1') {
+  const preview = process.env.IMMAGE_GUI_NATIVE_PREVIEW === '1';
+  const capture = process.env.IMMAGE_GUI_NATIVE_CAPTURE === '1';
+  if (preview || capture) {
     const fields = [process.env.IMMAGE_CAMERA_ADDRESS, process.env.IMMAGE_CAMERA_NAME,
       process.env.IMMAGE_CAMERA_GUID];
     if (!fields.every(Boolean)) throw new Blocked('Paired camera details are required');
@@ -37,7 +39,31 @@ export async function captureFolderWatch(t) {
     for (const [index, value] of fields.entries()) {
       await t.driver.enterPrivateText(`.om-capture label:nth-of-type(${index + 1}) input`, value);
     }
-    await click(t, '.om-capture button:not(:disabled)');
+    if (preview) {
+      await click(t, '.om-preview-start:not(:disabled)');
+      const source = () => t.driver.observe(() => {
+        const frame = document.querySelector('.om-preview');
+        return frame?.naturalWidth === 1024 && frame?.naturalHeight === 768 ? frame.src : null;
+      });
+      const first = await until(source, 'a decoded camera frame');
+      await until(async () => {
+        const next = await source();
+        return next && next !== first;
+      }, 'the camera frame updates');
+      await click(t, '.om-preview-stop:not(:disabled)');
+      await until(() => t.driver.observe(() =>
+        document.querySelector('.om-preview-start:not(:disabled)')?.textContent.trim() === 'Start live view'),
+      'camera settings restored and live view ready to restart', 25000);
+      assert.equal(await count(t, '.om-preview'), 0);
+      assert.equal(await count(t, current), 1);
+      assert.equal((await readdir(t.fixtureDir)).filter(name => /^Capture-.*\.ORF$/i.test(name)).length, 0);
+      if (!capture) {
+        await click(t, stop);
+        await until(() => count(t, start), 'capture watch stopped');
+        return;
+      }
+    }
+    await click(t, '.om-take-photo:not(:disabled)');
     const filename = await until(async () => {
       const files = (await readdir(t.fixtureDir)).filter(name => /^Capture-[a-f0-9-]+\.ORF$/.test(name));
       assert.ok(files.length <= 1, 'Exactly one shutter request should publish at most one ORF');

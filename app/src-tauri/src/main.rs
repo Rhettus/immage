@@ -464,17 +464,42 @@ fn main() {
         .invoke_handler(bindings::handler())
         .build(context)
         .expect("error while running Immage");
-    app.run(|_app, _event| {
+    static PREVIEW_EXIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    app.run(move |_app, _event| {
+        use std::sync::atomic::Ordering;
+        let close_after_preview = || {
+            om_capture::begin_shutdown();
+            om_capture::preview::request_stop();
+            if PREVIEW_EXIT.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                let app = _app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                    while om_capture::active() && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    PREVIEW_EXIT.store(2, Ordering::Release);
+                    app.exit(0);
+                });
+            }
+        };
         if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
-            if om_capture::active() {
+            if om_capture::preview::active() && PREVIEW_EXIT.load(Ordering::Acquire) != 2 {
+                api.prevent_exit();
+                close_after_preview();
+            } else if om_capture::active() && PREVIEW_EXIT.load(Ordering::Acquire) != 2 {
                 api.prevent_exit();
             }
         }
         if let tauri::RunEvent::WindowEvent {
-            event: tauri::WindowEvent::CloseRequested { api, .. }, ..
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
         } = &_event {
-            if om_capture::active() {
+            if label == "main" && om_capture::active() {
                 api.prevent_close();
+                if om_capture::preview::active() {
+                    close_after_preview();
+                }
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {

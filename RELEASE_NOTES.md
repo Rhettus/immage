@@ -12,6 +12,9 @@ Improvements
 - **Experimental OM-1 Mark II Wi-Fi capture:** Use **Take photo** to send one
   shutter request through an existing PC pairing and save the RAW to a
   watched local folder.
+- **Experimental OM-1 Mark II live view:** Preview the camera over Wi-Fi from
+  the Library's Folders card. Stop live view and let Immage restore the camera
+  settings before taking a photo.
 - **Export destinations:** Use the Folder dropdown to save beside each original
   or to a chosen folder, with a subfolder option for either destination.
   Existing presets keep their saved destinations and subfolder patterns.

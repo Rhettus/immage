@@ -2436,6 +2436,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-capture summary { cursor: pointer; }
 .om-capture label { display: grid; gap: 3px; margin-block-start: 6px; }
 .om-capture input { min-inline-size: 0; }
+.om-preview { display: block; inline-size: 100%; margin-block-start: 8px; }
 .folders-body .om-capture .folder.add { margin-inline: 0; inline-size: 100%; }
 
 

@@ -72,10 +72,14 @@ impl Channel {
     }
 
     fn packet(&mut self) -> io::Result<(u32, Vec<u8>)> {
+        self.packet_with_limit(MAX_PACKET)
+    }
+
+    fn packet_with_limit(&mut self, limit: usize) -> io::Result<(u32, Vec<u8>)> {
         let mut header = [0; 8];
         self.read(&mut header)?;
         let size = le32(&header, 0)? as usize;
-        if !(8..=MAX_PACKET).contains(&size) {
+        if !(8..=limit).contains(&size) {
             return Err(protocol());
         }
         let mut data = vec![0; size - 8];
@@ -148,25 +152,45 @@ impl Camera {
         &mut self,
         code: u16,
         params: &[u32],
+        output: impl Write,
+        limit: u64,
+    ) -> io::Result<u16> {
+        self.exchange(code, params, None, output, limit)
+    }
+
+    fn exchange(
+        &mut self,
+        code: u16,
+        params: &[u32],
+        outgoing: Option<&[u8]>,
         mut output: impl Write,
         limit: u64,
     ) -> io::Result<u16> {
         self.transaction += 1;
         let id = self.transaction;
-        let mut request = 1u32.to_le_bytes().to_vec();
+        let mut request = if outgoing.is_some() { 2u32 } else { 1 }.to_le_bytes().to_vec();
         request.extend(code.to_le_bytes());
         request.extend(id.to_le_bytes());
         for param in params {
             request.extend(param.to_le_bytes());
         }
         self.commands.send(6, &request)?;
+        if let Some(value) = outgoing {
+            let mut start = id.to_le_bytes().to_vec();
+            start.extend((value.len() as u64).to_le_bytes());
+            self.commands.send(9, &start)?;
+            let mut end = id.to_le_bytes().to_vec();
+            end.extend(value);
+            self.commands.send(12, &end)?;
+        }
         let mut announced = None;
         let mut ended = false;
         let mut received = 0;
         let allow_late_press = code == SHUTTER && params == [6];
         let mut ignored_late_press = false;
+        let packet_limit = if code == 0x9484 { limit as usize + 12 } else { MAX_PACKET };
         loop {
-            let (kind, body) = self.commands.packet()?;
+            let (kind, body) = self.commands.packet_with_limit(packet_limit)?;
             match kind {
                 7 => {
                     let response_id = le32(&body, 2)?;
@@ -274,7 +298,7 @@ fn ptp_string<'a>(data: &mut &'a [u8]) -> io::Result<String> {
         .to_owned())
 }
 
-fn supported_model(info: &[u8]) -> io::Result<bool> {
+fn device_fields(info: &[u8]) -> io::Result<(String, &[u8])> {
     let mut remaining = info.get(8..).ok_or_else(protocol)?;
     ptp_string(&mut remaining)?;
     remaining = remaining.get(2..).ok_or_else(protocol)?;
@@ -286,10 +310,11 @@ fn supported_model(info: &[u8]) -> io::Result<bool> {
         remaining = &remaining[4 + count * 2..];
     }
     ptp_string(&mut remaining)?;
-    Ok(matches!(
-        ptp_string(&mut remaining)?.as_str(),
-        "OM-1 Mark II" | "OM-1MarkII"
-    ))
+    Ok((ptp_string(&mut remaining)?, remaining))
+}
+
+fn supported_model(info: &[u8]) -> io::Result<bool> {
+    Ok(matches!(device_fields(info)?.0.as_str(), "OM-1 Mark II" | "OM-1MarkII"))
 }
 
 fn raw_size(info: &[u8]) -> io::Result<Option<u64>> {
@@ -394,15 +419,27 @@ fn check_shooting_mode(camera: &mut Camera) -> Result<(), &'static str> {
 }
 
 static CAMERA_IN_USE: AtomicBool = AtomicBool::new(false);
+static CAMERA_CLOSING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn begin_shutdown() {
+    CAMERA_CLOSING.store(true, Ordering::Release);
+}
 
 struct CameraUse;
 
 impl CameraUse {
     fn acquire() -> Result<Self, &'static str> {
+        if CAMERA_CLOSING.load(Ordering::Acquire) {
+            return Err("busy");
+        }
         CAMERA_IN_USE
             .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .map(|_| Self)
-            .map_err(|_| "busy")
+            .map_err(|_| "busy")?;
+        let owner = Self;
+        if CAMERA_CLOSING.load(Ordering::Acquire) {
+            return Err("busy");
+        }
+        Ok(owner)
     }
 }
 
@@ -412,8 +449,13 @@ impl Drop for CameraUse {
     }
 }
 
-fn capture(address: SocketAddr, name: &str, guid: [u8; 16]) -> Result<Vec<u8>, &'static str> {
+fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Path>) -> Result<Vec<u8>, &'static str> {
     let _camera_use = CameraUse::acquire()?;
+    if let Some(path) = recovery {
+        if path.try_exists().unwrap_or(true) {
+            return Err("recovery");
+        }
+    }
     let deadline = Instant::now() + Duration::from_secs(70);
     let mut camera = Camera::connect(address, name, guid, deadline).map_err(|_| "connect")?;
     let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
@@ -442,14 +484,11 @@ pub(crate) fn active() -> bool {
     CAMERA_IN_USE.load(Ordering::Acquire)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn take_om_photo(
-    folder: String,
-    address: String,
-    name: String,
-    guid: String,
-) -> Result<(), String> {
+fn connection_settings(
+    address: &str,
+    name: &str,
+    guid: &str,
+) -> Result<(SocketAddr, [u8; 16]), &'static str> {
     let address = address
         .parse::<Ipv4Addr>()
         .ok()
@@ -461,12 +500,29 @@ pub(crate) async fn take_om_photo(
         || guid.len() != 32
         || !guid.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
-        return Err("settings".into());
+        return Err("settings");
     }
     let mut identity = [0; 16];
     for (i, byte) in identity.iter_mut().enumerate() {
         *byte = u8::from_str_radix(&guid[i * 2..i * 2 + 2], 16).map_err(|_| "settings")?;
     }
+    Ok((SocketAddr::from((address, 15740)), identity))
+}
+
+#[path = "om_preview.rs"]
+pub(crate) mod preview;
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn take_om_photo(
+    app: tauri::AppHandle,
+    folder: String,
+    address: String,
+    name: String,
+    guid: String,
+) -> Result<(), String> {
+    let (address, identity) = connection_settings(&address, &name, &guid)?;
+    let recovery = preview::recovery_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let folder = PathBuf::from(folder);
         if !folder.is_absolute() || !crate::volumes::answering(&folder) {
@@ -478,7 +534,7 @@ pub(crate) async fn take_om_photo(
         {
             return Err("destination");
         }
-        shoot(SocketAddr::from((address, 15740)), &name, identity, &folder).map(|_| ())
+        shoot(address, &name, identity, &folder, Some(&recovery)).map(|_| ())
     })
     .await
     .map_err(|_| "uncertain")?
@@ -490,12 +546,13 @@ fn shoot(
     name: &str,
     guid: [u8; 16],
     folder: &Path,
+    recovery: Option<&Path>,
 ) -> Result<PathBuf, &'static str> {
     let mut staged = tempfile::Builder::new()
         .suffix(".orf.part")
         .tempfile_in(folder)
         .map_err(|_| "destination")?;
-    let data = capture(address, name, guid)?;
+    let data = capture(address, name, guid, recovery)?;
     staged.write_all(&data).map_err(|_| "save")?;
     crate::capture_orf::publish(staged, data.len() as u64).map_err(|_| "save")
 }
@@ -614,7 +671,7 @@ mod tests {
             }
         });
         let directory = tempfile::tempdir().unwrap();
-        let result = shoot(address, "Immage test", [0; 16], directory.path());
+        let result = shoot(address, "Immage test", [0; 16], directory.path(), None);
         simulator.join().unwrap();
         if jpeg_only {
             assert_eq!(result, Err("rawDisabled"));

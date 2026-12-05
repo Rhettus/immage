@@ -160,8 +160,23 @@ you can still return to the destination and open the saved RAW. If Immage
 reports an uncertain capture or an unconfirmed release, check the camera
 and card before shooting again. Immage sends each shutter request once.
 
-The capture path was tested with firmware 1.00 from Linux. This workflow
-currently uses capture and review.
+The capture path was tested with firmware 1.00 from Linux.
+
+### Using OM-1 Mark II live view over Wi-Fi
+
+With the same pairing details and an active folder watch, select **Start live
+view** inside **OM-1 Mark II Wi-Fi camera**. The camera's preview appears in
+the Folders card while you work in the Library.
+
+Select **Stop live view** before using **Take photo**. Wait for Immage to finish
+restoring the camera settings. Changing the watched folder ends live view.
+If Immage reports that settings need to be restored, reconnect the camera
+using the same pairing and select **Restore camera settings**. If restoration
+fails, restart the camera’s Wi-Fi PC connection and try it again. If you
+no longer want Immage to restore the recorded values, select **Discard saved
+settings** and confirm. Immage clears the record only after checking that
+the original camera targets its card, with live view off and in its usual
+PC connection state.
 
 ### Cached folder metadata
 

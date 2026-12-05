@@ -58,6 +58,12 @@ export const commands = {
 	registerCapture: (path: string, checkOrf: boolean | null) => __TAURI_INVOKE<FolderReply>("register_capture", { path, checkOrf }),
 	captureCandidates: (path: string) => __TAURI_INVOKE<string[]>("capture_candidates", { path }),
 	takeOmPhoto: (folder: string, address: string, name: string, guid: string) => __TAURI_INVOKE<null>("take_om_photo", { folder, address, name, guid }),
+	omPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("om_preview_recovery_pending"),
+	discardOmPreviewRecovery: (address: string, name: string, guid: string) => __TAURI_INVOKE<null>("discard_om_preview_recovery", { address, name, guid }),
+	startOmPreview: (address: string, name: string, guid: string, recover: boolean) => __TAURI_INVOKE<number>("start_om_preview", { address, name, guid, recover }),
+	stopOmPreview: (id: number) => __TAURI_INVOKE<void>("stop_om_preview", { id }),
+	omPreviewStatus: (id: number) => __TAURI_INVOKE<PreviewStatus>("om_preview_status", { id }),
+	omPreviewFrame: (id: number, sequence: number) => __TAURI_INVOKE<ArrayBuffer>("om_preview_frame", { id, sequence }),
 	listSubfolders: (path: string) => __TAURI_INVOKE<SubFolder[]>("list_subfolders", { path }),
 	createFolder: (parent: string, name: string) => __TAURI_INVOKE<string>("create_folder", { parent, name }),
 	folderVolumes: (paths: string[]) => __TAURI_INVOKE<Volume[]>("folder_volumes", { paths }),
@@ -1255,6 +1261,11 @@ export type PreviewKinds = {
 	preferSource?: boolean | null,
 	cameraPreview?: boolean | null,
 	editedPreview?: boolean | null,
+};
+
+export type PreviewStatus = {
+	status: string,
+	sequence: number,
 };
 
 export type PrintProfile = {

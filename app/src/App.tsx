@@ -164,6 +164,7 @@ import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
 import { commands, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
+import { OmPreview } from "./OmPreview";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
 
@@ -3528,6 +3529,8 @@ export default function App() {
   const [captureFolder, setCaptureFolder] = useState<string | null>(null);
   const [captureReady, setCaptureReady] = useState(false);
   const capturePollInFlight = useRef(false);
+  const [omPanelOpen, setOmPanelOpen] = useState(false);
+  const [omRecoveryCheck, setOmRecoveryCheck] = useState(0);
   const [omAddress, setOmAddress] = useState("");
   const [omName, setOmName] = useState("");
   const [omGuid, setOmGuid] = useState("");
@@ -3784,6 +3787,10 @@ export default function App() {
     };
   }, [captureFolder, folder, captureAvailable]);
 
+  useEffect(() => {
+    if (captureFolder !== folder || !captureReady || !captureAvailable) setOmPanelOpen(false);
+  }, [captureFolder, folder, captureReady, captureAvailable]);
+
   const takeOmPhoto = async () => {
     if (omShotInFlight.current || !captureReady || !captureAvailable
       || !captureFolder || folder !== captureFolder) return;
@@ -3796,7 +3803,8 @@ export default function App() {
       setStatus(t("app.library.omSaved", { folder: destination }));
     } catch (error) {
       const messages: Record<string, string> = {
-        busy: "app.library.omBusy",
+        busy: "app.library.omPreviewBusy",
+        recovery: "app.library.omPreviewRecovery",
         destination: "app.library.omDestination",
         settings: "app.library.omSettings",
         connect: "app.library.omConnect",
@@ -3809,6 +3817,7 @@ export default function App() {
         releaseUnconfirmed: "app.library.omReleaseUnconfirmed",
         save: "app.library.omSaveFailed",
       };
+      if (String(error) === "recovery") setOmRecoveryCheck(check => check + 1);
       setStatus(t(messages[String(error)] ?? "app.library.omUncertain"));
     } finally {
       omShotInFlight.current = false;
@@ -8156,7 +8165,7 @@ export default function App() {
                   : "app.library.watchCaptures")}</span>
               </button>}
               {captureFolder === folder && captureReady && captureAvailable && (
-                <details className="om-capture">
+                <details className="om-capture" onToggle={(event) => setOmPanelOpen(event.currentTarget.open)}>
                   <summary>{t("app.library.omCamera")}</summary>
                   <label>{t("app.library.omAddress")}
                     <input className="field" value={omAddress} onChange={(event) => setOmAddress(event.target.value)} />
@@ -8168,7 +8177,9 @@ export default function App() {
                     <input className="field" value={omGuid} maxLength={32} type="password"
                       autoComplete="off" onChange={(event) => setOmGuid(event.target.value)} />
                   </label>
-                  <button className="folder add" disabled={omShooting || !omAddress.trim()
+                  {omPanelOpen && <OmPreview address={omAddress.trim()} name={omName} guid={omGuid.trim()} recoveryCheck={omRecoveryCheck}
+                    disabled={omShooting || !omAddress.trim() || !omName || !/^[a-fA-F0-9]{32}$/.test(omGuid.trim())} />}
+                  <button className="folder add om-take-photo" disabled={omShooting || !omAddress.trim()
                     || !omName || !/^[a-fA-F0-9]{32}$/.test(omGuid.trim())}
                     onClick={() => void takeOmPhoto()}>
                     {t(omShooting ? "app.library.omTakingPhoto" : "app.library.omTakePhoto")}

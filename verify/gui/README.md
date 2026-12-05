@@ -113,6 +113,14 @@ release. The case types the pairing fields through WebDriver without
 including the values in the action log, triggers one capture, and verifies
 that one ORF reaches the filmstrip while the original photo remains active.
 
+For a preview-only run, set `IMMAGE_GUI_NATIVE_PREVIEW=1` and supply the
+same local pairing fields. Obtain approval for the visible run. The case
+starts live view, checks that the camera image updates, then stops and
+waits for the controls to report readiness again. It leaves the shutter
+untouched. Set both native flags to check one capture after verified
+preview cleanup. That run requires approval for the visible run and its
+one shutter release.
+
 For a real Wi-Fi capture run, set `IMMAGE_GUI_WIFI_CAPTURE=1` and run the
 case on its own. After the watch finishes taking its baseline, the case
 creates `.wifi-watch-ready` in that run's isolated `fixtures` directory.
