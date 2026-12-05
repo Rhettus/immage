@@ -3,6 +3,13 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## Unreleased
+
+Improvements
+
+- **Design system:** Preview the editor, Library, Preferences, tour, and
+  dialog layouts with interactive examples in Dark, Light, and Darktable Grey.
+
 ## 0.49.1
 
 Bug fixes

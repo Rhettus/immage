@@ -80,6 +80,7 @@ system WebKitGTK dependencies when the system webview is selected.
 - [User guide](app/docs/README.md): getting started, editing tools, the Library and settings.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
+- [Design system](design-system/index.html): offline component examples and theme previews.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.
 - [Credits and licenses](app/docs/credits.md): projects, AI models and map attribution.
 

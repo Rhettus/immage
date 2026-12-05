@@ -123,3 +123,14 @@ not yet confirmed by hand:
   own estimates.
 
 Windows and Linux: the guide shows Mac keys. Use Ctrl for ⌘, Alt for ⌥.
+
+
+## Design system preview
+
+Open [the design system](../../design-system/index.html) in a browser to try
+Immage controls with sample data. Use the **Theme** menu to compare Dark,
+Light, and Darktable Grey. Use the contents list to find the editor shell,
+Preferences, the tour, and dialog examples. Each example includes its HTML.
+
+The preview works offline. It uses sample photos represented by CSS gradients.
+Dialogs and controls change the example state in the browser.
