@@ -180,7 +180,7 @@ def swatch_choices(label, choices):
 
 def preferences():
     theme_actions = (
-        '<div class="theme-prefs"><div class="pref-swatches" data-pref-swatches="dark grey light" role="group" aria-label="Theme"></div>'
+        '<div class="theme-prefs"><div class="pref-swatches" data-pref-swatches role="radiogroup" aria-label="Theme"></div>'
         '<div class="theme-prefs-bar"><span data-pref-theme-name></span>'
         + tool('Import theme','⇩','data-demo-message="Select a theme file."')
         + tool('Export theme','⇧','data-demo-message="Theme export preview."')

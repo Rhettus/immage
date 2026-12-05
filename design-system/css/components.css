@@ -144,8 +144,8 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 .swatch.custom::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--custom, #fff); }
 .pref-swatches { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .pref-swatches .swatch { width: 20px; height: 20px; margin: 0; border: 2px solid var(--border); opacity: 1; }
-.pref-swatches .swatch.on, .pref-swatches .swatch[aria-checked="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
-.pref-swatches .swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.pref-swatches .swatch:is(.on, [aria-checked="true"], :checked) { box-shadow: 0 0 0 2px var(--text); }
+.pref-swatches .swatch:focus-visible { position: relative; z-index: 1; outline: 2px solid var(--focus); outline-offset: 4px; }
 
 /* Tags and badges (S:366, 3154, 631) */
 .tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border: 1px solid var(--focus, #555); border-radius: 999px; color: var(--text); font-size: var(--fs-micro); }
@@ -517,7 +517,6 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .prefs-scroll .pref-card + .pref-card { margin-top: 10px; }
 .theme-prefs { display: grid; gap: 5px; justify-items: end; }
 .pref-swatches, .theme-prefs-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 3px; }
-.pref-swatches button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
 .theme-prefs-bar .tool { width: 24px; height: 24px; }
 .theme-prefs-bar { font-size: var(--fs-small); color: var(--text-2); }
 
@@ -602,7 +601,6 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 
 /* General Preferences color choices */
 .pref-swatches input.swatch { appearance: none; flex: none; }
-.pref-swatches input.swatch:checked { outline: 2px solid var(--text); outline-offset: 2px; }
 .pref-help-disclosure { position: relative; }
 .pref-help-disclosure summary { display: grid; place-items: center; list-style: none; }
 .pref-help-disclosure .pref-help-tip { inset-inline-start: 0; top: 100%; margin: 4px 0 0; }

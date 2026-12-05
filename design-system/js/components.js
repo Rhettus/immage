@@ -272,28 +272,27 @@
   });
 
   function updatePrefThemes() {
-    $$("[data-pref-swatches] button").forEach(function (button) {
-      button.setAttribute("aria-pressed", String(button.dataset.prefTheme === root.dataset.theme));
+    $$("[data-pref-theme]").forEach(function (radio) {
+      radio.checked = radio.dataset.prefTheme === root.dataset.theme;
     });
     var chosen = (window.IMMAGE_THEMES || []).find(function (theme) { return theme.id === root.dataset.theme; });
     $$("[data-pref-theme-name]").forEach(function (name) { name.textContent = chosen ? chosen.name : ""; });
   }
   document.addEventListener("DOMContentLoaded", function () {
     $$("[data-pref-swatches]").forEach(function (group) {
-      (window.IMMAGE_THEMES || []).filter(function (theme) {
-        return group.dataset.prefSwatches.split(" ").includes(theme.id);
-      }).forEach(function (theme) {
-        var button = doc.createElement("button");
-        button.className = "swatch"; button.type = "button"; button.dataset.prefTheme = theme.id;
-        button.setAttribute("aria-label", theme.name);
-        button.style.background = theme.colors.window;
-        group.appendChild(button);
+      (window.IMMAGE_THEMES || []).forEach(function (theme) {
+        var radio = doc.createElement("input");
+        radio.className = "swatch"; radio.type = "radio"; radio.name = "pref-theme";
+        radio.dataset.prefTheme = theme.id;
+        radio.setAttribute("aria-label", theme.name);
+        radio.style.background = theme.colors.window;
+        group.appendChild(radio);
       });
     });
     updatePrefThemes();
   });
   doc.addEventListener("ds:theme", updatePrefThemes);
-  on("click", "[data-pref-theme]", function (e, b) { applyTheme(b.dataset.prefTheme); });
+  on("change", "[data-pref-theme]", function (e, radio) { if (radio.checked) applyTheme(radio.dataset.prefTheme); });
   on("click", "[data-reset-segments]", function (e, b) {
     $$("button", b.previousElementSibling)[1].click();
   });

@@ -133,8 +133,8 @@ Light, and Darktable Grey. Use the contents list to find the editor shell,
 Preferences, the tour, and dialog examples. Each example includes its HTML.
 In **Film Simulation and Film Negative**, use **Next** to advance in the
 Negative example. Select **Film border picked** to unlock the conversion
-steps. In **Preferences**, the circular swatches show the Theme, Canvas, and
-Overlay color choices.
+steps. In **Preferences**, the Theme row shows all eight themes. Use the arrow
+keys to move through the themes and apply each one as you select it.
 
 The preview works offline. It uses sample photos represented by CSS gradients.
 Dialogs and controls change the example state in the browser.
