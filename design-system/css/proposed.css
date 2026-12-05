@@ -1,0 +1,39 @@
+/* "Preview fixes": proposals from the cleanup list, applied only while <html> has .proposed.
+   Nothing here is in the app. Each block names its cleanup item. */
+
+/* #1 define the 30 --ui-* names so they follow the theme instead of their dark fallbacks */
+html.proposed {
+  --ui-window-141414: var(--window); --ui-window-161616: var(--window); --ui-window-171717: var(--graph-bg);
+  --ui-panel-1c1c1c: var(--panel); --ui-inset-282828: var(--inset); --ui-inset-2c2c2c: var(--hover);
+  --ui-inset-303030: var(--hover); --ui-inset-353535: var(--hover); --ui-inset-3a3a3a: var(--hover);
+  --ui-border-4a4a4a: var(--border); --ui-border-444444: var(--border); --ui-focus-f5f5f5: var(--text);
+  --ui-focus-f2f2f2: var(--text); --ui-focus-9a9a9a: var(--focus); --ui-hover-9a9a9a: var(--text-2);
+  --ui-text-3-4a4a4a: var(--text-3); --ui-text-3-5e5e5e: var(--text-2); --ui-text-e8e8e8: var(--text);
+  --ui-accent-e6e6e6: color-mix(in srgb, var(--accent) 88%, var(--panel)); --ui-foreground: var(--text);
+}
+/* #2 hint text that passes 4.5:1 on card and inset (dark #8e8e8e: 5.0 on card, 4.6 on inset; light #666: 4.7 on inset) */
+html.proposed:is(:not([data-theme]), [data-theme="dark"]) { --text-3: #8e8e8e; }
+html.proposed[data-theme="light"] { --text-3: #666666; }
+/* disabled keeps its look through opacity, not through the hint color */
+html.proposed .slider.disabled { opacity: 0.45; }
+
+/* #3 one focus ring for everything focusable */
+html.proposed :is(button, [role="tab"], [role="radio"], [role="menuitem"], input, select, .tile, .thumb, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+html.proposed .field:focus-visible, html.proposed .select:focus-visible { outline: none; border-color: var(--focus); }
+
+/* #6 semantic colors from theme tokens, so Light and the grey themes stay legible */
+html.proposed :is(.btn.danger, .context-menu button.danger:not(:disabled), .tool.reject.on, .activity .failed) { color: var(--error); }
+html.proposed { --warn-p: #f5b041; }
+html.proposed[data-theme="light"] { --warn-p: #7a4b00; }
+html.proposed :is(.note, .note-plain.warn, .pref-hint .warn, .pref-hint.warn) { color: var(--warn-p); }
+html.proposed .pref-hint .good { color: var(--success); }
+
+/* #8 visible track: slider and switch tracks reach 3:1 against their card */
+html.proposed input[type="range"]:not(.temp):not(.tint)::-webkit-slider-runnable-track { background: color-mix(in srgb, var(--text-2) 55%, var(--card)); }
+html.proposed input.switch:not(:checked) { background: color-mix(in srgb, var(--text-2) 45%, var(--card)); }
+
+/* #9 24px minimum targets for the small card icons and the help button */
+html.proposed :is(.module-card-reset, .module-card-menu, .module-power, .advanced-toggle) { min-width: 24px; min-height: 24px; display: grid; place-items: center; }
+html.proposed .pref-help { width: 24px; height: 24px; line-height: 22px; }

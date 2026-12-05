@@ -1,0 +1,51 @@
+# Immage component inventory (main @ 30d9d123, v0.49.1)
+
+Framework: Tauri 2 + React 19 + TypeScript, zustand state, lucide-react icons plus custom SVGs in icons.tsx. Styling: one global stylesheet `app/src/styles.css` (3,392 lines) with CSS custom properties; themes in `themes.ts` and `themes/*.json` (18 tokens). Tailwind is a dev dependency but the UI uses plain CSS classes. Font: Poppins via @fontsource (boot.tsx). Strings: `locales/en.json` (5,485 keys; also de, es, fr).
+
+Seen = visible in PR #71 demo frames (v0.47.1 dev build). Inferred = read from source only.
+
+| Component | Level | Source files | CSS (styles.css lines) | Seen? |
+|---|---|---|---|---|
+| Button (.btn, primary, danger, small) | Atom | used everywhere; e.g. ResetPhotosDialog.tsx | 1066-1077, 1350, 1655, 2511 | Seen |
+| Icon button (.tool, rail tool) | Atom | App.tsx, Toolbar.tsx, icons.tsx | 805-844, 1238-1240 | Seen |
+| Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx, Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
+| Number field / value edit | Atom | NumberField.tsx, Controls.tsx:162 | 1941-1944 | Inferred |
+| Select (native, styled) and SelectMenu | Atom/Molecule | SelectMenu.tsx, LensPicker.tsx | 2942, 2965-2983 | Seen |
+| Slider + labeled row | Atom/Molecule | Controls.tsx (SliderWidget), PanelView.tsx | 445-531 | Seen |
+| Switch | Atom | PrefsUI.tsx (PrefSwitch) | 543-569 | Seen |
+| Checkbox row | Atom | ResetPhotosDialog.tsx, App.tsx:9064, ExportDialog.tsx:886 | 1039, 1064 | Inferred |
+| Radio group (custom) | Atom | FindEditors.tsx:360, HealPanel.tsx:235 | 2290-2299 | Inferred |
+| Segmented control | Atom | FindPanel.tsx:196, Preferences.tsx, ColorZonesCurve.tsx:38 | 421-443, 1354 | Seen |
+| Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
+| Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
+| Kbd | Atom | Shortcuts.tsx | 1556 | Inferred |
+| Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | 3033-3035 | Seen |
+| Edit-mode tooltip, find tip | Atom | App.tsx, FindPanel.tsx | 823, 2317 | Inferred |
+| Spinner / working / progress | Atom | App.tsx, AnalysisStatus.tsx, PanoDialog.tsx | 232-248, 389, 1059, 2313 | Inferred |
+| Chevron + Collapse | Atom/Molecule | Collapse.tsx | 331-351, 1566-1575 | Seen |
+| Group label / caption | Atom | App.tsx, PrefsUI.tsx | 110, 1874, 2481 | Seen |
+| Panel head / panel card | Molecule | App.tsx, PanelView.tsx | 89-103, 290-293 | Seen |
+| Module card | Molecule | ModuleCard.tsx, AdvancedPanel.tsx, InstanceMenu.tsx, ModuleSwitch.tsx | 3134-3168 | Inferred |
+| Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx | 2480-2498 | Seen |
+| Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx | 2099-2123 | Seen |
+| Menubar (Windows/Linux) | Organism | MenuBar.tsx, menu.ts | 2077-2098 | Inferred |
+| Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
+| Histogram | Molecule | HistogramView.tsx, histogram.ts | 256-289 | Seen |
+| Point curve / curves | Molecule | PointCurve.tsx, ModuleCurves.tsx, ColorZonesCurve.tsx, SaturationCurve.tsx | 570-589, 1208-1212 | Inferred |
+| Color wheel | Molecule | ColorWheel.tsx | — | Inferred |
+| Navigator | Molecule | Navigator.tsx | 151-185 | Seen |
+| Filmstrip thumbnail | Molecule | Filmstrip.tsx, useJustifiedFilmstrip.ts | 590-750 | Seen |
+| Preset / film tiles | Molecule | Presets.tsx, FilmPanel.tsx | 1620-1628, 1956-1971 | Inferred |
+| Status pill / activity | Molecule | ActivityBar.tsx, App.tsx | 220, 2144-2165, 3090 | Seen |
+| Folder tree | Molecule | FolderTree.tsx | 133-149, 1325 | Seen |
+| Find panel and filters | Organism | FindPanel.tsx, FindFilters.tsx, FindEditors.tsx, SavedFilterMenus.tsx | 2184-2357 | Seen |
+| App shell (titlebar, 3 panels, rail) | Organism | App.tsx, boot.tsx | 60-105, 1226-1243 | Seen |
+| Bottom toolbar | Organism | App.tsx, PhotoMarkControls.tsx, LibraryLayoutToggle.tsx | 753-805, 1715-1734 | Seen |
+| Filmstrip / grid / floating drawer | Organism | Filmstrip.tsx, GridCulling.tsx | 590, 1398-1470 | Seen (strip) |
+| Dialog (modal) | Organism | RenameDialog, ResetPhotosDialog, MoveDialog, FolderMoveDialog, CaptureTimeDialog, BackupDialog, AgxPresetDialog, HdrDialog, PanoDialog, DenoiseDialog, ModuleOrderDialog, SupportBundleDialog, CopySettings, PerformanceTuner, App.tsx:9058-9110 | 1009-1065 | Inferred |
+| Export dialog | Organism | ExportDialog.tsx, ExportFrame.tsx, ExportFilenamePattern.tsx | 2563-2692 | Inferred |
+| Preferences sheet | Organism | Preferences.tsx, PrefsUI.tsx, ThemePrefs, PluginPrefs, CachePrefs, SearchPrefs, ImmichPrefs, MorfPhotoPrefs, ModulePrefs, MapSearchPrefs | 2062-2079, 2462-2518 | Seen (General, Plugins) |
+| Masks / Heal / Crop / Zone / Film / Negative / Print panels | Organism | MasksPanel, MaskOverlay, HealPanel, SpotOverlay, CropTool, ZoneSystem, FilmPanel, NegativePanel, PrintPanel, GuidedSteps | various | Inferred |
+| Update banner | Organism | UpdateBanner.tsx | 1078-1100 | Inferred |
+| Tour | Organism | Tour.tsx | 1817-1868 | Inferred |
+| Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Inferred |
