@@ -82,6 +82,9 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md): getting started, editing tools, the Library and settings.
+- [OM Capture folder watch](app/docs/library.md#watching-for-om-capture-raws) for incoming OM-1 Mark II RAWs,
+  with [experimental Wi-Fi capture](app/docs/library.md#taking-one-om-1-mark-ii-photo-over-wi-fi)
+  through an existing PC pairing.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.

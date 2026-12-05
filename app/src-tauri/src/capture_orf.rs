@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+use std::path::PathBuf;
+
+pub(crate) fn ready(path: &Path) -> io::Result<bool> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    match raw_strip_end(&mut file) {
+        Ok(end) => Ok(end.is_some_and(|end| end <= size)),
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+// The watcher only sees the final .ORF name. An existing capture always wins
+// a name collision, including one created between transfer and publication.
+pub(crate) fn publish(
+    mut staged: tempfile::NamedTempFile,
+    expected_size: u64,
+) -> io::Result<PathBuf> {
+    use std::io::Write;
+
+    staged.flush()?;
+    let metadata = staged.as_file().metadata()?;
+    if metadata.len() != expected_size || !ready(staged.path())? {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete ORF"));
+    }
+    staged.as_file().sync_all()?;
+    let folder = staged
+        .path()
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing capture folder"))?;
+    let final_path = folder.join(format!("Capture-{}.ORF", uuid::Uuid::new_v4()));
+    staged
+        .persist_noclobber(&final_path)
+        .map_err(|error| error.error)?;
+    Ok(final_path)
+}
+
+// The OM-1 Mark II captures tested with OM Capture store the RAW in a
+// single strip in IFD0. Read that strip's extent rather than relying on a
+// quiet interval, which a stalled transfer can also produce.
+fn raw_strip_end(file: &mut (impl Read + Seek)) -> io::Result<Option<u64>> {
+    let mut header = [0; 8];
+    file.read_exact(&mut header)?;
+    if &header[..4] != b"IIRO" {
+        return Ok(None);
+    }
+    let ifd = u32::from_le_bytes(header[4..].try_into().unwrap());
+    if ifd < 8 {
+        return Ok(None);
+    }
+    file.seek(SeekFrom::Start(u64::from(ifd)))?;
+    let mut count = [0; 2];
+    file.read_exact(&mut count)?;
+    let count = u16::from_le_bytes(count);
+    let directory_end = u64::from(ifd) + 2 + 12 * u64::from(count) + 4;
+    let mut offset = None;
+    let mut length = None;
+    for _ in 0..count {
+        let mut entry = [0; 12];
+        file.read_exact(&mut entry)?;
+        let tag = u16::from_le_bytes(entry[..2].try_into().unwrap());
+        let field = match tag {
+            273 => &mut offset,
+            279 => &mut length,
+            _ => continue,
+        };
+        // An inline TIFF LONG with one value, as used in the tested captures.
+        if field.is_some() || entry[2..8] != [4, 0, 1, 0, 0, 0] {
+            return Ok(None);
+        }
+        *field = Some(u64::from(u32::from_le_bytes(
+            entry[8..].try_into().unwrap(),
+        )));
+    }
+    Ok(offset.zip(length).and_then(|(offset, length)| {
+        (offset >= directory_end && length > 0).then_some(offset + length)
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example_orf() -> Vec<u8> {
+        let mut bytes = b"IIRO\x08\0\0\0\x02\0".to_vec();
+        bytes.extend_from_slice(&[17, 1, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0]);
+        bytes.extend_from_slice(&[23, 1, 4, 0, 1, 0, 0, 0, 10, 0, 0, 0]);
+        bytes.resize(48, 0);
+        bytes
+    }
+
+    #[test]
+    fn publishes_only_complete_transfers() {
+        use std::io::Write;
+
+        let directory = tempfile::tempdir().unwrap();
+        let bytes = example_orf();
+        let mut staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+        staged.write_all(&bytes[..47]).unwrap();
+        assert!(publish(staged, 48).is_err());
+        assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+
+        let mut staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+        staged.write_all(&bytes).unwrap();
+        let path = publish(staged, 48).unwrap();
+        assert_eq!(path.extension().unwrap(), "ORF");
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn waits_for_the_last_raw_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.ORF");
+        let mut bytes = example_orf();
+        std::fs::write(&path, &bytes[..20]).unwrap();
+        assert!(!ready(&path).unwrap());
+        bytes.resize(47, 0);
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(!ready(&path).unwrap());
+        bytes.push(0);
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(ready(&path).unwrap());
+        bytes[14] = 2;
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(!ready(&path).unwrap());
+    }
+}

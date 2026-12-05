@@ -59,6 +59,9 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::history_discard,
         // the library
         crate::library_cmds::open_folder,
+        crate::library_cmds::register_capture,
+        crate::library_cmds::capture_candidates,
+        crate::om_capture::take_om_photo,
         crate::library_cmds::list_subfolders,
         crate::library_cmds::create_folder,
         crate::library_cmds::folder_volumes,

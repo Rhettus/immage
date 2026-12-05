@@ -102,6 +102,30 @@ hover playback and cleanup, single-click selection, double-click playback
 controls, rating persistence in a video sidecar, and navigation to a photo in
 the same lightbox.
 
+## OM Capture folder watch case
+
+To verify Immage's own **Take photo** button, set
+`IMMAGE_GUI_NATIVE_CAPTURE=1` and supply `IMMAGE_CAMERA_ADDRESS`,
+`IMMAGE_CAMERA_NAME`, and `IMMAGE_CAMERA_GUID` through the local environment.
+Use a paired OM-1 Mark II in PC Connection mode with RAW and single-shot
+drive enabled, and obtain approval for the visible run and its one shutter
+release. The case types the pairing fields through WebDriver without
+including the values in the action log, triggers one capture, and verifies
+that one ORF reaches the filmstrip while the original photo remains active.
+
+For a real Wi-Fi capture run, set `IMMAGE_GUI_WIFI_CAPTURE=1` and run the
+case on its own. After the watch finishes taking its baseline, the case
+creates `.wifi-watch-ready` in that run's isolated `fixtures` directory.
+Use the separately operated camera client to download one fresh ORF and
+atomically publish it there as `wifi-arrival.ORF`. The case waits up to
+90 seconds and checks that one tile appears and the open photo stays active.
+
+Run `--case capture-folder-watch` on its own with a complete OM-1 Mark II
+ORF from OM Capture as the configured fixture. The runner stages a partial
+copy beside the open photo, finishes the write, and checks that the new
+capture appears once while the original stays open. It checks that another
+ORF arriving after Stop stays outside the filmstrip.
+
 ## Local search and Find cases
 
 Find exists only in the grid, in the right-hand column (`.find-pop` in `aside.right`,

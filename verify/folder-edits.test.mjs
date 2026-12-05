@@ -23,3 +23,14 @@ test("latest changes win per field while fresh read metadata is retained", () =>
   // A later folder read must see external changes rather than keep this overlay.
   assert.equal(new FolderEdits().apply([{ imgid: 1, rejected: true }])[0].rejected, true);
 });
+
+test("a capture survives a stale listing without duplicating a listed capture", () => {
+  const edits = new FolderEdits();
+  const capture = { imgid: 2, rating: 0, width: 0 };
+  const first = { imgid: 1, rating: 0, width: 6000 };
+  edits.addArrivals([capture]);
+  edits.patch(2, { rating: 4 });
+  assert.deepEqual(edits.apply([first]), [first, { ...capture, rating: 4 }]);
+  assert.deepEqual(edits.apply([first, { ...capture, width: 6000 }]),
+    [first, { ...capture, rating: 4, width: 6000 }]);
+});

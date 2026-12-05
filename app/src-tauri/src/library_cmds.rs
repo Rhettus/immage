@@ -996,6 +996,90 @@ pub(crate) fn library_candidate(path: &Path) -> bool {
     video_candidate(path) || photo_candidate(path)
 }
 
+// Include unfinished files in the initial listing so enabling intake does not
+// adopt captures that were already in the folder.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn capture_candidates(path: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = Path::new(&path);
+        if !dir.is_absolute() || !volumes::answering(dir) {
+            return Err("capture_candidates: capture folder is not answering".into());
+        }
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("orf"))
+                && !entry.file_name().to_string_lossy().starts_with('.')
+                && entry.file_type().map_err(|e| e.to_string())?.is_file()
+            {
+                if let Ok(path) = path.into_os_string().into_string() {
+                    paths.push(path);
+                }
+            }
+        }
+        paths.sort_unstable();
+        Ok(paths)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// Register a completed capture at its final path. The caller owns completion
+// detection. A jobless import leaves concurrent folder reads in place.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn register_capture(
+    state: State<'_, AppState>,
+    path: String,
+    check_orf: Option<bool>,
+) -> Result<FolderReply, String> {
+    let engine = state.tagged.clone();
+    let index = state.search_cache.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = Path::new(&path);
+        if !file.is_absolute() || !photo_candidate(file)
+            || file.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'))
+        {
+            return Err("register_capture: expected an absolute photo path".into());
+        }
+        if !volumes::answering(file) {
+            return Err("register_capture: capture volume is not answering".into());
+        }
+        if check_orf.unwrap_or(false) {
+            let ready = match crate::capture_orf::ready(file) {
+                Ok(ready) => ready,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+                Err(e) => return Err(e.to_string()),
+            };
+            if !ready {
+                return Ok(FolderReply { images: Vec::new(), unanswered: Vec::new() });
+            }
+        }
+        let reply = engine.request_until(
+            engine.tag(),
+            json!({ "cmd": "import", "files": [path] }),
+            Duration::from_secs(30),
+            || false,
+        )?;
+        let metadata = reply.get("images").and_then(Value::as_array).cloned();
+        let reply: FolderReply = serde_json::from_value(reply)
+            .map_err(|e| format!("register_capture: unexpected import reply: {e}"))?;
+        if reply.images.is_empty() || !reply.unanswered.is_empty() {
+            return Err("register_capture: no capture was imported".into());
+        }
+        if let (Some(index), Some(metadata)) = (index, metadata) {
+            tauri::async_runtime::spawn_blocking(move || {
+                index_imported_metadata(Some(&index), &Mutex::new(cache::Listed::default()), &metadata);
+            });
+        }
+        Ok(reply)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 pub(crate) fn identify_library_image(engine: &crate::engine::Tagged, image: &mut LibraryImage) {
     if image.media_kind == Some(MediaKind::Video) || video_candidate(Path::new(&image.path)) {
         image.media_kind = Some(MediaKind::Video);

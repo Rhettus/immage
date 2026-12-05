@@ -57,6 +57,8 @@ mod typed_library;
 mod typed_session;
 mod session_cmds;
 mod library_cmds;
+mod capture_orf;
+mod om_capture;
 mod export_cmds;
 mod move_cmds;
 mod immich_cmds;
@@ -463,6 +465,18 @@ fn main() {
         .build(context)
         .expect("error while running Immage");
     app.run(|_app, _event| {
+        if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
+            if om_capture::active() {
+                api.prevent_exit();
+            }
+        }
+        if let tauri::RunEvent::WindowEvent {
+            event: tauri::WindowEvent::CloseRequested { api, .. }, ..
+        } = &_event {
+            if om_capture::active() {
+                api.prevent_close();
+            }
+        }
         if matches!(_event, tauri::RunEvent::Exit) {
             _app.state::<AppState>().search_analysis.stop();
             _app.state::<AppState>().mirror.stop();

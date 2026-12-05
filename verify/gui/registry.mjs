@@ -100,6 +100,7 @@ import { wheelUndo } from './specs/wheel-undo.mjs';
 import { adjustMode } from './specs/adjust-mode.mjs';
 import { historyPaint, historyRowActions } from './specs/history-paint.mjs';
 import { libraryVideo } from './specs/library-video.mjs';
+import { captureFolderWatch } from './specs/capture-folder-watch.mjs';
 import { cullingPanel } from './specs/culling-panel.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
@@ -121,6 +122,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'recent-keywords': recentKeywords,
   'grid-culling': gridCulling,
   'library-video': libraryVideo,
+  'capture-folder-watch': captureFolderWatch,
   'justified-layout': justifiedLayout,
   'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,

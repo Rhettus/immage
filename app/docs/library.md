@@ -123,6 +123,46 @@ If the last folder is unavailable, Immage tries your other recent folders.
 ![The Folders card with one folder added and Include subfolders off](images/library-folders.png)
 <!-- screenshot: Library panel, Folders card open, Include subfolders off, one folder added -->
 
+### Watching for OM Capture RAWs
+
+Open the destination folder in the Library and click **Watch for OM Capture
+RAWs** in the **Folders** card. When the button changes to **Stop capture
+watch**, take a photo in OM Capture. New OM-1 Mark II ORFs appear in the grid
+and filmstrip as their RAW data finishes arriving. The watch uses the
+original files in the folder and keeps your current photo and selection.
+
+The watch checks the open folder only. Files already present when the watch
+starts, JPEGs, and subfolders are outside the watch. Click **Stop capture
+watch**, switch folders, or open search results to end the session. An import
+already in progress can finish in the catalog. This feature is available for
+folders opened from the filesystem.
+
+### Taking one OM-1 Mark II photo over Wi-Fi
+
+The experimental **OM-1 Mark II Wi-Fi camera** controls appear in the
+**Folders** card once the capture watch has started. Start with a writable
+folder on a local drive.
+
+1. Put the camera in **Wi-Fi Connection → PC Connection** on the same local
+   network and close OM Capture. Use the camera's existing PC pairing.
+2. Set the camera to single-shot drive, RAW or RAW+JPEG, and a shutter speed
+   of one second or faster.
+3. Open **OM-1 Mark II Wi-Fi camera**. Enter the camera's local IPv4 address,
+   the exact name of the paired computer, and its full 16-byte PTP/IP GUID
+   as 32 hexadecimal digits. These fields are held for the current app run.
+   Immage uses an existing pairing and has no camera pairing setup.
+4. Click **Take photo** and keep Immage open until the result appears.
+
+Immage saves the completed ORF under a unique filename in the original
+destination, and the camera keeps its card copy. Keep watching that folder
+to see the RAW enter the Library. If you switch folders during the shot,
+you can still return to the destination and open the saved RAW. If Immage
+reports an uncertain capture or an unconfirmed release, check the camera
+and card before shooting again. Immage sends each shutter request once.
+
+The capture path was tested with firmware 1.00 from Linux. This workflow
+currently uses capture and review.
+
 ### Cached folder metadata
 
 Immage keeps a disposable local metadata cache, separate from darktable’s

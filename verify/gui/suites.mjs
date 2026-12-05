@@ -64,6 +64,9 @@ export const cases = {
   'grid-culling': { scope: 'grid F opens the preview in a fixed 80% window frame; arrows and the outer button navigate; frame stays fixed across photos and Fit/100%; wheel zooms smoothly under the pointer and suppresses default scrolling; Z toggles Fit/100%, the bottom slider adjusts zoom and double-click toggles Fit/100%, and unrelated grid shortcuts stay suppressed; rating/reject/label keys update the preview and library; 100% waits for the full-resolution frame; Space-drag pans when pixels overflow; K opens reachable keywording over the lightbox and Close returns to the preview; in the grid, K and Recent keywords target the selection; context keywording preserves a selected group and targets only an unselected hit photo; F falls back to its selected photo; double-click opens editing', fixture: 'any (three copies made)', liveValidated: true,
     verification: 'Linux ARM64, system WebKitGTK 2.54.2, Wayland, DPR 2; app WebView 2044x1094 maximized on empty workspace 9, original workspace 4 restored. Run 2026-11-15T19-01-04.855Z_b9a5cb7_1302a934. Full detail 5184x2916; Z Fit/100 and G suppression passed; wheel reached 4:1 then 3.843:1, kept the image point under the pointer within 0.0002, and returned to Fit; viewport scroll matched the anchor formula.',
     limitation: 'The bottom zoom slider checks await an approved run. The lightbox keyword dialog check passed on Linux in run 2026-11-19T21-22-24.582Z_9f614c6_fa275ddd. That run later timed out waiting for wheel zoom to return to Fit. GUI fit/zoom/pan was measured on a landscape JPEG frame; portrait fit is covered headlessly, not in this GUI case. Native cursor behavior and other display scales are not verified.' },
+  'capture-folder-watch': { scope: 'watch an open folder, wait for an incomplete ORF, add the completed capture once while preserving the active editor, and stop before another arrival', fixture: 'OM Capture ORF from an OM-1 Mark II', liveValidated: true,
+    verification: 'Linux ARM64 system WebKitGTK, 1706×892, run 2026-12-05T04-01-38.323Z_43b37aff_931fd225',
+    limitation: 'A copied capture on local disk simulates delivery. Folder listing reconciliation is covered separately by the folder-edits unit test.' },
   'library-video': { scope: 'grid hover starts muted video and releases playback on exit, click selects, double-click opens muted playback with controls, the latest rating persists to a sidecar, and the lightbox navigates to a photo', fixture: 'any photo and a generated H.264 MP4 (requires ffmpeg)', liveValidated: true,
     verification: 'Linux ARM64 WebKitGTK, maximized 1706x911 on empty workspace 8. Run 2026-11-29T01-25-46.889Z_67af85c_62d3e1bc passed on the rebuild with ordered metadata saves, using isolated GStreamer playback plugins. Original workspace restored.',
     limitation: 'Exercises a local fixture with the installed decoder. Remote providers and native player control interactions require separate verification.' },
@@ -385,7 +388,7 @@ export function resolveCases(name) {
   // initial grid/thumbnail before a full-resolution editor frame exists.
   const startupless = new Set(['startup-restore', 'dng-thumbnail']);
   // launch with their own fixtures (RAW copies; the 9p scratch share and a private keychain): left out of 'all', and not mixed with other cases
-  const aloneCases = new Set(['edited-culling-preview', 'morfphoto-mirror']);
+  const aloneCases = new Set(['capture-folder-watch', 'edited-culling-preview', 'morfphoto-mirror']);
   // a comma list runs several cases in one launch: startup,masks,heal
   if (name.includes(',')) {
     const names = name.split(',').map(s => s.trim()).filter(Boolean);

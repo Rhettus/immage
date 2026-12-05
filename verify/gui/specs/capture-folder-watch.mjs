@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import assert from 'node:assert/strict';
+import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { click } from '../support/controls.mjs';
+import { Blocked } from '../support/scenario.mjs';
+import { pause, until } from '../support/webdriver.mjs';
+
+const start = '.folders-body button[aria-label="Watch for OM Capture RAWs"]';
+const stop = '.folders-body button[aria-label="Stop capture watch"]';
+const tile = name => `.filmstrip .thumb[data-imgid][title="${name}"]`;
+const count = (t, selector) => t.driver.observe(s => document.querySelectorAll(s).length, selector);
+
+async function staysAbsent(t, selector) {
+  for (let i = 0; i < 7; i++) {
+    assert.equal(await count(t, selector), 0);
+    await pause(350);
+  }
+}
+
+export async function captureFolderWatch(t) {
+  if (!/\.orf$/i.test(t.fixture.file)) throw new Blocked('An OM Capture ORF is required');
+  const original = await readFile(join(t.fixtureDir, t.fixture.file));
+  const arrival = 'tether-arrival.ORF';
+  const path = join(t.fixtureDir, arrival);
+  const current = `${tile(t.fixture.file)}.active`;
+  await until(() => count(t, current), 'the existing photo open in the editor');
+  await click(t, start);
+  await until(() => t.driver.observe(s => document.querySelector(s)?.textContent === 'Stop capture watch', stop),
+    'capture baseline complete');
+
+  if (process.env.IMMAGE_GUI_NATIVE_CAPTURE === '1') {
+    const fields = [process.env.IMMAGE_CAMERA_ADDRESS, process.env.IMMAGE_CAMERA_NAME,
+      process.env.IMMAGE_CAMERA_GUID];
+    if (!fields.every(Boolean)) throw new Blocked('Paired camera details are required');
+    await click(t, '.om-capture summary');
+    for (const [index, value] of fields.entries()) {
+      await t.driver.enterPrivateText(`.om-capture label:nth-of-type(${index + 1}) input`, value);
+    }
+    await click(t, '.om-capture button:not(:disabled)');
+    const filename = await until(async () => {
+      const files = (await readdir(t.fixtureDir)).filter(name => /^Capture-[a-f0-9-]+\.ORF$/.test(name));
+      assert.ok(files.length <= 1, 'Exactly one shutter request should publish at most one ORF');
+      return files[0];
+    }, 'the native camera RAW saved to the isolated folder', 95000);
+    await until(() => count(t, tile(filename)), 'the native camera RAW in the filmstrip');
+    assert.equal(await count(t, tile(filename)), 1);
+    assert.equal(await count(t, current), 1);
+    await click(t, stop);
+    await until(() => count(t, start), 'capture watch stopped');
+    return;
+  }
+
+  if (process.env.IMMAGE_GUI_WIFI_CAPTURE === '1') {
+    const wifiArrival = 'wifi-arrival.ORF';
+    await writeFile(join(t.fixtureDir, '.wifi-watch-ready'), '', { flag: 'wx' });
+    await until(() => count(t, tile(wifiArrival)), 'the Wi-Fi RAW in the filmstrip', 90000);
+    assert.equal(await count(t, tile(wifiArrival)), 1);
+    assert.equal(await count(t, current), 1);
+    await click(t, stop);
+    await until(() => count(t, start), 'capture watch stopped');
+    return;
+  }
+
+  await writeFile(path, original.subarray(0, Math.floor(original.length / 2)));
+  await staysAbsent(t, tile(arrival));
+  await appendFile(path, original.subarray(Math.floor(original.length / 2)));
+  await until(() => count(t, tile(arrival)), 'the completed RAW in the filmstrip');
+  assert.equal(await count(t, tile(arrival)), 1);
+  assert.equal(await count(t, current), 1);
+  assert.deepEqual(await readFile(path), original);
+
+  await click(t, stop);
+  await until(() => count(t, start), 'capture watch stopped');
+  const afterStop = 'tether-after-stop.ORF';
+  await writeFile(join(t.fixtureDir, afterStop), original);
+  await staysAbsent(t, tile(afterStop));
+}

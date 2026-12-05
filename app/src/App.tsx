@@ -3524,6 +3524,15 @@ export default function App() {
   // Refreshes must not restore thumbnails while their Trash job runs.
   const pendingDeletes = useRef(new Set<(image: ImageEntry) => boolean>());
   const folderEdits = useRef(new Set<FolderEdits<ImageEntry>>());
+  const activeFolderRead = useRef<{ dir: string; edits: FolderEdits<ImageEntry> } | null>(null);
+  const [captureFolder, setCaptureFolder] = useState<string | null>(null);
+  const [captureReady, setCaptureReady] = useState(false);
+  const capturePollInFlight = useRef(false);
+  const [omAddress, setOmAddress] = useState("");
+  const [omName, setOmName] = useState("");
+  const [omGuid, setOmGuid] = useState("");
+  const [omShooting, setOmShooting] = useState(false);
+  const omShotInFlight = useRef(false);
   const updateImages = (next: ImageEntry[]) => {
     next = next.filter((image) => ![...pendingDeletes.current].some((gone) => gone(image)));
     imagesRef.current = next;
@@ -3577,6 +3586,7 @@ export default function App() {
     window.clearTimeout(immichTimer.current);
     setImmich(null);
     combined.current?.cancel();
+    folderRef.current = dir;
     setFolder(dir);
     saveLibrary({ current: dir });
     if (!again) {
@@ -3624,6 +3634,8 @@ export default function App() {
       requestAnimationFrame(() => { shownAt = performance.now(); cost = shownAt - start; });
     };
     const edits = new FolderEdits<ImageEntry>();
+    const activeRead = { dir, edits };
+    activeFolderRead.current = activeRead;
     folderEdits.current.add(edits);
     try {
       setReading({ done: 0, total: 0, files, listed, known });
@@ -3690,6 +3702,117 @@ export default function App() {
       window.clearTimeout(timer);
       folderEdits.current.delete(edits);
       if (readingById.current === reading) readingById.current = null;
+      if (activeFolderRead.current === activeRead) activeFolderRead.current = null;
+    }
+  };
+
+  const publishCaptures = useRef<(dir: string, batch: ImageEntry[]) => void>(() => {});
+  publishCaptures.current = (dir, batch) => {
+    if (folderRef.current !== dir || immichRef.current) return;
+    const existing = new Set(imagesRef.current.map((image) => image.imgid));
+    const reading = activeFolderRead.current;
+    if (reading?.dir === dir) reading.edits.addArrivals(batch);
+    const added = batch.filter((image) => !existing.has(image.imgid));
+    if (added.length) {
+      updateImages(byCaptureTime([...imagesRef.current, ...added]));
+      loader.current!.request(added.map((image) => image.imgid));
+    }
+  };
+  const captureAvailable = !immich && !folderSource;
+  useEffect(() => {
+    if (!captureFolder) return;
+    if (folder !== captureFolder || !captureAvailable) {
+      setCaptureFolder(null);
+      setCaptureReady(false);
+      return;
+    }
+    let stopped = false;
+    let timer = 0;
+    let seen: Set<string> | null = null;
+    const pending = new Set<string>();
+    const active = () => !stopped && folderRef.current === captureFolder
+      && !immichRef.current && !folderSourceRef.current;
+    const poll = async () => {
+      if (!active()) return;
+      if (capturePollInFlight.current) {
+        timer = window.setTimeout(poll, 1000);
+        return;
+      }
+      capturePollInFlight.current = true;
+      let delay = 1000;
+      const batch: ImageEntry[] = [];
+      try {
+        const paths = await commands.captureCandidates(captureFolder);
+        if (!active()) return;
+        if (!seen) {
+          seen = new Set(paths);
+          setCaptureReady(true);
+          return;
+        }
+        const present = new Set(paths);
+        for (const path of pending) if (!present.has(path)) pending.delete(path);
+        for (const path of paths) if (!seen.has(path)) pending.add(path);
+        // Rotate incomplete files through the bounded batch so they cannot
+        // prevent later files from being checked.
+        for (const path of [...pending].slice(0, 8)) {
+          pending.delete(path);
+          pending.add(path);
+          const { images } = await commands.registerCapture(path, true);
+          if (!active()) return;
+          if (!images.length) continue;
+          pending.delete(path);
+          seen.add(path);
+          batch.push(...images);
+        }
+      } catch (error) {
+        if (!active()) return;
+        console.warn("Capture folder watch", error);
+        setStatus(t("app.library.captureWatchFailed"));
+        delay = 5000;
+      } finally {
+        capturePollInFlight.current = false;
+        if (active()) {
+          if (batch.length) publishCaptures.current(captureFolder, batch);
+          timer = window.setTimeout(poll, delay);
+        }
+      }
+    };
+    timer = window.setTimeout(poll, 0);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [captureFolder, folder, captureAvailable]);
+
+  const takeOmPhoto = async () => {
+    if (omShotInFlight.current || !captureReady || !captureAvailable
+      || !captureFolder || folder !== captureFolder) return;
+    const destination = captureFolder;
+    omShotInFlight.current = true;
+    setOmShooting(true);
+    setStatus(t("app.library.omTakingPhoto"));
+    try {
+      await commands.takeOmPhoto(destination, omAddress.trim(), omName, omGuid.trim());
+      setStatus(t("app.library.omSaved", { folder: destination }));
+    } catch (error) {
+      const messages: Record<string, string> = {
+        busy: "app.library.omBusy",
+        destination: "app.library.omDestination",
+        settings: "app.library.omSettings",
+        connect: "app.library.omConnect",
+        unsupported: "app.library.omUnsupported",
+        rawDisabled: "app.library.omRawRequired",
+        singleShotRequired: "app.library.omSingleRequired",
+        shortExposureRequired: "app.library.omExposureRequired",
+        noRaw: "app.library.omNoRaw",
+        ambiguous: "app.library.omAmbiguous",
+        releaseUnconfirmed: "app.library.omReleaseUnconfirmed",
+        save: "app.library.omSaveFailed",
+      };
+      setStatus(t(messages[String(error)] ?? "app.library.omUncertain"));
+    } finally {
+      omShotInFlight.current = false;
+      setOmShooting(false);
     }
   };
 
@@ -8022,6 +8145,36 @@ export default function App() {
                             setExpandedTo(next);
                           }} />
               <button className="folder add" onClick={addFolder}><span>{t("app.library.addFolder")}</span></button>
+              {folder && captureAvailable && <button className="folder add"
+                aria-label={t(captureFolder ? "app.library.stopCaptureWatch" : "app.library.watchCaptures")}
+                onClick={() => {
+                  setCaptureReady(false);
+                  setCaptureFolder(captureFolder ? null : folder);
+                }}>
+                <span>{t(captureFolder
+                  ? captureReady ? "app.library.stopCaptureWatch" : "app.library.startingCaptureWatch"
+                  : "app.library.watchCaptures")}</span>
+              </button>}
+              {captureFolder === folder && captureReady && captureAvailable && (
+                <details className="om-capture">
+                  <summary>{t("app.library.omCamera")}</summary>
+                  <label>{t("app.library.omAddress")}
+                    <input className="field" value={omAddress} onChange={(event) => setOmAddress(event.target.value)} />
+                  </label>
+                  <label>{t("app.library.omName")}
+                    <input className="field" value={omName} onChange={(event) => setOmName(event.target.value)} />
+                  </label>
+                  <label>{t("app.library.omGuid")}
+                    <input className="field" value={omGuid} maxLength={32} type="password"
+                      autoComplete="off" onChange={(event) => setOmGuid(event.target.value)} />
+                  </label>
+                  <button className="folder add" disabled={omShooting || !omAddress.trim()
+                    || !omName || !/^[a-fA-F0-9]{32}$/.test(omGuid.trim())}
+                    onClick={() => void takeOmPhoto()}>
+                    {t(omShooting ? "app.library.omTakingPhoto" : "app.library.omTakePhoto")}
+                  </button>
+                </details>
+              )}
             </div>
           )}
         </div>

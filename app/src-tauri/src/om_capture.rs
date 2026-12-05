@@ -1,0 +1,654 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+
+use std::collections::HashSet;
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const IO_TIMEOUT: Duration = Duration::from_secs(6);
+const MAX_PACKET: usize = 8 * 1024 * 1024;
+const MAX_RAW: u64 = 128 * 1024 * 1024;
+const SHUTTER: u16 = 0x9481;
+const OK: u16 = 0x2001;
+
+fn protocol() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "unexpected camera response")
+}
+
+fn le32(bytes: &[u8], offset: usize) -> io::Result<u32> {
+    let value = bytes.get(offset..offset + 4).ok_or_else(protocol)?;
+    Ok(u32::from_le_bytes(value.try_into().unwrap()))
+}
+
+struct Channel {
+    socket: TcpStream,
+    deadline: Instant,
+    idle_timeout: Duration,
+}
+
+impl Channel {
+    fn open(address: SocketAddr, deadline: Instant) -> io::Result<Self> {
+        let socket = TcpStream::connect_timeout(&address, remaining(deadline, IO_TIMEOUT)?)?;
+        socket.set_nodelay(true)?;
+        Ok(Self {
+            socket,
+            deadline,
+            idle_timeout: IO_TIMEOUT,
+        })
+    }
+
+    fn send(&mut self, kind: u32, payload: &[u8]) -> io::Result<()> {
+        let mut bytes = Vec::with_capacity(payload.len() + 8);
+        bytes.extend(((payload.len() + 8) as u32).to_le_bytes());
+        bytes.extend(kind.to_le_bytes());
+        bytes.extend(payload);
+        let mut pending = bytes.as_slice();
+        while !pending.is_empty() {
+            self.socket
+                .set_write_timeout(Some(remaining(self.deadline, self.idle_timeout)?))?;
+            let count = self.socket.write(pending)?;
+            if count == 0 {
+                return Err(io::ErrorKind::WriteZero.into());
+            }
+            pending = &pending[count..];
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, mut pending: &mut [u8]) -> io::Result<()> {
+        while !pending.is_empty() {
+            self.socket
+                .set_read_timeout(Some(remaining(self.deadline, self.idle_timeout)?))?;
+            let count = self.socket.read(pending)?;
+            if count == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            pending = &mut pending[count..];
+        }
+        Ok(())
+    }
+
+    fn packet(&mut self) -> io::Result<(u32, Vec<u8>)> {
+        let mut header = [0; 8];
+        self.read(&mut header)?;
+        let size = le32(&header, 0)? as usize;
+        if !(8..=MAX_PACKET).contains(&size) {
+            return Err(protocol());
+        }
+        let mut data = vec![0; size - 8];
+        self.read(&mut data)?;
+        Ok((le32(&header, 4)?, data))
+    }
+
+    fn expect(&mut self, expected: u32) -> io::Result<Vec<u8>> {
+        let (kind, bytes) = self.packet()?;
+        if kind != expected {
+            return Err(protocol());
+        }
+        Ok(bytes)
+    }
+}
+
+fn remaining(deadline: Instant, idle_timeout: Duration) -> io::Result<Duration> {
+    let duration = deadline.saturating_duration_since(Instant::now());
+    if duration.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(duration.min(idle_timeout))
+}
+
+struct Camera {
+    commands: Channel,
+    events: Channel,
+    transaction: u32,
+    session_open: bool,
+}
+
+impl Camera {
+    fn connect(
+        address: SocketAddr,
+        name: &str,
+        guid: [u8; 16],
+        deadline: Instant,
+    ) -> io::Result<Self> {
+        let mut commands = Channel::open(address, deadline)?;
+        let mut greeting = guid.to_vec();
+        for unit in name.encode_utf16().chain([0]) {
+            greeting.extend(unit.to_le_bytes());
+        }
+        greeting.extend(0x00010000u32.to_le_bytes());
+        commands.send(1, &greeting)?;
+        let acknowledgement = commands.expect(2)?;
+        if acknowledgement.len() < 26 {
+            return Err(protocol());
+        }
+        let mut events = Channel::open(address, deadline)?;
+        events.send(3, &acknowledgement[..4])?;
+        events.expect(4)?;
+        Ok(Self {
+            commands,
+            events,
+            transaction: 0,
+            session_open: false,
+        })
+    }
+
+    fn open_session(&mut self) -> io::Result<()> {
+        if self.operation(0x1002, &[1], io::sink(), 0)? != OK {
+            return Err(protocol());
+        }
+        self.session_open = true;
+        Ok(())
+    }
+
+    fn operation(
+        &mut self,
+        code: u16,
+        params: &[u32],
+        mut output: impl Write,
+        limit: u64,
+    ) -> io::Result<u16> {
+        self.transaction += 1;
+        let id = self.transaction;
+        let mut request = 1u32.to_le_bytes().to_vec();
+        request.extend(code.to_le_bytes());
+        request.extend(id.to_le_bytes());
+        for param in params {
+            request.extend(param.to_le_bytes());
+        }
+        self.commands.send(6, &request)?;
+        let mut announced = None;
+        let mut ended = false;
+        let mut received = 0;
+        let allow_late_press = code == SHUTTER && params == [6];
+        let mut ignored_late_press = false;
+        loop {
+            let (kind, body) = self.commands.packet()?;
+            match kind {
+                7 => {
+                    let response_id = le32(&body, 2)?;
+                    if allow_late_press && !ignored_late_press && response_id == id - 1 {
+                        ignored_late_press = true;
+                        continue;
+                    }
+                    if response_id != id || (announced.is_some() && !ended) {
+                        return Err(protocol());
+                    }
+                    return Ok(u16::from_le_bytes(body[..2].try_into().unwrap()));
+                }
+                9 if announced.is_none() && limit > 0 => {
+                    let size = body.get(4..12).ok_or_else(protocol)?;
+                    let size = u64::from_le_bytes(size.try_into().unwrap());
+                    if le32(&body, 0)? != id || size > limit {
+                        return Err(protocol());
+                    }
+                    announced = Some(size);
+                }
+                10 | 12 if announced.is_some() && !ended => {
+                    if le32(&body, 0)? != id {
+                        return Err(protocol());
+                    }
+                    received += (body.len() - 4) as u64;
+                    if received > announced.unwrap() {
+                        return Err(protocol());
+                    }
+                    output.write_all(&body[4..])?;
+                    if kind == 12 {
+                        if Some(received) != announced {
+                            return Err(protocol());
+                        }
+                        ended = true;
+                    }
+                }
+                13 if body.is_empty() => self.commands.send(14, &[])?,
+                _ => return Err(protocol()),
+            }
+        }
+    }
+
+    fn data(&mut self, code: u16, params: &[u32], limit: u64) -> io::Result<Vec<u8>> {
+        let mut data = Vec::new();
+        if self.operation(code, params, &mut data, limit)? != OK {
+            return Err(protocol());
+        }
+        Ok(data)
+    }
+
+    fn handles(&mut self) -> io::Result<HashSet<u32>> {
+        let mut parents = vec![u32::MAX];
+        let mut visited = HashSet::new();
+        let mut handles = HashSet::new();
+        while let Some(parent) = parents.pop() {
+            if !visited.insert(parent) {
+                continue;
+            }
+            for format in [0, 0x3001] {
+                let data = self.data(0x1007, &[u32::MAX, format, parent], 4 * 1024 * 1024)?;
+                let count = le32(&data, 0)? as usize;
+                if (data.len() - 4) % 4 != 0 || count != (data.len() - 4) / 4 {
+                    return Err(protocol());
+                }
+                let values = data[4..]
+                    .chunks_exact(4)
+                    .map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+                if format == 0 {
+                    handles.extend(values);
+                } else {
+                    parents.extend(values);
+                }
+            }
+        }
+        Ok(handles)
+    }
+
+    fn next_object(&mut self) -> io::Result<Option<u32>> {
+        let (kind, body) = self.events.packet()?;
+        if kind == 13 && body.is_empty() {
+            self.events.send(14, &[])?;
+        }
+        if kind == 8 && body.len() >= 10 {
+            let code = u16::from_le_bytes(body[..2].try_into().unwrap());
+            if matches!(code, 0x4002 | 0xC002 | 0xC004 | 0xC102) {
+                return Ok(Some(le32(&body, 6)?));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn ptp_string<'a>(data: &mut &'a [u8]) -> io::Result<String> {
+    let (&units, tail) = data.split_first().ok_or_else(protocol)?;
+    let length = usize::from(units) * 2;
+    let text = tail.get(..length).ok_or_else(protocol)?;
+    *data = &tail[length..];
+    let units = text
+        .chunks_exact(2)
+        .map(|bytes| u16::from_le_bytes(bytes.try_into().unwrap()));
+    Ok(char::decode_utf16(units)
+        .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect::<String>()
+        .trim_end_matches('\0')
+        .to_owned())
+}
+
+fn supported_model(info: &[u8]) -> io::Result<bool> {
+    let mut remaining = info.get(8..).ok_or_else(protocol)?;
+    ptp_string(&mut remaining)?;
+    remaining = remaining.get(2..).ok_or_else(protocol)?;
+    for _ in 0..5 {
+        let count = le32(remaining, 0)? as usize;
+        if count > (remaining.len() - 4) / 2 {
+            return Err(protocol());
+        }
+        remaining = &remaining[4 + count * 2..];
+    }
+    ptp_string(&mut remaining)?;
+    Ok(matches!(
+        ptp_string(&mut remaining)?.as_str(),
+        "OM-1 Mark II" | "OM-1MarkII"
+    ))
+}
+
+fn raw_size(info: &[u8]) -> io::Result<Option<u64>> {
+    let mut tail = info.get(52..).ok_or_else(protocol)?;
+    let name = ptp_string(&mut tail)?;
+    if name.to_ascii_lowercase().ends_with(".orf") {
+        let size = u64::from(le32(info, 8)?);
+        if size == 0 || size > MAX_RAW {
+            return Err(protocol());
+        }
+        return Ok(Some(size));
+    }
+    Ok(None)
+}
+
+fn transfer(camera: &mut Camera, mut seen: HashSet<u32>) -> Result<Vec<u8>, &'static str> {
+    camera.events.deadline = camera
+        .events
+        .deadline
+        .min(Instant::now() + Duration::from_secs(20));
+    camera.events.idle_timeout = Duration::from_secs(20);
+    let mut handles = Vec::new();
+    loop {
+        match camera.next_object() {
+            Ok(Some(handle)) if handle != 0 && seen.insert(handle) => {
+                if handles.is_empty() {
+                    // No card queries during the write interval. Collect related
+                    // events while the camera settles, including RAW+JPEG pairs.
+                    camera.events.deadline = camera
+                        .events
+                        .deadline
+                        .min(Instant::now() + Duration::from_secs(4));
+                }
+                handles.push(handle);
+            }
+            Ok(_) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                break
+            }
+            Err(_) => return Err("uncertain"),
+        }
+    }
+    if handles.is_empty() {
+        // A single fallback enumeration after the full wait covers a missed
+        // notification without polling the card during the verified write window.
+        let current = camera.handles().map_err(|_| "uncertain")?;
+        handles.extend(current.difference(&seen).copied());
+    }
+    let mut candidate = None;
+    for handle in handles {
+        let info = camera
+            .data(0x1008, &[handle], 4096)
+            .map_err(|_| "uncertain")?;
+        let Some(size) = raw_size(&info).map_err(|_| "uncertain")? else {
+            continue;
+        };
+        if candidate.replace((handle, size)).is_some() {
+            return Err("ambiguous");
+        }
+    }
+    let (handle, size) = candidate.ok_or("noRaw")?;
+    let data = camera
+        .data(0x1009, &[handle], size)
+        .map_err(|_| "uncertain")?;
+    if data.len() as u64 != size {
+        return Err("uncertain");
+    }
+    Ok(data)
+}
+
+impl Drop for Camera {
+    fn drop(&mut self) {
+        // Closing a broken session is best effort. Dropping the sockets also
+        // releases them when the camera has stopped responding.
+        if self.session_open {
+            self.commands.deadline = Instant::now() + Duration::from_millis(500);
+            let _ = self.operation(0x1003, &[], io::sink(), 0);
+        }
+    }
+}
+
+fn check_shooting_mode(camera: &mut Camera) -> Result<(), &'static str> {
+    let format = camera.data(0x1015, &[0xD00D], 2).map_err(|_| "settings")?;
+    if !matches!(format.as_slice(), [0x20, 0] | [0x21..=0x24, 1]) {
+        return Err("rawDisabled");
+    }
+    let drive = camera.data(0x1015, &[0xD009], 2).map_err(|_| "settings")?;
+    if drive != [1, 0] {
+        return Err("singleShotRequired");
+    }
+    let exposure = camera.data(0x1015, &[0x500D], 4).map_err(|_| "settings")?;
+    let exposure = le32(&exposure, 0).map_err(|_| "settings")?;
+    if !(1..=10_000).contains(&exposure) {
+        return Err("shortExposureRequired");
+    }
+    Ok(())
+}
+
+static CAMERA_IN_USE: AtomicBool = AtomicBool::new(false);
+
+struct CameraUse;
+
+impl CameraUse {
+    fn acquire() -> Result<Self, &'static str> {
+        CAMERA_IN_USE
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map(|_| Self)
+            .map_err(|_| "busy")
+    }
+}
+
+impl Drop for CameraUse {
+    fn drop(&mut self) {
+        CAMERA_IN_USE.store(false, Ordering::Release);
+    }
+}
+
+fn capture(address: SocketAddr, name: &str, guid: [u8; 16]) -> Result<Vec<u8>, &'static str> {
+    let _camera_use = CameraUse::acquire()?;
+    let deadline = Instant::now() + Duration::from_secs(70);
+    let mut camera = Camera::connect(address, name, guid, deadline).map_err(|_| "connect")?;
+    let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
+    if !supported_model(&info).map_err(|_| "connect")? {
+        return Err("unsupported");
+    }
+    camera.open_session().map_err(|_| "connect")?;
+    check_shooting_mode(&mut camera)?;
+    let before = camera.handles().map_err(|_| "connect")?;
+    // Reserve a separate release window even if the press times out. A
+    // failed write can already have sent bytes, so attempt release once.
+    camera.commands.deadline = deadline - IO_TIMEOUT;
+    let down = camera.operation(SHUTTER, &[3], io::sink(), 0);
+    camera.commands.deadline = deadline;
+    let release = camera.operation(SHUTTER, &[6], io::sink(), 0);
+    if !matches!(release, Ok(OK)) {
+        return Err("releaseUnconfirmed");
+    }
+    if !matches!(down, Ok(OK)) {
+        return Err("uncertain");
+    }
+    transfer(&mut camera, before)
+}
+
+pub(crate) fn active() -> bool {
+    CAMERA_IN_USE.load(Ordering::Acquire)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn take_om_photo(
+    folder: String,
+    address: String,
+    name: String,
+    guid: String,
+) -> Result<(), String> {
+    let address = address
+        .parse::<Ipv4Addr>()
+        .ok()
+        .filter(|ip| ip.is_private() || ip.is_link_local())
+        .ok_or("settings")?;
+    if name.is_empty()
+        || name.contains('\0')
+        || name.encode_utf16().count() > 254
+        || guid.len() != 32
+        || !guid.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("settings".into());
+    }
+    let mut identity = [0; 16];
+    for (i, byte) in identity.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&guid[i * 2..i * 2 + 2], 16).map_err(|_| "settings")?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = PathBuf::from(folder);
+        if !folder.is_absolute() || !crate::volumes::answering(&folder) {
+            return Err("destination");
+        }
+        let folder = folder.canonicalize().map_err(|_| "destination")?;
+        if crate::volumes::on_network(&folder)
+            || crate::cache::free_space(&folder).is_none_or(|free| free < MAX_RAW)
+        {
+            return Err("destination");
+        }
+        shoot(SocketAddr::from((address, 15740)), &name, identity, &folder).map(|_| ())
+    })
+    .await
+    .map_err(|_| "uncertain")?
+    .map_err(String::from)
+}
+
+fn shoot(
+    address: SocketAddr,
+    name: &str,
+    guid: [u8; 16],
+    folder: &Path,
+) -> Result<PathBuf, &'static str> {
+    let mut staged = tempfile::Builder::new()
+        .suffix(".orf.part")
+        .tempfile_in(folder)
+        .map_err(|_| "destination")?;
+    let data = capture(address, name, guid)?;
+    staged.write_all(&data).map_err(|_| "save")?;
+    crate::capture_orf::publish(staged, data.len() as u64).map_err(|_| "save")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    static SIMULATOR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn simulated_shot(second_raw: bool, jpeg_only: bool) {
+        let _simulation = SIMULATOR_LOCK.lock().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut raw = b"IIRO\x08\0\0\0\x02\0".to_vec();
+        raw.extend([17, 1, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0]);
+        raw.extend([23, 1, 4, 0, 1, 0, 0, 0, 10, 0, 0, 0]);
+        raw.resize(48, 0);
+        let camera_raw = raw.clone();
+        let simulator = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            let accept = || Channel {
+                socket: listener.accept().unwrap().0,
+                deadline,
+                idle_timeout: IO_TIMEOUT,
+            };
+            let mut commands = accept();
+            commands.expect(1).unwrap();
+            commands.send(2, &[0; 26]).unwrap();
+            let mut events = accept();
+            assert_eq!(events.expect(3).unwrap(), [0; 4]);
+            events.send(4, &[]).unwrap();
+            let mut shutter = Vec::new();
+            loop {
+                let request = commands.expect(6).unwrap();
+                let op = u16::from_le_bytes(request[4..6].try_into().unwrap());
+                let id = le32(&request, 6).unwrap();
+                let data = match op {
+                    0x1001 => {
+                        let mut info = vec![0; 32];
+                        info.push(13);
+                        for unit in "OM-1 Mark II".encode_utf16().chain([0]) {
+                            info.extend(unit.to_le_bytes());
+                        }
+                        info
+                    }
+                    0x1015 => match le32(&request, 10).unwrap() {
+                        0xD00D if jpeg_only => vec![1, 1],
+                        0xD00D => vec![0x20, 0],
+                        0xD009 => vec![1, 0],
+                        0x500D => 333u32.to_le_bytes().to_vec(),
+                        _ => panic!("unexpected property"),
+                    },
+                    0x1007 if le32(&request, 14).unwrap() == 0 => {
+                        [1u32.to_le_bytes(), 9u32.to_le_bytes()].concat()
+                    }
+                    0x1007 => vec![0; 4],
+                    SHUTTER => {
+                        let action = le32(&request, 10).unwrap();
+                        shutter.push(action);
+                        if action == 6 {
+                            let mut handles = vec![9u32, 10, 10];
+                            if second_raw {
+                                handles.push(11);
+                            }
+                            // A late response to the press cannot acknowledge the release.
+                            let mut stale = OK.to_le_bytes().to_vec();
+                            stale.extend((id - 1).to_le_bytes());
+                            commands.send(7, &stale).unwrap();
+                            for handle in handles {
+                                let mut event = 0xC102u16.to_le_bytes().to_vec();
+                                event.extend(id.to_le_bytes());
+                                event.extend(handle.to_le_bytes());
+                                events.send(8, &event).unwrap();
+                            }
+                        }
+                        Vec::new()
+                    }
+                    0x1008 => {
+                        assert!(matches!(le32(&request, 10).unwrap(), 10 | 11));
+                        let mut info = vec![0; 52];
+                        info[8..12].copy_from_slice(&(camera_raw.len() as u32).to_le_bytes());
+                        info.push(8);
+                        for unit in "NEW.ORF".encode_utf16().chain([0]) {
+                            info.extend(unit.to_le_bytes());
+                        }
+                        info
+                    }
+                    0x1009 => {
+                        assert_eq!(le32(&request, 10).unwrap(), 10);
+                        camera_raw.clone()
+                    }
+                    0x1002 | 0x1003 => Vec::new(),
+                    _ => panic!("unexpected operation {op:#06x}"),
+                };
+                if !data.is_empty() {
+                    let mut start = id.to_le_bytes().to_vec();
+                    start.extend((data.len() as u64).to_le_bytes());
+                    commands.send(9, &start).unwrap();
+                    let mut end = id.to_le_bytes().to_vec();
+                    end.extend(data);
+                    commands.send(12, &end).unwrap();
+                }
+                let mut response = OK.to_le_bytes().to_vec();
+                response.extend(id.to_le_bytes());
+                commands.send(7, &response).unwrap();
+                if op == 0x1003 {
+                    if jpeg_only {
+                        assert!(shutter.is_empty());
+                    } else {
+                        assert_eq!(shutter, [3, 6]);
+                    }
+                    break;
+                }
+            }
+        });
+        let directory = tempfile::tempdir().unwrap();
+        let result = shoot(address, "Immage test", [0; 16], directory.path());
+        simulator.join().unwrap();
+        if jpeg_only {
+            assert_eq!(result, Err("rawDisabled"));
+            assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+        } else if second_raw {
+            assert_eq!(result, Err("ambiguous"));
+            assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+        } else {
+            assert_eq!(std::fs::read(result.unwrap()).unwrap(), raw);
+            assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn one_shutter_publishes_only_the_new_raw() {
+        simulated_shot(false, false);
+    }
+
+    #[test]
+    fn multiple_new_raws_publish_nothing() {
+        simulated_shot(true, false);
+    }
+
+    #[test]
+    fn overlapping_camera_requests_return_busy() {
+        let _simulation = SIMULATOR_LOCK.lock().unwrap();
+        let held = CameraUse::acquire().unwrap();
+        assert!(matches!(CameraUse::acquire(), Err("busy")));
+        drop(held);
+        assert!(CameraUse::acquire().is_ok());
+    }
+
+    #[test]
+    fn jpeg_only_does_not_fire() {
+        simulated_shot(false, true);
+    }
+}

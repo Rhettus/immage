@@ -205,6 +205,16 @@ export class AppDriver {
     const png = await this.command('GET', `/element/${id}/screenshot`);
     await writeFile(path, Buffer.from(png, 'base64'));
   }
+  async enterPrivateText(selector, text) {
+    await this.guard();
+    const element = await this.command('POST', '/element', { using: 'css selector', value: selector });
+    const id = element['element-6066-11e4-a52e-4f735466cecf'];
+    try {
+      await this.command('POST', `/element/${id}/value`, { text });
+    } catch {
+      throw Error(`Could not enter private text into ${selector}`);
+    }
+  }
   async keys(...keys) {
     await this.guard();
     this.log({ action: 'keys', keys });
