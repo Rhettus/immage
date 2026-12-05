@@ -33,6 +33,9 @@ pub struct ExportItem {
     // subfolder pattern: names only, never `..` or a root
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subdir: Option<String>,
+    // export beside this original, with the optional subdir below it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize, Type)]

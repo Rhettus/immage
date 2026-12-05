@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { openFind } from './find.mjs';
 import assert from 'node:assert/strict';
+import { stat } from 'node:fs/promises';
+import { join, parse } from 'node:path';
 import { click,reveal,inspect, openTool } from '../support/controls.mjs';
 import { resetAll, textButton,choose,panel,Blocked } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
@@ -79,6 +81,64 @@ export async function exportOptions(t) {
   // Settings and preview only: never native destination chooser or external editor.
   await textButton(t,'.export .modal-foot','Cancel');
 }
+export async function exportDestination(t) {
+  const dialog = '.modal.export';
+  const destination = `${dialog} [data-export-section="destination"]`;
+  const folder = `${destination} select[data-export-field="folderMode"]`;
+  const pattern = `${destination} input.field`;
+  const path = `${destination} button.folder`;
+  const present = selector => t.driver.observe(s => !!document.querySelector(s), selector);
+  const open = async () => {
+    await click(t, 'button[data-tour="export"]');
+    await until(() => present(dialog), 'export dialog opens');
+    if (!await present(folder)) await click(t, `${destination} > .export-section-head`);
+  };
+  const exportTo = async file => {
+    await click(t, `${dialog} .modal-foot .primary`);
+    await until(async () => (await stat(file).catch(() => null))?.size > 0, 'exported photo on disk', 30000);
+    await until(async () => !await present(dialog), 'export dialog closes');
+  };
+
+  await open();
+  const modes = await reveal(t, folder);
+  assert.deepEqual(modes.options.map(option => option.value),
+    ['source', 'sourceSubfolder', 'custom', 'customSubfolder']);
+  const revealLabel = await t.driver.observe(s => document.querySelector(s)?.textContent,
+    `${destination} label.check`);
+  assert.match(revealLabel, /Show in File Manager when done/);
+  const revealCheckbox = `${destination} label.check input`;
+  if ((await reveal(t, revealCheckbox)).checked) await click(t, revealCheckbox);
+
+  await choose(t, folder, 'customSubfolder');
+  assert.ok(await present(path));
+  assert.ok(await present(pattern));
+  await choose(t, folder, 'source');
+  assert.equal(await present(path), false);
+  assert.equal(await present(pattern), false);
+
+  const format = `${dialog} [data-export-section="format"]`;
+  const formatPicker = `${format} select[data-export-field="format"]`;
+  if (!await present(formatPicker)) await click(t, `${format} > .export-section-head`);
+  await choose(t, formatPicker, 'png');
+  const file = `${parse(t.fixture.file).name}.png`;
+
+  await exportTo(join(t.fixtureDir, file));
+  await open();
+  await choose(t, folder, 'sourceSubfolder');
+  assert.equal((await reveal(t, pattern)).value, 'Export');
+
+  await click(t, `${dialog} button[title="new preset from the settings as they are now"]`);
+  await click(t, `${dialog} input[placeholder="preset name"]`);
+  await t.driver.keys(...'Source subfolder', '\uE007');
+  await choose(t, folder, 'custom');
+  assert.equal(await present(pattern), false);
+  await textButton(t, `${dialog} .export-presets`, 'Source subfolder (edited)');
+  await until(async () => (await t.driver.observe(inspect, folder))?.value === 'sourceSubfolder',
+    'saved preset restores the relative destination');
+  await t.evidence('source-subfolder-preset');
+  await exportTo(join(t.fixtureDir, 'Export', file));
+}
+
 // Find's filter rows and the editor each opens beneath it (an accordion: one
 // editor open at a time, in one scroll region).
 export async function filters(t) {

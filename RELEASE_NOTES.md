@@ -7,6 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Export destinations:** Use the Folder dropdown to save beside each original
+  or to a chosen folder, with a subfolder option for either destination.
+  Existing presets keep their saved destinations and subfolder patterns.
 - **Clipping warnings:** Right-click either histogram triangle to switch
   both warnings between RGB channels and luminance only. Luminance only
   helps set black and white points, and Immage remembers your choice.
@@ -40,6 +43,8 @@ Improvements
 
 Bug fixes
 
+- **Export:** The option to show exported files displays your platform’s file
+  manager name.
 - Long Metadata labels wrap and leave room for EXIF values to stay readable.
 - Updated the darktable engine to development revision `b06f8befde`.
   It fixes brighter output on some Bayer photos after AI Denoise and improves

@@ -476,6 +476,7 @@ export type ExportItem = {
 	conflict?: string | null,
 	frame?: Value | null,
 	subdir?: string | null,
+	source_path?: string | null,
 };
 
 export type ExportOptions = {

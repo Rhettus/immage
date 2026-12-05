@@ -205,8 +205,16 @@ fn export_dir(dir: &str, subfolder: Option<&str>) -> PathBuf {
 
 // the folder one image goes into: the export's, or a subfolder of it from
 // the subfolder pattern
+fn item_root<'a>(dir: &'a Path, item: &'a ExportItem) -> Result<&'a Path, String> {
+    match item.source_path.as_deref() {
+        Some(source) => Path::new(source).parent().filter(|p| p.is_absolute())
+            .ok_or_else(|| format!("the original has no local folder: {source}")),
+        None => Ok(dir),
+    }
+}
+
 fn item_dir(dir: &Path, item: &ExportItem) -> Result<PathBuf, String> {
-    Ok(dir.join(crate::move_cmds::subfolder(item.subdir.as_deref())?))
+    Ok(item_root(dir, item)?.join(crate::move_cmds::subfolder(item.subdir.as_deref())?))
 }
 
 fn export_stem(item: &ExportItem) -> String {
@@ -225,16 +233,20 @@ pub(crate) async fn export_existing(items: Vec<ExportItem>, dir: String, subfold
         let dir = export_dir(&dir, subfolder.as_deref());
         // a folder that does not answer is not waited on; the empty list tells the page,
         // which treats a short list as "not answering" and stops the export
-        if !crate::volumes::answering(&dir) {
-            return Vec::new();
-        }
         let ext = extension(&format);
-        items.iter().map(|item| {
+        let mut files = Vec::with_capacity(items.len());
+        let mut checked = std::collections::HashSet::new();
+        for item in &items {
+            let Ok(root) = item_root(&dir, item) else { return Vec::new() };
+            if checked.insert(root) && !crate::volumes::answering(root) {
+                return Vec::new();
+            }
             // a subfolder refused here is refused again by the export, which reports it
-            let dir = item_dir(&dir, item).unwrap_or_else(|_| dir.clone());
+            let dir = item_dir(&dir, item).unwrap_or_else(|_| root.to_path_buf());
             let path = dir.join(format!("{}.{ext}", export_stem(item)));
-            ExistingFile { exists: path.exists(), path: path.to_string_lossy().into_owned() }
-        }).collect()
+            files.push(ExistingFile { exists: path.exists(), path: path.to_string_lossy().into_owned() });
+        }
+        files
     }).await.unwrap_or_default()
 }
 
@@ -314,6 +326,10 @@ pub(crate) async fn export_images(
     let _registered = CancelEntry { map: &state.export_cancels, job };
     let mut cancelled = false;
     let mut taken = std::collections::HashSet::<String>::new();
+    let originals: std::collections::HashSet<_> = items.iter()
+        .filter_map(|item| item.source_path.as_deref())
+        .map(|path| target_key(Path::new(path)))
+        .collect();
     for (n, item) in items.iter().enumerate() {
         if cancel.load(Ordering::SeqCst) {
             cancelled = true;
@@ -327,7 +343,13 @@ pub(crate) async fn export_images(
         // to Immich every image renders into the one cache folder
         let item_dir = match &immich {
             Some(_) => Ok(dir.clone()),
-            None => item_dir(&dir, item),
+            None => item_dir(&dir, item).and_then(|folder| {
+                if item.source_path.is_some() && !crate::volumes::answering(&folder) {
+                    Err(format!("the export folder is not answering: {}", folder.display()))
+                } else {
+                    Ok(folder)
+                }
+            }),
         };
         let item_dir = match item_dir {
             Ok(d) => d,
@@ -338,6 +360,12 @@ pub(crate) async fn export_images(
             }
         };
         let asked = immich.is_none() && item.conflict.is_some();
+        let first = item_dir.join(format!("{stem}.{ext}"));
+        let conflict = if conflict == "overwrite" && originals.contains(&target_key(&first)) {
+            "unique"
+        } else {
+            conflict
+        };
         match export_target(&item_dir, &stem, ext, conflict, asked, &taken) {
             None => skipped.push(path_text(&item_dir.join(format!("{stem}.{ext}")))),
             Some(target) => {
@@ -414,7 +442,7 @@ pub(crate) async fn export_images(
         return Ok(ExportReply { written: vec![], skipped, failed, dir: None, cancelled, uploaded: Some(uploaded),
                                 duplicates: Some(duplicates), album: options.immich_album, });
     }
-    Ok(ExportReply { written, skipped, failed, dir: Some(path_text(&dir)), cancelled, uploaded: None, duplicates: None,
+    Ok(ExportReply { written, skipped, failed, dir: originals.is_empty().then(|| path_text(&dir)), cancelled, uploaded: None, duplicates: None,
                      album: None })
 }
 
@@ -674,6 +702,30 @@ mod tests {
         assert_eq!(files.len(), 2);
         assert!(Path::new(&files[0].path).ends_with("2026/11/18/a.jpg") && files[0].exists);
         assert!(Path::new(&files[1].path).ends_with("2026/11/19/a.jpg") && !files[1].exists);
+    }
+
+    #[test]
+    fn source_folder_preflight_checks_each_original_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("first");
+        let second = tmp.path().join("second");
+        std::fs::create_dir_all(first.join("Export")).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(first.join("Export/photo.jpg"), b"existing").unwrap();
+        let item = |root: &Path, subdir: Option<&str>| ExportItem {
+            stem: "photo".into(),
+            subdir: subdir.map(String::from),
+            source_path: Some(root.join("photo.raw").to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let files = tauri::async_runtime::block_on(export_existing(
+            vec![item(&first, Some("Export")), item(&second, None)],
+            String::new(), None, "jpeg".into()));
+        assert_eq!(files.len(), 2);
+        assert_eq!(Path::new(&files[0].path), first.join("Export/photo.jpg"));
+        assert!(files[0].exists);
+        assert_eq!(Path::new(&files[1].path), second.join("photo.jpg"));
+        assert!(!files[1].exists);
     }
 
     #[test]

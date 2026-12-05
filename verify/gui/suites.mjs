@@ -213,6 +213,7 @@ export const cases = {
          limitation:'Testing gap: the GUI never clicks Save PDF or Print (the save dialog is native, outside the app-only boundary), so the button flow, the Saved note and the written contact sheet are not covered here; verify/print.py and verify/print.test.mjs check the engine\'s PDF. Real printers, CUPS and the Windows spooler are checked by hand.'},
   'preferences-matrix':{scope:'local checkbox/menu/segmented preference options; hardware/restart/network actions blocked',liveValidated:false},
   'slider-wheel':{scope:'wheel disabled/enabled behavior',liveValidated:false},
+  'export-destination': { scope: 'four folder modes, file manager label, preset reapplication, and PNG exports beside the source and in a subfolder', fixture: 'JPEG', liveValidated: true, verification: 'Linux ARM64 with system WebKitGTK, run 2026-12-05T01-32-39.790Z_ee75c57c_f8e4a251.' },
   'export-options':{scope:'in-app export option/preview settings without destination chooser or actual export',liveValidated:false},
   filters:{scope:'every Find filter row opens its own editor beneath it, one at a time',verification: 'Rewritten for the accordion; not yet run live. The earlier list-and-pane version passed 2026-11-16T11-05-54.465Z_0bed922_0ed36188.', liveValidated: false},
   presets:{scope:'available preset application and reset',liveValidated:false},

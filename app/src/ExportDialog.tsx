@@ -5,7 +5,7 @@
 // the left, Lightroom's sections in the middle, a preview of the result on
 // the right. settings are remembered
 import { useEffect, useRef, useState } from "react";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -144,8 +144,9 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     setAsk({ ...q, all: false });
     answer.current = (c, all) => { answer.current = null; setAsk(null); resolve([c, all]); };
   });
-  const set = <K extends keyof Settings>(k: K, v: Settings[K]) =>
-    setS((old) => { const n = { ...old, [k]: v }; saveSettings(n); return n; });
+  const update = (patch: Partial<Settings>) =>
+    setS((old) => { const n = { ...old, ...patch }; saveSettings(n); return n; });
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => update({ [k]: v });
 
   const [openSections, setOpenSections] = useState(() => {
     const o = loadOpen();
@@ -210,6 +211,9 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
       const base = p.builtin ? {} : presetOf(DEFAULTS);
       for (const k of PERSONAL_KEYS) delete base[k];
       const n = { ...old, ...base, ...structuredClone(p.settings) };
+      // Older local presets have a directory but no source-folder flag.
+      // A shared preset without either keeps the destination already chosen.
+      n.sourceFolder = p.settings.sourceFolder ?? (p.settings.dir === undefined && old.sourceFolder);
       saveSettings(n);
       return n;
     });
@@ -385,9 +389,28 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     previewCache.current.clear();
   }, []);
 
-  const pickDir = async () => {
-    const dir = await open({ directory: true, defaultPath: s.dir || undefined });
-    if (typeof dir === "string") set("dir", dir);
+  const folderMode = s.sourceFolder
+    ? (s.useSubfolder ? "sourceSubfolder" : "source")
+    : (s.useSubfolder ? "customSubfolder" : "custom");
+  const folderModes = {
+    source: t("dialogs.export.sourceFolder"),
+    sourceSubfolder: t("dialogs.export.sourceSubfolder"),
+    custom: t("dialogs.export.customFolder"),
+    customSubfolder: t("dialogs.export.customSubfolder"),
+  };
+  const destinationDir = s.sourceFolder ? "" : s.dir;
+  const pickDir = async (useSubfolder: boolean) => {
+    try {
+      const dir = await open({ directory: true, defaultPath: s.dir || undefined });
+      if (typeof dir === "string") update({ dir, sourceFolder: false, useSubfolder });
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const chooseFolderMode = (mode: string) => {
+    const sourceFolder = mode === "source" || mode === "sourceSubfolder";
+    const useSubfolder = mode === "sourceSubfolder" || mode === "customSubfolder";
+    update({ sourceFolder, useSubfolder });
   };
 
   const run = async () => {
@@ -412,15 +435,19 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
       const stems = items.map((i, k) => stemFor(i, metas[k], k + 1, items.length));
       // each photo's folder under the chosen one, from the subfolder pattern
       const subdirs = items.map((i, k) => !toImmich && s.useSubfolder ? subdirFor(i, metas[k], k + 1, items.length) || null : null);
+      const destinations = items.map((i, k) => ({
+        imgid: i.imgid, stem: stems[k], subdir: subdirs[k],
+        source_path: !toImmich && s.sourceFolder ? i.path : null,
+      }));
       // files already there, or named twice in this export: what to do
       // with each, asked one at a time unless applied to all the rest
       const conflicts: (Choice | null)[] = items.map(() => null);
       if (!toImmich && s.conflict === "ask") {
-        const files = await commands.exportExisting(items.map((i, k) => ({ imgid: i.imgid, stem: stems[k], subdir: subdirs[k] })),
-          s.dir, null, s.format);
+        const files = await commands.exportExisting(destinations, destinationDir, null, s.format);
         // a short list means the destination did not answer; stop before anything is written
         if (files.length !== items.length) {
-          setError(t("dialogs.export.destinationNotAnswering", { dir: s.dir }));
+          setError(s.sourceFolder ? t("dialogs.export.sourceNotAnswering")
+            : t("dialogs.export.destinationNotAnswering", { dir: s.dir }));
           setPreparing(false);
           setNote(null);
           return;
@@ -457,18 +484,21 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
         const text = r.uploaded != null
           ? `Upload ${stopped}${r.uploaded} of ${total} to ${album}`
             + (r.duplicates ? `, ${r.duplicates} already in Immich (added to the album)` : "") + failed
-          : `Export ${stopped}${r.written.length} of ${total} to ${r.dir}`
+          : (s.sourceFolder
+            ? t(r.cancelled ? "dialogs.export.sourceStopped" : "dialogs.export.sourceResult",
+                { written: formatNumber(r.written.length), total: formatNumber(total) })
+            : `Export ${stopped}${r.written.length} of ${total} to ${r.dir}`)
             + (r.skipped.length ? `, skipped ${r.skipped.length} already there` : "") + failed;
         return { text, ok: !r.failed.length && !r.skipped.length };
       };
       const what = upscale ? `Upscaling ${upscale}× and exporting` : toImmich ? "Uploading" : "Exporting";
       const reveal = s.reveal && !toImmich, keywordsChanged = s.keywordsOnOriginal && s.keywords.length > 0;
       void runExport(what, total, (job) => commands.exportImages(job,
-        items.map((i, k) => ({ imgid: i.imgid, stem: stems[k], subdir: subdirs[k], created: i.exif.datetime || null,
+        items.map((i, k) => ({ ...destinations[k], created: i.exif.datetime || null,
                                       conflict: conflicts[k] ?? (s.conflict === "ask" ? "unique" : null),
                                       frame: frameFor(s, i, metas[k]) as Value })),
         {
-          dir: s.dir,
+          dir: destinationDir,
           subfolder: null,
           format: s.format,
           ...exportOptionsFor(s),
@@ -500,7 +530,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     }
   };
 
-  const canRun = (toImmich ? !!s.album && albums?.some((a) => a.id === s.album) : !!s.dir) && items.length > 0 && !busy
+  const canRun = (toImmich ? !!s.album && albums?.some((a) => a.id === s.album) : (s.sourceFolder || !!s.dir)) && items.length > 0 && !busy
     && (s.naming !== "custom" || !!s.customName.trim()) && (s.naming !== "template" || !!s.template.trim());
 
   const conflictNames = { ask: t("dialogs.export.askMe"), unique: t("dialogs.export.addNumber"), overwrite: t("dialogs.export.replaceIt"), skip: t("dialogs.export.skipIt") };
@@ -597,7 +627,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
           <div className="modal-body export-sections">
             <Section id="destination" title={t("dialogs.export.destination")} open={openSections.destination} onToggle={(alt) => toggle("destination", alt)}
                      summary={toImmich ? t("dialogs.export.immichSummary", { album: albums?.find((a) => a.id === s.album)?.name ?? t("dialogs.export.noAlbum") })
-                       : s.dir ? s.dir.split(/[/\\]/).pop() : t("dialogs.export.noFolder")}>
+                       : s.sourceFolder ? folderModes[folderMode] : s.dir ? s.dir.split(/[/\\]/).pop() : t("dialogs.export.noFolder")}>
               <div className="row">
                 <span className="k">{t("dialogs.export.saveTo")}</span>
                 <div className="segmented small">
@@ -607,17 +637,23 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               </div>
               {!toImmich ? (
                 <>
-                  <div className="row">
+                  <label className="row">
                     <span className="k">{t("dialogs.export.folder")}</span>
-                    <button className="folder" onClick={pickDir}><span>{s.dir || t("dialogs.export.chooseFolder")}</span></button>
-                  </div>
-                  <label className="row check">
-                    <input type="checkbox" checked={s.useSubfolder} onChange={(e) => set("useSubfolder", e.target.checked)} />
-                    {t("dialogs.export.insideNewFolder")}
-                    <input className="field" value={s.subfolder} disabled={!s.useSubfolder} spellCheck={false}
-                           aria-label={t("dialogs.export.subfolderPattern")}
-                           onChange={(e) => set("subfolder", e.target.value)} />
+                    <select data-export-field="folderMode" value={folderMode} onChange={(e) => chooseFolderMode(e.target.value)}>
+                      {Object.entries(folderModes).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
+                    </select>
                   </label>
+                  {!s.sourceFolder && <div className="row">
+                    <span className="k">{t("dialogs.export.folderPath")}</span>
+                    <button className="folder" title={s.dir || undefined} onClick={() => void pickDir(s.useSubfolder)}>
+                      <span>{s.dir || t("dialogs.export.chooseFolder")}</span>
+                    </button>
+                  </div>}
+                  {s.useSubfolder && <label className="row">
+                    <span className="k">{t("dialogs.export.subfolderPattern")}</span>
+                    <input className="field" value={s.subfolder} spellCheck={false}
+                           onChange={(e) => set("subfolder", e.target.value)} />
+                  </label>}
                   {s.useSubfolder && <p className="note-plain">
                     {t("dialogs.export.subfolderHint")}
                     {exampleFolder && <> {t("dialogs.export.subfolderExample", { folder: exampleFolder })}</>}
