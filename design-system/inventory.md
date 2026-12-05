@@ -49,3 +49,5 @@ Seen = visible in PR #71 demo frames (v0.47.1 dev build). Inferred = read from s
 | Update banner | Organism | UpdateBanner.tsx | 1078-1100 | Inferred |
 | Tour | Organism | Tour.tsx | 1817-1868 | Inferred |
 | Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Inferred |
+| Warning banner (.warn-banner) | Atom | new (Edit In, plan v2) | design-system/css/components.css | New |
+| Radio card (.radio-card) | Molecule | new (Edit In, plan v2); builds on FindEditors.tsx .fe-dot | design-system/css/components.css | New |

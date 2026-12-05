@@ -385,6 +385,70 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .tour-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--border, #444); }
 .tour-dots span.on { background: var(--accent); transform: scale(1.3); }
 
+
+/* ---------- new for Edit In (plan v2); not in the app yet ---------- */
+/* Warning banner: shared-file and read-only notes above dialog choices.
+   Text uses --text (4.5:1+), never --text-3. State is the left bar plus the wording, not colour alone. */
+.warn-banner {
+  margin: 4px 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--x-warn, #f5b041);
+  background: var(--card);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+}
+.warn-banner[hidden] { display: none; }
+
+/* Radio card: a full-row radio with a title, an explanation, and an optional disabled reason.
+   Used by the Edit In dialog; checked state is a filled dot plus an inset accent ring. */
+.radio-card {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+  font: inherit;
+}
+.radio-card:hover:not([aria-disabled="true"]) { background: var(--hover); }
+.radio-card[aria-checked="true"] {
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.radio-card[aria-disabled="true"] { cursor: default; }
+.radio-card[aria-disabled="true"] .radio-card-label { opacity: 0.45; }
+.radio-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.radio-card .fe-dot { margin-top: 3px; }
+.radio-card[aria-checked="true"] .fe-dot { border-color: var(--accent); }
+.radio-card[aria-checked="true"] .fe-dot::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.radio-card-label { font-weight: 600; }
+.radio-card-desc, .radio-card-reason {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+/* The reason stays fully readable when the row is disabled (spec §7). */
+.radio-card[aria-disabled="true"] .radio-card-reason { opacity: 1; color: var(--text-2); }
+
+/* Dialog actions: 2px focus ring (plan v2 / WCAG 2.4.7). Standalone .btn still has no ring (cleanup #3). */
+.modal .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
 @media (prefers-reduced-motion: reduce) {
   .collapse, .chevron, .strip-slot, input.switch, input.switch::after { transition: none; }
   .spinner, .btn .spin-inline { animation-duration: 3s; }
