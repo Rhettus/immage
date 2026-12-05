@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { click } from '../support/controls.mjs';
-import { Blocked, textButton } from '../support/scenario.mjs';
+import { click, reveal } from '../support/controls.mjs';
+import { Blocked, choose, textButton } from '../support/scenario.mjs';
 import { pause, until } from '../support/webdriver.mjs';
 
 const start = '.om-capture button[data-capture-watch][aria-label="Watch for OM Capture RAWs"]';
@@ -40,7 +40,8 @@ export async function captureFolderWatch(t) {
 
   const preview = process.env.IMMAGE_GUI_NATIVE_PREVIEW === '1';
   const capture = process.env.IMMAGE_GUI_NATIVE_CAPTURE === '1';
-  if (preview || capture) {
+  const exposure = process.env.IMMAGE_GUI_NATIVE_EXPOSURE === '1';
+  if (preview || capture || exposure) {
     const fields = [process.env.IMMAGE_CAMERA_ADDRESS, process.env.IMMAGE_CAMERA_NAME,
       process.env.IMMAGE_CAMERA_GUID];
     if (!fields.every(Boolean)) throw new Blocked('Paired camera details are required');
@@ -53,6 +54,62 @@ export async function captureFolderWatch(t) {
     }
     await click(t, '[data-om-use-session]:not(:disabled)');
     await click(t, '.prefs-foot button');
+    if (exposure) {
+      await click(t, '.om-exposure-read:not(:disabled)');
+      await until(() => count(t, '.om-exposure-read:not(:disabled)'),
+        'the exposure request completed', 25000);
+      const settings = await t.driver.observe(() => {
+        const panel = document.querySelector('.om-exposure');
+        return {
+          labels: Array.from(panel.querySelectorAll('label'), label => label.querySelector('span').textContent),
+          mode: panel.querySelector('.om-exposure-mode')?.textContent ?? null,
+          choices: Array.from(panel.querySelectorAll('select'), select => select.options.length),
+          error: panel.querySelector('[role="status"]')?.textContent ?? null,
+          tiles: Array.from(panel.querySelectorAll('.om-exposure-tile'), tile => {
+            const { x, y } = tile.getBoundingClientRect();
+            return { x, y };
+          }),
+        };
+      });
+      t.measure({ name: 'camera-exposure', ...settings });
+      assert.equal(settings.error, null);
+      assert.deepEqual(settings.labels, ['Shutter speed', 'Aperture', 'ISO']);
+      assert.ok(settings.mode, 'The camera reported an exposure mode');
+      assert.equal(new Set(settings.tiles.map(tile => tile.y)).size, 1, 'Exposure tiles share a row');
+      assert.equal(new Set(settings.tiles.map(tile => tile.x)).size, 3, 'The row has three columns');
+      await t.evidence('exposure-controls', '.om-exposure');
+      if (process.env.IMMAGE_GUI_NATIVE_EXPOSURE_WRITE === '1') {
+        const readExposure = async selector => {
+          await until(() => count(t, '.om-exposure-read:not(:disabled)'), 'the exposure command finished', 25000);
+          await click(t, '.om-exposure-read:not(:disabled)');
+          await until(() => count(t, '.om-exposure-read:not(:disabled)'), 'the camera was reread', 25000);
+          assert.equal(await count(t, '.om-exposure [role="status"]'), 0);
+          return t.driver.observe(s => document.querySelector(s)?.value, selector);
+        };
+        for (let index = 0; index < settings.labels.length; index++) {
+          const selector = `.om-exposure-tile:nth-child(${index + 1}) select`;
+          const options = await t.driver.observe(selector => {
+            const select = document.querySelector(selector);
+            return { current: select.value, allowed: Array.from(select.options)
+              .filter(option => !option.disabled).map(option => option.value) };
+          }, selector);
+          const { current, allowed } = options;
+          assert.ok(allowed.includes(current), 'The original value can be restored');
+          const alternative = allowed.filter(value => value !== current)
+            .reduce((closest, value) => Math.abs(value - current) < Math.abs(closest - current)
+              ? value : closest, Infinity);
+          assert.ok(Number.isFinite(Number(alternative)), 'The camera reports an alternative value');
+          try {
+            await choose(t, selector, alternative);
+            assert.equal(await readExposure(selector), String(alternative), 'The camera kept the new value');
+          } finally {
+            if (await readExposure(selector) !== current) await choose(t, selector, current);
+            assert.equal(await readExposure(selector), current, 'The camera restored the original value');
+          }
+          t.measure({ name: 'camera-exposure-write', property: settings.labels[index], original: current, changed: alternative });
+        }
+      }
+    }
     if (preview) {
       await click(t, '.om-preview-start:not(:disabled)');
       const source = () => t.driver.observe(() => {
@@ -64,6 +121,40 @@ export async function captureFolderWatch(t) {
         const next = await source();
         return next && next !== first;
       }, 'the camera frame updates');
+      if (exposure && process.env.IMMAGE_GUI_NATIVE_EXPOSURE_RESUME === '1') {
+        const selector = '.om-exposure-tile:first-child select';
+        const shutter = () => t.driver.observe(s => document.querySelector(s)?.value, selector);
+        const original = await shutter();
+        const options = await t.driver.observe(s =>
+          Array.from(document.querySelector(s).options, option => option.value), selector);
+        const alternative = options[options.indexOf(original) + 1] ?? options[options.indexOf(original) - 1];
+        assert.ok(alternative, 'The camera reported an alternate shutter speed');
+        const changeWhileLive = async value => {
+          const control = await reveal(t, selector);
+          assert.equal(control.disabled, false);
+          await t.driver.point(control.x, control.y);
+          const started = performance.now();
+          await t.driver.keys('\uE011', ...Array(options.indexOf(value)).fill('\uE015'), '\uE007');
+          await until(() => count(t, '.om-exposure[aria-busy="true"]'), 'automatic exposure transition begins');
+          const retained = await source();
+          assert.ok(retained, 'The last decoded frame remains visible during the change');
+          await until(async () => {
+            const frame = await source();
+            return frame && frame !== retained && await count(t, '.om-preview-stop:not(:disabled)')
+              && await count(t, '.om-exposure-read:not(:disabled)');
+          }, 'live view resumes with a fresh frame', 35000);
+          assert.equal(await count(t, '.om-exposure [role="status"]'), 0);
+          assert.equal(await shutter(), value, 'The camera confirmed the shutter speed');
+          t.measure({ name: 'live-view-exposure-transition', value, milliseconds: Math.round(performance.now() - started) });
+        };
+        try {
+          await changeWhileLive(alternative);
+        } finally {
+          await until(() => count(t, '.om-exposure-read:not(:disabled)'), 'the camera is ready to restore', 35000);
+          if (await shutter() !== original) await changeWhileLive(original);
+        }
+        t.measure({ name: 'camera-exposure-resume', property: 'Shutter speed', original, changed: alternative });
+      }
       await click(t, '.om-preview-stop:not(:disabled)');
       await until(() => t.driver.observe(() =>
         document.querySelector('.om-preview-start:not(:disabled)')?.textContent.trim() === 'Start live view'),
@@ -71,11 +162,11 @@ export async function captureFolderWatch(t) {
       assert.equal(await count(t, '.om-preview'), 0);
       assert.equal(await count(t, current), 1);
       assert.equal((await readdir(t.fixtureDir)).filter(name => /^Capture-.*\.ORF$/i.test(name)).length, 0);
-      if (!capture) {
-        await click(t, stop);
-        await until(() => count(t, start), 'capture watch stopped');
-        return;
-      }
+    }
+    if (!capture) {
+      await click(t, stop);
+      await until(() => count(t, start), 'capture watch stopped');
+      return;
     }
     await click(t, '.om-take-photo:not(:disabled)');
     const filename = await until(async () => {

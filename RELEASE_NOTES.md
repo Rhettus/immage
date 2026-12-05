@@ -11,8 +11,10 @@ Improvements
   Tethering preferences tab and open its panel from the right rail. Watch a
   folder for OM Capture RAWs, or save an existing Wi-Fi PC pairing in the
   system keychain for single-shot RAW capture and live view. Stop live view
-  before shooting. Review new Wi-Fi captures in the main photo area, hold
-  them on screen, or open them for editing.
+  before shooting. Read the exposure mode and adjust shutter speed, aperture,
+  and ISO where the camera allows it. Live view resumes automatically after
+  an exposure change. Review new Wi-Fi captures in the main photo area,
+  hold them on screen, or open them for editing.
 - **Export destinations:** Use the Folder dropdown to save beside each original
   or to a chosen folder, with a subfolder option for either destination.
   Existing presets keep their saved destinations and subfolder patterns.

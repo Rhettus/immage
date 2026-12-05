@@ -63,6 +63,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::library_cmds::capture_candidates,
         crate::om_capture::load_om_pairing,
         crate::om_capture::save_om_pairing,
+        crate::om_capture::exposure::om_exposure,
         crate::om_capture::take_om_photo,
         crate::om_capture::preview::om_preview_recovery_pending,
         crate::om_capture::preview::discard_om_preview_recovery,

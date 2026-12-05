@@ -161,7 +161,14 @@ folder on a local drive.
    entered values until Immage quits and leaves any saved pairing intact.
    **Forget pairing** clears the saved and active values. Immage uses an
    existing PC pairing and asks for no separate password.
-4. Click **Take photo** and keep Immage open until the result appears.
+4. Click **Read camera exposure** to see the exposure mode and a row of
+   shutter speed, aperture, and ISO controls. The camera determines which values can be changed in its current mode.
+   Immage reads the settings again after a change. Use the refresh button
+   after changing settings on the camera. During live view, reading or
+   changing exposure briefly pauses the feed and keeps the last frame
+   visible. Immage resumes live view automatically when the camera is ready.
+5. Stop live view if it is running, then click **Take photo** and keep
+   Immage open until the result appears.
 
 Immage saves the completed ORF under a unique filename in the original
 destination, and the camera keeps its card copy. Keep watching that folder

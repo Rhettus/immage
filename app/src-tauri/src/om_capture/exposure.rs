@@ -1,0 +1,201 @@
+use super::{connection_settings, preview, supported_model, Camera, CameraUse, OK};
+use std::io;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, serde::Deserialize, specta::Type)]
+pub(crate) enum OmExposureProperty {
+    Shutter,
+    Aperture,
+    Iso,
+}
+
+impl OmExposureProperty {
+    fn descriptor(self) -> (u16, u16) {
+        match self {
+            Self::Shutter => (0x500d, 6),
+            Self::Aperture => (0x5007, 4),
+            Self::Iso => (0x500f, 4),
+        }
+    }
+}
+
+#[derive(serde::Serialize, specta::Type)]
+pub(crate) struct OmExposureValue {
+    current: u32,
+    choices: Vec<u32>,
+}
+
+#[derive(serde::Serialize, specta::Type)]
+pub(crate) struct OmExposure {
+    shutter: Option<OmExposureValue>,
+    aperture: Option<OmExposureValue>,
+    iso: Option<OmExposureValue>,
+    mode: Option<u32>,
+    confirmed: bool,
+}
+
+fn parse_descriptor(data: &[u8], code: u16, datatype: u16) -> Option<OmExposureValue> {
+    let header = data.get(..5)?;
+    if header[..2] != code.to_le_bytes() || header[2..4] != datatype.to_le_bytes() {
+        return None;
+    }
+    let width = if datatype == 6 { 4 } else { 2 };
+    let read = |bytes: &[u8]| {
+        let mut value = [0; 4];
+        value[..width].copy_from_slice(bytes);
+        u32::from_le_bytes(value)
+    };
+    let current = read(data.get(5 + width..5 + 2 * width)?);
+    let mut choices = Vec::new();
+    let form = data.get(5 + 2 * width..)?;
+    if header[4] == 1 {
+        match form {
+            [2, lo, hi, values @ ..] => {
+                let count = usize::from(u16::from_le_bytes([*lo, *hi]));
+                // The OM-1 Mark II can append values beyond the declared
+                // aperture list. Offer only the entries inside that list.
+                if let Some(declared) = values.get(..count * width) {
+                    choices.extend(declared.chunks_exact(width).map(read));
+                }
+            }
+            [1, values @ ..] if values.len() == 3 * width => {
+                let min = read(&values[..width]);
+                let max = read(&values[width..2 * width]);
+                let step = read(&values[2 * width..]);
+                if let Some(count) = max.checked_sub(min).and_then(|span| span.checked_div(step)) {
+                    if count < 512 {
+                        choices.extend((0..=count).map(|index| min + index * step));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    choices.sort_unstable();
+    choices.dedup();
+    Some(OmExposureValue { current, choices })
+}
+
+fn descriptor(camera: &mut Camera, code: u16, datatype: u16) -> Option<OmExposureValue> {
+    let data = camera.data(0x1014, &[u32::from(code)], 4096).ok()?;
+    parse_descriptor(&data, code, datatype)
+}
+
+fn read_setting(camera: &mut Camera, property: OmExposureProperty) -> Option<OmExposureValue> {
+    let (code, datatype) = property.descriptor();
+    descriptor(camera, code, datatype)
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+pub(crate) struct OmExposureChange {
+    property: OmExposureProperty,
+    value: u32,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn om_exposure(
+    app: tauri::AppHandle,
+    address: String,
+    name: String,
+    guid: String,
+    change: Option<OmExposureChange>,
+) -> Result<OmExposure, String> {
+    let (address, guid) = connection_settings(&address, &name, &guid)?;
+    let recovery = preview::recovery_path(&app)?;
+    // Reuse camera ownership. Exposure I/O runs off the event loop and
+    // releases the camera before capture or live view can start.
+    tauri::async_runtime::spawn_blocking(move || {
+        let _owner = CameraUse::acquire()?;
+        if recovery.try_exists().unwrap_or(true) {
+            return Err("recovery");
+        }
+        let mut camera = Camera::connect(
+            address,
+            &name,
+            guid,
+            Instant::now() + Duration::from_secs(20),
+        )
+        .map_err(|_| "connect")?;
+        let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
+        if !supported_model(&info).map_err(|_| "connect")? {
+            return Err("unsupported");
+        }
+        camera.open_session().map_err(|_| "connect")?;
+
+        let mut confirmed = true;
+        if let Some(change) = &change {
+            let (code, datatype) = change.property.descriptor();
+            let allowed = read_setting(&mut camera, change.property)
+                .is_some_and(|setting| setting.choices.contains(&change.value));
+            let bytes = change.value.to_le_bytes();
+            let width = if datatype == 6 { 4 } else { 2 };
+            confirmed = allowed
+                && matches!(
+                    camera.exchange(
+                        0x1016,
+                        &[u32::from(code)],
+                        Some(&bytes[..width]),
+                        io::sink(),
+                        0
+                    ),
+                    Ok(OK)
+                );
+        }
+        let shutter = read_setting(&mut camera, OmExposureProperty::Shutter);
+        let aperture = read_setting(&mut camera, OmExposureProperty::Aperture);
+        let iso = read_setting(&mut camera, OmExposureProperty::Iso);
+        let mode = descriptor(&mut camera, 0x500e, 4).map(|value| value.current);
+        if let Some(change) = change {
+            let current = match change.property {
+                OmExposureProperty::Shutter => &shutter,
+                OmExposureProperty::Aperture => &aperture,
+                OmExposureProperty::Iso => &iso,
+            };
+            confirmed &= current
+                .as_ref()
+                .is_some_and(|setting| setting.current == change.value);
+        }
+        Ok(OmExposure {
+            shutter,
+            aperture,
+            iso,
+            mode,
+            confirmed,
+        })
+    })
+    .await
+    .map_err(|_| "connect")?
+    .map_err(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exposure_descriptor_only_offers_complete_writable_choices() {
+        let mut iso = [0x0f, 0x50, 4, 0, 1, 100, 0, 200, 0, 2, 2, 0, 200, 0, 144, 1];
+        let setting = parse_descriptor(&iso, 0x500f, 4).unwrap();
+        assert_eq!(setting.current, 200);
+        assert_eq!(setting.choices, [200, 400]);
+
+        let mut padded = iso.to_vec();
+        padded.extend(800u16.to_le_bytes());
+        assert_eq!(
+            parse_descriptor(&padded, 0x500f, 4).unwrap().choices,
+            [200, 400]
+        );
+
+        assert!(parse_descriptor(&iso[..15], 0x500f, 4)
+            .unwrap()
+            .choices
+            .is_empty());
+        iso[4] = 0;
+        assert!(parse_descriptor(&iso, 0x500f, 4)
+            .unwrap()
+            .choices
+            .is_empty());
+        assert!(parse_descriptor(&iso, 0x5007, 4).is_none());
+    }
+}

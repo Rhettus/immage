@@ -77,8 +77,11 @@ the test app so it gets sufficient space. Workspace switching and maximization
 are outside the runner's app-only boundary; prepare them externally. Pass
 `--viewport WIDTHxHEIGHT` when the run needs a particular logical viewport.
 The runner waits for that size after launch and before its first test input, and
-records the observed geometry. The runner leaves compositor configuration
-untouched.
+records the observed geometry. For a variable monitor size, an external
+launcher can set `IMMAGE_GUI_NATIVE_GATE` to a JSON readiness file that it
+publishes after maximizing the dedicated app. The runner waits for that
+file and records the observed geometry without requiring an exact size.
+The runner leaves compositor configuration untouched.
 
 A kernel `flock` keyed by user and display serializes runs across worktrees.
 Missing tools/display/config or a busy lock yield a blocked report and exit 1.
@@ -123,6 +126,15 @@ release. The case enters the pairing in Preferences for the current session
 without logging the values or writing the system keychain. It triggers one
 capture and verifies that one ORF reaches the filmstrip and is reviewed in
 the main viewer while the original photo remains active.
+
+To verify the reported exposure mode, shutter speed, aperture, and ISO without
+releasing the shutter, set `IMMAGE_GUI_NATIVE_EXPOSURE=1` and provide the same
+pairing fields. This check reads settings, verifies the three-column layout,
+and can be combined with preview. Add `IMMAGE_GUI_NATIVE_EXPOSURE_WRITE=1`
+to confirm one change per setting and restore each original value. With
+`IMMAGE_GUI_NATIVE_PREVIEW=1`, add `IMMAGE_GUI_NATIVE_EXPOSURE_RESUME=1`
+to verify that a shutter speed change keeps the last frame visible and
+automatically resumes live view, then restore the original speed.
 
 For a preview-only run, set `IMMAGE_GUI_NATIVE_PREVIEW=1` and supply the
 same local pairing fields. Obtain approval for the visible run. The case

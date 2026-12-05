@@ -2437,6 +2437,26 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-capture label { display: grid; gap: 3px; }
 .tethering-pref-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .om-capture input { min-inline-size: 0; }
+.om-exposure {
+  display: grid; gap: 8px; min-inline-size: 0;
+  padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-card);
+}
+.om-exposure-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.om-exposure-mode { color: var(--text-2); font-size: var(--fs-small); }
+.om-exposure-values {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  min-inline-size: 0; margin: 0; padding: 0; border: 0;
+}
+.om-capture .om-exposure-tile {
+  align-content: space-between; min-inline-size: 0; gap: 5px; padding: 6px 4px;
+  background: var(--inset); border: 1px solid var(--border); border-radius: 5px;
+}
+.om-exposure-tile span { color: var(--text-2); font-size: var(--fs-small); text-align: center; }
+.om-exposure-tile select {
+  inline-size: 100%; min-inline-size: 0; padding-inline: 2px;
+  font-variant-numeric: tabular-nums; text-align: center;
+}
+.om-exposure-tile:focus-within { border-color: var(--accent); }
 .om-viewer-overlay { position: absolute; inset: 0; z-index: 28; background: #121212; }
 .library-grid .om-viewer-overlay { display: none; }
 .om-preview { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }

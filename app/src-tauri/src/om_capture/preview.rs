@@ -426,8 +426,12 @@ pub(crate) async fn start_om_preview(
         } else {
             "failed"
         };
-        update(status, None);
+        // Publish terminal status under the lock after releasing camera
+        // ownership, so exposure can open a session as soon as stop ends.
+        let mut state = PREVIEW.lock().unwrap();
         drop(camera_use);
+        state.status = status;
+        state.jpeg = None;
     });
     Ok(id)
 }

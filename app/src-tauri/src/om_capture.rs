@@ -562,6 +562,7 @@ pub(crate) async fn save_om_pairing(pairing: Option<OmPairing>) -> Result<(), St
 }
 
 pub(crate) mod preview;
+pub(crate) mod exposure;
 
 #[tauri::command]
 #[specta::specta]

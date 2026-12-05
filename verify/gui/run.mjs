@@ -720,7 +720,8 @@ try {
   console.log(`Visible app launched; evidence: ${out}`);
   report.status = 'running';
   const prepareViewport = async () => {
-    if (!expectedViewport || report.viewportPrepared) return;
+    const nativeGate = process.env.IMMAGE_GUI_NATIVE_GATE;
+    if ((!expectedViewport && !nativeGate) || report.viewportPrepared) return;
     // External authorized preparation may size only this test app. The runner
     // itself only observes and enforces the requested logical viewport.
     report.preparingViewport = true; journal.checkpoint(report);
@@ -731,14 +732,14 @@ try {
         report.viewportPreparation = actual; journal.checkpoint(report);
       }
       let nativeWindowPreparation = null;
-      if (process.env.IMMAGE_GUI_NATIVE_GATE) {
-        try { nativeWindowPreparation = JSON.parse(await readFile(process.env.IMMAGE_GUI_NATIVE_GATE, 'utf8')); }
+      if (nativeGate) {
+        try { nativeWindowPreparation = JSON.parse(await readFile(nativeGate, 'utf8')); }
         catch { return false; }
         report.nativeWindowPreparation = nativeWindowPreparation;
       }
-      return actual.width === expectedViewport.width && actual.height === expectedViewport.height
-        && (!process.env.IMMAGE_GUI_NATIVE_GATE || !!nativeWindowPreparation);
-    }, `prepared viewport ${expectedViewport.width}x${expectedViewport.height}`, 30000); }
+      return (!expectedViewport || (actual.width === expectedViewport.width && actual.height === expectedViewport.height))
+        && (!nativeGate || !!nativeWindowPreparation);
+    }, expectedViewport ? `prepared viewport ${expectedViewport.width}x${expectedViewport.height}` : 'prepared native window', 30000); }
     catch (error) {
       // Retain app-only evidence if the known main URL/handle still match,
       // even when the viewer disappears during external sizing preparation.
