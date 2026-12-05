@@ -52,4 +52,4 @@ Seen = visible in PR #71 demo frames (v0.47.1 dev build). Inferred = read from s
 | Warning banner (.warn-banner) | Atom | new (Edit In, plan v2) | design-system/css/components.css | New |
 | Radio card (.radio-card) | Molecule | new (Edit In, plan v2); builds on FindEditors.tsx .fe-dot | design-system/css/components.css | New |
 
-Light and Grey recolor the filmstrip and toop.write_texh 29 derived `--ui-*` aliases. Only `--ui-locked-row` keeps its fallback across themes.
+Light and Grey recolor the filmstrip and toolbar through 29 derived `--ui-*` aliases. Only `--ui-locked-row` keeps its fallback across themes.

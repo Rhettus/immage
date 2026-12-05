@@ -57,6 +57,10 @@ button { font: inherit; color: inherit; }
 .select { appearance: none; -webkit-appearance: none; padding: 5px 9px; padding-inline-end: 26px; border: 1px solid transparent; border-radius: 7px; background-color: var(--inset); color: var(--text); font: inherit;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
   background-size: 5px 5px; background-repeat: no-repeat; background-position: right 13px center, right 8px center; cursor: pointer; text-align: start; }
+.select.v-chevron {
+  background-image: linear-gradient(45deg, transparent 43%, currentColor 45% 55%, transparent 57%),
+    linear-gradient(135deg, transparent 43%, currentColor 45% 55%, transparent 57%);
+}
 .select:focus { border-color: var(--focus, #555); outline: none; }
 .select:disabled { opacity: 0.4; cursor: default; }
 
@@ -72,7 +76,11 @@ input[type="range"].temp::-webkit-slider-runnable-track { background: linear-gra
 input[type="range"].tint::-webkit-slider-runnable-track { background: linear-gradient(90deg, #5fbf6a, #ddd 50%, #c46ad0); opacity: 0.9; }
 
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; margin: 1px 0 7px; }
-.slider label { color: var(--text-2); cursor: default; }
+.slider label { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-2); cursor: default; }
+.slider label > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slider:not(.compact) { column-gap: 8px; }
+.slider:not(.compact) :is(.value, .value-edit) { grid-area: 1 / 2; }
+.slider:not(.compact) input[type="range"] { grid-row: 2; }
 .slider .value { color: var(--text); font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; cursor: text; background: none; border: 0; padding: 0; font: inherit; }
 .slider input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 3px 0 0; }
 .slider.disabled label, .slider.disabled .value { color: var(--text-3); }
@@ -89,9 +97,18 @@ input.switch:checked { background: var(--accent); }
 input.switch:checked::after { left: 17px; background: var(--on-accent, #111); }
 input.switch:disabled { cursor: default; opacity: 0.4; }
 
-/* Checkbox row: the app leaves the checkbox native (S:1039 .row.check) */
+/* Checkbox row, styled to match the native WebKit capture. */
 .row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .row.check { color: var(--text-2); cursor: pointer; }
+.row.check input[type="checkbox"] {
+  appearance: none; display: grid; place-items: center; flex: none; width: 14px; height: 14px;
+  margin: 0; border: 1px solid #777; border-radius: 50%; background: #262626; cursor: inherit;
+}
+.row.check input[type="checkbox"]:checked::before {
+  content: ""; width: 6px; height: 3px; border: solid white; border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.row.check input[type="checkbox"]:disabled { opacity: 0.45; cursor: default; }
 .row.check.disabled { opacity: 0.45; }
 .row .k { width: 92px; flex: none; color: var(--text-2); }
 
@@ -251,13 +268,13 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 
 /* Histogram (S:256-289) */
 .histogram { position: relative; padding: 10px; background: var(--card); border-radius: var(--radius-card); }
-.histogram canvas { display: block; width: 100%; height: 120px; border-radius: 6px; background: var(--graph-bg); }
+.histogram canvas { display: block; width: 100%; height: 120px; border-radius: 6px; background: #101010; }
 .histogram .clip { position: absolute; top: 12px; width: 15px; height: 15px; padding: 0; border: none; border-radius: 3px; background: none; cursor: pointer; }
 .histogram .clip::before { content: ""; position: absolute; top: 4px; left: 4px; width: 7px; height: 7px; background: var(--clip, #4a4a4a); }
-.histogram .clip-low { left: 12px; } .histogram .clip-low::before { clip-path: polygon(0 0, 100% 0, 0 100%); }
-.histogram .clip-high { right: 12px; } .histogram .clip-high::before { clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.histogram .clip-low { left: 12px; --clip: #f5f5f5; } .histogram .clip-low::before { clip-path: polygon(0 0, 100% 0, 0 100%); }
+.histogram .clip-high { right: 12px; --clip: #ff5555; } .histogram .clip-high::before { clip-path: polygon(0 0, 100% 0, 100% 100%); }
 .histogram .clip:hover { background: color-mix(in srgb, var(--ui-foreground, #ffffff) 8%, transparent); }
-.histogram .clip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-foreground, #ffffff) 75%, transparent); --clip: #f5f5f5; }
+.histogram .clip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-foreground, #ffffff) 75%, transparent); }
 .hist-meta { display: flex; justify-content: space-between; margin-top: 6px; color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 
 /* Point curve (PointCurve.tsx; S:570-589, 1208-1212) */
@@ -321,7 +338,7 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 /* Dialog (S:1009-1065) */
 .modal-backdrop { position: absolute; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); }
 .modal-backdrop[hidden] { display: none; }
-.modal { width: min(520px, calc(100% - 32px)); max-height: calc(100% - 40px); display: flex; flex-direction: column; background: var(--panel); border-radius: var(--radius-panel); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); color: var(--text); }
+.modal { width: min(var(--dialog-width, var(--modal-w)), calc(100% - 32px)); max-height: calc(100% - 40px); display: flex; flex-direction: column; background: var(--panel); border-radius: var(--radius-panel); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); color: var(--text); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 6px; }
 .modal-head h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; }
 .modal-body { padding: 0 18px 8px; overflow-y: auto; }

@@ -104,6 +104,15 @@
 
   /* ---- Layout (S .app grid; no @media breakpoints exist, only container queries) */
   --col-left: 300px; --col-right: 360px; --gutter: 8px; --titlebar: 34px; --modal-w: 520px;
+  --modal-w-export: 1240px;
+  --modal-w-wide: 860px;
+  --modal-w-panorama: 800px;
+  --modal-w-shortcuts: 760px;
+  --modal-w-tuner: 740px;
+  --modal-w-backup: 716px;
+  --modal-w-order: 660px;
+  --modal-w-rename: 560px;
+  --modal-w-hdr: 540px;
   /* container queries: .navigator <=220px; bottom-toolbar <=1020 / <=775 / <=550px */
 
   color-scheme: dark;

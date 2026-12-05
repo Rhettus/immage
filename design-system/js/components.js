@@ -257,14 +257,24 @@
     var cs = getComputedStyle(c); g.clearRect(0, 0, w, h);
     g.strokeStyle = cs.getPropertyValue("--graph-grid") || "#262626"; g.lineWidth = 1;
     for (var k = 1; k < 4; k++) { g.beginPath(); g.moveTo(Math.round(w * k / 4) + .5, 0); g.lineTo(Math.round(w * k / 4) + .5, h); g.stroke(); }
-    var cols = ["rgba(225, 70, 70, 0.9)", "rgba(80, 200, 90, 0.9)", "rgba(80, 120, 235, 0.9)"]; // histogram.ts:95
-    g.globalCompositeOperation = cs.getPropertyValue("color-scheme").indexOf("light") >= 0 ? "multiply" : "lighter";
-    [0.18, 0.22, 0.26].forEach(function (m, ch) {
+    var peaks = [
+      { color: "#745ee9", center: 0.02, spread: 0.035, height: 0.90 },
+      { color: "#e36259", center: 0.43, spread: 0.045, height: 0.92 },
+      { color: "#77bd81", center: 0.51, spread: 0.055, height: 0.83 },
+      { color: "#7399e8", center: 0.63, spread: 0.045, height: 0.80 },
+      { color: "#ded5f9", center: 0.57, spread: 0.30, height: 0.74 }
+    ];
+    peaks.forEach(function (peak) {
       g.beginPath(); g.moveTo(0, h);
-      for (var x = 0; x <= w; x++) { var t = x / w; var y = Math.exp(-Math.pow((t - m) / 0.09, 2)) * 0.9 + Math.exp(-Math.pow((t - 0.62 - ch * 0.03) / 0.16, 2)) * 0.28 + 0.02; g.lineTo(x, h - y * h * 0.95); }
-      g.lineTo(w, h); g.closePath(); g.fillStyle = cols[ch].replace("0.9", "0.55"); g.fill();
+      for (var x = 0; x <= w; x++) {
+        var t = x / w;
+        var envelope = Math.exp(-Math.pow((t - peak.center) / peak.spread, 2));
+        var tail = Math.min(1, (1 - t) * 8);
+        var texture = 0.87 + 0.07 * Math.sin(t * 97) + 0.05 * Math.sin(t * 279);
+        g.lineTo(x, h * (1 - envelope * peak.height * tail * texture));
+      }
+      g.lineTo(w, h); g.closePath(); g.fillStyle = peak.color; g.fill();
     });
-    g.globalCompositeOperation = "source-over";
   }
   function drawAllHist() { $$("canvas[data-histogram]").forEach(drawHist); }
 
