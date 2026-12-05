@@ -280,7 +280,9 @@
   }
   document.addEventListener("DOMContentLoaded", function () {
     $$("[data-pref-swatches]").forEach(function (group) {
-      (window.IMMAGE_THEMES || []).forEach(function (theme) {
+      (window.IMMAGE_THEMES || []).filter(function (theme) {
+        return group.dataset.prefSwatches.split(" ").includes(theme.id);
+      }).forEach(function (theme) {
         var button = doc.createElement("button");
         button.className = "swatch"; button.type = "button"; button.dataset.prefTheme = theme.id;
         button.setAttribute("aria-label", theme.name);

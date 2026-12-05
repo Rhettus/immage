@@ -375,8 +375,9 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 8px; padding: 1px 6px; background: var(--ui-panel-1c1c1c, #1c1c1c); border-radius: var(--radius-card); overflow-x: auto; }
 .filmstrip { display: flex; gap: 3px; margin: 0 8px 8px; padding: 6px; overflow-x: auto; overflow-y: hidden; background: var(--ui-window-141414, #141414); border-radius: var(--radius-card); }
 .viewer { position: relative; flex: 1; min-height: 0; margin: 8px 4px; border-radius: var(--radius-card); display: grid; place-items: center; }
-.right-foot { flex: none; display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border, #333); }
-.right-foot .btn { flex: 1; }
+.right-foot { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-top: 1px solid var(--border, #333); }
+.right-foot .btn { flex: 1 0 auto; min-width: max-content; padding-inline: 4px; font-size: var(--fs-micro); }
+.right-foot output:empty { display: none; }
 
 /* Floating filmstrip drawer (S:1398-1404, 1450) */
 .strip-slot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; transform: translateY(calc(100% + 60px)); visibility: hidden; transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.22s; }
@@ -598,3 +599,62 @@ h3.fold .chevron.open { transform: rotate(180deg); }
   .export-example { grid-template-columns: minmax(0, 1fr); }
   .denoise-example { grid-template-columns: 1fr; }
 }
+
+/* General Preferences color choices */
+.pref-swatches input.swatch { appearance: none; flex: none; }
+.pref-swatches input.swatch:checked { outline: 2px solid var(--text); outline-offset: 2px; }
+.pref-help-disclosure { position: relative; }
+.pref-help-disclosure summary { display: grid; place-items: center; list-style: none; }
+.pref-help-disclosure .pref-help-tip { inset-inline-start: 0; top: 100%; margin: 4px 0 0; }
+
+/* Guided adjustment steps */
+.negative-panel { background: var(--panel); }
+.negative-panel > .panel-head { padding: 0 0 8px; }
+.negative-graph { height: 115px; border-radius: 6px; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--graph-grid) calc(25% - 1px) 25%), var(--graph-bg); }
+.negative-card { margin-top: 8px; padding: 8px; background: var(--card); border-radius: var(--radius-card); }
+.negative-card h3 { margin: 0 0 8px; }
+.steps { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.step { min-width: 0; border-radius: 7px; scroll-margin-top: 8px; }
+.step-heading { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 7px; padding: 6px; color: var(--text); text-decoration: none; }
+a.step-heading:hover { background: var(--hover); border-radius: 7px; }
+.step-num { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--border); border-radius: 50%; color: var(--text-2); font-size: var(--fs-micro); }
+.step-title, .step-summary { display: block; }
+.step-title { font-weight: 600; }
+.step-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--fs-small); }
+.step-lock { color: var(--text-2); }
+.step-lock .step-summary::before { content: ""; display: inline-block; width: 7px; height: 6px; margin-inline-end: 4px; border: 1px solid currentColor; border-radius: 1px; box-shadow: 0 -3px 0 -1px currentColor; }
+.step-body { display: none; padding: 0 8px 8px 29px; }
+.step-body p { margin: 5px 0; color: var(--text-2); }
+.step-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.step-actions .btn { text-decoration: none; }
+.step-actions .step-back { background: transparent; color: var(--text-2); }
+.step-lock, .step-after-border { display: none; }
+.steps:not(:has(.step-unlock:checked)) .step-locked > a,
+.steps:has(.step-unlock:checked) .step-before-border { display: none; }
+.steps:not(:has(.step-unlock:checked)) .step-lock { display: grid; }
+.steps:has(.step-unlock:checked) .step-after-border { display: inline; }
+.step-done .step-num { border-color: var(--success); color: var(--success); }
+
+.steps:not(:has(.step:target)) .step:first-child,
+.steps:not(:has(.step-unlock:checked)):has(.step-locked:target) .step:first-child,
+.step:target:not(.step-locked),
+.steps:has(.step-unlock:checked) .step:target {
+  background: var(--inset);
+  & > .step-body { display: block; }
+  & > .step-heading .step-num { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  & > .step-heading .step-summary { display: none; }
+  & > a.step-heading > :last-child { transform: rotate(180deg); }
+}
+
+/* Unconverted filmstrip tile and Performance tuner select */
+.thumb.negative .pic { background: linear-gradient(155deg, #6b3728, #ea9b56 40%, #b96234 67%, #753f30); }
+.select.v-stepper {
+  background-image:
+    linear-gradient(135deg, transparent 50%, currentColor 50%),
+    linear-gradient(45deg, currentColor 50%, transparent 50%),
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-size: 3px 3px;
+  background-position: right 11px calc(50% - 3px), right 8px calc(50% - 3px), right 11px calc(50% + 3px), right 8px calc(50% + 3px);
+}
+.tuner-targets { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; }

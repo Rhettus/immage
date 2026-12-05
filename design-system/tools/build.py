@@ -61,7 +61,7 @@ def accordion(id, title, body, opened=False, actions=''):
 def navigator(id):
     return (
         '<div class="navigator"><div class="nav-head"><span>Navigator</span>'
-        + segments(['1:2','Fit','Fill','1:1','2:1'], 1, f'aria-label="Navigator zoom" data-navigator="{id}"')
+        + segments(['1:2','FIT','FILL','1:1','2:1'], 1, f'aria-label="Navigator zoom" data-navigator="{id}"')
         + f'</div><div class="nav-image" id="{id}"><div class="photo-fake dusk"></div></div></div>'
     )
 
@@ -77,15 +77,24 @@ def folders(id):
     )
 
 
-def thumb(number, state=''):
+def thumb(number, state='', negative=False):
+    variant = ' negative' if negative else ''
+    label = 'Unconverted orange negative' if negative else f'Sample {number:02d}'
     return (
-        f'<button class="thumb {state}" data-single-item aria-pressed="{str(state == "active").lower()}" aria-label="Sample {number:02d}">'
+        f'<button class="thumb {state}{variant}" data-single-item aria-pressed="{str(state == "active").lower()}" aria-label="{label}">'
         f'<span class="thumb-head"><span class="thumb-name">sample-{number:02d}.tif</span><span class="thumb-type">TIF</span></span>'
         f'<span class="thumb-image"><span class="pic{" b" if number % 2 == 0 else ""}"></span></span><span class="thumb-foot"></span></button>'
     )
 
 def histogram():
     return '<div class="histogram"><canvas data-histogram aria-label="Histogram"></canvas><button class="clip clip-low" aria-label="Show shadow clipping" data-toggle aria-pressed="false"></button><button class="clip clip-high" aria-label="Show highlight clipping" data-toggle aria-pressed="true"></button><div class="hist-meta"><span>ISO 100</span><span>24 mm</span><span>f/16</span><span>1/20 s</span></div></div>'
+
+def panel_tools(reset_scope=''):
+    reset = f'data-reset-scope="{reset_scope}"' if reset_scope else 'data-toggle aria-pressed="false"'
+    actions = [('Presets','▤'),('Collapse groups','⌃'),('Module options','sliders')]
+    return ('<div class="head-tools">'
+            + ''.join(tool(label,glyph,'data-toggle aria-pressed="false"') for label,glyph in actions)
+            + tool('Reset adjustments','reset',reset) + '</div>')
 
 def shell():
     toggle = 'data-toggle aria-pressed="false"'
@@ -110,17 +119,17 @@ def shell():
         f'<div class="shell"><div class="left">{left}</div><div class="center">'
         '<div class="viewer shell-viewer"><div class="viewer-file"><strong>sample-01.tif</strong><span>Sample Photos<br>5184 × 2916</span></div>'
         '<div class="shell-photo"><div class="photo-fake dusk"></div></div><span class="status viewer-opening">opening…</span></div>'
-        f'<div class="filmstrip" data-thumbs>{thumb(1,"active")}{thumb(2,"selected")}{thumb(3)}</div>'
+        f'<div class="filmstrip" data-thumbs>{thumb(1,"active")}{thumb(2,"selected")}{thumb(3, negative=True)}</div>'
         f'<div class="toolbar"><div class="tool-group"><span>Mark</span>{marks}{colors}'
         + tool('Pick','⚐',toggle) + tool('Reject','ban',toggle)
         + '</div><div class="shell-zoom"><input type="range" min="10" max="200" value="100" data-range-percent aria-label="Viewer zoom"><output>100%</output></div>'
         + views + '<button class="tool" data-drawer="drw1" aria-expanded="false" aria-label="Floating filmstrip">⌃</button></div>'
         f'<div class="strip-slot" id="drw1"><div class="filmstrip">{thumb(4)}</div></div></div>'
-        '<div class="right"><div class="panel-head"><h1>Adjustments</h1>' + tool('Reset adjustments','reset','data-reset-scope=".right"')
+        '<div class="right"><div class="panel-head"><h1>Adjustments</h1>' + panel_tools('.right')
         + '</div><div class="shell-tools">' + segments(['Library','Adjustments'],1,'aria-label="Right panel" data-shell-panel')
         + '<div data-shell-edit>' + histogram() + accordion('shell-basic','Basic',sl('Exposure',-5,5,0,0,'ev',0.01)+sl('Highlights',-100,100,-24,0,'signed',glyph='<span aria-hidden="true">⇄</span>'),True)
         + '</div><div data-shell-library hidden>Find · Culling · Preview</div></div>'
-        + '<div class="right-foot"><button class="btn" data-demo-message="Settings copied.">Copy...</button><button class="btn" disabled>Paste</button>'
+        + '<div class="right-foot"><button class="btn" data-demo-message="Settings copied.">Copy…</button><button class="btn" disabled>Paste</button>'
         + '<button class="btn" data-reset-scope=".right">Previous</button><output></output></div></div><div class="rail">'+rail+'</div></div></div>'
     )
 
@@ -136,12 +145,16 @@ PREF_ICONS = [
     '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
 ]
 
-def pref_row(label, control, hint=''):
-    return (f'<div class="pref-row"><div class="pref-label"><span class="pref-label-heading">{label}</span>'
+def pref_row(label, control, hint='', help_text=''):
+    help_button = (
+        f'<details class="pref-help-disclosure"><summary class="help pref-help" aria-label="About {label}">?</summary>'
+        f'<p class="pref-help-tip">{help_text}</p></details>' if help_text else ''
+    )
+    return (f'<div class="pref-row"><div class="pref-label"><div class="pref-label-heading">{label}{help_button}</div>'
             f'<span class="pref-hint">{hint}</span></div><div class="pref-control">{control}</div></div>')
 
-def select(label, choices, variant='v-chevron'):
-    return f'<select class="select {variant}" aria-label="{label}">' + ''.join(f'<option>{x}</option>' for x in choices) + '</select>'
+def select(label, choices, variant='v-chevron', selected=0):
+    return f'<select class="select {variant}" aria-label="{label}">' + ''.join(f'<option{" selected" if i == selected else ""}>{name}</option>' for i, name in enumerate(choices)) + '</select>'
 
 def switch(label):
     return f'<input type="checkbox" class="switch" aria-label="{label}">'
@@ -158,19 +171,33 @@ def pref_connection():
             '<button class="btn small" type="submit">Test</button>'
             '<button class="btn small" type="button" data-paste-connection>Paste connection</button><output></output></form>')
 
+def swatch_choices(label, choices):
+    name = label.lower().replace(' ', '-')
+    return (f'<div class="pref-swatches" role="group" aria-label="{label}">'
+            + ''.join(f'<input type="radio" class="swatch" name="{name}" aria-label="{color}" '
+                      f'style="background:{fill}"{" checked" if i == 0 else ""}>'
+                      for i,(color,fill) in enumerate(choices)) + '</div>')
+
 def preferences():
     theme_actions = (
-        '<div class="theme-prefs"><div class="pref-swatches" data-pref-swatches role="group" aria-label="Theme"></div>'
+        '<div class="theme-prefs"><div class="pref-swatches" data-pref-swatches="dark grey light" role="group" aria-label="Theme"></div>'
         '<div class="theme-prefs-bar"><span data-pref-theme-name></span>'
         + tool('Import theme','⇩','data-demo-message="Select a theme file."')
         + tool('Export theme','⇧','data-demo-message="Theme export preview."')
         + tool('Remove theme','×','disabled') + '<output></output></div></div>'
     )
-    editing = pref_card('Editing', pref_row('Editing mode', segments(['Simple','Advanced'],attrs='aria-label="Editing mode"'), 'Simple sliders or darktable modules.'))
-    workspace = pref_card('Workspace',pref_row('Theme',theme_actions,'Interface colors apply immediately.')
-        + pref_row('Language',select('Language',['System default','English','Deutsch','Français','Español']),'Takes effect when Immage next starts.')
-        + pref_row('Canvas',segments(['Dark','Theme','Light'],attrs='aria-label="Canvas"'),'Background behind the photo.')
-        + pref_row('Overlay color',segments(['Yellow','Red','Blue'],attrs='aria-label="Overlay color"'),'Mask overlay and Heal brush.'))
+    editing = pref_card('Editing', pref_row(
+        'Editing mode', segments(['Simple','Advanced'], attrs='aria-label="Editing mode"'),
+        'Simple sliders, or darktable’s modules.', 'Simple shows Immage’s sliders. Advanced shows darktable’s modules.'))
+    workspace = pref_card('Workspace', pref_row(
+        'Theme', theme_actions, 'interface colors; applies immediately', 'Choose the colors used by the interface.')
+        + pref_row('Language', select('Language',['System default','English','Deutsch','Français','Español']),
+                   'interface language; takes effect when Immage next starts. Relaunch saves the current photo first')
+        + pref_row('Canvas', swatch_choices('Canvas',[('Dark','#141414'),('Gray','#797979'),('White','#f5f5f5')]),
+                   'Background behind the photo. L cycles colors.', 'Use a neutral background to judge your photo’s tones.')
+        + pref_row('Overlay color', swatch_choices('Overlay color',
+                   [('Yellow','var(--label-yellow)'),('Red','var(--label-red)'),('Blue','var(--label-blue)')]),
+                   'Mask overlay and heal brush.', 'Choose the color of the mask overlay and heal brush stroke.'))
     performance = pref_card('Processing',pref_row('Preview quality',segments(['Fast','Balanced','Full'],1,'aria-label="Preview quality"')
         + '<button class="btn small" data-reset-segments>Reset</button>','Balance detail and update speed.')
         + pref_row('Performance tuner',button('Tune...','Open Performance tuner in Dialogs.')+'<output></output>')
@@ -203,7 +230,7 @@ def preferences():
         + ''.join(nav) + '</div><div class="prefs-about"><span>Immage 0.49.1</span><span>darktable 5.x</span>'
         + '<span>Immage and darktable</span><div class="prefs-links">'+links+'</div></div></nav>'
         + '<div class="prefs-pane"><div class="prefs-scroll">'+''.join(panels)+'</div>'
-        + '<div class="prefs-foot"><span class="prefs-note">Changes apply as you make them</span>'
+        + '<div class="prefs-foot"><span class="prefs-note">changes apply as you make them</span>'
         + '<button class="btn primary" data-demo-message="Preferences applied.">Done</button><output></output></div></div></div></div>'
     )
 
@@ -278,7 +305,7 @@ C.append(comp('c-pref','Molecule','Preferences row and card','Setting name and h
  [ex('Rows','<div class="pref-card" style="width:100%;max-width:560px"><h4>Editing</h4><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Editing mode</span><span class="pref-hint">Simple sliders, or darktable’s modules.</span></div><div class="pref-control"><div class="segmented small" data-single style="width:150px"><button class="active" aria-pressed="true">Simple</button><button aria-pressed="false">Advanced</button></div></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Language</span><span class="pref-hint">interface language; takes effect when Immage next starts</span></div><div class="pref-control"><select class="select" aria-label="Language"><option>System default</option></select></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Include subfolders</span></div><div class="pref-control"><input type="checkbox" class="switch" aria-label="Include subfolders"></div></div></div>','stack','on-panel')],
  'One control per row; hint explains the effect.','Put two unrelated controls in one row.'))
 C.append(comp('c-menu','Molecule → Organism','Menu, submenu, select menu','Right-click menus (with Edit In), dropdown picker, menubar menus.',[('Behavior','Opens on click/right-click (Shift+F10 here); arrows move; → opens submenu; Esc closes and returns focus.'),('Copy','Title Case; ellipsis when a dialog follows; shortcut hints right-aligned.'),('A11y','Three visual variants of one thing (cleanup #4).'),('Source','FileMenu.tsx, SelectMenu.tsx, MenuBar.tsx; styles.css:2099-2123, 2965')],
- [ex('Right-click the thumbnail, or focus it and press Shift+F10','<div style="position:relative;min-height:405px;width:100%"><button class="thumb active" data-context="ctx1" aria-haspopup="menu" aria-label="Frame 01.ARW"><div class="thumb-head"><span class="thumb-name">Frame 01</span><span class="thumb-type">ARW</span></div><div class="thumb-image"><div class="pic"></div></div><div class="thumb-foot"></div></button><p class="note-plain">Last action: <span id="ds-ctx-status">none</span></p><div class="context-menu" id="ctx1" role="menu" hidden><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Rating</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="0 stars">0 stars</button><button role="menuitem" data-say="1 stars">1 star</button><button role="menuitem" data-say="2 stars">2 stars</button><button role="menuitem" data-say="3 stars">3 stars</button><button role="menuitem" data-say="4 stars">4 stars</button><button role="menuitem" data-say="5 stars">5 stars</button></div></div><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Color Label</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="Red">Red</button><button role="menuitem" data-say="Yellow">Yellow</button><button role="menuitem" data-say="Green">Green</button><button role="menuitem" data-say="Blue">Blue</button><button role="menuitem" data-say="Purple">Purple</button></div></div><button class="hinted" role="menuitem" data-say="Pick"><span class="name">Pick</span><span class="hint">P</span></button><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Edit In</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="Set Up Plugins...">Set Up Plugins...</button></div></div><button role="menuitem" data-say="Rename...">Rename...</button><button role="menuitem" data-say="Move to Folder...">Move to Folder...</button><button role="menuitem" data-say="Copy to Folder...">Copy to Folder...</button><button role="menuitem" data-say="Adjust Capture Time...">Adjust Capture Time...</button><button role="menuitem" data-say="Create Virtual Copy">Create Virtual Copy</button><button role="menuitem" data-say="Show in Finder">Show in Finder</button><button role="menuitem" disabled>Delete Rejected Photo...</button></div></div>',dcls='on-panel'),
+ [ex('Right-click the thumbnail, or focus it and press Shift+F10','<div style="position:relative;min-height:545px;width:100%"><button class="thumb active" data-context="ctx1" aria-haspopup="menu" aria-label="Frame 01.ARW"><div class="thumb-head"><span class="thumb-name">Frame 01</span><span class="thumb-type">ARW</span></div><div class="thumb-image"><div class="pic"></div></div><div class="thumb-foot"></div></button><p class="note-plain">Last action: <span id="ds-ctx-status">none</span></p><div class="context-menu" id="ctx1" role="menu" hidden><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Rating</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="0 stars">0 stars</button><button role="menuitem" data-say="1 stars">1 star</button><button role="menuitem" data-say="2 stars">2 stars</button><button role="menuitem" data-say="3 stars">3 stars</button><button role="menuitem" data-say="4 stars">4 stars</button><button role="menuitem" data-say="5 stars">5 stars</button></div></div><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Color Label</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="Red">Red</button><button role="menuitem" data-say="Yellow">Yellow</button><button role="menuitem" data-say="Green">Green</button><button role="menuitem" data-say="Blue">Blue</button><button role="menuitem" data-say="Purple">Purple</button></div></div><button class="hinted" role="menuitem" data-say="Pick"><span class="name">Pick</span><span class="hint">P</span></button><button class="hinted" role="menuitem" data-say="Reject"><span class="name">Reject</span><span class="hint">X</span></button><button class="hinted" role="menuitem" data-say="Keywords…"><span class="name">Keywords…</span><span class="hint">K</span></button><div class="menu-sep" role="separator"></div><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Edit In</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="Set Up Plugins...">Set Up Plugins...</button></div></div><div class="menu-sep" role="separator"></div><button role="menuitem" data-say="Move to Folder...">Move to Folder...</button><button role="menuitem" data-say="Copy to Folder...">Copy to Folder...</button><button role="menuitem" data-say="Rename...">Rename...</button><button role="menuitem" data-say="Adjust Capture Time...">Adjust Capture Time...</button><button role="menuitem" data-say="Create Virtual Copy">Create Virtual Copy</button><div class="menu-sep" role="separator"></div><button role="menuitem" data-say="Show in Finder">Show in Finder</button><div class="menu-sep" role="separator"></div><button role="menuitem" disabled>Delete Rejected Photo...</button></div></div>',dcls='on-panel'),
   ex('Select menu (custom picker)','<div style="position:relative;min-height:170px"><button class="select" data-menu="sm1" aria-haspopup="listbox" aria-expanded="false" style="min-width:180px"><span class="select-value">AgX Default</span></button><div class="context-menu select-menu" id="sm1" role="listbox" hidden style="top:34px;left:0"><button role="option" aria-selected="true">AgX Default</button><button role="option" aria-selected="false">AgX Punchy</button><button role="option" aria-selected="false">Filmic</button></div></div>',dcls='on-card'),
   ex('Thin chevron and native stepper (number field inferred)','<label>Language <select class="select v-chevron"><option>System default</option><option>English</option></select></label><label>Target <input class="field" type="number" value="2" min="1" max="8"></label>',dcls='on-card')],
  'Return focus to the invoker when a menu closes.','Nest submenus more than one level.'))
@@ -368,14 +395,64 @@ def zone():
             f'<span style="background:hsl(0 0% {i*10}%);color:{"#fff" if i<5 else "#111"}">{i}</span>' for i in range(11))
         + '</div>'+sl('Zone placement',0,10,5,5)+'</div></div>')
 
+def step_link(target, label, classes):
+    return f'<a class="{classes}" href="#{target}">{label}</a>'
+
+def step(id, number, title, summary, body, back, onward, *, locked=False, done=False):
+    state = (' step-locked' if locked else '') + (' step-done' if done else '')
+    badges = (f'<span class="step-num" aria-hidden="true">{"✓" if done else number}</span>'
+              f'<span class="step-description"><span class="step-title">{title}</span>')
+    heading = step_link(id, badges + f'<span class="step-summary">{summary}</span></span><span aria-hidden="true">⌄</span>', 'step-heading')
+    lock = (f'<div class="step-heading step-lock">{badges}<span class="step-summary">'
+            'pick the film border first</span></span></div>' if locked else '')
+    return (f'<li class="step{state}" id="{id}" tabindex="-1">{heading}{lock}'
+            f'<div class="step-body">{body}<div class="step-actions">{back}{onward}</div></div></li>')
+
 def film_negative():
+    # Each specimen has a title, collapsed summary, and expanded body.
+    profiles = (
+        pref_row('Input profile', select('Input profile',['Embedded','Camera']))
+        + pref_row('Working profile', select('Working profile',['Linear Rec. 2020','Linear Rec. 709']))
+        + '<p>Choose profiles before picking the film border; a photo still on its defaults gets the profiles '
+          'you chose last when it converts. After changing either profile, pick the border and photo area again.</p>'
+    )
+    border = ('<p>Pick the unexposed film border to convert the negative.</p>'
+              '<label class="row check"><input type="checkbox" id="negative-border-picked" class="step-unlock"> Film border picked (demo)</label>'
+              + check('Photo area set (demo)'))
+    base = ''.join(pref_row(label, f'<input class="field" type="number" aria-label="{label}" step="0.01" value="{value}">')
+                   for label, value in [('White Point','1.47'),('Black Point','0.12')])
     steps = [
-        ('Profiles',pref_row('Input profile',select('Input profile',['Embedded','Camera']))+pref_row('Working profile',select('Working profile',['Linear Rec. 2020','Linear Rec. 709']))),
-        ('Border &amp; Photo Area',check('Use the film border')+sl('Crop inset',0,30,0,0)),
-        ('Film Base',sl('Density',0,100,33,50)),('Color',sl('Color balance',-100,100,0,0)),
-        ('Tone',sl('Exposure',-5,5,0,0,'ev',0.01)),('Export Positive',button('Export...','Positive preview ready.')+'<output></output>'),
+        ('Profiles', 'Embedded · Linear Rec. 2020', profiles),
+        ('Border &amp; Photo Area',
+         '<span class="step-before-border">Color · Border not picked · Area not set</span>'
+         '<span class="step-after-border">Color · Border picked · Photo area</span>', border),
+        ('Film Base','White Point 1.47 · Black Point 0.12',base),
+        ('Color','Neutral Shadows / Highlights',check('Neutral Shadows')+check('Neutral Highlights')),
+        ('Tone','Exposure +0.15 · Contrast 4.9',
+         sl('Exposure',-5,5,0.15,0,'ev',0.01)+pref_row('Contrast','<input class="field" type="number" aria-label="Contrast" step="0.1" value="4.9">')),
+        ('Fine Color','Border Color, Shadow Tint, White Balance',
+         sl('Border Color',0,100,50,50)+sl('Shadow Tint',-100,100,0,0)+sl('White Balance',-100,100,0,0)),
+        ('Export Positive','Export to Library, Turn Off',
+         '<div class="sample-actions">'+button('Export to Library','Positive preview ready.')
+         + button('Turn Off','Conversion preview turned off.')+'<output></output></div>'),
     ]
-    return panel('Negative',''.join(accordion(f'neg{i}',f'{i+1} · {title}',body,i==0) for i,(title,body) in enumerate(steps)))
+    rows = []
+    for i,(title,summary,body) in enumerate(steps,1):
+        back = step_link(f'negative-step-{i-1}','Back','btn small step-back') if i > 1 else '<button class="btn small step-back" disabled>Back</button>'
+        onward = step_link(f'negative-step-{i+1}','Next','btn small primary') if i < len(steps) else ''
+        if i == 2:
+            onward = step_link('negative-step-3','Next','btn small primary step-after-border') + step_link('negative-step-7','Next','btn small primary step-before-border')
+        if i == len(steps):
+            back = step_link('negative-step-6','Back','btn small step-back step-after-border') + step_link('negative-step-2','Back','btn small step-back step-before-border')
+        rows.append(step(f'negative-step-{i}',i,title,summary,body,back,onward,locked=3 <= i <= 6,done=i==len(steps)))
+    return (
+        '<section class="panel-example negative-panel" aria-labelledby="negative-heading">'
+        '<div class="panel-head"><h1 id="negative-heading">Negative</h1>'+panel_tools()
+        + '</div><div class="histogram"><div class="negative-graph" role="img" aria-label="Empty histogram"></div>'
+        '<div class="hist-meta"><span>ISO 100</span><span>71 mm</span><span>f/11</span><span>1/80 s</span></div></div>'
+        '<section class="negative-card"><h3>Negative</h3><ol class="steps">'
+        + ''.join(rows) + '</ol></section></section>'
+    )
 
 def tone_curve():
     return panel('Tone Curve','<div class="segmented small" role="tablist" aria-label="Curve type"><button role="tab" id="point-tab" aria-controls="tone-point" aria-selected="true">Point</button>'
@@ -446,7 +523,7 @@ AUDIT_ORGANISMS = [
     ('c-history','History list','Select an edit or return to Original.',history()),
     ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks('mask-menu')),
     ('c-zone','Zone System','Convert the preview to black and white, then adjust zone placement.',zone()),
-    ('c-film','Film Simulation and Film Negative','The Film Simulation loading state and Film Negative workflow were captured.',
+    ('c-film','Film Simulation and Film Negative','The Film Simulation loading state and Film Negative workflow were captured. Sample values and border selection in the Negative demo are inferred.',
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
     ('c-crop','Crop','Change aspect and rotation or flip the preview.',crop()),
@@ -569,7 +646,10 @@ AUDIT_DIALOGS = [
     ('Module Order',order()),
     ('Performance tuner',dialog('audit-tuner','Performance tuner','Find best preview','<h3>1. Prepare</h3>'
         '<p>Load a representative RAW with your usual edits.</p><h3>2. Set targets</h3>'
-        + field('Frame rate','30','number')+field('Latency (ms)','80','number')
+        + '<div class="tuner-targets"><label>Frame rate '
+        + select('Frame rate',['15 FPS','30 FPS','60 FPS'],'v-stepper',1)
+        + '</label><label>Maximum latency '
+        + select('Maximum latency',['50 ms','80 ms','100 ms','200 ms'],'v-stepper',1)+'</label></div>'
         + '<details><summary>Advanced comparisons</summary>'+check('Include draft previews',True)+'</details>'
         + '<details><summary>Measurements and reports</summary><p>Run the tuner to compare preview settings.</p></details>',width='tuner')),
     ('Denoise',dialog('audit-denoise','AI Denoise','Denoise','<div class="denoise-example">'+preview('Previewing…')

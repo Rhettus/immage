@@ -9,6 +9,7 @@ Improvements
 
 - **Design system:** Preview the editor, Library, Preferences, tour, and
   dialog layouts with interactive examples in Dark, Light, and Darktable Grey.
+  Try the seven-step Film Negative workflow and Preferences color swatches.
 
 ## 0.49.1
 
