@@ -318,6 +318,86 @@
     if (action === "restart" || back.disabled) next.focus();
   });
 
+  on("input", "[data-find] input, [data-find] select", function (e, input) {
+    var find = input.closest("[data-find]"), query = $("input", find).value.trim().toLowerCase();
+    var filters = $$("select", find).map(function (field) { return field.selectedIndex; });
+    var rows = $$("[data-find-results] li", find);
+    var samples = [[1,1,1,1,1,1,1,1,1], [0,2,1,2,0,1,1,1,1], [2,1,1,1,1,0,1,1,1]];
+    rows.forEach(function (row, index) {
+      row.hidden = !row.textContent.includes(query) || filters.some(function (filter, i) {
+        return filter && filter !== samples[index][i] && !(i === 0 && filter === 3 && index === 0);
+      });
+    });
+    var shown = rows.filter(function (row) { return !row.hidden; }).length;
+    $("output", find).value = shown ? shown + " of " + rows.length : "No photos match.";
+  });
+  on("click", "[data-find-reset]", function (e, b) {
+    var find = b.closest("[data-find]"), input = $("input", find);
+    input.value = ""; $$("select", find).forEach(function (field) { field.selectedIndex = 0; });
+    input.dispatchEvent(new Event("input", { bubbles: true })); input.focus();
+  });
+  on("click", "[data-history-reset]", function (e, b) {
+    $(".history-list button", b.closest(".panel-example")).click();
+  });
+  on("click", "[data-mask-type]", function (e, b) {
+    var panel = b.closest(".panel-example"), row = doc.createElement("div"), toggle = doc.createElement("button");
+    row.className = "mask-row"; row.textContent = b.dataset.maskType;
+    toggle.className = "btn small"; toggle.type = "button"; toggle.dataset.removeMask = "";
+    toggle.setAttribute("aria-label", "Remove " + b.dataset.maskType + " mask"); toggle.textContent = "×";
+    row.appendChild(toggle); $("[data-mask-list]", panel).appendChild(row); closeMenu(true);
+  });
+  on("click", "[data-remove-mask]", function (e, b) {
+    $("[data-menu]", b.closest(".panel-example")).focus(); b.parentElement.remove();
+  });
+  on("click", "[data-zone-convert]", function (e, b) {
+    var controls = $("[data-zone-controls]", b.closest("[data-zone]"));
+    controls.hidden = false; b.hidden = true; $("input", controls).focus();
+  });
+  function updateCrop(crop) {
+    var preview = $(".edit-preview", crop), img = $(".photo-fake", preview);
+    var angle = Number(crop.dataset.angle || 0) + Number($("input[type=range]", crop).value);
+    var ratio = [1.5, 1, 0.8, 16 / 9][$("select", crop).selectedIndex];
+    preview.style.aspectRatio = $("[aria-pressed=true]", crop).textContent === "Portrait" ? 1 / ratio : ratio;
+    img.style.transform = "rotate(" + angle + "deg) scale(" + (crop.dataset.flipX || 1) + "," + (crop.dataset.flipY || 1) + ")";
+  }
+  on("input", "[data-crop] input, [data-crop] select", function (e, input) { updateCrop(input.closest("[data-crop]")); });
+  on("click", "[data-crop] .segmented button, [data-crop-transform]", function (e, b) {
+    var crop = b.closest("[data-crop]"), transform = b.dataset.cropTransform;
+    if (transform === "reset") {
+      delete crop.dataset.angle; delete crop.dataset.flipX; delete crop.dataset.flipY;
+      $("select", crop).selectedIndex = 0; resetSlider($(".slider", crop)); $(".segmented button", crop).click();
+    } else if (transform === "x" || transform === "y") {
+      var key = transform === "x" ? "flipX" : "flipY";
+      crop.dataset[key] = -Number(crop.dataset[key] || 1);
+    } else if (transform) crop.dataset.angle = Number(crop.dataset.angle || 0) + Number(transform);
+    updateCrop(crop);
+  });
+  on("click", "[data-heal-preview] button", function (e, b) {
+    var spot = doc.createElement("span");
+    var bounds = b.getBoundingClientRect();
+    spot.className = "heal-spot"; spot.style.left = (e.detail ? (e.clientX-bounds.left)/bounds.width*100 : 50) + "%";
+    spot.style.top = (e.detail ? (e.clientY-bounds.top)/bounds.height*100 : 50) + "%";
+    b.appendChild(spot);
+  });
+  on("click", "[data-clear-spots]", function (e, b) {
+    $$(".heal-spot", b.closest(".panel-example")).forEach(function (spot) { spot.remove(); });
+  });
+  on("click", "[data-heal-visibility] button", function (e, b) {
+    $("[data-heal-preview]", b.closest(".panel-example")).dataset.spots = b.textContent;
+  });
+  on("input", "[data-advanced] input", function (e, input) {
+    var query = input.value.trim().toLowerCase();
+    $$(".demo-accordion", input.closest("[data-advanced]")).forEach(function (section) {
+      section.hidden = !section.textContent.toLowerCase().includes(query);
+    });
+  });
+  on("click", "[data-add-module]", function (e, b) {
+    var group = b.closest(".demo-accordion"), list = $(".advanced-module-list", group);
+    if (!list.textContent) list.textContent = b.dataset.addModule + " module (sample entry)";
+    b.closest("details").open = false;
+    $("output", b.closest("[data-advanced]")).value = "Added " + b.dataset.addModule + " module.";
+  });
+
   /* ---------------- keyword chips ---------------- */
   on("click", ".kw-chip button", function (e, b) { var chips = b.closest(".kw-chips"); b.parentElement.remove(); var f = $(".field", chips.parentElement); if (f) f.focus(); });
   on("keydown", "[data-kw-add]", function (e, f) {

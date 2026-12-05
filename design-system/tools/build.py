@@ -271,6 +271,163 @@ C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip,
 C.append(comp('c-banner','Organism','Update banner and tour card','Non-blocking corner notice; onboarding spotlight card.',[('Source','UpdateBanner.tsx, Tour.tsx; styles.css:1078, 1833-1847')],
  [ex('Seven-step tour',tour(),'stack'), ex('Update banner (inferred)','<div class="update-banner"><b>Immage 0.50.0 is available</b><p class="note-plain">Restart to update; the current photo is saved first.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Later</button><button class="btn small on">Update</button></div></div>',dcls='')],
  'Let the user dismiss and come back later.','Interrupt an edit with a modal update prompt.',seen='inferred from source'))
+def check(label, checked=False):
+    return f'<label class="row check"><input type="checkbox"{" checked" if checked else ""}> {label}</label>'
+
+def panel(title, body):
+    return f'<section class="panel-example"><h3>{title}</h3>{body}</section>'
+
+def component(id, level, title, purpose, demo, label='Try the controls', seen='seen in audit captures'):
+    return comp(id, level, title, purpose, [], [ex(label,demo,'stack','on-panel')],
+                'Keep labels with their controls.', 'Use selection color as the only state cue.', seen=seen)
+
+def grid():
+    cells = []
+    for i in range(1,4):
+        rating = ''.join(tool(f'{star} stars','star','data-toggle aria-pressed="false"') for star in range(1,6))
+        cells.append(f'<div>{thumb(i,"active" if i==1 else "")}<div class="grid-rating">{rating}' + tool('Pick','⚐','data-toggle aria-pressed="false"') + '</div></div>')
+    return '<div class="grid-example" data-thumbs>' + ''.join(cells) + '</div>'
+
+MASK_GROUPS = [
+    ('AI', [('✧','Subject',''),('☀','Sky',''),('▣','Background',''),('♙','People',''),('△','Landscape',''),('⌖','Select Object','')]),
+    ('Shapes', [('✎','Brush','K'),('▧','Linear Gradient','M'),('◉','Radial Gradient','⇧M')]),
+    ('Ranges', [('◇','Color Range','⌥C'),('☼','Luminance Range','⌥O'),('▤','Parametric',''),('◫','Depth Range','')]),
+]
+
+def masks():
+    groups = []
+    for name, items in MASK_GROUPS:
+        groups.append(f'<div class="menu-label" role="presentation">{name}</div>')
+        groups.extend(f'<button class="hinted" role="menuitem" data-mask-type="{label}"><span aria-hidden="true">{glyph}</span>'
+                      f'<span class="name">{label}</span><span class="hint">{key}</span></button>' for glyph,label,key in items)
+    return panel('Masks','<div class="mask-picker"><button class="btn small" data-menu="mask-menu" aria-haspopup="menu" aria-expanded="false">'
+        '<span class="mask-add">+</span> Create New Mask</button><div class="context-menu mask-menu" id="mask-menu" role="menu" hidden>'
+        + ''.join(groups) + '</div></div><div class="mask-list" data-mask-list></div>')
+
+def find():
+    return panel('Find','<div data-find><input type="search" class="field find-field" aria-label="Find photos" placeholder="File name, such as IMG_2043">'
+        '<p class="note-plain">Search by filename or by what’s in the photo.</p>'
+        + segments(['Smart','Filename'],1,'aria-label="Search mode"')
+        + '<h4>Filters</h4><div class="menu-label">Photo</div>'
+        + ''.join(pref_row(label,select(label,options)) for label,options in [
+            ('Rating &amp; flags',['Any','Picked','Rejected','3 stars and up']),
+            ('Edit status',['Any','Edited','Unedited']),('File type',['Any','TIFF','RAW','Video']),
+            ('Image dimensions',['Any','Landscape','Portrait']),('Keywording',['Any','With keywords']),('Metadata text',['Any','Has text'])])
+        + '<div class="menu-label">Camera</div>'+''.join(pref_row(x,select(x,['Any','Sample'])) for x in ('Camera','Camera body','Lens'))
+        + '<ul data-find-results><li>sample-01.tif</li><li>sample-02.tif</li><li>sample-03.tif</li></ul><output aria-live="polite">3 of 3</output>'
+        + '<div class="sample-actions"><button class="btn small" data-find-reset>Reset</button>'
+        + button('Save filter...','Filter saved for this example.')+'<output></output></div></div>')
+
+def history():
+    labels = ('Original','Exposure','White Balance','Contrast')
+    return panel('History','<div class="history-list" data-single role="group" aria-label="History">'+''.join(
+        f'<button class="folder{" active" if i==3 else ""}" aria-pressed="{str(i==3).lower()}">{label}</button>' for i,label in enumerate(labels))
+        + '</div><div class="sample-actions"><button class="btn small" data-history-reset>Original</button></div>')
+
+def metadata():
+    return panel('Metadata','<dl class="meta-example"><dt>File</dt><dd>sample-01.tif</dd><dt>Dimensions</dt><dd>5184 × 2916</dd>'
+        '<dt>Exposure</dt><dd>1/20 s · f/16 · ISO 100</dd><dt>Lens</dt><dd>24 mm</dd></dl>'
+        '<label class="row">Title <input class="field v-meta" value="Mountain trail"></label>'
+        '<label class="row">Description <input class="field v-meta"></label>'
+        '<div>'+button('Save','Metadata updated for this example.')+'<output></output></div>')
+
+def zone():
+    return panel('Zone System','<div data-zone><p>The Zone System works on black and white photos. Place each tone where you want it.</p>'
+        '<button class="btn small" data-zone-convert>Convert to Black &amp; White</button>'
+        '<div data-zone-controls hidden><div class="zone-steps" aria-label="Eleven grayscale zones">'+''.join(
+            f'<span style="background:hsl(0 0% {i*10}%);color:{"#fff" if i<5 else "#111"}">{i}</span>' for i in range(11))
+        + '</div>'+sl('Zone placement',0,10,5,5)+'</div></div>')
+
+def film_negative():
+    steps = [
+        ('Profiles',pref_row('Input profile',select('Input profile',['Embedded','Camera']))+pref_row('Working profile',select('Working profile',['Linear Rec. 2020','Linear Rec. 709']))),
+        ('Border &amp; Photo Area',check('Use the film border')+sl('Crop inset',0,30,0,0)),
+        ('Film Base',sl('Density',0,100,33,50)),('Color',sl('Color balance',-100,100,0,0)),
+        ('Tone',sl('Exposure',-5,5,0,0,'ev',0.01)),('Export Positive',button('Export...','Positive preview ready.')+'<output></output>'),
+    ]
+    return panel('Negative',''.join(accordion(f'neg{i}',f'{i+1} · {title}',body,i==0) for i,(title,body) in enumerate(steps)))
+
+def tone_curve():
+    return panel('Tone Curve','<div class="segmented small" role="tablist" aria-label="Curve type"><button role="tab" id="point-tab" aria-controls="tone-point" aria-selected="true">Point</button>'
+        '<button role="tab" id="param-tab" aria-controls="tone-param" aria-selected="false">Parametric</button></div>'
+        '<div id="tone-point" role="tabpanel" aria-labelledby="point-tab"><svg class="curve" data-curve data-points="[[0,0],[0.5,0.5],[1,1]]" data-readout="tone-value" aria-label="Point curve"></svg><output id="tone-value"></output></div>'
+        '<div id="tone-param" role="tabpanel" aria-labelledby="param-tab" hidden>'
+        + ''.join(sl(label,-100,100,0,0,'signed') for label in ('Highlights','Lights','Darks','Shadows'))+'</div>')
+
+def crop():
+    return panel('Crop','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
+        + pref_row('Aspect',select('Aspect',['Original','1:1','4:5','16:9'])+segments(['Landscape','Portrait'],attrs='aria-label="Orientation"'))
+        + sl('Rotate',-45,45,0,0,'deg',0.1)+ '<h4>Rotate &amp; Flip</h4><div class="sample-actions">'
+        + ''.join(tool(label,glyph,f'data-crop-transform="{value}"') for label,glyph,value in [
+            ('Rotate left','↶','-90'),('Rotate right','↷','90'),('Flip horizontally','↔','x'),('Flip vertically','↕','y')])
+        + '<button class="btn small" data-crop-transform="reset">Reset</button>'
+        + button('Cancel','Crop preview canceled.')+button('Done','Crop preview applied.')+'<output></output></div></div>')
+
+def heal():
+    return panel('Heal',segments(['Heal','Clone','Fill','Blur'],attrs='aria-label="Heal tool"')
+        + sl('Size',0,100,3,10)+sl('Feather',0,100,50,50)+sl('Opacity',0,100,100,100)
+        + '<p class="note-plain">Click a spot to heal it, or paint over a line.</p>'
+        + '<div class="edit-preview heal-preview" data-heal-preview><button class="photo-fake dusk" aria-label="Place sample heal spot"></button></div>'
+        + '<div class="sample-actions"><button class="btn small" data-clear-spots>Clear all</button></div>'
+        + segments(['Always','Selected','Never'],attrs='aria-label="Show spots" data-heal-visibility')
+        + pref_row('Show overlay',switch('Show overlay'))+pref_row('Visualize spots',switch('Visualize spots')))
+
+def printing():
+    return panel('Print','<div class="print-preview"><div class="photo-fake dusk"></div></div>'
+        + accordion('print-proof','Soft Proofing',check('Soft proof')+check('Gamut warning'),True)
+        + accordion('print-paper','Printer',pref_row('Printer',select('Printer',['Default printer','Save to PDF']))
+          + pref_row('Paper',select('Paper',['Letter','A4']))+pref_row('Orientation',segments(['Auto','Portrait','Landscape'],attrs='aria-label="Paper orientation"')),True)
+        + accordion('print-layout','Layout',segments(['Single Photo','Cells'],attrs='aria-label="Print layout"')+sl('Margin',0,50,12,12),True)
+        + '<div>'+button('Print...','Print preview ready.')+'<output></output></div>')
+
+def advanced():
+    groups = ('Basic','Tone Curve','HSL / Color','B&W','Color Grading','Detail','Lens Corrections','Transform','Effects','Technical')
+    return panel('Adjustments','<div data-advanced><input class="field find-field" type="search" placeholder="Search modules" aria-label="Search modules">'
+        + ''.join(accordion(f'adv{i}',label,'<div class="advanced-module-list"></div><details><summary>+ Add module</summary>'
+            + f'<button class="btn small" data-add-module="{label}">Add {label} module</button></details>',i==0)
+            for i,label in enumerate(groups))+'<output></output></div>')
+
+HELP = ('<details class="help-example"><summary aria-label="About preview quality">?</summary><div class="help-popover">'
+        '<strong>Preview quality</strong><p>Choose how much detail to render while you edit. A smaller preview can improve responsiveness.</p>'
+        '<a href="#c-prefs">Performance settings</a></div></details>')
+
+AUDIT_MOLECULES = [
+    ('c-navigator','Navigator','Change the preview zoom.',navigator('nav-demo')),
+    ('c-accordion','Accordion with actions','Expand a group or use its separate action.',accordion('acc-demo','Folders',folders('acc-folders'),True,
+        tool('Refresh folders','reset','data-demo-message="Folders refreshed."')+'<output></output>')),
+    ('c-grid-thumb','Grid thumbnail and rating row','Select a tile or mark it below its thumbnail.',grid()),
+    ('c-help-popover','Help popover','Open a short explanation from Preferences.',HELP),
+    ('c-pref-actions','Preferences controls','Use a segmented choice, Reset, disclosure, and connection actions.',
+        panel('Preferences',pref_row('Preview quality',segments(['Fast','Balanced','Full'],1,'aria-label="Preview quality"')
+        +'<button class="btn small" data-reset-segments>Reset</button>')+ '<details><summary>Connection</summary>'+pref_connection()+'</details>'
+        + '<details><summary>Add Plugin ⌄</summary><label class="row">Name <input class="field"></label></details>'))
+]
+AUDIT_ORGANISMS = [
+    ('c-find','Find drawer','Search filenames and refine a photo query.',find()),
+    ('c-culling','Culling drawer','Open and close a preview while reviewing the grid.',accordion('cull-demo','Culling',
+        '<h4>Preview</h4><details><summary>Culling Preview <kbd>F</kbd></summary><div class="edit-preview"><div class="photo-fake dusk"></div></div></details>'+grid(),True)),
+    ('c-metadata','Metadata panel','Read file details and edit descriptive fields.',metadata()),
+    ('c-history','History list','Select an edit or return to Original.',history()),
+    ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks()),
+    ('c-zone','Zone System','Convert the preview to black and white, then adjust zone placement.',zone()),
+    ('c-film','Film Simulation and Film Negative','The Film Simulation loading state and Film Negative workflow were captured.',
+        panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
+            + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
+    ('c-crop','Crop','Change aspect and rotation or flip the preview.',crop()),
+    ('c-heal','Heal','Place and clear spots on the preview.',heal()),
+    ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
+    ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
+    ('c-collections','Collections empty state','Show where a saved Find filter appears.',
+        accordion('collections-demo','Collections','Save a filter from Find to see it here.',True)),
+    ('c-advanced','Advanced module stack','Search the grouped accordion and add an entry. Individual module cards are inferred.',advanced()),
+]
+PATTERN_EXAMPLES = [
+    ('Viewer error strip','<div class="viewer-error" role="status"><strong>Preview unavailable</strong><span>Immage couldn’t open this photo.</span></div>'),
+    ('Thumbnail loading progress','<div class="thumb-progress"><label for="loading-thumbs">Loading thumbnails · 12 of 30</label><progress id="loading-thumbs" value="12" max="30">40%</progress></div>'),
+    ('Tour spotlight and callouts','<p>Follow the <a href="#c-banner">seven-step tour</a>. Steps 4 and 6 show handwritten callouts and arrows.</p>'),
+    ('Native file picker','<p>The operating system supplies the native file picker. It is outside the scope of the browser examples.</p>'),
+]
+
 P='''<section id="patterns"><h2 class="ds-h2">Patterns</h2><p class="lead">Recurring compositions. Each uses the components above.</p>
 <table class="ds-table"><tr><th>Pattern</th><th>How Immage does it</th><th>Principle</th></tr>
 <tr><td>Expand/collapse</td><td>Panel titles and folds toggle a Collapse body (0.22s); ⌥-click opens one alone. Demo: <a href="#c-panel">Panels</a>.</td><td>Progressive disclosure</td></tr>
@@ -295,10 +452,15 @@ CL=[('Theme the filmstrip and toolbar','Light and Grey recolor the filmstrip and
 ('Off-scale values','14px text ×6 is off the type scale; 13 radius values vs 3 tokens; no spacing tokens; 23 z-index values.','Reduce decisions; a system')]
 cl='<ol class="ds-cleanup">'+''.join(f'<li><h4>{a}</h4><div class="why">{b}</div><span class="prin">{c}</span></li>' for a,b,c in CL)+'</ol>'
 TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
+TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
+TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
 toc=''.join(f'<a href="#{i}" class="{"l1" if not i.startswith("c-") else ""}">{t}</a>' for i,t in TOC)+'<a class="l1" href="prototypes/edit-in-dialog.html">Prototype: Edit In dialog</a>'
 WARN='<article class="ds-comp" id="c-warn"><h3>Warning banner<span class="lvl">Atom</span><span class="seen">new · plan v2</span></h3>\n<p class="purpose">A short, persistent note above a set of choices, for a consequence the user can’t see from the current view (a shared file, a read-only original).</p>\n<dl class="ds-meta">\n<dt>Anatomy</dt><dd>One sentence on <code>--card</code>, 12px <code>--text</code>, a 3px left bar in the warning color.</dd>\n<dt>States</dt><dd>Default only. Hidden when there is no condition to report. Two banners can stack (shared file and read-only together).</dd>\n<dt>Copy</dt><dd>Owner’s shared-file wording: “1 other version uses this file and will change too.” / “{count} other versions use this file and will change too.” Read-only: “{file} is read-only, so it can’t be edited in place.”</dd>\n<dt>A11y</dt><dd>Text is <code>--text</code> on card (16.5:1 in Dark), not <code>--text-3</code>. The bar is not the only cue (WCAG 1.4.1). Include the banner in the dialog’s <code>aria-describedby</code>.</dd>\n<dt>Source</dt><dd>Not in the app yet. Added for the Edit In dialog (plan v2, <code>edit-in-dialog-spec.md</code> §4.3). Warning color is the existing hard-coded <code>#f5b041</code> (<code>--x-warn</code>).</dd>\n</dl>\n<div class="ds-ex "><div class="label">Shared-file and read-only notes</div><div class="demo on-panel col"><div class="warn-banner">2 other versions use this file and will change too.</div><div class="warn-banner">Mountain trail-Edit.tif is read-only, so it can’t be edited in place.</div></div><div class="code"><button class="btn small copy" data-copy="snip-warn1">Copy</button><pre id="snip-warn1"><code>&lt;div class=&quot;warn-banner&quot;&gt;2 other versions use this file and will change too.&lt;/div&gt;&lt;div class=&quot;warn-banner&quot;&gt;Mountain trail-Edit.tif is read-only, so it can’t be edited in place.&lt;/div&gt;</code></pre></div></div>\n<div class="ds-dodont"><div class="do"><b>Do</b>Put the note above the choices, and keep the affected row’s own explanation too.</div><div class="dont"><b>Don\'t</b>Use <code>--text-3</code>, or rely on the amber bar without the sentence.</div></div>\n</article>'
 RADIO='<article class="ds-comp" id="c-radiocard"><h3>Radio card<span class="lvl">Molecule</span><span class="seen">new · plan v2</span></h3>\n<p class="purpose">A full-row radio for a choice that needs a sentence of explanation, used in the Edit In dialog. The whole row is the hit target.</p>\n<dl class="ds-meta">\n<dt>Anatomy</dt><dd>Custom radio dot, bold label, 12px <code>--text-2</code> description, optional disabled reason under the description.</dd>\n<dt>States</dt><dd>Default, hover, checked (filled dot plus 1px inset accent ring on <code>--inset</code>), disabled (label faded, reason stays at full contrast), focus-visible (2px <code>--focus</code> ring, 2px offset).</dd>\n<dt>Behavior</dt><dd>One tab stop for the group; arrows and Space move and check enabled rows; disabled rows are skipped. The checked choice is the dialog’s default action.</dd>\n<dt>Copy</dt><dd>Label is Title Case. Description is one or two sentences that name the file and the consequence. Disabled reason starts with “Not available:”.</dd>\n<dt>A11y</dt><dd>Parent is <code>role="radiogroup"</code> labelled by the lead. Each radio’s <code>aria-describedby</code> points at its description and, when disabled, its reason. Selection is never colour alone. Reason text is not faded (spec §7).</dd>\n<dt>Source</dt><dd>Not in the app yet (the app has Find’s <code>.fe-radios</code> and segmented pills). Added for Edit In (plan v2). Builds on <code>.fe-dot</code>.</dd>\n</dl>\n<div class="ds-ex stack"><div class="label">Checked default, a disabled Original with a visible reason</div><div class="demo on-panel col"><div class="warn-banner">Mountain trail-Edit.tif is read-only, so it can’t be edited in place.</div>\n<div role="radiogroup" aria-labelledby="rc-lead" style="width:100%;max-width:480px">\n<p id="rc-lead" style="margin:0 0 8px;color:var(--text)">How do you want to open <b>Mountain trail-Edit.tif</b>?</p>\n<div class="radio-card" role="radio" aria-checked="true" tabindex="0" aria-describedby="rc-d1">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit a Copy with Immage Adjustments</span>\n  <span class="radio-card-desc" id="rc-d1">Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.</span></span>\n</div>\n<div class="radio-card" role="radio" aria-checked="false" tabindex="-1" aria-describedby="rc-d2">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit a Copy</span>\n  <span class="radio-card-desc" id="rc-d2">Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.</span></span>\n</div>\n<div class="radio-card" role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" aria-describedby="rc-d3 rc-r3">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit Original</span>\n  <span class="radio-card-desc" id="rc-d3">Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made.</span>\n  <span class="radio-card-reason" id="rc-r3">Not available: the file is read-only.</span></span>\n</div>\n</div></div><div class="code"><button class="btn small copy" data-copy="snip-radio1">Copy</button><pre id="snip-radio1"><code>&lt;div class=&quot;warn-banner&quot;&gt;Mountain trail-Edit.tif is read-only, so it can’t be edited in place.&lt;/div&gt;\n&lt;div role=&quot;radiogroup&quot; aria-labelledby=&quot;rc-lead&quot; style=&quot;width:100%;max-width:480px&quot;&gt;\n&lt;p id=&quot;rc-lead&quot; style=&quot;margin:0 0 8px;color:var(--text)&quot;&gt;How do you want to open &lt;b&gt;Mountain trail-Edit.tif&lt;/b&gt;?&lt;/p&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;true&quot; tabindex=&quot;0&quot; aria-describedby=&quot;rc-d1&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit a Copy with Immage Adjustments&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d1&quot;&gt;Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;false&quot; tabindex=&quot;-1&quot; aria-describedby=&quot;rc-d2&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit a Copy&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d2&quot;&gt;Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;false&quot; aria-disabled=&quot;true&quot; tabindex=&quot;-1&quot; aria-describedby=&quot;rc-d3 rc-r3&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit Original&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d3&quot;&gt;Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made.&lt;/span&gt;\n  &lt;span class=&quot;radio-card-reason&quot; id=&quot;rc-r3&quot;&gt;Not available: the file is read-only.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;/div&gt;</code></pre></div></div>\n<div class="ds-dodont"><div class="do"><b>Do</b>Keep the safe default selected when Original is unavailable, and leave the reason readable.</div><div class="dont"><b>Don\'t</b>Preselect Edit Original because the copies are unavailable, or hide the reason in a tooltip.</div></div>\n</article>'
 atoms=''.join(C[:9])+WARN; mols=''.join(C[9:15])+RADIO; orgs=''.join(C[15:])
+mols += ''.join(component(id,'Molecule',title,purpose,demo) for id,title,purpose,demo in AUDIT_MOLECULES)
+orgs += ''.join(component(id,'Organism',title,purpose,demo,label='Example' if id=='c-collections' else 'Try the controls') for id,title,purpose,demo in AUDIT_ORGANISMS)
+P = P.replace('</section>', ''.join(ex(label,demo,'stack') for label,demo in PATTERN_EXAMPLES) + '</section>')
 F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead">All values come from <code>app/src/styles.css</code> and <code>themes.ts</code>; see <code>css/tokens.css</code> for line refs. Swatches and ratios update with the theme picker.</p>
 <h3>Theme colors (18 tokens)</h3><div class="ds-swatches">{sw}</div><h3>Hard-coded colors</h3><div class="ds-swatches">{sw2}</div>
 <h3>Contrast (live, WCAG 2.2 AA)</h3><table class="ds-table"><tr><th></th><th>Use</th><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr>{ct}</table>
