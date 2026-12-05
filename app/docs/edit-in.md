@@ -159,21 +159,37 @@ Install a version of PhotoCraft that includes `photocraft-cli` and supports
 3. Select one or more photos in the filmstrip or Library grid.
 4. Right-click the selection and choose **Edit In › PhotoCraft**.
 
-Immage renders each selected photo with its current edits at full resolution
-in 16-bit linear ProPhoto RGB. Each photo or virtual copy gets its own editable
-pixel layer in one PhotoCraft document.
+When you send one local TIFF, choose how to open it:
 
-The progress bar counts the rendered photos, then shows when PhotoCraft is
-preparing the layers. You can start another PhotoCraft handoff once the
-current document opens.
+- **Edit a Copy with Immage Adjustments** is selected each time. Immage renders
+  your adjustments into a new document with one pixel layer.
+- **Edit a Copy** keeps the TIFF's layers and embedded metadata. It starts
+  without your Immage edits or masks. The duplicate has the same file size as
+  the source. On supported volumes, the copy can initially share disk blocks
+  with the source.
+- **Edit Original** opens the TIFF itself. Saving in PhotoCraft replaces the
+  shared file. The dialog warns when other versions use that file. A
+  read-only TIFF cannot be edited in place.
 
-Immage saves a ZIP-compressed layered TIFF beside the first photo when the
-estimated uncompressed layers and composite fit under 2 GiB. Larger stacks use
-PSB. If PhotoCraft cannot write the layered TIFF, Immage tries PSB.
+Use the arrow keys to choose, Enter to confirm, or Escape to cancel. A
+selection of multiple photos, or a single photo in another format such as
+DNG, goes directly to the rendered workflow. Immage renders each selected
+photo with its current edits at full resolution in 16-bit linear ProPhoto RGB.
+Each photo or virtual copy becomes a separate layer in the new document.
 
-Use **Save** in PhotoCraft to update the document. Immage shows the TIFF beside
-the source photos and edits its composite through an XMP sidecar. Each time you
-save it again in PhotoCraft, Immage picks up the new composite the next time you
-open the TIFF, keeping your edits. Use PhotoCraft
-to edit individual layers. If you are working on a PSB, save a flattened
-16-bit TIFF copy beside the photos to continue editing the composite in Immage.
+Copies go beside the first source photo, with names such as
+`P1010001-Edit.tif` and `P1010001-Edit-1.tif`. Rendered documents use
+ZIP-compressed layered TIFF when the estimated layers and composite fit under
+2 GiB. Larger documents, or documents PhotoCraft cannot write as layered
+TIFFs, use PSB. To continue editing a PSB composite in Immage, save a
+flattened 16-bit TIFF from PhotoCraft.
+
+Immage shows the new TIFF in the folder and offers **Open** in the activity
+line. Use **Save** in PhotoCraft to update the document. If the TIFF is
+already open in Immage, switch to another photo and back to see the
+updated composite.
+
+When you **Edit Original**, Immage keeps the XMP and mask files. Tone and
+color adjustments reapply to the new composite. If you crop, rotate, or
+resize the canvas in PhotoCraft, check the crop, spots, and masks in Immage.
+AI masks can go stale when the content changes. Redo them as needed.

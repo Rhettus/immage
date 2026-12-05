@@ -1,3 +1,4 @@
+import { editInChoice } from './specs/edit-in-choice.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
 import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
@@ -104,6 +105,7 @@ import { exportTokens, findMissing, healOverlay, keywordSelection } from './spec
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
   'batch-denoise': batchDenoise,
+  'edit-in-choice': editInChoice,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,
   'history-paint': historyPaint,

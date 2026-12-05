@@ -4,7 +4,7 @@
 //! Session handles for cached library rows, never SQLite or darktable IDs.
 //! Only advertised cached rows need a handle; uncached engine IDs pass through.
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 const FIRST_HANDLE: i64 = 1 << 40; // exact in JS, outside darktable's int32 IDs
@@ -22,6 +22,7 @@ pub struct LibraryIds {
     reverse: HashMap<i64, i64>,
     gates: HashMap<String, Arc<Mutex<()>>>,
     active: Option<Photo>,
+    retired_versions: HashSet<Photo>,
 }
 impl LibraryIds {
     pub fn advertise(&mut self, path: &str, version: i64) -> i64 {
@@ -29,6 +30,7 @@ impl LibraryIds {
             path: path.into(),
             version,
         };
+        self.retired_versions.remove(&photo);
         if let Some(id) = self.by_photo.get(&photo) {
             return *id;
         }
@@ -72,6 +74,14 @@ impl LibraryIds {
                 .find(|(_, real)| **real == id)
                 .map(|(photo, _)| photo.clone())
         })
+    }
+
+    pub(crate) fn versions(&self, path: &str) -> Option<Vec<i64>> {
+        let versions: Vec<_> = self.by_photo.keys().chain(self.real.keys())
+            .filter(|photo| photo.path == path && !self.retired_versions.contains(*photo))
+            .map(|photo| photo.version)
+            .collect();
+        (!versions.is_empty()).then_some(versions)
     }
 
     pub(crate) fn active_photo(&self) -> Option<Photo> {
@@ -157,6 +167,9 @@ impl LibraryIds {
                 if let Some(id) = self.real.remove(photo) {
                     self.reverse.remove(&id);
                 }
+                if self.by_photo.contains_key(photo) {
+                    self.retired_versions.insert(photo.clone());
+                }
             }
         }
         affected
@@ -179,6 +192,7 @@ impl LibraryIds {
                             path: path.into(),
                             version: fields.get("version").and_then(Value::as_i64).unwrap_or(0),
                         };
+                        self.retired_versions.remove(&photo);
                         if let Some(old) = self.real.insert(photo.clone(), id) {
                             self.reverse.remove(&old);
                         }

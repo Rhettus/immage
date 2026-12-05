@@ -22,6 +22,9 @@ use crate::library_ids::Photo;
 use crate::typed_export::{ExportItem, ExportOptions};
 use crate::AppState;
 
+mod photo_craft;
+use photo_craft::{copy_to_edit, is_tiff, preflight, writable, PhotoCraftEdit, PhotoCraftError, PhotoCraftPreflight, TiffSource};
+
 pub struct Plugins {
     returns_path: PathBuf,
     // the plugins the user set up (plugins.json). only Rust writes it, and
@@ -425,26 +428,65 @@ pub async fn plugin_launch(state: State<'_, Plugins>, id: String, files: Vec<Str
 
 #[tauri::command]
 #[specta::specta]
+pub async fn plugin_photo_craft_preflight(
+    state: State<'_, AppState>, imgid: i64,
+) -> Result<PhotoCraftPreflight, PhotoCraftError> {
+    let photos = plugin_photos(&state, vec![imgid])?;
+    folders_answering(&photos).await?;
+    let (_, photo) = &photos[0];
+    let versions = state.tagged.known_versions(&photo.path);
+    let photo = photo.clone();
+    tauri::async_runtime::spawn_blocking(move || preflight(&photo, versions))
+        .await.map_err(|e| e.to_string())?
+}
+
+fn route(edit: Option<PhotoCraftEdit>, count: usize) -> Result<PhotoCraftEdit, PhotoCraftError> {
+    let edit = edit.unwrap_or(PhotoCraftEdit::CopyWithAdjustments);
+    match (edit, count) {
+        (_, 0) => Err("Select at least one photo".into()),
+        (PhotoCraftEdit::CopyWithAdjustments, _) | (_, 1) => Ok(edit),
+        _ => Err("Select one local TIFF".into()),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn plugin_photo_craft(
     app: AppHandle, state: State<'_, AppState>, plugins: State<'_, Plugins>,
-    id: String, job: u64, imgids: Vec<i64>,
-) -> Result<String, String> {
+    id: String, job: u64, imgids: Vec<i64>, edit: Option<PhotoCraftEdit>,
+) -> Result<String, PhotoCraftError> {
     let plugin = plugins.ready(&id)?;
     if plugin.kind != "photocraft" {
         return Err("Choose PhotoCraft in Preferences".into());
     }
     let _handoff = Busy::claim(&plugins.photo_craft_busy).ok_or("A PhotoCraft handoff is already running")?;
     let editor = PathBuf::from(plugin.app);
-    let cli = photocraft_cli(&editor)?;
-
+    let edit = route(edit, imgids.len())?;
     let photos = plugin_photos(&state, imgids)?;
     folders_answering(&photos).await?;
     let (_, first) = photos.first().ok_or("Select at least one photo")?;
-    let source = Path::new(&first.path);
+    let source = PathBuf::from(&first.path);
+
+    if edit != PhotoCraftEdit::CopyWithAdjustments {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let tiff = TiffSource::resolve(&source)?;
+            if edit == PhotoCraftEdit::Original {
+                if !writable(&tiff.real) {
+                    return Err(PhotoCraftError::ReadOnly { file: tiff.file });
+                }
+                open_photocraft(&editor, &tiff.real)?;
+                return Ok(source.to_string_lossy().into_owned());
+            }
+            let document = copy_to_edit(&tiff)?;
+            open_photo_craft_copy(&app, &id, &source, &editor, &document)
+        }).await.map_err(|e| e.to_string())?;
+    }
+
+    let cli = photocraft_cli(&editor)?;
     let folder = source.parent().ok_or("The first photo has no folder")?.to_path_buf();
     let name = source.file_stem().ok_or("The first photo has no filename")?.to_string_lossy().into_owned();
     let staging = stack_staging(&folder, ".immage-photocraft-").await?;
-    let rendered = render_plugin_tiffs(app, state, job, &photos, staging.path()).await?;
+    let rendered = render_plugin_tiffs(app.clone(), state, job, &photos, staging.path()).await?;
 
     tauri::async_runtime::spawn_blocking(move || {
         let dimensions = rendered.iter().map(|path| -> Result<_, image::ImageError> {
@@ -454,10 +496,31 @@ pub async fn plugin_photo_craft(
         let stack = build_photocraft_stack(&cli, staging.path(), &rendered, prefer_tiff)?;
         let document = publish_stack(&stack, &folder, &format!("{name}-Edit"))
             .map_err(|e| format!("Could not save the PhotoCraft document: {e}"))?;
-        open_photocraft(&editor, &document)
-            .map_err(|e| format!("Saved {}, but PhotoCraft did not open it: {e}", document.display()))?;
-        Ok(document.to_string_lossy().into_owned())
+        open_photo_craft_copy(&app, &id, &source, &editor, &document)
     }).await.map_err(|e| e.to_string())?
+}
+
+fn record_photo_craft_copy(plugins: &Plugins, id: &str, source: &Path, document: &Path) {
+    // A return can introduce a file the library would not list. PSBs stay out.
+    if is_tiff(document) {
+        if let Err(e) = plugins.record(Return {
+            original: source.to_string_lossy().into_owned(),
+            result: document.to_string_lossy().into_owned(),
+            plugin: id.to_owned(),
+            applied: true,
+        }) {
+            eprintln!("{e}");
+        }
+    }
+}
+
+fn open_photo_craft_copy(
+    app: &AppHandle, id: &str, source: &Path, editor: &Path, document: &Path,
+) -> Result<String, PhotoCraftError> {
+    record_photo_craft_copy(&app.state::<Plugins>(), id, source, document);
+    open_photocraft(editor, document)
+        .map_err(|e| format!("Saved {}, but PhotoCraft did not open it: {e}", document.display()))?;
+    Ok(document.to_string_lossy().into_owned())
 }
 
 // a hand-off's busy flag, cleared when the hand-off ends however it ends
@@ -813,25 +876,15 @@ fn build_photocraft_stack(cli: &Path, staging: &Path, photos: &[String], prefer_
 }
 
 fn publish_stack(stack: &Path, folder: &Path, name: &str) -> std::io::Result<PathBuf> {
-    let extension = stack.extension().unwrap_or_default().to_string_lossy();
-    for n in 0u64.. {
-        let filename = if n == 0 { format!("{name}.{extension}") } else { format!("{name}-{n}.{extension}") };
-        if folder.join(format!("{filename}.xmp")).exists() {
-            continue;
+    photo_craft::publish_named(stack, folder, name, |staged, target| {
+        std::fs::File::create_new(target)?;
+        if let Err(e) = std::fs::rename(staged, target) {
+            let _ = std::fs::remove_file(target);
+            // A failed rename after claiming the path is not a naming collision.
+            return Err(std::io::Error::other(e));
         }
-        let target = folder.join(filename);
-        match std::fs::File::create_new(&target) {
-            Ok(file) => drop(file),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-        if let Err(e) = std::fs::rename(stack, &target) {
-            let _ = std::fs::remove_file(&target);
-            return Err(e);
-        }
-        return Ok(target);
-    }
-    unreachable!()
+        Ok(())
+    })
 }
 
 #[derive(Deserialize, specta::Type)]
@@ -1356,10 +1409,48 @@ mod tests {
     }
 
     #[test]
+    fn raw_and_batch_keep_the_rendered_default() {
+        #[derive(Deserialize)]
+        struct Choice {
+            edit: Option<PhotoCraftEdit>,
+        }
+
+        for args in [json!({}), json!({"edit": null})] {
+            let choice: Choice = serde_json::from_value(args).unwrap();
+            assert!(choice.edit.is_none());
+            for photos in [&["sample.dng"][..], &["sample.dng", "second.tif"][..]] {
+                assert!(matches!(
+                    route(choice.edit, photos.len()),
+                    Ok(PhotoCraftEdit::CopyWithAdjustments)
+                ), "expected a rendered handoff for {photos:?}");
+            }
+        }
+        assert!(route(Some(PhotoCraftEdit::Copy), 2).is_err());
+    }
+
+    #[test]
     fn photocraft_budgets_layers_and_the_full_composite_for_tiff() {
         assert!(photocraft_tiff_fits(vec![(7980, 5320); 5]));
         assert!(!photocraft_tiff_fits(vec![(7980, 5320); 6]));
         assert!(!photocraft_tiff_fits(vec![(20_000, 4_000), (4_000, 20_000)]));
+    }
+
+    #[test]
+    fn only_tiff_results_join_the_library() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let plugins = Plugins::new(dir.join("returns.json"));
+        let source = dir.join("X.tif");
+        let tiff = dir.join("X-Edit.tif");
+        let psb = dir.join("X-Edit.psb");
+        for path in [&source, &tiff, &psb] {
+            std::fs::write(path, []).unwrap();
+        }
+        record_photo_craft_copy(&plugins, "photocraft", &source, &tiff);
+        record_photo_craft_copy(&plugins, "photocraft", &source, &psb);
+        let mut files = vec![tiff.clone(), source.clone()];
+        plugins.beside_originals(&mut files);
+        assert_eq!(files, vec![source, tiff]);
     }
 
     #[test]

@@ -3390,3 +3390,56 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .adjust-na, .adjust-hint { color: var(--text-3); }
 .adjust-map { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .adjust-map kbd { margin-inline-end: 4px; color: var(--accent); font-family: inherit; }
+
+.edit-in-lead { color: var(--text-2); margin: 4px 0 12px; }
+.edit-in-lead strong { color: var(--text); }
+.edit-in-warning {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-inline-start: 3px solid #f5b041;
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text);
+}
+.edit-in-options { display: grid; gap: 6px; padding: 4px; margin: -4px; }
+.edit-in-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--card);
+  cursor: pointer;
+}
+.edit-in-option:has(input:checked) { background: var(--inset); box-shadow: inset 0 0 0 1px var(--accent); }
+.edit-in-option:has(input:disabled) { cursor: default; }
+.edit-in-option input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  inline-size: 17px;
+  block-size: 17px;
+  margin: 2px 0 0;
+  flex: none;
+  border: 1.5px solid var(--text-2);
+  border-radius: 50%;
+  background: transparent;
+  cursor: inherit;
+}
+.edit-in-option input:checked { border-color: var(--accent); }
+.edit-in-option input:checked::before {
+  content: "";
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.edit-in-option input:disabled { opacity: 0.55; }
+.edit-in-option input:focus { outline: none; }
+.edit-in-option span { display: block; min-width: 0; overflow-wrap: anywhere; }
+.edit-in-option span span { color: var(--text-2); font-size: 12px; }
+.edit-in-option:has(input:focus), .edit-in-dialog button:focus-visible {
+  outline: 2px solid var(--focus, #a3a3a3);
+  outline-offset: 2px;
+}
