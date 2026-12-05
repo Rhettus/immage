@@ -133,7 +133,7 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 .segmented.channels .ch-g.active { background: #46a758; color: var(--accent, #fff); }
 .segmented.channels .ch-b.active { background: #3e7bfa; color: var(--accent, #fff); }
 /* Treatment pills (Color / B&W) as seen in the PR #71 frames: bordered choice buttons */
-.choice-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: none; color: var(--text-2); cursor: pointer; }
+.choice-pill { min-height: 27px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-ctl); background: none; color: var(--text-2); cursor: pointer; }
 .choice-pill[aria-pressed="true"] { background: var(--inset); color: var(--text); border-color: var(--focus); }
 
 /* Color swatch (S:847-872 label swatch; S:1347-1349 module swatch) */
@@ -348,10 +348,10 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
 
 /* Preferences sheet (S:2062-2079, 2462-2478) */
-.modal.prefs { width: 760px; max-width: calc(100% - 32px); height: 520px; flex-direction: row; padding: 0; overflow: hidden; }
+.modal.prefs { width: 760px; max-width: calc(100% - 32px); height: 560px; flex-direction: row; padding: 0; overflow: hidden; }
 .prefs-tabs { flex: none; width: 196px; display: flex; flex-direction: column; gap: 2px; padding: 22px 12px; background: var(--window); border-right: 1px solid var(--inset, #262626); }
 .prefs-tabs h2 { margin: 0 8px 18px; font-size: var(--fs-title); font-weight: 700; }
-.prefs-tabs button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-radius: 9px; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.prefs-tabs button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-radius: 9px; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .prefs-tabs button .icon { width: 18px; height: 18px; }
 .prefs-tabs button:hover { background: var(--hover); color: var(--text); }
 .prefs-tabs button.on, .prefs-tabs button[aria-selected="true"] { background: var(--inset); color: var(--text); }
@@ -500,3 +500,34 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .accordion-body { padding: 0 9px 8px; }
 .folder-add { background: transparent; border: 1px dashed var(--border); margin-top: 6px; }
 .thumb-image .pic { display: block; }
+
+/* Preferences theme controls */
+.prefs-frame { width: 100%; display: grid; place-items: center; min-height: 600px; }
+.prefs-frame .modal.prefs { max-height: none; }
+.prefs-tabs button span { line-height: 1.25; }
+.prefs-links { display: flex; gap: 14px; }
+.prefs-links a { color: var(--text-2); text-decoration: none; }
+.prefs-scroll .pref-label { flex-basis: min(42%, 210px); }
+.prefs-scroll .pref-control { gap: 6px; align-items: center; flex-wrap: wrap; }
+.prefs-scroll .pref-card + .pref-card { margin-top: 10px; }
+.theme-prefs { display: grid; gap: 5px; justify-items: end; }
+.pref-swatches, .theme-prefs-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 3px; }
+.pref-swatches button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.theme-prefs-bar .tool { width: 24px; height: 24px; }
+.theme-prefs-bar { font-size: var(--fs-small); color: var(--text-2); }
+
+/* Tour spotlight */
+.tour-demo { position: relative; width: 100%; min-height: 365px; isolation: isolate; background: var(--window); overflow: hidden; border-radius: var(--radius-card); }
+.tour-scene { position: absolute; inset: 8px; display: grid; grid-template-columns: 22% minmax(0,1fr) 23% 38px; gap: 7px; }
+.tour-target { padding: 10px; background: var(--panel); border-radius: var(--radius-card); color: var(--text-2); line-height: 2; }
+.tour-target[data-spot="viewer"] { display: grid; place-items: center; }
+.tour-target .photo-fake { height: auto; aspect-ratio: 3/2; }
+.tour-layer { position: absolute; inset: 0; display: grid; place-items: center; }
+.tour-layer[hidden] { display: none; }
+.tour-spotlight { position: absolute; inset: 8px calc(23% + 60px) 8px calc(22% + 15px); box-shadow: 0 0 0 100vmax #000a; border: 1px solid #fffb; border-radius: var(--radius-card); }
+[data-spotlight="left"] .tour-spotlight { left: 8px; right: calc(78% - 8px); }
+[data-spotlight="right"] .tour-spotlight { left: calc(77% - 45px); right: 52px; }
+[data-spotlight="rail"] .tour-spotlight { left: auto; right: 8px; width: 38px; }
+.tour-card { position: relative; max-width: calc(100% - 32px); }
+.tour-callout { position: absolute; top: -68px; right: -50px; color: #f5cc68; font: italic 20px cursive; transform: rotate(-7deg); }
+.tour-restart { position: relative; margin: 12px; }

@@ -94,6 +94,115 @@ def shell():
         + '<button class="btn" data-reset-scope=".right">Previous</button><output></output></div></div><div class="rail">'+rail+'</div></div></div>'
     )
 
+
+PREF_ICONS = [
+    '<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2"/>',
+    '<path d="M4 18a9 9 0 1 1 16 0m-8-5 4-5"/>',
+    '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 17 6-6 4 4 2-2 4 4"/><circle cx="15" cy="8" r="1"/>',
+    '<path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm13 0v6m-3-3h6"/>',
+    '<path d="M6 18a4 4 0 0 1-1-8 6 6 0 0 1 11-2 5 5 0 0 1 1 10z"/>',
+    '<rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6h.1m0 11h.1M12 6h5m-5 11h5"/>',
+    '<path d="M5 6h5V4a2 2 0 0 1 4 0v2h5v5h-2a2 2 0 0 0 0 4h2v5h-5v-2a2 2 0 0 0-4 0v2H5z"/>',
+    '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
+]
+
+def pref_row(label, control, hint=''):
+    return (f'<div class="pref-row"><div class="pref-label"><span class="pref-label-heading">{label}</span>'
+            f'<span class="pref-hint">{hint}</span></div><div class="pref-control">{control}</div></div>')
+
+def select(label, choices, variant='v-chevron'):
+    return f'<select class="select {variant}" aria-label="{label}">' + ''.join(f'<option>{x}</option>' for x in choices) + '</select>'
+
+def switch(label):
+    return f'<input type="checkbox" class="switch" aria-label="{label}">'
+
+def button(label, message):
+    return f'<button class="btn small" data-demo-message="{message}">{label}</button>'
+
+def pref_card(title, body):
+    return f'<div class="pref-card"><h4>{title}</h4>{body}</div>'
+
+def pref_connection():
+    return ('<form data-demo-form><input class="field" aria-label="Server address" placeholder="Server address">'
+            '<input class="field" type="password" aria-label="API key" placeholder="API key">'
+            '<button class="btn small" type="submit">Test</button>'
+            '<button class="btn small" type="button" data-paste-connection>Paste connection</button><output></output></form>')
+
+def preferences():
+    theme_actions = (
+        '<div class="theme-prefs"><div class="pref-swatches" data-pref-swatches role="group" aria-label="Theme"></div>'
+        '<div class="theme-prefs-bar"><span data-pref-theme-name></span>'
+        + tool('Import theme','⇩','data-demo-message="Select a theme file."')
+        + tool('Export theme','⇧','data-demo-message="Theme export preview."')
+        + tool('Remove theme','×','disabled') + '<output></output></div></div>'
+    )
+    editing = pref_card('Editing', pref_row('Editing mode', segments(['Simple','Advanced'],attrs='aria-label="Editing mode"'), 'Simple sliders or darktable modules.'))
+    workspace = pref_card('Workspace',pref_row('Theme',theme_actions,'Interface colors apply immediately.')
+        + pref_row('Language',select('Language',['System default','English','Deutsch','Français','Español']),'Takes effect when Immage next starts.')
+        + pref_row('Canvas',segments(['Dark','Theme','Light'],attrs='aria-label="Canvas"'),'Background behind the photo.')
+        + pref_row('Overlay color',segments(['Yellow','Red','Blue'],attrs='aria-label="Overlay color"'),'Mask overlay and Heal brush.'))
+    performance = pref_card('Processing',pref_row('Preview quality',segments(['Fast','Balanced','Full'],1,'aria-label="Preview quality"')
+        + '<button class="btn small" data-reset-segments>Reset</button>','Balance detail and update speed.')
+        + pref_row('Performance tuner',button('Tune...','Open Performance tuner in Dialogs.')+'<output></output>')
+        + '<details><summary>Advanced settings</summary>'+pref_row('Cache size','<input type="number" class="field" min="1" value="4" aria-label="Cache size in GB">')+'</details>')
+    plugins = ('<details><summary class="btn small">Add Plugin ⌄</summary><label class="row">Name <input class="field"></label>'
+        '<label class="row">Command <input class="field"></label><button class="btn small" data-demo-message="Plugin settings saved in this example.">Add</button><output></output></details>')
+    tabs = [
+        ('General', '', editing + workspace),
+        ('Performance', 'Control how Immage uses your computer to process photos.', performance),
+        ('New Photos', 'Set starting adjustments for newly imported photos.', pref_card('Defaults',pref_row('Auto apply presets',switch('Auto apply presets')))),
+        ('Modules', 'Choose which modules appear in Advanced adjustments.', pref_card('Module settings',pref_row('Show disabled modules',switch('Show disabled modules')))),
+        ('Immich', 'Connect to Immich to browse and send photos.', pref_card('Connection',pref_connection())),
+        ('Immage Accelerator', 'Connect to your shared photo library.', pref_card('Connection',pref_connection())),
+        ('Plugins', 'Send photos to external editors from Edit In. Returned files appear beside their photo.', pref_card('External editors',plugins)),
+        ('About', 'Immage develops photos with the darktable engine.', pref_card('Version','<p>Immage 0.49.1</p><p>darktable 5.x</p>')),
+    ]
+    nav = []
+    panels = []
+    for i, (title, intro, body) in enumerate(tabs):
+        graphic = f'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">{PREF_ICONS[i]}</svg>'
+        name = 'Immage<br>Accelerator' if title == 'Immage Accelerator' else title
+        nav.append(f'<button role="tab" id="pt{i}" aria-selected="{str(i==0).lower()}" aria-controls="pp{i}">{graphic}<span>{name}</span></button>')
+        lead = f'<p class="prefs-lead">{intro}</p>' if intro else ''
+        panels.append(f'<div id="pp{i}" role="tabpanel" aria-labelledby="pt{i}"{" hidden" if i else ""}>{lead}{body}</div>')
+    links = ''.join(f'<a href="{href}" aria-label="{label}">{glyph}</a>' for href,label,glyph in [
+        ('../README.md','Project guide','◈'),('#coverage','Design system coverage','ⓘ'),('#foundations','Foundations','↗')])
+    return (
+        '<div class="prefs-frame"><div class="modal prefs" role="dialog" aria-labelledby="prefs-title"><nav class="prefs-tabs">'
+        '<h2 id="prefs-title">Preferences</h2><div role="tablist" aria-orientation="vertical">'
+        + ''.join(nav) + '</div><div class="prefs-about"><span>Immage 0.49.1</span><span>darktable 5.x</span>'
+        + '<span>Immage and darktable</span><div class="prefs-links">'+links+'</div></div></nav>'
+        + '<div class="prefs-pane"><div class="prefs-scroll">'+''.join(panels)+'</div>'
+        + '<div class="prefs-foot"><span class="prefs-note">Changes apply as you make them</span>'
+        + '<button class="btn primary" data-demo-message="Preferences applied.">Done</button><output></output></div></div></div></div>'
+    )
+
+TOUR_STEPS = [
+    ('Welcome','Get to know the tools you use to organize and edit photos.','viewer',''),
+    ('Import','Add a folder to start working with your photos.','left',''),
+    ('Library','Browse your folders, find photos, and mark your picks.','left',''),
+    ('Edit','Pick a photo in the filmstrip or grid, then edit with the tools in the rail.','rail','Adjustments · Crop'),
+    ('Advanced modules','Choose Advanced in Preferences to use the darktable module stack.','right',''),
+    ('Send photos out','Export a photo or send it to an external editor.','rail','Export · Edit In'),
+    ('Preferences','Set up Immage for the way you work.','rail',''),
+]
+
+def tour():
+    steps = ''.join(f'<div data-tour-step="{target}"{" hidden" if i else ""}><div class="tour-count">{i+1} of 7</div>'
+                    f'<h3>{title}</h3><p>{body}</p><span class="tour-callout"{" hidden" if not callout else ""}>{callout} ⤵</span></div>'
+                    for i, (title,body,target,callout) in enumerate(TOUR_STEPS))
+    return (
+        '<div class="tour-demo" data-tour><div class="tour-scene" aria-hidden="true">'
+        '<div class="tour-target" data-spot="left">Folders<br>Collections</div><div class="tour-target" data-spot="viewer"><div class="photo-fake dusk"></div></div>'
+        '<div class="tour-target" data-spot="right">Library<br>Find<br>Culling</div><div class="tour-target" data-spot="rail">▥<br>◇<br>⇧<br>⚙</div></div>'
+        '<div class="tour-layer" data-tour-layer data-spotlight="viewer"><div class="tour-spotlight"></div><div class="tour-card">'
+        + steps + '<label class="row check"><input type="checkbox">Don’t show on startup</label><div class="tour-foot">'
+        + '<span class="tour-dots" aria-hidden="true"><span class="on"></span>'+ '<span></span>'*6 + '</span>'
+        + '<button class="btn small" data-tour-action="skip">Skip</button><button class="btn small" data-tour-action="back" disabled>Back</button>'
+        + '<button class="btn small primary" data-tour-action="next">Next</button></div></div></div>'
+        + '<button class="btn small tour-restart" data-tour-action="restart" hidden>Restart tour</button></div>'
+    )
+
 TOK=['window','panel','card','inset','hover','text','text-2','text-3','track','thumb','accent','border','on-accent','focus','error','success','graph-bg','graph-grid']
 sw=''.join(f'<div class="ds-sw"><div class="chip" style="background:var(--{t})"></div><div class="t" data-token="{t}"><b>--{t}</b><span></span></div></div>' for t in TOK)
 fixed=[('x-danger','#ff6b6b','danger, reject'),('x-warn','#f5b041','warn'),('x-note','#d1ad62','note'),('x-good','#7fd18b','good'),('label-red','#e5484d','label'),('label-yellow','#f5c518','label'),('label-green','#46a758','label'),('label-blue','#3e7bfa','label'),('label-purple','#9b5de5','label')]
@@ -118,7 +227,7 @@ C.append(comp('c-switch','Atom','Switch, checkbox, radio','Binary settings (swit
  [ex('Switch, checkbox row, radio group','<input type="checkbox" class="switch" aria-label="Include subfolders"><input type="checkbox" class="switch" checked aria-label="On"><input type="checkbox" class="switch" disabled aria-label="Disabled"><label class="row check"><input type="checkbox"> Don’t show this confirmation again</label><div class="fe-radios" role="radiogroup" aria-label="Rejected" style="width:220px"><button role="radio" aria-checked="true" data-value="hide"><span class="fe-dot"></span><span class="name">Hide rejected</span><span class="count">12</span></button><button role="radio" aria-checked="false"><span class="fe-dot"></span><span class="name">Show rejected</span></button><button role="radio" aria-checked="false"><span class="fe-dot"></span><span class="name">Only rejected</span><span class="count">3</span></button></div>',dcls='on-card')],
  'Use a switch for settings that apply immediately.','Use a switch inside a dialog that needs Done/Cancel.'))
 C.append(comp('c-segmented','Atom','Segmented control and choice pills','2-4 mutually exclusive modes: Simple/Advanced, Smart/Filename, curve channels.',[('Variants','default, <code>.small</code>, channels (R/G/B fills), bordered pills (Color / B&W)'),('A11y','Mixed semantics today: aria-pressed (Find), role=tab (Color zones), none (Prefs) (cleanup #6).'),('Source','styles.css:421-443, 1354-1356; FindPanel.tsx:196')],
- [ex('Click to switch','<div class="segmented small" data-single style="width:150px"><button class="active" aria-pressed="true">Simple</button><button aria-pressed="false">Advanced</button></div><div class="segmented channels" data-single style="width:220px"><button class="active" aria-pressed="true">RGB</button><button class="ch-r" aria-pressed="false">R</button><button class="ch-g" aria-pressed="false">G</button><button class="ch-b" aria-pressed="false">B</button></div><div data-single style="display:flex;gap:6px"><button class="choice-pill" aria-pressed="true">Color</button><button class="choice-pill" aria-pressed="false">B&amp;W</button></div>',dcls='on-card')],
+ [ex('Click to switch','<div class="segmented small" data-single style="width:150px"><button class="active" aria-pressed="true">Simple</button><button aria-pressed="false">Advanced</button></div><div class="segmented channels" data-single style="width:220px"><button class="active" aria-pressed="true">RGB</button><button class="ch-r" aria-pressed="false">R</button><button class="ch-g" aria-pressed="false">G</button><button class="ch-b" aria-pressed="false">B</button></div><div data-single style="display:flex;gap:6px"><button class="choice-pill" aria-pressed="true"><span aria-hidden="true">◉</span> Color</button><button class="choice-pill" aria-pressed="false">B&amp;W</button></div>',dcls='on-card')],
  'Pick one semantic (radio group) and apply it everywhere.','Use segmented controls for actions.'))
 C.append(comp('c-swatch','Atom','Color swatch, tag, badge, kbd','Labels, theme picker, file-type badges and shortcut keys.',[('A11y','Toolbar swatches 15px with 3px margins (spacing exception). Name each color (aria-label).'),('Source','styles.css:847-872, 366, 3154, 631, 1556; library.ts:68')],
  [ex('Swatches and small labels','<span style="display:flex"><button class="swatch" style="background:#e5484d" aria-label="Red" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#f5c518" aria-label="Yellow" data-toggle aria-pressed="true"></button><button class="swatch" style="background:#46a758" aria-label="Green" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#3e7bfa" aria-label="Blue" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#9b5de5" aria-label="Purple" data-toggle aria-pressed="false"></button></span><div class="pref-swatches" role="radiogroup" aria-label="Theme"><button class="swatch" role="radio" aria-checked="true" style="background:#0e0e0e" aria-label="Dark"></button><button class="swatch" role="radio" aria-checked="false" style="background:#171819" aria-label="Graphite"></button><button class="swatch" role="radio" aria-checked="false" style="background:#e5e5e5" aria-label="Light"></button></div><span class="thumb-type">ARW</span><span class="tag">2 edits</span><span class="module-card-tag">1</span><kbd>⌘Z</kbd>',dcls='on-card')],
@@ -154,13 +263,13 @@ C.append(comp('c-dialog','Organism','Dialog','Confirm, choose or configure, bloc
  [ex('Reset Photos confirmation (inferred)','<div class="ds-frame short" style="background:var(--window)"><div style="padding:16px"><button class="btn" data-dialog="dlg1">Reset photo…</button></div><div class="modal-backdrop" id="dlg1" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlg1t" aria-describedby="dlg1d"><div class="modal-head"><h2 id="dlg1t">Reset photo</h2></div><div class="modal-body"><p id="dlg1d">Reset edits on this photo? Its edit history will be discarded and it will return to unedited.</p><label class="row check"><input type="checkbox"> Don’t show this confirmation again</label></div><div class="modal-foot"><button class="btn" data-close="cancel" data-autofocus>Cancel</button><button class="btn danger" data-close="ok">Reset</button></div></div></div></div>','stack')],
  'Default focus to the safe choice for destructive dialogs.','Use "OK"; name the action.'))
 C.append(comp('c-prefs','Organism','Preferences sheet','The app\'s settings, tabbed, applying immediately.',[('Behavior','Vertical tabs; arrows move between tabs here (app tabs are plain buttons, cleanup #6). Done closes.'),('Copy','Footer note "changes apply as you make them".'),('Source','Preferences.tsx:693-705; styles.css:2062-2079, 2462-2478')],
- [ex('Click or arrow through tabs','<div class="ds-frame" style="background:var(--window);display:grid;place-items:center"><div class="modal prefs" role="dialog" aria-label="Preferences"><nav class="prefs-tabs"><h2>Preferences</h2><div role="tablist" aria-orientation="vertical" style="display:flex;flex-direction:column;gap:2px"><button role="tab" aria-selected="true" aria-controls="pp1">'+IC['gear']+'General</button><button role="tab" aria-selected="false" aria-controls="pp2">'+IC['sliders']+'Plugins</button></div><div class="prefs-about"><span>Immage 0.49.1</span><span>darktable 5.x</span></div></nav><div class="prefs-pane"><div class="prefs-scroll"><div id="pp1" role="tabpanel"><div class="pref-card"><h4>Workspace</h4><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Theme</span><span class="pref-hint">interface colors; applies immediately</span></div><div class="pref-control"><select class="select" data-theme-select aria-label="Theme"></select></div></div></div></div><div id="pp2" role="tabpanel" hidden><p class="prefs-lead">Send photos to external editors with right-click › Edit In. Returned files appear beside their photo, ready to edit.</p><div class="pref-card"><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">PhotoCraft</span><span class="pref-hint">Each selected photo opens as an editable layer in a TIFF or PSB beside the first photo.</span></div><div class="pref-control"><input type="checkbox" class="switch" checked aria-label="PhotoCraft"></div></div></div></div></div><div class="prefs-foot"><span class="prefs-note">changes apply as you make them</span><button class="btn primary">Done</button></div></div></div></div>','stack')],
+ [ex('Click or arrow through tabs',preferences(),'stack')],
  'Apply instantly and say so.','Add a second Save button to an instant sheet.'))
 C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip, drawer','Window layout: Library | viewer + filmstrip | Adjustments | rail.',[('Layout','Grid 300 · 8 · 1fr · 8 · 360 (scaled down here), 8px gutters, panels r14 on <code>--window</code>.'),('Behavior','Floating filmstrip drawer slides 0.22s.'),('Source','App.tsx; styles.css:60-88, 590, 753, 1226, 1398')],
  [ex('Editor workspace',shell(),'stack')],
  'Keep the photo the brightest thing on screen.','Add chrome color that competes with the image.'))
 C.append(comp('c-banner','Organism','Update banner and tour card','Non-blocking corner notice; onboarding spotlight card.',[('Source','UpdateBanner.tsx, Tour.tsx; styles.css:1078, 1833-1847')],
- [ex('Banner and tour card','<div class="update-banner"><b>Immage 0.50.0 is available</b><p class="note-plain">Restart to update; the current photo is saved first.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Later</button><button class="btn small on">Update</button></div></div><div class="tour-card"><div class="tour-count">3 of 17</div><h3>Adjustments</h3><p>The familiar develop panels. Drag a slider or scroll over it; double-click resets it.</p><div class="tour-foot"><span class="tour-dots"><span></span><span></span><span class="on"></span><span></span></span><button class="btn small">Back</button><button class="btn small on">Next</button></div></div>',dcls='')],
+ [ex('Seven-step tour',tour(),'stack'), ex('Update banner (inferred)','<div class="update-banner"><b>Immage 0.50.0 is available</b><p class="note-plain">Restart to update; the current photo is saved first.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Later</button><button class="btn small on">Update</button></div></div>',dcls='')],
  'Let the user dismiss and come back later.','Interrupt an edit with a modal update prompt.',seen='inferred from source'))
 P='''<section id="patterns"><h2 class="ds-h2">Patterns</h2><p class="lead">Recurring compositions. Each uses the components above.</p>
 <table class="ds-table"><tr><th>Pattern</th><th>How Immage does it</th><th>Principle</th></tr>

@@ -268,6 +268,56 @@
     if (output) output.value = b.dataset.demoMessage;
   });
 
+  function updatePrefThemes() {
+    $$("[data-pref-swatches] button").forEach(function (button) {
+      button.setAttribute("aria-pressed", String(button.dataset.prefTheme === root.dataset.theme));
+    });
+    var chosen = (window.IMMAGE_THEMES || []).find(function (theme) { return theme.id === root.dataset.theme; });
+    $$("[data-pref-theme-name]").forEach(function (name) { name.textContent = chosen ? chosen.name : ""; });
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    $$("[data-pref-swatches]").forEach(function (group) {
+      (window.IMMAGE_THEMES || []).forEach(function (theme) {
+        var button = doc.createElement("button");
+        button.className = "swatch"; button.type = "button"; button.dataset.prefTheme = theme.id;
+        button.setAttribute("aria-label", theme.name);
+        button.style.background = theme.colors.window;
+        group.appendChild(button);
+      });
+    });
+    updatePrefThemes();
+  });
+  doc.addEventListener("ds:theme", updatePrefThemes);
+  on("click", "[data-pref-theme]", function (e, b) { applyTheme(b.dataset.prefTheme); });
+  on("click", "[data-reset-segments]", function (e, b) {
+    $$("button", b.previousElementSibling)[1].click();
+  });
+  on("submit", "[data-demo-form]", function (e, form) {
+    e.preventDefault();
+    $("output", form).value = $("input", form).value.trim() ? "Connection details entered." : "Enter the server address.";
+  });
+  on("click", "[data-paste-connection]", function (e, b) {
+    var form = b.closest("form");
+    $("input", form).focus();
+    $("output", form).value = "Paste the server address into the address field.";
+  });
+  on("click", "[data-tour-action]", function (e, b) {
+    var tour = b.closest("[data-tour]"), layer = $("[data-tour-layer]", tour), steps = $$("[data-tour-step]", tour);
+    var next = $('[data-tour-action="next"]', tour), back = $('[data-tour-action="back"]', tour);
+    var restart = $('[data-tour-action="restart"]', tour), index = steps.findIndex(function (step) { return !step.hidden; });
+    var action = b.dataset.tourAction;
+    if (action === "skip" || (action === "next" && index === steps.length - 1)) {
+      layer.hidden = true; restart.hidden = false; restart.focus(); return;
+    }
+    index = action === "restart" ? 0 : index + (action === "next" ? 1 : -1);
+    steps.forEach(function (step, i) { step.hidden = i !== index; });
+    $$(".tour-dots span", tour).forEach(function (dot, i) { dot.classList.toggle("on", i === index); });
+    layer.hidden = false; restart.hidden = true; layer.dataset.spotlight = steps[index].dataset.tourStep;
+    next.textContent = index === steps.length - 1 ? "Done" : "Next";
+    back.disabled = index === 0;
+    if (action === "restart" || back.disabled) next.focus();
+  });
+
   /* ---------------- keyword chips ---------------- */
   on("click", ".kw-chip button", function (e, b) { var chips = b.closest(".kw-chips"); b.parentElement.remove(); var f = $(".field", chips.parentElement); if (f) f.focus(); });
   on("keydown", "[data-kw-add]", function (e, f) {
