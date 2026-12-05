@@ -143,6 +143,8 @@ Dialogs and controls change the example state in the browser.
 In the design system, **Current app** shows the captured appearance.
 Choose **Proposed fixes** in the header or Cleanup list to preview contrast,
 focus, and token changes. A banner identifies the preview while it is active.
+Small help and module controls have larger clickable areas in this mode.
+Their icons and spacing stay the same.
 The folder demo includes recommended tree keyboard navigation. Connection
 tests, plugin pickers, and folder actions use sample states.
 In the Advanced example, **Search modules** opens results after two characters.

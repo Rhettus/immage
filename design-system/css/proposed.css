@@ -34,6 +34,26 @@ html.proposed .pref-hint .good { color: var(--success); }
 html.proposed input[type="range"]:not(.temp):not(.tint)::-webkit-slider-runnable-track { background: color-mix(in srgb, var(--text-2) 55%, var(--card)); }
 html.proposed input.switch:not(:checked) { background: color-mix(in srgb, var(--text-2) 45%, var(--card)); }
 
-/* #9 24px minimum targets for the small card icons and the help button */
-html.proposed :is(.module-card-reset, .module-card-menu, .module-power, .advanced-toggle) { min-width: 24px; min-height: 24px; display: grid; place-items: center; }
-html.proposed .pref-help { width: 24px; height: 24px; line-height: 22px; }
+/* #9 Add hit area without resizing the control or its icon. */
+html.proposed :is(.pref-help, .module-card-reset, .module-card-menu, .module-card-fold,
+                  .module-card-head > .switch, .module-power, .advanced-toggle) {
+  position: relative;
+}
+html.proposed :is(.pref-help, .module-card-reset, .module-card-menu, .module-card-fold,
+                  .module-card-head > .switch, .module-power, .advanced-toggle)::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  translate: calc(-50% - var(--target-shift, 0px)) -50%;
+}
+
+/* The phone card has 5px gaps. Shift the invisible targets left to keep them separate. */
+@media (max-width: 460px) {
+  html.proposed .module-card-menu[data-menu$="-family"] { --target-shift: 4.5px; }
+  html.proposed .module-card-menu[data-menu$="-presets"] { --target-shift: 3px; }
+  html.proposed .module-card-reset { --target-shift: 2px; }
+  html.proposed .module-card-menu[data-menu$="-instances"] { --target-shift: 1px; }
+}

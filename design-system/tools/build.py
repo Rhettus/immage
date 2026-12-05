@@ -1181,7 +1181,7 @@ CL=[('Theme the filmstrip and toolbar','Light and Grey recolor the filmstrip and
 ('One semantic for segmented and tab controls','aria-pressed (Find), role=tab (Color zones), nothing (Preferences tabs).','Consistency; predictable assistive tech'),
 ('Keyboard paths for reset and typed values','Double-click reset and double-click value entry have no keyboard equivalent; curve points are not focusable.','Flexibility; WCAG 2.1.1'),
 ('Visible tracks','Slider and switch-off tracks are 1.21:1 against card.','Non-text contrast, WCAG 1.4.11'),
-('24px targets','Module reset/menu icons ≈20px, help "?" 16px, histogram clip 15px.','Target size, WCAG 2.5.8'),
+('24px targets','Proposed fixes expand the hit areas around small module actions and help buttons without resizing them. The histogram clip control remains 15px.','Target size, WCAG 2.5.8'),
 ('Copy style','Title casing mixed ("Module order", "Reset photo" vs "Adjust Capture Time"); 18 straight-quoted vs 12 curly-quoted names; hints lowercase without period vs summaries with period; <code>app.status.presetsSaved</code> = "presets: {error}".','Consistency'),
 ('Off-scale values','14px text ×6 is off the type scale; 13 radius values vs 3 tokens; no spacing tokens; 23 z-index values.','Reduce decisions; a system')]
 cl='<ol class="ds-cleanup">'+''.join(f'<li><h4>{a}</h4><div class="why">{b}</div><span class="prin">{c}</span></li>' for a,b,c in CL)+'</ol>'

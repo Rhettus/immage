@@ -12,7 +12,8 @@ Improvements
   Try the seven-step Film Negative workflow and choose any of the eight
   Preferences themes with the arrow keys. Explore the updated folder tree,
   mask menu, connection panes, and Advanced module stack. Switch between Current app and Proposed
-  fixes to compare the audit styles.
+  fixes to compare the audit styles. The larger help and module targets keep the
+  original icon sizes and spacing.
 
 ## 0.49.1
 
