@@ -569,3 +569,28 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .viewer-error, .thumb-progress { display: flex; flex-wrap: wrap; gap: 8px; padding: 7px 10px; background: var(--window); color: var(--text-2); border-radius: 6px; }
 .viewer-error { border-inline-start: 3px solid var(--error); }
 .thumb-progress progress { accent-color: var(--accent); }
+
+/* Dialog widths and left-aligned footer content */
+.sample-backdrop { position: fixed; z-index: 110; }
+.sample-dialog > output { margin-inline-start: 8px; }
+.modal-foot-left { margin-inline-end: auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--text-2); }
+.modal-foot-left .segmented button { white-space: nowrap; }
+.dialog-checks { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 14px; }
+.shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.shortcut-row[hidden] { display: none; }
+.bundle-preview { min-height: 235px; margin: 8px 0; padding: 12px; background: var(--inset); border-radius: 6px; overflow: auto; }
+.dialog-preview { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: 235px; padding: 15px; background: var(--window); border-radius: 6px; color: var(--text-2); }
+.export-example { display: grid; grid-template-columns: minmax(135px, 17fr) minmax(250px, 38fr) minmax(180px,45fr); min-height: 490px; }
+.export-example > div { padding: 10px; }
+.export-presets { background: var(--window); }
+.export-options .pref-label { flex-basis: 38%; }
+.export-options .accordion-body { overflow: hidden; }
+.export-options .demo-accordion + .demo-accordion { margin-top: 4px; }
+.export-options .segmented button { white-space: nowrap; }
+.order-demo { padding: 0; }
+.order-demo li:not(:has(button)) { background: var(--ui-locked-row, #1a1a1a); color: #a3a3a3; }
+.denoise-example { display: grid; gap: 12px; grid-template-columns: 3fr 2fr; align-items: center; }
+@media (max-width: 800px) {
+  .export-example { grid-template-columns: minmax(0, 1fr); }
+  .denoise-example { grid-template-columns: 1fr; }
+}

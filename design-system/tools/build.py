@@ -428,6 +428,121 @@ PATTERN_EXAMPLES = [
     ('Native file picker','<p>The operating system supplies the native file picker. It is outside the scope of the browser examples.</p>'),
 ]
 
+def dialog(id, title, action, body, *, width='', footer='', head=''):
+    size = f' style="--dialog-width:var(--modal-w-{width})"' if width else ''
+    return (
+        f'<div class="sample-dialog"><button class="btn" data-dialog="{id}">Open {title}</button><output></output>'
+        f'<div class="modal-backdrop sample-backdrop" id="{id}" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="{id}-title"{size}>'
+        f'<div class="modal-head"><h2 id="{id}-title">{title}</h2>{head}</div><div class="modal-body">{body}</div>'
+        '<div class="modal-foot">'
+        + (f'<div class="modal-foot-left">{footer}</div>' if footer else '')
+        + f'<button class="btn" data-close="cancel" data-autofocus>Cancel</button><button class="btn primary" data-close="preview">{action}</button>'
+        '</div></div></div></div>'
+    )
+
+def field(label, value='', kind='text'):
+    return f'<label class="row"><span class="k">{label}</span><input type="{kind}" class="field" value="{value}"></label>'
+
+def preview(label):
+    return f'<div class="dialog-preview"><span class="spinner" aria-hidden="true"></span><span>{label}</span></div>'
+
+def export_dialog():
+    presets = ('Full Size JPEG','Web 2048','Frame with EXIF','Fixed Ratio 4:5')
+    destination = (
+        segments(['Folder','Immich album'],attrs='aria-label="Save to" data-export-destination')
+        + '<div data-export-folder>'+field('Folder','Exports')+check('Inside a new folder')+'</div>'
+        + '<div data-export-album hidden>'+field('Album','Portfolio')+'</div>'
+        + pref_row('If a file exists',select('If a file exists',['Ask me','Overwrite','Skip']))
+        + check('Show in file manager when done')
+    )
+    body = (
+        '<div class="export-example"><div class="export-presets"><h3>Built-in presets</h3>'
+        + ''.join(f'<button class="folder" data-export-preset="{i}">{name}</button>' for i,name in enumerate(presets))
+        + '<h3>My presets</h3><p>Save the current settings as a preset.</p></div>'
+        + '<div class="export-options">'+accordion('ex-destination','Destination',destination,True)
+        + accordion('ex-name','File Name',field('File name','sample-01'))
+        + accordion('ex-format','Format &amp; Size',pref_row('Format',select('Format',['JPEG','TIFF','PNG']))+field('Long edge','2048','number')+sl('Quality',1,100,90,90))
+        + accordion('ex-frame','Frame &amp; Captions',check('Add a frame')+field('Caption'))
+        + accordion('ex-keywords','Keywords',field('Keywords'))
+        + accordion('ex-metadata','Metadata',check('Include metadata',True)+check('Remove serial numbers',True))
+        + '</div>'+preview('Rendering preview…')+'</div>'
+    )
+    return dialog('audit-export','Export','Export photo',body,width='export',
+                  footer=segments(['Current image','All shown (3)'],attrs='aria-label="Export scope"'))
+
+def copy_settings():
+    labels = ('Profile','Treatment','White Balance','Tone','Presence','Tone Curve','HSL / Color','B&W Mix','Color Grading',
+              'Capture Sharpening','Sharpening','Profiled Denoise','Lens Corrections','Transform','Post-Crop Vignetting',
+              'Grain','Crop','Negative','Film Simulation','Look','Advanced modules','Masks')
+    return dialog('audit-copy','Copy Settings','Copy',
+        '<div class="dialog-checks">'+''.join(check(label,i<16) for i,label in enumerate(labels))+'</div>',
+        head='<div class="sample-actions"><button class="btn small" data-check-dialog="all">Check All</button>'
+             '<button class="btn small" data-check-dialog="none">Check None</button></div>')
+
+def keyboard_shortcuts():
+    groups = [
+        ('Library',[('Pick','P'),('Reject','X'),('Culling Preview','F'),('Keywords','K')]),
+        ('Editing',[('Crop','R'),('Undo','⌘ Z'),('Redo','⇧ ⌘ Z')]),
+        ('Viewer',[('Fit','0'),('Actual size','1')])
+    ]
+    items = ''.join(f'<section><h3>{title}</h3>'+''.join(f'<div class="shortcut-row"><span>{label}</span><kbd>{key}</kbd></div>' for label,key in rows)+'</section>' for title,rows in groups)
+    return dialog('audit-shortcuts','Keyboard Shortcuts','Done',
+                  '<input class="field find-field" type="search" aria-label="Search shortcuts" placeholder="Search shortcuts" data-shortcut-search>'+items,width='shortcuts')
+
+def support():
+    names = ('system.json','preferences.json','engine.log')
+    tabs = ''.join(f'<button role="tab" aria-selected="{str(i==0).lower()}" aria-controls="support-{i}">{name}</button>' for i,name in enumerate(names))
+    excerpts = ('{&quot;version&quot;: &quot;0.49.1&quot;, &quot;renderer&quot;: &quot;sample&quot;}',
+                '{&quot;editingMode&quot;: &quot;simple&quot;}', 'Engine ready.')
+    panes = ''.join(f'<pre class="bundle-preview" id="support-{i}" role="tabpanel"{" hidden" if i else ""}>{excerpt}</pre>' for i,excerpt in enumerate(excerpts))
+    return dialog('audit-support','Create Support Bundle','Save...',
+        '<p>Review the diagnostic files before saving. Personal details are replaced in this preview.</p>'
+        + f'<div class="segmented small" role="tablist" aria-label="Diagnostic files">{tabs}</div>'+panes,
+        width='wide',footer=button('Add UI benchmark report...','Sample report added.')+'<output></output>')
+
+def order():
+    names = ('Raw preparation','White Balance','Exposure','Tone Curve','Color Balance RGB','Output Color Profile')
+    return dialog('audit-order','Module Order','Apply',
+        '<p>Adjust the order in which modules process the photo.</p><ol class="order-demo">'
+        + ''.join(f'<li class="shortcut-row"><span>{name}</span>'
+            + ('<span>Locked</span>' if i in (0,5) else f'<div class="sample-actions"><button class="btn small" data-order="up" aria-label="Move {name} up">↑</button>'
+               f'<button class="btn small" data-order="down" aria-label="Move {name} down">↓</button></div>')+'</li>' for i,name in enumerate(names))
+        + '</ol>',width='order')
+
+AUDIT_DIALOGS = [
+    ('Export',export_dialog()),
+    ('Copy Settings',copy_settings()),
+    ('Keyboard Shortcuts',keyboard_shortcuts()),
+    ('Support Bundle',support()),
+    ('Backup',dialog('audit-backup','Back Up','Back Up...',
+        '<p>Choose what to save in the backup file.</p>'
+        + ''.join(f'<div class="shortcut-row">{check(label,True)}<span>{size}</span></div>' for label,size in [
+            ('Preferences &amp; library','3 KB'),('Edit In plugins','2 B'),('Keywords &amp; darktable data','2.4 MB')]),width='backup')),
+    ('Rename',dialog('audit-rename','Rename Photo','Rename',field('Name','sample-01')+
+        check('Keep extension',True)+pref_row('If name exists',select('If name exists',['Ask me','Skip'])),width='rename')),
+    ('Capture Time',dialog('audit-time','Adjust Capture Time','Apply','<p>Adjust capture time for the selected photo.</p>'
+        + segments(['Set date and time','Shift by offset'],attrs='aria-label="Adjustment method" data-time-mode')
+        + '<div data-time-date>'+field('Capture time','2026-02-14T18:12','datetime-local')+'</div>'
+        + '<div data-time-offset hidden>'+field('Offset hours','0','number')+field('Offset minutes','0','number')+'</div>')),
+    ('HDR',dialog('audit-hdr','HDR Merge','Merge','<p>Merge the selected RAW photos into a single HDR image.</p>'
+        +check('Align images',True)+check('Create a new DNG beside the source photos',True),width='hdr')),
+    ('Panorama',dialog('audit-panorama','Panorama Merge','Merge',preview('Preparing preview…')+'<h3>Projection</h3>'
+        + segments(['Auto','Spherical','Cylindrical','Perspective'],attrs='aria-label="Projection"')
+        + check('Auto Crop',True)+'<p>Creates an editable DNG beside the first photo. The source photos are kept.</p>',
+        width='panorama',footer='<span role="status">Preparing preview…</span>',head='<span>5 photos selected</span>')),
+    ('Module Order',order()),
+    ('Performance tuner',dialog('audit-tuner','Performance tuner','Find best preview','<h3>1. Prepare</h3>'
+        '<p>Load a representative RAW with your usual edits.</p><h3>2. Set targets</h3>'
+        + field('Frame rate','30','number')+field('Latency (ms)','80','number')
+        + '<details><summary>Advanced comparisons</summary>'+check('Include draft previews',True)+'</details>'
+        + '<details><summary>Measurements and reports</summary><p>Run the tuner to compare preview settings.</p></details>',width='tuner')),
+    ('Denoise',dialog('audit-denoise','AI Denoise','Denoise','<div class="denoise-example">'+preview('Previewing…')
+        + '<div><p>Drag on the photo to preview another area.</p>'+sl('Amount',0,100,100,100)
+        + '<p>Denoise one RAW photo and save a new DNG beside it.</p></div></div>',width='wide')),
+    ('Film Negative warning',dialog('audit-negative','Film Negative','Continue','<p>Convert this photo from a film negative to a positive? '
+        'Immage will set up the profiles and tools for negative conversion.</p>'+check('Don’t show this confirmation again'))),
+]
+
 P='''<section id="patterns"><h2 class="ds-h2">Patterns</h2><p class="lead">Recurring compositions. Each uses the components above.</p>
 <table class="ds-table"><tr><th>Pattern</th><th>How Immage does it</th><th>Principle</th></tr>
 <tr><td>Expand/collapse</td><td>Panel titles and folds toggle a Collapse body (0.22s); ⌥-click opens one alone. Demo: <a href="#c-panel">Panels</a>.</td><td>Progressive disclosure</td></tr>
@@ -454,6 +569,7 @@ cl='<ol class="ds-cleanup">'+''.join(f'<li><h4>{a}</h4><div class="why">{b}</div
 TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
 TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
 TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
+TOC.insert(TOC.index(('patterns','Patterns')), ('c-captured-dialogs','Captured dialogs'))
 toc=''.join(f'<a href="#{i}" class="{"l1" if not i.startswith("c-") else ""}">{t}</a>' for i,t in TOC)+'<a class="l1" href="prototypes/edit-in-dialog.html">Prototype: Edit In dialog</a>'
 WARN='<article class="ds-comp" id="c-warn"><h3>Warning banner<span class="lvl">Atom</span><span class="seen">new · plan v2</span></h3>\n<p class="purpose">A short, persistent note above a set of choices, for a consequence the user can’t see from the current view (a shared file, a read-only original).</p>\n<dl class="ds-meta">\n<dt>Anatomy</dt><dd>One sentence on <code>--card</code>, 12px <code>--text</code>, a 3px left bar in the warning color.</dd>\n<dt>States</dt><dd>Default only. Hidden when there is no condition to report. Two banners can stack (shared file and read-only together).</dd>\n<dt>Copy</dt><dd>Owner’s shared-file wording: “1 other version uses this file and will change too.” / “{count} other versions use this file and will change too.” Read-only: “{file} is read-only, so it can’t be edited in place.”</dd>\n<dt>A11y</dt><dd>Text is <code>--text</code> on card (16.5:1 in Dark), not <code>--text-3</code>. The bar is not the only cue (WCAG 1.4.1). Include the banner in the dialog’s <code>aria-describedby</code>.</dd>\n<dt>Source</dt><dd>Not in the app yet. Added for the Edit In dialog (plan v2, <code>edit-in-dialog-spec.md</code> §4.3). Warning color is the existing hard-coded <code>#f5b041</code> (<code>--x-warn</code>).</dd>\n</dl>\n<div class="ds-ex "><div class="label">Shared-file and read-only notes</div><div class="demo on-panel col"><div class="warn-banner">2 other versions use this file and will change too.</div><div class="warn-banner">Mountain trail-Edit.tif is read-only, so it can’t be edited in place.</div></div><div class="code"><button class="btn small copy" data-copy="snip-warn1">Copy</button><pre id="snip-warn1"><code>&lt;div class=&quot;warn-banner&quot;&gt;2 other versions use this file and will change too.&lt;/div&gt;&lt;div class=&quot;warn-banner&quot;&gt;Mountain trail-Edit.tif is read-only, so it can’t be edited in place.&lt;/div&gt;</code></pre></div></div>\n<div class="ds-dodont"><div class="do"><b>Do</b>Put the note above the choices, and keep the affected row’s own explanation too.</div><div class="dont"><b>Don\'t</b>Use <code>--text-3</code>, or rely on the amber bar without the sentence.</div></div>\n</article>'
 RADIO='<article class="ds-comp" id="c-radiocard"><h3>Radio card<span class="lvl">Molecule</span><span class="seen">new · plan v2</span></h3>\n<p class="purpose">A full-row radio for a choice that needs a sentence of explanation, used in the Edit In dialog. The whole row is the hit target.</p>\n<dl class="ds-meta">\n<dt>Anatomy</dt><dd>Custom radio dot, bold label, 12px <code>--text-2</code> description, optional disabled reason under the description.</dd>\n<dt>States</dt><dd>Default, hover, checked (filled dot plus 1px inset accent ring on <code>--inset</code>), disabled (label faded, reason stays at full contrast), focus-visible (2px <code>--focus</code> ring, 2px offset).</dd>\n<dt>Behavior</dt><dd>One tab stop for the group; arrows and Space move and check enabled rows; disabled rows are skipped. The checked choice is the dialog’s default action.</dd>\n<dt>Copy</dt><dd>Label is Title Case. Description is one or two sentences that name the file and the consequence. Disabled reason starts with “Not available:”.</dd>\n<dt>A11y</dt><dd>Parent is <code>role="radiogroup"</code> labelled by the lead. Each radio’s <code>aria-describedby</code> points at its description and, when disabled, its reason. Selection is never colour alone. Reason text is not faded (spec §7).</dd>\n<dt>Source</dt><dd>Not in the app yet (the app has Find’s <code>.fe-radios</code> and segmented pills). Added for Edit In (plan v2). Builds on <code>.fe-dot</code>.</dd>\n</dl>\n<div class="ds-ex stack"><div class="label">Checked default, a disabled Original with a visible reason</div><div class="demo on-panel col"><div class="warn-banner">Mountain trail-Edit.tif is read-only, so it can’t be edited in place.</div>\n<div role="radiogroup" aria-labelledby="rc-lead" style="width:100%;max-width:480px">\n<p id="rc-lead" style="margin:0 0 8px;color:var(--text)">How do you want to open <b>Mountain trail-Edit.tif</b>?</p>\n<div class="radio-card" role="radio" aria-checked="true" tabindex="0" aria-describedby="rc-d1">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit a Copy with Immage Adjustments</span>\n  <span class="radio-card-desc" id="rc-d1">Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.</span></span>\n</div>\n<div class="radio-card" role="radio" aria-checked="false" tabindex="-1" aria-describedby="rc-d2">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit a Copy</span>\n  <span class="radio-card-desc" id="rc-d2">Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.</span></span>\n</div>\n<div class="radio-card" role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" aria-describedby="rc-d3 rc-r3">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit Original</span>\n  <span class="radio-card-desc" id="rc-d3">Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made.</span>\n  <span class="radio-card-reason" id="rc-r3">Not available: the file is read-only.</span></span>\n</div>\n</div></div><div class="code"><button class="btn small copy" data-copy="snip-radio1">Copy</button><pre id="snip-radio1"><code>&lt;div class=&quot;warn-banner&quot;&gt;Mountain trail-Edit.tif is read-only, so it can’t be edited in place.&lt;/div&gt;\n&lt;div role=&quot;radiogroup&quot; aria-labelledby=&quot;rc-lead&quot; style=&quot;width:100%;max-width:480px&quot;&gt;\n&lt;p id=&quot;rc-lead&quot; style=&quot;margin:0 0 8px;color:var(--text)&quot;&gt;How do you want to open &lt;b&gt;Mountain trail-Edit.tif&lt;/b&gt;?&lt;/p&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;true&quot; tabindex=&quot;0&quot; aria-describedby=&quot;rc-d1&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit a Copy with Immage Adjustments&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d1&quot;&gt;Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;false&quot; tabindex=&quot;-1&quot; aria-describedby=&quot;rc-d2&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit a Copy&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d2&quot;&gt;Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;false&quot; aria-disabled=&quot;true&quot; tabindex=&quot;-1&quot; aria-describedby=&quot;rc-d3 rc-r3&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit Original&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d3&quot;&gt;Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made.&lt;/span&gt;\n  &lt;span class=&quot;radio-card-reason&quot; id=&quot;rc-r3&quot;&gt;Not available: the file is read-only.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;/div&gt;</code></pre></div></div>\n<div class="ds-dodont"><div class="do"><b>Do</b>Keep the safe default selected when Original is unavailable, and leave the reason readable.</div><div class="dont"><b>Don\'t</b>Preselect Edit Original because the copies are unavailable, or hide the reason in a tooltip.</div></div>\n</article>'
@@ -461,6 +577,7 @@ atoms=''.join(C[:9])+WARN; mols=''.join(C[9:15])+RADIO; orgs=''.join(C[15:])
 mols += ''.join(component(id,'Molecule',title,purpose,demo) for id,title,purpose,demo in AUDIT_MOLECULES)
 orgs += ''.join(component(id,'Organism',title,purpose,demo,label='Example' if id=='c-collections' else 'Try the controls') for id,title,purpose,demo in AUDIT_ORGANISMS)
 P = P.replace('</section>', ''.join(ex(label,demo,'stack') for label,demo in PATTERN_EXAMPLES) + '</section>')
+orgs += comp('c-captured-dialogs','Organism','Captured dialogs','Compare dialog widths, choices, and footer layouts.', [], [ex(label,demo,'stack') for label,demo in AUDIT_DIALOGS], 'Name the action on the primary button.', 'Use one width for every dialog.', seen='seen in audit captures')
 F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead">All values come from <code>app/src/styles.css</code> and <code>themes.ts</code>; see <code>css/tokens.css</code> for line refs. Swatches and ratios update with the theme picker.</p>
 <h3>Theme colors (18 tokens)</h3><div class="ds-swatches">{sw}</div><h3>Hard-coded colors</h3><div class="ds-swatches">{sw2}</div>
 <h3>Contrast (live, WCAG 2.2 AA)</h3><table class="ds-table"><tr><th></th><th>Use</th><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr>{ct}</table>

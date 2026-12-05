@@ -398,6 +398,38 @@
     $("output", b.closest("[data-advanced]")).value = "Added " + b.dataset.addModule + " module.";
   });
 
+  doc.addEventListener("ds:close", function (e) {
+    if (!e.target.classList.contains("sample-backdrop")) return;
+    $("output", e.target.parentElement).value = e.detail.result === "preview" ? "Action confirmed in this demo." : "";
+  });
+  on("click", "[data-check-dialog]", function (e, b) {
+    $$('input[type="checkbox"]', b.closest(".modal")).forEach(function (input) { input.checked = b.dataset.checkDialog === "all"; });
+  });
+  on("input", "[data-shortcut-search]", function (e, input) {
+    var query = input.value.trim().toLowerCase();
+    $$(".shortcut-row", input.closest(".modal")).forEach(function (row) { row.hidden = !row.textContent.toLowerCase().includes(query); });
+  });
+  on("click", "[data-time-mode] button", function (e, b) {
+    var body = b.closest(".modal-body"), offset = b === b.parentElement.lastElementChild;
+    $("[data-time-date]", body).hidden = offset; $("[data-time-offset]", body).hidden = !offset;
+  });
+  on("click", "[data-export-destination] button", function (e, b) {
+    var body = b.closest(".accordion-body"), album = b === b.parentElement.lastElementChild;
+    $("[data-export-folder]", body).hidden = album; $("[data-export-album]", body).hidden = !album;
+  });
+  on("click", "[data-export-preset]", function (e, b) {
+    var dialog = b.closest(".modal"), size = $("#ex-format input[type=number]", dialog);
+    size.value = [0, 2048, 2400, 2400][Number(b.dataset.exportPreset)];
+    var trigger = $('[data-collapse="ex-format"]', dialog); if (trigger.getAttribute("aria-expanded") === "false") trigger.click();
+    $$("[data-export-preset]", dialog).forEach(function (item) { item.setAttribute("aria-pressed", String(item === b)); });
+  });
+  on("click", "[data-order]", function (e, b) {
+    var row = b.closest("li"), other = b.dataset.order === "up" ? row.previousElementSibling : row.nextElementSibling;
+    if (!other || !$("button", other)) return;
+    if (b.dataset.order === "up") other.before(row); else other.after(row);
+    b.focus();
+  });
+
   /* ---------------- keyword chips ---------------- */
   on("click", ".kw-chip button", function (e, b) { var chips = b.closest(".kw-chips"); b.parentElement.remove(); var f = $(".field", chips.parentElement); if (f) f.focus(); });
   on("keydown", "[data-kw-add]", function (e, f) {
