@@ -146,7 +146,8 @@ starts with default settings. To start with defaults on purpose, see
 - **Scroll amount**: appears when scrolling adjusts sliders; sets how far each
   wheel click moves a slider as a percentage of its range.
 - **Open generated photos**: automatically opens HDR merges, panoramas, AI
-  denoise results, positive exports and the first plugin result for editing.
+  denoise results, positive exports and the first result from supported plugins.
+  PhotoCraft TIFFs have an **Open** action that you can use when ready.
 - **Generated positive format**: losslessly compressed DNG (16-bit float,
   default) or TIFF (32-bit float) for **Export to Library** in the Negative
   and Film Simulation panels. The DNG and TIFF buttons beside that button set

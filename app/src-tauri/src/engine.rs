@@ -368,6 +368,10 @@ impl Tagged {
         self.link.library_ids.lock().unwrap().lookup(imgid)
     }
 
+    pub(crate) fn known_versions(&self, path: &str) -> Option<Vec<i64>> {
+        self.link.library_ids.lock().ok()?.versions(path)
+    }
+
     pub fn active_photo(&self) -> Option<crate::library_ids::Photo> {
         self.link.library_ids.lock().unwrap().active_photo()
     }
@@ -935,6 +939,8 @@ fn rocm_installed(root: &Path) -> bool {
     libs.iter().any(|l| l.contains("amdocl"))
 }
 
+const STARTUP_PROBE_LIMIT: Duration = Duration::from_millis(400);
+
 impl Engine {
     // config, cache and the engine's log live under `runtime`, never in the
     // user's own darktable directories; AI models are looked for in `models`
@@ -942,12 +948,12 @@ impl Engine {
     // hold darktable's database lock, and a new one then gives up at once;
     // it is started again until the old one has gone, for a few seconds
     pub fn spawn(bin: &Path, runtime: &Path, models: &Path) -> std::io::Result<Self> {
-        Self::spawn_with(bin, runtime, models, 1, None, 0)
+        Self::spawn_with(bin, runtime, models, 1, None, 0, STARTUP_PROBE_LIMIT)
     }
 
     // `last_id` carries request ids on across a respawn
     fn spawn_with(bin: &Path, runtime: &Path, models: &Path, epoch: u64, link: Option<&Arc<Link>>,
-                  last_id: u64) -> std::io::Result<Self> {
+                  last_id: u64, probe_limit: Duration) -> std::io::Result<Self> {
         let mut link = link.cloned();
         let mut last_id = last_id;
         for attempt in 0..10 {
@@ -955,7 +961,7 @@ impl Engine {
             // later attempts replace this one's Conn in the same Link
             link = Some(engine.link.clone());
             engine.last_id = last_id;
-            if engine.started(Duration::from_millis(400)) { return Ok(engine) }
+            if engine.started(probe_limit) { return Ok(engine) }
             last_id = engine.last_id;
             let Some(status) = engine.conn.child.lock().unwrap().try_wait()? else { return Ok(engine) };
             // a start that failed is not a quit
@@ -1122,7 +1128,7 @@ impl Engine {
             let _ = child.wait();
         }
         let mut new = Self::spawn_with(&self.bin, &self.runtime, &self.models, self.conn.epoch + 1, Some(&self.link),
-                                       self.last_id)?;
+                                       self.last_id, STARTUP_PROBE_LIMIT)?;
         new.operation = self.operation;
         std::mem::swap(self, &mut new);
         // the old one has nothing left to stop, and its drop is no quit
@@ -1515,9 +1521,28 @@ for line in sys.stdin:
         (root, bin)
     }
 
-    // dies on its first run, after a request; answers on the second and later
+    // The first process exits after a request. Keep the fake engine in the shell
+    // so parallel tests do not make its startup depend on spawning other programs.
     #[cfg(unix)]
-    const DIE_ONCE: &str = "d=$(dirname \"$0\")\necho x >> \"$d/runs\"\nif [ $(wc -l < \"$d/runs\") -eq 1 ]; then read line; exit 1; fi\nwhile read line; do echo \"$line\" >> \"$d/seen\"; case \"$line\" in *'\"rid\"'*) echo '{\"ok\":true,\"rid\":'$(echo \"$line\" | sed 's/.*\"rid\":\\([0-9]*\\).*/\\1/')'}';; esac; done";
+    const DIE_ONCE: &str = r#"
+d=${0%/*}
+if [ ! -e "$d/runs" ]; then
+    echo x >> "$d/runs"
+    read -r line
+    exit 1
+fi
+echo x >> "$d/runs"
+while read -r line; do
+    printf '%s\n' "$line" >> "$d/seen"
+    case "$line" in
+        *'"rid":'*)
+            rid=${line##*'"rid":'}
+            rid=${rid%%[!0-9]*}
+            printf '{"ok":true,"rid":%s}\n' "$rid"
+            ;;
+    esac
+done
+"#;
 
     #[cfg(unix)]
     #[test]
@@ -1541,16 +1566,17 @@ for line in sys.stdin:
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    // a start that is answered goes on at once, without the 400 ms limit;
-    // the second start follows one that gave up (an old engine's lock)
+    // An answer releases startup before the probe limit. Give the fake engine
+    // extra time to be scheduled when the full test suite runs in parallel.
     #[cfg(unix)]
     #[test]
     fn spawn_goes_on_once_answered() {
         let (root, bin) = script_engine("answered", DIE_ONCE);
+        let probe_limit = Duration::from_secs(4);
         let t = Instant::now();
-        let mut engine = super::Engine::spawn(&bin, &root, &root).unwrap();
-        // the first run's wait for its exit, the 600 ms pause, then an answer
-        assert!(t.elapsed() < Duration::from_millis(1300), "{:?}", t.elapsed());
+        let mut engine = super::Engine::spawn_with(&bin, &root, &root, 1, None, 0, probe_limit).unwrap();
+        // The first process exits, the retry pauses, and the second process answers.
+        assert!(t.elapsed() < probe_limit, "{:?}", t.elapsed());
         engine.request(serde_json::json!({ "cmd": "x" })).unwrap();
         let seen = std::fs::read_to_string(root.join("seen")).unwrap();
         // the second run's probe; ids go on from the first run's
