@@ -321,6 +321,24 @@
     if (action === "restart" || back.disabled) next.focus();
   });
 
+  on("click", "[data-folder-add]", function (e, b) {
+    var form = b.nextElementSibling;
+    form.hidden = !form.hidden;
+    b.setAttribute("aria-expanded", String(!form.hidden));
+    if (!form.hidden) $("input", form).focus();
+  });
+  on("submit", "[data-folder-form]", function (e, form) {
+    e.preventDefault();
+    var input = $("input", form), name = input.value.trim(), tree = form.parentElement;
+    if (!name) return;
+    var choice = doc.createElement("input"), label = doc.createElement("label");
+    choice.type = "radio"; choice.name = tree.dataset.folderTree;
+    label.className = "folder"; label.append(choice, name);
+    tree.insertBefore(label, form.previousElementSibling);
+    choice.checked = true;
+    form.reset(); form.hidden = true; $("[data-folder-add]", tree).setAttribute("aria-expanded", "false");
+    choice.focus();
+  });
   on("input", "[data-find] input, [data-find] select", function (e, input) {
     var find = input.closest("[data-find]"), query = $("input", find).value.trim().toLowerCase();
     var filters = $$("select", find).map(function (field) { return field.selectedIndex; });
@@ -396,9 +414,9 @@
   });
   on("click", "[data-add-module]", function (e, b) {
     var group = b.closest(".demo-accordion"), list = $(".advanced-module-list", group);
-    if (!list.textContent) list.textContent = b.dataset.addModule + " module (sample entry)";
+    if (!list.textContent) list.textContent = b.dataset.addModule + " (sample entry)";
     b.closest("details").open = false;
-    $("output", b.closest("[data-advanced]")).value = "Added " + b.dataset.addModule + " module.";
+    $("output", b.closest("[data-advanced]")).value = "Added " + b.dataset.addModule + ".";
   });
 
   doc.addEventListener("ds:close", function (e) {

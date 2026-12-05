@@ -70,7 +70,12 @@ def folders(id):
         f'<details><summary>▱ {name}</summary><label class="folder"><input type="radio" name="{id}"> {child}</label></details>'
         for name, child in [('Sample Photos','Landscapes'), ('Samples','Studio')]
     )
-    return rows + '<button class="folder folder-add" data-demo-message="Choose a folder to add.">+ Add folder...</button><output></output>'
+    return (
+        f'<div data-folder-tree="{id}">{rows}<button class="folder folder-add" aria-expanded="false" data-folder-add>+ Add folder...</button>'
+        '<form data-folder-form hidden><label>Folder name <input class="field" required></label>'
+        '<button type="submit" class="btn small">Add</button></form></div>'
+    )
+
 
 def thumb(number, state=''):
     return (
@@ -319,14 +324,14 @@ MASK_GROUPS = [
     ('Ranges', [('◇','Color Range','⌥C'),('☼','Luminance Range','⌥O'),('▤','Parametric',''),('◫','Depth Range','')]),
 ]
 
-def masks():
+def masks(id):
     groups = []
     for name, items in MASK_GROUPS:
         groups.append(f'<div class="menu-label" role="presentation">{name}</div>')
         groups.extend(f'<button class="hinted" role="menuitem" data-mask-type="{label}"><span aria-hidden="true">{glyph}</span>'
                       f'<span class="name">{label}</span><span class="hint">{key}</span></button>' for glyph,label,key in items)
-    return panel('Masks','<div class="mask-picker"><button class="btn small" data-menu="mask-menu" aria-haspopup="menu" aria-expanded="false">'
-        '<span class="mask-add">+</span> Create New Mask</button><div class="context-menu mask-menu" id="mask-menu" role="menu" hidden>'
+    return panel('Masks',f'<div class="mask-picker"><button class="btn small" data-menu="{id}" aria-haspopup="menu" aria-expanded="false">'
+        f'<span class="mask-add">+</span> Create New Mask</button><div class="context-menu mask-menu" id="{id}" role="menu" hidden>'
         + ''.join(groups) + '</div></div><div class="mask-list" data-mask-list></div>')
 
 def find():
@@ -406,11 +411,15 @@ def printing():
         + '<div>'+button('Print...','Print preview ready.')+'<output></output></div>')
 
 def advanced():
-    groups = ('Basic','Tone Curve','HSL / Color','B&W','Color Grading','Detail','Lens Corrections','Transform','Effects','Technical')
+    groups = [
+        ('Basic','Exposure'),('Tone Curve','Tone Equalizer'),('HSL / Color','Color Zones'),
+        ('B&W','Monochrome'),('Color Grading','Color Balance RGB'),('Detail','Diffuse or Sharpen'),
+        ('Lens Corrections','Lens Correction'),('Transform','Rotate and Perspective'),('Effects','Bloom'),('Technical','Raw Black/White Point'),
+    ]
     return panel('Adjustments','<div data-advanced><input class="field find-field" type="search" placeholder="Search modules" aria-label="Search modules">'
         + ''.join(accordion(f'adv{i}',label,'<div class="advanced-module-list"></div><details><summary>+ Add module</summary>'
-            + f'<button class="btn small" data-add-module="{label}">Add {label} module</button></details>',i==0)
-            for i,label in enumerate(groups))+'<output></output></div>')
+            + f'<button class="btn small" data-add-module="{module}">{module}</button></details>',i==0)
+            for i,(label,module) in enumerate(groups))+'<output></output></div>')
 
 HELP = ('<details class="help-example"><summary aria-label="About preview quality">?</summary><div class="help-popover">'
         '<strong>Preview quality</strong><p>Choose how much detail to render while you edit. A smaller preview can improve responsiveness.</p>'
@@ -420,6 +429,8 @@ AUDIT_MOLECULES = [
     ('c-navigator','Navigator','Change the preview zoom.',navigator('nav-demo')),
     ('c-accordion','Accordion with actions','Expand a group or use its separate action.',accordion('acc-demo','Folders',folders('acc-folders'),True,
         tool('Refresh folders','reset','data-demo-message="Folders refreshed."')+'<output></output>')),
+    ('c-folder-tree','Folder tree','Expand a folder, select a child, or add a sample folder.',folders('tree-demo')),
+    ('c-mask-menu','Grouped mask menu','Open the picker and choose from AI, Shapes, or Ranges.',masks('mask-picker-demo')),
     ('c-grid-thumb','Grid thumbnail and rating row','Select a tile or mark it below its thumbnail.',grid()),
     ('c-help-popover','Help popover','Open a short explanation from Preferences.',HELP),
     ('c-pref-actions','Preferences controls','Use a segmented choice, Reset, disclosure, and connection actions.',
@@ -433,7 +444,7 @@ AUDIT_ORGANISMS = [
         '<h4>Preview</h4><details><summary>Culling Preview <kbd>F</kbd></summary><div class="edit-preview"><div class="photo-fake dusk"></div></div></details>'+grid(),True)),
     ('c-metadata','Metadata panel','Read file details and edit descriptive fields.',metadata()),
     ('c-history','History list','Select an edit or return to Original.',history()),
-    ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks()),
+    ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks('mask-menu')),
     ('c-zone','Zone System','Convert the preview to black and white, then adjust zone placement.',zone()),
     ('c-film','Film Simulation and Film Negative','The Film Simulation loading state and Film Negative workflow were captured.',
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'

@@ -108,7 +108,7 @@ body.ds { margin: 0; background: var(--window); color: var(--text); font: var(--
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-#c-masks .demo:has(.mask-menu:not([hidden])) {
+.ds-ex .demo:has(.mask-menu:not([hidden])) {
   min-height: 590px;
   align-content: start;
 }
