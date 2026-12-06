@@ -542,16 +542,32 @@ fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Pa
         }
     }
     let deadline = Instant::now() + Duration::from_secs(70);
-    let mut camera = Camera::connect(address, name, guid, deadline).map_err(|_| "connect")?;
-    let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
-    if !supported_model(&info).map_err(|_| "connect")? {
-        return Err("unsupported");
-    }
-    camera.open_session().map_err(|_| "connect")?;
-    if check_shooting_mode(&mut camera)? {
+    let connect = || {
+        let mut camera = Camera::connect(address, name, guid, deadline).map_err(|_| "connect")?;
+        let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
+        if !supported_model(&info).map_err(|_| "connect")? {
+            return Err("unsupported");
+        }
+        camera.open_session().map_err(|_| "connect")?;
+        Ok((camera, info))
+    };
+    let (mut camera, info) = connect()?;
+    let high_res = check_shooting_mode(&mut camera)?;
+    if let Some(recovery) = recovery {
         let serial = preview::camera_serial(&info).map_err(|_| "unsupported")?;
-        return preview::with_direct_capture(camera, address, serial, name, guid,
-            recovery.ok_or("recovery")?, |camera| high_res::capture(camera, report));
+        let result = preview::with_direct_capture(camera, address, serial, name, guid, recovery,
+            |camera| high_res::capture(camera, high_res, report));
+        // Settings failures precede the shutter and recovery has already
+        // completed. Only then can a single shot fall back to the card.
+        if high_res || !matches!(result, Err("settings")) {
+            return result;
+        }
+        (camera, _) = connect()?;
+        if check_shooting_mode(&mut camera)? {
+            return Err("settings");
+        }
+    } else if high_res {
+        return Err("recovery");
     }
     let before = camera.handles().map_err(|_| "connect")?;
     press_shutter(&mut camera, deadline, Duration::ZERO)?;

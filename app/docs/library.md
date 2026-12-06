@@ -186,8 +186,9 @@ folder on a local drive.
    keeps the last frame visible, and resumes it after capture.
 
 The activity bar at the lower left of the viewer shows when Immage is
-waiting for the camera, transferring a file, or saving the photo. During
-transfer, it shows how much of the current file has arrived. A High Res Shot
+waiting for the camera, transferring a file, or saving the photo. Immage
+starts a direct download as soon as the camera announces the file. Capture
+errors stay visible in the Tethering panel. During transfer, it shows how much of the current file has arrived. A High Res Shot
 can transfer a camera preview and reference frame before the merged RAW.
 
 For a multi-shot RAW, choose **Tripod** or **Handheld** under **High Res Shot**,
@@ -197,7 +198,8 @@ direct transfer. Select **Off** under **High Res Shot** to return to
 single-shot capture.
 
 Immage saves the completed ORF under a unique filename in the original
-destination, and the camera keeps its card copy. Keep watching that folder
+destination. Direct transfer targets the computer, so check the destination
+for your original RAW. Keep watching that folder
 to see the RAW enter the Library. The main photo area briefly shows a review of the
 new capture and then returns to live view or the active photo. Use **Capture review
 duration** to choose 3, 5, or 10 seconds in the session settings or, when
@@ -211,7 +213,7 @@ card to make **Open in Negative** the primary action and keep review open
 until you choose an action. If you switch folders during the shot,
 you can still return to the destination and open the saved RAW. If Immage
 reports an uncertain capture or an unconfirmed release, check the camera
-and card before shooting again. Immage sends each shutter request once.
+and destination folder before shooting again. Immage sends each shutter request once.
 
 The capture path was tested with firmware 1.00 from Linux.
 
@@ -261,8 +263,10 @@ reading when the feed pauses.
 In the Camera card, select **Adjust crop guide** to add a framing rectangle
 to live view. Drag inside the rectangle to move it, or drag an edge or corner
 to resize it. Select **Done adjusting crop** to leave the guide visible
-without the drag handles, or **Clear crop guide** to remove it. Captures
-retain the full image.
+without the drag handles, or **Clear crop guide** to remove it. Immage
+uses the rectangle as an editable crop on new captures and saves the full
+RAW. A named session remembers its crop guide when you resume it. Changing
+the guide affects subsequent shots.
 
 Click a subject in the full live view to select the nearest available
 autofocus point and focus without taking a photo. The rectangle shows the

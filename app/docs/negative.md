@@ -21,10 +21,13 @@ and pick the border. In **Border & Photo Area**, select **Save roll
 calibration**. Immage saves the film type, sampled film base, and input and
 working profile choices with the session.
 
-On a later capture from the same session, choose **Open in Negative**, pick the
-photo area if needed, and select **Apply roll calibration** in **Border &
-Photo Area**. The Negative workflow uses the saved film base and measures the
-photo area from the current RAW. Each frame keeps its own editable conversion.
+Immage automatically converts subsequent Wi-Fi shots in the session using
+the saved film base and profile choices. Set the crop guide in live view to
+define the photo area. Immage uses that area to measure each new frame and
+saves the rectangle as an editable crop on the full RAW. Each frame keeps
+its own editable conversion. For an earlier capture without a conversion,
+open it in Negative from capture review and select **Apply roll calibration**
+in **Border & Photo Area**.
 Keep the camera exposure, white balance, and light source consistent across the
 roll. If the setup changes, sample a new reference border and save its
 calibration. Saving a new calibration leaves earlier conversions as you edited

@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { formatNumber, t } from "./i18n";
+import type { CropRect } from "./CropTool";
 import { settings } from "./settings";
 import { FILM_BW, FILM_COLOR, type RGB } from "./negadoctor";
 
@@ -27,7 +28,7 @@ export type RollCalibration = {
   working: number;
   reference: string;
 };
-export type ShootingSession = Setup & { id: string; name: string; sequence: number; calibration?: RollCalibration };
+export type ShootingSession = Setup & { id: string; name: string; sequence: number; calibration?: RollCalibration; crop?: CropRect | null };
 type Sessions = { active: string | null; saved: ShootingSession[] };
 type Draft = Omit<ShootingSession, "sequence"> & { sequence: string };
 
@@ -89,7 +90,7 @@ export function useShootingSessions() {
   };
   const advance = (entry: ShootingSession, sequence: number) => {
     const { active, saved } = current.current;
-    update({ active, saved: saved.map(item => item === entry ? { ...item, sequence } : item) });
+    update({ active, saved: saved.map(item => item.id === entry.id ? { ...item, sequence: Math.max(item.sequence, sequence) } : item) });
   };
   const active = state.saved.find(entry => entry.id === state.active);
   const [defaultFilmScanning, setDefaultFilmScanning] = useState(() =>
@@ -110,7 +111,12 @@ export function useShootingSessions() {
     if (active !== id || !validCalibration(calibration)) return;
     update({ active, saved: saved.map(entry => entry.id === id ? { ...entry, calibration } : entry) });
   };
-  return { saved: state.saved, active, activate, save, advance, isCurrent, calibrate,
+  const setCrop = (entry: ShootingSession, crop: CropRect | null) => {
+    const { active, saved } = current.current;
+    if (active !== entry.id) return;
+    update({ active, saved: saved.map(item => item.id === entry.id ? { ...item, crop } : item) });
+  };
+  return { saved: state.saved, active, activate, save, advance, isCurrent, calibrate, setCrop,
     filmScanning: active ? active.filmScanning === true : defaultFilmScanning, setFilmScanning };
 }
 

@@ -31,14 +31,15 @@ impl DirectItem {
             (5, b"GPJ.") => CaptureFile::Preview,
             _ => return None,
         };
-        let size = u64::from_le_bytes(data[8..16].try_into().ok()?);
+        // The next word is separate metadata. Handheld captures set it to 1.
+        let size = le32(data, 8).ok()?;
         let handle = le32(data, 16).ok()?;
-        if size == 0 || size > MAX_RAW || handle == 0 {
+        if size == 0 || u64::from(size) > MAX_RAW || handle == 0 {
             return None;
         }
         Some(Self {
             file,
-            size: size as u32,
+            size,
             handle,
         })
     }
@@ -85,6 +86,7 @@ fn read_item(
 
 pub(super) fn capture(
     camera: &mut Camera,
+    high_res: bool,
     report: ReportProgress<'_>,
 ) -> Result<Vec<u8>, &'static str> {
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -100,9 +102,10 @@ pub(super) fn capture(
         (_, false) => return Err("pendingTransfer"),
         _ => return Err("settings"),
     }
-    press_shutter(camera, deadline, Duration::from_millis(80))?;
-    // OM Capture receives an optional JPEG, the single-frame ORI, and the
-    // merged ORF, each announced separately. Retain only the merged RAW.
+    let hold = if high_res { Duration::from_millis(80) } else { Duration::ZERO };
+    press_shutter(camera, deadline, hold)?;
+    // Each file is announced separately. High Res can add a JPEG and an
+    // ORI reference. Retain the ORF from either shooting mode.
     for _ in 0..3 {
         report(CaptureProgress::WaitingForCamera);
         wait_for_item(camera, deadline).map_err(|_| "noRaw")?;
@@ -142,12 +145,27 @@ mod tests {
             DirectItem::parse(&reference).unwrap().file,
             CaptureFile::Reference
         );
-        reference[15] = 1;
+        // Descriptor from a real Handheld High Res transfer.
+        let handheld = [
+            3, 0, 0, 0, b'F', b'R', b'O', b'.', 0xce, 0x47, 0x5b, 0x02,
+            1, 0, 0, 0, 2, 0x7f, 0, 0, 0, 0,
+        ];
+        assert_eq!(DirectItem::parse(&handheld).unwrap().size, 39_536_590);
+        reference[11] = 0xff;
         assert!(DirectItem::parse(&reference).is_none());
     }
 
     #[test]
     fn capture_drains_companions_and_returns_the_combined_raw() {
+        check_transfer(true);
+    }
+
+    #[test]
+    fn single_shot_transfers_the_first_announced_raw() {
+        check_transfer(false);
+    }
+
+    fn check_transfer(high_res: bool) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let deadline = Instant::now() + IO_TIMEOUT;
@@ -189,18 +207,20 @@ mod tests {
             expect(ITEM_INFO, &[], &[]);
             expect(SHUTTER, &[3], &[]);
             expect(SHUTTER, &[6], &[]);
-            for (kind, extension, payload) in [
+            let items = [
                 (5u32, b"GPJ.", &b"jpeg"[..]),
                 (4u32, b"IRO.", &b"reference"[..]),
-                (3u32, b"FRO.", &b"combined-raw"[..]),
-            ] {
+                (3u32, b"FRO.", &b"raw"[..]),
+            ];
+            for &(kind, extension, payload) in &items[if high_res { 0 } else { 2 }..] {
                 events
                     .send(8, &[&ITEM_READY[..], &[0; 16]].concat())
                     .unwrap();
                 let info = [
                     &kind.to_le_bytes()[..],
                     extension,
-                    &(payload.len() as u64).to_le_bytes(),
+                    &(payload.len() as u32).to_le_bytes(),
+                    &1u32.to_le_bytes(),
                     &0x7f02u32.to_le_bytes(),
                     &[0; 2],
                 ]
@@ -217,8 +237,8 @@ mod tests {
         };
         let progress = std::cell::RefCell::new(Vec::new());
         assert_eq!(
-            capture(&mut camera, &|event| progress.borrow_mut().push(event)).unwrap(),
-            b"combined-raw"
+            capture(&mut camera, high_res, &|event| progress.borrow_mut().push(event)).unwrap(),
+            b"raw"
         );
         let files: Vec<_> = progress
             .into_inner()
@@ -232,14 +252,8 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(
-            files,
-            [
-                CaptureFile::Preview,
-                CaptureFile::Reference,
-                CaptureFile::Raw
-            ]
-        );
+        let expected = [CaptureFile::Preview, CaptureFile::Reference, CaptureFile::Raw];
+        assert_eq!(files, expected[if high_res { 0 } else { 2 }..]);
         simulator.join().unwrap();
     }
 }

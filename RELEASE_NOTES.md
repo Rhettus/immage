@@ -22,8 +22,10 @@ Improvements
 - Press J to show shadow and highlight clipping on the live camera feed,
   or click either clipping triangle in the live-view histogram.
 - Set the camera’s white-balance mode in the Tethering Camera card.
-- Adjust a crop guide on the live camera feed to frame the shot while
-  capturing the full image.
+- Apply the live-view crop guide as an editable crop while retaining the
+  full RAW. Saved shooting sessions remember their guide.
+- Reuse a saved roll calibration automatically on subsequent tethered shots.
+  Negative conversion measures each frame within the live-view crop.
 - Click the OM-1 Mark II live feed to select an autofocus point. Magnify the
   selected area to inspect focus and return to the full frame when ready.
 - Select Tripod or Handheld High Res Shot on the OM-1 Mark II and transfer
@@ -38,11 +40,15 @@ Improvements
 
 Performance
 
+- Tethered downloads start when the camera announces a file through direct
+  transfer.
 - Marking photos as imported reuses current file hashes and avoids rereading
   newly marked photos to verify the marks.
 
 Bug fixes
 
+- Handheld High Res RAWs transfer correctly, and capture errors remain
+  visible in Tethering.
 - Tethering displays and sets aperture using the OM-1 Mark II’s actual
   aperture values.
 - Removed the duplicate Culling button from the right rail. Open Culling

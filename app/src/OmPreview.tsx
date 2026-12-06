@@ -105,7 +105,7 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
   </div>;
 }
 
-export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, sessionReviewSeconds, onCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
+export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, sessionReviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
   address: string;
   name: string;
   guid: string;
@@ -113,7 +113,10 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   recoveryCheck: number;
   capturing: boolean;
   sessionReviewSeconds?: number;
-  onCapture: () => Promise<string | undefined>;
+  sessionCrop?: CropRect | null;
+  onSessionCrop?: (rect: CropRect | null) => void;
+  onCapture: (crop: CropRect | null) => Promise<string | undefined>;
+  onPrepareCapture: (filename: string) => Promise<void>;
   images: readonly ImageEntry[];
   onOpenCapture: (photo: ImageEntry, negative: boolean) => void;
   showViewer: () => void;
@@ -136,8 +139,11 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const [magnified, setMagnified] = useState(false);
   const [controlling, setControlling] = useState(false);
   const [controlStatus, setControlStatus] = useState("");
-  const [crop, setCrop] = useState<CropRect | null>(null);
+  const [localCrop, setLocalCrop] = useState<CropRect | null>(null);
   const [editingCrop, setEditingCrop] = useState(false);
+  const crop = editingCrop || sessionCrop === undefined ? localCrop : sessionCrop;
+  const [captureError, setCaptureError] = useState("");
+  const [preparingCapture, setPreparingCapture] = useState(false);
   const [reviewFilename, setReviewFilename] = useState<string>();
   const [lastFilename, setLastFilename] = useState<string>();
   const [defaultSeconds, setDefaultSeconds] = useState(defaultReviewDuration);
@@ -270,7 +276,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   }, [checking, disabled, capturing, running, action, status, start]);
 
   const withPausedPreview = async <T,>(kind: "exposure" | "capture", run: () => Promise<T>) => {
-    if (cameraAction.current || controlPending.current) throw new Error("busy");
+    if (cameraAction.current || controlPending.current) throw new Error(t("app.library.omPreviewBusy"));
     cameraAction.current = true;
     setAction(kind);
     const previewId = session.current;
@@ -295,7 +301,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
           }
           await new Promise<void>(resolve => window.setTimeout(resolve, 65));
         }
-        if (!mounted.current || !resume) throw new Error("preview");
+        if (!mounted.current || !resume) throw new Error(t("app.library.omPreviewFailed"));
       }
       return await run();
     } finally {
@@ -344,23 +350,37 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   };
 
   const capture = async () => {
-    if (cameraAction.current || pending.current || controlPending.current) return;
+    if (cameraAction.current || pending.current || controlPending.current || preparingCapture) return;
+    setPreparingCapture(true);
     dismissReview();
+    setCaptureError("");
     showViewer();
+    if (editingCrop) {
+      setLocalCrop(crop);
+      setEditingCrop(false);
+    }
     try {
-      const filename = await withPausedPreview("capture", onCapture);
+      const filename = await withPausedPreview("capture", () => {
+        const result = onCapture(crop);
+        if (editingCrop) onSessionCrop?.(crop);
+        return result;
+      });
+      if (filename && mounted.current) await onPrepareCapture(filename);
       if (mounted.current && filename) {
         setLastFilename(filename);
         setReviewFilename(filename);
       }
-    } catch {
-      if (mounted.current) setStatus(current => current === "recovery" ? current : "failed");
+    } catch (error) {
+      if (mounted.current) setCaptureError(error instanceof Error ? error.message : t("app.library.omUncertain"));
+    } finally {
+      if (mounted.current) setPreparingCapture(false);
     }
   };
 
   const stop = () => {
     const previewId = session.current;
     if (previewId === null) return;
+    if (editingCrop) onSessionCrop?.(crop);
     setEditingCrop(false);
     setStatus("stopping");
     void commands.stopOmPreview(previewId).catch(() => setStatus("failed"));
@@ -398,12 +418,12 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
         clip={clip} clipMode={clipMode} onClip={onClip} />, histogramHost,
     )}
     {footer && createPortal(
-      <ShutterButton disabled={busy || controlling || needsRecovery || action !== null}
+      <ShutterButton disabled={busy || controlling || needsRecovery || action !== null || preparingCapture}
         capturing={capturing || action === "capture"} onClick={() => void capture()} />, footer,
     )}
     {image && viewer.current && createPortal(
       <PreviewFrame image={image} clip={clip} clipMode={clipMode} crop={magnified ? null : crop}
-        editingCrop={editingCrop && !review} onCrop={setCrop} focusFrame={focusFrame}
+        editingCrop={editingCrop && !review} onCrop={setLocalCrop} focusFrame={focusFrame}
         onFocus={canControl && !magnified && !editingCrop
           ? (x, y) => void controlPreview({ kind: "focus", x, y }) : undefined} />,
       viewer.current,
@@ -414,6 +434,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
         onOpenNegative={() => openReview(review, true)} />,
       viewer.current,
     )}
+    {captureError && <div role="alert">{captureError}</div>}
     {renderCards(<>
       {action === "exposure" && image
         ? <div role="status">{t("app.omExposure.reading")}</div>
@@ -441,13 +462,15 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       </>}
       {image && !magnified && <button type="button" className="btn" disabled={busy || controlling || action !== null || !!review}
         onClick={() => {
-          if (!crop) setCrop({ l: 0.1, t: 0.1, r: 0.9, b: 0.9 });
+          if (editingCrop) onSessionCrop?.(localCrop);
+          else setLocalCrop(crop ?? { l: 0.1, t: 0.1, r: 0.9, b: 0.9 });
           setEditingCrop(!editingCrop);
         }}>
         {t(editingCrop ? "app.tethering.finishCrop" : "app.tethering.editCrop")}
       </button>}
       {crop && <button type="button" className="btn" onClick={() => {
-        setCrop(null);
+        setLocalCrop(null);
+        onSessionCrop?.(null);
         setEditingCrop(false);
       }}>{t("app.tethering.clearCrop")}</button>}
       {needsRecovery && (confirmDiscard

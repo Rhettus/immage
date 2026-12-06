@@ -837,6 +837,8 @@ export default function App() {
   const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
   const omCamera = useOmPairing(tethering);
   const tetherPanel = tethering && rightMode === "tether" && !cropping;
+  const tetherPanelRef = useRef(tetherPanel);
+  tetherPanelRef.current = tetherPanel;
   // Only tools that work with the grid can open alongside it.
   const rightOpen = layout.right && (!grid || rightMode === "print" || tetherPanel);
   // in the grid the right-hand column holds Find, locked in place, in the tools' stead
@@ -3808,7 +3810,9 @@ export default function App() {
     }
   };
 
-  const takeOmPhoto = async () => {
+  const captureEditsKey = (folder: string, filename: string) =>
+    `immage.captureEdits:${folder.replaceAll("\\", "/").replace(/\/+$/, "")}/${filename}`;
+  const takeOmPhoto = async (crop: CropRect | null) => {
     if (omShotInFlight.current || !captureReady || !captureAvailable
       || !captureFolder || folderRef.current !== captureFolder || immichRef.current || folderSourceRef.current) return;
     const entry = shootingSessions.active;
@@ -3826,6 +3830,10 @@ export default function App() {
       const saved = await commands.takeOmPhoto(destination, pairing.address, pairing.name, pairing.guid,
         entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
+      if (crop || entry?.calibration) {
+        settings.set(captureEditsKey(destination, saved.filename), JSON.stringify({ crop, calibration: entry?.calibration }));
+        await settings.flush();
+      }
       setStatus(t("app.library.omSaved", { folder: destination }));
       return saved.filename;
     } catch (error) {
@@ -3848,12 +3856,31 @@ export default function App() {
         sequence: "app.shooting.unavailableSequence",
       };
       if (String(error) === "recovery") setOmRecoveryCheck(check => check + 1);
-      setStatus(t(messages[String(error)] ?? "app.library.omUncertain"));
+      throw new Error(t(messages[String(error)] ?? "app.library.omUncertain"));
     } finally {
       active = false;
       omCaptureProgress.set(null);
       omShotInFlight.current = false;
       setOmShooting(false);
+    }
+  };
+
+  const prepareOmCapture = async (filename: string) => {
+    if (!captureFolder || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
+    const key = captureEditsKey(captureFolder, filename);
+    if (!settings.get(key)) return;
+    const generation = openGen.current;
+    try {
+      const path = `${captureFolder.replace(/[\\/]+$/, "")}/${filename}`;
+      const existing = imagesRef.current.find(image => image.filename === filename && !image.version);
+      const photo = existing ?? (await commands.registerCapture(path, false)).images.find(image => !image.version);
+      if (!photo || generation !== openGen.current || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
+      if (!await openFile(photo.path, photo.imgid, false, undefined, undefined, true)) return;
+      // Publish after saving so capture review can render the edited image.
+      const updated = (await commands.meta(photo.imgid)).image;
+      publishCaptures.current(captureFolder, [updated]);
+    } catch (error) {
+      setStatus(t("app.status.error", { error }));
     }
   };
 
@@ -5125,16 +5152,16 @@ export default function App() {
   const openChain = useRef<Promise<unknown>>(Promise.resolve());
   type RemoteOpen = { previewId: number; resolvePath: () => Promise<string> };
   const openFile = (path: string, imgid: number | null = null, reload = false,
-                    onFirstFrame?: () => void, remote?: RemoteOpen): Promise<boolean> => {
+                    onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
     if (fileKind(path) === "VIDEO") return Promise.resolve(false);
     const gen = ++openGen.current;
     const run = openChain.current.then(() => gen !== openGen.current && !reload
-      ? false : openFileNow(path, imgid, reload, onFirstFrame, remote));
+      ? false : openFileNow(path, imgid, reload, onFirstFrame, remote, keepTethering));
     openChain.current = run.catch(() => false);
     return run;
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
-                             onFirstFrame?: () => void, remote?: RemoteOpen): Promise<boolean> => {
+                             onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
     if (pastingRef.current && !reload) return false;
     const originalId = (path: string) => imgid ?? imagesRef.current.find((i) => i.path === path && !i.copy)?.imgid ?? null;
     const cur = currentRef.current;
@@ -5209,7 +5236,7 @@ export default function App() {
       // a photo opened (not a reload, paste or undo) starts on Adjust with only
       // Basic open; presets stay, for applying one photo after another
       if (reload) setRightMode((m) => (m === "presets" ? m : "adjust"));
-      else { setRightMode("adjust"); setOpenPanels(new Set(["basic"])); }
+      else if (!keepTethering) { setRightMode("adjust"); setOpenPanels(new Set(["basic"])); }
       // a new image opens fitted, as in Lightroom, with both layers cleared
       const zoomAnimation = anim.current;
       if (zoomAnimation.raf !== null) cancelAnimationFrame(zoomAnimation.raf);
@@ -5433,11 +5460,14 @@ export default function App() {
         }
       }
       // and Auto, when Preferences asks for it, once the photo has rendered
-      const autoNew = !s.wasEdited && raw && loadAutoToneNew();
+      const captureKey = captureEditsKey(parentDir(path), baseName(path));
+      const captureEdits = !s.wasEdited && s.raw && !entry.version && settings.get(captureKey);
+      const autoNew = !captureEdits && !s.wasEdited && raw && loadAutoToneNew();
       if (autoNew) base.push({ op: "autotone", name: "auto tone", label: "auto tone", enabled: true });
       setHistoryBase(base);
       setValues({ ...s.values });
-      if (autoNew) void runAutoTone(true);
+      if (captureEdits) await applyCaptureEdits(s, captureKey, captureEdits);
+      else if (autoNew) void runAutoTone(true);
       // and without the noise reduction its model did, the first time it
       // opens, as an undo step
       if (back && denoised && session.current === s) {
@@ -6008,7 +6038,7 @@ export default function App() {
         && currentRef.current?.path === photo.path) {
       setRollFrame(sessionId ? { photo: currentRef.current, sessionId } : null);
       openNegative(true);
-    }
+    } else if (!negative && currentRef.current?.path === photo.path) showRight("adjust", true);
   };
   // what a box holds at negadoctor's input, once the edits ahead of it are in
   const negSample = async (box: [number, number, number, number], stage = "negadoctor"): Promise<Stats> => {
@@ -6073,13 +6103,13 @@ export default function App() {
   // read without them, then the border and the photo area set its params,
   // all one undo step
   const negPicked = async (kind: NegPick, box: [number, number, number, number], swap = false,
-                           calibration?: RollCalibration) => {
+                           calibration?: RollCalibration, captureArea?: [number, number, number, number]) => {
     const s = session.current;
     const photo = currentRef.current;
     setNegPick(null);
     if (!s) return;
     if (kind === "area") { setNegArea(box); setNegNote(null); }
-    const converting = kind === "border" && s.values.neg_on !== 1;
+    const converting = kind === "border" && (s.values.neg_on !== 1 || !!captureArea);
     if (calibration && !converting) return;
     // before the conversion the photo area is only kept, for it
     if (!converting && s.values.neg_on !== 1) return;
@@ -6106,8 +6136,9 @@ export default function App() {
           profiles = [["neg_input_profile", calibration.input], ["neg_working_profile", calibration.working]];
         } else profiles = await negRemembered(s);
         if (session.current !== s) return;
+        const initial = calibration ? { ...PRESETS[film], dmin: calibration.dmin } : PRESETS[film];
         changeMany([...(s.values.sf_on === 1 ? sfOffEntries(s) : []), ...profiles,
-                    ["neg_on", 1], ...toValues(PRESETS[film]), ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
+                    ["neg_on", 1], ...toValues(initial), ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
                     ...(film === FILM_BW || calibration ? [["bw_mode", Number(film === FILM_BW)] as [string, number]] : [])], "Negative conversion");
         offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
       }
@@ -6115,7 +6146,7 @@ export default function App() {
       if (kind === "border") {
         p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await negSample(box));
         if (session.current !== s) return;
-        p = autoArea(p, await negSample(negArea ?? NEG_AREA));
+        p = autoArea(p, await negSample(captureArea ?? negAreaRef.current ?? NEG_AREA));
       } else if (kind === "area") p = autoArea(p, await negSample(box));
       else p = NEG_AUTO[kind as keyof typeof NEG_AUTO](p, await negSample(box));
       if (session.current !== s) return;
@@ -6124,7 +6155,7 @@ export default function App() {
         quietly(() => changeMany(entries));
         // the conversion reads the default area, sprocket holes included, until
         // the photo is cropped or its area picked
-        if (!negAreaRef.current) setNegNote(t("app.negative.cropOrAreaFirst"));
+        if (!captureArea && !negAreaRef.current) setNegNote(t("app.negative.cropOrAreaFirst"));
       } else if (entries.length) changeMany(entries, NEG_PICK_LABELS[kind]);
       if (kind === "border" && !calibration && photo && rollSession) {
         const values = s.values;
@@ -6137,6 +6168,30 @@ export default function App() {
       setNegNote(`${e}`);
     } finally {
       setNegBusy(false);
+    }
+  };
+  const applyCaptureEdits = async (s: Session, key: string, serialized: string) => {
+    try {
+      const { crop, calibration } = JSON.parse(serialized) as { crop: CropRect | null; calibration?: RollCalibration };
+      if (calibration) {
+        const area: [number, number, number, number] = crop ? [crop.l, crop.t, crop.r, crop.b] : NEG_AREA;
+        s.bypass("crop", true);
+        try {
+          await negPicked("border", area, true, calibration, area);
+        } finally {
+          s.bypass("crop", false);
+        }
+      }
+      if (crop) changeMany([
+        ["crop_l", crop.l], ["crop_t", crop.t], ["crop_r", crop.r], ["crop_b", crop.b],
+        ["crop_rd", 0], ["crop_rn", 0],
+      ], "Crop");
+      await s.saveForPreview();
+      settings.remove(key);
+      await settings.flush();
+      if (calibration && s.values.neg_on !== 1) setStatus(t("app.shooting.calibrationProfileMissing"));
+    } catch (error) {
+      setStatus(t("app.status.error", { error }));
     }
   };
   // black and white film is shown in black and white, as Treatment does it
@@ -8773,10 +8828,13 @@ export default function App() {
                   address={omCamera.pairing.address} name={omCamera.pairing.name} guid={omCamera.pairing.guid}
                   recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
                   capturing={omShooting} sessionReviewSeconds={shootingSessions.active?.reviewSeconds}
+                  sessionCrop={shootingSessions.active ? shootingSessions.active.crop ?? null : undefined}
+                  onSessionCrop={shootingSessions.active
+                    ? rect => shootingSessions.setCrop(shootingSessions.active!, rect) : undefined}
                   filmScanning={shootingSessions.filmScanning} histogramHost={tetheringHistogramHost}
                   clip={clipOn} clipMode={scope.clipMode}
                   onClip={end => setClipOn(previous => ({ ...previous, [end]: !previous[end] }))}
-                  footer={tetheringFooter} renderCards={renderTetheringCards} onCapture={takeOmPhoto} images={images}
+                  footer={tetheringFooter} renderCards={renderTetheringCards} onCapture={takeOmPhoto} onPrepareCapture={prepareOmCapture} images={images}
                   onOpenCapture={(photo, negative) => void openTetheredCapture(photo, negative)}
                   showViewer={() => setGrid(false)} viewer={viewer} />
               : renderTetheringCards(null, null)}
