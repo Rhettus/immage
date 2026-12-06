@@ -3,60 +3,6 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
-## Unreleased
-
-Improvements
-
-- In Import, right-click highlighted photos to mark them as imported or clear
-  the mark. Type `{` in folder and file name templates for autocomplete,
-  including Export-style filename and capture date tokens.
-- On Linux, Import automatically mounts supported USB cameras through
-  GVfs/gPhoto2 and lists them as sources.
-- Save and resume Wi-Fi shooting sessions with a destination, filename
-  pattern, next sequence number, and capture review duration. Reuse any saved
-  session as a preset for a new shoot. Numbered captures skip existing files.
-- Tethering uses collapsible Session, Camera, and Capture cards that follow
-  panel focus mode. The round red shutter stays visible while you scroll.
-- Tethering automatically reads exposure settings when the paired camera
-  controls become available.
-- Press J to show shadow and highlight clipping on the live camera feed,
-  or click either clipping triangle in the live-view histogram.
-- Set the camera’s white-balance mode in the Tethering Camera card.
-- Apply the live-view crop guide as an editable crop while retaining the
-  full RAW. Saved shooting sessions remember their guide.
-- Reuse a saved roll calibration automatically on subsequent tethered shots.
-  Negative conversion measures each frame within the live-view crop.
-- Click the OM-1 Mark II live feed to select an autofocus point. Magnify the
-  selected area to inspect focus and return to the full frame when ready.
-- Select Tripod or Handheld High Res Shot on the OM-1 Mark II and transfer
-  the camera’s merged RAW to the watched folder.
-- The lower-left activity bar shows camera capture, per-file transfer
-  progress, and saving during tethered shooting.
-- Tethering automatically restores settings left behind by interrupted live
-  view. Start live view retries recovery if the camera was unavailable.
-- Turn on Film scanning in the Session card to keep capture review open and
-  make Open in Negative its primary action. Reopen the last capture from
-  the Capture card.
-
-Performance
-
-- Tethered downloads start when the camera announces a file through direct
-  transfer.
-- Marking photos as imported reuses current file hashes and avoids rereading
-  newly marked photos to verify the marks.
-
-Bug fixes
-
-- Handheld High Res RAWs transfer correctly, and capture errors remain
-  visible in Tethering.
-- Tethering displays and sets aperture using the OM-1 Mark II’s actual
-  aperture values.
-- Removed the duplicate Culling button from the right rail. Open Culling
-  Preview from the Library grid.
-- Fixed an engine crash when switching between zoom levels or editing a
-  photo that has Lens Corrections on and a module whose Masking (details
-  threshold) is above zero, such as Sharpen.
-
 ## 0.50.0
 
 Improvements
@@ -104,6 +50,43 @@ Improvements
   profiles are left out; Advanced mode still lists every profile), Default for
   Photo names the profile it uses, and the Profiles step suggests linear
   Rec2020 for camera scans.
+- In Import, right-click highlighted photos to mark them as imported or clear
+  the mark. Type `{` in folder and file name templates for autocomplete,
+  including Export-style filename and capture date tokens.
+- On Linux, Import automatically mounts supported USB cameras through
+  GVfs/gPhoto2 and lists them as sources.
+- Save and resume Wi-Fi shooting sessions with a destination, filename
+  pattern, next sequence number, and capture review duration. Reuse any saved
+  session as a preset for a new shoot. Numbered captures skip existing files.
+- Tethering uses collapsible Session, Camera, and Capture cards that follow
+  panel focus mode. The round red shutter stays visible while you scroll.
+- Tethering automatically reads exposure settings when the paired camera
+  controls become available.
+- Press J to show shadow and highlight clipping on the live camera feed,
+  or click either clipping triangle in the live-view histogram.
+- Set the camera’s white-balance mode in the Tethering Camera card.
+- Apply the live-view crop guide as an editable crop while retaining the
+  full RAW. Saved shooting sessions remember their guide.
+- Reuse a saved roll calibration automatically on subsequent tethered shots.
+  Negative conversion measures each frame within the live-view crop.
+- Click the OM-1 Mark II live feed to select an autofocus point. Magnify the
+  selected area to inspect focus and return to the full frame when ready.
+- Select Tripod or Handheld High Res Shot on the OM-1 Mark II and transfer
+  the camera’s merged RAW to the watched folder.
+- The lower-left activity bar shows camera capture, per-file transfer
+  progress, and saving during tethered shooting.
+- Tethering automatically restores settings left behind by interrupted live
+  view. Start live view retries recovery if the camera was unavailable.
+- Turn on Film scanning in the Session card to keep capture review open and
+  make Open in Negative its primary action. Reopen the last capture from
+  the Capture card.
+
+Performance
+
+- Tethered downloads start when the camera announces a file through direct
+  transfer.
+- Marking photos as imported reuses current file hashes and avoids rereading
+  newly marked photos to verify the marks.
 
 Bug fixes
 
@@ -122,6 +105,15 @@ Bug fixes
   a blank tile.
 - The Linux ARM64 AppImage now starts. It used to close at launch with an
   error that its engine could not start.
+- Handheld High Res RAWs transfer correctly, and capture errors remain
+  visible in Tethering.
+- Tethering displays and sets aperture using the OM-1 Mark II’s actual
+  aperture values.
+- Removed the duplicate Culling button from the right rail. Open Culling
+  Preview from the Library grid.
+- Fixed an engine crash when switching between zoom levels or editing a
+  photo that has Lens Corrections on and a module whose Masking (details
+  threshold) is above zero, such as Sharpen.
 
 ## 0.49.1
 
