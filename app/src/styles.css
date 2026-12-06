@@ -2437,6 +2437,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-capture label { display: grid; gap: 3px; }
 .tethering-pref-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .om-capture input { min-inline-size: 0; }
+.shooting-session-form fieldset {
+  display: grid; gap: 8px; min-inline-size: 0; margin: 0; padding: 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-card);
+}
 .om-exposure {
   display: grid; gap: 8px; min-inline-size: 0;
   padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-card);

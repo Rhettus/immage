@@ -3,8 +3,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(crate) fn ready(path: &Path) -> io::Result<bool> {
     let mut file = File::open(path)?;
@@ -18,10 +17,11 @@ pub(crate) fn ready(path: &Path) -> io::Result<bool> {
 
 // The watcher only sees the final .ORF name. An existing capture always wins
 // a name collision, including one created between transfer and publication.
-pub(crate) fn publish(
+pub(crate) fn publish<T>(
     mut staged: tempfile::NamedTempFile,
     expected_size: u64,
-) -> io::Result<PathBuf> {
+    destinations: impl IntoIterator<Item = (PathBuf, T)>,
+) -> io::Result<T> {
     use std::io::Write;
 
     staged.flush()?;
@@ -30,15 +30,16 @@ pub(crate) fn publish(
         return Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete ORF"));
     }
     staged.as_file().sync_all()?;
-    let folder = staged
-        .path()
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing capture folder"))?;
-    let final_path = folder.join(format!("Capture-{}.ORF", uuid::Uuid::new_v4()));
-    staged
-        .persist_noclobber(&final_path)
-        .map_err(|error| error.error)?;
-    Ok(final_path)
+    for (path, result) in destinations {
+        match staged.persist_noclobber(path) {
+            Ok(_) => return Ok(result),
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                staged = error.file;
+            }
+            Err(error) => return Err(error.error),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "no available capture filename"))
 }
 
 // The OM-1 Mark II captures tested with OM Capture store the RAW in a
@@ -103,15 +104,20 @@ mod tests {
         let bytes = example_orf();
         let mut staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
         staged.write_all(&bytes[..47]).unwrap();
-        assert!(publish(staged, 48).is_err());
+        let path = directory.path().join("Capture-0001.ORF");
+        assert!(publish(staged, 48, [(path.clone(), ())]).is_err());
         assert_eq!(directory.path().read_dir().unwrap().count(), 0);
 
         let mut staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
         staged.write_all(&bytes).unwrap();
-        let path = publish(staged, 48).unwrap();
+        std::fs::write(&path, b"existing capture").unwrap();
+        let next = directory.path().join("Capture-0002.ORF");
+        let sequence = publish(staged, 48, [(path.clone(), 1), (next.clone(), 2)]).unwrap();
+        assert_eq!(sequence, 2);
+        assert_eq!(std::fs::read(&path).unwrap(), b"existing capture");
         assert_eq!(path.extension().unwrap(), "ORF");
-        assert_eq!(std::fs::read(path).unwrap(), bytes);
-        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+        assert_eq!(std::fs::read(next).unwrap(), bytes);
+        assert_eq!(directory.path().read_dir().unwrap().count(), 2);
     }
 
     #[test]

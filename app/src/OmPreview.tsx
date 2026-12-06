@@ -3,12 +3,10 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { commands, type OmExposureChange } from "./commands";
 import { t, formatNumber } from "./i18n";
 import type { ImageEntry } from "./library";
-import { settings } from "./settings";
+import { defaultReviewDuration, reviewDurations, saveDefaultReviewDuration } from "./ShootingSessions";
 import { OmExposureControls } from "./OmExposure";
 import { CaptureReview } from "./CaptureReview";
 
-const REVIEW_SECONDS_KEY = "immage.captureReviewSeconds";
-const REVIEW_SECONDS = [3, 5, 10];
 const PREVIEW_STOP_TIMEOUT_MS = 25_000;
 
 const messages: Record<string, string> = {
@@ -22,13 +20,14 @@ const messages: Record<string, string> = {
   settings: "app.library.omSettings",
 };
 
-export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, onCapture, images, onOpenCapture, showViewer, viewer }: {
+export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, sessionReviewSeconds, onCapture, images, onOpenCapture, showViewer, viewer }: {
   address: string;
   name: string;
   guid: string;
   disabled: boolean;
   recoveryCheck: number;
   capturing: boolean;
+  sessionReviewSeconds?: number;
   onCapture: () => Promise<string | undefined>;
   images: readonly ImageEntry[];
   onOpenCapture: (photo: ImageEntry) => void;
@@ -42,10 +41,8 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [image, setImage] = useState<string>();
   const [reviewFilename, setReviewFilename] = useState<string>();
-  const [reviewSeconds, setReviewSeconds] = useState(() => {
-    const value = Number(settings.get(REVIEW_SECONDS_KEY));
-    return REVIEW_SECONDS.includes(value) ? value : 3;
-  });
+  const [defaultSeconds, setDefaultSeconds] = useState(defaultReviewDuration);
+  const reviewSeconds = sessionReviewSeconds ?? defaultSeconds;
   const dismissReview = useCallback(() => setReviewFilename(undefined), []);
   const review = reviewFilename ? images.find(photo => photo.filename === reviewFilename
     && (photo.version ?? 0) === 0) : undefined;
@@ -267,17 +264,17 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       </button>}
     <OmExposureControls disabled={busy || needsRecovery || action !== null}
       busy={action === "exposure"} onUpdate={updateExposure} />
-    <label>{t("app.library.omReviewDuration")}
+    {sessionReviewSeconds === undefined && <label>{t("app.library.omReviewDuration")}
       <select className="field" value={reviewSeconds} onChange={(event) => {
         const seconds = Number(event.target.value);
-        setReviewSeconds(seconds);
-        settings.set(REVIEW_SECONDS_KEY, String(seconds));
+        setDefaultSeconds(seconds);
+        saveDefaultReviewDuration(seconds);
       }}>
-        {REVIEW_SECONDS.map(seconds => <option key={seconds} value={seconds}>
+        {reviewDurations.map(seconds => <option key={seconds} value={seconds}>
           {t("app.library.omReviewSeconds", { seconds: formatNumber(seconds) })}
         </option>)}
       </select>
-    </label>
+    </label>}
     {needsRecovery && (confirmDiscard
       ? <>
         <div>{t("app.library.omPreviewDiscardConfirm")}</div>

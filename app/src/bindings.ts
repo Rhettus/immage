@@ -60,7 +60,7 @@ export const commands = {
 	loadOmPairing: () => __TAURI_INVOKE<OmPairing | null>("load_om_pairing"),
 	saveOmPairing: (pairing: OmPairing | null) => __TAURI_INVOKE<null>("save_om_pairing", { pairing }),
 	omExposure: (address: string, name: string, guid: string, change: OmExposureChange | null) => __TAURI_INVOKE<OmExposure>("om_exposure", { address, name, guid, change }),
-	takeOmPhoto: (folder: string, address: string, name: string, guid: string) => __TAURI_INVOKE<string>("take_om_photo", { folder, address, name, guid }),
+	takeOmPhoto: (folder: string, address: string, name: string, guid: string, naming: CaptureNaming | null) => __TAURI_INVOKE<SavedCapture>("take_om_photo", { folder, address, name, guid, naming }),
 	omPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("om_preview_recovery_pending"),
 	discardOmPreviewRecovery: (address: string, name: string, guid: string) => __TAURI_INVOKE<null>("discard_om_preview_recovery", { address, name, guid }),
 	startOmPreview: (address: string, name: string, guid: string, recover: boolean) => __TAURI_INVOKE<number>("start_om_preview", { address, name, guid, recover }),
@@ -377,6 +377,11 @@ export type BundleFile = {
 export type BundleView = {
 	files: BundleFile[],
 	counts: { [key in string]: number },
+};
+
+export type CaptureNaming = {
+	pattern: string,
+	sequence: number,
 };
 
 export type CaptureTimeEntry = {
@@ -1430,6 +1435,11 @@ export type SampleReply = {
 
 export type SaveReply = {
 	edited: boolean,
+};
+
+export type SavedCapture = {
+	filename: string,
+	nextSequence: number | null,
 };
 
 export type SchemaEnumValue = {

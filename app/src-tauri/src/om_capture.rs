@@ -564,6 +564,44 @@ pub(crate) async fn save_om_pairing(pairing: Option<OmPairing>) -> Result<(), St
 pub(crate) mod preview;
 pub(crate) mod exposure;
 
+const MAX_SEQUENCE: u32 = 999_999_999;
+const SEQUENCE_TOKEN: &str = "{seq}";
+
+#[derive(serde::Deserialize, specta::Type)]
+pub(crate) struct CaptureNaming {
+    pattern: String,
+    sequence: u32,
+}
+
+impl CaptureNaming {
+    fn validate(&self) -> Result<(), &'static str> {
+        let stem = self.pattern.replacen(SEQUENCE_TOKEN, "", 1);
+        if !(1..=MAX_SEQUENCE).contains(&self.sequence)
+            || self.pattern.len() > 120
+            || !self.pattern.contains(SEQUENCE_TOKEN)
+            || !stem.bytes().all(|b| b.is_ascii_alphanumeric() || b" _-".contains(&b))
+            || self.pattern.starts_with(' ')
+        {
+            return Err("naming");
+        }
+        Ok(())
+    }
+
+    fn filenames(&self) -> impl Iterator<Item = (String, Option<u32>)> + '_ {
+        (self.sequence..=MAX_SEQUENCE).take(10_000).map(|sequence| {
+            let stem = self.pattern.replace(SEQUENCE_TOKEN, &format!("{sequence:04}"));
+            (format!("{stem}.ORF"), Some(sequence + 1))
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SavedCapture {
+    filename: String,
+    next_sequence: Option<u32>,
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn take_om_photo(
@@ -572,7 +610,8 @@ pub(crate) async fn take_om_photo(
     address: String,
     name: String,
     guid: String,
-) -> Result<String, String> {
+    naming: Option<CaptureNaming>,
+) -> Result<SavedCapture, String> {
     let (address, identity) = connection_settings(&address, &name, &guid)?;
     let recovery = preview::recovery_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -586,14 +625,7 @@ pub(crate) async fn take_om_photo(
         {
             return Err("destination");
         }
-        let saved = shoot(address, &name, identity, &folder, Some(&recovery))?;
-        // The watch lists entries under the selected folder, which can be an
-        // alias of the canonical destination. Return only the generated name.
-        saved
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map(str::to_owned)
-            .ok_or("save")
+        shoot(address, &name, identity, &folder, Some(&recovery), naming.as_ref())
     })
     .await
     .map_err(|_| "uncertain")?
@@ -606,14 +638,32 @@ fn shoot(
     guid: [u8; 16],
     folder: &Path,
     recovery: Option<&Path>,
-) -> Result<PathBuf, &'static str> {
+    naming: Option<&CaptureNaming>,
+) -> Result<SavedCapture, &'static str> {
+    if let Some(naming) = naming {
+        naming.validate()?;
+    }
+    let mut destinations = naming.into_iter().flat_map(CaptureNaming::filenames)
+        .chain(naming.is_none().then(|| (format!("Capture-{}.ORF", uuid::Uuid::new_v4()), None)))
+        .map(|(filename, next_sequence)| (folder.join(&filename), SavedCapture { filename, next_sequence }));
+    // Check for an available name before firing. Publication still uses
+    // no-clobber because a file can arrive while the camera is transferring.
+    let first = loop {
+        let candidate = destinations.next().ok_or("sequence")?;
+        match candidate.0.symlink_metadata() {
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break candidate,
+            Err(_) => return Err("destination"),
+        }
+    };
     let mut staged = tempfile::Builder::new()
         .suffix(".orf.part")
         .tempfile_in(folder)
         .map_err(|_| "destination")?;
     let data = capture(address, name, guid, recovery)?;
     staged.write_all(&data).map_err(|_| "save")?;
-    crate::capture_orf::publish(staged, data.len() as u64).map_err(|_| "save")
+    crate::capture_orf::publish(staged, data.len() as u64, std::iter::once(first).chain(destinations))
+        .map_err(|_| "save")
 }
 
 #[cfg(test)]
@@ -730,7 +780,12 @@ mod tests {
             }
         });
         let directory = tempfile::tempdir().unwrap();
-        let result = shoot(address, "Immage test", [0; 16], directory.path(), None);
+        let naming = CaptureNaming { pattern: "Studio-{seq}".into(), sequence: 7 };
+        let existing = directory.path().join("Studio-0007.ORF");
+        if !jpeg_only && !second_raw {
+            std::fs::write(&existing, b"original RAW").unwrap();
+        }
+        let result = shoot(address, "Immage test", [0; 16], directory.path(), None, Some(&naming));
         simulator.join().unwrap();
         if jpeg_only {
             assert_eq!(result, Err("rawDisabled"));
@@ -739,8 +794,12 @@ mod tests {
             assert_eq!(result, Err("ambiguous"));
             assert_eq!(directory.path().read_dir().unwrap().count(), 0);
         } else {
-            assert_eq!(std::fs::read(result.unwrap()).unwrap(), raw);
-            assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+            let result = result.unwrap();
+            assert_eq!(result.filename, "Studio-0008.ORF");
+            assert_eq!(result.next_sequence, Some(9));
+            assert_eq!(std::fs::read(directory.path().join(result.filename)).unwrap(), raw);
+            assert_eq!(std::fs::read(existing).unwrap(), b"original RAW");
+            assert_eq!(directory.path().read_dir().unwrap().count(), 2);
         }
     }
 

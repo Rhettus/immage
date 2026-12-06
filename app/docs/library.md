@@ -140,7 +140,7 @@ original files in the folder and keeps your current photo and selection.
 
 The watch checks the open folder only. Files already present when the watch
 starts, JPEGs, and subfolders are outside the watch. Click **Stop capture
-watch**, switch folders, or open search results to end the session. An import
+watch**, switch folders, or open search results to stop watching. An import
 already in progress can finish in the catalog. This feature is available for
 folders opened from the filesystem.
 
@@ -175,7 +175,8 @@ Immage saves the completed ORF under a unique filename in the original
 destination, and the camera keeps its card copy. Keep watching that folder
 to see the RAW enter the Library. The main photo area briefly shows a review of the
 new capture and then returns to live view or the active photo. Use **Capture review
-duration** to choose 3, 5, or 10 seconds. During review, **Hold review**
+duration** to choose 3, 5, or 10 seconds in the session settings or, when
+shooting without a saved session, in the camera controls. During review, **Hold review**
 keeps the capture visible, **Resume timer** restarts the countdown,
 **Dismiss review** returns to the previous view, and **Open in editor**
 stops live view and opens the captured RAW for editing. If you switch folders during the shot,
@@ -184,6 +185,29 @@ reports an uncertain capture or an unconfirmed release, check the camera
 and card before shooting again. Immage sends each shutter request once.
 
 The capture path was tested with firmware 1.00 from Linux.
+
+### Saving and resuming shooting sessions
+
+In the **Tethering** panel, select **New session**, name the shoot, and
+choose a writable local **Destination**. Set the **Filename pattern**,
+**Next sequence**, and **Capture review duration**, then select **Save and
+resume**. Immage opens the destination and starts watching for captures.
+Pair the camera in **Preferences → Tethering** to take Wi-Fi photos.
+
+Use one `{seq}` token in the pattern. Apart from the token, the pattern
+accepts letters A–Z, digits, spaces, hyphens, and underscores. Immage adds
+`.ORF`. A pattern of `Studio-{seq}` starting at 1 produces
+`Studio-0001.ORF`. Immage skips occupied filenames and advances the
+sequence after saving the RAW. Starting again with an earlier sequence
+also skips existing files.
+
+After restarting Immage, open **Tethering**, select the saved session,
+and choose **Resume session**. **Edit session** changes its settings.
+**Use as preset** copies the destination, pattern, and review duration into
+a new named session with its own sequence starting at 1. **Close session**
+stops the watch and keeps the session available to resume. The pattern
+and sequence apply to Wi-Fi captures taken in Immage. Files delivered
+by OM Capture keep their original names.
 
 ### Using OM-1 Mark II live view over Wi-Fi
 

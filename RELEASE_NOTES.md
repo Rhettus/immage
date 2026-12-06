@@ -12,6 +12,9 @@ Improvements
   including Export-style filename and capture date tokens.
 - On Linux, USB cameras mounted through GVfs/gPhoto2 now appear in the
   Import source list.
+- Save and resume Wi-Fi shooting sessions with a destination, filename
+  pattern, next sequence number, and capture review duration. Reuse any saved
+  session as a preset for a new shoot. Numbered captures skip existing files.
 
 ## 0.50.0
 

@@ -112,6 +112,14 @@ D-Bus session and keychain, saves synthetic pairing values through the
 Tethering tab, and restarts Immage to check that it reloads and forgets
 them. It also checks the preference and rail button. No camera is needed.
 
+## Shooting sessions case
+
+Run `--case shooting-sessions` on its own. The case saves a named session
+with the copied fixture's folder as its destination, restarts Immage,
+resumes the watch, and checks the restored settings and the original
+fixture's contents. It also checks that using a saved session as a preset
+copies the setup and starts a new sequence. No camera is needed.
+
 ## OM Capture folder watch case
 
 The case enables **Experimental tethering** under **Preferences → Tethering**

@@ -166,6 +166,7 @@ import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
 import { commands, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
 import { OmPreview } from "./OmPreview";
 import { useOmPairing } from "./TetheringPrefs";
+import { ShootingSessions, useShootingSessions, type ShootingSession } from "./ShootingSessions";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
 
@@ -3529,6 +3530,8 @@ export default function App() {
   const pendingDeletes = useRef(new Set<(image: ImageEntry) => boolean>());
   const folderEdits = useRef(new Set<FolderEdits<ImageEntry>>());
   const activeFolderRead = useRef<{ dir: string; edits: FolderEdits<ImageEntry> } | null>(null);
+  const shootingSessions = useShootingSessions();
+  const [resumingShooting, setResumingShooting] = useState(false);
   const [captureFolder, setCaptureFolder] = useState<string | null>(null);
   const [captureReady, setCaptureReady] = useState(false);
   const capturePollInFlight = useRef(false);
@@ -3786,9 +3789,28 @@ export default function App() {
     };
   }, [captureFolder, folder, captureAvailable]);
 
+  const resumeShooting = async (entry: ShootingSession) => {
+    shootingSessions.activate(entry);
+    if (captureReady && captureFolder === entry.destination && folder === entry.destination && captureAvailable) return;
+    setCaptureReady(false);
+    setCaptureFolder(null);
+    setResumingShooting(true);
+    try {
+      const listed = folder !== entry.destination || !captureAvailable
+        ? await showFolder(entry.destination) : [];
+      if (listed && folderRef.current === entry.destination && !immichRef.current && !folderSourceRef.current) {
+        setCaptureFolder(entry.destination);
+      }
+    } finally {
+      setResumingShooting(false);
+    }
+  };
+
   const takeOmPhoto = async () => {
     if (omShotInFlight.current || !captureReady || !captureAvailable
-      || !captureFolder || folder !== captureFolder) return;
+      || !captureFolder || folderRef.current !== captureFolder || immichRef.current || folderSourceRef.current) return;
+    const entry = shootingSessions.active;
+    if (!shootingSessions.isCurrent(entry) || (entry && entry.destination !== captureFolder)) return;
     const pairing = omCamera.pairing;
     if (!pairing) return;
     const destination = captureFolder;
@@ -3796,9 +3818,11 @@ export default function App() {
     setOmShooting(true);
     setStatus(t("app.library.omTakingPhoto"));
     try {
-      const filename = await commands.takeOmPhoto(destination, pairing.address, pairing.name, pairing.guid);
+      const saved = await commands.takeOmPhoto(destination, pairing.address, pairing.name, pairing.guid,
+        entry ? { pattern: entry.pattern, sequence: entry.sequence } : null);
+      if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
       setStatus(t("app.library.omSaved", { folder: destination }));
-      return filename;
+      return saved.filename;
     } catch (error) {
       const messages: Record<string, string> = {
         busy: "app.library.omPreviewBusy",
@@ -3814,6 +3838,8 @@ export default function App() {
         ambiguous: "app.library.omAmbiguous",
         releaseUnconfirmed: "app.library.omReleaseUnconfirmed",
         save: "app.library.omSaveFailed",
+        naming: "app.shooting.invalidNaming",
+        sequence: "app.shooting.unavailableSequence",
       };
       if (String(error) === "recovery") setOmRecoveryCheck(check => check + 1);
       setStatus(t(messages[String(error)] ?? "app.library.omUncertain"));
@@ -8636,8 +8662,16 @@ export default function App() {
         <div className="panels" data-tour="panels" ref={panelsRef}
              onScroll={(e) => panelScroll.current.set(shownKey.current, e.currentTarget.scrollTop)}>
           {tetherPanel && <div className="om-capture">
+            <ShootingSessions sessions={shootingSessions} folder={folder}
+              busy={omShooting || resumingShooting} onResume={entry => void resumeShooting(entry)}
+              onClose={() => {
+                shootingSessions.activate(null);
+                setCaptureReady(false);
+                setCaptureFolder(null);
+              }} />
             {folder && captureAvailable ? <>
-              <button className="btn" data-capture-watch
+              {(!shootingSessions.active || shootingSessions.active.destination === folder) && <button className="btn" data-capture-watch
+                disabled={omShooting || resumingShooting}
                 aria-label={t(captureFolder ? "app.library.stopCaptureWatch" : "app.library.watchCaptures")}
                 onClick={() => {
                   setCaptureReady(false);
@@ -8646,13 +8680,14 @@ export default function App() {
                 {t(captureFolder
                   ? captureReady ? "app.library.stopCaptureWatch" : "app.library.startingCaptureWatch"
                   : "app.library.watchCaptures")}
-              </button>
-              {rightOpen && captureFolder === folder && captureReady && <>
+              </button>}
+              {rightOpen && captureFolder === folder && captureReady
+                && (!shootingSessions.active || shootingSessions.active.destination === folder) && <>
                 <h3>{t("app.library.omCamera")}</h3>
-                {omCamera.pairing && <OmPreview key={JSON.stringify([captureFolder, omCamera.pairing])}
+                {omCamera.pairing && <OmPreview key={JSON.stringify([captureFolder, omCamera.pairing, shootingSessions.active?.id])}
                   address={omCamera.pairing.address} name={omCamera.pairing.name} guid={omCamera.pairing.guid}
                   recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
-                  capturing={omShooting} onCapture={takeOmPhoto} images={images}
+                  capturing={omShooting} sessionReviewSeconds={shootingSessions.active?.reviewSeconds} onCapture={takeOmPhoto} images={images}
                   onOpenCapture={(photo) => void openEntry(photo)}
                   showViewer={() => setGrid(false)} viewer={viewer} />}
               </>}

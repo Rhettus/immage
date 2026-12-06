@@ -737,7 +737,8 @@ icon on the right rail. Enter the camera address, paired computer name,
 and PTP/IP GUID here. **Save pairing** stores them in the system keychain.
 **Use for this session** applies the entered values until Immage quits.
 **Forget pairing** clears the saved and active values. Turning off
-experimental tethering keeps the saved pairing available for later.
+experimental tethering keeps the saved pairing available for later. Create
+and resume shooting sessions from the camera panel on the right rail.
 [Tethering guide](library.md#experimental-tethering)
 
 ## Immich
