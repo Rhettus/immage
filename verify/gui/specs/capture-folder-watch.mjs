@@ -45,7 +45,8 @@ export async function captureFolderWatch(t) {
     const fields = [process.env.IMMAGE_CAMERA_ADDRESS, process.env.IMMAGE_CAMERA_NAME,
       process.env.IMMAGE_CAMERA_GUID];
     if (!fields.every(Boolean)) throw new Blocked('Paired camera details are required');
-    await click(t, '.om-capture [data-om-preferences]');
+    await click(t, 'button[data-tour="prefs"]');
+    await textButton(t, ".prefs-tabs", "Tethering");
     const labels = ["Camera IPv4 address", "Paired computer name", "Paired PTP/IP GUID (32 hex digits)"];
     for (const [index, value] of fields.entries()) {
       const field = `.prefs input[aria-label="${labels[index]}"]:not(:disabled)`;

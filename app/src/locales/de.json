@@ -4526,7 +4526,6 @@
   "app.library.captureWatchFailed": "Der Aufnahmeordner konnte nicht überwacht werden. Prüfe, ob er verfügbar ist, und versuche es erneut.",
   "app.rail.tethering": "Tethering",
   "prefs.tab.tethering": "Tethering",
-  "prefs.tethering.open": "Tethering-Einstellungen",
   "prefs.tethering.pairing": "WLAN-Kopplung",
   "prefs.tethering.keychainHint": "Speichere die Kopplung im Schlüsselbund des Systems.",
   "prefs.tethering.save": "Kopplung speichern",

@@ -4526,7 +4526,6 @@
   "app.library.captureWatchFailed": "No se pudo vigilar la carpeta de capturas. Comprueba que esté disponible y vuelve a intentarlo.",
   "app.rail.tethering": "Captura conectada",
   "prefs.tab.tethering": "Captura conectada",
-  "prefs.tethering.open": "Preferencias de captura conectada",
   "prefs.tethering.pairing": "Emparejamiento Wi-Fi",
   "prefs.tethering.keychainHint": "Guarda el emparejamiento en el llavero del sistema.",
   "prefs.tethering.save": "Guardar emparejamiento",

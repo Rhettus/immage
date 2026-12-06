@@ -4526,7 +4526,6 @@
   "app.library.captureWatchFailed": "Could not watch the capture folder. Check that it is available and try again.",
   "app.rail.tethering": "Tethering",
   "prefs.tab.tethering": "Tethering",
-  "prefs.tethering.open": "Tethering Preferences",
   "prefs.tethering.pairing": "Wi-Fi pairing",
   "prefs.tethering.keychainHint": "Save the pairing in your system keychain.",
   "prefs.tethering.save": "Save pairing",

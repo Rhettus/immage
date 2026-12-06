@@ -154,9 +154,9 @@ folder on a local drive.
    network and close OM Capture. Use the camera's existing PC pairing.
 2. Set the camera to single-shot drive, RAW or RAW+JPEG, and a shutter speed
    of one second or faster.
-3. In **Preferences → Tethering**, enter the camera’s local IPv4 address,
-   the exact paired computer name, and its full 16-byte PTP/IP GUID as 32
-   hexadecimal digits. **Save pairing** stores all three in the system
+3. Open **Preferences → Tethering** to manage pairing. Enter the camera’s
+   local IPv4 address, the exact paired computer name, and the full 16-byte
+   PTP/IP GUID as 32 hexadecimal digits. **Save pairing** stores all three in the system
    keychain for future app launches. **Use for this session** applies the
    entered values until Immage quits and leaves any saved pairing intact.
    **Forget pairing** clears the saved and active values. Immage uses an

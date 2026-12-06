@@ -19,9 +19,9 @@ Improvements
 
 - **Experimental OM-1 Mark II tethering:** Enable the tool in the
   Tethering preferences tab and open its panel from the right rail. Watch a
-  folder for OM Capture RAWs, or save an existing Wi-Fi PC pairing in the
-  system keychain for single-shot RAW capture and live view. Use **Take photo**
-  at the bottom of the panel. Read the exposure mode and adjust shutter speed,
+  folder for OM Capture RAWs, or save a Wi-Fi PC pairing in Preferences for
+  single-shot RAW capture and live view. Use **Take photo** at the bottom of
+  the panel. Read the exposure mode and adjust shutter speed,
   aperture, and ISO where the camera allows it. Live view pauses and resumes
   automatically for captures and exposure adjustments. Review new Wi-Fi
   captures in the main photo area, hold them on screen, or open them for editing.

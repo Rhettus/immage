@@ -4526,7 +4526,6 @@
   "app.library.captureWatchFailed": "Impossible de surveiller le dossier de capture. Vérifiez qu’il est accessible et réessayez.",
   "app.rail.tethering": "Capture connectée",
   "prefs.tab.tethering": "Capture connectée",
-  "prefs.tethering.open": "Préférences de capture connectée",
   "prefs.tethering.pairing": "Jumelage Wi-Fi",
   "prefs.tethering.keychainHint": "Enregistrez le jumelage dans le trousseau du système.",
   "prefs.tethering.save": "Enregistrer le jumelage",

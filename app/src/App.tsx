@@ -8649,9 +8649,6 @@ export default function App() {
               </button>
               {rightOpen && captureFolder === folder && captureReady && <>
                 <h3>{t("app.library.omCamera")}</h3>
-                <button className="btn" data-om-preferences onClick={() => setPrefsOpen("tethering")}>
-                  {t("prefs.tethering.open")}
-                </button>
                 {omCamera.pairing && <OmPreview key={JSON.stringify([captureFolder, omCamera.pairing])}
                   address={omCamera.pairing.address} name={omCamera.pairing.name} guid={omCamera.pairing.guid}
                   recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
