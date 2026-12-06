@@ -427,12 +427,14 @@ diff --git a/src/embed.tsx b/src/embed.tsx
    );
 diff --git a/src/importLabels.ts b/src/importLabels.ts
 new file mode 100644
+index 0000000..0a46127
 --- /dev/null
 +++ b/src/importLabels.ts
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,16 @@
 +import { createContext } from "react";
 +
 +export const defaultImportLabels = {
++  usbCamera: "USB camera",
 +  mark: "Mark as imported",
 +  clear: "Clear imported mark",
 +  marked: "Marked as imported",
@@ -657,9 +659,10 @@ diff --git a/src-tauri/plugin/src/import.rs b/src-tauri/plugin/src/import.rs
                  item: id,
                  file: fi,
 diff --git a/src-tauri/plugin/src/lib.rs b/src-tauri/plugin/src/lib.rs
+index 37f2d15..2356a8a 100644
 --- a/src-tauri/plugin/src/lib.rs
 +++ b/src-tauri/plugin/src/lib.rs
-@@ -41,6 +41,7 @@
+@@ -41,6 +41,7 @@ pub struct AppState {
      /// Set once the volume watcher runs: it starts with the first listing,
      /// so an app embedding the importer does not poll until it is opened.
      watching: AtomicBool,
@@ -667,7 +670,7 @@ diff --git a/src-tauri/plugin/src/lib.rs b/src-tauri/plugin/src/lib.rs
  }
  
  /// How an app embeds the importer.
-@@ -53,6 +54,8 @@
+@@ -53,6 +54,8 @@ pub struct Config {
      /// The keychain service an older version of the app kept the Immich key
      /// under (its identifier before a rename): the key moves across once.
      pub keychain_from: Option<String>,
@@ -676,10 +679,27 @@ diff --git a/src-tauri/plugin/src/lib.rs b/src-tauri/plugin/src/lib.rs
  }
  
  impl AppState {
-@@ -163,6 +166,49 @@
+@@ -81,11 +84,12 @@ fn dev_autoload_source() -> Option<String> {
  }
  
  #[tauri::command]
+-fn list_volumes(app: AppHandle, state: State<'_, AppState>) -> Vec<volumes::Volume> {
++async fn list_volumes(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<volumes::Volume>, String> {
++    let volumes = tauri::async_runtime::spawn_blocking(volumes::list).await.map_err(|e| e.to_string())?;
+     if !state.watching.swap(true, Ordering::SeqCst) {
+-        spawn_volume_watcher(app);
++        spawn_volume_watcher(app, volumes.clone());
+     }
+-    volumes::list()
++    Ok(volumes)
+ }
+
+ #[tauri::command]
+@@ -162,6 +166,49 @@ fn set_visible(state: State<'_, AppState>, gen: u64, start: usize, end: usize) {
+     }
+ }
+
++#[tauri::command]
 +async fn set_manual_imported(
 +    state: State<'_, AppState>, gen: u64, ids: Vec<u32>, marked: bool,
 +) -> Result<(), String> {
@@ -722,11 +742,21 @@ diff --git a/src-tauri/plugin/src/lib.rs b/src-tauri/plugin/src/lib.rs
 +    }).await.map_err(|err| err.to_string())?
 +}
 +
-+#[tauri::command]
+ #[tauri::command]
  fn get_settings(state: State<'_, AppState>) -> Option<serde_json::Value> {
      state.catalog.get_setting("ui").and_then(|s| serde_json::from_str(&s).ok())
+@@ -576,9 +623,8 @@ fn cancel_import(state: State<'_, AppState>) {
+     }
  }
-@@ -665,6 +711,7 @@
+
+-fn spawn_volume_watcher(app: AppHandle) {
++fn spawn_volume_watcher(app: AppHandle, mut last: Vec<volumes::Volume>) {
+     std::thread::spawn(move || {
+-        let mut last = volumes::list();
+         loop {
+             std::thread::sleep(Duration::from_secs(2));
+             let now = volumes::list();
+@@ -665,6 +711,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
                  dest_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
                  import_cancel: Mutex::new(None),
                  watching: AtomicBool::new(false),
@@ -734,7 +764,7 @@ diff --git a/src-tauri/plugin/src/lib.rs b/src-tauri/plugin/src/lib.rs
              });
              Ok(())
          })
-@@ -681,6 +728,7 @@
+@@ -681,6 +728,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
              close_source,
              set_visible,
              get_settings,
@@ -825,3 +855,168 @@ diff --git a/src-tauri/plugin/src/template.rs b/src-tauri/plugin/src/template.rs
      fn year_month_name() {
          assert_eq!(folder("{YYYY}/{MMMM}", &ctx()), PathBuf::from("2026/October"));
          assert_eq!(folder("{YYYY}/{YYYY}-{MM}-{DD}", &ctx()), PathBuf::from("2026/2026-10-05"));
+diff --git a/src-tauri/plugin/src/volumes.rs b/src-tauri/plugin/src/volumes.rs
+index c0325be..fa5931f 100644
+--- a/src-tauri/plugin/src/volumes.rs
++++ b/src-tauri/plugin/src/volumes.rs
+@@ -40,6 +40,34 @@ fn is_candidate(mount: &Path) -> bool {
+     }
+ }
+
++#[cfg(target_os = "linux")]
++fn gvfs_cameras(gvfs: &Path) -> impl Iterator<Item = Volume> {
++    std::fs::read_dir(gvfs).into_iter().flatten().flatten().filter_map(|entry| {
++        let basename = entry.file_name();
++        let host = basename.to_str()?.strip_prefix("gphoto2:host=")?;
++        if host.is_empty() || !entry.file_type().ok()?.is_dir() {
++            return None;
++        }
++        let path = entry.path();
++        // GVfs percent-escapes the punctuation in a USB address.
++        let name = host
++            .strip_prefix("%5Busb%3A")
++            .and_then(|usb| usb.strip_suffix("%5D"))
++            .unwrap_or(host)
++            .replace("%2C", ",");
++        // Avoid querying camera storage on every volume poll.
++        Some(Volume {
++            name,
++            mount_point: path.to_str()?.to_owned(),
++            total: 0,
++            available: 0,
++            removable: true,
++            file_system: "gphoto2".into(),
++            has_dcim: false,
++        })
++    })
++}
++
+ pub fn list() -> Vec<Volume> {
+     let disks = Disks::new_with_refreshed_list();
+     let mut out: Vec<Volume> = disks
+@@ -65,6 +93,10 @@ pub fn list() -> Vec<Volume> {
+             }
+         })
+         .collect();
++    #[cfg(target_os = "linux")]
++    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|p| Path::new(p).is_absolute()) {
++        out.extend(gvfs_cameras(&Path::new(&runtime).join("gvfs")));
++    }
+     // Camera cards first, then removable, then by name.
+     out.sort_by(|a, b| {
+         (!a.has_dcim, !a.removable, a.name.to_lowercase()).cmp(&(!b.has_dcim, !b.removable, b.name.to_lowercase()))
+@@ -72,3 +104,54 @@ pub fn list() -> Vec<Volume> {
+     out.dedup_by(|a, b| a.mount_point == b.mount_point);
+     out
+ }
++
++#[cfg(test)]
++#[cfg(target_os = "linux")]
++mod tests {
++    use super::*;
++    use crate::{grants::Grants, scan};
++    use std::{fs, os::unix::fs::symlink, path::PathBuf};
++
++    #[test]
++    fn gvfs_camera_mounts_are_readable_sources_with_flat_or_nested_dcim() {
++        let runtime = tempfile::tempdir().unwrap();
++        let gvfs = runtime.path().join("gvfs");
++        assert_eq!(gvfs_cameras(&gvfs).count(), 0);
++
++        let flat = gvfs.join("gphoto2:host=%5Busb%3A001%2C003%5D");
++        let nested = gvfs.join("gphoto2:host=another-camera");
++        let flat_dcim = flat.join("DCIM");
++        let nested_dcim = nested.join("store_00010001/DCIM");
++        let network = gvfs.join("smb-share:server=nas,share=photos");
++        for folder in [&flat_dcim, &nested_dcim, &network, &gvfs.join("gphoto2:host=")] {
++            fs::create_dir_all(folder).unwrap();
++        }
++        fs::write(gvfs.join("gphoto2:host=file"), "").unwrap();
++        symlink(&network, gvfs.join("gphoto2:host=alias")).unwrap();
++        symlink(&network, flat.join("outside")).unwrap();
++
++        let mut mounts: Vec<_> = gvfs_cameras(&gvfs).map(|v| PathBuf::from(v.mount_point)).collect();
++        mounts.sort();
++        assert_eq!(mounts, [flat.clone(), nested.clone()]);
++
++        let grants = Grants::default();
++        for (mount, dcim) in [(&flat, &flat_dcim), (&nested, &nested_dcim)] {
++            let picked = grants.check_source(mount, &mounts).unwrap();
++            assert_eq!(picked, *mount);
++            assert!(grants.check_source(dcim, &mounts).is_ok());
++
++            let photo = dcim.join("IMG_1234.CR2");
++            fs::write(&photo, "").unwrap();
++            let paths: Vec<_> = scan::card_roots(&picked, false)
++                .iter()
++                .flat_map(|root| scan::walk_with(root, "camera", scan::WalkOpts::default()))
++                .map(|file| file.path)
++                .collect();
++            assert_eq!(paths, [photo]);
++        }
++        assert!(grants.check_source(&network, &mounts).is_err());
++        assert!(grants.check_source(&flat.join("outside"), &mounts).is_err());
++        fs::remove_dir_all(&flat).unwrap();
++        assert_eq!(gvfs_cameras(&gvfs).count(), 1);
++    }
++}
+diff --git a/src/components/VolumeList.tsx b/src/components/VolumeList.tsx
+index 2397879..e7828c3 100644
+--- a/src/components/VolumeList.tsx
++++ b/src/components/VolumeList.tsx
+@@ -1,6 +1,7 @@
+-import { useEffect, useState } from "react";
+-import { CardSim, ChevronRight, Folder, FolderOpen, HardDrive } from "lucide-react";
++import { useContext, useEffect, useState } from "react";
++import { Camera, CardSim, ChevronRight, Folder, FolderOpen, HardDrive } from "lucide-react";
+ import { api, FolderEntry, formatBytes, Volume } from "../api";
++import { ImportLabelsContext } from "../importLabels";
+ import { useStore } from "../store";
+
+ export default function VolumeList() {
+@@ -76,10 +77,13 @@ export default function VolumeList() {
+ function VolumeNode({ volume: v, disabled }: { volume: Volume; disabled: boolean }) {
+   const source = useStore((s) => s.source);
+   const openSource = useStore((s) => s.openSource);
+-  // A card opens with its folders showing (see AutoOpen).
+-  const [expanded, setExpanded] = useState(v.hasDcim || v.removable);
++  const labels = useContext(ImportLabelsContext);
++  const isCamera = v.fileSystem === "gphoto2";
++  const isCard = v.hasDcim || v.removable;
++  // Wait for the user to open a USB camera before reading its folders.
++  const [expanded, setExpanded] = useState(isCard && !isCamera);
+   const active = v.mountPoint === source;
+-  const Icon = v.hasDcim || v.removable ? CardSim : HardDrive;
++  const Icon = isCamera ? Camera : isCard ? CardSim : HardDrive;
+   const used = v.total > 0 ? 1 - v.available / v.total : 0;
+
+   return (
+@@ -93,14 +97,20 @@ function VolumeNode({ volume: v, disabled }: { volume: Volume; disabled: boolean
+         <button className="flex min-w-0 flex-1 items-start gap-2.5 text-left" onClick={() => openSource(v.mountPoint)}>
+           <Icon size={18} className={`mt-0.5 shrink-0 ${active ? "text-accent" : "text-text-secondary"}`} />
+           <div className="min-w-0 flex-1">
+-            <div className="truncate font-medium">{v.name}</div>
+-            <div className="mt-0.5 text-[11px] text-text-secondary">
+-              {formatBytes(v.total - v.available)} of {formatBytes(v.total)}
+-              {v.hasDcim && " · DCIM"}
+-            </div>
+-            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-bg-primary">
+-              <div className="h-full rounded-full bg-text-secondary/60" style={{ width: `${used * 100}%` }} />
+-            </div>
++            <div className="truncate font-medium">{isCamera ? labels.usbCamera : v.name}</div>
++            {isCamera ? (
++              <div className="truncate text-[11px] text-text-secondary" title={v.name}>{v.name}</div>
++            ) : (
++              <>
++                <div className="mt-0.5 text-[11px] text-text-secondary">
++                  {formatBytes(v.total - v.available)} of {formatBytes(v.total)}
++                  {v.hasDcim && " · DCIM"}
++                </div>
++                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-bg-primary">
++                  <div className="h-full rounded-full bg-text-secondary/60" style={{ width: `${used * 100}%` }} />
++                </div>
++              </>
++            )}
+           </div>
+         </button>
+       </div>

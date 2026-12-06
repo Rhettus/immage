@@ -3570,6 +3570,7 @@
   "library.import.back": "volver a la edición",
   "library.import.close": "Cerrar",
   "library.import.title": "Importar",
+  "library.import.labels.usbCamera": "Cámara USB",
   "library.import.labels.mark": "Marcar como importado",
   "library.import.labels.clear": "Quitar marca de importación",
   "library.import.labels.marked": "Marcado como importado",

@@ -53,6 +53,7 @@ export function ImportView({ onClose, onImportDone, onShowImported, onOpenSettin
       <div className="import-body">
         <Suspense fallback={<div className="note-plain">{t("library.import.loading")}</div>}>
           <Importer labels={{
+            usbCamera: t("library.import.labels.usbCamera"),
             mark: t("library.import.labels.mark"),
             clear: t("library.import.labels.clear"),
             marked: t("library.import.labels.marked"),

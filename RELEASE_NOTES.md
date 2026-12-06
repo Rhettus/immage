@@ -10,6 +10,8 @@ Improvements
 - In Import, right-click highlighted photos to mark them as imported or clear
   the mark. Type `{` in folder and file name templates for autocomplete,
   including Export-style filename and capture date tokens.
+- On Linux, USB cameras mounted through GVfs/gPhoto2 now appear in the
+  Import source list.
 
 ## 0.50.0
 

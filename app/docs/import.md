@@ -1,11 +1,11 @@
 # Import
 
-The importer copies photos off a card or a folder into your library,
+The importer copies photos from a card, camera or folder into your library,
 verifies every copy, and marks the photos you already have, on disk or in
 Immich. When it is done, the new photos open in Immage.
 
 **If you've used another editor:** it is an import dialog that copies.
-The card is never written to, nothing is ever overwritten, and every copy
+The source is never written to, nothing is ever overwritten, and every copy
 is checked byte for byte before it counts.
 
 Open it with **Import** at the top of the rail, or ⇧⌘I (triggering **Import**
@@ -21,7 +21,12 @@ the current card or folder so newly added photos and thumbnails appear.
 - Click a card to import its DCIM folder, or click one folder in its
   tree. A card opens with its camera folders (such as `100OMSYS`) showing;
   **▸** opens or closes a folder.
-- **Choose folder…** imports from any folder.
+- On Linux, a USB camera mounted by your file manager through GVfs/gPhoto2
+  appears as **USB camera** in **Source**. Connect and turn on the camera,
+  open it in your file manager to mount it if needed, then select it in
+  Import. Use **▸** to browse individual folders. This uses your desktop's
+  existing camera support.
+- **Choose folder…** imports from any accessible folder.
 - **Include subfolders**, **Skip _Rejected folders** and **Include videos**
   narrow what is shown. If you cull in FastRawViewer first, pick its
   `_Selected` folder.
