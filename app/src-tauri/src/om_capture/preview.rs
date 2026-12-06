@@ -12,6 +12,10 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use tauri::Manager;
+use tokio::sync::oneshot;
+
+mod controls;
+use controls::{ControlResult, PreviewControl, PreviewFocusFrame};
 
 const JPEG_LIMIT: u64 = 4 * 1024 * 1024;
 const SETUP_TIMEOUT: Duration = Duration::from_secs(6);
@@ -26,6 +30,8 @@ struct Preview {
     status: &'static str,
     sequence: u32,
     jpeg: Option<Arc<[u8]>>,
+    control: Option<(PreviewControl, oneshot::Sender<ControlResult>)>,
+    controlling: bool,
 }
 
 static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
@@ -33,6 +39,8 @@ static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
     status: "ended",
     sequence: 0,
     jpeg: None,
+    control: None,
+    controlling: false,
 });
 pub(crate) fn active() -> bool {
     matches!(
@@ -85,12 +93,7 @@ fn connect(
     if !supported_model(&info)? {
         return Err(protocol());
     }
-    let (_, mut fields) = super::device_fields(&info)?;
-    super::ptp_string(&mut fields)?; // device version
-    let serial = super::ptp_string(&mut fields)?;
-    if serial.is_empty() {
-        return Err(protocol());
-    }
+    let serial = camera_serial(&info)?;
     // A disconnected preview can leave the camera's logical session open.
     // The vendor-compatible probe recovered by joining and closing it.
     if !matches!(camera.operation(0x1002, &[1], io::sink(), 0)?, OK | 0x201e) {
@@ -98,6 +101,16 @@ fn connect(
     }
     camera.session_open = true;
     Ok((camera, serial))
+}
+
+pub(super) fn camera_serial(info: &[u8]) -> io::Result<String> {
+    let (_, mut fields) = super::device_fields(info)?;
+    super::ptp_string(&mut fields)?; // device version
+    let serial = super::ptp_string(&mut fields)?;
+    if serial.is_empty() {
+        return Err(protocol());
+    }
+    Ok(serial)
 }
 
 fn current(camera: &mut Camera, prop: u16) -> io::Result<u32> {
@@ -177,9 +190,53 @@ fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
     }
 }
 
-fn preview_frames(camera: &mut Camera) -> io::Result<()> {
+fn event(camera: &mut Camera) -> io::Result<Option<Vec<u8>>> {
+    camera.events.socket.set_nonblocking(true)?;
+    let result = camera.events.socket.peek(&mut [0]);
+    camera.events.socket.set_nonblocking(false)?;
+    match result {
+        Ok(0) => Err(io::ErrorKind::UnexpectedEof.into()),
+        Ok(_) => {
+            camera.events.deadline = camera.commands.deadline;
+            match camera.events.packet_with_limit(1024)? {
+                (8, body) => Ok(Some(body)),
+                (13, data) if data.is_empty() => {
+                    camera.events.send(14, &[])?;
+                    Ok(None)
+                }
+                _ => Err(protocol()),
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
     let mut last_frame = Instant::now();
     while !STOP.load(Ordering::Acquire) {
+        let pending = PREVIEW.lock().unwrap().control.take();
+        if let Some((command, reply)) = pending {
+            let result = if STOP.load(Ordering::Acquire) || reply.is_closed() {
+                Ok(Err("stopped"))
+            } else {
+                controls::run(camera, command, magnified)
+            };
+            PREVIEW.lock().unwrap().controlling = false;
+            match result {
+                Ok(outcome) => {
+                    let _ = reply.send(outcome);
+                }
+                Err(error) => {
+                    let _ = reply.send(Err("connection"));
+                    return Err(error);
+                }
+            }
+            last_frame = Instant::now();
+            if STOP.load(Ordering::Acquire) {
+                break;
+            }
+        }
         camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
         let mut data = camera.data(0x9484, &[], JPEG_LIMIT)?;
         if STOP.load(Ordering::Acquire) {
@@ -194,22 +251,7 @@ fn preview_frames(camera: &mut Camera) -> io::Result<()> {
         } else if last_frame.elapsed() >= FRAME_TIMEOUT {
             update("stalled", None);
         }
-        camera.events.socket.set_nonblocking(true)?;
-        let result = camera.events.socket.peek(&mut [0]);
-        camera.events.socket.set_nonblocking(false)?;
-        match result {
-            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(_) => {
-                camera.events.deadline = camera.commands.deadline;
-                match camera.events.packet_with_limit(1024)? {
-                    (8, _) => {}
-                    (13, data) if data.is_empty() => camera.events.send(14, &[])?,
-                    _ => return Err(protocol()),
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-            Err(error) => return Err(error),
-        }
+        event(camera)?;
         std::thread::sleep(Duration::from_millis(35));
     }
     Ok(())
@@ -269,6 +311,57 @@ fn restore(
     Err(protocol())
 }
 
+pub(super) fn with_direct_capture<T>(
+    mut camera: Camera,
+    address: SocketAddr,
+    serial: String,
+    name: &str,
+    guid: [u8; 16],
+    path: &Path,
+    capture: impl FnOnce(&mut Camera) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
+    let target = current(&mut camera, PROPERTIES[0]).map_err(|_| "settings")?;
+    let control = current(&mut camera, PROPERTIES[1]).map_err(|_| "settings")?;
+    let mut record = Recovery {
+        address,
+        original: [target, control, 0],
+        attempted: 0,
+        serial,
+        session: 0,
+    };
+    let result = (|| {
+        for index in 0..2 {
+            if record.original[index] == LIVE[index] {
+                continue;
+            }
+            record.attempted |= 1 << index;
+            save_recovery(path, &record).map_err(|_| "recovery")?;
+            if write_property(&mut camera, PROPERTIES[index], LIVE[index])
+                .map_err(|_| "settings")?
+                != OK
+                || current(&mut camera, PROPERTIES[index]).map_err(|_| "settings")? != LIVE[index]
+            {
+                return Err("settings");
+            }
+        }
+        capture(&mut camera)
+    })();
+    if record.attempted != 0 {
+        // Keep a successfully received RAW even if verification has to be
+        // retried at the next live view. The recovery record remains on disk.
+        let restored = if result.is_ok() {
+            restore(Some(camera), &record, name, guid, path)
+        } else {
+            drop(camera);
+            restore(None, &record, name, guid, path)
+        };
+        if restored.is_err() && matches!(result, Err("settings")) {
+            return Err("recovery");
+        }
+    }
+    result
+}
+
 fn run(
     address: SocketAddr,
     name: &str,
@@ -277,7 +370,8 @@ fn run(
     recover: bool,
     id: u32,
 ) -> io::Result<()> {
-    if recover {
+    if path.try_exists()? {
+        update("stopping", None);
         let mut record: Recovery = serde_json::from_slice(&std::fs::read(path)?)?;
         if record.attempted >= 1 << PROPERTIES.len() {
             return Err(protocol());
@@ -285,11 +379,12 @@ fn run(
         // A restart may assign a different address; restore checks the camera
         // serial before it sends any writes.
         record.address = address;
-        return restore(None, &record, name, guid, path);
+        restore(None, &record, name, guid, path)?;
     }
-    if path.try_exists()? {
-        return Err(protocol());
+    if recover || STOP.load(Ordering::Acquire) {
+        return Ok(());
     }
+    update("starting", None);
     let (mut camera, serial) = connect(address, name, guid, Instant::now() + SETUP_TIMEOUT)?;
     let control = current(&mut camera, 0xd052)?;
     let target = current(&mut camera, 0xd0dc)?;
@@ -303,6 +398,7 @@ fn run(
         session: id,
     };
     save_recovery(path, &record)?;
+    let mut magnified = false;
     let result = (|| {
         for (index, prop) in PROPERTIES.into_iter().enumerate() {
             if STOP.load(Ordering::Acquire) {
@@ -329,9 +425,18 @@ fn run(
         camera.commands.deadline = Instant::now() + SETUP_TIMEOUT;
         camera.data(0x9486, &[], 64 * 1024)?;
         camera.data(0x1014, &[0xd121], 256)?;
-        preview_frames(&mut camera)
+        preview_frames(&mut camera, &mut magnified)
     })();
     update("stopping", None);
+    let result = result.and_then(|()| {
+        if magnified {
+            camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
+            if write_property(&mut camera, 0xd04b, 3)? != OK {
+                return Err(protocol());
+            }
+        }
+        Ok(())
+    });
     if record.attempted == 0 {
         std::fs::remove_file(path)?;
         return result;
@@ -428,12 +533,45 @@ pub(crate) async fn start_om_preview(
         };
         // Publish terminal status under the lock after releasing camera
         // ownership, so exposure can open a session as soon as stop ends.
-        let mut state = PREVIEW.lock().unwrap();
-        drop(camera_use);
-        state.status = status;
-        state.jpeg = None;
+        let pending = {
+            let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
+            drop(camera_use);
+            state.status = status;
+            state.jpeg = None;
+            state.controlling = false;
+            state.control.take()
+        };
+        if let Some((_, reply)) = pending {
+            let _ = reply.send(Err("stopped"));
+        }
     });
     Ok(id)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn control_om_preview(
+    id: u32,
+    control: PreviewControl,
+) -> Result<Option<PreviewFocusFrame>, String> {
+    if !control.valid() {
+        return Err("target".into());
+    }
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
+        if state.id != id || state.status != "live" || STOP.load(Ordering::Acquire) {
+            return Err("stopped".into());
+        }
+        if state.controlling {
+            return Err("busy".into());
+        }
+        state.controlling = true;
+        state.control = Some((control, tx));
+    }
+    // The worker handles this between frame polls. Dropping this request
+    // cannot interrupt a camera press/release already in progress.
+    rx.await.map_err(|_| "stopped")?.map_err(str::to_owned)
 }
 
 #[tauri::command]

@@ -19,8 +19,19 @@ Improvements
   panel focus mode. The round red shutter stays visible while you scroll.
 - Tethering automatically reads exposure settings when the paired camera
   controls become available.
-- Live view shows an RGB histogram with color-coded shadow and highlight
-  clipping indicators from the camera preview.
+- Press J to show shadow and highlight clipping on the live camera feed,
+  or click either clipping triangle in the live-view histogram.
+- Set the camera’s white-balance mode in the Tethering Camera card.
+- Adjust a crop guide on the live camera feed to frame the shot while
+  capturing the full image.
+- Click the OM-1 Mark II live feed to select an autofocus point. Magnify the
+  selected area to inspect focus and return to the full frame when ready.
+- Select Tripod or Handheld High Res Shot on the OM-1 Mark II and transfer
+  the camera’s merged RAW to the watched folder.
+- The lower-left activity bar shows camera capture, per-file transfer
+  progress, and saving during tethered shooting.
+- Tethering automatically restores settings left behind by interrupted live
+  view. Start live view retries recovery if the camera was unavailable.
 - Turn on Film scanning in the Session card to keep capture review open and
   make Open in Negative its primary action. Reopen the last capture from
   the Capture card.

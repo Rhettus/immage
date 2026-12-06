@@ -85,7 +85,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
-- [Experimental tethering](app/docs/library.md#experimental-tethering) with Session, Camera, and Capture cards, a live-view RGB histogram with channel clipping indicators, and a Film scanning option that keeps review open for Negative conversion.
+- [Experimental tethering](app/docs/library.md#experimental-tethering) with live-view autofocus and magnification, High Res RAW capture with transfer progress, clipping overlays, a crop guide, camera white balance, and Film scanning review for Negative conversion.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.

@@ -174,15 +174,27 @@ folder on a local drive.
    existing PC pairing and asks for no separate password.
 4. With the capture watch active and the pairing available, Immage
    automatically reads the camera’s exposure mode, shutter speed, aperture,
-   and ISO. The aperture row shows the f-number reported by the OM-1 Mark II.
+   ISO, white balance, and High Res Shot. Use **White balance** to select a mode offered
+   by the camera. The aperture row shows the f-number reported by the OM-1 Mark II.
    The camera determines which values can be changed in its current mode.
    Immage reads the settings again after a change. Use **Read camera exposure**
    after changing settings on the camera. During live view, reading or
-   changing exposure briefly pauses the feed and keeps the last frame
+   changing a camera setting briefly pauses the feed and keeps the last frame
    visible. Immage resumes live view automatically when the camera is ready.
 5. Click **Take photo** at the bottom of the panel and keep Immage open
    until the result appears. If live view is running, Immage pauses it,
    keeps the last frame visible, and resumes it after capture.
+
+The activity bar at the lower left of the viewer shows when Immage is
+waiting for the camera, transferring a file, or saving the photo. During
+transfer, it shows how much of the current file has arrived. A High Res Shot
+can transfer a camera preview and reference frame before the merged RAW.
+
+For a multi-shot RAW, choose **Tripod** or **Handheld** under **High Res Shot**,
+then select **Take photo** and wait for the camera to finish merging and
+transferring the result. Immage saves the merged ORF from the camera’s
+direct transfer. Select **Off** under **High Res Shot** to return to
+single-shot capture.
 
 Immage saves the completed ORF under a unique filename in the original
 destination, and the camera keeps its card copy. Keep watching that folder
@@ -234,20 +246,36 @@ reference RAW and apply it to later captures you open in Negative.
 ### Using OM-1 Mark II live view over Wi-Fi
 
 With the same pairing details and an active folder watch, select **Start live
-view** inside **OM-1 Mark II Wi-Fi camera**. The main photo area displays
+view** in the **Camera** card. The main photo area displays
 the camera feed and returns to the active photo when live view ends.
 The RGB histogram above the cards shows the camera’s JPEG preview. The left
 triangle shows shadow clipping and the right triangle shows highlight clipping.
-Each triangle takes the color of the clipping RGB channels. Hover over a
+Press **J** to toggle both clipping overlays on the feed, or click a triangle
+to toggle its overlay individually. Shadows appear blue and highlights red.
+The overlay uses the editor’s current RGB or luminance clipping mode. In RGB
+mode, each triangle takes the color of the clipping channels. Hover over a
 triangle to see the percentage of sampled preview pixels clipped at that end.
-The captured RAW can have different headroom. The histogram and indicators hold
-their last reading when the feed pauses.
+The captured RAW can have different headroom. The histogram holds its last
+reading when the feed pauses.
+
+In the Camera card, select **Adjust crop guide** to add a framing rectangle
+to live view. Drag inside the rectangle to move it, or drag an edge or corner
+to resize it. Select **Done adjusting crop** to leave the guide visible
+without the drag handles, or **Clear crop guide** to remove it. Captures
+retain the full image.
+
+Click a subject in the full live view to select the nearest available
+autofocus point and focus without taking a photo. The rectangle shows the
+selected point after the camera confirms focus. Select **Magnify live view**
+to inspect the last point you clicked, or the frame center if you have not
+selected a point. While magnified, use **Focus at center** to focus on that
+area or **Fit live view** to return to the full frame.
 
 Select **Stop live view** to end the feed and restore the camera settings.
 Changing the watched folder or closing the Tethering panel also ends live view.
-If Immage reports that settings need to be restored, reconnect the camera
-using the same pairing and select **Restore camera settings**. If restoration
-fails, restart the camera’s Wi-Fi PC connection and try it again. If you
+Immage automatically attempts to restore saved settings from an interrupted
+live-view session. If restoration fails, reconnect the paired camera and
+select **Start live view** to retry recovery and open the feed. If you
 no longer want Immage to restore the recorded values, select **Discard saved
 settings** and confirm. Immage clears the record only after checking that
 the original camera targets its card, with live view off and in its usual

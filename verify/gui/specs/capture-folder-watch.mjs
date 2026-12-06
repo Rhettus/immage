@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { click, reveal } from '../support/controls.mjs';
+import { dragAt } from '../support/cards.mjs';
 import { Blocked, choose, openStep, textButton } from '../support/scenario.mjs';
 import { pause, until } from '../support/webdriver.mjs';
 
@@ -73,9 +74,10 @@ export async function captureFolderWatch(t) {
       });
       t.measure({ name: 'camera-exposure', ...settings });
       assert.equal(settings.error, null);
-      assert.deepEqual(settings.labels, ['Shutter speed', 'Aperture', 'ISO']);
+      assert.deepEqual(settings.labels, ['Shutter speed', 'Aperture', 'ISO', 'White balance', 'High Res Shot']);
       assert.ok(settings.mode, 'The camera reported an exposure mode');
-      assert.equal(new Set(settings.rows.map(row => row.y)).size, 3, 'Exposure controls have distinct rows');
+      assert.equal(new Set(settings.rows.map(row => row.y)).size, settings.labels.length,
+        'Camera settings have distinct rows');
       assert.equal(new Set(settings.rows.map(row => row.x)).size, 1, 'Exposure rows share a leading edge');
       await t.evidence('exposure-controls', '.om-exposure');
       if (process.env.IMMAGE_GUI_NATIVE_EXPOSURE_WRITE === '1') {
@@ -86,7 +88,7 @@ export async function captureFolderWatch(t) {
           assert.equal(await count(t, '.om-exposure [role="status"]'), 0);
           return t.driver.observe(s => document.querySelector(s)?.value, selector);
         };
-        for (let index = 0; index < settings.labels.length; index++) {
+        for (let index = 0; index < 3; index++) {
           const selector = `.om-exposure-row:nth-child(${index + 1}) select`;
           const options = await t.driver.observe(selector => {
             const select = document.querySelector(selector);
@@ -126,6 +128,25 @@ export async function captureFolderWatch(t) {
       const first = await until(source, 'a decoded camera frame');
       await until(() => count(t, '.tethering-histogram[data-histogram-ready="true"]'),
         'the live histogram draws the camera preview');
+      await t.driver.keys('j');
+      await until(() => t.driver.observe(() =>
+        document.querySelector('.om-preview-clipping')?.width === 1024),
+      'the clipping shortcut paints a full-size live overlay');
+      await t.driver.keys('j');
+      await until(async () => !(await count(t, '.om-preview-clipping')),
+        'the clipping shortcut hides the overlay');
+      await textButton(t, '.om-capture', 'Adjust crop guide');
+      const crop = '.om-live-view .crop-rect';
+      const left = () => t.driver.observe(selector =>
+        document.querySelector(selector)?.getBoundingClientRect().left, crop);
+      await until(() => count(t, '.om-crop-edit .crop-handle'), 'crop handles appear');
+      const originalLeft = await left();
+      await dragAt(t, crop, [0.5, 0.5], [0.55, 0.5]);
+      assert.ok(await left() > originalLeft, 'dragging moves the framing guide');
+      await textButton(t, '.om-capture', 'Done adjusting crop');
+      assert.equal(await count(t, '.om-crop-guide .crop-rect'), 1);
+      await textButton(t, '.om-capture', 'Clear crop guide');
+      assert.equal(await count(t, crop), 0);
       await until(async () => {
         const next = await source();
         return next && next !== first;

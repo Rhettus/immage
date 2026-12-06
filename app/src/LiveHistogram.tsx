@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useEffect, useRef, useState } from "react";
-import { clipColor, computeHistogram, DEFAULT_SCOPE, drawScope, type Histogram } from "./histogram";
+import { clipColor, computeHistogram, DEFAULT_SCOPE, drawScope, type ClipMode, type ClipShow, type Histogram } from "./histogram";
 import { formatNumber, t } from "./i18n";
 import { useThemes } from "./themes";
 
-export function LiveHistogram({ image, paused }: { image: string; paused: boolean }) {
+export function LiveHistogram({ image, paused, clip, clipMode, onClip }: {
+  image: string; paused: boolean; clip: ClipShow; clipMode: ClipMode; onClip: (end: "low" | "high") => void;
+}) {
   const display = useRef<HTMLCanvasElement>(null);
   const sample = useRef<CanvasRenderingContext2D | null>(null);
   const latestHistogram = useRef<Histogram | null>(null);
@@ -33,13 +35,20 @@ export function LiveHistogram({ image, paused }: { image: string; paused: boolea
     <div className="hist-area">
       <canvas ref={display} aria-hidden="true" />
       {(["low", "high"] as const).map(end => {
-        const color = clipColor(histogram, end);
-        const share = end === "low" ? histogram?.shadowsClipped : histogram?.highlightsClipped;
-        const label = t(end === "low" ? "fields.scope.shadows" : "fields.scope.highlights");
-        const hint = share === undefined ? label : `${label} · ${formatNumber(share, {
-          style: "percent", maximumFractionDigits: 2,
-        })}`;
-        return <span key={end} className={`clip clip-${end}`} role="img" title={hint} aria-label={hint}
+        const color = clipColor(histogram, end, clipMode);
+        const share = clipMode === "luminance"
+          ? (end === "low" ? histogram?.luminanceShadowsClipped : histogram?.luminanceHighlightsClipped)
+          : (end === "low" ? histogram?.shadowsClipped : histogram?.highlightsClipped);
+        const hint = t("app.tethering.clippingHint", {
+          stats: share === undefined ? "" : t("fields.scope.clippingStats", {
+            percent: formatNumber(share * 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+            color: t(end === "low" ? "fields.scope.black" : "fields.scope.white"),
+          }),
+          action: t(clip[end] ? "fields.scope.hide" : "fields.scope.show"),
+          what: t(end === "low" ? "fields.scope.shadows" : "fields.scope.highlights"),
+        });
+        return <button type="button" key={end} className={`clip clip-${end}${clip[end] ? " on" : ""}`}
+          title={hint} aria-label={hint} aria-pressed={clip[end]} onClick={() => onClip(end)}
           style={color ? { "--clip": color } as React.CSSProperties : undefined} />;
       })}
     </div>

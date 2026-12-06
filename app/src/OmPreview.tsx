@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { commands, type OmExposureChange } from "./commands";
 import { t, formatNumber } from "./i18n";
 import type { ImageEntry } from "./library";
@@ -7,7 +7,10 @@ import { defaultReviewDuration, reviewDurations, saveDefaultReviewDuration } fro
 import { OmExposureControls } from "./OmExposure";
 import { CaptureReview } from "./CaptureReview";
 import { LiveHistogram } from "./LiveHistogram";
+import { paintClipping, type ClipMode, type ClipShow } from "./histogram";
+import { CropOverlay, type CropRect } from "./CropTool";
 import { ShutterButton } from "./ShutterButton";
+import type { PreviewControl, PreviewFocusFrame } from "./bindings";
 
 const PREVIEW_STOP_TIMEOUT_MS = 25_000;
 
@@ -22,7 +25,87 @@ const messages: Record<string, string> = {
   settings: "app.library.omSettings",
 };
 
-export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, sessionReviewSeconds, onCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards }: {
+function imageBox(img: HTMLImageElement) {
+  const { width, height, left, top } = img.getBoundingClientRect();
+  if (!img.naturalWidth || !img.naturalHeight || !width || !height) return null;
+  const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
+  const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+  return { left: left + (width - w) / 2, top: top + (height - h) / 2, width: w, height: h };
+}
+
+function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusFrame, onFocus }: {
+  image: string; clip: ClipShow; clipMode: ClipMode;
+  crop: CropRect | null; editingCrop: boolean; onCrop: (rect: CropRect) => void;
+  focusFrame: PreviewFocusFrame | null;
+  onFocus?: (x: number, y: number) => void;
+}) {
+  const frame = useRef<HTMLImageElement>(null);
+  const overlay = useRef<HTMLCanvasElement>(null);
+  const source = useRef<HTMLCanvasElement>(null);
+  const [box, setBox] = useState({ left: 0, top: 0, width: 0, height: 0 });
+  const showGuide = crop !== null || focusFrame !== null;
+  const measure = useCallback(() => {
+    const img = frame.current;
+    const area = img && imageBox(img);
+    if (!img || !area) return;
+    const bounds = img.getBoundingClientRect();
+    const left = area.left - bounds.left, top = area.top - bounds.top;
+    setBox(previous => previous.width === area.width && previous.height === area.height
+      && previous.left === left && previous.top === top ? previous : { ...area, left, top });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!showGuide || !frame.current) return;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, [showGuide, measure]);
+  const { low, high } = clip;
+  const paint = useCallback(() => {
+    const img = frame.current;
+    const dst = overlay.current;
+    if (!img?.complete || !img.naturalWidth || !dst) return;
+    const canvas = source.current ??= document.createElement("canvas");
+    if (canvas.width !== img.naturalWidth) canvas.width = img.naturalWidth;
+    if (canvas.height !== img.naturalHeight) canvas.height = img.naturalHeight;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return;
+    context.drawImage(img, 0, 0);
+    paintClipping(canvas, dst, { low, high }, clipMode);
+  }, [low, high, clipMode]);
+
+  useEffect(paint, [paint]);
+
+  return <div className="om-viewer-overlay om-live-view" onPointerDown={event => event.stopPropagation()}
+    onPointerMove={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}>
+    <img ref={frame} className={`om-preview${onFocus ? " om-focus-selectable" : ""}`} src={image}
+      alt={t("app.library.omPreviewImage")} draggable={false}
+      onLoad={() => { paint(); if (showGuide) measure(); }}
+      onClick={onFocus && (event => {
+        const area = imageBox(event.currentTarget);
+        if (!area) return;
+        const x = (event.clientX - area.left) / area.width;
+        const y = (event.clientY - area.top) / area.height;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) onFocus(x, y);
+      })} />
+    {(low || high) && <canvas ref={overlay} className="om-preview om-preview-clipping" aria-hidden="true" />}
+    {crop && box.width > 0 && box.height > 0 &&
+      <div className={editingCrop ? "om-crop-edit" : "om-crop-guide"}>
+        <CropOverlay rect={crop} box={box} frame={{ w: box.width, h: box.height }} aspect={null}
+          onChange={onCrop} onOrient={() => {}} />
+      </div>}
+    {focusFrame && focusFrame.x !== null && focusFrame.y !== null
+      && focusFrame.width !== null && focusFrame.height !== null
+      && box.width > 0 && box.height > 0 && !editingCrop &&
+      <div className="om-focus-frame" aria-hidden="true" style={{
+        left: box.left + focusFrame.x * box.width, top: box.top + focusFrame.y * box.height,
+        width: focusFrame.width * box.width, height: focusFrame.height * box.height,
+      }} />}
+  </div>;
+}
+
+export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, sessionReviewSeconds, onCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
   address: string;
   name: string;
   guid: string;
@@ -39,6 +122,9 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   histogramHost: HTMLDivElement | null;
   footer: HTMLDivElement | null;
   renderCards: (camera: ReactNode, capture: ReactNode) => ReactNode;
+  clip: ClipShow;
+  clipMode: ClipMode;
+  onClip: (end: "low" | "high") => void;
 }) {
   const [action, setAction] = useState<"exposure" | "capture" | null>(null);
   const [id, setId] = useState<number | null>(null);
@@ -46,6 +132,12 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const [checking, setChecking] = useState(true);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [image, setImage] = useState<string>();
+  const [focusFrame, setFocusFrame] = useState<PreviewFocusFrame | null>(null);
+  const [magnified, setMagnified] = useState(false);
+  const [controlling, setControlling] = useState(false);
+  const [controlStatus, setControlStatus] = useState("");
+  const [crop, setCrop] = useState<CropRect | null>(null);
+  const [editingCrop, setEditingCrop] = useState(false);
   const [reviewFilename, setReviewFilename] = useState<string>();
   const [lastFilename, setLastFilename] = useState<string>();
   const [defaultSeconds, setDefaultSeconds] = useState(defaultReviewDuration);
@@ -58,6 +150,9 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const mounted = useRef(false);
   const pending = useRef(false);
   const cameraAction = useRef(false);
+  const controlPending = useRef(false);
+  const focusPoint = useRef({ x: 0.5, y: 0.5 });
+  const attemptedRecovery = useRef(false);
   const running = id !== null;
   const clearImage = useCallback(() => {
     if (url.current) URL.revokeObjectURL(url.current);
@@ -99,6 +194,9 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
         if (["ended", "failed", "recovery"].includes(next.status)) {
           session.current = null;
           setId(null);
+          setMagnified(false);
+          setFocusFrame(null);
+          setControlStatus("");
           if (!cameraAction.current) clearImage();
           return;
         }
@@ -137,7 +235,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     return () => window.clearTimeout(timer);
   }, [reviewFilename, review, dismissReview]);
 
-  const start = async (recover: boolean) => {
+  const start = useCallback(async (recover: boolean) => {
     if (pending.current || session.current !== null) return false;
     pending.current = true;
     dismissReview();
@@ -161,10 +259,18 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     } finally {
       pending.current = false;
     }
-  };
+  }, [address, name, guid, dismissReview, showViewer]);
+
+  useEffect(() => {
+    if (checking || disabled || capturing || running || action !== null) return;
+    if (status === "ended") attemptedRecovery.current = false;
+    if (status !== "recovery" || attemptedRecovery.current || pending.current) return;
+    attemptedRecovery.current = true;
+    void start(true);
+  }, [checking, disabled, capturing, running, action, status, start]);
 
   const withPausedPreview = async <T,>(kind: "exposure" | "capture", run: () => Promise<T>) => {
-    if (cameraAction.current) throw new Error("busy");
+    if (cameraAction.current || controlPending.current) throw new Error("busy");
     cameraAction.current = true;
     setAction(kind);
     const previewId = session.current;
@@ -204,8 +310,41 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const updateExposure = (change: OmExposureChange | null) =>
     withPausedPreview("exposure", () => commands.omExposure(address, name, guid, change));
 
+  const controlPreview = async (control: PreviewControl) => {
+    const previewId = session.current;
+    if (previewId === null || status !== "live" || controlPending.current || cameraAction.current) return;
+    controlPending.current = true;
+    setControlling(true);
+    setControlStatus(control.kind === "focus" ? "app.tethering.focusing" : "");
+    if (control.kind === "focus") {
+      if (!magnified && control.x !== null && control.y !== null) {
+        focusPoint.current = { x: control.x, y: control.y };
+      }
+      setFocusFrame(null);
+    }
+    try {
+      const result = await commands.controlOmPreview(previewId, control);
+      if (!mounted.current || session.current !== previewId) return;
+      if (control.kind === "focus") {
+        setFocusFrame(result);
+        setControlStatus("app.tethering.focusConfirmed");
+      } else {
+        setMagnified(control.kind === "magnify");
+        setFocusFrame(null);
+        setEditingCrop(false);
+      }
+    } catch (error) {
+      if (!mounted.current || session.current !== previewId || String(error) === "stopped") return;
+      setControlStatus(control.kind !== "focus" ? "app.tethering.magnifyFailed"
+        : String(error) === "target" ? "app.tethering.focusTargetUnavailable" : "app.tethering.focusFailed");
+    } finally {
+      controlPending.current = false;
+      if (mounted.current) setControlling(false);
+    }
+  };
+
   const capture = async () => {
-    if (cameraAction.current || pending.current) return;
+    if (cameraAction.current || pending.current || controlPending.current) return;
     dismissReview();
     showViewer();
     try {
@@ -222,6 +361,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const stop = () => {
     const previewId = session.current;
     if (previewId === null) return;
+    setEditingCrop(false);
     setStatus("stopping");
     void commands.stopOmPreview(previewId).catch(() => setStatus("failed"));
   };
@@ -243,6 +383,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const needsRecovery = status === "recovery" || status === "discardFailed";
 
   const busy = disabled || capturing || checking || status === "starting" || status === "stopping";
+  const canControl = status === "live" && !busy && !controlling && action === null && !review;
   const openReview = (photo: ImageEntry, negative: boolean) => {
     dismissReview();
     stop();
@@ -253,16 +394,18 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const lastCapture = lastFilename && images.find(photo => photo.filename === lastFilename && (photo.version ?? 0) === 0);
   return <>
     {image && histogramHost && createPortal(
-      <LiveHistogram image={image} paused={status !== "live" || action !== null || !!review} />, histogramHost,
+      <LiveHistogram image={image} paused={status !== "live" || action !== null || !!review}
+        clip={clip} clipMode={clipMode} onClip={onClip} />, histogramHost,
     )}
     {footer && createPortal(
-      <ShutterButton disabled={busy || needsRecovery || action !== null}
+      <ShutterButton disabled={busy || controlling || needsRecovery || action !== null}
         capturing={capturing || action === "capture"} onClick={() => void capture()} />, footer,
     )}
     {image && viewer.current && createPortal(
-      <div className="om-viewer-overlay om-live-view">
-        <img className="om-preview" src={image} alt={t("app.library.omPreviewImage")} draggable={false} />
-      </div>,
+      <PreviewFrame image={image} clip={clip} clipMode={clipMode} crop={magnified ? null : crop}
+        editingCrop={editingCrop && !review} onCrop={setCrop} focusFrame={focusFrame}
+        onFocus={canControl && !magnified && !editingCrop
+          ? (x, y) => void controlPreview({ kind: "focus", x, y }) : undefined} />,
       viewer.current,
     )}
     {review && viewer.current && createPortal(
@@ -280,11 +423,33 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
           {t("app.library.omPreviewStop")}
         </button>
         : <button className="btn om-preview-start" disabled={busy || action !== null}
-          onClick={() => void start(needsRecovery)}>
-          {t(needsRecovery ? "app.library.omPreviewRestore" : "app.library.omPreviewStart")}
+          onClick={() => void start(false)}>
+          {t("app.library.omPreviewStart")}
         </button>}
-      <OmExposureControls disabled={busy || needsRecovery || action !== null}
+      <OmExposureControls disabled={busy || controlling || needsRecovery || action !== null}
         busy={action === "exposure"} onUpdate={updateExposure} />
+      {image && <>
+        <button type="button" className="btn" disabled={!canControl || editingCrop}
+          onClick={() => void controlPreview(magnified ? { kind: "fit" } : { kind: "magnify", ...focusPoint.current })}>
+          {t(magnified ? "app.tethering.fitLiveView" : "app.tethering.magnify")}
+        </button>
+        {magnified && <button type="button" className="btn" disabled={!canControl}
+          onClick={() => void controlPreview({ kind: "focus", x: 0.5, y: 0.5 })}>
+          {t("app.tethering.focusCenter")}
+        </button>}
+        {controlStatus && <div role="status">{t(controlStatus)}</div>}
+      </>}
+      {image && !magnified && <button type="button" className="btn" disabled={busy || controlling || action !== null || !!review}
+        onClick={() => {
+          if (!crop) setCrop({ l: 0.1, t: 0.1, r: 0.9, b: 0.9 });
+          setEditingCrop(!editingCrop);
+        }}>
+        {t(editingCrop ? "app.tethering.finishCrop" : "app.tethering.editCrop")}
+      </button>}
+      {crop && <button type="button" className="btn" onClick={() => {
+        setCrop(null);
+        setEditingCrop(false);
+      }}>{t("app.tethering.clearCrop")}</button>}
       {needsRecovery && (confirmDiscard
         ? <>
           <div>{t("app.library.omPreviewDiscardConfirm")}</div>

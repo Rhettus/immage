@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+
+use super::{
+    le32, press_shutter, Camera, CaptureFile, CaptureProgress, CaptureTransfer, ReportProgress,
+    MAX_RAW, OK,
+};
+use std::io;
+use std::time::{Duration, Instant};
+
+const ITEM_READY: [u8; 2] = 0xc104u16.to_le_bytes();
+const ITEM_INFO: u16 = 0x9495;
+const READ_ITEM: u16 = 0x9493;
+const CHUNK_SIZE: u32 = 2 * 1024 * 1024;
+
+#[derive(Debug, PartialEq)]
+struct DirectItem {
+    file: CaptureFile,
+    size: u32,
+    handle: u32,
+}
+
+impl DirectItem {
+    fn parse(data: &[u8]) -> Option<Self> {
+        if data.len() != 22 {
+            return None;
+        }
+        let file = match (le32(data, 0).ok()?, &data[4..8]) {
+            (3, b"FRO.") => CaptureFile::Raw,
+            (4, b"IRO.") => CaptureFile::Reference,
+            (5, b"GPJ.") => CaptureFile::Preview,
+            _ => return None,
+        };
+        let size = u64::from_le_bytes(data[8..16].try_into().ok()?);
+        let handle = le32(data, 16).ok()?;
+        if size == 0 || size > MAX_RAW || handle == 0 {
+            return None;
+        }
+        Some(Self {
+            file,
+            size: size as u32,
+            handle,
+        })
+    }
+}
+
+fn wait_for_item(camera: &mut Camera, deadline: Instant) -> io::Result<()> {
+    camera.events.deadline = deadline.min(Instant::now() + Duration::from_secs(45));
+    camera.events.idle_timeout = Duration::from_secs(45);
+    loop {
+        let (kind, body) = camera.events.packet_with_limit(4096)?;
+        match kind {
+            8 if body.starts_with(&ITEM_READY) => return Ok(()),
+            13 if body.is_empty() => camera.events.send(14, &[])?,
+            _ => {}
+        }
+    }
+}
+
+fn read_item(
+    camera: &mut Camera,
+    item: &DirectItem,
+    report: ReportProgress<'_>,
+) -> Result<Vec<u8>, &'static str> {
+    let mut transfer = CaptureTransfer::new(item.file, item.size, report)?;
+    let mut offset = 0;
+    while offset < item.size {
+        let size = CHUNK_SIZE.min(item.size - offset);
+        let clear = u32::from(offset + size == item.size);
+        let status = camera
+            .operation(
+                READ_ITEM,
+                &[item.handle, offset, size, clear],
+                &mut transfer,
+                u64::from(size),
+            )
+            .map_err(|_| "uncertain")?;
+        if status != OK || transfer.received != offset + size {
+            return Err("uncertain");
+        }
+        offset += size;
+    }
+    transfer.finish()
+}
+
+pub(super) fn capture(
+    camera: &mut Camera,
+    report: ReportProgress<'_>,
+) -> Result<Vec<u8>, &'static str> {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    camera.commands.deadline = deadline;
+    // An existing direct-store item may belong to a previous capture. Leave
+    // it intact and refuse to associate it with a new shutter release.
+    let mut pending = Vec::new();
+    let status = camera
+        .operation(ITEM_INFO, &[], &mut pending, 256)
+        .map_err(|_| "settings")?;
+    match (status, pending.is_empty()) {
+        (OK, true) => {}
+        (_, false) => return Err("pendingTransfer"),
+        _ => return Err("settings"),
+    }
+    press_shutter(camera, deadline, Duration::from_millis(80))?;
+    // OM Capture receives an optional JPEG, the single-frame ORI, and the
+    // merged ORF, each announced separately. Retain only the merged RAW.
+    for _ in 0..3 {
+        report(CaptureProgress::WaitingForCamera);
+        wait_for_item(camera, deadline).map_err(|_| "noRaw")?;
+        let data = camera.data(ITEM_INFO, &[], 256).map_err(|_| "uncertain")?;
+        let item = DirectItem::parse(&data).ok_or("uncertain")?;
+        let raw = read_item(camera, &item, report)?;
+        if matches!(item.file, CaptureFile::Raw) {
+            return Ok(raw);
+        }
+    }
+    Err("noRaw")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::om_capture::{Channel, IO_TIMEOUT, SHUTTER};
+    use std::net::TcpListener;
+
+    #[test]
+    fn direct_item_distinguishes_combined_raw_from_reference_frame() {
+        let info = [
+            3, 0, 0, 0, b'F', b'R', b'O', b'.', 0xbf, 0x90, 0xc1, 0x03, 0, 0, 0, 0, 2, 0x7f, 0, 0,
+            0, 0,
+        ];
+        assert_eq!(
+            DirectItem::parse(&info),
+            Some(DirectItem {
+                file: CaptureFile::Raw,
+                size: 63_017_151,
+                handle: 0x7f02,
+            })
+        );
+        let mut reference = info;
+        reference[..8].copy_from_slice(&[4, 0, 0, 0, b'I', b'R', b'O', b'.']);
+        assert_eq!(
+            DirectItem::parse(&reference).unwrap().file,
+            CaptureFile::Reference
+        );
+        reference[15] = 1;
+        assert!(DirectItem::parse(&reference).is_none());
+    }
+
+    #[test]
+    fn capture_drains_companions_and_returns_the_combined_raw() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let deadline = Instant::now() + IO_TIMEOUT;
+        let simulator = std::thread::spawn(move || {
+            let mut commands = Channel {
+                socket: listener.accept().unwrap().0,
+                deadline,
+                idle_timeout: IO_TIMEOUT,
+            };
+            let mut events = Channel {
+                socket: listener.accept().unwrap().0,
+                deadline,
+                idle_timeout: IO_TIMEOUT,
+            };
+            let mut expect = |opcode: u16, args: &[u32], payload: &[u8]| {
+                let request = commands.expect(6).unwrap();
+                assert_eq!(request[4..6], opcode.to_le_bytes());
+                assert_eq!(
+                    request[10..]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .copied()
+                        .map(u32::from_le_bytes)
+                        .collect::<Vec<_>>(),
+                    args
+                );
+                let id = &request[6..10];
+                if !payload.is_empty() {
+                    commands
+                        .send(9, &[id, &(payload.len() as u64).to_le_bytes()].concat())
+                        .unwrap();
+                    commands.send(12, &[id, payload].concat()).unwrap();
+                }
+                commands
+                    .send(7, &[&OK.to_le_bytes()[..], id].concat())
+                    .unwrap();
+            };
+            expect(ITEM_INFO, &[], &[]);
+            expect(SHUTTER, &[3], &[]);
+            expect(SHUTTER, &[6], &[]);
+            for (kind, extension, payload) in [
+                (5u32, b"GPJ.", &b"jpeg"[..]),
+                (4u32, b"IRO.", &b"reference"[..]),
+                (3u32, b"FRO.", &b"combined-raw"[..]),
+            ] {
+                events
+                    .send(8, &[&ITEM_READY[..], &[0; 16]].concat())
+                    .unwrap();
+                let info = [
+                    &kind.to_le_bytes()[..],
+                    extension,
+                    &(payload.len() as u64).to_le_bytes(),
+                    &0x7f02u32.to_le_bytes(),
+                    &[0; 2],
+                ]
+                .concat();
+                expect(ITEM_INFO, &[], &info);
+                expect(READ_ITEM, &[0x7f02, 0, payload.len() as u32, 1], payload);
+            }
+        });
+        let mut camera = Camera {
+            commands: Channel::open(address, deadline).unwrap(),
+            events: Channel::open(address, deadline).unwrap(),
+            transaction: 0,
+            session_open: false,
+        };
+        let progress = std::cell::RefCell::new(Vec::new());
+        assert_eq!(
+            capture(&mut camera, &|event| progress.borrow_mut().push(event)).unwrap(),
+            b"combined-raw"
+        );
+        let files: Vec<_> = progress
+            .into_inner()
+            .into_iter()
+            .filter_map(|event| match event {
+                CaptureProgress::Transferring {
+                    file,
+                    received,
+                    total,
+                } if received == total => Some(file),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            files,
+            [
+                CaptureFile::Preview,
+                CaptureFile::Reference,
+                CaptureFile::Raw
+            ]
+        );
+        simulator.join().unwrap();
+    }
+}

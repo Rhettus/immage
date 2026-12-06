@@ -71,6 +71,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::om_capture::preview::stop_om_preview,
         crate::om_capture::preview::om_preview_status,
         crate::om_capture::preview::om_preview_frame,
+        crate::om_capture::preview::control_om_preview,
         crate::library_cmds::list_subfolders,
         crate::library_cmds::create_folder,
         crate::library_cmds::folder_volumes,

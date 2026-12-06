@@ -7,7 +7,21 @@ const properties = [
   ["shutter", "Shutter", "shutterLabel"],
   ["aperture", "Aperture", "apertureLabel"],
   ["iso", "Iso", "isoLabel"],
+  ["white_balance", "WhiteBalance", "wbLabel"],
+  ["high_res", "HighRes", "highResLabel"],
 ] as const;
+
+const whiteBalances: Record<number, string> = {
+  1: "auto",
+  2: "daylight",
+  3: "shade",
+  4: "cloudy",
+  5: "tungsten",
+  6: "fluorescent",
+  7: "underwater",
+  8: "flash",
+  13: "custom",
+};
 
 function display(property: OmExposureProperty, value: number) {
   switch (property) {
@@ -20,6 +34,17 @@ function display(property: OmExposureProperty, value: number) {
       return t("app.omExposure.fNumber", { value: formatNumber(value / 10) });
     case "Iso":
       return value === 0xffff ? t("fields.lens.auto") : formatNumber(value, { useGrouping: false });
+    case "WhiteBalance":
+      if (value >= 9 && value <= 12) {
+        return t("app.omExposure.wb.preset", { number: formatNumber(value - 8) });
+      }
+      return whiteBalances[value] ? t("app.omExposure.wb." + whiteBalances[value])
+        : formatNumber(value, { useGrouping: false });
+    case "HighRes":
+      if (value === 1) return t("app.omExposure.highResOff");
+      if (value === 2) return t("app.omExposure.highResTripod");
+      if (value === 3) return t("app.omExposure.highResHandheld");
+      return formatNumber(value, { useGrouping: false });
   }
 }
 
@@ -43,7 +68,9 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
     try {
       const result = await onUpdate(change);
       setExposure(result);
-      setError(!result.confirmed || !(result.shutter || result.aperture || result.iso || result.mode !== null));
+      setError(!result.confirmed
+        || !(result.shutter || result.aperture || result.iso || result.white_balance
+          || result.high_res || result.mode !== null));
     } catch {
       setExposure(undefined);
       setError(true);

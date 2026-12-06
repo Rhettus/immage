@@ -7,6 +7,8 @@ pub(crate) enum OmExposureProperty {
     Shutter,
     Aperture,
     Iso,
+    WhiteBalance,
+    HighRes,
 }
 
 impl OmExposureProperty {
@@ -17,6 +19,8 @@ impl OmExposureProperty {
             // aperture property, in tenths of an f-number.
             Self::Aperture => (0xd002, 4),
             Self::Iso => (0x500f, 4),
+            Self::WhiteBalance => (0xd01e, 4),
+            Self::HighRes => (0xd1b9, 4),
         }
     }
 }
@@ -24,7 +28,7 @@ impl OmExposureProperty {
 #[derive(serde::Serialize, specta::Type)]
 pub(crate) struct OmExposureValue {
     current: u32,
-    choices: Vec<u32>,
+    pub(super) choices: Vec<u32>,
 }
 
 #[derive(serde::Serialize, specta::Type)]
@@ -32,11 +36,13 @@ pub(crate) struct OmExposure {
     shutter: Option<OmExposureValue>,
     aperture: Option<OmExposureValue>,
     iso: Option<OmExposureValue>,
+    white_balance: Option<OmExposureValue>,
+    high_res: Option<OmExposureValue>,
     mode: Option<u32>,
     confirmed: bool,
 }
 
-fn parse_descriptor(data: &[u8], code: u16, datatype: u16) -> Option<OmExposureValue> {
+pub(super) fn parse_descriptor(data: &[u8], code: u16, datatype: u16) -> Option<OmExposureValue> {
     let header = data.get(..5)?;
     if header[..2] != code.to_le_bytes() || header[2..4] != datatype.to_le_bytes() {
         return None;
@@ -146,12 +152,16 @@ pub(crate) async fn om_exposure(
         let shutter = read_setting(&mut camera, OmExposureProperty::Shutter);
         let aperture = read_setting(&mut camera, OmExposureProperty::Aperture);
         let iso = read_setting(&mut camera, OmExposureProperty::Iso);
+        let white_balance = read_setting(&mut camera, OmExposureProperty::WhiteBalance);
+        let high_res = read_setting(&mut camera, OmExposureProperty::HighRes);
         let mode = descriptor(&mut camera, 0x500e, 4).map(|value| value.current);
         if let Some(change) = change {
             let current = match change.property {
                 OmExposureProperty::Shutter => &shutter,
                 OmExposureProperty::Aperture => &aperture,
                 OmExposureProperty::Iso => &iso,
+                OmExposureProperty::WhiteBalance => &white_balance,
+                OmExposureProperty::HighRes => &high_res,
             };
             confirmed &= current
                 .as_ref()
@@ -161,6 +171,8 @@ pub(crate) async fn om_exposure(
             shutter,
             aperture,
             iso,
+            white_balance,
+            high_res,
             mode,
             confirmed,
         })

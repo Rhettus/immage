@@ -18,7 +18,9 @@ const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/
 export function rawInvoke(src) {
   const text = code(src);
   const found = [];
-  if (/from\s*["']@tauri-apps\/api\/core["']/.test(text)) found.push('imports @tauri-apps/api/core');
+  // A Channel carries typed updates from an already-generated command.
+  const commandImports = text.replace(/\bimport\s*\{\s*Channel\s*\}\s*from\s*["']@tauri-apps\/api\/core["']/g, '');
+  if (/from\s*["']@tauri-apps\/api\/core["']/.test(commandImports)) found.push('imports @tauri-apps/api/core');
   if (/\binvoke\s*(<[^>(]*>)?\s*\(/.test(text)) found.push('calls invoke(');
   if (/__TAURI_INTERNALS__/.test(text)) found.push('uses __TAURI_INTERNALS__');
   return found;
@@ -26,6 +28,8 @@ export function rawInvoke(src) {
 
 test('the detector sees an import, a call and ignores comments', () => {
   assert.deepEqual(rawInvoke('import { invoke } from "@tauri-apps/api/core";'), ['imports @tauri-apps/api/core']);
+  assert.deepEqual(rawInvoke('import { Channel } from "@tauri-apps/api/core";'), []);
+  assert.deepEqual(rawInvoke('import { Channel, invoke as raw } from "@tauri-apps/api/core";'), ['imports @tauri-apps/api/core']);
   assert.deepEqual(rawInvoke('await invoke<string>("x");'), ['calls invoke(']);
   assert.deepEqual(rawInvoke('// invoke("x")\n/* invoke("y") */\nimport { open } from "@tauri-apps/plugin-dialog";'), []);
 });

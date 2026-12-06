@@ -14,6 +14,82 @@ const MAX_RAW: u64 = 128 * 1024 * 1024;
 const SHUTTER: u16 = 0x9481;
 const OK: u16 = 0x2001;
 
+mod high_res;
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum CaptureFile {
+    Raw,
+    Preview,
+    Reference,
+}
+
+#[derive(serde::Serialize, specta::Type)]
+#[serde(tag = "stage", rename_all = "camelCase")]
+pub(crate) enum CaptureProgress {
+    WaitingForCamera,
+    Transferring { file: CaptureFile, received: u32, total: u32 },
+    Saving,
+}
+
+type ReportProgress<'a> = &'a dyn Fn(CaptureProgress);
+
+struct CaptureTransfer<'a> {
+    file: CaptureFile,
+    total: u32,
+    received: u32,
+    raw: Vec<u8>,
+    last_update: Instant,
+    report: ReportProgress<'a>,
+}
+
+impl<'a> CaptureTransfer<'a> {
+    fn new(file: CaptureFile, total: u32, report: ReportProgress<'a>) -> Result<Self, &'static str> {
+        let mut transfer = Self { file, total, received: 0, raw: Vec::new(), last_update: Instant::now(), report };
+        if matches!(file, CaptureFile::Raw) {
+            transfer.raw.try_reserve_exact(total as usize).map_err(|_| "save")?;
+        }
+        transfer.update();
+        Ok(transfer)
+    }
+
+    fn update(&self) {
+        (self.report)(CaptureProgress::Transferring {
+            file: self.file, received: self.received, total: self.total,
+        });
+    }
+
+    fn finish(self) -> Result<Vec<u8>, &'static str> {
+        if self.received != self.total {
+            return Err("uncertain");
+        }
+        self.update();
+        Ok(self.raw)
+    }
+}
+
+impl Write for CaptureTransfer<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = u32::try_from(bytes.len()).map_err(|_| protocol())?;
+        if count > self.total - self.received {
+            return Err(protocol());
+        }
+        if matches!(self.file, CaptureFile::Raw) {
+            self.raw.extend_from_slice(bytes);
+        }
+        self.received += count;
+        if self.received < self.total && self.last_update.elapsed() >= Duration::from_millis(125) {
+            self.update();
+            self.last_update = Instant::now();
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 fn protocol() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "unexpected camera response")
 }
@@ -336,7 +412,7 @@ fn raw_size(info: &[u8]) -> io::Result<Option<u64>> {
     Ok(None)
 }
 
-fn transfer(camera: &mut Camera, mut seen: HashSet<u32>) -> Result<Vec<u8>, &'static str> {
+fn transfer(camera: &mut Camera, mut seen: HashSet<u32>, report: ReportProgress<'_>) -> Result<Vec<u8>, &'static str> {
     camera.events.deadline = camera
         .events
         .deadline
@@ -387,13 +463,11 @@ fn transfer(camera: &mut Camera, mut seen: HashSet<u32>) -> Result<Vec<u8>, &'st
         }
     }
     let (handle, size) = candidate.ok_or("noRaw")?;
-    let data = camera
-        .data(0x1009, &[handle], size)
-        .map_err(|_| "uncertain")?;
-    if data.len() as u64 != size {
+    let mut transfer = CaptureTransfer::new(CaptureFile::Raw, size as u32, report)?;
+    if camera.operation(0x1009, &[handle], &mut transfer, size).map_err(|_| "uncertain")? != OK {
         return Err("uncertain");
     }
-    Ok(data)
+    transfer.finish()
 }
 
 impl Drop for Camera {
@@ -407,13 +481,16 @@ impl Drop for Camera {
     }
 }
 
-fn check_shooting_mode(camera: &mut Camera) -> Result<(), &'static str> {
+fn check_shooting_mode(camera: &mut Camera) -> Result<bool, &'static str> {
     let format = camera.data(0x1015, &[0xD00D], 2).map_err(|_| "settings")?;
     if !matches!(format.as_slice(), [0x20, 0] | [0x21..=0x24, 1]) {
         return Err("rawDisabled");
     }
     let drive = camera.data(0x1015, &[0xD009], 2).map_err(|_| "settings")?;
-    if drive != [1, 0] {
+    let high_res = drive == [0x21, 0]
+        && matches!(camera.data(0x1015, &[0xd1b9], 2).map_err(|_| "settings")?.as_slice(),
+            [2 | 3, 0]);
+    if drive != [1, 0] && !high_res {
         return Err("singleShotRequired");
     }
     let exposure = camera.data(0x1015, &[0x500D], 4).map_err(|_| "settings")?;
@@ -421,7 +498,7 @@ fn check_shooting_mode(camera: &mut Camera) -> Result<(), &'static str> {
     if !(1..=10_000).contains(&exposure) {
         return Err("shortExposureRequired");
     }
-    Ok(())
+    Ok(high_res)
 }
 
 static CAMERA_IN_USE: AtomicBool = AtomicBool::new(false);
@@ -455,7 +532,9 @@ impl Drop for CameraUse {
     }
 }
 
-fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Path>) -> Result<Vec<u8>, &'static str> {
+fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Path>,
+    report: ReportProgress<'_>,
+) -> Result<Vec<u8>, &'static str> {
     let _camera_use = CameraUse::acquire()?;
     if let Some(path) = recovery {
         if path.try_exists().unwrap_or(true) {
@@ -469,12 +548,25 @@ fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Pa
         return Err("unsupported");
     }
     camera.open_session().map_err(|_| "connect")?;
-    check_shooting_mode(&mut camera)?;
+    if check_shooting_mode(&mut camera)? {
+        let serial = preview::camera_serial(&info).map_err(|_| "unsupported")?;
+        return preview::with_direct_capture(camera, address, serial, name, guid,
+            recovery.ok_or("recovery")?, |camera| high_res::capture(camera, report));
+    }
     let before = camera.handles().map_err(|_| "connect")?;
+    press_shutter(&mut camera, deadline, Duration::ZERO)?;
+    report(CaptureProgress::WaitingForCamera);
+    transfer(&mut camera, before, report)
+}
+
+fn press_shutter(camera: &mut Camera, deadline: Instant, hold: Duration) -> Result<(), &'static str> {
     // Reserve a separate release window even if the press times out. A
     // failed write can already have sent bytes, so attempt release once.
     camera.commands.deadline = deadline - IO_TIMEOUT;
     let down = camera.operation(SHUTTER, &[3], io::sink(), 0);
+    if matches!(down, Ok(OK)) && !hold.is_zero() {
+        std::thread::sleep(hold);
+    }
     camera.commands.deadline = deadline;
     let release = camera.operation(SHUTTER, &[6], io::sink(), 0);
     if !matches!(release, Ok(OK)) {
@@ -483,7 +575,7 @@ fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Pa
     if !matches!(down, Ok(OK)) {
         return Err("uncertain");
     }
-    transfer(&mut camera, before)
+    Ok(())
 }
 
 pub(crate) fn active() -> bool {
@@ -611,6 +703,7 @@ pub(crate) async fn take_om_photo(
     name: String,
     guid: String,
     naming: Option<CaptureNaming>,
+    on_progress: tauri::ipc::Channel<CaptureProgress>,
 ) -> Result<SavedCapture, String> {
     let (address, identity) = connection_settings(&address, &name, &guid)?;
     let recovery = preview::recovery_path(&app)?;
@@ -625,7 +718,9 @@ pub(crate) async fn take_om_photo(
         {
             return Err("destination");
         }
-        shoot(address, &name, identity, &folder, Some(&recovery), naming.as_ref())
+        shoot(address, &name, identity, &folder, Some(&recovery), naming.as_ref(), &|progress| {
+            let _ = on_progress.send(progress);
+        })
     })
     .await
     .map_err(|_| "uncertain")?
@@ -639,6 +734,7 @@ fn shoot(
     folder: &Path,
     recovery: Option<&Path>,
     naming: Option<&CaptureNaming>,
+    report: ReportProgress<'_>,
 ) -> Result<SavedCapture, &'static str> {
     if let Some(naming) = naming {
         naming.validate()?;
@@ -660,7 +756,8 @@ fn shoot(
         .suffix(".orf.part")
         .tempfile_in(folder)
         .map_err(|_| "destination")?;
-    let data = capture(address, name, guid, recovery)?;
+    let data = capture(address, name, guid, recovery, report)?;
+    report(CaptureProgress::Saving);
     staged.write_all(&data).map_err(|_| "save")?;
     crate::capture_orf::publish(staged, data.len() as u64, std::iter::once(first).chain(destinations))
         .map_err(|_| "save")
@@ -785,7 +882,7 @@ mod tests {
         if !jpeg_only && !second_raw {
             std::fs::write(&existing, b"original RAW").unwrap();
         }
-        let result = shoot(address, "Immage test", [0; 16], directory.path(), None, Some(&naming));
+        let result = shoot(address, "Immage test", [0; 16], directory.path(), None, Some(&naming), &|_| {});
         simulator.join().unwrap();
         if jpeg_only {
             assert_eq!(result, Err("rawDisabled"));

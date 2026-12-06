@@ -29,6 +29,7 @@ import { draggingOut, finishDragOut, pressPhoto } from "./photoDrag";
 import { captureMillis, type CaptureTimeEntry } from "./captureTime";
 import { Fragment, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { Channel } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -155,7 +156,7 @@ import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes
 import { Layout, Library, PanelKey, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
 import { GridZoomBar, ResetAll, Splitter, Toolbar, ZoomBar } from "./Toolbar";
 import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode, pairedRaws } from "./Filmstrip";
-import { ActivityBar, JobActivity, Notice, keepPointer } from "./ActivityBar";
+import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
@@ -163,7 +164,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
+import { commands, type CaptureProgress, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
 import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
@@ -3537,6 +3538,7 @@ export default function App() {
   const capturePollInFlight = useRef(false);
   const [omRecoveryCheck, setOmRecoveryCheck] = useState(0);
   const [omShooting, setOmShooting] = useState(false);
+  const [omCaptureProgress] = useState(() => new Snapshot<CaptureProgress | null>(null));
   const omShotInFlight = useRef(false);
   const updateImages = (next: ImageEntry[]) => {
     next = next.filter((image) => ![...pendingDeletes.current].some((gone) => gone(image)));
@@ -3816,10 +3818,13 @@ export default function App() {
     const destination = captureFolder;
     omShotInFlight.current = true;
     setOmShooting(true);
-    setStatus(t("app.library.omTakingPhoto"));
+    omCaptureProgress.set(null);
+    let active = true;
     try {
+      const progress = new Channel<CaptureProgress>();
+      progress.onmessage = event => { if (active) omCaptureProgress.set(event); };
       const saved = await commands.takeOmPhoto(destination, pairing.address, pairing.name, pairing.guid,
-        entry ? { pattern: entry.pattern, sequence: entry.sequence } : null);
+        entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
       setStatus(t("app.library.omSaved", { folder: destination }));
       return saved.filename;
@@ -3835,6 +3840,7 @@ export default function App() {
         singleShotRequired: "app.library.omSingleRequired",
         shortExposureRequired: "app.library.omExposureRequired",
         noRaw: "app.library.omNoRaw",
+        pendingTransfer: "app.library.omPendingTransfer",
         ambiguous: "app.library.omAmbiguous",
         releaseUnconfirmed: "app.library.omReleaseUnconfirmed",
         save: "app.library.omSaveFailed",
@@ -3844,6 +3850,8 @@ export default function App() {
       if (String(error) === "recovery") setOmRecoveryCheck(check => check + 1);
       setStatus(t(messages[String(error)] ?? "app.library.omUncertain"));
     } finally {
+      active = false;
+      omCaptureProgress.set(null);
       omShotInFlight.current = false;
       setOmShooting(false);
     }
@@ -8294,7 +8302,10 @@ export default function App() {
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={grid ? "center library-grid" : "center"}>
         <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
-              onPointerDownCapture={(e) => { if (onSpacePanDown(e)) return; if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e); }}
+              onPointerDownCapture={(e) => {
+                if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
+                if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e);
+              }}
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
               onPointerLeave={leaveProbe}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
@@ -8558,7 +8569,8 @@ export default function App() {
           <Notice className="status" stamp={statusStamp} active={status !== ""} onDone={() => setStatusRaw("")}>
             {status}{isEngineExit(status) && <button className="status-action"
             onClick={() => void openSupportBundleRef.current()}>{t("app.status.supportBundle")}</button>}</Notice>
-          <div className="activities">
+          <div className={`activities${omShooting ? " camera-capture-active" : ""}`}>
+          {omShooting && <CameraCaptureActivity updates={omCaptureProgress} />}
           {backgroundJobs.map((j) => <JobActivity key={j.id} job={j} />)}
           {morfPhotoCoverage && (
             <Notice className="activity waiting" stamp={morfPhotoCoverage} onDone={() => setMorfPhotoCoverage(null)} role="status">
@@ -8762,6 +8774,8 @@ export default function App() {
                   recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
                   capturing={omShooting} sessionReviewSeconds={shootingSessions.active?.reviewSeconds}
                   filmScanning={shootingSessions.filmScanning} histogramHost={tetheringHistogramHost}
+                  clip={clipOn} clipMode={scope.clipMode}
+                  onClip={end => setClipOn(previous => ({ ...previous, [end]: !previous[end] }))}
                   footer={tetheringFooter} renderCards={renderTetheringCards} onCapture={takeOmPhoto} images={images}
                   onOpenCapture={(photo, negative) => void openTetheredCapture(photo, negative)}
                   showViewer={() => setGrid(false)} viewer={viewer} />
