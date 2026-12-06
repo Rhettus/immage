@@ -158,7 +158,7 @@ import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbPr
 import { ActivityBar, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
-import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackedImagesIcon, ZonesIcon } from "./icons";
+import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
@@ -446,20 +446,13 @@ export default function App() {
   const inspectedRef = useRef<ImageEntry | null>(null);
   // a rail button: switch the right-hand panel to its mode, or, already
   // showing it, slide the panel shut
-  const showRight = (mode: RightMode, alt = false) => {
-    if (mode !== "culling" && mode !== "tether" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
+  const showRight = (mode: RightMode) => {
+    if (mode !== "tether" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
     // leaving the crop tool for the mode it was opened over is not a second click
     const wasCropping = croppingRef.current;
     if (wasCropping) leaveCrop(true);
-    if (gridRef.current && mode === "culling") {
-      setRightMode(mode);
-      setCullingExpanded(true);
-      if (focusMode && !alt) setFindPanelExpanded(false);
-      setLayout((l) => l.find ? l : { ...l, find: true });
-      return;
-    }
     // Photo editing tools leave the grid for the selected or open photo.
-    const leaving = gridRef.current && mode !== "print" && mode !== "culling" && mode !== "tether";
+    const leaving = gridRef.current && mode !== "print" && mode !== "tether";
     if (leaving) leaveGridRef.current();
     if (layout.right && rightMode === mode && !wasCropping && !leaving) { toggleSide("right"); return; }
     setRightMode(mode);
@@ -841,7 +834,7 @@ export default function App() {
   const omCamera = useOmPairing(tethering);
   const tetherPanel = tethering && rightMode === "tether" && !cropping;
   // Only tools that work with the grid can open alongside it.
-  const rightOpen = layout.right && (!grid || rightMode === "print" || rightMode === "culling" || tetherPanel);
+  const rightOpen = layout.right && (!grid || rightMode === "print" || tetherPanel);
   // in the grid the right-hand column holds Find, locked in place, in the tools' stead
   const findLocked = grid && rightMode !== "print" && !tetherPanel;
   const rightPanel = findLocked ? "find" : "right";
@@ -8584,7 +8577,7 @@ export default function App() {
                        }} />
           </div>
         </div>
-        <Toolbar rightPanel={rightPanel} rightPanelTitle={rightMode === "culling" ? t("library.toolbar.cullingPanel") : undefined}
+        <Toolbar rightPanel={rightPanel}
                  marking={<MarkSelection summary={summarizeMarks(selectedMarkTargets)}
                    onMark={(mark) => applyMark(selectedMarkTargets, mark)} />}
                  layout={layout} ref={toolbar} pin={pinButton("strip")}
@@ -8626,7 +8619,7 @@ export default function App() {
         <div className="panel-head"><h1>{cropping ? t("app.panel.crop") : RIGHT_TITLES[rightMode]}</h1>
           <div className="head-tools">
             {pinButton("right")}
-            {rightMode !== "culling" && !tetherPanel && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
+            {!tetherPanel && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
                       onClick={() => chooseEditMode(editMode === "advanced" ? "simple" : "advanced")}
                       data-tour="advanced-mode"
                       aria-label={modeLabel}
@@ -8646,14 +8639,14 @@ export default function App() {
                   </span>
                 </>}
             </button>}
-            {rightMode !== "culling" && !tetherPanel && <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
+            {!tetherPanel && <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
                       title={anyOpen ? keys(t("app.panels.collapseAll")) : t("app.panels.expandAll")}>
                 <FoldIcon open={anyOpen} /></button>}
-            {rightMode !== "culling" && !tetherPanel && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
+            {!tetherPanel && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
                       disabled={!adjust.on && adjustBlocked} aria-pressed={adjust.on} aria-label={t("app.adjustMode.toggleLabel")}
                       title={t("app.adjustMode.toggle")}
                       onClick={() => setAdjust({ ...adjust, on: !adjust.on, typed: null })}><SlidersHorizontal size={16} /></button>}
-            {rightMode !== "culling" && !tetherPanel && <ResetAll disabled={!current} onReset={requestResetAll} />}
+            {!tetherPanel && <ResetAll disabled={!current} onReset={requestResetAll} />}
           </div></div>
         {!tetherPanel && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current} exif={currentEntry?.exif ?? null}
                        neutral={(id) => session.current?.neutral[id] ?? controlById.get(id)?.neutral ?? 0}
@@ -8693,8 +8686,6 @@ export default function App() {
               </>}
             </> : <p>{t("app.library.tetheringFolder")}</p>}
           </div>}
-          {rightMode === "culling" && !cropping && <CullingPanel disabled={!hasCullingPhotos}
-            onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))} showHeader={false} />}
           {masksMode && !cropping && (
             <MasksPanel fold={maskFold} onAnyOpen={setMaskGroupsOpen} masks={masks} selected={maskSel} shape={shapeSel} tool={maskTool} target={toolTarget}
                         advancedMode={editMode === "advanced"} session={session.current} sessionRevision={historyRev}
@@ -9171,8 +9162,6 @@ export default function App() {
                 title={t("app.rail.filmNegative")} data-tour="negative" disabled={videoSelected || !current} onClick={openNegative}><FilmIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("app.rail.presets")} data-tour="presets" disabled={videoSelected}
                 onClick={() => showRight("presets")}><PresetsIcon /></button>
-        <button className={`tool${(grid ? rightPanelOpen : rightOpen) && rightMode === "culling" ? " on" : ""}`} title={t("app.rail.culling")} data-tour="culling"
-                onClick={(e) => showRight("culling", e.altKey)}><StackedImagesIcon /></button>
         </div>
         {tethering && <button className={`tool${rightOpen && tetherPanel ? " on" : ""}`}
           title={t("app.rail.tethering")} aria-label={t("app.rail.tethering")}
@@ -9431,7 +9420,7 @@ type Opened = { path: string; imgid: number | null };
 
 
 
-type RightMode = "adjust" | "presets" | "masks" | "heal" | "zones" | "film" | "negative" | "print" | "culling" | "tether";
+type RightMode = "adjust" | "presets" | "masks" | "heal" | "zones" | "film" | "negative" | "print" | "tether";
 // the photo area a film border pick reads before one is picked: darktable's
 // default picker box
 const NEG_AREA: [number, number, number, number] = [0.02, 0.02, 0.98, 0.98];
@@ -9448,5 +9437,5 @@ const LEFT_CARDS = ["metadata", "keywording", "folders", "savedFilters", "histor
 type LeftCard = typeof LEFT_CARDS[number];
 const RIGHT_TITLES: Record<RightMode, string> = { adjust: t("app.panel.adjustments"), presets: t("app.panel.presets"), masks: t("app.panel.masks"), heal: t("app.panel.heal"),
                                                   zones: t("app.panel.zoneSystem"), film: t("app.panel.filmSimulation"), negative: t("app.panel.negative"),
-                                                  print: t("app.panel.print"), culling: t("app.panel.culling"), tether: t("app.rail.tethering") };
+                                                  print: t("app.panel.print"), tether: t("app.rail.tethering") };
 

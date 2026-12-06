@@ -1162,19 +1162,21 @@ Immage.
 
 ### Grid culling shortcuts
 
-In Grid, **Culling** and **Find** are separate cards in the right sidebar,
-with Culling above Find. Click a card title or its chevron to expand or collapse it. Choose **Culling Preview** or press **F** to open the existing
-single-photo lightbox. Opening Culling alone leaves the grid and
-photo selection unchanged. With **Focus mode** on, expanding one panel
-collapses the other; Alt-click a panel title to keep both expanded.
+Open **Library** from the right rail or press **G** to enter the grid.
+The **Culling** card sits above **Find** in the Library sidebar. If the
+sidebar is hidden, open it with the right-panel button in the bottom toolbar.
+Click a card title or its chevron to expand or collapse it. Choose
+**Culling Preview** or press **F** to open the single-photo lightbox.
+Expanding the Culling card keeps the grid and current photo selection active.
+With **Focus mode** on, expanding one panel collapses the other. Alt-click a
+panel title to keep both expanded.
 
 Press **K** in the grid to keyword selected photos, or the photo under the
 pointer when nothing is selected. Shared keywords can be removed from every
 target; new keywords are added to every target. Close the dialog before moving
 to another selection.
 
-Open **Culling** above Find in the right sidebar and choose **Culling Preview**,
-or use **View > Culling Preview**, to open the same preview without the keyboard.
+You can also choose **View > Culling Preview**.
 The menu command and panel action are available when the grid shows a local photo.
 **View > Full Screen Preview** is available for an open photo in the editor.
 The panel action and menu use the photo under the pointer, else the selected

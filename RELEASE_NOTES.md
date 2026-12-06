@@ -16,6 +16,11 @@ Improvements
   pattern, next sequence number, and capture review duration. Reuse any saved
   session as a preset for a new shoot. Numbered captures skip existing files.
 
+Bug fixes
+
+- Removed the duplicate Culling button from the right rail. Open Culling
+  Preview from the Library grid.
+
 ## 0.50.0
 
 Improvements

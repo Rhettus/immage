@@ -448,7 +448,7 @@ export async function gridCullingControls(t) {
   // select the second photo, then open Culling without changing the selection
   await t.driver.point(cells[1].x, cells[1].y);
   await until(() => t.driver.observe(id => document.querySelector(`.filmstrip.grid .thumb[data-imgid="${id}"]`)?.classList.contains('active'), cells[1].id), 'second photo selected');
-  await click(t, 'button[data-tour="culling"]');
+  await click(t, '.library-right-panels .culling-card .panel-title-toggle[aria-expanded="false"]');
   await until(() => t.driver.observe(() => document.querySelector('.right .culling-card .panel-title-toggle')?.textContent === 'Culling'), 'Culling panel opens');
   const button = await t.driver.observe(() => {
     const b = document.querySelector('.culling-action:not(:disabled)'), r = b.getBoundingClientRect();
@@ -566,7 +566,7 @@ export async function gridCullingPriority(t) {
   await until(() => t.driver.observe(() => !document.querySelector('.modal-backdrop[aria-label="Culling preview"]')), 'preview closes with Escape');
   // the Culling panel action, on the selected photo
   await t.driver.point(cells[3].x, cells[3].y);
-  await click(t, 'button[data-tour="culling"]');
+  await click(t, '.library-right-panels .culling-card .panel-title-toggle[aria-expanded="false"]');
   await until(() => t.driver.observe(() => document.querySelector('.right .culling-card .panel-title-toggle')?.textContent === 'Culling'), 'Culling panel');
   await timeDrawn('open with the Culling panel', () => click(t, '.right .culling-action:not(:disabled)'), cells[3].title);
   await timeDrawn('next photo again', () => t.driver.keys(''), null);

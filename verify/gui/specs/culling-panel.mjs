@@ -32,8 +32,11 @@ export async function cullingPanel(t) {
   await click(t, `.filmstrip.grid .thumb[data-imgid="${cells[1].id}"]`);
   await until(() => t.driver.observe(id => document.querySelector(`.filmstrip.grid .thumb[data-imgid="${id}"]`)?.classList.contains('active'), cells[1].id), 'second photo selected');
 
-  await click(t, 'button[data-tour="culling"]');
+  assert(await t.driver.observe(() => !document.querySelector('.rail [data-tour="culling"], .rail button[title="culling"]')),
+    'Culling has no dedicated rail button');
   await revealCulling(t);
+  const cullingTitle = await t.driver.observe(inspect, '.culling-card .panel-title-toggle');
+  await t.driver.pointWithModifier(cullingTitle.x, cullingTitle.y, '\uE00A');
   const panel = await until(() => t.driver.observe(() => {
     const aside = document.querySelector('.right');
     const title = aside?.querySelector('.culling-card .panel-title-toggle');
@@ -72,8 +75,6 @@ export async function cullingPanel(t) {
   await t.driver.pointWithModifier(findTitle.x, findTitle.y, '\uE00A');
   assert(await t.driver.observe(() => !!document.querySelector('.library-right-panels .culling-card .culling-panel')
     && !!document.querySelector('.find-pop .find-head')), 'Alt-click expands Find alongside Culling in Focus mode');
-  await click(t, 'button[data-tour="culling"]');
-  await revealCulling(t);
 
   const rows = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-action')].map(b => ({
     text: b.textContent.trim(), disabled: b.disabled,
@@ -84,7 +85,7 @@ export async function cullingPanel(t) {
 
   await click(t, '[data-panel-toggle="find"]');
   await until(() => t.driver.observe(() => document.querySelector('.right-slot')?.classList.contains('closed')), 'Culling panel closes');
-  await click(t, 'button[data-tour="culling"]');
+  await click(t, '[data-panel-toggle="find"]');
   await revealCulling(t);
   await until(() => t.driver.observe(() => !document.querySelector('.right-slot')?.classList.contains('closed')), 'Culling panel reopens');
 
