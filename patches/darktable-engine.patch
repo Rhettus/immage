@@ -1,8 +1,8 @@
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 277ad84d46..63106dc4dd 100644
+index 7ec40992ce..8d595f19f4 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -1345,6 +1345,12 @@ if(USE_MCP)
+@@ -1358,6 +1358,12 @@ if(USE_MCP)
    add_subdirectory(mcp)
  endif()
  
@@ -855,7 +855,7 @@ index 20358e4796..8ca2e03b66 100644
  void dt_dev_pixelpipe_invalidate_cacheline(const struct dt_dev_pixelpipe_t *pipe, const void *data, const char *info);
  
 diff --git a/src/develop/pixelpipe_hb.c b/src/develop/pixelpipe_hb.c
-index ee2e1eab84..0f32258646 100644
+index ed901b838e..fa325dc274 100644
 --- a/src/develop/pixelpipe_hb.c
 +++ b/src/develop/pixelpipe_hb.c
 @@ -290,6 +290,8 @@ static gboolean _dev_pixelpipe_init_cached(dt_dev_pixelpipe_t *pipe,
@@ -916,7 +916,7 @@ index ee2e1eab84..0f32258646 100644
  
  #ifdef HAVE_OPENCL
  
-@@ -3483,12 +3509,15 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
+@@ -3535,12 +3561,15 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
    if(important_input && input)
    {
      dt_print_pipe(DT_DEBUG_PIPE,
@@ -934,7 +934,7 @@ index ee2e1eab84..0f32258646 100644
    }
  
    if(dt_pipe_mask_display(pipe))
-@@ -3946,7 +3975,15 @@ restart:
+@@ -3998,7 +4027,15 @@ restart:
    // terminate. a screen pipe publishes a frame, a copy: the cache line it
    // comes from is not pinned and changes with the next run
    dt_frame_t *frame = NULL;
@@ -951,7 +951,7 @@ index ee2e1eab84..0f32258646 100644
    {
      dt_frame_geometry_t geometry = { .width = width, .height = height, .scale = scale };
      for(int i = 0; i < 6; i++) geometry.zoom_pos[i] = pts[i] * pipe->iscale;
-@@ -3964,14 +4001,16 @@ restart:
+@@ -4016,14 +4053,16 @@ restart:
  
    dt_pthread_mutex_lock(&pipe->backbuf_mutex);
    pipe->backbuf_hash = dt_dev_pixelpipe_cache_hash(&roi, pipe, pos);
@@ -970,7 +970,7 @@ index ee2e1eab84..0f32258646 100644
      pipe->backbuf = buf;
    pipe->backbuf_width = width;
    pipe->backbuf_height = height;
-@@ -3982,6 +4021,8 @@ restart:
+@@ -4034,6 +4073,8 @@ restart:
    if(!claimed)
      dt_dev_pixelpipe_cache_report(pipe);
  
@@ -979,11 +979,79 @@ index ee2e1eab84..0f32258646 100644
    dt_print_pipe(DT_DEBUG_PIPE, "pipe finished",
                  pipe, NULL, old_devid, &roi, NULL, "'%s' ID=%i",
                  pipe->image.filename, pipe->image.id);
+@@ -4271,6 +4312,28 @@ static inline gboolean _distort_piece_roi(const dt_dev_pixelpipe_iop_t *piece)
+   return missing;
+ }
+ 
++/* a piece's processed rois are set only when it processes; on a pipe cache
++   hit it and every piece before it keep an older run's rois. Distorting a
++   mask through such a chain can make a piece read a roi_in larger than the
++   buffer the previous piece wrote, so refuse the mask instead of reading
++   past it (lens.cc _distort_mask_md crashed so)
++*/
++static gboolean _mask_input_fits(const dt_dev_pixelpipe_iop_t *piece,
++                                 const dt_iop_roi_t *roi,
++                                 const size_t have_floats,
++                                 const char *kind)
++{
++  const size_t want = (size_t)roi->width * roi->height;
++  if(want <= have_floats) return TRUE;
++
++  dt_print_pipe(DT_DEBUG_ALWAYS,
++                "MASK INPUT TOO SMALL",
++                piece->pipe, piece->module, DT_DEVICE_NONE, roi, NULL,
++                "%s mask holds %zu floats, roi_in wants %zu",
++                kind, have_floats, want);
++  return FALSE;
++}
++
+ static inline gboolean _empty_finalscale(const dt_dev_pixelpipe_iop_t *piece)
+ {
+   return dt_iop_module_is_finalscale(piece->module)
+@@ -4468,6 +4531,11 @@ float *dt_dev_get_raster_mask(dt_dev_pixelpipe_iop_t *piece,
+             dt_iop_roi_t *roo = &it_piece->processed_roi_out;
+             const size_t num_floats = (size_t)roo->width * roo->height;
+ 
++            // inmask_floats is 0 while inmask is the source mask: its size
++            // is not recorded, so it cannot be checked
++            if(inmask_floats && !_mask_input_fits(it_piece, roi, inmask_floats, "raster"))
++              goto failure;
++
+             float *out = _ensure_distort_buf(piece->pipe, buf_idx, num_floats);
+             if(!out)
+             {
+@@ -4770,6 +4838,8 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
+     start_data = src;
+     start_roi = &pipe->scharr.roi;
+   }
++  // the cached and the scharr mask both hold exactly their roi
++  size_t inmask_floats = (size_t)start_roi->width * start_roi->height;
+ 
+   // walk forward using ping-pong buffers
+   int buf_idx = 0;
+@@ -4786,6 +4856,9 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
+         dt_iop_roi_t *roo = &it_piece->processed_roi_out;
+         const size_t num_floats = (size_t)roo->width * roo->height;
+ 
++        if(!_mask_input_fits(it_piece, roi, inmask_floats, "detail"))
++          goto failure;
++
+         float *out = _ensure_distort_buf(pipe, buf_idx, num_floats);
+         if(!out)
+           goto failure;
+@@ -4804,6 +4877,7 @@ float *dt_dev_distort_detail_mask(dt_dev_pixelpipe_iop_t *piece,
+         _update_detail_mask_cache(it_piece, out, roo, src_hash);
+ 
+         inmask = out;
++        inmask_floats = num_floats;
+         final_roi = roo;
+         buf_idx = 1 - buf_idx;
+       }
 diff --git a/src/develop/pixelpipe_hb.h b/src/develop/pixelpipe_hb.h
-index 2fa67a9d97..bcc666e134 100644
+index 925780b0bc..d98e4f0e5f 100644
 --- a/src/develop/pixelpipe_hb.h
 +++ b/src/develop/pixelpipe_hb.h
-@@ -269,6 +269,11 @@ typedef struct dt_dev_pixelpipe_t
+@@ -284,6 +284,11 @@ typedef struct dt_dev_pixelpipe_t
    dt_dev_pixelpipe_status_t status;
    gboolean loading;
    gboolean input_changed;
@@ -1278,12 +1346,13 @@ index b92768d02c..20c006236a 100644
  
    if(tiff == NULL) return 0;
 diff --git a/src/iop/spektrafilm.c b/src/iop/spektrafilm.c
+index 6dc3283cf3..c2eaa537c9 100644
 --- a/src/iop/spektrafilm.c
 +++ b/src/iop/spektrafilm.c
-@@ -4154,6 +4154,19 @@
+@@ -4154,6 +4154,19 @@ static void _stamp_lut_hash(dt_iop_module_t *self)
    if(curp && unbound) p->pack_hash = curp;
  }
-
+ 
 +/* Immage uses the same pack selection and identity as the GUI and renderer. */
 +G_MODULE_EXPORT gboolean immage_spektra_edit_pack(dt_iop_module_t *self,
 +                                                  char *dir,
@@ -1300,10 +1369,10 @@ diff --git a/src/iop/spektrafilm.c b/src/iop/spektrafilm.c
  /* both halves of the hanatos sensitivity adaptation belong to the irradiance
     formula; sf_sim_build() does not run them for a reflectance table. Shown
     inert there rather than left live, which would offer two switches that
-@@ -5199,6 +5212,11 @@
+@@ -5199,6 +5212,11 @@ static gboolean _presets_published(void)
    return sf_fetch_pack_is_published(dir);
  }
-
+ 
 +G_MODULE_EXPORT gboolean immage_spektra_presets_published(void)
 +{
 +  return _presets_published();

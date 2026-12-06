@@ -53,6 +53,9 @@ Bug fixes
   aperture values.
 - Removed the duplicate Culling button from the right rail. Open Culling
   Preview from the Library grid.
+- Fixed an engine crash when switching between zoom levels or editing a
+  photo that has Lens Corrections on and a module whose Masking (details
+  threshold) is above zero, such as Sharpen.
 
 ## 0.50.0
 
