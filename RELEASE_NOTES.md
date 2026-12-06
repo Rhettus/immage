@@ -3,6 +3,14 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## Unreleased
+
+Improvements
+
+- In Import, right-click highlighted photos to mark them as imported or clear
+  the mark. Type `{` in folder and file name templates for autocomplete,
+  including Export-style filename and capture date tokens.
+
 ## 0.50.0
 
 Improvements

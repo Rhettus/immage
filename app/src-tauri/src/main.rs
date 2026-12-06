@@ -317,6 +317,7 @@ fn main() {
         .plugin(tauri_plugin_immporter::init(tauri_plugin_immporter::Config {
             data_subdir: Some("immporter".into()),
             keychain_from: None,
+            source_answering: Some(volumes::answering),
         }))
         .manage(Launch(Mutex::new(arg)))
         // custom items reach the page by id; predefined ones act natively

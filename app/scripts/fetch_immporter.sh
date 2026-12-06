@@ -12,7 +12,8 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 repo=https://github.com/Rhettus/immporter
 dir="$root/immporter"
-patch="$root/patches/immporter-scan.patch"
+scan_patch="$root/patches/immporter-scan.patch"
+workflow_patch="$root/patches/immporter-workflow.patch"
 rev=$(head -n 1 "$root/app/immporter.rev" | tr -cd '0-9a-f')
 if [ -z "$rev" ]; then
   echo "app/immporter.rev names no commit" >&2
@@ -24,13 +25,15 @@ if [ ! -d "$dir/.git" ] && [ ! -f "$dir/package.json" ]; then
 fi
 # Stop at the archive's root when there is no importer Git checkout.
 apply_patch() {
-  GIT_CEILING_DIRECTORIES="$root" git -C "$dir" apply "$@" "$patch"
+  GIT_CEILING_DIRECTORIES="$root" git -C "$dir" apply "$@"
 }
 if [ -d "$dir/.git" ] &&
    [ "$(git -C "$dir" rev-parse HEAD)" != "$(git -C "$dir" rev-parse --verify "$rev^{commit}" 2>/dev/null || true)" ]; then
-  if apply_patch --reverse --check 2>/dev/null; then
-    apply_patch --reverse
-  fi
+  for patch in "$workflow_patch" "$scan_patch"; do
+    if apply_patch --reverse --check "$patch" 2>/dev/null; then
+      apply_patch --reverse "$patch"
+    fi
+  done
   if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
     echo "immporter/ has uncommitted changes: leaving the revision as it is" >&2
   else
@@ -38,14 +41,20 @@ if [ -d "$dir/.git" ] &&
     git -C "$dir" checkout --detach "$rev"
   fi
 fi
-if ! apply_patch --reverse --check 2>/dev/null; then
-  if apply_patch --check 2>/dev/null; then
-    apply_patch
-  elif [ -d "$dir/.git" ] && [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
-    echo "immporter/ has local edits that overlap the scan patch: preserving them" >&2
-  else
-    apply_patch
-  fi
+# The workflow patch uses the scan patch's catalog and dedupe code.
+if ! apply_patch --reverse --check "$workflow_patch" 2>/dev/null; then
+    for patch in "$scan_patch" "$workflow_patch"; do
+        if apply_patch --reverse --check "$patch" 2>/dev/null; then
+            continue
+        fi
+        if apply_patch --check "$patch" 2>/dev/null; then
+            apply_patch "$patch"
+        elif [ -d "$dir/.git" ] && [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+            echo "immporter/ has local edits that overlap $(basename "$patch"): preserving them" >&2
+        else
+            apply_patch "$patch"
+        fi
+    done
 fi
 # MSYS2's shell on Windows does not see Windows' Node; the npm step is then
 # run from PowerShell (app/WINDOWS.md)

@@ -47,6 +47,13 @@ Immich set up, ones already on the server are marked **In Immich**.
   pressing Space, does the same to the whole group.
 - ⌘A highlights every photo shown; ⌘D, Esc or a click on empty space
   clears the highlight.
+- To skip photos you imported another way, highlight them and right-click a
+  highlighted tile, then choose **Mark as imported**. Marked photos are
+  unchecked and appear under **Duplicates** on later scans, even if you
+  rename the source files. Immage records the mark locally without copying
+  the photos or writing to the source. Choose **Clear imported mark** to
+  restore normal duplicate checking. A mark applies to both files in a
+  RAW+JPEG pair.
 - Filter to **All**, **New** or **Duplicates**, or hide duplicates.
 - Sort by capture time, file name or folder.
 
@@ -61,8 +68,15 @@ Immich set up, ones already on the server are marked **In Immich**.
 - The folder template sorts photos into dated folders. The default makes
   `2026/October`. Tokens include `{YYYY}`, `{MMMM}`, `{MM}`, `{DD}`,
   `{camera}` and `{original}`; a `/` makes a subfolder.
-- A file name template can rename the files; a raw and its JPEG get the
-  same name.
+- A file name template can rename the files. A RAW and its JPEG get the
+  same name. Type `{` in either template field to see tokens. Keep typing to
+  filter the suggestions, use the arrow keys to move through them, and
+  press Enter or Tab to insert one.
+- You can use the Export names `{filename}`, `{year}`, `{month}`, `{day}`,
+  `{datecaptured}` and `{timecaptured}`. The capture date defaults to
+  `YYYY-MM-DD` and the capture time to `HHmmss`. Set a format inside a token
+  with a pattern like `{datecaptured:YYYYMMDD}`. In Import, `{seq}` starts at
+  `0001` for each batch and follows capture order.
 - **Paranoid verification** (on by default) reads the card a second time
   to check it.
 
@@ -80,7 +94,7 @@ photo, in its folder. The destination joins your **Folders** list.
 
 ## Duplicates
 
-A photo counts as already imported only when its contents match exactly.
+Automatic local duplicate detection confirms an exact content match.
 The importer looks up names and sizes in its local catalog. On larger
 cards it groups ready photos into batches. On cards with 20 photos or
 fewer it checks each photo as soon as it is ready. Capture time can

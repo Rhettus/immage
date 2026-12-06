@@ -52,7 +52,16 @@ export function ImportView({ onClose, onImportDone, onShowImported, onOpenSettin
       </div>
       <div className="import-body">
         <Suspense fallback={<div className="note-plain">{t("library.import.loading")}</div>}>
-          <Importer onImportDone={onImportDone} onShowImported={onShowImported} onOpenSettings={onOpenSettings} />
+          <Importer labels={{
+            mark: t("library.import.labels.mark"),
+            clear: t("library.import.labels.clear"),
+            marked: t("library.import.labels.marked"),
+            saving: t("library.import.labels.saving"),
+            error: t("library.import.labels.error"),
+            folder: t("library.import.labels.folder"),
+            filename: t("library.import.labels.filename"),
+            suggestions: t("library.import.labels.suggestions"),
+          }} onImportDone={onImportDone} onShowImported={onShowImported} onOpenSettings={onOpenSettings} />
         </Suspense>
       </div>
     </div>
