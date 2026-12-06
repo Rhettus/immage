@@ -110,12 +110,19 @@ export async function captureFolderWatch(t) {
         }
       }
     }
+    const source = () => t.driver.observe(() => {
+      const frame = document.querySelector('.viewer .om-preview');
+      return frame?.naturalWidth === 1024 && frame?.naturalHeight === 768 ? frame.src : null;
+    });
+    const stopPreview = async () => {
+      await click(t, '.om-preview-stop:not(:disabled)');
+      await until(() => t.driver.observe(() =>
+        document.querySelector('.om-preview-start:not(:disabled)')?.textContent.trim() === 'Start live view'),
+      'camera settings restored and live view ready to restart', 25000);
+      assert.equal(await count(t, '.om-preview'), 0);
+    };
     if (preview) {
       await click(t, '.om-preview-start:not(:disabled)');
-      const source = () => t.driver.observe(() => {
-        const frame = document.querySelector('.viewer .om-preview');
-        return frame?.naturalWidth === 1024 && frame?.naturalHeight === 768 ? frame.src : null;
-      });
       const first = await until(source, 'a decoded camera frame');
       await until(async () => {
         const next = await source();
@@ -155,11 +162,7 @@ export async function captureFolderWatch(t) {
         }
         t.measure({ name: 'camera-exposure-resume', property: 'Shutter speed', original, changed: alternative });
       }
-      await click(t, '.om-preview-stop:not(:disabled)');
-      await until(() => t.driver.observe(() =>
-        document.querySelector('.om-preview-start:not(:disabled)')?.textContent.trim() === 'Start live view'),
-      'camera settings restored and live view ready to restart', 25000);
-      assert.equal(await count(t, '.om-preview'), 0);
+      if (!capture) await stopPreview();
       assert.equal(await count(t, current), 1);
       assert.equal((await readdir(t.fixtureDir)).filter(name => /^Capture-.*\.ORF$/i.test(name)).length, 0);
     }
@@ -168,7 +171,13 @@ export async function captureFolderWatch(t) {
       await until(() => count(t, start), 'capture watch stopped');
       return;
     }
+    assert.equal(await count(t, '.om-capture > .om-take-photo:last-child'), 1);
     await click(t, '.om-take-photo:not(:disabled)');
+    const retained = preview ? await source() : null;
+    if (preview) {
+      assert.ok(retained, 'The last camera frame remains visible during capture');
+      assert.equal(await count(t, '.om-take-photo:disabled'), 1);
+    }
     const filename = await until(async () => {
       const files = (await readdir(t.fixtureDir)).filter(name => /^Capture-[a-f0-9-]+\.ORF$/.test(name));
       assert.ok(files.length <= 1, 'Exactly one shutter request should publish at most one ORF');
@@ -185,6 +194,17 @@ export async function captureFolderWatch(t) {
     await click(t, `${review} button:last-child`);
     await until(async () => (await count(t, review)) === 0, 'the capture review closed');
     assert.equal(await count(t, current), 1);
+    if (preview) {
+      const resumed = await until(async () => {
+        const frame = await source();
+        return frame && frame !== retained && await count(t, '.om-preview-stop:not(:disabled)') && frame;
+      }, 'live view resumes after capture', 35000);
+      await until(async () => {
+        const frame = await source();
+        return frame && frame !== resumed;
+      }, 'the resumed feed keeps updating');
+      await stopPreview();
+    }
     await click(t, stop);
     await until(() => count(t, start), 'capture watch stopped');
     return;

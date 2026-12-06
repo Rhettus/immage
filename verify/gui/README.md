@@ -140,9 +140,12 @@ For a preview-only run, set `IMMAGE_GUI_NATIVE_PREVIEW=1` and supply the
 same local pairing fields. Obtain approval for the visible run. The case
 starts live view, checks that the camera image updates in the main viewer, then stops and
 waits for the controls to report readiness again. It leaves the shutter
-untouched. Set both native flags to check one capture after verified
-preview cleanup. That run requires approval for the visible run and its
-one shutter release.
+untouched. Set both native flags to take one photo while live view is
+running. The case checks that **Take photo** is the final panel control,
+the last frame remains visible during capture, one RAW reaches the
+filmstrip and capture review, and live view resumes with updating frames.
+It then stops live view and verifies camera settings cleanup. That run
+requires approval for the visible run and its one shutter release.
 
 For a real Wi-Fi capture run, set `IMMAGE_GUI_WIFI_CAPTURE=1` and run the
 case on its own. After the watch finishes taking its baseline, the case
