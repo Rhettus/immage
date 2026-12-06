@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 import { fetchThumb, type ImageEntry } from "./library";
 
-export function CaptureReview({ photo, seconds, onDismiss, onOpen }: {
+export function CaptureReview({ photo, seconds, onDismiss, onOpen, onOpenNegative }: {
   photo: ImageEntry;
   seconds: number;
   onDismiss: () => void;
   onOpen: () => void;
+  onOpenNegative: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
@@ -49,6 +50,7 @@ export function CaptureReview({ photo, seconds, onDismiss, onOpen }: {
         {t(held ? "app.library.omReviewResume" : "app.library.omReviewHold")}
       </button>
       <button className="btn small" onClick={onOpen}>{t("app.library.omReviewOpen")}</button>
+      <button className="btn small" onClick={onOpenNegative}>{t("app.library.omReviewOpenNegative")}</button>
       <button className="btn small" onClick={onDismiss}>{t("app.library.omReviewDismiss")}</button>
     </div>
   </section>;

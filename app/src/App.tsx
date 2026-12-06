@@ -166,7 +166,7 @@ import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
 import { commands, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
 import { OmPreview } from "./OmPreview";
 import { useOmPairing } from "./TetheringPrefs";
-import { ShootingSessions, useShootingSessions, type ShootingSession } from "./ShootingSessions";
+import { ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
 
@@ -446,7 +446,7 @@ export default function App() {
   const inspectedRef = useRef<ImageEntry | null>(null);
   // a rail button: switch the right-hand panel to its mode, or, already
   // showing it, slide the panel shut
-  const showRight = (mode: RightMode) => {
+  const showRight = (mode: RightMode, forceOpen = false) => {
     if (mode !== "tether" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
     // leaving the crop tool for the mode it was opened over is not a second click
     const wasCropping = croppingRef.current;
@@ -454,9 +454,10 @@ export default function App() {
     // Photo editing tools leave the grid for the selected or open photo.
     const leaving = gridRef.current && mode !== "print" && mode !== "tether";
     if (leaving) leaveGridRef.current();
-    if (layout.right && rightMode === mode && !wasCropping && !leaving) { toggleSide("right"); return; }
+    const rightVisible = layoutRef.current.right;
+    if (!forceOpen && rightVisible && rightMode === mode && !wasCropping && !leaving) { toggleSide("right"); return; }
     setRightMode(mode);
-    if (!layout.right && !(leaving && mode === "adjust")) toggleSide("right");
+    if (!rightVisible && !(leaving && mode === "adjust")) toggleSide("right");
   };
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [metaText, setMetaText] = useState<TextFields | null>(null);
@@ -5947,6 +5948,16 @@ export default function App() {
   const setNegArea = (box: [number, number, number, number] | null) => { negAreaRef.current = box; setNegAreaState(box); };
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
+  const [rollFrame, setRollFrame] = useState<{ photo: Opened; sessionId: string } | null>(null);
+  const [rollSample, setRollSample] = useState<{ photo: Opened; calibration: RollCalibration } | null>(null);
+  const rollSession = rollFrame && rollFrame.photo === current && shootingSessions.active?.id === rollFrame.sessionId
+    ? shootingSessions.active : undefined;
+  const sampledBase = rollSample?.photo === current ? rollSample.calibration : null;
+  const currentDmin = sampledBase && fromValues(values).dmin;
+  const canSaveRollBase = sampledBase && values.neg_on === 1
+    && sampledBase.film === values.neg_film && sampledBase.input === values.neg_input_profile
+    && sampledBase.working === values.neg_working_profile
+    && currentDmin && sampledBase.dmin.every((channel, index) => channel === currentDmin[index]);
   const [negWarning, setNegWarning] = useState(false);
   const [negNoWarn, setNegNoWarn] = useState(false);
   const negView = !!current && layout.right && rightMode === "negative";
@@ -5966,14 +5977,24 @@ export default function App() {
     s.bypass("crop", true);
     return () => { if (!croppingRef.current) s.bypass("crop", false); };
   }, [negWhole, cropping, current]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const openNegative = () => {
+  const openNegative = (forceOpen = false) => {
     const shown = rightOpen && rightMode === "negative" && !croppingRef.current;
-    if (!shown && session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
+    if ((forceOpen || !shown) && session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
       setNegNoWarn(false);
       setNegWarning(true);
       return;
     }
-    showRight("negative");
+    showRight("negative", forceOpen);
+  };
+  const openTetheredCapture = async (photo: ImageEntry, negative: boolean) => {
+    const sessionId = shootingSessions.active?.id;
+    const opening = openEntry(photo);
+    const generation = openGen.current;
+    if (await opening && negative && openGen.current === generation
+        && currentRef.current?.path === photo.path) {
+      setRollFrame(sessionId ? { photo: currentRef.current, sessionId } : null);
+      openNegative(true);
+    }
   };
   // what a box holds at negadoctor's input, once the edits ahead of it are in
   const negSample = async (box: [number, number, number, number], stage = "negadoctor"): Promise<Stats> => {
@@ -6037,37 +6058,50 @@ export default function App() {
   // the modules a negative turns off go off first, as negadoctor's input is
   // read without them, then the border and the photo area set its params,
   // all one undo step
-  const negPicked = async (kind: NegPick, box: [number, number, number, number], swap = false) => {
+  const negPicked = async (kind: NegPick, box: [number, number, number, number], swap = false,
+                           calibration?: RollCalibration) => {
     const s = session.current;
+    const photo = currentRef.current;
     setNegPick(null);
     if (!s) return;
     if (kind === "area") { setNegArea(box); setNegNote(null); }
     const converting = kind === "border" && s.values.neg_on !== 1;
+    if (calibration && !converting) return;
     // before the conversion the photo area is only kept, for it
     if (!converting && s.values.neg_on !== 1) return;
     // a photo is a film simulation or a converted negative, not both
     if (converting && s.values.sf_on === 1 && !swap) {
       setExclusive({ title: t("app.negative.convertTitle"),
                      body: t("app.negative.convertBody"),
-                     go: () => void negPicked(kind, box, true) });
+                     go: () => { if (session.current === s) void negPicked(kind, box, true, calibration); } });
       return;
     }
     setNegBusy(true);
     setNegNote(null);
     try {
       if (converting) {
-        const film = s.values.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
-        const profiles = await negRemembered(s);
+        const film = calibration?.film ?? (s.values.neg_film === FILM_BW ? FILM_BW : FILM_COLOR);
+        let profiles: [string, number][];
+        if (calibration) {
+          const available = await colorProfiles().catch(() => null);
+          if (!available || !(["input", "working"] as const).every(role => calibration[role] === 0
+            || negativeProfiles(role, available[role], s.raw).some(([, id]) => id === calibration[role]))) {
+            if (session.current === s) setNegNote(t("app.shooting.calibrationProfileMissing"));
+            return;
+          }
+          profiles = [["neg_input_profile", calibration.input], ["neg_working_profile", calibration.working]];
+        } else profiles = await negRemembered(s);
         if (session.current !== s) return;
         changeMany([...(s.values.sf_on === 1 ? sfOffEntries(s) : []), ...profiles,
                     ["neg_on", 1], ...toValues(PRESETS[film]), ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
-                    ...(film === FILM_BW ? [["bw_mode", 1] as [string, number]] : [])], "Negative conversion");
+                    ...(film === FILM_BW || calibration ? [["bw_mode", Number(film === FILM_BW)] as [string, number]] : [])], "Negative conversion");
         offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
       }
       let p = fromValues(s.values);
       if (kind === "border") {
-        const border = await negSample(box);
-        p = autoArea(autoDmin(p, border), await negSample(negArea ?? NEG_AREA));
+        p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await negSample(box));
+        if (session.current !== s) return;
+        p = autoArea(p, await negSample(negArea ?? NEG_AREA));
       } else if (kind === "area") p = autoArea(p, await negSample(box));
       else p = NEG_AUTO[kind as keyof typeof NEG_AUTO](p, await negSample(box));
       if (session.current !== s) return;
@@ -6078,6 +6112,13 @@ export default function App() {
         // the photo is cropped or its area picked
         if (!negAreaRef.current) setNegNote(t("app.negative.cropOrAreaFirst"));
       } else if (entries.length) changeMany(entries, NEG_PICK_LABELS[kind]);
+      if (kind === "border" && !calibration && photo && rollSession) {
+        const values = s.values;
+        setRollSample({ photo, calibration: {
+          film: values.neg_film, dmin: fromValues(values).dmin,
+          input: values.neg_input_profile, working: values.neg_working_profile, reference: photo.path,
+        } });
+      }
     } catch (e) {
       setNegNote(`${e}`);
     } finally {
@@ -8681,7 +8722,7 @@ export default function App() {
                   address={omCamera.pairing.address} name={omCamera.pairing.name} guid={omCamera.pairing.guid}
                   recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
                   capturing={omShooting} sessionReviewSeconds={shootingSessions.active?.reviewSeconds} onCapture={takeOmPhoto} images={images}
-                  onOpenCapture={(photo) => void openEntry(photo)}
+                  onOpenCapture={(photo, negative) => void openTetheredCapture(photo, negative)}
                   showViewer={() => setGrid(false)} viewer={viewer} />}
               </>}
             </> : <p>{t("app.library.tetheringFolder")}</p>}
@@ -8863,6 +8904,19 @@ export default function App() {
           {rightMode === "negative" && !cropping && (
             <NegativePanel raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                            onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
+                           rollControls={rollSession && <>
+                             {rollSession.calibration && <p>{t("app.shooting.calibrationReference", {
+                               name: baseName(rollSession.calibration.reference),
+                             })}</p>}
+                             {rollSession.calibration && values.neg_on !== 1 && <button className="btn small"
+                               disabled={negBusy || !!negPick} onClick={() => {
+                                 if (rollSession.calibration) void negPicked("border", NEG_AREA, false, rollSession.calibration);
+                               }}>{t("app.shooting.applyCalibration")}</button>}
+                             {canSaveRollBase && <button className="btn small" disabled={negBusy || !!negPick}
+                               onClick={() => shootingSessions.calibrate(rollSession.id, sampledBase)}>
+                               {t("app.shooting.saveCalibration")}
+                             </button>}
+                           </>}
                            footer={<PositiveFooter format={positiveFormat} exporting={positiveExporting} disabled={negBusy || !!negPick}
                                      onFormat={(f) => { setPositiveFormat(f); storeNegativeExportFormat(f); }}
                                      onExport={() => exportPositive("negative")} onTurnOff={negTurnOff}
@@ -9159,7 +9213,7 @@ export default function App() {
         <button className={`tool${rightOpen && !cropping && rightMode === "film" ? " on" : ""}`}
                 title={t("app.rail.filmSimulation")} data-tour="film" disabled={videoSelected || !current} onClick={() => showRight("film")}><FilmSimIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "negative" ? " on" : ""}`}
-                title={t("app.rail.filmNegative")} data-tour="negative" disabled={videoSelected || !current} onClick={openNegative}><FilmIcon /></button>
+                title={t("app.rail.filmNegative")} data-tour="negative" disabled={videoSelected || !current} onClick={() => openNegative()}><FilmIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("app.rail.presets")} data-tour="presets" disabled={videoSelected}
                 onClick={() => showRight("presets")}><PresetsIcon /></button>
         </div>
@@ -9370,7 +9424,7 @@ export default function App() {
             <button className="btn primary" autoFocus onClick={() => {
               if (negNoWarn) storeNegWarn(false);
               setNegWarning(false);
-              showRight("negative");
+              showRight("negative", true);
             }}>{t("app.action.continue")}</button>
           </div>
         </div>

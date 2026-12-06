@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { click, reveal } from '../support/controls.mjs';
-import { Blocked, choose, textButton } from '../support/scenario.mjs';
+import { Blocked, choose, openStep, textButton } from '../support/scenario.mjs';
 import { pause, until } from '../support/webdriver.mjs';
 
 const start = '.om-capture button[data-capture-watch][aria-label="Watch for OM Capture RAWs"]';
@@ -192,6 +192,29 @@ export async function captureFolderWatch(t) {
       return canvas?.getAttribute('aria-label') === name && !canvas.hidden;
     }, { selector: review, name: filename }), 'the new capture rendered in the main viewer');
     assert.equal(await count(t, current), 1);
+    if (process.env.IMMAGE_GUI_NATIVE_NEGATIVE === '1') {
+      await textButton(t, review, 'Open in Negative');
+      await textButton(t, '.neg-warn', 'Continue');
+      await until(() => count(t, `${tile(filename)}.active`), 'the captured RAW active in the editor');
+      assert.equal(await count(t, review), 0);
+      assert.equal(await count(t, '.om-preview'), 0);
+      await openStep(t, '.negative', 'border');
+      await textButton(t, '.negative', 'Pick Film Border');
+      const picker = await reveal(t, '.zone-object-box');
+      await t.driver.point(picker.bounds.x + picker.bounds.width * .02, picker.bounds.y + picker.bounds.height * .02);
+      await until(() => t.driver.observe(() =>
+        document.querySelector('.negative .step[data-step="border"]')?.textContent.includes('crop to the picture or pick the photo area')),
+      'film border sampling completed');
+      await t.evidence('captured-negative');
+      await click(t, rail);
+      await until(() => t.driver.observe(() =>
+        document.querySelector('.om-preview-start:not(:disabled)')?.textContent.trim() === 'Start live view'),
+      'camera settings restored and live view ready to restart', 25000);
+      await click(t, stop);
+      await until(() => count(t, start), 'capture watch stopped');
+      assert.deepEqual(await readFile(join(t.fixtureDir, t.fixture.file)), original);
+      return;
+    }
     await click(t, `${review} button:last-child`);
     await until(async () => (await count(t, review)) === 0, 'the capture review closed');
     assert.equal(await count(t, current), 1);

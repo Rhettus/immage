@@ -32,7 +32,9 @@ Improvements
   the panel. Read the exposure mode and adjust shutter speed,
   aperture, and ISO where the camera allows it. Live view pauses and resumes
   automatically for captures and exposure adjustments. Review new Wi-Fi
-  captures in the main photo area, hold them on screen, or open them for editing.
+  captures in the main photo area, hold them on screen, or open them in the
+  editor or directly in the Negative workflow for film scans. Save a film
+  base with a named session and reuse it when converting later frames.
 - **Export destinations:** Use the Folder dropdown to save beside each original
   or to a chosen folder, with a subfolder option for either destination.
   Existing presets keep their saved destinations and subfolder patterns.

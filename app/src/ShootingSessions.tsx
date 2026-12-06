@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { formatNumber, t } from "./i18n";
 import { settings } from "./settings";
+import { FILM_BW, FILM_COLOR, type RGB } from "./negadoctor";
 
 const key = "immage.shootingSessions";
 const reviewSecondsKey = "immage.captureReviewSeconds";
@@ -19,7 +20,14 @@ export function saveDefaultReviewDuration(value: number) {
 }
 
 type Setup = { destination: string; pattern: string; reviewSeconds: number };
-export type ShootingSession = Setup & { id: string; name: string; sequence: number };
+export type RollCalibration = {
+  film: number;
+  dmin: RGB;
+  input: number;
+  working: number;
+  reference: string;
+};
+export type ShootingSession = Setup & { id: string; name: string; sequence: number; calibration?: RollCalibration };
 type Sessions = { active: string | null; saved: ShootingSession[] };
 type Draft = Omit<ShootingSession, "sequence"> & { sequence: string };
 
@@ -37,11 +45,21 @@ function validSession(value: unknown): value is ShootingSession {
     && Number.isInteger(entry.sequence) && entry.sequence >= 1 && entry.sequence <= maxSequence + 1;
 }
 
+function validCalibration(value: RollCalibration | undefined): value is RollCalibration {
+  return !!value && (value.film === FILM_BW || value.film === FILM_COLOR)
+    && Array.isArray(value.dmin) && value.dmin.length === 3
+    && value.dmin.every(channel => Number.isFinite(channel) && channel > 0 && channel <= 1.5)
+    && Number.isInteger(value.input) && Number.isInteger(value.working)
+    && typeof value.reference === "string";
+}
+
 function load(): Sessions {
   try {
     const data = JSON.parse(settings.get(key) ?? "null");
     if (data && Array.isArray(data.saved)) {
-      const saved = (data.saved as unknown[]).filter(validSession);
+      const saved = (data.saved as unknown[]).filter(validSession).map(entry => ({
+        ...entry, calibration: validCalibration(entry.calibration) ? entry.calibration : undefined,
+      }));
       return { saved, active: saved.some(entry => entry.id === data.active) ? data.active : null };
     }
   } catch { /* use an empty list if the saved settings are unreadable */ }
@@ -74,7 +92,12 @@ export function useShootingSessions() {
   const active = state.saved.find(entry => entry.id === state.active);
   const isCurrent = (entry: ShootingSession | undefined) =>
     current.current.saved.find(item => item.id === current.current.active) === entry;
-  return { saved: state.saved, active, activate, save, advance, isCurrent };
+  const calibrate = (id: string, calibration: RollCalibration) => {
+    const { active, saved } = current.current;
+    if (active !== id || !validCalibration(calibration)) return;
+    update({ active, saved: saved.map(entry => entry.id === id ? { ...entry, calibration } : entry) });
+  };
+  return { saved: state.saved, active, activate, save, advance, isCurrent, calibrate };
 }
 
 export function ShootingSessions({ sessions, folder, busy, onResume, onClose }: {

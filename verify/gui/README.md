@@ -155,6 +155,11 @@ filmstrip and capture review, and live view resumes with updating frames.
 It then stops live view and verifies camera settings cleanup. That run
 requires approval for the visible run and its one shutter release.
 
+With both native capture and preview enabled, add
+`IMMAGE_GUI_NATIVE_NEGATIVE=1` to open the review in Negative, pick a border,
+and verify that live view stops. For a representative film conversion,
+place an unexposed film border near the upper-left corner of the camera frame.
+
 For a real Wi-Fi capture run, set `IMMAGE_GUI_WIFI_CAPTURE=1` and run the
 case on its own. After the watch finishes taking its baseline, the case
 creates `.wifi-watch-ready` in that run's isolated `fixtures` directory.

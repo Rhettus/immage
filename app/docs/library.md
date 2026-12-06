@@ -179,7 +179,9 @@ duration** to choose 3, 5, or 10 seconds in the session settings or, when
 shooting without a saved session, in the camera controls. During review, **Hold review**
 keeps the capture visible, **Resume timer** restarts the countdown,
 **Dismiss review** returns to the previous view, and **Open in editor**
-stops live view and opens the captured RAW for editing. If you switch folders during the shot,
+stops live view and opens the captured RAW for editing. For a film scan,
+choose **Open in Negative** to stop live view and open the RAW in the
+[Negative workflow](negative.md). If you switch folders during the shot,
 you can still return to the destination and open the saved RAW. If Immage
 reports an uncertain capture or an unconfirmed release, check the camera
 and card before shooting again. Immage sends each shutter request once.
@@ -208,6 +210,10 @@ a new named session with its own sequence starting at 1. **Close session**
 stops the watch and keeps the session available to resume. The pattern
 and sequence apply to Wi-Fi captures taken in Immage. Files delivered
 by OM Capture keep their original names.
+
+For film scanning, a named session can also save a
+[film-base calibration](negative.md#reuse-a-film-base-across-a-roll) from a
+reference RAW and apply it to later captures you open in Negative.
 
 ### Using OM-1 Mark II live view over Wi-Fi
 

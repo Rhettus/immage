@@ -5,6 +5,29 @@ or a scanner, into a positive. It runs darktable's negadoctor module,
 which inverts the film by its densities and then simulates printing it on
 paper. Open it with the film strip button on the right-hand rail.
 
+When scanning film with [OM-1 Mark II Wi-Fi tethering](library.md#experimental-tethering),
+take a photo and choose **Open in Negative** in capture review. Immage stops
+live view and opens the captured RAW. Follow the steps below, including
+picking an unexposed film border to start conversion. Advance the film manually
+and return to **Tethering** when you are ready for the next frame.
+
+### Reuse a film base across a roll
+
+Start or resume a named Wi-Fi shooting session for the roll. Take a reference
+RAW with an unexposed film border, open it in Negative from capture review,
+and pick the border. In **Border & Photo Area**, select **Save roll
+calibration**. Immage saves the film type, sampled film base, and input and
+working profile choices with the session.
+
+On a later capture from the same session, choose **Open in Negative**, pick the
+photo area if needed, and select **Apply roll calibration** in **Border &
+Photo Area**. The Negative workflow uses the saved film base and measures the
+photo area from the current RAW. Each frame keeps its own editable conversion.
+Keep the camera exposure, white balance, and light source consistent across the
+roll. If the setup changes, sample a new reference border and save its
+calibration. Saving a new calibration leaves earlier conversions as you edited
+them.
+
 ## Before you start
 
 - **Photograph the whole frame, with some of the border.** The unexposed

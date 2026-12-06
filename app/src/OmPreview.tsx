@@ -30,7 +30,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   sessionReviewSeconds?: number;
   onCapture: () => Promise<string | undefined>;
   images: readonly ImageEntry[];
-  onOpenCapture: (photo: ImageEntry) => void;
+  onOpenCapture: (photo: ImageEntry, negative: boolean) => void;
   showViewer: () => void;
   viewer: RefObject<HTMLElement | null>;
 }) {
@@ -233,6 +233,12 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const needsRecovery = status === "recovery" || status === "discardFailed";
 
   const busy = disabled || capturing || checking || status === "starting" || status === "stopping";
+  const openReview = (photo: ImageEntry, negative: boolean) => {
+    dismissReview();
+    stop();
+    showViewer();
+    onOpenCapture(photo, negative);
+  };
 
   return <>
     {image && viewer.current && createPortal(
@@ -243,12 +249,8 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     )}
     {review && viewer.current && createPortal(
       <CaptureReview key={review.imgid} photo={review} seconds={reviewSeconds}
-        onDismiss={dismissReview} onOpen={() => {
-          dismissReview();
-          stop();
-          showViewer();
-          onOpenCapture(review);
-        }} />,
+        onDismiss={dismissReview} onOpen={() => openReview(review, false)}
+        onOpenNegative={() => openReview(review, true)} />,
       viewer.current,
     )}
     {action === "exposure" && image
