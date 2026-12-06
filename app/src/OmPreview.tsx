@@ -35,7 +35,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   showViewer: () => void;
   viewer: RefObject<HTMLElement | null>;
 }) {
-  const [exposureBusy, setExposureBusy] = useState(false);
+  const [action, setAction] = useState<"exposure" | "capture" | null>(null);
   const [id, setId] = useState<number | null>(null);
   const [status, setStatus] = useState("ended");
   const [checking, setChecking] = useState(true);
@@ -53,7 +53,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const session = useRef<number | null>(null);
   const mounted = useRef(false);
   const pending = useRef(false);
-  const exposureTransition = useRef(false);
+  const cameraAction = useRef(false);
   const running = id !== null;
   const clearImage = useCallback(() => {
     if (url.current) URL.revokeObjectURL(url.current);
@@ -71,7 +71,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   }, []);
 
   useEffect(() => {
-    if (id !== null || exposureTransition.current) return;
+    if (id !== null || cameraAction.current) return;
     let stale = false;
     setChecking(true);
     void commands.omPreviewRecoveryPending().then(
@@ -79,7 +79,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       () => { if (!stale) setStatus("failed"); },
     ).finally(() => { if (!stale) setChecking(false); });
     return () => { stale = true; };
-  }, [id, recoveryCheck]);
+  }, [id, recoveryCheck, action]);
 
   useEffect(() => {
     if (id === null) return;
@@ -95,7 +95,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
         if (["ended", "failed", "recovery"].includes(next.status)) {
           session.current = null;
           setId(null);
-          if (!exposureTransition.current) clearImage();
+          if (!cameraAction.current) clearImage();
           return;
         }
         if (next.sequence !== sequence && next.status !== "stopping") {
@@ -133,13 +133,6 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     return () => window.clearTimeout(timer);
   }, [reviewFilename, review, dismissReview]);
 
-  const capture = async () => {
-    dismissReview();
-    showViewer();
-    const filename = await onCapture();
-    if (mounted.current && filename) setReviewFilename(filename);
-  };
-
   const start = async (recover: boolean) => {
     if (pending.current || session.current !== null) return false;
     pending.current = true;
@@ -166,10 +159,10 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     }
   };
 
-  const updateExposure = async (change: OmExposureChange | null) => {
-    if (exposureTransition.current) throw new Error("busy");
-    exposureTransition.current = true;
-    setExposureBusy(true);
+  const withPausedPreview = async <T,>(kind: "exposure" | "capture", run: () => Promise<T>) => {
+    if (cameraAction.current) throw new Error("busy");
+    cameraAction.current = true;
+    setAction(kind);
     const previewId = session.current;
     let resume = false;
     try {
@@ -194,20 +187,36 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
         }
         if (!mounted.current || !resume) throw new Error("preview");
       }
-      return await commands.omExposure(address, name, guid, change);
+      return await run();
     } finally {
       if (mounted.current) {
         if (previewId !== null && !(resume && await start(false))) clearImage();
-        setExposureBusy(false);
+        if (mounted.current) setAction(null);
       }
-      exposureTransition.current = false;
+      cameraAction.current = false;
+    }
+  };
+
+  const updateExposure = (change: OmExposureChange | null) =>
+    withPausedPreview("exposure", () => commands.omExposure(address, name, guid, change));
+
+  const capture = async () => {
+    if (cameraAction.current || pending.current) return;
+    dismissReview();
+    showViewer();
+    try {
+      const filename = await withPausedPreview("capture", onCapture);
+      if (mounted.current && filename) setReviewFilename(filename);
+    } catch {
+      if (mounted.current) setStatus(current => current === "recovery" ? current : "failed");
     }
   };
 
   const stop = () => {
-    if (id === null) return;
+    const previewId = session.current;
+    if (previewId === null) return;
     setStatus("stopping");
-    void commands.stopOmPreview(id).catch(() => setStatus("failed"));
+    void commands.stopOmPreview(previewId).catch(() => setStatus("failed"));
   };
 
   const discard = async () => {
@@ -239,27 +248,25 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       <CaptureReview key={review.imgid} photo={review} seconds={reviewSeconds}
         onDismiss={dismissReview} onOpen={() => {
           dismissReview();
+          stop();
           showViewer();
           onOpenCapture(review);
         }} />,
       viewer.current,
     )}
-    {exposureBusy && image
+    {action === "exposure" && image
       ? <div role="status">{t("app.omExposure.reading")}</div>
       : messages[status] && <div role="status">{t(messages[status])}</div>}
-    {running || (exposureBusy && image)
-      ? <button className="btn om-preview-stop" disabled={status === "stopping" || exposureBusy} onClick={stop}>
+    {running || (action !== null && image)
+      ? <button className="btn om-preview-stop" disabled={status === "stopping" || action !== null} onClick={stop}>
         {t("app.library.omPreviewStop")}
       </button>
-      : <button className="btn om-preview-start" disabled={busy || exposureBusy}
+      : <button className="btn om-preview-start" disabled={busy || action !== null}
         onClick={() => void start(needsRecovery)}>
         {t(needsRecovery ? "app.library.omPreviewRestore" : "app.library.omPreviewStart")}
       </button>}
-    <button className="btn om-take-photo" disabled={busy || running || needsRecovery || exposureBusy}
-      onClick={() => void capture()}>
-      {t(capturing ? "app.library.omTakingPhoto" : "app.library.omTakePhoto")}
-    </button>
-    <OmExposureControls disabled={busy || needsRecovery} busy={exposureBusy} onUpdate={updateExposure} />
+    <OmExposureControls disabled={busy || needsRecovery || action !== null}
+      busy={action === "exposure"} onUpdate={updateExposure} />
     <label>{t("app.library.omReviewDuration")}
       <select className="field" value={reviewSeconds} onChange={(event) => {
         const seconds = Number(event.target.value);
@@ -284,5 +291,9 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       : <button className="btn" disabled={disabled} onClick={() => setConfirmDiscard(true)}>
         {t("app.library.omPreviewDiscard")}
       </button>)}
+    <button className="btn om-take-photo" disabled={busy || needsRecovery || action !== null}
+      onClick={() => void capture()}>
+      {t(capturing || action === "capture" ? "app.library.omTakingPhoto" : "app.library.omTakePhoto")}
+    </button>
   </>;
 }

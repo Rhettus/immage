@@ -167,17 +167,18 @@ folder on a local drive.
    after changing settings on the camera. During live view, reading or
    changing exposure briefly pauses the feed and keeps the last frame
    visible. Immage resumes live view automatically when the camera is ready.
-5. Stop live view if it is running, then click **Take photo** and keep
-   Immage open until the result appears.
+5. Click **Take photo** at the bottom of the panel and keep Immage open
+   until the result appears. If live view is running, Immage pauses it,
+   keeps the last frame visible, and resumes it after capture.
 
 Immage saves the completed ORF under a unique filename in the original
 destination, and the camera keeps its card copy. Keep watching that folder
 to see the RAW enter the Library. The main photo area briefly shows a review of the
-new capture and then returns to the active photo. Use **Capture review
+new capture and then returns to live view or the active photo. Use **Capture review
 duration** to choose 3, 5, or 10 seconds. During review, **Hold review**
 keeps the capture visible, **Resume timer** restarts the countdown,
 **Dismiss review** returns to the previous view, and **Open in editor**
-opens the captured RAW for editing. If you switch folders during the shot,
+stops live view and opens the captured RAW for editing. If you switch folders during the shot,
 you can still return to the destination and open the saved RAW. If Immage
 reports an uncertain capture or an unconfirmed release, check the camera
 and card before shooting again. Immage sends each shutter request once.
@@ -190,9 +191,8 @@ With the same pairing details and an active folder watch, select **Start live
 view** inside **OM-1 Mark II Wi-Fi camera**. The main photo area displays
 the camera feed and returns to the active photo when live view ends.
 
-Select **Stop live view** before using **Take photo**. Wait for Immage to finish
-restoring the camera settings. Changing the watched folder or closing the
-Tethering panel also ends live view.
+Select **Stop live view** to end the feed and restore the camera settings.
+Changing the watched folder or closing the Tethering panel also ends live view.
 If Immage reports that settings need to be restored, reconnect the camera
 using the same pairing and select **Restore camera settings**. If restoration
 fails, restart the camera’s Wi-Fi PC connection and try it again. If you

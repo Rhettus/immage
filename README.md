@@ -84,7 +84,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md): getting started, editing tools, the Library and settings.
-- [Experimental tethering](app/docs/library.md#experimental-tethering) for the OM-1 Mark II, with a right-rail panel enabled in Preferences, saved Wi-Fi pairing, folder watch, camera exposure controls, capture, and live view and capture review in the main photo area.
+- [Experimental tethering](app/docs/library.md#experimental-tethering) for the OM-1 Mark II, with a right-rail panel enabled in Preferences, saved Wi-Fi pairing, folder watch, camera exposure controls, automatic live-view resume after capture, and capture review in the main photo area.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.

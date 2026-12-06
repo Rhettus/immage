@@ -2460,7 +2460,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-viewer-overlay { position: absolute; inset: 0; z-index: 28; background: #121212; }
 .library-grid .om-viewer-overlay { display: none; }
 .om-preview { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
-.om-capture-review { display: grid; place-items: center; color: #fff; }
+.om-capture-review { z-index: 29; display: grid; place-items: center; color: #fff; }
 .om-capture-review canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: contain; }
 .om-review-controls {
   position: absolute; inset-inline: 8px; inset-block-end: 8px;
