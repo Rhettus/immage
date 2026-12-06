@@ -6,7 +6,7 @@ import { click, reveal } from '../support/controls.mjs';
 import { Blocked, choose, openStep, textButton } from '../support/scenario.mjs';
 import { pause, until } from '../support/webdriver.mjs';
 
-const start = '.om-capture button[data-capture-watch][aria-label="Watch for OM Capture RAWs"]';
+const start = '.om-capture button[data-capture-watch][aria-label="Watch for RAW captures"]';
 const stop = '.om-capture button[data-capture-watch][aria-label="Stop capture watch"]';
 const rail = '.rail button[aria-label="Tethering"]';
 const preference = '[data-pref-label="Experimental tethering"] .switch';
@@ -66,8 +66,8 @@ export async function captureFolderWatch(t) {
           mode: panel.querySelector('.om-exposure-mode')?.textContent ?? null,
           choices: Array.from(panel.querySelectorAll('select'), select => select.options.length),
           error: panel.querySelector('[role="status"]')?.textContent ?? null,
-          tiles: Array.from(panel.querySelectorAll('.om-exposure-tile'), tile => {
-            const { x, y } = tile.getBoundingClientRect();
+          rows: Array.from(panel.querySelectorAll('.om-exposure-row'), row => {
+            const { x, y } = row.getBoundingClientRect();
             return { x, y };
           }),
         };
@@ -76,8 +76,8 @@ export async function captureFolderWatch(t) {
       assert.equal(settings.error, null);
       assert.deepEqual(settings.labels, ['Shutter speed', 'Aperture', 'ISO']);
       assert.ok(settings.mode, 'The camera reported an exposure mode');
-      assert.equal(new Set(settings.tiles.map(tile => tile.y)).size, 1, 'Exposure tiles share a row');
-      assert.equal(new Set(settings.tiles.map(tile => tile.x)).size, 3, 'The row has three columns');
+      assert.equal(new Set(settings.rows.map(row => row.y)).size, 3, 'Exposure controls have distinct rows');
+      assert.equal(new Set(settings.rows.map(row => row.x)).size, 1, 'Exposure rows share a leading edge');
       await t.evidence('exposure-controls', '.om-exposure');
       if (process.env.IMMAGE_GUI_NATIVE_EXPOSURE_WRITE === '1') {
         const readExposure = async selector => {
@@ -88,7 +88,7 @@ export async function captureFolderWatch(t) {
           return t.driver.observe(s => document.querySelector(s)?.value, selector);
         };
         for (let index = 0; index < settings.labels.length; index++) {
-          const selector = `.om-exposure-tile:nth-child(${index + 1}) select`;
+          const selector = `.om-exposure-row:nth-child(${index + 1}) select`;
           const options = await t.driver.observe(selector => {
             const select = document.querySelector(selector);
             return { current: select.value, allowed: Array.from(select.options)
@@ -125,12 +125,14 @@ export async function captureFolderWatch(t) {
     if (preview) {
       await click(t, '.om-preview-start:not(:disabled)');
       const first = await until(source, 'a decoded camera frame');
+      await until(() => count(t, '.tethering-histogram[data-histogram-ready="true"]'),
+        'the live histogram draws the camera preview');
       await until(async () => {
         const next = await source();
         return next && next !== first;
       }, 'the camera frame updates');
       if (exposure && process.env.IMMAGE_GUI_NATIVE_EXPOSURE_RESUME === '1') {
-        const selector = '.om-exposure-tile:first-child select';
+        const selector = '.om-exposure-row:first-child select';
         const shutter = () => t.driver.observe(s => document.querySelector(s)?.value, selector);
         const original = await shutter();
         const options = await t.driver.observe(s =>
@@ -172,7 +174,8 @@ export async function captureFolderWatch(t) {
       await until(() => count(t, start), 'capture watch stopped');
       return;
     }
-    assert.equal(await count(t, '.om-capture > .om-take-photo:last-child'), 1);
+    if (process.env.IMMAGE_GUI_NATIVE_NEGATIVE === '1') await click(t, '.tethering-check input');
+    assert.equal(await count(t, '.right-foot > .om-take-photo'), 1);
     await click(t, '.om-take-photo:not(:disabled)');
     const retained = preview ? await source() : null;
     if (preview) {
@@ -193,6 +196,8 @@ export async function captureFolderWatch(t) {
     }, { selector: review, name: filename }), 'the new capture rendered in the main viewer');
     assert.equal(await count(t, current), 1);
     if (process.env.IMMAGE_GUI_NATIVE_NEGATIVE === '1') {
+      assert.equal(await count(t, `${review} .primary`), 1, 'Film scanning makes Negative the primary review action');
+      assert.equal(await count(t, `${review} [aria-pressed]`), 0, 'Film scanning keeps review visible');
       await textButton(t, review, 'Open in Negative');
       await textButton(t, '.neg-warn', 'Continue');
       await until(() => count(t, `${tile(filename)}.active`), 'the captured RAW active in the editor');
@@ -215,7 +220,7 @@ export async function captureFolderWatch(t) {
       assert.deepEqual(await readFile(join(t.fixtureDir, t.fixture.file)), original);
       return;
     }
-    await click(t, `${review} button:last-child`);
+    await click(t, `${review} [data-dismiss-review]`);
     await until(async () => (await count(t, review)) === 0, 'the capture review closed');
     assert.equal(await count(t, current), 1);
     if (preview) {

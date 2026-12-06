@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 import { fetchThumb, type ImageEntry } from "./library";
 
-export function CaptureReview({ photo, seconds, onDismiss, onOpen, onOpenNegative }: {
+export function CaptureReview({ photo, seconds, filmScanning, onDismiss, onOpen, onOpenNegative }: {
   photo: ImageEntry;
   seconds: number;
+  filmScanning: boolean;
   onDismiss: () => void;
   onOpen: () => void;
   onOpenNegative: () => void;
@@ -34,10 +35,10 @@ export function CaptureReview({ photo, seconds, onDismiss, onOpen, onOpenNegativ
   }, [photo]);
 
   useEffect(() => {
-    if (status !== "ready" || held) return;
+    if (status !== "ready" || held || filmScanning) return;
     const timer = window.setTimeout(onDismiss, seconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [status, held, seconds, onDismiss]);
+  }, [status, held, filmScanning, seconds, onDismiss]);
 
   return <section className="om-viewer-overlay om-capture-review" aria-label={t("app.library.omReview")}>
     <canvas ref={canvas} hidden={status !== "ready"} aria-label={photo.filename} />
@@ -46,12 +47,13 @@ export function CaptureReview({ photo, seconds, onDismiss, onOpen, onOpenNegativ
     </p>}
     <div className="om-review-controls">
       <span>{t("app.library.omReview")} · {photo.filename}</span>
-      <button className="btn small" aria-pressed={held} onClick={() => setHeld(current => !current)}>
+      {!filmScanning && <button className="btn small" aria-pressed={held} onClick={() => setHeld(current => !current)}>
         {t(held ? "app.library.omReviewResume" : "app.library.omReviewHold")}
-      </button>
+      </button>}
       <button className="btn small" onClick={onOpen}>{t("app.library.omReviewOpen")}</button>
-      <button className="btn small" onClick={onOpenNegative}>{t("app.library.omReviewOpenNegative")}</button>
-      <button className="btn small" onClick={onDismiss}>{t("app.library.omReviewDismiss")}</button>
+      <button className="btn small" data-dismiss-review onClick={onDismiss}>{t("app.library.omReviewDismiss")}</button>
+      <button className={filmScanning ? "btn small primary" : "btn small"}
+        onClick={onOpenNegative}>{t("app.library.omReviewOpenNegative")}</button>
     </div>
   </section>;
 }

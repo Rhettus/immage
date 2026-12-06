@@ -74,7 +74,7 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
         if (!setting) return null;
         const values = setting.choices.includes(setting.current)
           ? setting.choices : [setting.current, ...setting.choices];
-        return <label key={key} className="om-exposure-tile">
+        return <label key={key} className="om-exposure-row">
           <span>{t("app.omExposure." + label)}</span>
           <select className="field" value={setting.current} disabled={!setting.choices.length}
             onChange={event => void update({ property, value: Number(event.target.value) })}>

@@ -13,7 +13,7 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 
 | Case | Checks | Verification status |
 |---|---|---|
-| shooting-sessions | Save and resume across restart, retained destination, filename pattern, sequence and review duration, original fixture byte check, preset reuse and watch stop | Passed on Linux WebKitGTK in run 2026-12-06T06-50-16.982Z_1228a9cb_83963cdb |
+| shooting-sessions | Save and resume across restart, retained destination, filename pattern, sequence and review duration, original fixture byte check, preset reuse and watch stop, card focus, and Film scanning persistence | Original session workflow passed on Linux WebKitGTK in run 2026-12-06T06-50-16.982Z_1228a9cb_83963cdb. The updated sidebar awaits live verification. |
 | advanced-exposure | Advanced mode Basic group's Exposure card: present (initial switch state recorded), +1 EV typed turns it on and brightens the frame, undo restores value and frame, redo reapplies, reset returns darktable's defaults with the module on, switching to Simple leaves the photo unchanged | Passed 2026-11-13T02-18-12.473Z_c42c29f_ae9f4d7f |
 | advanced-instances | Advanced mode Exposure card instances: New instance (second open card, first tagged Simple), slider changes the frame, Rename, Duplicate, Move up in the pipe, Delete disabled on the first and removing a later one, undo and redo of the delete, no error notice | Passed 2026-11-13T02-18-12.473Z_c42c29f_ae9f4d7f |
 | advanced-module-order | Advanced mode Module order dialog: numbered rows with a locked row and tooltip, Apply disabled until a change, Alt+ArrowUp move, Apply persists the order, undo and redo, Reset to default with Keep and Reset, undo of the reset | Written, not yet run |

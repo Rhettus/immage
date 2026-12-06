@@ -9,9 +9,11 @@ export const Chevron = ({ open }: { open: boolean }) => (
        strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
 );
 
-// a body that eases open and shut. it stays mounted only while open or
-// closing, so a shut panel's widgets cost nothing
-export function Collapse({ open, children }: { open: boolean; children: React.ReactNode }) {
+// A body that eases open and shut. Keep the content mounted when folding
+// would otherwise discard in-progress work.
+export function Collapse({ open, keepMounted = false, children }: {
+  open: boolean; keepMounted?: boolean; children: React.ReactNode;
+}) {
   const [mounted, setMounted] = useState(open);
   const [expanded, setExpanded] = useState(open);
   useEffect(() => {
@@ -41,7 +43,7 @@ export function Collapse({ open, children }: { open: boolean; children: React.Re
   return (
     <div ref={box} className={`collapse${expanded ? " open" : ""}`}
          onTransitionEnd={(e) => { if (e.target === e.currentTarget) clamp(); }}>
-      <div>{mounted && children}</div>
+      <div>{(mounted || keepMounted) && children}</div>
     </div>
   );
 }

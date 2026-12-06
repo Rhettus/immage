@@ -1,11 +1,13 @@
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { commands, type OmExposureChange } from "./commands";
 import { t, formatNumber } from "./i18n";
 import type { ImageEntry } from "./library";
 import { defaultReviewDuration, reviewDurations, saveDefaultReviewDuration } from "./ShootingSessions";
 import { OmExposureControls } from "./OmExposure";
 import { CaptureReview } from "./CaptureReview";
+import { LiveHistogram } from "./LiveHistogram";
+import { ShutterButton } from "./ShutterButton";
 
 const PREVIEW_STOP_TIMEOUT_MS = 25_000;
 
@@ -20,7 +22,7 @@ const messages: Record<string, string> = {
   settings: "app.library.omSettings",
 };
 
-export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, sessionReviewSeconds, onCapture, images, onOpenCapture, showViewer, viewer }: {
+export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, sessionReviewSeconds, onCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards }: {
   address: string;
   name: string;
   guid: string;
@@ -33,6 +35,10 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   onOpenCapture: (photo: ImageEntry, negative: boolean) => void;
   showViewer: () => void;
   viewer: RefObject<HTMLElement | null>;
+  filmScanning: boolean;
+  histogramHost: HTMLDivElement | null;
+  footer: HTMLDivElement | null;
+  renderCards: (camera: ReactNode, capture: ReactNode) => ReactNode;
 }) {
   const [action, setAction] = useState<"exposure" | "capture" | null>(null);
   const [id, setId] = useState<number | null>(null);
@@ -41,6 +47,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [image, setImage] = useState<string>();
   const [reviewFilename, setReviewFilename] = useState<string>();
+  const [lastFilename, setLastFilename] = useState<string>();
   const [defaultSeconds, setDefaultSeconds] = useState(defaultReviewDuration);
   const reviewSeconds = sessionReviewSeconds ?? defaultSeconds;
   const dismissReview = useCallback(() => setReviewFilename(undefined), []);
@@ -203,7 +210,10 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     showViewer();
     try {
       const filename = await withPausedPreview("capture", onCapture);
-      if (mounted.current && filename) setReviewFilename(filename);
+      if (mounted.current && filename) {
+        setLastFilename(filename);
+        setReviewFilename(filename);
+      }
     } catch {
       if (mounted.current) setStatus(current => current === "recovery" ? current : "failed");
     }
@@ -240,7 +250,15 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     onOpenCapture(photo, negative);
   };
 
+  const lastCapture = lastFilename && images.find(photo => photo.filename === lastFilename && (photo.version ?? 0) === 0);
   return <>
+    {image && histogramHost && createPortal(
+      <LiveHistogram image={image} paused={status !== "live" || action !== null || !!review} />, histogramHost,
+    )}
+    {footer && createPortal(
+      <ShutterButton disabled={busy || needsRecovery || action !== null}
+        capturing={capturing || action === "capture"} onClick={() => void capture()} />, footer,
+    )}
     {image && viewer.current && createPortal(
       <div className="om-viewer-overlay om-live-view">
         <img className="om-preview" src={image} alt={t("app.library.omPreviewImage")} draggable={false} />
@@ -248,51 +266,54 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       viewer.current,
     )}
     {review && viewer.current && createPortal(
-      <CaptureReview key={review.imgid} photo={review} seconds={reviewSeconds}
+      <CaptureReview key={review.imgid} photo={review} seconds={reviewSeconds} filmScanning={filmScanning}
         onDismiss={dismissReview} onOpen={() => openReview(review, false)}
         onOpenNegative={() => openReview(review, true)} />,
       viewer.current,
     )}
-    {action === "exposure" && image
-      ? <div role="status">{t("app.omExposure.reading")}</div>
-      : messages[status] && <div role="status">{t(messages[status])}</div>}
-    {running || (action !== null && image)
-      ? <button className="btn om-preview-stop" disabled={status === "stopping" || action !== null} onClick={stop}>
-        {t("app.library.omPreviewStop")}
-      </button>
-      : <button className="btn om-preview-start" disabled={busy || action !== null}
-        onClick={() => void start(needsRecovery)}>
-        {t(needsRecovery ? "app.library.omPreviewRestore" : "app.library.omPreviewStart")}
-      </button>}
-    <OmExposureControls disabled={busy || needsRecovery || action !== null}
-      busy={action === "exposure"} onUpdate={updateExposure} />
-    {sessionReviewSeconds === undefined && <label>{t("app.library.omReviewDuration")}
-      <select className="field" value={reviewSeconds} onChange={(event) => {
-        const seconds = Number(event.target.value);
-        setDefaultSeconds(seconds);
-        saveDefaultReviewDuration(seconds);
-      }}>
-        {reviewDurations.map(seconds => <option key={seconds} value={seconds}>
-          {t("app.library.omReviewSeconds", { seconds: formatNumber(seconds) })}
-        </option>)}
-      </select>
-    </label>}
-    {needsRecovery && (confirmDiscard
-      ? <>
-        <div>{t("app.library.omPreviewDiscardConfirm")}</div>
-        <button className="btn" disabled={disabled} onClick={() => void discard()}>
+    {renderCards(<>
+      {action === "exposure" && image
+        ? <div role="status">{t("app.omExposure.reading")}</div>
+        : messages[status] && <div role="status">{t(messages[status])}</div>}
+      {running || (action !== null && image)
+        ? <button className="btn om-preview-stop" disabled={status === "stopping" || action !== null} onClick={stop}>
+          {t("app.library.omPreviewStop")}
+        </button>
+        : <button className="btn om-preview-start" disabled={busy || action !== null}
+          onClick={() => void start(needsRecovery)}>
+          {t(needsRecovery ? "app.library.omPreviewRestore" : "app.library.omPreviewStart")}
+        </button>}
+      <OmExposureControls disabled={busy || needsRecovery || action !== null}
+        busy={action === "exposure"} onUpdate={updateExposure} />
+      {needsRecovery && (confirmDiscard
+        ? <>
+          <div>{t("app.library.omPreviewDiscardConfirm")}</div>
+          <button className="btn" disabled={disabled} onClick={() => void discard()}>
+            {t("app.library.omPreviewDiscard")}
+          </button>
+          <button className="btn" onClick={() => setConfirmDiscard(false)}>
+            {t("app.library.omPreviewKeep")}
+          </button>
+        </>
+        : <button className="btn" disabled={disabled} onClick={() => setConfirmDiscard(true)}>
           {t("app.library.omPreviewDiscard")}
-        </button>
-        <button className="btn" onClick={() => setConfirmDiscard(false)}>
-          {t("app.library.omPreviewKeep")}
-        </button>
-      </>
-      : <button className="btn" disabled={disabled} onClick={() => setConfirmDiscard(true)}>
-        {t("app.library.omPreviewDiscard")}
-      </button>)}
-    <button className="btn om-take-photo" disabled={busy || needsRecovery || action !== null}
-      onClick={() => void capture()}>
-      {t(capturing || action === "capture" ? "app.library.omTakingPhoto" : "app.library.omTakePhoto")}
-    </button>
+        </button>)}
+    </>, <>
+      {sessionReviewSeconds === undefined && !filmScanning && <label>{t("app.library.omReviewDuration")}
+        <select className="field" value={reviewSeconds} onChange={(event) => {
+          const seconds = Number(event.target.value);
+          setDefaultSeconds(seconds);
+          saveDefaultReviewDuration(seconds);
+        }}>
+          {reviewDurations.map(seconds => <option key={seconds} value={seconds}>
+            {t("app.library.omReviewSeconds", { seconds: formatNumber(seconds) })}
+          </option>)}
+        </select>
+      </label>}
+        {lastCapture && <button className="btn" disabled={busy || needsRecovery || action !== null}
+          onClick={() => { showViewer(); setReviewFilename(lastCapture.filename); }}>
+          {t("app.tethering.reviewLast")}
+        </button>}
+    </>)}
   </>;
 }

@@ -85,7 +85,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
-- [Experimental tethering](app/docs/library.md#experimental-tethering) for the OM-1 Mark II, with setup and Wi-Fi pairing in Preferences, a right-rail panel, folder watch, camera exposure controls, automatic live-view resume after capture, capture review with direct access to the Negative workflow for film scans, and resumable shooting sessions with presets and reusable film-base calibration.
+- [Experimental tethering](app/docs/library.md#experimental-tethering) with Session, Camera, and Capture cards, a live-view RGB histogram, and a Film scanning option that keeps review open for Negative conversion.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.

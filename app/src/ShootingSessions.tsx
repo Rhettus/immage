@@ -19,7 +19,7 @@ export function saveDefaultReviewDuration(value: number) {
   settings.set(reviewSecondsKey, String(value));
 }
 
-type Setup = { destination: string; pattern: string; reviewSeconds: number };
+type Setup = { destination: string; pattern: string; reviewSeconds: number; filmScanning?: boolean };
 export type RollCalibration = {
   film: number;
   dmin: RGB;
@@ -58,7 +58,9 @@ function load(): Sessions {
     const data = JSON.parse(settings.get(key) ?? "null");
     if (data && Array.isArray(data.saved)) {
       const saved = (data.saved as unknown[]).filter(validSession).map(entry => ({
-        ...entry, calibration: validCalibration(entry.calibration) ? entry.calibration : undefined,
+        ...entry,
+        filmScanning: entry.filmScanning === true,
+        calibration: validCalibration(entry.calibration) ? entry.calibration : undefined,
       }));
       return { saved, active: saved.some(entry => entry.id === data.active) ? data.active : null };
     }
@@ -90,6 +92,17 @@ export function useShootingSessions() {
     update({ active, saved: saved.map(item => item === entry ? { ...item, sequence } : item) });
   };
   const active = state.saved.find(entry => entry.id === state.active);
+  const [defaultFilmScanning, setDefaultFilmScanning] = useState(() =>
+    settings.get("immage.captureFilmScanning") === "1");
+  const setFilmScanning = (filmScanning: boolean) => {
+    const { active, saved } = current.current;
+    if (active) {
+      update({ active, saved: saved.map(entry => entry.id === active ? { ...entry, filmScanning } : entry) });
+    } else {
+      setDefaultFilmScanning(filmScanning);
+      settings.set("immage.captureFilmScanning", filmScanning ? "1" : "0");
+    }
+  };
   const isCurrent = (entry: ShootingSession | undefined) =>
     current.current.saved.find(item => item.id === current.current.active) === entry;
   const calibrate = (id: string, calibration: RollCalibration) => {
@@ -97,7 +110,8 @@ export function useShootingSessions() {
     if (active !== id || !validCalibration(calibration)) return;
     update({ active, saved: saved.map(entry => entry.id === id ? { ...entry, calibration } : entry) });
   };
-  return { saved: state.saved, active, activate, save, advance, isCurrent, calibrate };
+  return { saved: state.saved, active, activate, save, advance, isCurrent, calibrate,
+    filmScanning: active ? active.filmScanning === true : defaultFilmScanning, setFilmScanning };
 }
 
 export function ShootingSessions({ sessions, folder, busy, onResume, onClose }: {
@@ -121,14 +135,25 @@ export function ShootingSessions({ sessions, folder, busy, onResume, onClose }: 
       pattern: setup?.pattern ?? "Capture-{seq}",
       reviewSeconds: setup?.reviewSeconds ?? defaultReviewDuration(),
       sequence: "1",
+      filmScanning: setup ? setup.filmScanning === true : sessions.filmScanning,
     });
   };
   const sequence = Number(draft?.sequence);
   const valid = draft && draft.name.trim() && draft.destination && validPattern(draft.pattern)
     && Number.isInteger(sequence) && sequence >= 1 && sequence <= maxSequence;
   return <>
-    <h3>{t("app.shooting.title")}</h3>
-    {active && <div>{t("app.shooting.active", { name: active.name, sequence: formatNumber(active.sequence) })}</div>}
+    {active && <>
+      <div>{t("app.shooting.active", { name: active.name, sequence: formatNumber(active.sequence) })}</div>
+      <div className="tethering-destination" title={active.destination}>{active.destination}</div>
+      {active.sequence <= maxSequence && <div className="tethering-destination">{t("app.tethering.nextFilename", {
+        name: active.pattern.replace("{seq}", String(active.sequence).padStart(4, "0")),
+      })}</div>}
+    </>}
+    {!draft && <label className="tethering-check">
+      <input type="checkbox" checked={sessions.filmScanning} disabled={busy}
+        onChange={event => sessions.setFilmScanning(event.target.checked)} />
+      {t("app.tethering.filmScanning")}
+    </label>}
     {sessions.saved.length > 0 && <label>{t("app.shooting.saved")}
       <select className="field" value={selectedId} disabled={busy || !!draft}
         onChange={event => setSelectedId(event.target.value)}>
@@ -175,29 +200,45 @@ export function ShootingSessions({ sessions, folder, busy, onResume, onClose }: 
           <input className="field" type="number" value={draft.sequence} min={1} max={maxSequence} required
             onChange={event => setDraft({ ...draft, sequence: event.target.value })} />
         </label>
-        <label>{t("app.library.omReviewDuration")}
+        <label className="tethering-check">
+          <input type="checkbox" checked={draft.filmScanning === true}
+            onChange={event => setDraft({ ...draft, filmScanning: event.target.checked })} />
+          {t("app.tethering.filmScanning")}
+        </label>
+        {!draft.filmScanning && <label>{t("app.library.omReviewDuration")}
           <select className="field" value={draft.reviewSeconds}
             onChange={event => setDraft({ ...draft, reviewSeconds: Number(event.target.value) })}>
             {reviewDurations.map(seconds => <option key={seconds} value={seconds}>
               {t("app.library.omReviewSeconds", { seconds: formatNumber(seconds) })}
             </option>)}
           </select>
-        </label>
+        </label>}
         {status && <div role="status">{status}</div>}
-        <button className="btn" type="submit" disabled={!valid}>{t("app.shooting.save")}</button>
-        <button className="btn" type="button" onClick={() => setDraft(undefined)}>{t("app.shooting.cancel")}</button>
+        <div className="tethering-actions">
+          <button className="btn" type="button" onClick={() => setDraft(undefined)}>{t("app.shooting.cancel")}</button>
+          <button className="btn primary" type="submit" disabled={!valid}>{t("app.shooting.save")}</button>
+        </div>
       </fieldset>
-    </form> : <div className="tethering-pref-actions">
-      <button className="btn" disabled={busy} onClick={() => newSession()}>{t("app.shooting.new")}</button>
-      {selected && <>
-        <button className="btn" disabled={busy} onClick={() => onResume(selected)}>{t("app.shooting.resume")}</button>
-        <button className="btn" disabled={busy} onClick={() => {
-          setStatus("");
-          setDraft({ ...selected, sequence: String(selected.sequence) });
-        }}>{t("app.shooting.edit")}</button>
-        <button className="btn" disabled={busy} onClick={() => newSession(selected)}>{t("app.shooting.preset")}</button>
-      </>}
-      {active && <button className="btn" disabled={busy} onClick={onClose}>{t("app.shooting.close")}</button>}
-    </div>}
+    </form> : <>
+      <div className="tethering-actions">
+        <button className="btn" disabled={busy} onClick={() => newSession()}>{t("app.shooting.new")}</button>
+        {selected && <button className="btn" disabled={busy}
+          onClick={() => onResume(selected)}>{t("app.shooting.resume")}</button>}
+      </div>
+      {(selected || active) && <details className="tethering-session-actions">
+        <summary>{t("app.tethering.sessionActions")}</summary>
+        <div className="tethering-actions">
+          {selected && <>
+            <button className="btn" disabled={busy} onClick={() => {
+              setStatus("");
+              setDraft({ ...selected, sequence: String(selected.sequence) });
+            }}>{t("app.shooting.edit")}</button>
+            <button className="btn" disabled={busy}
+              onClick={() => newSession(selected)}>{t("app.shooting.preset")}</button>
+          </>}
+          {active && <button className="btn" disabled={busy} onClick={onClose}>{t("app.shooting.close")}</button>}
+        </div>
+      </details>}
+    </>}
   </>;
 }

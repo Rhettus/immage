@@ -15,6 +15,12 @@ Improvements
 - Save and resume Wi-Fi shooting sessions with a destination, filename
   pattern, next sequence number, and capture review duration. Reuse any saved
   session as a preset for a new shoot. Numbered captures skip existing files.
+- Tethering uses collapsible Session, Camera, and Capture cards that follow
+  panel focus mode. The round red shutter stays visible while you scroll.
+- Live view shows an RGB histogram from the camera preview.
+- Turn on Film scanning in the Session card to keep capture review open and
+  make Open in Negative its primary action. Reopen the last capture from
+  the Capture card.
 
 Performance
 

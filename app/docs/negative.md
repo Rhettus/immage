@@ -6,7 +6,9 @@ which inverts the film by its densities and then simulates printing it on
 paper. Open it with the film strip button on the right-hand rail.
 
 When scanning film with [OM-1 Mark II Wi-Fi tethering](library.md#experimental-tethering),
-take a photo and choose **Open in Negative** in capture review. Immage stops
+turn on **Film scanning** in the **Session** card to keep capture review open
+and make **Open in Negative** its primary action. Take a photo and choose that
+action in capture review. Immage stops
 live view and opens the captured RAW. Follow the steps below, including
 picking an unexposed film border to start conversion. Advance the film manually
 and return to **Tethering** when you are ready for the next frame.

@@ -2432,35 +2432,50 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .folders-body { padding: 0 0 10px; }
 .folders-body .folders { padding: 0 6px; }
 .folders-body .folder.add { margin: 4px 12px 0; width: calc(100% - 24px); }
-.om-capture { display: grid; gap: 8px; padding: 12px; }
-.om-capture h3 { margin-block: 8px 0; }
-.om-capture label { display: grid; gap: 3px; }
-.tethering-pref-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.om-capture input { min-inline-size: 0; }
-.shooting-session-form fieldset {
-  display: grid; gap: 8px; min-inline-size: 0; margin: 0; padding: 8px;
-  border: 1px solid var(--border); border-radius: var(--radius-card);
+.tethering-footer { justify-content: center; }
+.om-take-photo {
+  display: grid; place-items: center; flex: none; box-sizing: border-box;
+  inline-size: 48px; block-size: 48px; padding: 0;
+  border: 2px solid var(--text-2); border-radius: 50%;
+  box-shadow: inset 0 0 0 3px var(--panel);
+  background: #cc2936; color: white; cursor: pointer;
 }
-.om-exposure {
+.om-take-photo:hover:not(:disabled) { background: #e13744; }
+.om-take-photo:active:not(:disabled) { background: #af2130; }
+.om-take-photo:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.om-take-photo:disabled { opacity: .45; cursor: default; }
+.om-take-photo[aria-busy="true"] { opacity: 1; }
+.tethering-card > .panel-title {
+  inline-size: 100%; border: 0; border-radius: inherit; background: none; color: inherit;
+  text-align: start; font-family: inherit;
+}
+.tethering-card > .panel-title:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.tethering-card .panel-body, .shooting-session-form fieldset {
   display: grid; gap: 8px; min-inline-size: 0;
-  padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-card);
 }
+.tethering-card .panel-body { padding: 0 14px 12px; }
+.tethering-card label { display: grid; gap: 4px; min-inline-size: 0; }
+.tethering-card .field { min-inline-size: 0; inline-size: 100%; }
+.tethering-card .tethering-check { display: flex; align-items: center; gap: 8px; }
+.tethering-destination { color: var(--text-2); overflow-wrap: anywhere; }
+.tethering-pref-actions, .tethering-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.tethering-session-actions > summary { cursor: pointer; }
+.tethering-session-actions > .tethering-actions { margin-block-start: 8px; }
+.shooting-session-form fieldset, .om-exposure-values { border: 0; padding: 0; margin: 0; }
+.om-exposure { display: grid; gap: 8px; min-inline-size: 0; }
 .om-exposure-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .om-exposure-mode { color: var(--text-2); font-size: var(--fs-small); }
-.om-exposure-values {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
-  min-inline-size: 0; margin: 0; padding: 0; border: 0;
+.om-exposure-values { display: grid; gap: 6px; min-inline-size: 0; }
+.tethering-card .om-exposure-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px;
 }
-.om-capture .om-exposure-tile {
-  align-content: space-between; min-inline-size: 0; gap: 5px; padding: 6px 4px;
-  background: var(--inset); border: 1px solid var(--border); border-radius: 5px;
+.om-exposure-row span { color: var(--text-2); overflow-wrap: anywhere; }
+.om-exposure-row select { font-variant-numeric: tabular-nums; }
+.tethering-histogram-label {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px;
+  margin-block-end: 6px; font-size: var(--fs-small);
 }
-.om-exposure-tile span { color: var(--text-2); font-size: var(--fs-small); text-align: center; }
-.om-exposure-tile select {
-  inline-size: 100%; min-inline-size: 0; padding-inline: 2px;
-  font-variant-numeric: tabular-nums; text-align: center;
-}
-.om-exposure-tile:focus-within { border-color: var(--accent); }
+.tethering-histogram-label span { color: var(--text-2); }
 .om-viewer-overlay { position: absolute; inset: 0; z-index: 28; background: #121212; }
 .library-grid .om-viewer-overlay { display: none; }
 .om-preview { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
