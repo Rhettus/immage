@@ -11,6 +11,46 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+pub fn start_camera_monitor() {
+    use gtk::gio::{self, prelude::*};
+    use std::cell::OnceCell;
+
+    fn mount_camera(volume: &gio::Volume) {
+        let is_camera = volume.activation_root().is_some_and(|root| root.has_uri_scheme("gphoto2"));
+        if !is_camera || volume.get_mount().is_some() || !volume.can_mount() {
+            return;
+        }
+        let name = volume.name();
+        volume.mount(
+            gio::MountMountFlags::NONE,
+            None::<&gio::MountOperation>,
+            gio::Cancellable::NONE,
+            move |result| {
+                if let Err(err) = result {
+                    if !err.matches(gio::IOErrorEnum::AlreadyMounted) {
+                        eprintln!("Could not mount USB camera {name}: {err}");
+                    }
+                }
+            },
+        );
+    }
+
+    thread_local! {
+        static MONITOR: OnceCell<gio::VolumeMonitor> = const { OnceCell::new() };
+    }
+    MONITOR.with(|monitor| {
+        monitor.get_or_init(|| {
+            let monitor = gio::VolumeMonitor::get();
+            monitor.connect_volume_added(|_, volume| mount_camera(volume));
+            for volume in monitor.volumes() {
+                mount_camera(&volume);
+            }
+            monitor
+        });
+    });
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
 pub struct Volume {
     pub path: String,

@@ -30,9 +30,10 @@ and Linux. **All builds are alpha; bugs are expected.**
   label, pick, keyword, rename, move and [find](app/docs/library.md#find)
   photos and videos, with optional Smart search. Import supports autocomplete
   for folder and file name templates and manual marks for photos you already
-  imported. On Linux, USB cameras mounted through GVfs appear as import
-  sources. The [Metadata panel](app/docs/library.md#metadata) shows camera
-  settings and lets you edit photo details.
+  imported. Manual marks reuse current file hashes when available. On Linux,
+  supported USB cameras appear automatically as import sources through GVfs. The
+  [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
+  you edit photo details.
 - **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.

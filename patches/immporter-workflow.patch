@@ -8,7 +8,7 @@ diff --git a/src/api.ts b/src/api.ts
 -  | "in_destination";
 +  | "in_destination"
 +  | "manually_imported";
- 
+
  export interface ImmichMatch {
    assetId: string;
 @@ -200,6 +201,8 @@
@@ -32,16 +32,16 @@ diff --git a/src/components/OptionsPanel.tsx b/src/components/OptionsPanel.tsx
 +import { TokenPattern } from "./TokenPattern";
 +import { ImportLabelsContext } from "../importLabels";
  import { Section, Toggle } from "./ui";
- 
+
  const FOLDER_PRESETS = [
 @@ -19,9 +21,12 @@
    { label: "Date_Sequence", value: "{YYYY}-{MM}-{DD}_{seq}" },
  ];
- 
+
 -const TOKENS = "{YYYY} {YY} {MMMM} {MMM} {MM} {DD} {HH} {mm} {ss} {camera} {make} {original} {seq}";
 +const TOKENS = ["filename", "datecaptured", "timecaptured", "year", "month", "day", "camera", "seq",
 +  "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "original"];
- 
+
  export default function OptionsPanel() {
 +  const labels = useContext(ImportLabelsContext);
 +  const updatingMarks = useStore((s) => s.updatingMarks);
@@ -55,7 +55,7 @@ diff --git a/src/components/OptionsPanel.tsx b/src/components/OptionsPanel.tsx
 -  const canImport = !!settings.destRoot && selected.size > 0 && !importing && pendingSelected === 0;
 +  const canImport = !!settings.destRoot && selected.size > 0 && !importing && !updatingMarks && pendingSelected === 0;
    const sep = example.includes("\\") ? "\\" : "/";
- 
+
    return (
 @@ -113,7 +118,7 @@
              ))}
@@ -64,7 +64,7 @@ diff --git a/src/components/OptionsPanel.tsx b/src/components/OptionsPanel.tsx
 -          <TemplateInput value={settings.folderTpl} onChange={(v) => update({ folderTpl: v })} placeholder="{YYYY}/{MMMM}" />
 +          <TemplateInput value={settings.folderTpl} onChange={(v) => update({ folderTpl: v })} placeholder="{YYYY}/{MMMM}" label={labels.folder} suggestionsLabel={labels.suggestions} />
          </Section>
- 
+
          <Section title="File naming">
 @@ -129,8 +134,7 @@
              ))}
@@ -74,12 +74,12 @@ diff --git a/src/components/OptionsPanel.tsx b/src/components/OptionsPanel.tsx
 -          <p className="text-[11px] leading-relaxed text-text-secondary">{TOKENS}</p>
 +          <TemplateInput value={settings.nameTpl} onChange={(v) => update({ nameTpl: v })} placeholder="{original}" label={labels.filename} suggestionsLabel={labels.suggestions} />
          </Section>
- 
+
          <div className="rounded-md bg-surface px-3 py-2.5">
 @@ -258,15 +262,14 @@
  }
- 
- 
+
+
 -function TemplateInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
 -  return (
 -    <input
@@ -99,7 +99,7 @@ diff --git a/src/components/OptionsPanel.tsx b/src/components/OptionsPanel.tsx
 +      optionClass="cursor-pointer rounded px-2 py-1 text-xs hover:bg-card-active aria-selected:bg-card-active" />
    );
  }
- 
+
 diff --git a/src/components/PhotoGrid.tsx b/src/components/PhotoGrid.tsx
 --- a/src/components/PhotoGrid.tsx
 +++ b/src/components/PhotoGrid.tsx
@@ -112,10 +112,10 @@ diff --git a/src/components/PhotoGrid.tsx b/src/components/PhotoGrid.tsx
  import { Filter, useStore } from "../store";
 +import { ImportLabelsContext } from "../importLabels";
  import PhotoTile from "./PhotoTile";
- 
+
  const GAP = 8;
  const LABEL_H = 34;
- 
+
  export default function PhotoGrid() {
 +  const labels = useContext(ImportLabelsContext);
 +  const updatingMarks = useStore((s) => s.updatingMarks);
@@ -124,13 +124,13 @@ diff --git a/src/components/PhotoGrid.tsx b/src/components/PhotoGrid.tsx
    const source = useStore((s) => s.source);
 @@ -28,6 +31,9 @@
    const toggleHighlighted = useStore((s) => s.toggleHighlighted);
- 
+
    const scrollRef = useRef<HTMLDivElement>(null);
 +  const [menu, setMenu] = useState<{ x: number; y: number; gen: number; ids: number[] } | null>(null);
 +  const [markError, setMarkError] = useState(false);
 +  const menuRef = useRef<HTMLDivElement>(null);
    const [width, setWidth] = useState(800);
- 
+
    useEffect(() => {
 @@ -50,11 +56,59 @@
      // Still-checking photos stay visible until they are known to be duplicates.
@@ -190,7 +190,7 @@ diff --git a/src/components/PhotoGrid.tsx b/src/components/PhotoGrid.tsx
 +      useStore.setState({ updatingMarks: false });
 +    }
 +  };
- 
+
    const counts = useMemo(() => {
      let fresh = 0;
 @@ -62,7 +116,7 @@
@@ -205,7 +205,7 @@ diff --git a/src/components/PhotoGrid.tsx b/src/components/PhotoGrid.tsx
 @@ -219,6 +273,23 @@
          />
        </header>
- 
+
 +      {updatingMarks && <p role="status" className="px-4 py-1 text-xs">{labels.saving}</p>}
 +      {markError && <p role="alert" className="px-4 py-1 text-xs text-danger">{labels.error}</p>}
 +      {menu?.gen === gen && (
@@ -246,19 +246,19 @@ diff --git a/src/components/PhotoTile.tsx b/src/components/PhotoTile.tsx
  import { formatClipLength, ItemView, resolutionLabel, thumbUrl } from "../api";
 +import { ImportLabelsContext } from "../importLabels";
  import { selectable, useStore } from "../store";
- 
+
  interface Props {
    item: ItemView;
    size: number;
    visibleIds: number[];
 +  onContextMenu: (event: MouseEvent<HTMLDivElement>, item: ItemView) => void;
  }
- 
+
  /** Padding of the highlighted cell around the photo; the negative margin keeps the grid layout unchanged. */
 @@ -19,7 +21,8 @@
    return d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
  }
- 
+
 -function PhotoTile({ item, size, visibleIds }: Props) {
 +function PhotoTile({ item, size, visibleIds, onContextMenu }: Props) {
 +  const labels = useContext(ImportLabelsContext);
@@ -283,7 +283,7 @@ diff --git a/src/components/PhotoTile.tsx b/src/components/PhotoTile.tsx
          highlight(item.id, e.shiftKey ? "range" : e.metaKey || e.ctrlKey ? "add" : "single", visibleIds)
 @@ -117,6 +122,7 @@
          )}
- 
+
          <div className="absolute right-2 top-2 flex gap-1">
 +          {item.status === "manually_imported" && <Badge icon={<Check size={11} />} text={labels.marked} />}
            {item.status === "in_destination" && <Badge icon={<Copy size={11} />} text="In library" />}
@@ -402,11 +402,11 @@ diff --git a/src/embed.tsx b/src/embed.tsx
 +import { defaultImportLabels, ImportLabelsContext, type ImportLabels } from "./importLabels";
  import type { Summary } from "./api";
  import "./embed.css";
- 
+
 @@ -18,8 +19,9 @@
    files: string[];
  };
- 
+
 -export function ImmporterView({ onOpenSettings, onImportDone, onShowImported }: {
 +export function ImmporterView({ onOpenSettings, onImportDone, onShowImported, labels }: {
    /** Open the host's settings instead of the importer's own dialog. */
@@ -509,7 +509,7 @@ diff --git a/src-tauri/plugin/src/catalog.rs b/src-tauri/plugin/src/catalog.rs
 --- a/src-tauri/plugin/src/catalog.rs
 +++ b/src-tauri/plugin/src/catalog.rs
 @@ -39,6 +39,7 @@
- 
+
  pub(crate) struct LocalMatches {
      pub imported: Vec<(ImportedRow, Option<DestRow>)>,
 +    pub manual_hashes: Vec<String>,
@@ -526,13 +526,13 @@ diff --git a/src-tauri/plugin/src/catalog.rs b/src-tauri/plugin/src/catalog.rs
 +    hash TEXT NOT NULL,
 +    PRIMARY KEY (size, hash)
 +);
- 
+
  CREATE TABLE IF NOT EXISTS dest_files (
      path TEXT PRIMARY KEY,
 @@ -256,6 +263,23 @@
          stmt.query_row([path], Self::dest_row).optional().ok().flatten()
      }
- 
+
 +    pub(crate) fn set_manual_imports(&self, files: &[(u64, String)], marked: bool) -> rusqlite::Result<()> {
 +        let mut conn = self.conn.lock();
 +        let transaction = conn.transaction()?;
@@ -564,28 +564,48 @@ diff --git a/src-tauri/plugin/src/catalog.rs b/src-tauri/plugin/src/catalog.rs
 +            LocalMatches { imported, manual_hashes, same_name, planned }
          }).collect()
      }
- 
+
 diff --git a/src-tauri/plugin/src/dedupe.rs b/src-tauri/plugin/src/dedupe.rs
+index 1c0e423..27ca5e7 100644
 --- a/src-tauri/plugin/src/dedupe.rs
 +++ b/src-tauri/plugin/src/dedupe.rs
-@@ -36,6 +36,7 @@
+@@ -36,6 +36,7 @@ pub struct DedupeCfg {
  pub enum Candidate {
      Catalog { hash: String, dest_path: String },
      Dest(DestRow),
 +    Manual(String),
  }
- 
+
  pub struct VerifyJob {
-@@ -207,7 +208,7 @@
+@@ -207,7 +208,7 @@ impl Deduper {
      }
- 
+
      fn candidates(f: &SourceFile, meta: &PhotoMeta, matches: LocalMatches) -> Vec<Candidate> {
 -        let mut cands = Vec::new();
 +        let mut cands: Vec<_> = matches.manual_hashes.into_iter().map(Candidate::Manual).collect();
          let mut rows = matches.same_name;
          for (row, dest) in matches.imported {
              let other = PhotoMeta {
-@@ -306,9 +307,14 @@
+@@ -284,6 +285,7 @@ impl Deduper {
+             Some(h) => h,
+             None => {
+                 let check_immich = self.immich.read().is_some();
++                let stamp = f.hash_stamp();
+                 let hash = if check_immich {
+                     readonly::hash_file_both(&f.path, false).map(|(h, sha1, n)| (h, Some(sha1), n))
+                 } else {
+@@ -291,8 +293,10 @@ impl Deduper {
+                 };
+                 match hash {
+                     Ok((h, sha1, n)) if n == f.size => {
++                        let stamp = stamp.filter(|&before| f.hash_stamp() == Some(before));
+                         let mut st = s.state[job.item].lock();
+                         st.files[job.file].hash = Some(h.clone());
++                        st.files[job.file].hash_stamp = stamp;
+                         if sha1.is_some() {
+                             st.files[job.file].sha1 = sha1;
+                         }
+@@ -306,9 +310,14 @@ impl Deduper {
                  }
              }
          };
@@ -600,12 +620,26 @@ diff --git a/src-tauri/plugin/src/dedupe.rs b/src-tauri/plugin/src/dedupe.rs
                  Candidate::Dest(row) => {
                      // A current hash settles the comparison without opening the library file.
                      // On a cache miss, cheap EXIF rejection can avoid hashing a different shot.
-@@ -582,6 +588,41 @@
-             std::thread::sleep(Duration::from_millis(20));
-         }
+@@ -507,12 +516,15 @@ impl Deduper {
+                 if let Some(h) = s.state[j.item].lock().files[j.file].sha1.clone() {
+                     return Some(h);
+                 }
++                let stamp = f.hash_stamp();
+                 let (b3, sha1, n) = readonly::hash_file_both(&f.path, false).ok()?;
+                 if n != f.size {
+                     return None;
+                 }
++                let stamp = stamp.filter(|&before| f.hash_stamp() == Some(before));
+                 let mut st = s.state[j.item].lock();
+                 st.files[j.file].hash = Some(b3);
++                st.files[j.file].hash_stamp = stamp;
+                 st.files[j.file].sha1 = Some(sha1.clone());
+                 Some(sha1)
+             };
+@@ -584,6 +596,41 @@ mod tests {
          panic!("did not settle");
-+    }
-+
+     }
+
 +    #[test]
 +    fn manual_marks_match_contents_after_rename_and_can_be_cleared() {
 +        let dir = tempfile::tempdir().unwrap();
@@ -639,9 +673,11 @@ diff --git a/src-tauri/plugin/src/dedupe.rs b/src-tauri/plugin/src/dedupe.rs
 +        deduper.evaluate_all(&session);
 +        assert_eq!(settle(&session), vec![FileStatus::New; 2]);
 +        session.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
-     }
- 
++    }
++
      /// Files already in the destination are recognised with an empty catalog,
+     /// and only when their content really matches.
+     #[test]
 diff --git a/src-tauri/plugin/src/import.rs b/src-tauri/plugin/src/import.rs
 --- a/src-tauri/plugin/src/import.rs
 +++ b/src-tauri/plugin/src/import.rs
@@ -659,35 +695,44 @@ diff --git a/src-tauri/plugin/src/import.rs b/src-tauri/plugin/src/import.rs
                  item: id,
                  file: fi,
 diff --git a/src-tauri/plugin/src/lib.rs b/src-tauri/plugin/src/lib.rs
-index 37f2d15..2356a8a 100644
+index 37f2d15..79fdbcc 100644
 --- a/src-tauri/plugin/src/lib.rs
 +++ b/src-tauri/plugin/src/lib.rs
-@@ -41,6 +41,7 @@ pub struct AppState {
+@@ -41,6 +41,9 @@ pub struct AppState {
      /// Set once the volume watcher runs: it starts with the first listing,
      /// so an app embedding the importer does not poll until it is opened.
      watching: AtomicBool,
 +    source_answering: Option<fn(&Path) -> bool>,
++    #[cfg(target_os = "linux")]
++    start_camera_monitor: Option<fn()>,
  }
- 
+
  /// How an app embeds the importer.
-@@ -53,6 +54,8 @@ pub struct Config {
+@@ -53,6 +56,11 @@ pub struct Config {
      /// The keychain service an older version of the app kept the Immich key
      /// under (its identifier before a rename): the key moves across once.
      pub keychain_from: Option<String>,
 +    /// A host drive availability check for manual import history updates.
 +    pub source_answering: Option<fn(&Path) -> bool>,
++    /// Start the host camera monitor on the main thread when Import opens.
++    #[cfg(target_os = "linux")]
++    pub start_camera_monitor: Option<fn()>,
  }
- 
+
  impl AppState {
-@@ -81,11 +84,12 @@ fn dev_autoload_source() -> Option<String> {
+@@ -81,11 +89,16 @@ fn dev_autoload_source() -> Option<String> {
  }
- 
+
  #[tauri::command]
 -fn list_volumes(app: AppHandle, state: State<'_, AppState>) -> Vec<volumes::Volume> {
 +async fn list_volumes(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<volumes::Volume>, String> {
 +    let volumes = tauri::async_runtime::spawn_blocking(volumes::list).await.map_err(|e| e.to_string())?;
      if !state.watching.swap(true, Ordering::SeqCst) {
 -        spawn_volume_watcher(app);
++        #[cfg(target_os = "linux")]
++        if let Some(start) = state.start_camera_monitor {
++            app.run_on_main_thread(start).map_err(|err| err.to_string())?;
++        }
 +        spawn_volume_watcher(app, volumes.clone());
      }
 -    volumes::list()
@@ -695,7 +740,7 @@ index 37f2d15..2356a8a 100644
  }
 
  #[tauri::command]
-@@ -162,6 +166,49 @@ fn set_visible(state: State<'_, AppState>, gen: u64, start: usize, end: usize) {
+@@ -162,6 +175,73 @@ fn set_visible(state: State<'_, AppState>, gen: u64, start: usize, end: usize) {
      }
  }
 
@@ -712,25 +757,49 @@ index 37f2d15..2356a8a 100644
 +            return Err("Source is unavailable".to_string());
 +        }
 +        let mut hashes = Vec::new();
++        let mut source_hashes = Vec::new();
 +        let mut sizes = std::collections::HashSet::new();
 +        for id in ids {
-+            let item = session.items.get(id as usize).ok_or("Invalid photo selection")?;
-+            for file in &item.files {
++            let idx = id as usize;
++            let item = session.items.get(idx).ok_or("Invalid photo selection")?;
++            for (file_idx, file) in item.files.iter().enumerate() {
 +                if session.is_cancelled() {
 +                    return Err("Source changed".to_string());
 +                }
-+                let (hash, size) = readonly::hash_file(&file.path, false).map_err(|err| err.to_string())?;
-+                if size != file.size {
-+                    return Err("Source file changed".to_string());
-+                }
-+                hashes.push((size, hash.to_hex().to_string()));
-+                sizes.insert(size);
++                let stamp = file.hash_stamp();
++                let cached = {
++                    let state = session.state[idx].lock();
++                    let file_state = &state.files[file_idx];
++                    file_state.hash.clone().filter(|_| stamp.is_some() && stamp == file_state.hash_stamp)
++                };
++                let hash = match cached {
++                    Some(hash) => hash,
++                    None => {
++                        let (hash, size) = readonly::hash_file(&file.path, false).map_err(|err| err.to_string())?;
++                        if size != file.size || stamp.is_some_and(|before| file.hash_stamp() != Some(before)) {
++                            return Err("Source file changed".to_string());
++                        }
++                        hash.to_hex().to_string()
++                    }
++                };
++                hashes.push((file.size, hash));
++                source_hashes.push((idx, file_idx, stamp));
++                sizes.insert(file.size);
 +            }
 +        }
 +        if session.is_cancelled() {
 +            return Err("Source changed".to_string());
 +        }
 +        catalog.set_manual_imports(&hashes, marked).map_err(|err| err.to_string())?;
++        for ((idx, file_idx, stamp), (_, hash)) in source_hashes.into_iter().zip(hashes) {
++            let mut state = session.state[idx].lock();
++            let file = &mut state.files[file_idx];
++            if file.hash.as_ref() != Some(&hash) {
++                file.sha1 = None;
++            }
++            file.hash = Some(hash);
++            file.hash_stamp = stamp;
++        }
 +        let affected: Vec<_> = session.items.iter().enumerate()
 +            .filter(|(_, item)| item.files.iter().any(|file| sizes.contains(&file.size)))
 +            .map(|(idx, _)| idx)
@@ -745,7 +814,7 @@ index 37f2d15..2356a8a 100644
  #[tauri::command]
  fn get_settings(state: State<'_, AppState>) -> Option<serde_json::Value> {
      state.catalog.get_setting("ui").and_then(|s| serde_json::from_str(&s).ok())
-@@ -576,9 +623,8 @@ fn cancel_import(state: State<'_, AppState>) {
+@@ -576,9 +656,8 @@ fn cancel_import(state: State<'_, AppState>) {
      }
  }
 
@@ -756,15 +825,17 @@ index 37f2d15..2356a8a 100644
          loop {
              std::thread::sleep(Duration::from_secs(2));
              let now = volumes::list();
-@@ -665,6 +711,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
+@@ -665,6 +744,9 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
                  dest_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
                  import_cancel: Mutex::new(None),
                  watching: AtomicBool::new(false),
 +                source_answering: config.source_answering,
++                #[cfg(target_os = "linux")]
++                start_camera_monitor: config.start_camera_monitor,
              });
              Ok(())
          })
-@@ -681,6 +728,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
+@@ -681,6 +763,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
              close_source,
              set_visible,
              get_settings,
@@ -773,26 +844,53 @@ index 37f2d15..2356a8a 100644
              set_dedupe_config,
              rebuild_dest_index,
 diff --git a/src-tauri/plugin/src/scan.rs b/src-tauri/plugin/src/scan.rs
+index f65c99a..918e667 100644
 --- a/src-tauri/plugin/src/scan.rs
 +++ b/src-tauri/plugin/src/scan.rs
-@@ -61,6 +61,7 @@
+@@ -41,6 +41,16 @@ pub struct SourceFile {
+     pub key: String,
+ }
+
++impl SourceFile {
++    pub fn hash_stamp(&self) -> Option<SystemTime> {
++        let metadata = self.path.metadata().ok()?;
++        if metadata.len() != self.size {
++            return None;
++        }
++        metadata.modified().ok()
++    }
++}
++
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+ #[serde(rename_all = "snake_case")]
+ pub enum FileStatus {
+@@ -61,6 +71,7 @@ pub enum FileStatus {
      InImmich,
      /// Verified (by hash) as already present in the destination folder.
      InDestination,
 +    ManuallyImported,
  }
- 
+
  #[derive(Debug, Clone, Default)]
+@@ -68,6 +79,8 @@ pub struct FileState {
+     pub meta: Option<PhotoMeta>,
+     /// BLAKE3 (hex) of the source, once it has been read in full.
+     pub hash: Option<String>,
++    /// Modification time verified before and after hashing, if available.
++    pub hash_stamp: Option<SystemTime>,
+     /// SHA-1 (base64) of the source, for Immich.
+     pub sha1: Option<String>,
+     pub immich: Option<ImmichMatch>,
 diff --git a/src-tauri/plugin/src/template.rs b/src-tauri/plugin/src/template.rs
 --- a/src-tauri/plugin/src/template.rs
 +++ b/src-tauri/plugin/src/template.rs
 @@ -18,25 +18,48 @@
- 
+
  pub const TOKENS: &[&str] = &[
      "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "camera", "original", "seq",
 +    "filename", "year", "month", "day", "datecaptured", "timecaptured",
  ];
- 
+
  fn token(name: &str, c: &Ctx) -> Option<String> {
      let d = &c.date;
 +    let (key, pattern) = name.split_once(':').unwrap_or((name, ""));
@@ -841,7 +939,7 @@ diff --git a/src-tauri/plugin/src/template.rs b/src-tauri/plugin/src/template.rs
      })
 @@ -142,6 +165,15 @@
      }
- 
+
      #[test]
 +    fn export_token_aliases_work_with_legacy_import_formats() {
 +        let c = ctx();

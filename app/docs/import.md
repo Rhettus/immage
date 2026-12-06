@@ -21,11 +21,9 @@ the current card or folder so newly added photos and thumbnails appear.
 - Click a card to import its DCIM folder, or click one folder in its
   tree. A card opens with its camera folders (such as `100OMSYS`) showing;
   **▸** opens or closes a folder.
-- On Linux, a USB camera mounted by your file manager through GVfs/gPhoto2
-  appears as **USB camera** in **Source**. Connect and turn on the camera,
-  open it in your file manager to mount it if needed, then select it in
-  Import. Use **▸** to browse individual folders. This uses your desktop's
-  existing camera support.
+- On Linux with GVfs/gPhoto2, connect and turn on a supported USB camera.
+  Immage mounts it automatically and lists it as **USB camera** in **Source**.
+  Select it to browse its photos, or use **▸** to browse individual folders.
 - **Choose folder…** imports from any accessible folder.
 - **Include subfolders**, **Skip _Rejected folders** and **Include videos**
   narrow what is shown. If you cull in FastRawViewer first, pick its
@@ -56,7 +54,9 @@ Immich set up, ones already on the server are marked **In Immich**.
   highlighted tile, then choose **Mark as imported**. Marked photos are
   unchecked and appear under **Duplicates** on later scans, even if you
   rename the source files. Immage records the mark locally without copying
-  the photos or writing to the source. Choose **Clear imported mark** to
+  the photos or writing to the source. If a current file hash is available,
+  Immage reuses it. Otherwise it reads the full file once to compute the hash,
+  which can take time on a camera connection. Choose **Clear imported mark** to
   restore normal duplicate checking. A mark applies to both files in a
   RAW+JPEG pair.
 - Filter to **All**, **New** or **Duplicates**, or hide duplicates.

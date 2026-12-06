@@ -318,6 +318,8 @@ fn main() {
             data_subdir: Some("immporter".into()),
             keychain_from: None,
             source_answering: Some(volumes::answering),
+            #[cfg(target_os = "linux")]
+            start_camera_monitor: Some(volumes::start_camera_monitor),
         }))
         .manage(Launch(Mutex::new(arg)))
         // custom items reach the page by id; predefined ones act natively

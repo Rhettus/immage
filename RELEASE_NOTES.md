@@ -10,11 +10,16 @@ Improvements
 - In Import, right-click highlighted photos to mark them as imported or clear
   the mark. Type `{` in folder and file name templates for autocomplete,
   including Export-style filename and capture date tokens.
-- On Linux, USB cameras mounted through GVfs/gPhoto2 now appear in the
-  Import source list.
+- On Linux, Import automatically mounts supported USB cameras through
+  GVfs/gPhoto2 and lists them as sources.
 - Save and resume Wi-Fi shooting sessions with a destination, filename
   pattern, next sequence number, and capture review duration. Reuse any saved
   session as a preset for a new shoot. Numbered captures skip existing files.
+
+Performance
+
+- Marking photos as imported reuses current file hashes and avoids rereading
+  newly marked photos to verify the marks.
 
 Bug fixes
 
