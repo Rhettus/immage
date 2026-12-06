@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { OmExposure, OmExposureChange, OmExposureProperty } from "./bindings";
 import { formatNumber, t } from "./i18n";
@@ -17,7 +17,7 @@ function display(property: OmExposureProperty, value: number) {
       }
       return t("app.omExposure.seconds", { time: formatNumber(value / 10_000, { maximumFractionDigits: 4 }) });
     case "Aperture":
-      return t("app.omExposure.fNumber", { value: formatNumber(value / 100) });
+      return t("app.omExposure.fNumber", { value: formatNumber(value / 10) });
     case "Iso":
       return value === 0xffff ? t("fields.lens.auto") : formatNumber(value, { useGrouping: false });
   }
@@ -37,7 +37,8 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
 }) {
   const [exposure, setExposure] = useState<OmExposure>();
   const [error, setError] = useState(false);
-  const update = async (change: OmExposureChange | null) => {
+  const initialRead = useRef(false);
+  const update = useCallback(async (change: OmExposureChange | null) => {
     setError(false);
     try {
       const result = await onUpdate(change);
@@ -47,7 +48,13 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
       setExposure(undefined);
       setError(true);
     }
-  };
+  }, [onUpdate]);
+
+  useEffect(() => {
+    if (disabled || busy || initialRead.current) return;
+    initialRead.current = true;
+    void update(null);
+  }, [disabled, busy, update]);
 
   const readLabel = t(busy ? "app.omExposure.reading" : "app.omExposure.read");
   const mode = exposure?.mode;

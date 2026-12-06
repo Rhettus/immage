@@ -56,9 +56,8 @@ export async function captureFolderWatch(t) {
     await click(t, '[data-om-use-session]:not(:disabled)');
     await click(t, '.prefs-foot button');
     if (exposure) {
-      await click(t, '.om-exposure-read:not(:disabled)');
-      await until(() => count(t, '.om-exposure-read:not(:disabled)'),
-        'the exposure request completed', 25000);
+      await until(() => count(t, '.om-exposure-values select'),
+        'exposure values load automatically', 25000);
       const settings = await t.driver.observe(() => {
         const panel = document.querySelector('.om-exposure');
         return {

@@ -17,7 +17,10 @@ Improvements
   session as a preset for a new shoot. Numbered captures skip existing files.
 - Tethering uses collapsible Session, Camera, and Capture cards that follow
   panel focus mode. The round red shutter stays visible while you scroll.
-- Live view shows an RGB histogram from the camera preview.
+- Tethering automatically reads exposure settings when the paired camera
+  controls become available.
+- Live view shows an RGB histogram with color-coded shadow and highlight
+  clipping indicators from the camera preview.
 - Turn on Film scanning in the Session card to keep capture review open and
   make Open in Negative its primary action. Reopen the last capture from
   the Capture card.
@@ -29,6 +32,8 @@ Performance
 
 Bug fixes
 
+- Tethering displays and sets aperture using the OM-1 Mark II’s actual
+  aperture values.
 - Removed the duplicate Culling button from the right rail. Open Culling
   Preview from the Library grid.
 

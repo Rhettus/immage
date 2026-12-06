@@ -13,7 +13,9 @@ impl OmExposureProperty {
     fn descriptor(self) -> (u16, u16) {
         match self {
             Self::Shutter => (0x500d, 6),
-            Self::Aperture => (0x5007, 4),
+            // The OM-1 Mark II reports the lens setting through the Olympus
+            // aperture property, in tenths of an f-number.
+            Self::Aperture => (0xd002, 4),
             Self::Iso => (0x500f, 4),
         }
     }
@@ -52,8 +54,7 @@ fn parse_descriptor(data: &[u8], code: u16, datatype: u16) -> Option<OmExposureV
         match form {
             [2, lo, hi, values @ ..] => {
                 let count = usize::from(u16::from_le_bytes([*lo, *hi]));
-                // The OM-1 Mark II can append values beyond the declared
-                // aperture list. Offer only the entries inside that list.
+                // Some descriptors append data after the declared list.
                 if let Some(declared) = values.get(..count * width) {
                     choices.extend(declared.chunks_exact(width).map(read));
                 }
@@ -172,6 +173,17 @@ pub(crate) async fn om_exposure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aperture_uses_the_olympus_descriptor() {
+        let (code, datatype) = OmExposureProperty::Aperture.descriptor();
+        let data = [
+            0x02, 0xd0, 4, 0, 1, 0, 0, 40, 0, 2, 3, 0, 35, 0, 40, 0, 45, 0,
+        ];
+        let aperture = parse_descriptor(&data, code, datatype).unwrap();
+        assert_eq!(aperture.current, 40);
+        assert_eq!(aperture.choices, [35, 40, 45]);
+    }
 
     #[test]
     fn exposure_descriptor_only_offers_complete_writable_choices() {

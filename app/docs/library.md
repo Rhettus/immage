@@ -172,9 +172,11 @@ folder on a local drive.
    entered values until Immage quits and leaves any saved pairing intact.
    **Forget pairing** clears the saved and active values. Immage uses an
    existing PC pairing and asks for no separate password.
-4. Click **Read camera exposure** to see the exposure mode and a row of
-   shutter speed, aperture, and ISO controls. The camera determines which values can be changed in its current mode.
-   Immage reads the settings again after a change. Use the refresh button
+4. With the capture watch active and the pairing available, Immage
+   automatically reads the camera’s exposure mode, shutter speed, aperture,
+   and ISO. The aperture row shows the f-number reported by the OM-1 Mark II.
+   The camera determines which values can be changed in its current mode.
+   Immage reads the settings again after a change. Use **Read camera exposure**
    after changing settings on the camera. During live view, reading or
    changing exposure briefly pauses the feed and keeps the last frame
    visible. Immage resumes live view automatically when the camera is ready.
@@ -234,10 +236,12 @@ reference RAW and apply it to later captures you open in Negative.
 With the same pairing details and an active folder watch, select **Start live
 view** inside **OM-1 Mark II Wi-Fi camera**. The main photo area displays
 the camera feed and returns to the active photo when live view ends.
-The RGB histogram above the cards shows the camera’s JPEG preview.
-Use it to judge preview exposure and channel clipping. The captured RAW can
-have different headroom. The histogram holds its last reading when the feed
-pauses.
+The RGB histogram above the cards shows the camera’s JPEG preview. The left
+triangle shows shadow clipping and the right triangle shows highlight clipping.
+Each triangle takes the color of the clipping RGB channels. Hover over a
+triangle to see the percentage of sampled preview pixels clipped at that end.
+The captured RAW can have different headroom. The histogram and indicators hold
+their last reading when the feed pauses.
 
 Select **Stop live view** to end the feed and restore the camera settings.
 Changing the watched folder or closing the Tethering panel also ends live view.

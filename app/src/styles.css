@@ -285,7 +285,7 @@ button { font: inherit; color: inherit; }
 .histogram .clip-low::before { clip-path: polygon(0 0, 100% 0, 0 100%); }
 .histogram .clip-high { right: 12px; }
 .histogram .clip-high::before { clip-path: polygon(0 0, 100% 0, 100% 100%); }
-.histogram .clip:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-foreground, #ffffff) 8%, transparent); }
+.histogram button.clip:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-foreground, #ffffff) 8%, transparent); }
 .histogram .clip.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-foreground, #ffffff) 75%, transparent); }
 .histogram .clip:disabled { cursor: default; }
 
@@ -2476,6 +2476,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   margin-block-end: 6px; font-size: var(--fs-small);
 }
 .tethering-histogram-label span { color: var(--text-2); }
+.tethering-histogram .clip { top: 4px; cursor: default; }
+.tethering-histogram .clip-low { left: 4px; }
+.tethering-histogram .clip-high { right: 4px; }
 .om-viewer-overlay { position: absolute; inset: 0; z-index: 28; background: #121212; }
 .library-grid .om-viewer-overlay { display: none; }
 .om-preview { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
