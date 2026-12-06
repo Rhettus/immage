@@ -3,6 +3,22 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## Unreleased
+
+Improvements
+
+- **Design system:** Preview the editor, Library, Preferences, tour, and
+  dialog layouts with interactive examples in Dark, Light, and Darktable Grey.
+  Try the seven-step Film Negative workflow and choose any of the eight
+  Preferences themes with the arrow keys. Explore the updated folder tree,
+  mask menu, connection panes, and Advanced module stack. The Folders, Masks,
+  History, and Preferences examples match the spacing and controls of the
+  current app. Preferences shows the native select chevrons and an inactive
+  Reset button until an advanced preview setting changes. The Cleanup list
+  describes proposed changes separately. The Theme picker fits on phones,
+  the folder action follows selection, and Preferences includes the native
+  New Photos and About panes.
+
 ## 0.49.1
 
 Bug fixes
