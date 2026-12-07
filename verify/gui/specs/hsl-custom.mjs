@@ -4,13 +4,15 @@
 // global HSL / Color -> Custom tab picking, Hue/Saturation/Lightness/Uniformity
 // and Color range controls, Range overlay eye toggle (yellow mask-tint canvas),
 // second color chip add/select/remove, Masks -> HSL -> Custom picking inside a
-// mask, the tab's slider layout inside the panel (Issue #113), and reset/cleanup
-// back to the baseline photo.
+// mask, the mask's eye hiding its picked colors (Issue #114), the tab's slider
+// layout inside the panel (Issue #113), and reset/cleanup back to the baseline photo.
 import assert from 'node:assert/strict';
 import { click, inspect, openTool, rangeSelector, reveal } from '../support/controls.mjs';
 import { openMaskGroup, panel, textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto, settledReset } from './smoke.mjs';
+
+const meanError = (a, b) => { let e = 0; for (let i = 0; i < a.rgba.length; i++) e += Math.abs(a.rgba[i] - b.rgba[i]); return e / a.rgba.length; };
 
 // Issue #113: every Custom tab slider has its label over a full-width track,
 // and labels, tracks and values keep inside the padding of the section around them
@@ -299,7 +301,20 @@ export async function hslCustom(t) {
 
   await setNumericValue(t, maskHsl, 'custom_hsl_saturation', 35);
   await until(() => t.driver.observe(s => !!document.querySelector(`${s} .custom-hsl-chip:nth-child(1) .custom-hsl-mod`), maskHsl), 'mask chip modified dot');
+  const masked = await settledPhoto(t, p => p.hash !== adjusted.hash);
   await t.evidence('hsl-custom-mask');
+
+  // Issue #114: the mask's eye hides its picked colors and brings them back
+  await click(t, '.mask-list > li.on .eye');
+  const hidden = await settledPhoto(t, p => p.hash !== masked.hash);
+  const hiddenError = meanError(hidden, adjusted);
+  assert(hiddenError < 1, `hidden mask: photo mean pixel error ${hiddenError} from the photo without the mask`);
+  await t.evidence('hsl-custom-mask-hidden');
+  await click(t, '.mask-list > li.on .eye');
+  const shown = await settledPhoto(t, p => p.hash !== hidden.hash);
+  const shownError = meanError(shown, masked);
+  assert(shownError < 1, `shown mask: photo mean pixel error ${shownError} from the masked photo`);
+  assert.equal((await readValues(t, maskHsl, ['custom_hsl_saturation'])).custom_hsl_saturation, 35, 'mask chip keeps its value');
 
   // Cleanup / reset: mask chip reset & remove, mask delete, global chip reset & remove
   await click(t, `${maskHsl} .custom-hsl-reset`);
@@ -332,6 +347,10 @@ export async function hslCustom(t) {
     baseline: baseline.hash,
     adjusted: adjusted.hash,
     reset: reset.hash,
+    masked: masked.hash,
+    maskHidden: hidden.hash,
+    maskHiddenError: hiddenError,
+    maskShownError: shownError,
     overlayPixels: overlay.count,
     overlayMaxAlpha: overlay.maxAlpha,
   });

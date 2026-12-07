@@ -99,11 +99,13 @@ Advanced mask checks use copied photos and isolated engine state, without a
 GUI. The engine check covers ownership, local versus unmapped parameters,
 module removal and restoration, XMP reopening and darktable-cli export parity.
 The Session check also exercises card edits, hide and Before, duplication,
-Copy Settings and undo through the app's model:
+Copy Settings and undo through the app's model. The custom HSL check confirms
+that a mask's eye and the Before view switch its picked colors off and back:
 
 ```bash
 python3 -I verify/advanced-masks-engine.py
 node verify/advanced-mask-session.test.mjs
+node verify/custom-hsl-mask-session.test.mjs
 node verify/mask-modules.test.mjs
 node verify/mask-module-flags.test.mjs
 ```

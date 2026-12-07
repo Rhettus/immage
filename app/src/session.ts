@@ -52,6 +52,8 @@ export const instanceKey = (h: { op: string; priority?: number | null }) => `${h
 // Existing Texture/Sharpening masks can own tagged instances of the same op.
 const maskOpKey = (i: Pick<Instance, "op" | "name" | "mask">) =>
   i.op + (i.mask && i.name.startsWith(`${i.mask}#`) ? i.name.slice(i.mask.length) : "");
+// custom HSL colors sent switched off but kept, so they come back as they were
+const mutedColors = (colors: CustomHslColor[]) => colors.map((c) => ({ ...c, hidden: true }));
 export const mapOpOf = (h: HistoryItem) => h.label ? `${h.op}#${h.label}` : h.op;
 type ModuleInfo = GetReply["modules"][string];
 
@@ -920,7 +922,12 @@ export class Session {
                ...(enabledModules.length ? { enabledModules: [...new Set(enabledModules)] } : {}),
                ...(Object.keys(moduleStates).length ? { moduleStates } : {}),
                moduleEdits: Object.fromEntries(this.dirtySimple.get(r.name) ?? []),
-               customHsl: this.customHslDirty.has(r.name) ? (existing?.customHsl ?? []) : (r.customHsl ?? []) };
+               // while a mask is hidden or the Before view shows, the engine holds
+               // its colors off: the page keeps which of them the user hid. a photo
+               // opened with the mask hidden reads every color off, from the mask
+               customHsl: this.customHslDirty.has(r.name) || existing?.hidden || (existing && this.before)
+                 ? (existing?.customHsl ?? [])
+                 : hidden ? (r.customHsl ?? []).map((c) => ({ ...c, hidden: false })) : (r.customHsl ?? []) };
     });
   }
 
@@ -1000,6 +1007,7 @@ export class Session {
     // stay off and it never had
     this.markLocal(name, [...new Set([...(this.maskOps.get(name) ?? []), ...localMaps.map((l) => l.op),
       ...(this.mask(name)?.extra ?? [])])]);
+    if (this.mask(name)?.customHsl?.length) this.customHslDirty.add(name);
   }
 
   // Add one allowlisted darktable module instance to this mask. The mask
@@ -1372,6 +1380,8 @@ export class Session {
     if (this.look && this.lookPath) this.wantLook = keep ? null : this.lookPath;
     for (const [name, ops] of this.maskOps) this.dirtyLocal.set(name, new Set(ops));
     for (const m of modules) if (!this.skipToneMapper(m.op)) this.dirty.add(m.op);
+    if (this.customHsl.length) this.customHslDirty.add("");
+    for (const m of this.masks) if (m.customHsl?.length) this.customHslDirty.add(m.name);
     this.needRender = true;
     void this.pump();
   }
@@ -2418,13 +2428,15 @@ export class Session {
           this.customHslBwDirty = null;
           for (const key of dirtyKeys) {
             if (key === "") {
-              const colors = this.peeked?.has("custom_hsl") ? [] : this.customHsl;
+              const muted = this.peeked?.has("custom_hsl") || (!!this.before && !this.before("custom_hsl"));
+              const colors = muted ? mutedColors(this.customHsl) : this.customHsl;
               const bw = this.values.bw_mode === 1;
               await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, colors, bw));
             } else {
               const mask = this.mask(key);
               if (!mask) continue;
-              const colors = mask.customHsl ?? [];
+              // a hidden mask, and the Before view, keep the colors but send them off
+              const colors = mask.hidden || this.before ? mutedColors(mask.customHsl ?? []) : (mask.customHsl ?? []);
               await this.pumpTyped("hsl_custom", () => commands.hslCustom(key, colors, null));
             }
           }

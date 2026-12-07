@@ -17,6 +17,8 @@ Improvements
   Range, click the eye icon, or press `Shift+O`). Picked colors can be temporarily
   hidden, reset, or removed, and are saved compatibly with darktable, included
   in Undo/Redo, Copy/Paste Settings, and Develop Presets, and disabled in B&W mode.
+  A mask's eye and the Before view hide its picked colors along with its other
+  adjustments.
 - **Experimental OM-1 Mark II tethering:** Enable the tool in the
   Tethering preferences tab and open its panel from the right rail. Watch a
   folder for OM Capture RAWs, or save a Wi-Fi PC pairing in Preferences for
