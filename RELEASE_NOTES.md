@@ -114,6 +114,10 @@ Bug fixes
 - Fixed an engine crash when switching between zoom levels or editing a
   photo that has Lens Corrections on and a module whose Masking (details
   threshold) is above zero, such as Sharpen.
+- **Panorama Merge:** Frames with dark or bright borders (such as camera-scanned
+  film negatives in a holder) no longer leave a bright-and-dark halo along the
+  seam. Seams are kept away from single-frame borders, and discarded border
+  pixels are excluded from the multi-band blend.
 
 ## 0.49.1
 

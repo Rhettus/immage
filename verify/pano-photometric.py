@@ -25,11 +25,18 @@ EVS = [0.0, 0.6, -0.5, 0.3]
 TINTS = [(1.0, 1.0, 1.0), (1.06, 1.0, 0.95), (0.95, 1.0, 1.05), (1.03, 1.0, 0.97)]
 VIGNETTING = 0.35  # V(r) = 1 - 0.35 r^2, r 1 at the corner
 SKY = 0.32  # the sky's luminance at the horizon, set per pass
-# (name, sky, band limit, tint limit). The bright pass fills the top of the
-# blend's log codes, where 2ecc403's overflow turned overlaps yellow-green
-# (tint shift about 5.6 before the fix); its brightest frames clip, which
-# leaves a small genuine step, hence the looser limits
-PASSES = [('normal', 0.32, 0.015, 0.08), ('bright', 0.9, 0.1, 0.5)]
+# (name, sky, border_frac, band limit, tint limit). The bright pass fills the
+# top of the blend's log codes, where 2ecc403's overflow turned overlaps
+# yellow-green (tint shift about 5.6 before the fix); its brightest frames
+# clip, which leaves a small genuine step, hence the looser limits. The
+# bordered pass adds a dark 10% border on each frame's sides (like a camera
+# film-holder scan) and checks that the seam neither snaps to the border nor
+# bleeds it across the overlap.
+PASSES = [
+    ('normal', 0.32, 0.0, 0.015, 0.08),
+    ('bright', 0.9, 0.0, 0.1, 0.5),
+    ('bordered', 0.32, 0.10, 0.02, 0.08),
+]
 
 
 def _cell(i, j):
@@ -56,7 +63,7 @@ def _linear(e):
     return e / 12.92 if e <= 0.04045 else ((e + 0.055) / 1.055) ** 2.4
 
 
-def tiff16(k):
+def tiff16(k, border=0.0):
     """A 16-bit sRGB TIFF of frame k: the scene seen at YAWS[k] through a
     lens of FOCAL pixels, with EVS[k], TINTS[k] and the vignetting."""
     tags = [(256, 4, WIDTH), (257, 4, HEIGHT), (258, 3, 0), (259, 3, 1), (262, 3, 2), (273, 4, 0),
@@ -75,10 +82,14 @@ def tiff16(k):
     yaw, gain, tint = math.radians(YAWS[k]), 2.0 ** EVS[k], TINTS[k]
     cx, cy = WIDTH / 2, HEIGHT / 2
     corner = cx * cx + cy * cy
+    margin = int(WIDTH * border)
     pixels = bytearray()
     for y in range(HEIGHT):
         dy = y + 0.5 - cy
         for x in range(WIDTH):
+            if margin and (x < margin or x >= WIDTH - margin):
+                pixels.extend(struct.pack('<3H', 400, 350, 300))
+                continue
             dx = x + 0.5 - cx
             phi = yaw + math.atan2(dx, FOCAL)
             h = dy / math.hypot(dx, FOCAL)
@@ -154,13 +165,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix='immage-pano-photometric-') as tmp:
         work = Path(tmp)
         frames = {}
-        for name, sky, _, _ in PASSES:
+        for name, sky, border, _, _ in PASSES:
             SKY = sky
             (work / name).mkdir()
             frames[name] = []
             for k in range(len(YAWS)):
                 path = work / name / f'frame{k}.tif'
-                path.write_bytes(tiff16(k))
+                path.write_bytes(tiff16(k, border=border))
                 frames[name].append(str(path))
         with (work / 'engine.log').open('w') as log:
             child = subprocess.Popen(
@@ -189,7 +200,7 @@ def main():
                     print('OpenCV stitching unavailable; skipped')
                     return
                 failures = []
-                for tag, (name, sky, limit, tint_limit) in enumerate(PASSES, 1):
+                for tag, (name, sky, border, limit, tint_limit) in enumerate(PASSES, 1):
                     images = request({'cmd': 'import', 'files': frames[name]})['images']
                     reply = request({'cmd': 'pano_preview', 'tag': tag, 'projection': 'cylindrical',
                                      'imgids': [i['imgid'] for i in images]}, timeout=300)

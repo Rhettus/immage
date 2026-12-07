@@ -576,12 +576,20 @@ gains a frame and one vignetting polynomial `1 + v0 r² + v1 r⁴ + v2 r⁶`
 shared by the frames (Levenberg-Marquardt, Huber loss). `_correct` divides
 each frame by its fit before the seams are found and before the blend.
 Fits with too few samples fall back to OpenCV's `GainCompensator`; an
-implausible vignetting fit falls back to gains alone.
+implausible vignetting fit falls back to gains alone. Before seam finding,
+`_trim_border_mismatches` trims frame-edge regions that strongly disagree with
+an overlapping frame (such as a film holder or light-table border and its
+penumbra) from each frame's seam mask without reducing overall coverage.
+Before feeding `MultiBandBlender`, `_encode` extrapolates kept pixels (`wm > 0`)
+into discarded ones (`wm == 0`) from the nearest valid block via
+`distanceTransform` so rejected borders cannot bleed across the seam in coarse
+Laplacian bands.
 `python3 verify/pano-photometric.py` stitches synthetic frames with known
 exposures, tints and vignetting and checks the sky for bands and for color
-shifts at the overlaps. A second, bright pass fills the top of the blend's
-log codes (`_BLEND_CODE_MAX`), where overflowing 16-bit accumulators once
-turned overlaps yellow-green. `_pano_frame`
+shifts at the overlaps, including a bright pass that fills the top of the
+blend's log codes (`_BLEND_CODE_MAX`, where overflowing 16-bit accumulators
+once turned overlaps yellow-green) and a bordered pass with dark 10% side
+borders. `_pano_frame`
 in export.c renders each raw through an export pipe with only the modules
 before `colorin` (`_pano_keep`) and its white balance divided out, so
 the panorama stays in the camera's color;

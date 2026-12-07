@@ -1077,7 +1077,10 @@ Before blending, Panorama Merge matches the photos' exposure and color, and
 evens out the lens's vignetting (corners darker than the middle), from
 the areas where the photos overlap. Photos shot at slightly different
 exposures or white balances blend into an even sky, without bands at the
-overlaps. The preview uses the same matching.
+overlaps. It also keeps seams off single-frame borders (such as a dark film
+holder or bright light table in camera-scanned film negatives) and prevents
+discarded border pixels from bleeding across the seam. The preview uses the
+same matching and blending.
 
 The photos should overlap by a third or so. A photo that overlaps none of
 the others is left out, and the activity line says so. Stitching runs on OpenCV rather than darktable,
