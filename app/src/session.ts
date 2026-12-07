@@ -20,6 +20,7 @@ import { isDetailControl } from "./detailPreview";
 import { advancedCopies, pasteTarget, type AdvancedCopy } from "./advancedEdits";
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
+import type { CustomHslColor } from "./bindings";
 import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type OrderEntry, type OrderModule, type Value } from "./commands";
 
 // one Advanced card's instance: its darktable fields as the client has them
@@ -389,6 +390,10 @@ export class Session {
   private fillDirty = new Set<number>();
   // whether the engine has them on: the Before view takes them off
   private spotsOn = true;
+  // custom HSL colors (global and per-mask) and pending engine syncs
+  customHsl: CustomHslColor[] = [];
+  private customHslDirty = new Set<string>();
+  private customHslBwDirty: boolean | null = null;
   // masks and spots are kept in the shown frame, which a turn, a crop or a
   // lens or perspective correction changes; they are read back from the
   // engine once it has the new one
@@ -506,6 +511,7 @@ export class Session {
     if (!s.pipeless) await s.loadMasks();
     s.chooseModules();
     if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null)));
+    if (!s.pipeless) s.customHsl = (await traced("hsl_custom", () => commands.hslCustom(null, null, null))).colors;
     await s.refreshWb();
     s.requestRender();
     return s;
@@ -611,6 +617,7 @@ export class Session {
     const was = choice?.options.find((o) => o.value === this.values[id]);
     if (was && !was.controls.length) this.sharedHolder[id] = was.value;
     this.values[id] = v;
+    if (id === "bw_mode" && this.customHsl.length > 0 && !this.customHslDirty.has("")) this.customHslBwDirty = v === 1;
     if (id === "tm_mode" && v === TM_NONE) this.syncNoTmChoices();
     if (id === "orient") this.orient(v);
     this.conversionChanged(id);
@@ -771,8 +778,12 @@ export class Session {
   get idle() {
     return !this.busy && !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
       && !this.fitView && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
-      && !this.spotsPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
+      && !this.spotsPending && !this.customHslPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
       && !this.modulePending.length && !this.resetModulesPending;
+  }
+
+  private get customHslPending() {
+    return this.customHslDirty.size > 0 || this.customHslBwDirty !== null;
   }
 
   // not while crop is bypassed or the Before view is up: the one changes
@@ -908,7 +919,8 @@ export class Session {
                ...(disabledModules.length ? { disabledModules: [...new Set(disabledModules)] } : {}),
                ...(enabledModules.length ? { enabledModules: [...new Set(enabledModules)] } : {}),
                ...(Object.keys(moduleStates).length ? { moduleStates } : {}),
-               moduleEdits: Object.fromEntries(this.dirtySimple.get(r.name) ?? []) };
+               moduleEdits: Object.fromEntries(this.dirtySimple.get(r.name) ?? []),
+               customHsl: this.customHslDirty.has(r.name) ? (existing?.customHsl ?? []) : (r.customHsl ?? []) };
     });
   }
 
@@ -1050,6 +1062,7 @@ export class Session {
       this.maskStatesSource.set(to, name);
       this.dirtyShapes.add(to);
       this.markLocal(to, [...(this.maskOps.get(name) ?? [])]);
+      if (m.customHsl?.length) this.customHslDirty.add(to);
       return;
     }
     const { shapes: all, invert, opacity, refine } = structuredClone(m);
@@ -1072,8 +1085,9 @@ export class Session {
     if (!m) return;
     const keep = Object.fromEntries(MASK_MODULE_CHOICES.map((c) => [c.control, m.values[c.control]]));
     this.masks = this.masks.map((x) => (x.name === name ? { ...x, values: { ...neutralLocal(), ...keep },
-      disabledModules: [...(this.maskOps.get(name) ?? [])], enabledModules: [] } : x));
+      disabledModules: [...(this.maskOps.get(name) ?? [])], enabledModules: [], customHsl: [] } : x));
     this.maskResetPending.add(name);
+    if (m.customHsl?.length) this.customHslDirty.add(name);
     this.markLocal(name, [...(this.maskOps.get(name) ?? [])]);
   }
 
@@ -1128,6 +1142,7 @@ export class Session {
     move(this.maskStatesPending);
     move(this.maskStatesSource);
     if (this.maskResetPending.delete(name)) this.maskResetPending.add(to);
+    if (this.customHslDirty.delete(name)) this.customHslDirty.add(to);
     if (this.lifted === name) this.lifted = to;
     if (this.dirtyShapes.delete(name)) this.dirtyShapes.add(to);
     if (this.sentMasks.delete(name)) {
@@ -1148,6 +1163,7 @@ export class Session {
     this.maskStatesPending.delete(name);
     this.maskStatesSource.delete(name);
     this.maskResetPending.delete(name);
+    this.customHslDirty.delete(name);
     if (this.lifted === name) this.lifted = null;
     // one the engine never had needs no word to it
     if (this.sentMasks.has(name)) this.deletedMasks.push(name);
@@ -1368,6 +1384,9 @@ export class Session {
     this.peeked = ids;
     for (const id of [...(was ?? []), ...(ids ?? [])])
       for (const m of mapsWith(id)) if (!this.skipToneMapper(m.op)) this.dirty.add(m.op);
+    if ((was?.has("custom_hsl") ?? false) !== (ids?.has("custom_hsl") ?? false) && this.customHsl.length > 0) {
+      this.customHslDirty.add("");
+    }
     this.needRender = true;
     void this.pump();
   }
@@ -1383,7 +1402,21 @@ export class Session {
 
   // edits not yet rendered
   get pending() {
-    return this.dirty.size > 0 || this.needRender;
+    return this.dirty.size > 0 || this.needRender || this.customHslPending;
+  }
+
+  setCustomHsl(colors: CustomHslColor[], mask?: string | null, coalesce = false) {
+    const key = mask ?? "";
+    if (mask) {
+      this.masks = this.masks.map((m) => (m.name === mask ? { ...m, customHsl: colors } : m));
+      this.edited = true;
+    } else {
+      this.customHsl = colors;
+    }
+    this.customHslDirty.add(key);
+    if (!mask) this.customHslBwDirty = null;
+    this.needRender = true;
+    this.submitEdits(coalesce);
   }
 
   // several controls at once, as one round of edits (a point curve drag)
@@ -1406,6 +1439,7 @@ export class Session {
     for (const [id, v] of entries) {
       if (!mapOf.has(id)) continue;
       this.values[id] = v;
+      if (id === "bw_mode" && this.customHsl.length > 0 && !this.customHslDirty.has("")) this.customHslBwDirty = v === 1;
       if (id === "tm_mode" && v === TM_NONE) this.syncNoTmChoices();
       if (id === "orient") this.orient(v);
       this.conversionChanged(id);
@@ -2273,7 +2307,7 @@ export class Session {
     try {
       while (this.dirty.size || this.needRender || this.needThumb || this.needCopy || this.needWarm || this.needLoupe
              || this.fitView || this.wantLook !== undefined
-             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending
+             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending || this.customHslPending
              || this.reshapeDue || this.baselineEnd || this.modulePending.length || this.resetModulesPending
              || this.advancedDirty.size || this.advancedStale.size || this.instancesStale || this.maskCardsStale
              || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
@@ -2374,6 +2408,31 @@ export class Session {
           try { sent = await this.sendMasks(); } finally { perf.finish(task); }
           this.changed();
           if (sent && !this.before) this.markUnsaved();
+          this.needRender = true;
+          continue;
+        }
+        if (this.customHslPending) {
+          const dirtyKeys = [...this.customHslDirty];
+          this.customHslDirty.clear();
+          const bwMode = this.customHslBwDirty;
+          this.customHslBwDirty = null;
+          for (const key of dirtyKeys) {
+            if (key === "") {
+              const colors = this.peeked?.has("custom_hsl") ? [] : this.customHsl;
+              const bw = this.values.bw_mode === 1;
+              await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, colors, bw));
+            } else {
+              const mask = this.mask(key);
+              if (!mask) continue;
+              const colors = mask.customHsl ?? [];
+              await this.pumpTyped("hsl_custom", () => commands.hslCustom(key, colors, null));
+            }
+          }
+          if (bwMode !== null && !dirtyKeys.includes("")) {
+            await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, null, bwMode));
+          }
+          this.changed();
+          if (!this.before && !this.peeked) this.markUnsaved();
           this.needRender = true;
           continue;
         }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import { commands } from "./commands";
+import type { CustomHslColor } from "./bindings";
 import type { Session } from "./session";
 import { agxRuns, controlById, isColorBalanceProfile, profileSelection, TM_AGX, type Values } from "./manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "./autoTone";
@@ -8,7 +9,7 @@ import { DEFAULT_TRANSITION, parseZones } from "./zones";
 
 export type PasteDefaults = {
   profile: number; compensation: number; auto: boolean; lensMethod?: number;
-  preset: { values: Values; rawOnly?: boolean; nonRaw?: boolean } | null;
+  preset: { values: Values; customHsl?: CustomHslColor[]; rawOnly?: boolean; nonRaw?: boolean } | null;
 };
 // Controls that only apply to a scene-referred tone mapper (AgX/Sigmoid)
 const TM_ONLY_IDS = new Set(["tm_mode", "agx_black", "agx_white", "whites_brilliance"]);
@@ -66,6 +67,10 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
     Object.assign(values, profileSelection(defaults.profile, s.toneMappable));
   if (Object.keys(values).length) {
     s.setMany(Object.entries(values));
+    await s.settled();
+  }
+  if (defaults.preset?.customHsl?.length && (s.raw || !defaults.preset.rawOnly) && (s.raw || defaults.preset.nonRaw)) {
+    s.setCustomHsl(structuredClone(defaults.preset.customHsl), null);
     await s.settled();
   }
   const lens = newPhotoLensMethod(s, defaults.lensMethod);

@@ -22,6 +22,8 @@
 #include "engine.h"
 
 static void _apply_ranges(dt_iop_module_t *m, dt_masks_form_t *root, const gboolean invert);
+static void _hsl_refresh_mask_group(dt_iop_module_t *m, dt_masks_form_t *root, const char *mask_name,
+                                    const gboolean invert);
 static void _ranges_json(JsonBuilder *b, const dt_develop_blend_params_t *bp);
 static void _channels_json(JsonBuilder *b, const GPtrArray *chans);
 
@@ -85,6 +87,40 @@ static dt_masks_form_t *_combined_group(const char *name)
 // were measured, take that one, and the rest the shapes alone
 #define _RANGES_PREFIX "immage ranges: "
 #define _CHANNELS_PREFIX "immage channels: "
+// custom picked HSL colors: global instances are "immage hsl <k>" with range
+// group "immage hsl range: <k>"; masked ones are "<mask>#hsl<k>" with product
+// group "immage hsl mask: immage: <mask>#<k>" intersecting the parent mask and
+// channel group "immage channels: immage hsl: <mask>#<k>"
+#define _HSL_PREFIX "immage hsl "
+#define _HSL_RANGE_PREFIX "immage hsl range: "
+#define _HSL_MASK_PREFIX "immage hsl mask: "
+#define _HSL_CHAN_PREFIX "immage hsl: "
+
+static int _hsl_parse_slot(const char *s)
+{
+  if(!s || !g_ascii_isdigit(s[0])) return 0;
+  char *end = NULL;
+  const unsigned long k = strtoul(s, &end, 10);
+  return (end && *end == '\0' && k >= 1 && k <= 10000) ? (int)k : 0;
+}
+
+static gboolean _hsl_is_op(const char *op)
+{
+  return !g_strcmp0(op, "colorbalancergb") || !g_strcmp0(op, "colorharmonizer");
+}
+
+static int _hsl_global_slot(const dt_iop_module_t *m)
+{
+  if(!m || !m->multi_name_hand_edited || !_hsl_is_op(m->op)) return 0;
+  if(!g_str_has_prefix(m->multi_name, _HSL_PREFIX)) return 0;
+  return _hsl_parse_slot(m->multi_name + strlen(_HSL_PREFIX));
+}
+
+static int _hsl_tag_slot(const char *tag)
+{
+  if(!tag || !g_str_has_prefix(tag, "hsl")) return 0;
+  return _hsl_parse_slot(tag + 3);
+}
 
 static dt_masks_form_t *_group_named(const char *full)
 {
@@ -139,6 +175,18 @@ dt_masks_form_t *masks_instance_group(const dt_iop_module_t *m)
       dt_masks_form_t *root = _group_named(g->name + strlen(_RANGES_PREFIX));
       if(root) return root;
     }
+    if(g_str_has_prefix(g->name, _HSL_MASK_PREFIX))
+    {
+      const char *rest = g->name + strlen(_HSL_MASK_PREFIX);
+      const char *hash = strrchr(rest, '#');
+      if(hash)
+      {
+        gchar *root_name = g_strndup(rest, hash - rest);
+        dt_masks_form_t *root = _group_named(root_name);
+        g_free(root_name);
+        if(root) return root;
+      }
+    }
   }
   if(!m->multi_name_hand_edited) return NULL;
   if(g_str_has_prefix(m->multi_name, _SHARED_PREFIX))
@@ -159,6 +207,7 @@ const char *masks_instance_owner(const dt_iop_module_t *m)
 {
   if(looks_is_look(m)) return "look";
   if(m->multi_name_hand_edited && g_str_has_prefix(m->multi_name, _SHARED_PREFIX)) return "shared";
+  if(_hsl_global_slot(m) > 0) return "hsl";
   return masks_instance_group(m) ? "mask" : NULL;
 }
 
@@ -1013,6 +1062,22 @@ static gboolean _instance_inverted(const dt_iop_module_t *m)
       if(!dt_masks_point_is_marker(l->data)
          && (((const dt_masks_point_group_t *)l->data)->state & DT_MASKS_STATE_INVERSE))
         return TRUE;
+  // a masked custom HSL group carries the parent mask's inversion on its
+  // parent-mask member (not on the color range channel group)
+  if(g && (g->type & DT_MASKS_GROUP) && g_str_has_prefix(g->name, _HSL_MASK_PREFIX))
+    for(const GList *l = g->points; l; l = g_list_next(l))
+    {
+      const dt_masks_point_group_t *pt = l->data;
+      if(dt_masks_point_is_marker(pt)) continue;
+      const dt_masks_form_t *child = dt_masks_get_from_id(&_s.dev, pt->formid);
+      if(child && g_str_has_prefix(child->name, _CHANNELS_PREFIX)) continue;
+      if(pt->state & DT_MASKS_STATE_INVERSE) return TRUE;
+      if(child && (child->type & DT_MASKS_GROUP) && g_str_has_prefix(child->name, _RANGES_PREFIX))
+        for(const GList *r = child->points; r; r = g_list_next(r))
+          if(!dt_masks_point_is_marker(r->data)
+             && (((const dt_masks_point_group_t *)r->data)->state & DT_MASKS_STATE_INVERSE))
+            return TRUE;
+    }
   return FALSE;
 }
 
@@ -1235,7 +1300,14 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
 
   // the instances using it take the new shapes and ranges into their history
   for(guint i = 0; i < users->len; i++)
-    _apply_ranges(g_ptr_array_index(users, i), grp, g_array_index(inverts, gboolean, i));
+  {
+    dt_iop_module_t *m = g_ptr_array_index(users, i);
+    const gboolean inv = g_array_index(inverts, gboolean, i);
+    if(_hsl_is_op(m->op) && _hsl_tag_slot(_mask_instance_tag(m, name)) > 0)
+      _hsl_refresh_mask_group(m, grp, name, inv);
+    else
+      _apply_ranges(m, grp, inv);
+  }
   _free_unreached(old);
   g_hash_table_destroy(kept);
   for(guint i = 0; i < users->len; i++)
@@ -2115,6 +2187,691 @@ gboolean masks_spots_enable(const gboolean on, char **err)
   return TRUE;
 }
 
+// ------------------------------------------------------------ custom HSL
+// custom picked colors in HSL (global "immage hsl <k>" or per-mask
+// "<mask>#hsl<k>"), each backed by a parametric-masked colorbalancergb
+// instance and an optional colorharmonizer instance when uniformity > 0
+
+static int _hsl_stage_layer = 0;
+static gchar *_hsl_stage_mask = NULL;
+
+void masks_hsl_stage(const char *mask, const int layer)
+{
+  g_free(_hsl_stage_mask);
+  _hsl_stage_mask = mask && mask[0] ? g_strdup(mask) : NULL;
+  _hsl_stage_layer = MAX(0, layer);
+}
+
+static dt_iop_module_t *_hsl_find_instance(const char *op, const char *mask, const int slot,
+                                           const gboolean include_deleted)
+{
+  char target[128];
+  if(mask) g_snprintf(target, sizeof(target), "%s#hsl%d", mask, slot);
+  else g_snprintf(target, sizeof(target), "%s%d", _HSL_PREFIX, slot);
+  for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *m = l->data;
+    if(!include_deleted && g_list_find(_s.deleted, m)) continue;
+    if(!g_strcmp0(m->op, op) && m->multi_name_hand_edited && !g_strcmp0(m->multi_name, target))
+      return m;
+  }
+  return NULL;
+}
+
+static dt_iop_module_t *_hsl_get_or_make(const char *op, const char *mask, const int slot, char **err)
+{
+  char name[128];
+  if(mask) g_snprintf(name, sizeof(name), "%s#hsl%d", mask, slot);
+  else g_snprintf(name, sizeof(name), "%s%d", _HSL_PREFIX, slot);
+  dt_iop_module_t *m = masks_named_instance(op, name, mask != NULL, err);
+  if(!m) return NULL;
+  GList *gone = g_list_find(_s.deleted, m);
+  if(gone)
+  {
+    _s.deleted = g_list_delete_link(_s.deleted, gone);
+    memcpy(m->params, m->default_params, m->params_size);
+    if(m->blend_params)
+      memcpy(m->blend_params, m->default_blendop_params, sizeof(dt_develop_blend_params_t));
+    m->enabled = FALSE;
+  }
+  return m;
+}
+
+// whether a disabled global custom HSL instance still holds active settings
+// (hidden, bwMode-disabled, or neutral with a range) so _prune_off keeps it
+gboolean masks_holds_hsl_settings(const char *op, const char *multi_name)
+{
+  if(!_hsl_is_op(op) || !multi_name || !g_str_has_prefix(multi_name, _HSL_PREFIX)) return FALSE;
+  for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    const dt_iop_module_t *m = l->data;
+    if(g_list_find(_s.deleted, m)) continue;
+    if(m->enabled || g_strcmp0(m->op, op) || !m->multi_name_hand_edited || g_strcmp0(m->multi_name, multi_name))
+      continue;
+    if(_hsl_global_slot(m) > 0 && m->blend_params && (m->blend_params->mask_mode & DEVELOP_MASK_ENABLED))
+      return TRUE;
+  }
+  return FALSE;
+}
+
+// populate or clear channel group `cname` from a single range object or array
+static dt_masks_form_t *_hsl_set_channels(const char *cname, JsonNode *range_node)
+{
+  dt_develop_blend_params_t bp = { 0 };
+  if(range_node && !JSON_NODE_HOLDS_NULL(range_node))
+  {
+    if(JSON_NODE_HOLDS_ARRAY(range_node))
+      _ranges_into(&bp, json_node_get_array(range_node));
+    else if(JSON_NODE_HOLDS_OBJECT(range_node))
+    {
+      JsonArray *arr = json_array_new();
+      json_array_add_element(arr, json_node_copy(range_node));
+      _ranges_into(&bp, arr);
+      json_array_unref(arr);
+    }
+  }
+  dt_masks_form_t *chg = _group_named(cname);
+  if(!bp.blendif)
+  {
+    if(chg)
+    {
+      g_list_free_full(chg->points, free);
+      chg->points = NULL;
+      chg->name[0] = '\0';
+    }
+    return NULL;
+  }
+  if(!chg)
+  {
+    chg = _new_form(DT_MASKS_GROUP);
+    g_strlcpy(chg->name, cname, sizeof(chg->name));
+    _s.dev.forms = g_list_append(_s.dev.forms, chg);
+  }
+  g_list_free_full(chg->points, free);
+  chg->points = NULL;
+  chg->points = g_list_append(NULL, dt_masks_marker_new(_s.dev.forms, chg, DT_MASKS_STATE_FLEXI_PRODUCT));
+  const dt_iop_gui_blendif_channel_t *chans = dt_develop_blendif_channels_for_csp(DEVELOP_BLEND_CS_RGB_SCENE);
+  for(int c = 0; chans && chans[c].label; c++)
+  {
+    const uint32_t bits = (1u << chans[c].param_channels[0]) | (1u << chans[c].param_channels[1]);
+    if(!(bp.blendif & bits)) continue;
+    dt_masks_form_t *f = _new_form(DT_MASKS_PARAMETRIC);
+    dt_masks_point_parametric_t *p = calloc(1, sizeof(dt_masks_point_parametric_t));
+    p->blendif = bp.blendif & (bits | (bits << 16));
+    memcpy(p->blendif_parameters, bp.blendif_parameters, 4 * DEVELOP_BLENDIF_SIZE * sizeof(float));
+    memcpy(p->blendif_boost_factors, bp.blendif_boost_factors, DEVELOP_BLENDIF_SIZE * sizeof(float));
+    p->colorspace = DEVELOP_BLEND_CS_RGB_SCENE;
+    p->channel = c;
+    f->points = g_list_append(NULL, p);
+    dt_masks_assign_unique_name(&_s.dev, f);
+    _s.dev.forms = g_list_append(_s.dev.forms, f);
+    _member(chg, f->formid, DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE | DT_MASKS_STATE_UNION, 1.0f);
+  }
+  return chg;
+}
+
+static void _hsl_refresh_mask_group(dt_iop_module_t *m, dt_masks_form_t *root, const char *mask_name,
+                                    const gboolean invert)
+{
+  const int slot = _hsl_tag_slot(_mask_instance_tag(m, mask_name));
+  if(slot <= 0 || !m->blend_params) return;
+  char gname[sizeof(root->name)], cname[sizeof(root->name)];
+  g_snprintf(gname, sizeof(gname), "%s%s#%d", _HSL_MASK_PREFIX, root->name, slot);
+  g_snprintf(cname, sizeof(cname), "%s%s%s#%d", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, mask_name, slot);
+  dt_masks_form_t *grp = _group_named(gname);
+  dt_masks_form_t *chg = _group_named(cname);
+  if(!grp)
+  {
+    grp = _new_form(DT_MASKS_GROUP);
+    g_strlcpy(grp->name, gname, sizeof(grp->name));
+    _s.dev.forms = g_list_append(_s.dev.forms, grp);
+  }
+  g_list_free_full(grp->points, free);
+  grp->points = NULL;
+  grp->points = g_list_append(NULL, dt_masks_marker_new(_s.dev.forms, grp, DT_MASKS_STATE_FLEXI_PRODUCT));
+  dt_masks_form_t *mranges = _ranges_group(root);
+  int pstate = DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE | DT_MASKS_STATE_UNION;
+  if(mranges)
+  {
+    if(invert && !_channels_group(root)) pstate |= DT_MASKS_STATE_INVERSE;
+    _member(grp, mranges->formid, pstate, 1.0f);
+  }
+  else
+  {
+    if(invert) pstate |= DT_MASKS_STATE_INVERSE;
+    _member(grp, root->formid, pstate, 1.0f);
+  }
+  if(chg && _has_members(chg))
+    _member(grp, chg->formid, DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE | DT_MASKS_STATE_UNION, 1.0f);
+  dt_develop_blend_params_t *bp = m->blend_params;
+  bp->blend_cst = DEVELOP_BLEND_CS_RGB_SCENE;
+  bp->blendif = 0;
+  memset(bp->blendif_parameters, 0, sizeof(bp->blendif_parameters));
+  memset(bp->blendif_boost_factors, 0, sizeof(bp->blendif_boost_factors));
+  bp->mask_mode = DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
+  bp->mask_id = grp->formid;
+  bp->mask_combine &= ~(DEVELOP_COMBINE_INV | DEVELOP_COMBINE_MASKS_POS | DEVELOP_COMBINE_INCL);
+}
+
+static void _hsl_parent_blend_props(const dt_masks_form_t *root, const char *mask_name,
+                                    gboolean *invert, float *opacity, float *feather,
+                                    float *blur, float *detail, float *contrast)
+{
+  *invert = FALSE;
+  *opacity = 100.0f;
+  *feather = 0.0f;
+  *blur = 0.0f;
+  *detail = 0.0f;
+  *contrast = 0.0f;
+  const dt_iop_module_t *best = NULL;
+  int best_rank = 0;
+  for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    const dt_iop_module_t *m = l->data;
+    if(g_list_find(_s.deleted, m)) continue;
+    const char *tag = _mask_instance_tag(m, mask_name);
+    if(!tag || masks_instance_group(m) != root || !m->blend_params) continue;
+    const gboolean is_hsl = _hsl_is_op(m->op) && _hsl_tag_slot(tag) > 0;
+    const int rank = (!is_hsl && m->enabled) ? 4 : !is_hsl ? 3 : m->enabled ? 2 : 1;
+    if(rank > best_rank)
+    {
+      best = m;
+      best_rank = rank;
+    }
+  }
+  if(best && best->blend_params)
+  {
+    *invert = _instance_inverted(best);
+    *opacity = best->blend_params->opacity;
+    *feather = best->blend_params->feathering_radius;
+    *blur = best->blend_params->blur_radius;
+    *detail = best->blend_params->details;
+    *contrast = best->blend_params->contrast;
+  }
+}
+
+static void _hsl_collect_channels(const dt_masks_form_t *chg, GPtrArray *chans)
+{
+  for(const GList *l = chg ? chg->points : NULL; l; l = g_list_next(l))
+  {
+    const dt_masks_point_group_t *pt = l->data;
+    if(dt_masks_point_is_marker(pt)) continue;
+    const dt_masks_form_t *f = dt_masks_get_from_id(&_s.dev, pt->formid);
+    if(f && (f->type & DT_MASKS_PARAMETRIC)) g_ptr_array_add(chans, (gpointer)f);
+  }
+}
+
+typedef struct { int slot; dt_iop_module_t *cb; } _hsl_slot_t;
+
+static int _hsl_slot_cmp(const void *a, const void *b)
+{
+  return ((const _hsl_slot_t *)a)->slot - ((const _hsl_slot_t *)b)->slot;
+}
+
+gboolean masks_hsl_custom_json(const char *mask, JsonBuilder *b, char **err)
+{
+  GArray *slots = g_array_new(FALSE, FALSE, sizeof(_hsl_slot_t));
+  for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *m = l->data;
+    if(g_list_find(_s.deleted, m) || g_strcmp0(m->op, "colorbalancergb")) continue;
+    int slot = 0;
+    if(mask)
+      slot = _hsl_tag_slot(_mask_instance_tag(m, mask));
+    else
+      slot = _hsl_global_slot(m);
+    if(slot <= 0) continue;
+    if(!m->blend_params || !(m->blend_params->mask_mode & DEVELOP_MASK_ENABLED))
+    {
+      // an unmasked disabled leftover with default params is not a live slot
+      if(!m->enabled && !memcmp(m->params, m->default_params, m->params_size)) continue;
+    }
+    _hsl_slot_t entry = { .slot = slot, .cb = m };
+    g_array_append_val(slots, entry);
+  }
+  g_array_sort(slots, _hsl_slot_cmp);
+  json_builder_begin_array(b);
+  for(guint i = 0; i < slots->len; i++)
+  {
+    const _hsl_slot_t *s = &g_array_index(slots, _hsl_slot_t, i);
+    dt_iop_module_t *cb = s->cb;
+    dt_iop_module_t *ch = _hsl_find_instance("colorharmonizer", mask, s->slot, FALSE);
+    double hue_angle = 0.0, sat_g = 0.0, bril_g = 0.0, fulcrum = 0.1845, contrast = 0.0;
+    if(!session_read_field(cb, "hue_angle", FALSE, &hue_angle, err)
+       || !session_read_field(cb, "saturation_global", FALSE, &sat_g, err)
+       || !session_read_field(cb, "brilliance_global", FALSE, &bril_g, err)
+       || !session_read_field(cb, "grey_fulcrum", FALSE, &fulcrum, err)
+       || !session_read_field(cb, "contrast", FALSE, &contrast, err))
+    {
+      g_array_free(slots, TRUE);
+      return FALSE;
+    }
+    const double hue = hue_angle / 0.3;
+    const double sat = sat_g * 100.0;
+    const double light = bril_g * 100.0;
+    double unif = 0.0;
+    double ucs_hue = -1.0;
+    if(ch)
+    {
+      double pull = 0.0, ah = 0.0;
+      if(!session_read_field(ch, "pull_strength", FALSE, &pull, err)
+         || !session_read_field(ch, "anchor_hue", FALSE, &ah, err))
+      {
+        g_array_free(slots, TRUE);
+        return FALSE;
+      }
+      unif = CLAMP(pull * 100.0, 0.0, 100.0);
+      ucs_hue = ah;
+    }
+    else if(contrast < -1e-6)
+      unif = CLAMP((-contrast / 0.35) * 100.0, 0.0, 100.0);
+
+    // read the slot's parametric range from its channels group
+    char cname[128];
+    if(mask) g_snprintf(cname, sizeof(cname), "%s%s%s#%d", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, mask, s->slot);
+    else g_snprintf(cname, sizeof(cname), "%s%s%d", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, s->slot);
+    const dt_masks_form_t *chg = _group_named(cname);
+    GPtrArray *chans = g_ptr_array_new();
+    if(chg)
+      _hsl_collect_channels(chg, chans);
+    else if(cb->blend_params && dt_is_valid_maskid(cb->blend_params->mask_id))
+    {
+      const dt_masks_form_t *top = dt_masks_get_from_id(&_s.dev, cb->blend_params->mask_id);
+      if(top && (top->type & DT_MASKS_GROUP))
+      {
+        _hsl_collect_channels(top, chans);
+        for(const GList *p = top->points; p && !chans->len; p = g_list_next(p))
+        {
+          const dt_masks_point_group_t *pt = p->data;
+          if(dt_masks_point_is_marker(pt)) continue;
+          const dt_masks_form_t *sub = dt_masks_get_from_id(&_s.dev, pt->formid);
+          if(sub && g_str_has_prefix(sub->name, _CHANNELS_PREFIX)) _hsl_collect_channels(sub, chans);
+        }
+      }
+    }
+    JsonNode *range_node = NULL;
+    if(chans->len)
+    {
+      JsonBuilder *tb = json_builder_new();
+      json_builder_begin_array(tb);
+      _channels_json(tb, chans);
+      json_builder_end_array(tb);
+      JsonNode *root_node = json_builder_get_root(tb);
+      JsonArray *arr = json_node_get_array(root_node);
+      if(arr && json_array_get_length(arr) > 0)
+        range_node = json_node_copy(json_array_get_element(arr, 0));
+      json_node_free(root_node);
+      g_object_unref(tb);
+    }
+    g_ptr_array_free(chans, TRUE);
+
+    if(ucs_hue < 0.0)
+    {
+      if(range_node && JSON_NODE_HOLDS_OBJECT(range_node)
+         && json_object_has_member(json_node_get_object(range_node), "hue"))
+        ucs_hue = json_object_get_double_member(json_node_get_object(range_node), "hue");
+      else
+        ucs_hue = 0.0;
+    }
+
+    const gboolean has_adj = fabs(hue) > 1e-4 || fabs(sat) > 1e-4 || fabs(light) > 1e-4 || unif > 1e-4;
+    const gboolean hidden = has_adj && !cb->enabled;
+
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "id");
+    json_builder_add_int_value(b, s->slot);
+    masks_add_num(b, "ucsHue", ucs_hue);
+    masks_add_num(b, "fulcrum", fulcrum);
+    masks_add_num(b, "hue", hue);
+    masks_add_num(b, "saturation", sat);
+    masks_add_num(b, "lightness", light);
+    masks_add_num(b, "uniformity", unif);
+    json_builder_set_member_name(b, "hidden");
+    json_builder_add_boolean_value(b, hidden);
+    json_builder_set_member_name(b, "range");
+    if(range_node)
+      json_builder_add_value(b, range_node);
+    else
+      json_builder_add_null_value(b);
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
+  g_array_free(slots, TRUE);
+  return TRUE;
+}
+
+static void _hsl_retire_instance(dt_iop_module_t *m)
+{
+  memcpy(m->params, m->default_params, m->params_size);
+  if(m->blend_params)
+  {
+    memcpy(m->blend_params, m->default_blendop_params, sizeof(dt_develop_blend_params_t));
+    m->blend_params->mask_mode = DEVELOP_MASK_DISABLED;
+    m->blend_params->mask_id = 0;
+  }
+  m->enabled = FALSE;
+  if(!g_list_find(_s.deleted, m)) _s.deleted = g_list_prepend(_s.deleted, m);
+}
+
+gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
+{
+  const char *mask = json_object_has_member(req, "mask") && !json_object_get_null_member(req, "mask")
+    ? json_object_get_string_member(req, "mask") : NULL;
+  const gboolean bw_mode = json_object_get_boolean_member_with_default(req, "bwMode", FALSE);
+  dt_masks_form_t *root = NULL;
+  if(mask)
+  {
+    root = _mask_group(mask);
+    if(!root)
+    {
+      *err = g_strdup_printf("no mask '%s'", mask);
+      return FALSE;
+    }
+  }
+
+  // bwMode-only toggle on existing global custom HSL instances
+  if(!json_object_has_member(req, "colors"))
+  {
+    if(!mask && json_object_has_member(req, "bwMode"))
+    {
+      int earliest = INT_MAX;
+      for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+      {
+        dt_iop_module_t *cb = l->data;
+        if(g_list_find(_s.deleted, cb) || g_strcmp0(cb->op, "colorbalancergb")) continue;
+        const int slot = _hsl_global_slot(cb);
+        if(slot <= 0) continue;
+        dt_iop_module_t *ch = _hsl_find_instance("colorharmonizer", NULL, slot, FALSE);
+        double ha = 0.0, sg = 0.0, bg = 0.0, ct = 0.0, pull = 0.0;
+        if(!session_read_field(cb, "hue_angle", FALSE, &ha, err)
+           || !session_read_field(cb, "saturation_global", FALSE, &sg, err)
+           || !session_read_field(cb, "brilliance_global", FALSE, &bg, err)
+           || !session_read_field(cb, "contrast", FALSE, &ct, err))
+          return FALSE;
+        if(ch && !session_read_field(ch, "pull_strength", FALSE, &pull, err)) return FALSE;
+        const gboolean has_adj = fabs(ha) > 1e-6 || fabs(sg) > 1e-6 || fabs(bg) > 1e-6
+                                 || fabs(ct) > 1e-6 || pull > 1e-6;
+        const gboolean want_cb = !bw_mode && has_adj;
+        if(cb->enabled != want_cb)
+        {
+          cb->enabled = want_cb;
+          dt_dev_add_history_item_ext(&_s.dev, cb, cb->enabled, TRUE);
+          earliest = MIN(earliest, cb->iop_order);
+        }
+        if(ch)
+        {
+          const gboolean want_ch = !bw_mode && pull > 1e-6;
+          if(ch->enabled != want_ch)
+          {
+            ch->enabled = want_ch;
+            dt_dev_add_history_item_ext(&_s.dev, ch, ch->enabled, TRUE);
+            earliest = MIN(earliest, ch->iop_order);
+          }
+        }
+      }
+      if(earliest < INT_MAX)
+      {
+        masks_invalidate_from(earliest, "hsl ");
+        session_changed(DT_DEV_PIPE_SYNCH);
+      }
+    }
+    json_builder_set_member_name(b, "colors");
+    return masks_hsl_custom_json(mask, b, err);
+  }
+
+  JsonNode *cn = json_object_get_member(req, "colors");
+  if(!cn || !JSON_NODE_HOLDS_ARRAY(cn))
+  {
+    *err = g_strdup("'colors' must be an array");
+    return FALSE;
+  }
+  JsonArray *colors = json_node_get_array(cn);
+  const guint n = json_array_get_length(colors);
+
+  gboolean mask_invert = FALSE;
+  float mask_opacity = 100.0f, mask_feather = 0.0f, mask_blur = 0.0f, mask_detail = 0.0f, mask_contrast = 0.0f;
+  if(root)
+    _hsl_parent_blend_props(root, mask, &mask_invert, &mask_opacity, &mask_feather,
+                            &mask_blur, &mask_detail, &mask_contrast);
+
+  dt_iop_module_t *prev = mask ? dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0)
+                               : dt_iop_get_module_by_op_priority(_s.dev.iop, "colorequal", 0);
+  int earliest = INT_MAX;
+
+  for(guint idx = 0; idx < n; idx++)
+  {
+    JsonObject *o = json_array_get_object_element(colors, idx);
+    if(!o) continue;
+    const int slot = (int)idx + 1;
+    const double hue = CLAMP(json_object_get_double_member_with_default(o, "hue", 0.0), -100.0, 100.0);
+    const double sat = CLAMP(json_object_get_double_member_with_default(o, "saturation", 0.0), -100.0, 100.0);
+    const double light = CLAMP(json_object_get_double_member_with_default(o, "lightness", 0.0), -100.0, 100.0);
+    const double unif = CLAMP(json_object_get_double_member_with_default(o, "uniformity", 0.0), 0.0, 100.0);
+    const double fulcrum = CLAMP(json_object_get_double_member_with_default(o, "fulcrum", 0.1845), 0.001, 1.0);
+    const gboolean hidden = json_object_get_boolean_member_with_default(o, "hidden", FALSE);
+    JsonNode *range_node = json_object_has_member(o, "range") ? json_object_get_member(o, "range") : NULL;
+    double ucs_hue = -1.0;
+    if(json_object_has_member(o, "ucsHue") && !json_object_get_null_member(o, "ucsHue"))
+      ucs_hue = json_object_get_double_member(o, "ucsHue");
+    if(ucs_hue < 0.0 && range_node && JSON_NODE_HOLDS_OBJECT(range_node)
+       && json_object_has_member(json_node_get_object(range_node), "hue"))
+      ucs_hue = json_object_get_double_member(json_node_get_object(range_node), "hue");
+    if(ucs_hue < 0.0) ucs_hue = 0.0;
+    ucs_hue = fmod(ucs_hue, 1.0);
+    if(ucs_hue < 0.0) ucs_hue += 1.0;
+
+    // build/update flexi groups for this slot
+    char gname[128], cname[128];
+    if(root)
+    {
+      g_snprintf(gname, sizeof(gname), "%s%s#%d", _HSL_MASK_PREFIX, root->name, slot);
+      g_snprintf(cname, sizeof(cname), "%s%s%s#%d", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, mask, slot);
+    }
+    else
+    {
+      g_snprintf(gname, sizeof(gname), "%s%d", _HSL_RANGE_PREFIX, slot);
+      g_snprintf(cname, sizeof(cname), "%s%s%d", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, slot);
+    }
+    GHashTable *old = g_hash_table_new(NULL, NULL);
+    _reach(_group_named(gname), old, 0);
+    _reach(_group_named(cname), old, 0);
+
+    dt_masks_form_t *chg = _hsl_set_channels(cname, range_node);
+    dt_masks_form_t *grp = _group_named(gname);
+    if(root)
+    {
+      if(!grp)
+      {
+        grp = _new_form(DT_MASKS_GROUP);
+        g_strlcpy(grp->name, gname, sizeof(grp->name));
+        _s.dev.forms = g_list_append(_s.dev.forms, grp);
+      }
+      g_list_free_full(grp->points, free);
+      grp->points = NULL;
+      grp->points = g_list_append(NULL, dt_masks_marker_new(_s.dev.forms, grp, DT_MASKS_STATE_FLEXI_PRODUCT));
+      dt_masks_form_t *mranges = _ranges_group(root);
+      int pstate = DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE | DT_MASKS_STATE_UNION;
+      if(mranges)
+      {
+        if(mask_invert && !_channels_group(root)) pstate |= DT_MASKS_STATE_INVERSE;
+        _member(grp, mranges->formid, pstate, 1.0f);
+      }
+      else
+      {
+        if(mask_invert) pstate |= DT_MASKS_STATE_INVERSE;
+        _member(grp, root->formid, pstate, 1.0f);
+      }
+      if(chg && _has_members(chg))
+        _member(grp, chg->formid, DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE | DT_MASKS_STATE_UNION, 1.0f);
+    }
+    else if(chg && _has_members(chg))
+    {
+      if(!grp)
+      {
+        grp = _new_form(DT_MASKS_GROUP);
+        g_strlcpy(grp->name, gname, sizeof(grp->name));
+        _s.dev.forms = g_list_append(_s.dev.forms, grp);
+      }
+      g_list_free_full(grp->points, free);
+      grp->points = NULL;
+      grp->points = g_list_append(NULL, dt_masks_marker_new(_s.dev.forms, grp, DT_MASKS_STATE_FLEXI_PRODUCT));
+      _member(grp, chg->formid, DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE | DT_MASKS_STATE_UNION, 1.0f);
+    }
+    else if(grp)
+    {
+      g_list_free_full(grp->points, free);
+      grp->points = NULL;
+      grp->name[0] = '\0';
+      grp = NULL;
+    }
+
+    dt_iop_module_t *cb = _hsl_get_or_make("colorbalancergb", mask, slot, err);
+    if(!cb)
+    {
+      _free_unreached(old);
+      return FALSE;
+    }
+    const double contrast = CLAMP(-0.35 * (unif / 100.0), -1.0, 1.0);
+    if(!session_write_field(cb, "hue_angle", hue * 0.3, err)
+       || !session_write_field(cb, "saturation_global", sat * 0.01, err)
+       || !session_write_field(cb, "brilliance_global", light * 0.01, err)
+       || !session_write_field(cb, "grey_fulcrum", fulcrum, err)
+       || !session_write_field(cb, "contrast", contrast, err))
+    {
+      _free_unreached(old);
+      return FALSE;
+    }
+    dt_develop_blend_params_t *bp = cb->blend_params;
+    bp->blend_cst = DEVELOP_BLEND_CS_RGB_SCENE;
+    bp->blendif = 0;
+    memset(bp->blendif_parameters, 0, sizeof(bp->blendif_parameters));
+    memset(bp->blendif_boost_factors, 0, sizeof(bp->blendif_boost_factors));
+    bp->mask_combine &= ~(DEVELOP_COMBINE_INV | DEVELOP_COMBINE_MASKS_POS | DEVELOP_COMBINE_INCL);
+    if(grp)
+    {
+      bp->mask_mode = DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
+      bp->mask_id = grp->formid;
+    }
+    else
+    {
+      bp->mask_mode = DEVELOP_MASK_DISABLED;
+      bp->mask_id = NO_MASKID;
+    }
+    bp->opacity = root ? mask_opacity : 100.0f;
+    bp->feathering_radius = root ? mask_feather : 0.0f;
+    bp->blur_radius = root ? mask_blur : 0.0f;
+    bp->details = root ? mask_detail : 0.0f;
+    bp->contrast = root ? mask_contrast : 0.0f;
+
+    const gboolean muted = hidden || (!mask && bw_mode);
+    const gboolean has_adj = fabs(hue) > 1e-6 || fabs(sat) > 1e-6 || fabs(light) > 1e-6 || unif > 1e-6;
+    cb->enabled = !muted && has_adj;
+
+    dt_iop_module_t *ch = NULL;
+    if(unif > 1e-6)
+    {
+      ch = _hsl_get_or_make("colorharmonizer", mask, slot, err);
+      if(!ch)
+      {
+        _free_unreached(old);
+        return FALSE;
+      }
+      if(!session_write_field(ch, "rule", 0.0, err)
+         || !session_write_field(ch, "anchor_hue", ucs_hue, err)
+         || !session_write_field(ch, "pull_strength", CLAMP(unif / 100.0, 0.0, 1.0), err)
+         || !session_write_field(ch, "smoothing", 0.0, err))
+      {
+        _free_unreached(old);
+        return FALSE;
+      }
+      memcpy(ch->blend_params, bp, sizeof(dt_develop_blend_params_t));
+      ch->enabled = !muted;
+    }
+    else
+    {
+      dt_iop_module_t *old_ch = _hsl_find_instance("colorharmonizer", mask, slot, FALSE);
+      if(old_ch)
+      {
+        earliest = MIN(earliest, old_ch->iop_order);
+        _hsl_retire_instance(old_ch);
+        dt_dev_add_masks_history_item_ext(&_s.dev, old_ch, FALSE, TRUE);
+      }
+    }
+
+    // pipe placement: global immediately after colorequal#0 (before _MASK_ANCHOR),
+    // masked after _MASK_ANCHOR, with colorharmonizer immediately ahead of colorbalancergb
+    if(!mask)
+    {
+      if(ch && prev)
+      {
+        GList *pl = g_list_find(_s.dev.iop, prev);
+        if((!pl || !pl->next || pl->next->data != ch) && dt_ioppr_check_can_move_after_iop(_s.dev.iop, ch, prev))
+          dt_ioppr_move_iop_after(&_s.dev, ch, prev);
+      }
+      if(ch) prev = ch;
+      if(prev)
+      {
+        GList *pl = g_list_find(_s.dev.iop, prev);
+        if((!pl || !pl->next || pl->next->data != cb) && dt_ioppr_check_can_move_after_iop(_s.dev.iop, cb, prev))
+          dt_ioppr_move_iop_after(&_s.dev, cb, prev);
+      }
+      prev = cb;
+    }
+    else if(ch && ch->iop_order > cb->iop_order && dt_ioppr_check_can_move_before_iop(_s.dev.iop, ch, cb))
+      dt_ioppr_move_iop_before(&_s.dev, ch, cb);
+
+    _free_unreached(old);
+    if(ch)
+    {
+      dt_dev_add_masks_history_item_ext(&_s.dev, ch, ch->enabled, TRUE);
+      earliest = MIN(earliest, ch->iop_order);
+    }
+    dt_dev_add_masks_history_item_ext(&_s.dev, cb, cb->enabled, TRUE);
+    earliest = MIN(earliest, cb->iop_order);
+  }
+
+  // retire any unused slots (slot > n) for this scope
+  for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *m = l->data;
+    if(g_list_find(_s.deleted, m) || !_hsl_is_op(m->op)) continue;
+    const int slot = mask ? _hsl_tag_slot(_mask_instance_tag(m, mask)) : _hsl_global_slot(m);
+    if(slot <= (int)n) continue;
+    char gname[128], cname[128];
+    if(root)
+    {
+      g_snprintf(gname, sizeof(gname), "%s%s#%d", _HSL_MASK_PREFIX, root->name, slot);
+      g_snprintf(cname, sizeof(cname), "%s%s%s#%d", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, mask, slot);
+    }
+    else
+    {
+      g_snprintf(gname, sizeof(gname), "%s%d", _HSL_RANGE_PREFIX, slot);
+      g_snprintf(cname, sizeof(cname), "%s%s%d", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, slot);
+    }
+    GHashTable *old = g_hash_table_new(NULL, NULL);
+    dt_masks_form_t *grp = _group_named(gname);
+    dt_masks_form_t *chg = _group_named(cname);
+    _reach(grp, old, 0);
+    _reach(chg, old, 0);
+    if(m->blend_params && dt_is_valid_maskid(m->blend_params->mask_id))
+      _reach(dt_masks_get_from_id(&_s.dev, m->blend_params->mask_id), old, 0);
+    if(grp) grp->name[0] = '\0';
+    if(chg) chg->name[0] = '\0';
+    earliest = MIN(earliest, m->iop_order);
+    _hsl_retire_instance(m);
+    _free_unreached(old);
+    dt_dev_add_masks_history_item_ext(&_s.dev, m, FALSE, TRUE);
+  }
+
+  if(earliest < INT_MAX)
+  {
+    masks_invalidate_from(earliest, "hsl ");
+    session_changed(DT_DEV_PIPE_SYNCH);
+  }
+  json_builder_set_member_name(b, "colors");
+  return masks_hsl_custom_json(mask, b, err);
+}
+
 // where a new spot should copy from, as Lightroom picks it: the nearby
 // place whose surroundings look most like the spot's own, which are
 // untouched. measured on a small render, gray, over a ring just outside
@@ -2811,6 +3568,16 @@ gboolean masks_masks(JsonObject *fields, JsonBuilder *b, char **err)
       if(g_list_find(_s.deleted, mod)) continue;
       const char *tag = _mask_instance_tag(mod, name);
       if(!tag) continue;
+      if(_hsl_is_op(mod->op) && _hsl_tag_slot(tag) > 0)
+      {
+        if(masks_instance_group(mod) == grp && !refined && mod->blend_params)
+        {
+          invert = _instance_inverted(mod);
+          opacity = mod->blend_params->opacity;
+          refined = mod->blend_params;
+        }
+        continue;
+      }
       // an instance that is on, else one that is off: a hidden mask has
       // all of them off, and keeps its settings
       if(masks_instance_group(mod) == grp && (mod->enabled || !refined))
@@ -2872,6 +3639,8 @@ gboolean masks_masks(JsonObject *fields, JsonBuilder *b, char **err)
         }
     }
     json_builder_end_array(b);
+    json_builder_set_member_name(b, "customHsl");
+    if(!masks_hsl_custom_json(name, b, err)) return FALSE;
     json_builder_end_object(b);
   }
   json_builder_end_array(b);
@@ -2892,13 +3661,37 @@ gboolean masks_mask_delete(const char *name, char **err)
   _combined_member_changed(grp, TRUE);
   GHashTable *old = _mask_forms(grp);
   GPtrArray *users = g_ptr_array_new();
+  gchar *hsl_mask_prefix = g_strdup_printf("%s%s#", _HSL_MASK_PREFIX, grp->name);
+  gchar *hsl_chan_prefix = g_strdup_printf("%s%s%s#", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, name);
+  for(GList *l = _s.dev.forms; l; l = g_list_next(l))
+  {
+    dt_masks_form_t *f = l->data;
+    if((f->type & DT_MASKS_GROUP)
+       && (g_str_has_prefix(f->name, hsl_mask_prefix) || g_str_has_prefix(f->name, hsl_chan_prefix)))
+    {
+      _reach(f, old, 0);
+      f->name[0] = '\0';
+    }
+  }
+  g_free(hsl_mask_prefix);
+  g_free(hsl_chan_prefix);
   for(GList *l = _s.dev.iop; l; l = g_list_next(l))
   {
     dt_iop_module_t *m = l->data;
-    if(masks_instance_group(m) != grp) continue;
-    m->enabled = FALSE;
-    m->blend_params->mask_mode = DEVELOP_MASK_DISABLED;
-    m->blend_params->mask_id = 0;
+    const gboolean is_hsl = _hsl_is_op(m->op) && _hsl_tag_slot(_mask_instance_tag(m, name)) > 0;
+    if(masks_instance_group(m) != grp && !is_hsl) continue;
+    if(is_hsl)
+    {
+      if(m->blend_params && dt_is_valid_maskid(m->blend_params->mask_id))
+        _reach(dt_masks_get_from_id(&_s.dev, m->blend_params->mask_id), old, 0);
+      _hsl_retire_instance(m);
+    }
+    else
+    {
+      m->enabled = FALSE;
+      m->blend_params->mask_mode = DEVELOP_MASK_DISABLED;
+      m->blend_params->mask_id = 0;
+    }
     g_ptr_array_add(users, m);
   }
   // unnamed, nothing keeps the group or its ranges' (_free_unreached)
@@ -2956,6 +3749,28 @@ gboolean masks_mask_rename(const char *name, const char *to, char **err)
   g_free(full);
   if(ranged) g_snprintf(ranged->name, sizeof(ranged->name), "%s%s", _RANGES_PREFIX, grp->name);
   if(channels) g_snprintf(channels->name, sizeof(channels->name), "%s%s", _CHANNELS_PREFIX, grp->name);
+  gchar *old_hm = g_strdup_printf("%s%s%s#", _HSL_MASK_PREFIX, _MASK_PREFIX, name);
+  gchar *old_hc = g_strdup_printf("%s%s%s#", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, name);
+  const size_t hm_len = strlen(old_hm), hc_len = strlen(old_hc);
+  for(GList *l = _s.dev.forms; l; l = g_list_next(l))
+  {
+    dt_masks_form_t *f = l->data;
+    if(!(f->type & DT_MASKS_GROUP)) continue;
+    if(g_str_has_prefix(f->name, old_hm))
+    {
+      gchar *suffix = g_strdup(f->name + hm_len);
+      g_snprintf(f->name, sizeof(f->name), "%s%s#%s", _HSL_MASK_PREFIX, grp->name, suffix);
+      g_free(suffix);
+    }
+    else if(g_str_has_prefix(f->name, old_hc))
+    {
+      gchar *suffix = g_strdup(f->name + hc_len);
+      g_snprintf(f->name, sizeof(f->name), "%s%s%s#%s", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, to, suffix);
+      g_free(suffix);
+    }
+  }
+  g_free(old_hm);
+  g_free(old_hc);
   gboolean recorded = FALSE;
   for(GList *l = _s.dev.iop; l; l = g_list_next(l))
   {
@@ -3010,7 +3825,7 @@ static dt_dev_pixelpipe_iop_t *_stage_piece(const _stage_t stage, const dt_iop_m
       if(pc->module->iop_order >= negadoctor->iop_order) break;
     }
     else if(stage == _STAGE_COLORMAPPING || stage == _STAGE_TEMPERATURE || stage == _STAGE_CHECKER_INPUT
-            || stage == _STAGE_RETOUCH_IN)
+            || stage == _STAGE_RETOUCH_IN || stage == _STAGE_HSL_IN)
     {
       // the anchor is the module itself: its input, not its output
       if(pc->module->iop_order >= anchor->iop_order) break;
@@ -3052,6 +3867,22 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
     if(!anchor) anchor = masks_fill_instance(0);
     if(!anchor) anchor = dt_iop_get_module_by_op_priority(_s.dev.iop, "retouch", 0);
   }
+  _stage_t eff_stage = stage;
+  if(stage == _STAGE_HSL_IN)
+  {
+    const int slot = _hsl_stage_layer + 1;
+    dt_iop_module_t *target = _hsl_find_instance("colorharmonizer", _hsl_stage_mask, slot, FALSE);
+    if(!target) target = _hsl_find_instance("colorbalancergb", _hsl_stage_mask, slot, FALSE);
+    if(target)
+      anchor = target;
+    else if(_hsl_stage_mask)
+    {
+      anchor = dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0);
+      eff_stage = _STAGE_ANCHOR;
+    }
+    else
+      anchor = dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0);
+  }
   if(!anchor || !session_ppipe_ready(err))
   {
     if(!*err) *err = g_strdup("no anchor module to sample at");
@@ -3070,7 +3901,7 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
   // important_input), so the module that reads the sampled image stands in
   // for it during the render
   dt_iop_module_t *reader = NULL;
-  _stage_piece(stage, anchor, placement, ashift, negadoctor, &reader);
+  _stage_piece(eff_stage, anchor, placement, ashift, negadoctor, &reader);
   dt_iop_module_t *last = _s.dev.history_last_module;
   // Upright and both retouch pickers map coordinates into the producer's
   // region, which can start away from the origin after a crop.
@@ -3085,7 +3916,7 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
     // zoomed render's region cannot be mistaken for this sample's
     if(pass || allow_offset)
     {
-      if(!piece) piece = _stage_piece(stage, anchor, placement, ashift, negadoctor, NULL);
+      if(!piece) piece = _stage_piece(eff_stage, anchor, placement, ashift, negadoctor, NULL);
       if(piece) dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, piece->module->iop_order, "working ");
     }
     _s.ppipe.changed = DT_DEV_PIPE_UNCHANGED;
@@ -3098,7 +3929,7 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
       *err = g_strdup("the sample render failed");
       return FALSE;
     }
-    piece = _stage_piece(stage, anchor, placement, ashift, negadoctor, NULL);
+    piece = _stage_piece(eff_stage, anchor, placement, ashift, negadoctor, NULL);
     if(!piece)
     {
       *err = g_strdup("nothing runs before the anchor");
@@ -3354,8 +4185,8 @@ gboolean masks_sample(const float x, const float y, JsonArray *box, const _stage
     const int pbox[4] = { i0, j0, i1 + 1, j1 + 1 };
     lib_colorpicker_stats pick;
     dt_color_picker_helper(w.dsc, w.data, &w.roi, pbox, TRUE, pick, w.dsc->cst, IOP_CS_NONE, NULL);
-    for(int k = 0; k < 5; k++)
-      masks_add_num(b, (const char *[]){ "luminance", "ev", "jz", "chroma", "hue" }[k], 0.0f);
+    for(int k = 0; k < 6; k++)
+      masks_add_num(b, (const char *[]){ "luminance", "ev", "jz", "chroma", "hue", "ucsHue" }[k], 0.0f);
     json_builder_set_member_name(b, "channels");
     json_builder_begin_object(b);
     json_builder_end_object(b);
@@ -3421,6 +4252,19 @@ gboolean masks_sample(const float x, const float y, JsonArray *box, const _stage
   masks_add_num(b, "jz", JzCzhz[0]);
   masks_add_num(b, "chroma", JzCzhz[1]);
   masks_add_num(b, "hue", JzCzhz[2]);
+  const dt_iop_order_iccprofile_info_t *work_profile = dt_ioppr_get_pipe_work_profile_info(&_s.ppipe);
+  float ucs_hue = JzCzhz[2];
+  if(work_profile)
+  {
+    const dt_aligned_pixel_t px_rgb = { fmaxf(rgb[0], 0.0f), fmaxf(rgb[1], 0.0f), fmaxf(rgb[2], 0.0f), 0.0f };
+    dt_aligned_pixel_t px_JCH;
+    const float L_white = Y_to_dt_UCS_L_star(1.0f);
+    dt_ioppr_rgb_matrix_to_dt_UCS_JCH(px_rgb, px_JCH, work_profile->matrix_in_transposed, L_white);
+    ucs_hue = (px_JCH[2] + M_PI_F) / DT_2PI_F;
+    if(ucs_hue < 0.0f) ucs_hue += 1.0f;
+    if(ucs_hue >= 1.0f) ucs_hue -= 1.0f;
+  }
+  masks_add_num(b, "ucsHue", ucs_hue);
 
   json_builder_set_member_name(b, "channels");
   json_builder_begin_object(b);
@@ -3814,10 +4658,21 @@ static float _range_factor(const float v, const gboolean invert, const float *p)
 }
 
 // how much `ranges` select at each point of a width x height grid over
-// the shown image, 0-255, written to `out`
+// the shown image, 0-255, written to `out`. when `mask` is given, intersects
+// with the parent mask's alpha so the preview shows the combined selection
 gboolean masks_range_map(JsonArray *ranges, const int width, const int height, const _stage_t stage,
-                         const char *out, char **err)
+                         const char *mask, const char *out, char **err)
 {
+  dt_masks_form_t *mgrp = NULL;
+  if(mask)
+  {
+    mgrp = _mask_group(mask);
+    if(!mgrp)
+    {
+      *err = g_strdup_printf("no mask '%s'", mask);
+      return FALSE;
+    }
+  }
   _working_t w;
   if(!_working_at(&w, stage, err)) return FALSE;
   dt_develop_blend_params_t bp = { 0 };
@@ -3845,6 +4700,110 @@ gboolean masks_range_map(JsonArray *ranges, const int width, const int height, c
         f *= _range_factor(vals[c], (bp.blendif >> 16) & (1u << _chans[c].ch),
                            params + DEVELOP_BLENDIF_PARAMETER_ITEMS * _chans[c].ch);
     map[k] = (uint8_t)CLAMP(f * 255.0f + 0.5f, 0.0f, 255.0f);
+  }
+  if(mgrp)
+  {
+    // prefer a non-HSL mask instance's evaluated raster mask (includes shapes,
+    // parent ranges, invert, and refine); fall back to rendering the mask
+    // group directly when the mask has no non-HSL instance yet
+    dt_dev_pixelpipe_iop_t *on = NULL, *off = NULL;
+    for(GList *l = _s.ppipe.nodes; l && !on; l = g_list_next(l))
+    {
+      dt_dev_pixelpipe_iop_t *pc = l->data;
+      const char *tag = _mask_instance_tag(pc->module, mask);
+      if(!tag || (_hsl_is_op(pc->module->op) && _hsl_tag_slot(tag) > 0)) continue;
+      if(!pc->module->blend_params || masks_instance_group(pc->module) != mgrp) continue;
+      if(pc->enabled) on = pc;
+      else if(!off) off = pc;
+    }
+    if(on || off)
+    {
+      const gboolean prev_store = _s.ppipe.store_all_raster_masks;
+      _s.ppipe.store_all_raster_masks = TRUE;
+      if(!on && off) session_preview_commit(off->module, off->module->params, off->module->blend_params, TRUE);
+      int pw = 0, ph = 0;
+      dt_dev_pixelpipe_get_dimensions(&_s.ppipe, &_s.dev, _s.ppipe.iwidth, _s.ppipe.iheight, &pw, &ph);
+      const double scale = fmin(1.0, 768.0 / MAX(pw, ph));
+      const int rw = MAX(1, floor(scale * pw)), rh = MAX(1, floor(scale * ph));
+      dt_dev_pixelpipe_iop_t *mpiece = NULL;
+      float *rmask = NULL;
+      for(int pass = 0; pass < 2 && !rmask; pass++)
+      {
+        if(pass && mpiece) dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, mpiece->module->iop_order, "range mask ");
+        _s.ppipe.changed = DT_DEV_PIPE_UNCHANGED;
+        if(dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, 0, 0, rw, rh, scale, DT_DEVICE_NONE)) break;
+        mpiece = NULL;
+        for(GList *l = _s.ppipe.nodes; l && !mpiece; l = g_list_next(l))
+        {
+          dt_dev_pixelpipe_iop_t *pc = l->data;
+          const char *tag = _mask_instance_tag(pc->module, mask);
+          if(pc->enabled && tag && !(_hsl_is_op(pc->module->op) && _hsl_tag_slot(tag) > 0)
+             && pc->module->blend_params && masks_instance_group(pc->module) == mgrp)
+            mpiece = pc;
+        }
+        if(mpiece && mpiece->raster_masks)
+          rmask = g_hash_table_lookup(mpiece->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID));
+      }
+      if(rmask && mpiece)
+      {
+        const _working_t mw_info = { .roi = mpiece->processed_roi_out, .pw = pw, .ph = ph, .piece = mpiece };
+        const float opacity = fmaxf(1e-3f, mpiece->module->blend_params->opacity / 100.0f);
+        float *mpts = g_malloc(2 * n * sizeof(float));
+        for(int j = 0; j < height; j++)
+          for(int i = 0; i < width; i++)
+          {
+            mpts[2 * ((size_t)j * width + i)] = (i + 0.5f) / width;
+            mpts[2 * ((size_t)j * width + i) + 1] = (j + 0.5f) / height;
+          }
+        masks_to_working(&mw_info, mpts, n);
+        const int mw = mw_info.roi.width, mh = mw_info.roi.height;
+        for(size_t k = 0; k < n; k++)
+        {
+          const float fx = CLAMP(mpts[2 * k] - 0.5f, 0.0f, mw - 1.0f);
+          const float fy = CLAMP(mpts[2 * k + 1] - 0.5f, 0.0f, mh - 1.0f);
+          const int x0 = (int)fx, y0 = (int)fy, x1 = MIN(x0 + 1, mw - 1), y1 = MIN(y0 + 1, mh - 1);
+          const float ax = fx - x0, ay = fy - y0;
+          const float top = rmask[(size_t)y0 * mw + x0] * (1.0f - ax) + rmask[(size_t)y0 * mw + x1] * ax;
+          const float bot = rmask[(size_t)y1 * mw + x0] * (1.0f - ax) + rmask[(size_t)y1 * mw + x1] * ax;
+          const float alpha = CLAMP((top * (1.0f - ay) + bot * ay) / opacity, 0.0f, 1.0f);
+          map[k] = (uint8_t)CLAMP(map[k] * alpha + 0.5f, 0.0f, 255.0f);
+        }
+        g_free(mpts);
+      }
+      if(!on && off) session_preview_commit(off->module, off->module->params, off->module->blend_params, FALSE);
+      _s.ppipe.store_all_raster_masks = prev_store;
+    }
+    else
+    {
+      const int mw = w.roi.width, mh = w.roi.height;
+      float *pmask = dt_calloc_align_float((size_t)mw * mh);
+      if(pmask)
+      {
+        gboolean inv = FALSE;
+        float op = 100.0f, fe = 0.0f, bl = 0.0f, de = 0.0f, co = 0.0f;
+        _hsl_parent_blend_props(mgrp, mask, &inv, &op, &fe, &bl, &de, &co);
+        GList *saved_forms = w.piece->pipe->forms;
+        w.piece->pipe->forms = _s.dev.forms;
+        const int rendered = dt_masks_group_render_roi(w.piece->module, w.piece, mgrp, &w.roi, pmask, NULL);
+        w.piece->pipe->forms = saved_forms;
+        if(rendered)
+        {
+          for(size_t k = 0; k < n; k++)
+          {
+            const float fx = CLAMP(pts[2 * k] - 0.5f, 0.0f, mw - 1.0f);
+            const float fy = CLAMP(pts[2 * k + 1] - 0.5f, 0.0f, mh - 1.0f);
+            const int x0 = (int)fx, y0 = (int)fy, x1 = MIN(x0 + 1, mw - 1), y1 = MIN(y0 + 1, mh - 1);
+            const float ax = fx - x0, ay = fy - y0;
+            const float top = pmask[(size_t)y0 * mw + x0] * (1.0f - ax) + pmask[(size_t)y0 * mw + x1] * ax;
+            const float bot = pmask[(size_t)y1 * mw + x0] * (1.0f - ax) + pmask[(size_t)y1 * mw + x1] * ax;
+            float alpha = CLAMP(top * (1.0f - ay) + bot * ay, 0.0f, 1.0f);
+            if(inv) alpha = 1.0f - alpha;
+            map[k] = (uint8_t)CLAMP(map[k] * alpha + 0.5f, 0.0f, 255.0f);
+          }
+        }
+        dt_free_align(pmask);
+      }
+    }
   }
   const gboolean ok = engine_transient_write(out, map, n, NULL, 0);
   g_free(map);
@@ -4229,7 +5188,10 @@ gboolean masks_attach_mask(dt_iop_module_t *m, const char *name, const gboolean 
     *err = g_strdup_printf("'%s' cannot take a mask", m->op);
     return FALSE;
   }
-  _apply_ranges(m, grp, invert);
+  if(_hsl_is_op(m->op) && _hsl_tag_slot(_mask_instance_tag(m, name)) > 0)
+    _hsl_refresh_mask_group(m, grp, name, invert);
+  else
+    _apply_ranges(m, grp, invert);
   // a ranges group takes the inversion on its members, which no piece's
   // cache hash sees (as in masks_mask)
   masks_invalidate_from(m->iop_order, "invert ");

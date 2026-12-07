@@ -111,10 +111,12 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
 import { DEFAULT_FILL, FILL_LAYERS, anchorOf, hasSource, layerFor, type FillSettings, type NewSpot, type Spot } from "./spots";
 import { aiRefine, type Backdrop, channelActive, flipMode, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
-         type BlendifChannel, type ChannelRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
+         type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
+import type { CustomHslColor } from "./bindings";
+import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
-import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, PresetsPanel, PreviewCache,
+import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, presetHasHsl, PresetsPanel, PreviewCache,
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, type Aspect, type CropRect } from "./CropTool";
@@ -944,6 +946,27 @@ export default function App() {
     if (!spotRangeAvailable) setSpotRangePinned(false);
   }, [spotRangeAvailable]);
   const [spotPick, setSpotPick] = useState<"color" | "range" | null>(null);
+  const [customHsl, setCustomHsl] = useState<CustomHslColor[]>([]);
+  const [customHslIndex, setCustomHslIndex] = useState(0);
+  const [maskHslIndices, setMaskHslIndices] = useState<Record<string, number>>({});
+  const [hslPick, setHslPick] = useState<{ scope: "global" | "mask"; mode: CustomHslPickMode; index?: number } | null>(null);
+  const hslPickRef = useRef(hslPick);
+  hslPickRef.current = hslPick;
+  const hslRangeKeyRef = useRef<(toggle: boolean) => boolean>(() => false);
+  const [hslCustomTabOpen, setHslCustomTabOpen] = useState(false);
+  const [maskHslCustomTabOpen, setMaskHslCustomTabOpen] = useState(false);
+  const [hslRangeHover, setHslRangeHover] = useState(false);
+  const [hslRangePinned, setHslRangePinned] = useState(false);
+  const [hslRangeMuted, setHslRangeMuted] = useState(false);
+  const hslRangePreview = hslRangePinned || (hslRangeHover && !hslRangeMuted);
+  const toggleHslRange = (on = !hslRangePreview) => {
+    setHslRangePinned(on);
+    setHslRangeMuted(!on && hslRangeHover);
+  };
+  const hoverHslRange = useCallback((on: boolean) => {
+    setHslRangeHover(on);
+    if (!on) setHslRangeMuted(false);
+  }, []);
   const [visualize, setVisualize] = useState<number | null>(null);
   // Show Spots, remembered; H hides the spots and brings back the choice before
   const [showSpots, setShowSpotsState] = useState<ShowSpots>(() => {
@@ -991,6 +1014,8 @@ export default function App() {
   const zoneCanvas = useRef<HTMLCanvasElement>(null);
   const spotRangeBox = useRef<HTMLDivElement>(null);
   const spotRangeCanvas = useRef<HTMLCanvasElement>(null);
+  const hslRangeBox = useRef<HTMLDivElement>(null);
+  const hslRangeCanvas = useRef<HTMLCanvasElement>(null);
   // ⌥-dragging a detail slider: the module's mask in black and white, or
   // the photo in grayscale (Control.optionPreview)
   const [optPreview, setOptPreview] = useState<OptionPreview | null>(null);
@@ -1151,7 +1176,7 @@ export default function App() {
             const ry = spot.type === "circle" && full.current ? spot.r * full.current.w / full.current.h : 0;
             const box = spot.type === "circle"
               ? [Math.max(0, x - spot.r), Math.max(0, y - ry), Math.min(1, x + spot.r), Math.min(1, y + ry)] : null;
-            color = (await commands.sample(x, y, box, "retouch", layer)).picker?.mean ?? null;
+            color = (await commands.sample(x, y, box, "retouch", layer, null)).picker?.mean ?? null;
           }
           made = { ...spot, fill_mode: t.fill_mode, fill_color: color, fill_brightness: t.fill_brightness, layer } as Spot;
         }
@@ -1220,7 +1245,7 @@ export default function App() {
     try {
       if (kind === "color") {
         const targets = new Set(spotSelection.map((i) => s.spots[i]));
-        const color = (await commands.sample(x, y, box, "retouch", activeLayer)).picker?.mean;
+        const color = (await commands.sample(x, y, box, "retouch", activeLayer, null)).picker?.mean;
         if (!color || session.current !== s) return;
         setSpotTool((tl) => ({ ...tl, fill_color: color }));
         editSpots(s.spots.map((spot) => targets.has(spot) && spot.mode === "fill"
@@ -1228,11 +1253,87 @@ export default function App() {
         return;
       }
       // the range reads the photo as the fill instance receives it
-      const v = await commands.sample(x, y, null, "retouch_in", activeLayer);
+      const v = await commands.sample(x, y, null, "retouch_in", activeLayer, null);
       if (session.current !== s) return;
       const r: Range = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
       const custom = ((s.layers[activeLayer] ?? DEFAULT_FILL).ranges as unknown as Range[]).some((q) => q.type === "parametric");
       editFill({ ranges: [custom ? { type: "parametric", channels: rangeChannels(r) } : r] as unknown as FillSettings["ranges"] });
+    } catch (e) {
+      setStatus(t("app.status.sampleError", { error: e }));
+    }
+  };
+  const editCustomHsl = (next: CustomHslColor[], mask?: string | null, explicit?: { key: string; label: string }) => {
+    const s = session.current;
+    if (!s) return;
+    const prev = mask ? (s.masks.find((m) => m.name === mask)?.customHsl ?? []) : s.customHsl;
+    const step = customHslUndoStep(prev, next, mask, explicit);
+    if (!step) return;
+    leaveBefore();
+    setBaMode("off");
+    setAmount(null);
+    baseStale.current = true;
+    record([step.id], step.label);
+    s.setCustomHsl(next, mask, dragging.current);
+    if (mask) syncMasks();
+    else setCustomHsl([...s.customHsl]);
+  };
+  const startHslPick = (scope: "global" | "mask", mode: CustomHslPickMode | null, index?: number) => {
+    if (!mode) { setHslPick(null); return; }
+    setMaskTool(null);
+    setPicking(false);
+    setLoupePicking(false);
+    setHslPick({ scope, mode, ...(index !== undefined ? { index } : {}) });
+  };
+  const pickHslPoint = async (x: number, y: number, box: [number, number, number, number] | null = null) => {
+    const s = session.current, pick = hslPick;
+    if (!s || !pick) return;
+    setHslPick(null);
+    const maskName = pick.scope === "mask" ? maskSel : null;
+    if (pick.scope === "mask" && !maskName) return;
+    const currentColors = pick.scope === "mask" ? (s.masks.find((m) => m.name === maskName)?.customHsl ?? []) : s.customHsl;
+    const layer = pick.mode === "repick" ? (pick.index ?? 0) : currentColors.length;
+    try {
+      const v = await commands.sample(x, y, box, "hsl_in", layer, maskName);
+      if (session.current !== s) return;
+      const baseRange: ColorRange = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
+      const ucsHue = v.ucsHue ?? v.hue;
+      const fulcrum = Math.max(0.01, Math.min(1, v.luminance || 0.1845));
+      if (pick.mode === "add") {
+        const nextId = currentColors.reduce((max, c) => Math.max(max, c.id), 0) + 1;
+        const nextColor: CustomHslColor = {
+          id: nextId,
+          ucsHue,
+          fulcrum,
+          hue: 0,
+          saturation: 0,
+          lightness: 0,
+          uniformity: 0,
+          hidden: false,
+          range: baseRange as unknown as Value,
+        };
+        const nextColors = [...currentColors, nextColor];
+        if (pick.scope === "mask" && maskName) {
+          setMaskHslIndices((prev) => ({ ...prev, [maskName]: nextColors.length - 1 }));
+          editCustomHsl(nextColors, maskName);
+        } else {
+          setCustomHslIndex(nextColors.length - 1);
+          editCustomHsl(nextColors);
+        }
+      } else {
+        const idx = Math.min(pick.index ?? 0, Math.max(0, currentColors.length - 1));
+        const existing = currentColors[idx];
+        if (!existing) return;
+        const existingRange = existing.range as Range | null | undefined;
+        const isParametric = existingRange?.type === "parametric";
+        const nextRange: Range = isParametric ? { type: "parametric", channels: rangeChannels(baseRange) } : baseRange;
+        const nextColors = currentColors.map((c, k) => k === idx ? {
+          ...c,
+          ucsHue,
+          fulcrum,
+          range: nextRange as unknown as Value,
+        } : c);
+        editCustomHsl(nextColors, maskName, { key: `${existing.id}:repick:${performance.now()}`, label: t("fields.history.customHslRepick") });
+      }
     } catch (e) {
       setStatus(t("app.status.sampleError", { error: e }));
     }
@@ -1251,7 +1352,7 @@ export default function App() {
     if (tool === "depth") { pickDepth(x, y); return; }
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
-      const v = await commands.sample(x, y, null, null, null);
+      const v = await commands.sample(x, y, null, null, null, null);
       const r: Range = tool === "luminance"
         ? { type: "luminance", lo: v.ev - 1, hi: v.ev + 1, feather: 1 }
         : { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
@@ -1317,7 +1418,7 @@ export default function App() {
     const k = m?.shapes.findIndex((q) => q.type === "parametric") ?? -1;
     if (!m || k < 0) return;
     try {
-      const v = await commands.sample(x, y, area, null, null);
+      const v = await commands.sample(x, y, area, null, null, null);
       const r = v.channels[pickChan];
       const par = m.shapes[k] as ParametricRange;
       if (!r) return;
@@ -1350,7 +1451,7 @@ export default function App() {
       try {
         while (hoverAt.current) {
           const [x, y] = hoverAt.current;
-          const v = await commands.sample(x, y, null, null, null);
+          const v = await commands.sample(x, y, null, null, null, null);
           if (hoverAt.current) setPicked(v.channels);
           if (hoverAt.current && hoverAt.current[0] === x && hoverAt.current[1] === y) break;
         }
@@ -1698,6 +1799,8 @@ export default function App() {
     record([`mask:reset:${name}`], "Reset Mask Adjustments");
     s.resetMaskAdjustments(name);
     syncMasks();
+    setMaskHslIndices((prev) => ({ ...prev, [name]: 0 }));
+    if (hslPick?.scope === "mask" && maskSel === name) setHslPick(null);
   };
   // K and M pick a tool from anywhere, as in Lightroom
   const pickMaskTool = (t: MaskTool) => {
@@ -1737,11 +1840,16 @@ export default function App() {
       if (s.look) applyLook(null);
       for (const m of s.masks) s.deleteMask(m.name);
       if (s.spots.length) s.setSpots([]);
+      if (s.customHsl.length) s.setCustomHsl([], null);
     } finally {
       holdRecord.current = false;
     }
     syncMasks();
     syncSpots();
+    setCustomHsl([...s.customHsl]);
+    setCustomHslIndex(0);
+    setMaskHslIndices({});
+    setHslPick(null);
     setSpotSel(null);
     setMaskSel(null);
     setMaskTool(null);
@@ -1812,6 +1920,7 @@ export default function App() {
   // does a film or paper stock, a hash no amount between two can blend
   const [amount, setAmount] = useState<{
     name: string; value: number; before: Values; preset: Values; filmDisabled: HistoryItem[];
+    customHsl?: { before: CustomHslColor[]; preset: CustomHslColor[] };
   } | null>(null);
   const isStepped = (id: string) => {
     const c = controlById.get(id);
@@ -1841,21 +1950,73 @@ export default function App() {
       return;
     }
     const before = Object.fromEntries(Object.keys(values).map((id) => [id, s.values[id]]));
-    changeMany(Object.entries(values), `Preset: ${preset.name}`);
+    const entries = Object.entries(values);
+    const hasHsl = presetHasHsl(preset);
+    const beforeCustomHsl = structuredClone(s.customHsl);
+    const nextCustomHsl = hasHsl ? structuredClone(preset.customHsl ?? []) : null;
+    const valuesChanged = entries.some(([id, v]) => s.values[id] !== v);
+    const customHslChanged = nextCustomHsl !== null && JSON.stringify(nextCustomHsl) !== JSON.stringify(s.customHsl);
+    if (valuesChanged || customHslChanged) {
+      record(entries.length ? entries.map(([id]) => id) : ["custom_hsl"], `Preset: ${preset.name}`);
+    }
+    holdRecord.current = true;
+    try {
+      changeMany(entries, `Preset: ${preset.name}`);
+      if (nextCustomHsl !== null && customHslChanged) {
+        baseStale.current = true;
+        s.setCustomHsl(nextCustomHsl, null);
+        setCustomHsl([...s.customHsl]);
+        setCustomHslIndex(0);
+        setHslPick(null);
+      }
+    } finally {
+      holdRecord.current = false;
+    }
     const filmDisabled = filmOn ? offUnmapped(s, SF_OFF, SF_OFF_UNMAPPED) : [];
-    setAmount({ name: preset.name, value: 100, before, preset: values, filmDisabled });
+    setAmount({
+      name: preset.name, value: 100, before, preset: values, filmDisabled,
+      ...(nextCustomHsl !== null ? { customHsl: { before: beforeCustomHsl, preset: nextCustomHsl } } : {}),
+    });
   };
   const changeAmount = (v: number) => {
     if (!amount) return;
+    const s = session.current;
     const a = v / 100;
-    changeMany(Object.entries(amount.preset).map(([id, pv]) => {
+    const entries = Object.entries(amount.preset).map(([id, pv]): [string, number] => {
       const b = amount.before[id] ?? pv;
       if (isStepped(id)) return [id, a > 0 ? pv : b];
       const c = controlById.get(id)!;
       return [id, Math.min(c.max, Math.max(c.min, b + (pv - b) * a))];
-    }), `Preset: ${amount.name}`);
+    });
+    const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+    const nextCustomHsl = amount.customHsl
+      ? (a === 0 ? structuredClone(amount.customHsl.before)
+        : amount.customHsl.preset.length === 0 ? []
+        : amount.customHsl.preset.map((c) => ({
+          ...c,
+          hue: clamp(Math.round(c.hue * a), -100, 100),
+          saturation: clamp(Math.round(c.saturation * a), -100, 100),
+          lightness: clamp(Math.round(c.lightness * a), -100, 100),
+          uniformity: clamp(Math.round(c.uniformity * a), 0, 100),
+        })))
+      : null;
+    const valuesChanged = entries.some(([id, val]) => s?.values[id] !== val);
+    const customHslChanged = !!s && nextCustomHsl !== null && JSON.stringify(nextCustomHsl) !== JSON.stringify(s.customHsl);
+    if (valuesChanged || customHslChanged) {
+      record(entries.length ? entries.map(([id]) => id) : ["custom_hsl"], `Preset: ${amount.name}`);
+    }
+    holdRecord.current = true;
+    try {
+      changeMany(entries, `Preset: ${amount.name}`);
+      if (s && nextCustomHsl !== null && customHslChanged) {
+        baseStale.current = true;
+        s.setCustomHsl(nextCustomHsl, null, dragging.current);
+        setCustomHsl([...s.customHsl]);
+      }
+    } finally {
+      holdRecord.current = false;
+    }
     if ((v > 0) !== (amount.value > 0)) {
-      const s = session.current;
       for (const h of amount.filmDisabled) s?.setModuleState(h, { enabled: v === 0 });
       if (amount.filmDisabled.length) setHistoryRev((n) => n + 1);
     }
@@ -2118,7 +2279,7 @@ export default function App() {
       }
       const width = 320, height = Math.max(1, Math.round((width * f.h) / f.w));
       try {
-        const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null));
+        const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null, null, null));
         if (!stale) {
           setRangeMap({ width, height, data: new Uint8Array(buf, 8) });
           setRangeFor(target!.name);
@@ -2206,7 +2367,7 @@ export default function App() {
         if (stale) return;
         const ranges = m.shapes.filter(isRange), width = 64, height = Math.max(1, Math.round((width * f.h) / f.w));
         try {
-          const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null));
+          const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null, null, null));
           if (stale) return;
           thumbKeys.current[m.name] = JSON.stringify(ranges);
           setThumbMaps((o) => ({ ...o, [m.name]: { width, height, data: new Uint8Array(buf, 8) } }));
@@ -2948,7 +3109,7 @@ export default function App() {
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
     // the mask editor and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current]) {
+    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -5222,7 +5383,7 @@ export default function App() {
         if (o.masks.length) await o.refreshMaskStates();
         await o.refreshFilmPackIdentity().catch(() => undefined);
         previous.current = { values: { ...o.values }, look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
-                             masks: structuredClone(o.masks), advanced };
+                             masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced };
         await o.close();
         closed = true;
         // the save is on disk: render its culling preview ahead, behind everything else
@@ -5360,6 +5521,10 @@ export default function App() {
       session.current = s;
       s.lookPath = looksRef.current.find((l) => l.name === s.look)?.path ?? null;
       setMasks(s.masks);
+      setCustomHsl(s.customHsl);
+      setCustomHslIndex(0);
+      setMaskHslIndices({});
+      setHslPick(null);
       setSpots(s.spots);
       setSpotSel(null);
       setMaskSel(s.masks[0]?.name ?? null);
@@ -5431,6 +5596,10 @@ export default function App() {
         ? newPhotoPresetValues(presetValues(preset), raw, loadNewPhotosNonRaw(), toneMappable) : null;
       if (preset && presetVals) {
         s.setMany(Object.entries({ ...presetVals, ...plugin?.values }));
+        if (preset.customHsl?.length) {
+          s.setCustomHsl(structuredClone(preset.customHsl), null);
+          setCustomHsl([...s.customHsl]);
+        }
         setStatus(t("app.status.newPhotoPreset", { name: preset.name }));
         base.push({ op: "preset", name: preset.name, label: "new photos preset", enabled: true });
       } else if (plugin && Object.keys(plugin.values).length) {
@@ -5504,7 +5673,7 @@ export default function App() {
   // alike. a run of changes to the same thing (a slider drag, a curve or
   // shape drag, the white balance picker settling) is one step
   // `label` names the change that follows the state, for the History panel
-  type Snap = { values: Values; masks: Mask[]; spots: Spot[]; layers: FillSettings[]; look: { name: string | null; path: string | null };
+  type Snap = { values: Values; masks: Mask[]; customHsl: CustomHslColor[]; spots: Spot[]; layers: FillSettings[]; look: { name: string | null; path: string | null };
                 lookAmount: number; label: string;
                 // the History panel's switched instances, and those deleted
                 modules: Map<string, ModuleState>; deleted: Set<string>; batch?: { token: number; recovery: boolean };
@@ -5512,7 +5681,7 @@ export default function App() {
                 // user's instances (null before Advanced mode listed them)
                 advanced: Map<string, AdvancedState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
   const snapshot = (s: Session, label = ""): Snap => ({
-    values: { ...s.values }, masks: structuredClone(s.masks), spots: structuredClone(s.spots),
+    values: { ...s.values }, masks: structuredClone(s.masks), customHsl: structuredClone(s.customHsl), spots: structuredClone(s.spots),
     layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
     modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: new Map(s.advanced),
     customAgx: s.hasUnmappedAgxProfile(), colorBalance: s.historyColorBalance(), instances: s.instanceLayout(),
@@ -5582,6 +5751,12 @@ export default function App() {
     if (target.lookAmount !== s.lookAmount) s.setLookAmount(target.lookAmount);
     setLookAmount(target.lookAmount);
     setMasksTo(target.masks);
+    if (JSON.stringify(target.customHsl) !== JSON.stringify(s.customHsl)) {
+      s.setCustomHsl(structuredClone(target.customHsl), null);
+    }
+    setCustomHsl([...s.customHsl]);
+    setCustomHslIndex((idx) => (s.customHsl.length ? Math.min(idx, s.customHsl.length - 1) : 0));
+    setHslPick(null);
     // the instances themselves, which the pump makes or deletes before it
     // sends any state for them
     s.restoreInstances(target.instances);
@@ -5632,6 +5807,14 @@ export default function App() {
     if (!s) return;
     replaceMasks(s, target);
     syncMasks();
+    setMaskHslIndices((prev) => {
+      const next: Record<string, number> = {};
+      for (const m of s.masks) {
+        const len = m.customHsl?.length ?? 0;
+        if (len > 0 && prev[m.name] !== undefined) next[m.name] = Math.min(prev[m.name], len - 1);
+      }
+      return next;
+    });
     if (!target.some((t) => t.name === maskSel)) setMaskSel(target[0]?.name ?? null);
   };
   const copySettings = async (on: Set<string>) => {
@@ -5646,7 +5829,7 @@ export default function App() {
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
         if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
-        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced);
+        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl);
         setHasClip(true);
         setStatus(t("app.status.settingsCopied"));
       } catch (e) {
@@ -5666,7 +5849,7 @@ export default function App() {
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
     if (session.current !== s) return;
-    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced);
+    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl);
     setHasClip(true);
     setStatus(t("app.status.settingsCopied"));
   };
@@ -5697,7 +5880,7 @@ export default function App() {
   const newPhotoDefaults = () => {
     const preset = [...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current);
     return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), auto: loadAutoToneNew(),
-      preset: preset ? { values: presetValues(preset), rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
+      preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
   };
   const pasteSettings = async (previousClip?: Clip) => {
     const c = previousClip ?? clip.current, active = currentRef.current;
@@ -5749,7 +5932,7 @@ export default function App() {
   // has ticked
   const pastePrevious = () => {
     const p = previous.current;
-    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced));
+    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl));
   };
   // darktable's reset of its history module: the photo's whole history goes
   // and it starts again as a new photo, with Preferences' defaults. one undo
@@ -6049,7 +6232,7 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 30));
     }
     try {
-      return (await commands.sample((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box, stage, null)).picker!;
+      return (await commands.sample((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box, stage, null, null)).picker!;
     } finally {
       if (stopped) resumeBase();
     }
@@ -6348,7 +6531,7 @@ export default function App() {
       const width = Math.max(1, Math.round(spotRangeWidth * scale));
       const height = Math.max(1, Math.round(spotRangeHeight * scale));
       try {
-        const buf = await track(commands.rangeMap(spotRanges, width, height, true, activeLayer));
+        const buf = await track(commands.rangeMap(spotRanges, width, height, true, activeLayer, null, null));
         if (!stale && session.current === s)
           setSpotRangeMap({ photo: current, size: spotRangeSize, map: { width, height, data: new Uint8Array(buf, 8) } });
       } catch (e) {
@@ -6378,6 +6561,90 @@ export default function App() {
     c.getContext("2d")!.putImageData(img, 0, 0);
     placeLayers();
   }, [spotTint]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const globalCustomHslActive = rightMode === "adjust" && rightOpen && !cropping && !preview && baMode === "off"
+    && values.bw_mode !== 1 && openPanels.has("hsl") && hslCustomTabOpen;
+  const maskCustomHslActive = rightMode === "masks" && rightOpen && !cropping && !preview && baMode === "off"
+    && values.bw_mode !== 1 && maskHslCustomTabOpen && !!selMask;
+  const activeHslScopeColors = maskCustomHslActive ? (selMask?.customHsl ?? []) : globalCustomHslActive ? customHsl : [];
+  const rawHslIndex = maskCustomHslActive ? ((maskSel ? maskHslIndices[maskSel] : 0) ?? 0) : customHslIndex;
+  const activeHslIndex = activeHslScopeColors.length ? Math.min(Math.max(0, rawHslIndex), activeHslScopeColors.length - 1) : 0;
+  const activeHslColor = activeHslScopeColors[activeHslIndex] ?? null;
+  const activeHslRange = activeHslColor?.range as Range | null | undefined;
+  const activeHslMaskName = maskCustomHslActive ? (selMask?.name ?? null) : null;
+  const hslRangeAvailable = !!activeHslRange && (activeHslRange.type !== "parametric" || Object.values(activeHslRange.channels).some(channelActive));
+  useEffect(() => {
+    setHslPick(null);
+  }, [current, rightMode, rightOpen, cropping, values.bw_mode === 1, hslCustomTabOpen, maskHslCustomTabOpen, maskSel]);
+  useEffect(() => {
+    if (maskTool || picking || loupePicking || zoneBoxing || negPick || spotPick) setHslPick(null);
+  }, [maskTool, picking, loupePicking, zoneBoxing, negPick, spotPick]);
+  useEffect(() => {
+    setHslRangePinned(false);
+    setHslRangeMuted(false);
+    setHslRangeHover(false);
+  }, [current, globalCustomHslActive, maskCustomHslActive, activeHslMaskName]);
+  useEffect(() => {
+    if (!hslRangeAvailable) setHslRangePinned(false);
+  }, [hslRangeAvailable]);
+  hslRangeKeyRef.current = (toggle) => {
+    if ((!globalCustomHslActive && !maskCustomHslActive) || !hslRangeAvailable) return false;
+    if (toggle) toggleHslRange();
+    return true;
+  };
+  const [hslRangeMap, setHslRangeMap] = useState<{ photo: Opened; map: RangeMap; size: string } | null>(null);
+  const hslRangeShown = (globalCustomHslActive || maskCustomHslActive) && hslRangeAvailable && hslRangePreview;
+  const hslRangeWidth = placement?.fullWidth ?? 0, hslRangeHeight = placement?.fullHeight ?? 0;
+  const hslRangeSize = `${hslRangeWidth}x${hslRangeHeight}`;
+  useEffect(() => {
+    const s = session.current;
+    if (!s || !current || !hslRangeShown || !activeHslRange || !hslRangeWidth || !hslRangeHeight) {
+      setHslRangeMap(null);
+      return;
+    }
+    let stale = false;
+    let timer = window.setTimeout(async function readRange() {
+      if (stale || session.current !== s) return;
+      if (!s.idle) {
+        timer = window.setTimeout(readRange, 50);
+        return;
+      }
+      const scale = Math.min(1, 480 / Math.max(hslRangeWidth, hslRangeHeight));
+      const width = Math.max(1, Math.round(hslRangeWidth * scale));
+      const height = Math.max(1, Math.round(hslRangeHeight * scale));
+      try {
+        const buf = await track(commands.rangeMap([activeHslRange as unknown as Value], width, height, null, activeHslIndex, "hsl_in", activeHslMaskName));
+        if (!stale && session.current === s)
+          setHslRangeMap({ photo: current, size: hslRangeSize, map: { width, height, data: new Uint8Array(buf, 8) } });
+      } catch (e) {
+        if (!stale && session.current === s) {
+          setHslRangeMap(null);
+          setStatus(t("app.status.rangeMapError", { error: e }));
+        }
+      }
+    }, 80);
+    return () => { stale = true; window.clearTimeout(timer); };
+  }, [current, hslRangeShown, hslRangeSize, hslRangeWidth, hslRangeHeight, activeHslRange, activeHslIndex, activeHslMaskName, values, look, lookAmount, masks, customHsl]);
+  const hslTint = hslRangeShown && activeHslRange && hslRangeMap?.photo === current
+    && hslRangeMap.size === hslRangeSize ? hslRangeMap.map : null;
+  useEffect(() => {
+    const c = hslRangeCanvas.current;
+    if (!c || !hslTint) return;
+    const { width, height, data } = hslTint;
+    const img = new ImageData(width, height);
+    for (let i = 0; i < data.length; i++) {
+      img.data[4 * i] = 255;
+      img.data[4 * i + 1] = 220;
+      img.data[4 * i + 3] = Math.round(data[i] * 0.55);
+    }
+    c.width = width;
+    c.height = height;
+    c.getContext("2d")!.putImageData(img, 0, 0);
+    placeLayers();
+  }, [hslTint]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (hslPick || hslTint) placeLayers();
+  }, [hslPick, hslTint]); // eslint-disable-line react-hooks/exhaustive-deps
   const [splitPos, setSplitPos] = useState(0.5);
   const [holding, setHolding] = useState(false);
   const [modeFlash, setModeFlash] = useState<string | null>(null);
@@ -7688,6 +7955,7 @@ export default function App() {
       }
       if (wbPickingRef.current && e.key === "Escape") { wbDrag.current = null; setWbBox(null); setWbPicking(false); return; }
       if (pickingRef.current && e.key === "Escape") { setPicking(false); return; }
+      if (hslPickRef.current && e.key === "Escape") { setHslPick(null); return; }
       // W picks white balance from the image, as in Lightroom
       if ((e.key === "w" || e.key === "W") && session.current) {
         run("wb-picker");
@@ -7703,12 +7971,17 @@ export default function App() {
       }
       if (masksModeRef.current) {
         if (e.key === "Escape") { setMaskTool(null); return; }
-        if (e.code === "KeyO") { if (!e.repeat) maskToggleRef.current(); return; }
+        if (e.code === "KeyO") {
+          if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
+          if (!e.repeat) maskToggleRef.current();
+          return;
+        }
         if (e.key === "[" || e.key === "]") {
           setBrush((b) => ({ ...b, size: Math.min(0.4, Math.max(0.005, b.size * (e.key === "]" ? 1.15 : 1 / 1.15))) }));
           return;
         }
       }
+      if (e.code === "KeyO" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
       if (e.shiftKey && (e.key === "j" || e.key === "J")) { pickToolRef.current("color"); return; }
       // H steps the scope as its corner menu lists them, ⇧H back
       if ((e.key === "h" || e.key === "H") && !cmd(e) && !e.altKey && session.current) {
@@ -8476,6 +8749,19 @@ export default function App() {
                 <canvas ref={spotRangeCanvas} className="mask-tint" />
               </div>
             )}
+            {(hslTint || (hslPick && !cropping && !preview && full.current)) && (
+              <div className="mask-box" ref={hslRangeBox} aria-hidden={!hslPick}>
+                {hslTint && <canvas ref={hslRangeCanvas} className="mask-tint" />}
+                {hslPick && <ObjectBox onPrompt={({ box, points }) => {
+                  if (box && box[0] < box[2] && box[1] < box[3]) {
+                    void pickHslPoint((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box);
+                  } else {
+                    const [x, y] = points?.[0] ?? (box ? [box[0], box[1]] : [0.5, 0.5]);
+                    void pickHslPoint(x, y, null);
+                  }
+                }} />}
+              </div>
+            )}
             <div className="mask-box checker-box" ref={setCheckerBox} />
             {negWhole && !cropping && full.current && (
               <div className="mask-box" ref={negBox}>
@@ -8922,6 +9208,25 @@ export default function App() {
                         onPickSet={(c) => {
                           if (c) { setPickChan(c); setMaskTool("picker"); setToolTarget("add"); }
                           else setMaskTool(null);
+                        }}
+                        customHsl={{
+                          activeIndex: selMask ? (maskHslIndices[selMask.name] ?? 0) : 0,
+                          picking: hslPick?.scope === "mask" ? hslPick.mode : null,
+                          rangePreviewPinned: maskCustomHslActive && hslRangePinned,
+                          onSelectIndex: (idx) => {
+                            if (selMask) setMaskHslIndices((prev) => ({ ...prev, [selMask.name]: idx }));
+                          },
+                          onChange: (colors) => {
+                            if (selMask) editCustomHsl(colors, selMask.name);
+                          },
+                          onPick: (mode) => {
+                            if (!selMask) return;
+                            const curIdx = Math.min(maskHslIndices[selMask.name] ?? 0, Math.max(0, (selMask.customHsl?.length ?? 0) - 1));
+                            startHslPick("mask", mode, mode === "repick" ? curIdx : undefined);
+                          },
+                          onPreviewToggle: toggleHslRange,
+                          onRangeHover: hoverHslRange,
+                          onTabActive: setMaskHslCustomTabOpen,
                         }} />
           )}
           {healMode && !cropping && (
@@ -9102,8 +9407,10 @@ export default function App() {
                           onRename={(p, name) => storePresets(presets.map((q) => (q.id === p.id ? { ...q, name } : q)))}
                           onUpdate={(p) => {
                             const now = session.current?.values ?? values;
+                            const nowCustomHsl = session.current?.customHsl ?? customHsl;
                             storePresets(presets.map((q) => (q.id === p.id ? { ...q,
-                              values: Object.fromEntries(Object.keys(q.values).map((id) => [id, now[id] ?? q.values[id]])) } : q)));
+                              values: Object.fromEntries(Object.keys(q.values).map((id) => [id, now[id] ?? q.values[id]])),
+                              ...(presetHasHsl(p) ? { customHsl: structuredClone(nowCustomHsl) } : {}) } : q)));
                             setStatus(t("app.status.presetUpdated", { name: p.name }));
                           }}
                           onCreate={() => setNewPreset("plain")}
@@ -9256,6 +9563,21 @@ export default function App() {
                                   onPreset={(wb) => changeMany([["temp", wb.temp], ["tint", wb.tint]])} />
                        ) : undefined}
                        onOptionPreview={setOptPreview}
+                       customHsl={p.id === "hsl" ? {
+                         colors: customHsl,
+                         activeIndex: customHslIndex,
+                         picking: hslPick?.scope === "global" ? hslPick.mode : null,
+                         rangePreviewPinned: globalCustomHslActive && hslRangePinned,
+                         onSelectIndex: setCustomHslIndex,
+                         onChange: (colors) => editCustomHsl(colors),
+                         onPick: (mode) => {
+                           const curIdx = Math.min(customHslIndex, Math.max(0, customHsl.length - 1));
+                           startHslPick("global", mode, mode === "repick" ? curIdx : undefined);
+                         },
+                         onPreviewToggle: toggleHslRange,
+                         onRangeHover: hoverHslRange,
+                         onTabActive: setHslCustomTabOpen,
+                       } : undefined}
                        onAuto={p.id === "bw" ? () => {
                          if (!session.current || autoPending.current) return;
                          autoPending.current = true;
@@ -9494,7 +9816,7 @@ export default function App() {
       await commands.engineQuit();
     }} />
     {newPreset && (
-      <NewPresetDialog values={values} groups={[...new Set(presets.map((p) => p.group))].sort()}
+      <NewPresetDialog values={values} customHsl={customHsl} groups={[...new Set(presets.map((p) => p.group))].sort()}
                        forNewPhotos={newPreset === "newPhotos"}
                        onClose={() => setNewPreset(false)}
                        onSave={(p, forNew) => {

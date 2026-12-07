@@ -276,7 +276,9 @@ static gboolean _prune_off(const dt_imgid_t imgid)
     {
       const int num = sqlite3_column_int(stmt, 0);
       const char *name = (const char *)sqlite3_column_text(stmt, 1);
-      if(!_holds_mask_settings(m->op, name) && !_holds_named_instance(m->op, name)) g_array_append_val(drop, num);
+      if(!_holds_mask_settings(m->op, name) && !_holds_named_instance(m->op, name)
+         && !masks_holds_hsl_settings(m->op, name))
+        g_array_append_val(drop, num);
     }
     sqlite3_finalize(stmt);
     DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),

@@ -107,6 +107,7 @@ import { cullingPanel } from './specs/culling-panel.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
+import { hslCustom } from './specs/hsl-custom.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
   'batch-denoise': batchDenoise,
@@ -242,6 +243,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'export-tokens': exportTokens,
   'keyword-selection': keywordSelection,
   'find-missing': findMissing,
+  'hsl-custom': hslCustom,
 };
 for(const [name,definition] of Object.entries(cases)) if(definition.kind)
   implementations[name] = t => ({range:rangeContract,choice:choiceContract,module:moduleOutput}[definition.kind])(t,definition);

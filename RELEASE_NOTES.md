@@ -7,6 +7,16 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Custom HSL picked colors:** In **HSL / Color** and under **Masks → HSL**, a
+  new **Custom** tab sits beside **Hue**, **Saturation**, and **Luminance**.
+  Click **+** to pick any number of colors directly from the photo (click a point
+  or drag a box to average an area). Each picked color can be adjusted
+  independently with Hue (±30°), Saturation, Lightness, and Uniformity (to
+  smooth hue and tonal variation within the color range). Each includes a Range
+  section with a Re-pick eyedropper and live yellow range overlay (hover over
+  Range, click the eye icon, or press `Shift+O`). Picked colors can be temporarily
+  hidden, reset, or removed, and are saved compatibly with darktable, included
+  in Undo/Redo, Copy/Paste Settings, and Develop Presets, and disabled in B&W mode.
 - **Experimental OM-1 Mark II tethering:** Enable the tool in the
   Tethering preferences tab and open its panel from the right rail. Watch a
   folder for OM Capture RAWs, or save a Wi-Fi PC pairing in Preferences for

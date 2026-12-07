@@ -191,8 +191,8 @@ In Simple mode, the selected mask's sliders sit below its settings, in six group
 - **Presence**: **Texture**, **Clarity**, **Dehaze**, **Hue**,
   **Saturation**; with **Detail loupe** on in Preferences, the 100% loupe
   sits at the top, sharing the main panel's area and point picker
-- **HSL**: **Hue**, **Saturation** and **Luminance** tabs, each with the
-  eight color bands
+- **HSL**: **Hue**, **Saturation**, **Luminance**, and **Custom** tabs,
+  including custom picked colors with independent adjustments and range settings
 - **Color Grading**: **3-Way**, **Global** or **Sliders**, for shadows,
   midtones, highlights and global. One Undo restores the hue and saturation
   from before a wheel drag.

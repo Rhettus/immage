@@ -119,10 +119,17 @@ pub(crate) async fn set_params(state: State<'_, AppState>, edit: ModuleEdit) -> 
 // the working-space values at a point of the shown image, or over a box of
 // it [x0, y0, x1, y1], for range masks; with `stage` "negadoctor", at
 // negadoctor's input, for the Negative panel's pickers
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sample(state: State<'_, AppState>, x: serde_json::Number, y: serde_json::Number, area: Option<Vec<serde_json::Number>>, stage: Option<String>, layer: Option<u32>) -> Result<SampleReply, String> {
-    let reply = state.request("sample", json!({ "cmd": "sample", "x": x, "y": y, "box": area, "stage": stage, "layer": layer.unwrap_or(0) }))?;
+pub(crate) async fn sample(state: State<'_, AppState>, x: serde_json::Number, y: serde_json::Number,
+                           area: Option<Vec<serde_json::Number>>, stage: Option<String>,
+                           layer: Option<u32>, mask: Option<String>) -> Result<SampleReply, String> {
+    let mut req = json!({ "cmd": "sample", "x": x, "y": y, "box": area, "stage": stage, "layer": layer.unwrap_or(0) });
+    if let Some(m) = mask {
+        req["mask"] = json!(m);
+    }
+    let reply = state.request("sample", req)?;
     serde_json::from_value(reply).map_err(|e| format!("sample: unexpected reply: {e}"))
 }
 

@@ -211,6 +211,8 @@ pub struct SampleReply {
     pub jz: Number,
     pub chroma: Number,
     pub hue: Number,
+    #[serde(rename = "ucsHue", default)]
+    pub ucs_hue: f64,
     pub channels: BTreeMap<String, ChannelStats>,
     // only at negadoctor's input
     #[serde(default, skip_serializing_if = "Option::is_none")]

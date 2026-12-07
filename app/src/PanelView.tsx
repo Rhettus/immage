@@ -9,6 +9,7 @@ import { Chevron, Collapse } from "./Collapse";
 import { Choice, CurveGraph, OptionPreview, Slider, Toggle, markOnCurve } from "./Controls";
 import { CircleOff, Eye, EyeOff, Grid2x2, MoveHorizontal, MoveVertical, PenLine, Sparkles, WandSparkles } from "lucide-react";
 import { ContrastEqualizer } from "./ContrastEqualizer";
+import { CustomHslSection, type CustomHslPanelProps } from "./CustomHslSection";
 import { type Frame, Session } from "./session";
 import { GradingWheels, type WheelMode } from "./ColorWheel";
 import { type Histogram } from "./histogram";
@@ -128,6 +129,7 @@ export type PanelProps = {
   advancedEdits?: number; onAdvancedEdits?: () => void;
   onTurn?: (how: Turn) => void;   // the toolbar's rotate and flip, for Advanced's orientation card
   onPeek?: (ids: string[] | null) => void;   // the eye held: these controls shown at their defaults
+  customHsl?: CustomHslPanelProps;
 };
 
 // the panel's eye: held, the photo shows the panel's controls at their
@@ -205,7 +207,7 @@ export function PanelView(props: PanelProps) {
 
 export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
                      onAuto, wbTools, toneTools, denoiseTools, straightenTools, transformTools, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
-                     advancedEdits = 0, onAdvancedEdits, onPeek }: PanelProps) {
+                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl }: PanelProps) {
   const histogram = useSyncExternalStore(p.graph === "tonecurve" ? histograms.subscribe : noHistogramSubscription, p.graph === "tonecurve" ? histograms.get : noHistogram);
   const pointMode = p.graph === "tonecurve" && values.tc_mode === 1;
   // which curve the point editor shows: the master, or one channel
@@ -243,7 +245,11 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
   const advancedIds = p.sections.flatMap((sec) => sec.controls).filter((c) => isAdvancedControl(c.id) && shown(c)).map((c) => c.id);
   const [tab, setTab] = useState(0);
   const [wheels, setWheels] = useState<WheelMode>("3way");
-  const sections = p.tabs ? [p.sections[tab]] : p.sections;
+  const customTab = p.id === "hsl" && tab === p.sections.length;
+  const onCustomHslTab = useLiveEvent((active: boolean) => customHsl?.onTabActive?.(active));
+  useEffect(() => { onCustomHslTab(open && customTab); }, [open, customTab, onCustomHslTab]);
+  useEffect(() => () => onCustomHslTab(false), [onCustomHslTab]);
+  const sections = p.tabs ? (customTab ? [] : [p.sections[tab]]) : p.sections;
   const showWheels = p.graph === "colorwheels" && wheels !== "sliders";
   // a converted negative has these modules off (NEG_OFF), a film
   // simulation its tone mappers (SF_OFF)
@@ -331,8 +337,9 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
                           edited={advancedEdited(advancedIds, values, session?.neutral ?? {})} />
         )}
         {onPeek && (
-          <PeekButton ids={peekIds(p)} onPeek={onPeek}
-                      disabled={disabled || !advancedEdited(peekIds(p), values, session?.neutral ?? {})} />
+          <PeekButton ids={p.id === "hsl" ? [...peekIds(p), "custom_hsl"] : peekIds(p)} onPeek={onPeek}
+                      disabled={disabled || (!advancedEdited(peekIds(p), values, session?.neutral ?? {})
+                        && !(p.id === "hsl" && (customHsl?.colors.length ?? 0) > 0))} />
         )}
         <Chevron open={open} />
       </div>
@@ -376,7 +383,33 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
                   {fieldText(s.title)}
                 </button>
               ))}
+              {p.id === "hsl" && (
+                <button className={customTab ? "active" : ""} onClick={() => setTab(p.sections.length)}>
+                  {t("fields.customHsl.tab")}
+                  {(customHsl?.colors.length ?? 0) > 0 && (
+                    <span className="custom-hsl-badge">{customHsl!.colors.length}</span>
+                  )}
+                </button>
+              )}
             </div>
+          )}
+          {customTab && customHsl && (
+            <CustomHslSection
+              colors={customHsl.colors}
+              activeIndex={customHsl.activeIndex}
+              disabled={disabled}
+              picking={customHsl.picking}
+              rangePreviewPinned={customHsl.rangePreviewPinned}
+              onSelectIndex={customHsl.onSelectIndex}
+              onChange={customHsl.onChange}
+              onPick={customHsl.onPick}
+              onPreviewToggle={customHsl.onPreviewToggle}
+              onRangeHover={customHsl.onRangeHover}
+              renderSlider={(c, v, onChangeValue) => (
+                <Slider key={c.id} control={c} value={v} neutral={c.neutral ?? 0} disabled={disabled}
+                        values={values} onChange={onChangeValue} />
+              )}
+            />
           )}
           {p.presets && (
             <PresetRow presets={p.presets} disabled={disabled} onApply={onChangeMany} onPreview={onPreview}

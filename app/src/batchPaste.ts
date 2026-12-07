@@ -45,6 +45,7 @@ export function replaceMasks(s: Session, target: Mask[]) {
       if ((c?.values[id] ?? 0) !== (t.values[id] ?? 0)) s.setLocal(t.name, id, t.values[id] ?? 0);
     s.setMaskModuleFlags(t.name, t.disabledModules ?? [], t.enabledModules ?? []);
     if (t.moduleStates) s.setMaskStates(t.name, t.moduleStates, t.moduleEdits);
+    if (!same(c?.customHsl ?? [], t.customHsl ?? [])) s.setCustomHsl(structuredClone(t.customHsl ?? []), t.name);
   }
 }
 
@@ -75,6 +76,9 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (c.look) {
     if (c.look.name !== s.look || reapplyLook && c.look.name !== null) s.setLook(c.look.path, c.look.name);
     if (c.look.amount !== s.lookAmount) s.setLookAmount(c.look.amount);
+  }
+  if (c.customHsl !== undefined && JSON.stringify(c.customHsl) !== JSON.stringify(s.customHsl)) {
+    s.setCustomHsl(structuredClone(c.customHsl), null);
   }
   if (c.masks) replaceMasks(s, c.masks);
 }
@@ -189,7 +193,7 @@ const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#b
 const RAW_RECORD_CONTROLS = new Set(modules.filter(m => RAW_RECORD.has(m.op)).flatMap(m => m.controls));
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
-  if (c.masks || c.advanced?.length || c.autoWB) return null;
+  if (c.masks || c.customHsl?.length || c.advanced?.length || c.autoWB) return null;
   if (CONVERSIONS.some(v => c.values[v.flag] === 1)) return null;
   const ids = Object.keys(c.values);
   return ids.every(id => !RAW_RECORD_CONTROLS.has(id) && !RAW_RECORD.has(mapOf.get(id)?.op ?? "")) ? "any" : "decoded";

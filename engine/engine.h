@@ -254,6 +254,7 @@ typedef enum _stage_t
   _STAGE_CHECKER_OUTPUT,
   _STAGE_RETOUCH,
   _STAGE_RETOUCH_IN,
+  _STAGE_HSL_IN,
 } _stage_t;
 
 // lock order. every engine mutex has a rank; a thread takes locks in
@@ -521,6 +522,10 @@ gboolean masks_is_fill_instance(const dt_iop_module_t *m);
 void masks_retouch_layer(const int layer);
 gboolean masks_spots_enable(const gboolean on, char **err);
 gboolean masks_fill_set(JsonObject *req, JsonBuilder *b, char **err);
+gboolean masks_holds_hsl_settings(const char *op, const char *multi_name);
+void masks_hsl_stage(const char *mask, const int layer);
+gboolean masks_hsl_custom_json(const char *mask, JsonBuilder *b, char **err);
+gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err);
 gboolean masks_spot_source(JsonObject *o, JsonBuilder *b, char **err);
 gboolean masks_masks(JsonObject *fields, JsonBuilder *b, char **err);
 gboolean masks_mask_delete(const char *name, char **err);
@@ -537,7 +542,7 @@ gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect,
 void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b);
 gboolean masks_tone_key(JsonBuilder *b, char **err);
 gboolean masks_range_map(JsonArray *ranges, const int width, const int height, const _stage_t stage,
-                         const char *out, char **err);
+                         const char *mask, const char *out, char **err);
 gboolean masks_zones(const int width, const int height, const float w, const _stage_t stage,
                      const char *out, JsonBuilder *b, char **err);
 gboolean masks_mask_map(const char *name, const char *op, int *width, int *height,

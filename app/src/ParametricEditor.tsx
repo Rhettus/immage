@@ -43,18 +43,23 @@ const CHANNELS: { id: BlendifChannel; tip: string; step: number; stops: Stop[] }
 const TINTS: Partial<Record<BlendifChannel, Rgb>> = {
   g: [235, 235, 235], R: [230, 40, 40], G: [40, 205, 60], B: [50, 110, 255], Jz: [235, 235, 235], Cz: [215, 60, 215],
 };
+export function hueRgb(hue: number): Rgb {
+  const h = ((hue % 1) + 1) % 1;
+  const stops = CHANNELS.find((x) => x.id === "hz")!.stops;
+  const idx = stops.findIndex(([at]) => at >= h);
+  const k = Math.max(1, idx < 0 ? stops.length - 1 : idx);
+  const [a, va] = stops[k - 1], [b, vb] = stops[k];
+  const t = b > a ? (h - a) / (b - a) : 0;
+  // the ramp's colors top out at 0.75; brought up to full
+  return [0, 1, 2].map((i) => Math.round(Math.min(1, (va[i] + (vb[i] - va[i]) * t) / 0.75) * 255)) as Rgb;
+}
 export function channelTint(c: BlendifChannel, r: ChannelRange | undefined): Rgb {
   if (c !== "hz") return TINTS[c]!;
   const p = r?.p ?? [0, 0, 1, 1];
   let h = (p[1] + p[2]) / 2;
   // an inverted hue range selects the other side of the circle
   if (r?.invert) h = h < 0.5 ? h + 0.5 : h - 0.5;
-  const stops = CHANNELS.find((x) => x.id === "hz")!.stops;
-  const k = Math.max(1, stops.findIndex(([at]) => at >= h));
-  const [a, va] = stops[k - 1], [b, vb] = stops[k];
-  const t = b > a ? (h - a) / (b - a) : 0;
-  // the ramp's colors top out at 0.75; brought up to full
-  return [0, 1, 2].map((i) => Math.round(Math.min(1, (va[i] + (vb[i] - va[i]) * t) / 0.75) * 255)) as Rgb;
+  return hueRgb(h);
 }
 
 const css = (v: [number, number, number]) => `rgb(${v.map((x) => Math.round(Math.min(1, x) * 255)).join(",")})`;

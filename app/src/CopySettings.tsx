@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
 import { isPixel, type Mask, type Shape } from "./masks";
+import type { CustomHslColor } from "./bindings";
 
 // the entry stays behind (`pixels: null` marks where one was, so the paste
 // keeps the feather, the blur its owner chose for the stored mask)
@@ -57,6 +58,7 @@ export type Clip = {
   autoWB?: boolean;
   look?: { name: string | null; path: string | null; amount: number };
   masks?: Mask[];
+  customHsl?: CustomHslColor[];
   advanced?: AdvancedCopy[];
 };
 
@@ -74,7 +76,7 @@ const saveCopyGroups = (on: Set<string>) => {
 
 // the chosen parts of an edit
 export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], masks: Mask[],
-                         advanced?: AdvancedCopy[]): Clip => {
+                         advanced?: AdvancedCopy[], customHsl?: CustomHslColor[]): Clip => {
   const clip: Clip = { values: {} };
   for (const g of COPY_GROUPS) {
     if (!on.has(g.id)) continue;
@@ -106,6 +108,7 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
       }
     }
   }
+  if (on.has("hsl")) clip.customHsl = structuredClone(customHsl ?? []);
   if (on.has("look")) clip.look = look;
   // a pixel or raster mask belongs to this photo's sidecar: it stays here. so
   // does an AI object's stored mask: only its recipe and coarse outline travel,

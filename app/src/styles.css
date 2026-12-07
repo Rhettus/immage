@@ -3466,3 +3466,46 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .adjust-na, .adjust-hint { color: var(--text-3); }
 .adjust-map { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .adjust-map kbd { margin-inline-end: 4px; color: var(--accent); font-family: inherit; }
+
+/* custom HSL color adjustments (HSL / Color panel and Masks -> HSL) */
+.custom-hsl-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-inline-size: 14px; block-size: 14px; padding-inline: 4px; margin-inline-start: 4px;
+  border-radius: 999px; background: var(--inset); color: var(--text-2);
+  font-size: var(--fs-micro, 10px); line-height: 1;
+}
+.segmented.tabs button.active .custom-hsl-badge { background: rgba(0, 0, 0, 0.25); color: inherit; }
+.custom-hsl { display: flex; flex-direction: column; gap: 8px; }
+.custom-hsl-header { display: flex; align-items: center; }
+.custom-hsl-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; inline-size: 100%; }
+.custom-hsl-chip {
+  display: inline-flex; align-items: center; gap: 2px; padding-block: 2px; padding-inline: 4px;
+  border-radius: 6px; border: 1px solid var(--border, #444); background: var(--inset);
+}
+.custom-hsl-chip.on { border-color: var(--accent); background: var(--hover); }
+.custom-hsl-chip.hidden-color .custom-hsl-swatch { opacity: 0.4; }
+.custom-hsl-chip-pick {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px; border: 0; background: none; cursor: pointer;
+}
+.custom-hsl-swatch {
+  display: block; inline-size: 16px; block-size: 16px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.custom-hsl-mod {
+  position: absolute; inset-inline-end: 0; inset-block-end: 0;
+  inline-size: 5px; block-size: 5px; border-radius: 50%; background: var(--accent);
+}
+.custom-hsl-chip-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  inline-size: 18px; block-size: 18px; padding: 0; border: 0; border-radius: 4px;
+  background: none; color: var(--text-2); cursor: pointer;
+}
+.custom-hsl-chip-btn:hover { background: var(--hover); color: var(--text); }
+.custom-hsl-chip-btn.on { color: var(--accent); }
+.custom-hsl-add { display: inline-flex; align-items: center; gap: 4px; }
+.custom-hsl-add.on { background: var(--accent); color: var(--on-accent, #111); border-color: var(--accent); }
+.custom-hsl-empty { margin-block: 2px; }
+.custom-hsl-sliders { display: flex; flex-direction: column; }
+.custom-hsl-sliders-head { display: flex; justify-content: flex-end; margin-block-end: 2px; }
+.custom-hsl-reset { display: inline-flex; align-items: center; gap: 4px; }

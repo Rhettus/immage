@@ -43,7 +43,7 @@ export const commands = {
 	moduleState: (op: string, priority: number, enabled: boolean | null, reset: boolean | null, restore: Restore | null, preset: string | null) => __TAURI_INVOKE<ModuleStateReply>("module_state", { op, priority, enabled, reset, restore, preset }),
 	getParams: (modules: { [key in string]: string[] }) => __TAURI_INVOKE<GetReply>("get_params", { modules }),
 	setParams: (edit: ModuleEdit) => __TAURI_INVOKE<null>("set_params", { edit }),
-	sample: (x: number, y: number, area: number[] | null, stage: string | null, layer: number | null) => __TAURI_INVOKE<SampleReply>("sample", { x, y, area, stage, layer }),
+	sample: (x: number, y: number, area: number[] | null, stage: string | null, layer: number | null, mask: string | null) => __TAURI_INVOKE<SampleReply>("sample", { x, y, area, stage, layer, mask }),
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
 	render: (request: RenderRequest) => __TAURI_INVOKE<ArrayBuffer>("render", { request }),
@@ -140,11 +140,12 @@ export const commands = {
 	maskDelete: (name: string) => __TAURI_INVOKE<null>("mask_delete", { name }),
 	maskRename: (name: string, to: string) => __TAURI_INVOKE<null>("mask_rename", { name, to }),
 	maskMap: (name: string | null, op: string | null, width: number, height: number, view: MapView | null) => __TAURI_INVOKE<ArrayBuffer>("mask_map", { name, op, width, height, view }),
-	rangeMap: (ranges: Value[], width: number, height: number, retouchInput: boolean | null, layer: number | null) => __TAURI_INVOKE<ArrayBuffer>("range_map", { ranges, width, height, retouchInput, layer }),
+	rangeMap: (ranges: Value[], width: number, height: number, retouchInput: boolean | null, layer: number | null, stage: string | null, mask: string | null) => __TAURI_INVOKE<ArrayBuffer>("range_map", { ranges, width, height, retouchInput, layer, stage, mask }),
 	zones: (width: number, height: number, transition: number, stage: string) => __TAURI_INVOKE<ArrayBuffer>("zones", { width, height, transition, stage }),
 	spots: (spots: Spot[] | null) => __TAURI_INVOKE<SpotsReply>("spots", { spots }),
 	spotsEnable: (on: boolean) => __TAURI_INVOKE<null>("spots_enable", { on }),
 	spotsFill: (layer: number | null, blend: string | null, opacity: number | null, ranges: Value[] | null) => __TAURI_INVOKE<FillSettings>("spots_fill", { layer, blend, opacity, ranges }),
+	hslCustom: (mask: string | null, colors: CustomHslColor[] | null, bwMode: boolean | null) => __TAURI_INVOKE<HslCustomReply>("hsl_custom", { mask, colors, bwMode }),
 	spotSource: (spot: NewSpot) => __TAURI_INVOKE<SpotSource>("spot_source", { spot }),
 	upright: (mode: string, guides: number[] | null, aspect: number) => __TAURI_INVOKE<UprightReply>("upright", { mode, guides, aspect }),
 	looksList: () => __TAURI_INVOKE<LookInfo[]>("looks_list"),
@@ -466,6 +467,18 @@ export type Counts = {
 	analysed_photos: number,
 };
 
+export type CustomHslColor = {
+	id: number,
+	ucsHue: number,
+	fulcrum: number,
+	hue: number,
+	saturation: number,
+	lightness: number,
+	uniformity: number,
+	hidden: boolean,
+	range: Value,
+};
+
 export type DepthMap = {
 	width: number,
 	height: number,
@@ -716,6 +729,10 @@ export type HistoryItem = {
 	masked?: boolean | null,
 };
 
+export type HslCustomReply = {
+	colors: CustomHslColor[],
+};
+
 export type Instance = {
 	op: string,
 	priority: number,
@@ -859,6 +876,7 @@ export type MaskInfo = {
 	refine?: Refine | null,
 	instances: { [key in string]: MaskInstance },
 	merged_in?: string[] | null,
+	customHsl?: CustomHslColor[],
 };
 
 export type MaskInstance = {
@@ -1445,6 +1463,7 @@ export type SampleReply = {
 	jz: number,
 	chroma: number,
 	hue: number,
+	ucsHue?: number | null,
 	channels: { [key in string]: ChannelStats },
 	picker?: PickerStats | null,
 };
