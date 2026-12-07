@@ -61,10 +61,13 @@ Improvements
   Photo names the profile it uses, and the Profiles step suggests linear
   Rec2020 for camera scans.
 - In Import, right-click highlighted photos to mark them as imported or clear
-  the mark. Type `{` in folder and file name templates for autocomplete,
-  including Export-style filename and capture date tokens.
+  the mark, recording lightweight file metadata locally without reading or
+  hashing full files. Type `{` in folder and file name templates for
+  autocomplete, including Export-style tokens and `{999}` / `{9999}` trailing
+  original-filename digit tokens.
 - On Linux, Import automatically mounts supported USB cameras through
-  GVfs/gPhoto2 and lists them as sources.
+  GVfs/gPhoto2 and lists them by their readable name and card space (used/total)
+  when reported by the camera.
 - Save and resume Wi-Fi shooting sessions with a destination, filename
   pattern, next sequence number, and capture review duration. Reuse any saved
   session as a preset for a new shoot. Numbered captures skip existing files.
@@ -95,8 +98,10 @@ Performance
 
 - Tethered downloads start when the camera announces a file through direct
   transfer.
-- Marking photos as imported reuses current file hashes and avoids rereading
-  newly marked photos to verify the marks.
+- Marking photos as imported records lightweight file metadata locally without
+  reading or hashing full files over USB, finishing large batches immediately
+  and avoiding re-reading on future scans (existing hash-based marks continue to
+  work).
 
 Bug fixes
 

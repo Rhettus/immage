@@ -22,7 +22,8 @@ the current card or folder so newly added photos and thumbnails appear.
   tree. A card opens with its camera folders (such as `100OMSYS`) showing;
   **▸** opens or closes a folder.
 - On Linux with GVfs/gPhoto2, connect and turn on a supported USB camera.
-  Immage mounts it automatically and lists it as **USB camera** in **Source**.
+  Immage mounts it automatically and lists it by its readable name (when
+  available), complete with card space (used/total) when reported by the camera.
   Select it to browse its photos, or use **▸** to browse individual folders.
 - **Choose folder…** imports from any accessible folder.
 - **Include subfolders**, **Skip _Rejected folders** and **Include videos**
@@ -52,13 +53,13 @@ Immich set up, ones already on the server are marked **In Immich**.
   clears the highlight.
 - To skip photos you imported another way, highlight them and right-click a
   highlighted tile, then choose **Mark as imported**. Marked photos are
-  unchecked and appear under **Duplicates** on later scans, even if you
-  rename the source files. Immage records the mark locally without copying
-  the photos or writing to the source. If a current file hash is available,
-  Immage reuses it. Otherwise it reads the full file once to compute the hash,
-  which can take time on a camera connection. Choose **Clear imported mark** to
-  restore normal duplicate checking. A mark applies to both files in a
-  RAW+JPEG pair.
+  unchecked and appear under **Duplicates** on later scans. Immage records
+  lightweight file metadata (file name, size, capture metadata, and
+  modification time) locally without reading or hashing full files over USB,
+  so marking large batches finishes immediately without timing out or
+  re-reading files. Existing hash-based marks continue to work. Choose
+  **Clear imported mark** to restore normal duplicate checking. A mark applies
+  to both files in a RAW+JPEG pair.
 - Filter to **All**, **New** or **Duplicates**, or hide duplicates.
 - Sort by capture time, file name or folder.
 
@@ -78,10 +79,13 @@ Immich set up, ones already on the server are marked **In Immich**.
   filter the suggestions, use the arrow keys to move through them, and
   press Enter or Tab to insert one.
 - You can use the Export names `{filename}`, `{year}`, `{month}`, `{day}`,
-  `{datecaptured}` and `{timecaptured}`. The capture date defaults to
-  `YYYY-MM-DD` and the capture time to `HHmmss`. Set a format inside a token
-  with a pattern like `{datecaptured:YYYYMMDD}`. In Import, `{seq}` starts at
-  `0001` for each batch and follows capture order.
+  `{datecaptured}`, `{timecaptured}`, and trailing-digit tokens `{999}` and
+  `{9999}` (which keep the last 3 or 4 digits from the original filename, e.g.,
+  `IMG_1234.CR2` gives `1234` or `234`, so `{datecaptured:YYMMDD}_{9999}`
+  produces `261205_1234`). Both tokens appear in `{` autocomplete. The capture
+  date defaults to `YYYY-MM-DD` and the capture time to `HHmmss`. Set a format
+  inside a token with a pattern like `{datecaptured:YYYYMMDD}`. In Import,
+  `{seq}` starts at `0001` for each batch and follows capture order.
 - **Paranoid verification** (on by default) reads the card a second time
   to check it.
 
