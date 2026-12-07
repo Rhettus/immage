@@ -201,6 +201,74 @@ export const commands = {
 	gpuCheckParity: (size: number | null, diff: string | null, selfCheck: boolean | null) => __TAURI_INVOKE<ParityReply>("gpu_check_parity", { size, diff, selfCheck }),
 	perfResourcesStart: () => __TAURI_INVOKE<null>("perf_resources_start"),
 	perfResourcesStop: () => __TAURI_INVOKE<Value>("perf_resources_stop"),
+	/**
+	 *  Plans a cull over `scope`: measures each photo, groups look-alikes,
+	 *  decides keepers, rejects and highlights, and records it as a session
+	 *  without changing any photo. `job` is the page's number for it, for
+	 *  `cull_cancel` and the `cull-run-progress` events. A cancelled plan stores
+	 *  nothing and fails with "cancelled".
+	 */
+	cullPlan: (job: number, scope: CullScope, settings: CullSettings) => __TAURI_INVOKE<CullPlan>("cull_plan", { job, scope, settings }),
+	/**
+	 *  Stops a running `cull_plan`: the photo being measured finishes, nothing
+	 *  is recorded.
+	 */
+	cullCancel: (job: number) => __TAURI_INVOKE<void>("cull_cancel", { job }),
+	/**
+	 *  How many of `items` a Very accurate run would still have to embed itself: the ones neither
+	 *  Smart search's cache nor the cull's own holds a current vector for. The setup dialog turns it
+	 *  into the time it quotes.
+	 */
+	cullClipMissing: (items: CullScopeItem[]) => __TAURI_INVOKE<number>("cull_clip_missing", { items }),
+	/**  Past sessions, newest first, without their decisions. */
+	cullSessions: () => __TAURI_INVOKE<CullSession[]>("cull_sessions"),
+	/**  One session with its decisions, to review it again. */
+	cullSession: (sessionId: number) => __TAURI_INVOKE<CullPlan | null>("cull_session", { sessionId }),
+	/**  Forgets a session. An applied one is refused (its records are the Undo): undo it first. */
+	cullDeleteSession: (sessionId: number) => __TAURI_INVOKE<boolean>("cull_delete_session", { sessionId }),
+	/**
+	 *  Forgets every photo's cached measurements, so the next cull measures
+	 *  them again.
+	 */
+	cullCacheClear: () => __TAURI_INVOKE<null>("cull_cache_clear"),
+	/**
+	 *  The user's call on one photo: Keep or Reject, and with `makeBest` the
+	 *  mark of its set's best frame. It is a review edit (`cull_edit`), so it has a
+	 *  history entry and can be undone. In a session already applied the library
+	 *  follows at once (the photo goes back as it was, then is flagged again for
+	 *  a reject); in a planned one only the plan changes.
+	 */
+	cullOverride: (decisionId: number, status: CullStatus, makeBest: boolean | null) => __TAURI_INVOKE<CullOverrideResult>("cull_override", { decisionId, status, makeBest }),
+	/**
+	 *  One review edit of a cull: keep or reject, make best, move, merge, split, review, limits.
+	 *  An edit that changes nothing returns an empty result and records no history.
+	 */
+	cullEdit: (sessionId: number, edit: CullEdit) => __TAURI_INVOKE<CullEditResult>("cull_edit", { sessionId, edit }),
+	/**  Takes the newest review edit back; with nothing to undo, an empty result. */
+	cullEditUndo: (sessionId: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_undo", { sessionId }),
+	cullEditRedo: (sessionId: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_redo", { sessionId }),
+	/**  A click in the History list: undo or redo to `cursor` entries in force. */
+	cullEditJump: (sessionId: number, cursor: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_jump", { sessionId, cursor }),
+	cullHistory: (sessionId: number) => __TAURI_INVOKE<CullHistory>("cull_history", { sessionId }),
+	/**
+	 *  After a re-run: brings the user's edits of the earlier session over to the new one where the
+	 *  same photos still belong together. One history entry, so one Undo removes all of it.
+	 */
+	cullCarryEdits: (fromSession: number, toSession: number) => __TAURI_INVOKE<CarryReport>("cull_carry_edits", { fromSession, toSession }),
+	/**
+	 *  Writes a planned session to the library: rejects are flagged in place
+	 *  (no file is moved or deleted) and, if asked, highlights get a rating and
+	 *  a color label. Photos whose file changed since the analysis are skipped
+	 *  and listed. A session applies once; `cull_undo` reverses it. The page hears
+	 *  `cull-apply-progress` while it runs.
+	 */
+	cullApply: (sessionId: number, options: CullApplyOptions | null) => __TAURI_INVOKE<CullApplyResult>("cull_apply", { sessionId, options }),
+	/**
+	 *  Puts every photo an applied session changed back as it was. A photo that
+	 *  has been changed since the cull is left alone and listed. Reports as
+	 *  `cull_apply` does.
+	 */
+	cullUndo: (sessionId: number) => __TAURI_INVOKE<CullApplyResult>("cull_undo", { sessionId }),
 	immichAlbums: () => __TAURI_INVOKE<Album[]>("immich_albums"),
 	immichCreateAlbum: (name: string) => __TAURI_INVOKE<Album>("immich_create_album", { name }),
 	immichExportCheck: () => __TAURI_INVOKE<string[]>("immich_export_check"),
@@ -407,6 +475,15 @@ export type CaptureTimesReply = {
 	updates: CaptureTimeUpdate[],
 };
 
+/**
+ *  What a carry did, in items: one per edited photo, per set the user made and
+ *  per reviewed flag or limit on an automatic set.
+ */
+export type CarryReport = {
+	carried: number,
+	dropped: number,
+};
+
 export type ChannelStats = {
 	min: number,
 	mean: number,
@@ -467,6 +544,289 @@ export type Counts = {
 	analysed_photos: number,
 };
 
+export type CullApplyOptions = {
+	/**  flag the rejects (default). Off applies only the highlight options. */
+	reject?: boolean,
+	/**  give each highlight at least this many stars (1-5); never lowers one */
+	highlightRating?: number | null,
+	/**
+	 *  add this color label (one of the bits red 1, yellow 2, green 4, blue 8,
+	 *  purple 16) to each highlight
+	 */
+	highlightLabel?: number | null,
+};
+
+export type CullApplyResult = {
+	session: CullSession,
+	/**
+	 *  every photo whose entry now differs, with it, so the page can update
+	 *  its thumbnails without reading the library again
+	 */
+	changes: CullChange[],
+	/**  decisions not applied (or not undone), each with the reason */
+	skipped: CullFailure[],
+	/**  photos flagged as rejected, and photos given a highlight rating or label */
+	rejected: number,
+	highlighted: number,
+	/**  photos an undo put back (a RAW and its JPEG are one photo); 0 for an apply */
+	restored: number,
+	/**  the review edits in force when this ran: the changes by the user an Apply includes */
+	byYou: number,
+};
+
+/**  A photo's entry after an apply or undo. */
+export type CullChange = {
+	target: CullTarget,
+	state: CullLibraryState,
+};
+
+export type CullDecision = {
+	id: number,
+	sessionId: number,
+	path: string,
+	version: number,
+	/**  other files that take this photo's decision (a RAW's JPEG, say) */
+	backing: CullTarget[],
+	/**  the planner's verdict */
+	proposed: CullStatus,
+	/**  the user's override, if any */
+	finalStatus: CullStatus | null,
+	/**  the verdict that counts: the override, else the proposal */
+	status: CullStatus,
+	reason: CullReason,
+	/**  1-based set number, when the photo is one of a set of look-alikes */
+	group: number | null,
+	/**  the set's best frame (for a duplicate, the one it lost to) */
+	bestPath: string | null,
+	/**  the set's best frame is this photo */
+	best: boolean,
+	highlight: boolean,
+	merit: number | null,
+	factors: CullFactor[],
+	/**  where a frame rejected as soft is softest */
+	softSpot: Patch | null,
+	reading: FrameReading,
+	/**  the file's size and modification time (ms) when it was analyzed */
+	fileSize: number,
+	fileModifiedMs: number,
+	/**  written to the library by Apply and not yet undone */
+	applied: boolean,
+	/**  the planner's set for this frame, `group` being the effective one (a review may move it) */
+	proposedGroup?: number | null,
+	/**  the planner's best mark, `best` being the effective one */
+	proposedBest?: boolean,
+	/**  this frame's status, best mark or set differs from the proposal (the "You" tag) */
+	edited?: boolean,
+	/**  capture time (seconds since the epoch) when the file has one; orders a set's frames */
+	captured?: number | null,
+};
+
+/**  One edit of the review: ids are decision ids and set ids. */
+export type CullEdit = { type: "setStatus"; decisionIds: number[]; status: CullStatus } | { type: "flip"; decisionIds: number[] } | { type: "makeBest"; decisionId: number } | { type: "move"; decisionIds: number[]; target: MoveTarget } | { type: "merge"; a: number; b: number; bestDecisionId: number | null } | { type: "split"; set: number; atDecisionId: number } | { type: "review"; sets: number[]; reviewed: boolean } | { type: "limits"; set: number; min: number | null; max: number | null } | 
+/**  the same limits for every set (the rules dialog before a pass), one history entry */
+{ type: "limitsAll"; min: number | null; max: number | null } | { type: "keepAll"; set: number } | { type: "bestOnly"; set: number } | { type: "revert"; decisionIds: number[] };
+
+/**  What an edit changed, for the page to merge into its plan. */
+export type CullEditResult = {
+	/**  effective, only those whose value changed */
+	decisions: CullDecision[],
+	/**  sets created or changed */
+	sets: CullSet[],
+	/**  sets that dissolved, merged away or were undone away */
+	removedSets: number[],
+	notes: Label[],
+	history: CullHistory,
+	session: CullSession,
+	/**  library entries rewritten (applied sessions only) */
+	changes: CullChange[],
+};
+
+/**
+ *  One line of "why this decision". `impact` is "reject", "supporting" or
+ *  "context".
+ */
+export type CullFactor = {
+	id: string,
+	/**
+	 *  English, for a session stored before `variant` and `args`; the page words a factor from its
+	 *  `id`, `variant` and `args` (`cull.factor.<id>.label`, `cull.factor.<id>.detail[.<variant>]`) in the
+	 *  user's language. An argument whose name starts with `num` is a number to format for the locale
+	 */
+	label: string,
+	detail: string,
+	impact: string,
+	variant?: string,
+	args?: { [key in string]: string },
+};
+
+export type CullFailure = {
+	path: string,
+	error: string,
+};
+
+/**
+ *  How a run actually grouped, kept with the session so the review can say so: what was asked
+ *  for, what ran (they differ when the CLIP pack was missing) and how many photos had no
+ *  capture time (a file with no EXIF date, or only the file's modified time) and were grouped by
+ *  how they look among themselves, never with a timed photo.
+ */
+export type CullGrouping = {
+	requested: SimilarityMode,
+	used: SimilarityMode,
+	untimed: number,
+};
+
+/**  `entries.len() >= cursor`; `entries[cursor..]` is the redo tail. */
+export type CullHistory = {
+	entries: CullHistoryEntry[],
+	cursor: number,
+};
+
+/**  One line of the History list. */
+export type CullHistoryEntry = {
+	seq: number,
+	label: Label,
+	at: number,
+};
+
+/**  What a photo's library entry says now: the three things a cull writes. */
+export type CullLibraryState = {
+	/**  0-5; 0 when rejected */
+	rating: number,
+	rejected: boolean,
+	/**  bits: red 1, yellow 2, green 4, blue 8, purple 16 */
+	labels: number,
+};
+
+export type CullOverrideResult = {
+	decision: CullDecision,
+	/**  library entries rewritten, when the session was already applied */
+	changes: CullChange[],
+};
+
+/**  A session with its decisions. */
+export type CullPlan = {
+	session: CullSession,
+	/**  effective: the planner's proposal with the user's review over it */
+	decisions: CullDecision[],
+	sets: CullSet[],
+	history: CullHistory,
+};
+
+export type CullReason = 
+/**  not in a set and sharp enough */
+"unique" | 
+/**  the best frame of a duplicate set */
+"bestInGroup" | 
+/**  a lower-ranked frame of a set that the duplicate ratio keeps as well */
+"keptInGroup" | 
+/**  a single frame less crisp than the blur step's limit */
+"blurry" | 
+/**  a lower-ranked frame of a set (`bestPath` names the frame it lost to) */
+"duplicateOf";
+
+export type CullScope = {
+	/**  shown in the History list: a folder's name, "Selection" */
+	label: string,
+	/**  which scope this is (the session's `scope_key`); empty from a caller that sends none */
+	key?: string,
+	items: CullScopeItem[],
+};
+
+/**
+ *  A photo to cull, and the files that take its decision with it (a RAW's
+ *  JPEG when the page stacks pairs). Only the first is analyzed.
+ */
+export type CullScopeItem = {
+	path: string,
+	version?: number,
+	backing?: CullTarget[],
+};
+
+/**  One past or current cull run. */
+export type CullSession = {
+	id: number,
+	/**  what was culled, for the History list (a folder's name, "Selection") */
+	scopeLabel: string,
+	/**
+	 *  which scope was culled: `folder:<path>`, or `set:<hash>` of a selection's photos. Runs of one scope
+	 *  replace each other; a label (a folder's base name, "Selection") is only for display, and shared by
+	 *  unrelated scopes. Empty on a session made before the key: it is compared by its label.
+	 */
+	scopeKey?: string,
+	state: CullSessionState,
+	settings: CullSettings,
+	totalCount: number,
+	keepCount: number,
+	rejectCount: number,
+	highlightCount: number,
+	groupCount: number,
+	/**  seconds since the epoch */
+	createdAt: number,
+	updatedAt: number,
+	/**  photos that could not be analyzed, left out of the decisions */
+	failed: CullFailure[],
+	/**
+	 *  how look-alikes were found in this run; None when none were looked for or the session
+	 *  was made before it was kept
+	 */
+	grouping?: CullGrouping | null,
+	/**  the review history entries in force (what Undo steps back through) */
+	editCount?: number,
+	/**  sets the user marked reviewed, and photos that differ from the proposal */
+	reviewedCount?: number,
+	editedCount?: number,
+};
+
+export type CullSessionState = "planned" | "applied" | "undone";
+
+/**  A set as the page sees it. */
+export type CullSet = {
+	id: number,
+	origin: SetOrigin,
+	min: number | null,
+	max: number | null,
+	reviewed: boolean,
+	/**  frames of the set that differ from the proposal (R12) */
+	edited: number,
+};
+
+export type CullSettings = {
+	/**
+	 *  "general", "portrait" or "wildlife". Kept with the session; the
+	 *  technical pass is the same for every type until subject detection exists.
+	 */
+	shootType?: string,
+	/**
+	 *  how alike frames must be to be one set: the step of the slider, 1 (nearly identical) to 7
+	 *  (loosely alike); `cull_group` turns it into its score limit and time ceiling
+	 */
+	lookAlikeStep?: number,
+	/**
+	 *  how look-alikes are found (see `SimilarityMode`); a setting saved before it existed
+	 *  loads as the default tier
+	 */
+	similarityMode?: SimilarityMode,
+	/**
+	 *  how soft a single frame must be to be rejected: the step of the slider, 1 (only the worst)
+	 *  to 7 (very strict), the crispness limit being `BLUR_STEPS[step - 1]`
+	 */
+	blurStep?: number,
+	groupLookAlikes?: boolean,
+	rejectBlurry?: boolean,
+	duplicateRatio?: DuplicateRatio,
+	/**  the share of the keepers flagged as highlights, 0-100 */
+	highlightPercent?: number,
+};
+
+export type CullStatus = "keep" | "reject";
+
+/**  A photo, as the library names it: its file and which version of the file. */
+export type CullTarget = {
+	path: string,
+	version?: number,
+};
+
 export type CustomHslColor = {
 	id: number,
 	ucsHue: number,
@@ -493,6 +853,13 @@ export type DtPreset = {
 	applicable: boolean,
 	active: boolean,
 };
+
+/**
+ *  How many frames of each duplicate set stay, and how different one must be to stay: More keeps
+ *  only the best frame (every other frame is rejected as a duplicate), Moderate also keeps a
+ *  frame that differs clearly from every frame already kept, Less one that differs a little.
+ */
+export type DuplicateRatio = "more" | "moderate" | "less";
 
 export type ExistingFile = {
 	path: string,
@@ -665,6 +1032,41 @@ export type FoundPreset = {
 	params: { [key in string]: number },
 };
 
+/**  everything measured on one photo */
+export type FrameReading = {
+	/**  whole-frame crispness, 0 and up, higher is crisper */
+	crispness?: number | null,
+	/**  the same measure over the middle window of the frame */
+	crispnessCentre?: number | null,
+	/**  tonal health, 0..1, 1 meaning nothing is clipped */
+	tone?: number | null,
+	/**  one ranking number, 0..1, from `crispness`, `crispness_centre`, `tone` */
+	merit?: number | null,
+	/**  the least crisp textured area, if any */
+	softPatch?: Patch | null,
+	/**
+	 *  the crispest textured area, if any; absent in data stored before it
+	 *  existed
+	 */
+	crispPatch?: Patch | null,
+	/**  width of the image the numbers were taken on, after any shrinking */
+	analysedWidth?: number,
+	/**  height of the image the numbers were taken on */
+	analysedHeight?: number,
+	/**
+	 *  reserved for a later subject detector: crispness of the subject, on
+	 *  the scale of `crispness`. Always absent in this build, unused by merit
+	 */
+	subjectCrispness?: number | null,
+	/**
+	 *  reserved for a later subject detector: the share of the frame the
+	 *  subject covers, 0..1. Always absent in this build, unused by merit
+	 */
+	subjectShare?: number | null,
+	/**  the perceptual fingerprint as text (see `Fingerprint::to_text`) */
+	look?: string,
+};
+
 export type GeneratedReply = {
 	path: string,
 	original: string,
@@ -754,6 +1156,15 @@ export type Instance = {
 export type InstanceReply = {
 	priority: number,
 	instances: Instance[],
+};
+
+/**
+ *  A line of text for the page to translate: `key` is a locale key and `args` fill its
+ *  placeholders. Also the shape of a note, the side remarks of one edit.
+ */
+export type Label = {
+	key: string,
+	args: { [key in string]: string },
 };
 
 export type Lens = {
@@ -1059,6 +1470,8 @@ export type MoveSummary = {
 	cancelled: boolean,
 };
 
+export type MoveTarget = { type: "set"; set: number } | { type: "single" } | { type: "newSet" };
+
 export type Named = {
 	id: string,
 	name: string,
@@ -1221,6 +1634,14 @@ export type PasteUpdate = {
 	imgid: number,
 	edited: boolean,
 	error: string | null,
+};
+
+/**  a rectangle in normalized coordinates of the analyzed image */
+export type Patch = {
+	left: number | null,
+	top: number | null,
+	width: number | null,
+	height: number | null,
 };
 
 export type PathMap = {
@@ -1558,11 +1979,27 @@ export type SearchStatus = {
 	clip_providers: RootClipProvider[],
 };
 
+/**  How a set came to be. */
+export type SetOrigin = "auto" | "merged" | "split" | "new";
+
 export type SharedImport = {
 	presets: Value[],
 	looks: number,
 	failed: string[],
 };
+
+/**
+ *  How look-alikes are found. `Hash` compares the picture itself and needs no
+ *  capture time. `Layout` and `Clip` also use the capture time, so two different scenes of the
+ *  same colors are not one set.
+ */
+export type SimilarityMode = 
+/**  the fingerprint only: fast, but a pose change splits a burst */
+"hash" | 
+/**  capture time plus a coarse color layout */
+"layout" | 
+/**  capture time plus CLIP image embeddings (needs the CLIP pack) */
+"clip";
 
 export type SlowCall = {
 	name: string,

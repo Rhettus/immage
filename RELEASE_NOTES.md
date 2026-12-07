@@ -125,6 +125,97 @@ Performance
   reading or hashing full files over USB, finishing large batches immediately
   and avoiding re-reading on future scans (existing hash-based marks continue to
   work).
+- **Auto Cull, find the keepers:** Auto Cull measures the photos in the grid,
+  groups look-alikes, and proposes what to keep and reject, without changing
+  anything until you apply it. Choose Blur detection or Duplicate detection in
+  the Culling card, or Photo > Auto Cull..., or right-click a folder in Folders
+  and choose Auto Cull... to cull all of it, and set the options with sliders:
+  blur and similarity use named steps (such as Balanced or Loosely alike) with
+  a sentence saying what each does (both sliders get stricter toward the
+  right), and highlights shows a percent. Of each set of look-alikes the best
+  frame stays, and another stays only when it looks clearly different from
+  every frame already kept (Duplicates to reject: More keeps only the best); a
+  burst of near-identical frames keeps one, and each rejected frame names the
+  kept frame it looks like. Blurry frames are found by a crispness reading (the
+  fine detail of the whole frame, with image noise discounted), the Blur
+  detection steps are limits on it, and a rejected frame can outline where it
+  is softest. Each photo's technical merit rating also counts the clipped
+  shadows and highlights. The Auto Cull dialog is wider and easier to read:
+  larger text, headings for what to look for, how to find look-alikes and how
+  strict, three clearly separated look-alike options, and the rarely changed
+  settings (shoot type, highlights, blur, how alike) under a labeled Fine-tune
+  row.
+- **Auto Cull, look-alikes:** Look-alikes are found in two steps, in one of
+  three ways: each pair of photos is first judged on the pictures alone
+  (Accurate but fast, the default, uses overall colors and shapes; Very
+  accurate adds the Smart search (CLIP) model; Fast but less accurate uses only
+  a compact fingerprint of each picture), then the capture times adjust the
+  judgment, so a same-second burst joins and shots far apart in time never do,
+  whatever they look like. A set needs every photo to fit the rest, so a slow
+  drift cannot chain two different pictures together, and the strictness slider
+  sets both how alike and how far apart in time photos may be. The review card
+  says which way was used. Photos with no capture time (resized copies and
+  exports with no EXIF date) are never placed by their file's modified time,
+  which made a whole batch look like one instant; they are matched by how they
+  look, and a copy joins its timed original. A RAW and its JPEG, HEIF or ORI
+  file count as one photo, whether or not you stack pairs: one measurement, one
+  decision for both files, and one count in the dialog and the review.
+- **Auto Cull, review by set:** The review opens as its own Auto Cull card
+  above Find: one Show list filters the grid (Keep, Highlights, Reject,
+  Blurry, Duplicate of a better frame, In sets of look-alikes), green, red and
+  amber badges mark each photo, and the lightbox says why a photo was decided
+  and lets you overrule it. The review opens By set, which you can switch to
+  Folder order in the card's Arrange row (the choice is remembered): every set
+  of look-alikes is a section with its Best frame marked first, then the other
+  keepers, and its rejects folded behind a dashed "3 rejected, hidden - Show"
+  tile at the end of its row (click it to open them, again to hide), followed
+  by the photos in no set. Fold a set, fold or open all, jump between sets with
+  ] and [, compare a set's frames side by side with shared zoom (Compare set,
+  or C), and keep, reject or make best from the photo menu; Y, N and B do the
+  same in Compare set and the lightbox, whose arrows stay inside the set. The
+  review card and the set headers use larger text and more spacing.
+- **Auto Cull, edit the sets:** The review is editable: mark sets as reviewed,
+  move frames between sets or out of a set, merge or split sets, choose how
+  many frames a set keeps (for every set at once, or one), and undo or redo
+  every change before you apply; the sets are a light timeline with a dot you
+  click to mark a set reviewed, the open set has a large photo with one Reject,
+  Keep or Best control and a searchable More menu, and frames you changed carry
+  a You tag. Running Auto Cull again can keep your changes.
+- **Auto Cull, apply and undo:** Apply shows what you changed, flags the
+  rejects, which keep their stars and labels, (and optionally rates and labels
+  the highlights) and Undo puts every photo back. Apply and Undo show a bar
+  with "Applying... 120 of 242" and the time left in the card's footer, and are
+  several times faster: the photos Immage has not opened yet are made ready in
+  one pass before any is changed, and the search index is brought up to date
+  once at the end (about three times faster for photos not yet opened, and a
+  second or two per ten photos for those that are). Once a cull's plan is made,
+  or an earlier one is reopened, Immage opens the photos it can change in the
+  background while you review, only while you are not browsing, so Apply and
+  Undo (including after a restart) have only the writes left and start at once:
+  about 7 seconds for 240 photos instead of about 35. Nothing is moved or
+  deleted, and a folder gets its latest cull back when you show it in the grid
+  with the Culling card open.
+- **Auto Cull, progress and notifications:** Running shows at once, in every
+  view: the Culling card opens with a bar, the count, the time left and Stop,
+  a pill in the grid says the same, and a stopped or failed run is reported
+  rather than silent. The result ("Auto Cull finished: 125 to keep, 125 to
+  reject", with Review) stays in the pill and the card until dismissed, and a
+  run that ends while Immage is in the background flashes the taskbar entry
+  (bounces the dock icon) and shows a system notification with the Immage icon
+  and the result, which names the folder that was culled. A cull's analysis
+  runs alongside Smart search's, shares its pause switch and gives way to you
+  while you open and browse photos; if analysis is paused, the run says it is
+  waiting rather than looking stuck. Very accurate reuses the embeddings Smart
+  search already computed for unedited photos, so the dialog's time estimate
+  counts only the photos still to analyze.
+- **Auto Cull, live fill:** While a cull measures, the grid shows its photos
+  as a timeline (after a moment, so a run on already measured photos does not
+  flash it) of provisional scenes whose photos show their thumbnails at once, dimmed
+  until each is measured (photos with the same file name in different folders
+  are told apart), with a small Pause
+  (which shows the real state of the background queue, even when paused from
+  General > Background work), Live and Stop card, and settles into the real
+  sets in place when it ends.
 
 Bug fixes
 
@@ -551,7 +642,7 @@ Bug fixes
 - View > Culling Preview is enabled only when the grid shows a local photo.
   Full Screen Preview and other editor-only View commands are dimmed in the grid.
 - Find's analysis icon now shows how many photos are really waiting for Smart
-  search analysis, and no longer says every photo is analysed while some are
+  search analysis, and no longer says every photo is analyzed while some are
   still pending. It stays visible, dimmed, without the CLIP model, a still arc
   shows photos that are waiting but not being worked on, and Smart/Filename
   and Search in always stay on one line. Find checks for missing and offline

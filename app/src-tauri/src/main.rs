@@ -68,6 +68,16 @@ mod morf_photo_cmds;
 mod print_cmds;
 mod edit_cmds;
 mod ai_cmds;
+mod cull_measure;
+mod cull_features;
+mod cull_group;
+mod cull_plan;
+mod cull_review;
+mod cull_store;
+mod cull_apply;
+mod cull_prepare;
+mod cull_queue;
+mod cull_cmds;
 mod app_cmds;
 mod video;
 mod video_metadata;
@@ -289,6 +299,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin({
             let updater = tauri_plugin_updater::Builder::new();
             // NSIS /D must be last and unquoted, including paths with spaces.
@@ -523,6 +534,8 @@ fn main() {
     });
 }
 
+#[cfg(test)]
+mod cull_e2e_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

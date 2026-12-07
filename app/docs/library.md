@@ -353,7 +353,7 @@ After model opt-in, reconciled paths also receive bounded background metadata
 imports before analysis, including unvisited folders. Missing or offline files
 wait for a later pass. A photo Immage cannot decode, such as a DNG in an
 unsupported format, is left out of Smart search until the file changes, Immage
-is updated or a month passes. Photos on a network drive are analysed only after two
+is updated or a month passes. Photos on a network drive are analyzed only after two
 minutes without opening, editing or browsing photos (reading a folder, or
 loading thumbnails in the grid or lightbox), so reading a large file from the
 drive seldom holds up the photo you open. A read that is already under way
@@ -664,7 +664,7 @@ while the grid shows.
 
 In the grid the right-hand panel is **Find** (see below), locked in place: it
 has the same width, resize handle, show and hide button, pin and auto-hide
-behaviour as the editing panel, and the grid narrows to make room for it
+behavior as the editing panel, and the grid narrows to make room for it
 rather than sitting under it. The editing tools work on the open photo, which
 the grid covers, so choosing one in the rail, such as Adjustments or Masks,
 leaves the grid for the open photo and brings the editing panel back. Print
@@ -773,7 +773,7 @@ Find clears the search words and filters.
 - **Analysis icon**: the icon at the end of the search box shows Smart
   search's background analysis of your photos, with the number of photos still
   waiting beside it (the exact number is in its tooltip; from 10,000 it is
-  shortened, for example 12K). A spinning arc means photos are being analysed.
+  shortened, for example 12K). A spinning arc means photos are being analyzed.
   A still arc means photos are waiting but nothing is running just now, for
   example while you browse or edit photos (analysis resumes about half a minute
   after you stop, and on a network drive after about two minutes) or between batches.
@@ -1240,6 +1240,360 @@ Immage.
 <!-- check: dropping a file on the Dock icon, and whether Immage appears in Finder's Open With menu -->
 
 
+### Auto Cull
+
+Auto Cull measures the photos in the grid and proposes which to keep and
+which to reject. It changes nothing until you apply the result, and you can
+undo it.
+
+**Start it.** Open **Culling** above Find and choose **Blur detection** or
+**Duplicate detection**, or choose **Photo > Auto Cull…**. All three open one
+setup dialog; the row you chose only decides which of the two options starts
+ticked, and the menu ticks both. You can also right-click a folder in
+**Folders** and choose **Auto Cull…**: it opens that folder, if it is not
+already on show, and culls all of its photos whatever is selected; the dialog
+names the folder. The rows and the menu items are unavailable
+until the grid lists photos on this computer (Immich results are skipped), and
+while a cull is running. The dialog counts what it will cull: the selected
+photos when two or more are selected, otherwise every listed photo.
+A RAW and its JPEG, HEIF or ORI file (same folder, same name apart from
+upper or lower case) count as one photo, whether or not **Stack RAW+JPEG
+pairs as one photo** is on and whether or not the stack is expanded: the RAW
+is measured, the decision, Apply and Undo cover both files, and the dialog, the
+progress, the Show list and the lightbox count the pair once. When pairs are
+in the scope the dialog says how many. A selected JPEG stands for its RAW, and
+a RAW's JPEG follows its decision even when it is not selected. Two RAW files
+with the same name (such as .ARW and .RAF), virtual copies and Immich photos
+are not paired.
+
+**Set it up.** The dialog is organized in the order you decide: **What to look
+for**, **How to find look-alikes**, **How strict**, then a **Fine-tune** row
+(closed at first) holding the settings you rarely change: shoot type,
+highlights, blur detection and how alike photos must be. Each option has a
+one-line description, and the look-alike choice shows a sentence for the
+selected option only.
+
+- **Reject blurry photos** and **Group look-alikes and keep the best**: at
+  least one stays ticked.
+- **Fine-tune > Shoot type**: General, Portrait or Wildlife.
+- **How strict > Duplicates to reject**: how many frames of a set of look-alikes
+  stay. The best frame of a set always stays. **More** keeps only that frame.
+  **Moderate** also keeps a frame that looks clearly different from every frame
+  already kept (another pose or position, not the next shot of the same
+  moment), and **Less** one that looks only a little different; neither keeps
+  more than about a fifth (Moderate) or a third (Less) of a set. Frames are
+  tried best score first, so a burst of near-identical frames keeps one. Each
+  rejected frame names the kept frame it looks most like, with how alike they
+  are, in its **Why** list.
+- **How to find look-alikes**: how photos are compared. Every way works in two
+  steps. First each pair of photos is judged on the pictures alone, never on
+  the clock: how alike their overall colors, their rough shapes and their color
+  mix are, and, with **Very accurate**, whether an AI model (the CLIP model of
+  Smart search) says they show the same thing. Then the capture times adjust
+  that judgment: photos shot in the same second or within five seconds count
+  as much more alike, photos shot minutes apart as less, and photos shot
+  further apart than the slider allows (two minutes at the strictest step, half
+  an hour at the loosest) are never joined. A photo with no capture time gets
+  no adjustment, so a resized copy still joins its original when the pictures
+  match. A set is only formed when every photo in it fits the rest: the weakest
+  pair, the average pair and each photo against the set's most central photo
+  must all be alike enough, so a slow drift from one pose or scene to another
+  cannot chain two different pictures into one set. Two neighboring sets whose
+  touching frames match are then joined. **Fast but less accurate** compares
+  only a compact fingerprint of each picture's light and dark pattern, so a bird that changes pose can
+  fall out of its burst. **Accurate but fast** (the default) uses the overall
+  colors and shapes; it needs nothing downloaded. **Very accurate** adds the
+  AI model. It reuses what Smart search has already computed for unedited
+  photos, so when Smart search has been through your photos it adds nothing to
+  the wait; it only analyses the photos Smart search has not (the dialog says
+  which case applies, and gives a time estimate for the others; later runs
+  reuse the result). It is unavailable, with a **Set up**
+  button that opens Preferences > General > Smart search (CLIP), until the
+  model is installed. A run that cannot use the model still runs as **Accurate
+  but fast** and the review card says so. Photos with no capture time (no EXIF
+  date, such as a resized copy or an export, or a camera clock that was never
+  set or gives every photo the same second) are matched by how they look, with
+  each other and with photos that have a time. The file's modified time is not
+  used, even though it is the only date such a file has. The choice is grayed out
+  when look-alikes are not being grouped.
+- **Fine-tune > Highlights**: the share of the kept photos to mark as highlights, from
+  none (0%) to all (100%).
+- **Fine-tune > Blur detection**: how soft a single photo may be before it is rejected as
+  blurry. Each photo gets a crispness number from how much fine detail it has
+  over the whole frame, discounting what is only noise, and a photo is rejected
+  when it falls under the limit of the chosen step. A rejected photo's **Why**
+  list gives its crispness and the limit, and the **Outline the softest area** switch
+  outlines where it is softest. The same measurement, together with how much
+  of the frame is clipped to pure black or white, gives each photo the
+  technical merit rating that ranks the frames of a set and picks the
+  highlights. Seven named steps, from **Only the worst** through **Balanced** (the
+  default) to **Very strict**; a sentence under the slider says what the
+  chosen step does.
+- **Fine-tune > How alike photos must be**: how much photos must resemble each
+  other to form one set. Seven named steps, from **Loosely alike** at the
+  left through **Similar** (the default) to **Nearly identical only** at the
+  right, again with a sentence for the chosen step. Like the blur slider, moving
+  right is stricter. In the two timed options the step also sets how many
+  seconds apart two photos of one set may be (from 1 s up to 30 s; 5 s at
+  **Similar**); in Very accurate the same step also sets how strict the AI match
+  must be to bridge a longer pause (from 30 s to 10 min of pause, 2 min at
+  **Similar**). The wider steps (Somewhat similar and beyond) have not been
+  tuned on as many photos as the others, so check the sets they form.
+
+Blur and similarity are stepped sliders with a tick for each step and no
+numbers; the Right and Up arrow keys move one step toward stricter (the Left and Down keys toward looser), Home and End go to the ends, and a
+double-click restores the default step. Highlights is a slider in percent.
+A setting remembered from before that falls between two steps is shown at the
+nearest one. The blur and similarity sliders are dimmed when their option is
+unticked.
+
+The dialog also has optional **Rules for every set** (Keep at least, Keep at most):
+they are applied once the sets are found, as one change in the history you can
+undo, and can still be overridden for one set from More.
+
+Press **Run** or Enter. Immage remembers your choices for the next cull.
+
+**While it runs.** In the grid the timeline appears once the run has taken
+more than about 0.4 seconds (a run over photos Immage already measured ends
+first, without the timeline flashing by): the run's photos
+in capture time order, cut into provisional scenes wherever two neighbors are
+more than 10 minutes apart (photos with no capture time make a last scene), each
+labeled **Still measuring** with a dotted dot. A photo not measured yet shows its
+own thumbnail, a little dimmed with a small pulsing dot, and each one becomes
+normal as it is measured (by its full path, so two photos with the same file
+name in different folders are told apart); nothing moves while that happens. A small card over the grid shows the count and time left, with **Pause**
+(the analysis queue's own switch, shared with Smart search and General >
+Background work: the button shows the real state, so a pause made there shows
+here within a second), **Live** (the grid
+follows the photos as they are measured) and **Stop**. There are no decisions
+yet and the review keys are off; when the run ends the scenes become the real
+sets in place, with the photo at the top of the view kept where it was. Run shows progress at once, in every view. The Culling card
+opens and its Auto Cull rows give way to the progress: "Measuring photos... 120
+of 250", a bar, about how long is left once a few photos are measured, and
+**Stop**. In the grid, a pill at the bottom left says the same ("Auto Cull:
+Measuring photos... 120 of 250") with its own **Stop**; click the pill to show
+the Culling card. In the editor the activity line under the photo names the photo
+being measured. Stopping keeps nothing, but measured photos are remembered, so
+running again is faster.
+
+**When it ends.** The result stays until you dismiss it (**×**), open the
+review, start another cull or close the review: "Auto Cull finished: 125 to
+keep, 125 to reject" with **Review** (opens the Auto Cull card), in the grid's
+pill and in the Culling card's note. A stopped or failed run says so there too
+(a failure in red), with only the dismiss. If Immage is not the focused window
+when the run ends, the taskbar entry flashes (the dock icon bounces once on
+macOS) and the system shows a notification with the Immage icon: "Auto Cull finished", "Auto Cull
+stopped" or "Auto Cull failed", with "125 to keep, 125 to reject in birds_test"
+(the folder or selection name; a stop or failure names only that). The folder
+name is part of the system notification, so it can appear on a lock screen or
+in the system's notification history. Nothing is
+shown while you are looking at Immage, and there is no setting for it. On macOS
+the system asks once, when you start a cull, whether Immage may send
+notifications; if you decline, only the dock bounce remains. Clicking the
+notification does what your system does with it; Immage does not bring its
+window forward itself.
+
+While a cull runs, **Photo > Auto Cull...** and the Folders
+right-click item are dimmed with the tip "A cull is already running"; choosing
+Auto Cull from a row then shows the progress instead. The grid and editor stay
+usable.
+
+**Review.** When it finishes, an **Auto Cull** card opens between Culling
+and Find (Culling and Find fold; reopen either from its title), and the
+Culling card's Auto Cull heading shows how many photos are to review. The
+card says how many photos were measured and how look-alikes were found
+(and, if they were, how many photos had no capture time, or that **Very
+accurate** could not use the AI model and **Accurate but fast** ran instead),
+and under **Show** one list filters
+the grid: **All photos**, **Keep** (with **Highlights** under it), **Reject**
+(with **Blurry** and **Duplicate of a better frame** under it) and **In sets
+of look-alikes**. Each row has its count; a row with no photos cannot be
+chosen, and the rows for something you did not look for are not shown. Click a
+row, or use the arrow keys, Home and End, and the grid shows those photos with
+each set kept together and its best frame first; Find's filters keep working
+with them. Each reviewed photo carries a badge: green **Keep**, red **Reject**
+or amber **Best**, with its set number.
+
+**Arrange: By set or Folder order.** Under the card's summary, **Arrange**
+chooses how the grid lays the photos out. **By set** is the default after a
+cull and your choice is remembered; **Folder order** is the grid as it always
+was (a set together, its best frame first, in the order of the folder), and
+follows your Library layout. By set always uses equal columns, whatever the
+layout is, so that headings fit between the lines of photos. With no sets in a
+cull (nothing found, or look-alikes were not looked for) only Folder order is
+available, and a line under the buttons says why.
+
+By set draws one section per set, in the order of its first frame in the
+folder, under a **Sets** heading ("38 sets · 210 photos") with a **Collapse
+all sets** button (**Expand all sets** when all are folded). A set's header
+says "Set 7", then "14 Mar 2026, 09:41:12 – 09:41:19", then the counts in
+quieter text ("5 photos, 1 best, 1 kept, 3 rejected"): the capture time of the set's first frame, or the range when the
+set spans a few seconds or more (a photo with no capture time is left out of
+it, and a set with none shows no time); counts that are 0 are left out,
+highlights are added, and in a narrow grid the time goes first, then the
+counts, with the full text in the tooltip; click
+its chevron, or press Space or Enter on it, to fold the set to its header, and
+click its text to open the set (see Review by set below; Ctrl or Cmd adds its photos to the selection). Under the header
+come the Best frame, marked with a gold outline and its badge (it is not
+larger), then the other keepers, and the set's rejects are closed by default: a
+dashed tile at the end of the row, in a normal photo slot, says "3 rejected,
+hidden - Show" (the header's right also has a quiet "3 rejected · 2 duplicates,
+1 blurry" button), so a set with its rejects folded costs its header and one row of
+photos. Click the tile, or Tab to it and press Space, to open the rejects, dimmed, under **Duplicates of a better frame** and **Blurry**; a set
+with no keeper has its rejects open and says **No keeper**. Photos in no set
+follow, in **Not in a set** (highlights first, when there are any) and a folded
+**Blurry, not in a set** line with the same tile, and photos added since the cull come last. The
+**Show** list works inside By set: it narrows each section, sections with
+nothing left disappear, and the Reject rows open the rejects. Folding changes
+what is on screen only; Apply and Undo always act on the whole cull, and the
+counts on the card do not change.
+
+Keyboard: the arrow keys move between photos and, going up and down, stop on a
+set's header and a rejects line, which Space or Enter opens or folds (Left
+folds and Right opens); Home and End go to the first and last photo. **]** and
+**[** go to the next and previous set (its Best frame), and **Shift+]** and
+**Shift+[** to the next and previous section. Shift-click ranges follow what
+you see, and skip folded rejects. The letter keys (A, D, B, T, E, N, U, V, C) work
+on keyboards whose letters are not Latin, such as Russian or Greek, by the
+physical key. An edit made while another is still being saved waits its turn.
+
+**Compare set.** The button in a set's header (or **C** with one of its
+photos selected) opens all the frames of the set side by side: two to four in a
+row, five to eight in two rows, and for a larger set the first eight (Best
+first) with **Show all**. The wheel zooms every frame together, dragging pans
+them together and **0** fits them. Click a frame or press **1** to **8** to pick
+it, the arrow keys to move, then **Y** or **A** keeps it, **N** or **D** rejects it and **B**
+makes it the best of its set (also the buttons under each frame); the grid under
+the dialog follows. Each decision is one change of yours that Undo takes back,
+and a frame you changed carries the blue **You** tag. **Esc** closes it and returns to the set's button.
+
+**Review by set.** The sets are a light timeline: each is a dot on a thin line,
+its time and one quiet line of counts ("3 photos, 1 best, 2 rejected"), then its
+frames, with the rejects folded behind the dashed tile. A **hollow dot** is a
+set you have not reviewed; click it (or press **Ctrl+Enter**, Cmd+Enter on a
+Mac) and it fills green. The Auto Cull card shows **Review**: "3 of 55 sets
+reviewed" with a progress bar and the chips **All sets**, **To review** and
+**Reviewed**, which narrow the grid to those sets (beside the Show list). Any
+change that alters what is in a set, or which frame is its best, takes the mark
+off again; deciding a frame inside the set does not.
+
+Click a photo, or the set's header, and the set **opens**: a viewer as large as
+the grid allows shows the frame at the cursor inside its ring (gold only for the
+Best frame), with one three-way control, **Reject | Keep | Best**, a big
+**Confirm, next set**, and **More**. The set's frames are under it, each with a
+ring for its decision (green keep, red reject, gold best), and a line of keys:
+left and right step through the frames and stop at the ends, A keeps, D rejects,
+B makes best, Ctrl+Enter confirms, a right-click on a frame has everything
+else. **Confirm, next set** marks the set reviewed and opens the next one still
+to review (it wraps round, and says when every set is reviewed).
+
+**More** (or **/** or **Ctrl+K**, Cmd+K on a Mac, or a right-click on a frame)
+lists every other operation with its key and a search box: type "merge" or
+"discard" to find one by its name. It holds Flip, Remove from set, Move to a
+set, New set from selection, Split before this frame, Merge with the next or
+previous set or another one, Keep every frame, Keep only the best, Keep at least
+and at most for this set, **Rules for every set** (the same limits for all sets
+in one undoable change; the card has the button too), Compare set, Undo my
+change, Pick up, Confirm, Back to review, Undo, Redo and the list of keys.
+
+You can change:
+
+- **Keep, reject or make best.** A, D and B on the frame, or on the selection
+  (the right-click menu and the buttons do the same). **T** flips keep and reject.
+  Making a frame best turns the old best into a keeper. Rejecting the best
+  promotes the sharpest remaining keeper and says so; if no keeper is left, the
+  set has no best ("No keeper") and Apply warns about it.
+- **Select frames.** Ctrl or Cmd-click, Shift-click, **Shift+Arrows**, and **Space** for
+  the frame at the cursor; a selection is one place only, the frames of one set or the
+  singles. A bar over the grid shows the count with Keep, Reject, Move, New
+  set, Remove from set, Pick up and Clear.
+- **Move frames.** Drag a frame, or the selection, onto a set's header or its
+  frames, onto the section of single photos (it leaves its set and keeps its
+  keep or reject), or onto a set's folded rejects (it is rejected). Or press
+  **V** (or choose **Move to a set...**) and pick the set, "New set from
+  selection" or "No set". Or pick the frames up with **Ctrl+X** (Cmd+X on a Mac),
+  go to any set, and press **Ctrl+V**, or press **Drop 2 here** on a header; a bar shows the
+  photos in hand, and **Esc** puts them back. **E** removes a frame from its set.
+  A set left with one frame dissolves: the frame becomes a single keeper.
+- **Merge and split.** The band between two sets merges them (so does **U** for the
+  next set, **Shift+U** for the previous one, or More); a dialog asks
+  which frame is the best, the sharper one preselected. **N** with the cursor on a
+  frame (or the viewer's button) splits the set before that frame, which
+  starts a new set; **N** with two or more frames selected makes a new set of them.
+- **How many frames a set keeps.** **Keep at least** and **Keep at most**, from More for one set or **Rules for every set** for all of them: the best
+  frame always counts, the sharpest others fill up to the limit and the
+  least sharp are rejected above it. The limits apply when you set them.
+
+Frames you changed carry a blue **You** tag, a set shows "2 edited" and tags
+for a merge or split you made, **Large set** from ten photos, and its limits.
+Every change shows a message with **Undo**. The **Your changes** block of the
+card counts them ("3 changes by you . 5 photos differ from Auto Cull"), has **Undo** and **Redo**
+(**Ctrl+Z** and **Ctrl+Shift+Z** while the grid has the keyboard; elsewhere they are
+the editor's) and a **History** list: click an entry to go back or forward
+to that point. The history keeps the last 500 changes and survives closing the
+folder. **?** lists the keys.
+
+Auto Cull's own numbers for a set (its "Set 7") follow its first frame in time, so a merge or split
+renumbers the sets after it; messages quote the numbers as they were when you
+made the change.
+
+**Changing a verdict from the grid.** Right-click a photo, or a selection, for
+**Keep**, **Reject**, **Make best of its set** and **Undo my change** (which puts
+the frame's decision, set and best mark back to Auto Cull's proposal), and, in
+By set, **Remove from set**, **Move to a set...** and **Pick up**. The photo
+moves to where its new verdict puts it, and the selection goes to the next photo
+in its row. In the culling preview of a set, the arrows stay inside the set (its
+rejects included, folded or not), the count reads "Set 7 · 3/5", **]** and
+**[** go to the next and previous set, and **Y**, **N** and **B** keep,
+reject and make best (K is keywords there, as in the grid).
+
+Open a photo in the culling preview (**F**) to see a panel beside it: the
+verdict, why, and an **Outline the softest area** switch that draws the
+softest part over the photo. **Keep**, **Reject** and **Make best** overrule
+the plan for that photo; Make best needs a photo in a set. P (Pick) and X
+(Reject) keep their usual meaning there.
+
+**Apply and Undo.** The footer of the card stays in view while the list
+scrolls. Its status line says what Apply will do, then what it did. When you
+changed something, or sets are still to review, **Apply** first opens a summary: "This
+flags 150 to keep and 185 to reject. Includes 12 changes by you", with your
+changes listed, how many sets are not reviewed yet (Auto Cull's proposal is
+used for them) and any set with no best frame; neither warning stops you. Apply
+writes the decisions as they stand after your changes; sets, merges and splits
+are only a way to review and are never written to your photos. Afterwards the
+status line says "Applied: 23 rejected. Includes 12 changes by you. You can undo
+this." You can still change decisions of an applied cull: each one is written
+to the photo's library entry at once, and Undo of the cull does not touch your
+list of changes. Open
+**Mark highlights** (its row shows the current choice) to give the highlights
+a rating and a color label. **Apply** flags the rejects as rejected in the
+library (nothing is moved or deleted; a rejected photo keeps its stars and
+color labels, so un-rejecting it later brings them back) and gives highlights
+at least that rating and the label; the button then reads Applied. **Undo** puts every photo
+back as it was; a photo you changed since is left alone and listed. While
+either runs, the status line counts the photos ("Getting photos ready... 120
+of 242", then "Applying... 120 of 242", or "Undoing... ..."), adds the time
+left once it can tell, and a bar under it fills; the buttons stay in place and
+are off until it is done. The counts are the photos that can change (the
+rejects and highlights), not every photo of the cull. It cannot be stopped:
+half an Apply could only be undone. Immage reads the photos it can change into
+the library in the background while you review (and when you reopen a cull to
+undo it), pausing whenever you browse, so Apply and Undo normally only write
+and take seconds; "Getting photos ready" shows only if you press the button
+before that has finished, and then covers the photos still to do. The **×**
+in the card's title ends the review and removes the badges. The latest cull of
+a folder comes back the next time you show that folder in the grid with the
+Culling card open, so an applied cull can still be undone later, with your
+changes, history and reviewed sets as you left them. **Running Auto Cull again** on a folder you
+changed: the dialog offers **Keep my changes** (on by default). Your decisions,
+merges and splits carry over where the same photos still belong together (a
+photo whose file changed since loses its own changes), the card says "Kept 8 of
+your 9 changes from the earlier cull", and one **Undo** removes them all. This works
+for a cull made since Immage started; an older one cannot be carried over.
+The verdicts, your overrules and the measurements live in Immage's own app data, one
+latest review per folder; the ratings, flags and labels Apply writes go to the
+photo's library entry and XMP sidecar like any other change.
+
 ### Grid culling shortcuts
 
 Open **Library** from the right rail or press **G** to enter the grid.
@@ -1249,7 +1603,7 @@ Click a card title or its chevron to expand or collapse it. Choose
 **Culling Preview** or press **F** to open the single-photo lightbox.
 Expanding the Culling card keeps the grid and current photo selection active.
 With **Focus mode** on, expanding one panel collapses the other. Alt-click a
-panel title to keep both expanded.
+panel title to keep both expanded. [Auto Cull](#auto-cull) is below.
 
 Press **K** in the grid to keyword selected photos, or the photo under the
 pointer when nothing is selected. Shared keywords can be removed from every

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { commands, type SubFolder, type Volume } from "./commands";
+import { cullState } from "./cullStore";
 import { FILE_MANAGER } from "./ExportDialog";
 import { useMenuClose } from "./FileMenu";
 import { NameEdit } from "./MasksPanel";
@@ -188,7 +189,8 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   }
   const folderMenu = menu && (
     <FolderMenu {...menu} onClose={closeMenu}
-                onNew={() => newFolder(menu.path)} onRemove={() => onRemove(menu.path)} />
+                onNew={() => newFolder(menu.path)} onCull={() => window.dispatchEvent(new CustomEvent("auto-cull-open", { detail: { preset: "both", folder: menu.path } }))}
+                onRemove={() => onRemove(menu.path)} />
   );
   if (drives.size < 2) return <>
     <ul className="folders">{roots.map((r) => rootRow(r, 0))}</ul>
@@ -260,16 +262,20 @@ function RemoveDriveDialog({ name, onClose, onConfirm }: {
 
 // a folder's right-click menu: a new subfolder in it, the folder in the
 // file manager, and taking it off the list, as its × does
-function FolderMenu({ x, y, path, offline, onNew, onRemove, onClose }: {
+function FolderMenu({ x, y, path, offline, onNew, onCull, onRemove, onClose }: {
   x: number; y: number; path: string; offline: boolean;
-  onNew: () => void; onRemove: () => void; onClose: () => void;
+  onNew: () => void; onCull: () => void; onRemove: () => void; onClose: () => void;
 }) {
   const ref = useMenuClose(onClose);
-  const left = Math.min(x, window.innerWidth - 230), top = Math.min(y, window.innerHeight - 130);
+  const left = Math.min(x, window.innerWidth - 230), top = Math.min(y, window.innerHeight - 170);
   const why = offline ? t("library.folders.notConnected") : undefined;
+  // one cull at a time: the menu is built when it opens, so this is current then
+  const culling = cullState().running;
   return (
     <div ref={ref} className="context-menu" style={{ left, top }}>
       <button disabled={offline} title={why} onClick={() => { onClose(); onNew(); }}>{t("library.folders.newFolderMenu")}</button>
+      <button disabled={offline || culling} title={why ?? (culling ? t("library.folders.cullRunning") : undefined)}
+              onClick={() => { onClose(); onCull(); }}>{t("library.folders.autoCullMenu")}</button>
       <div className="menu-sep" />
       <button disabled={offline} title={why}
               onClick={() => { onClose(); void revealItemInDir(path).catch(() => {}); }}>{t("library.menu.showIn", { manager: FILE_MANAGER })}</button>

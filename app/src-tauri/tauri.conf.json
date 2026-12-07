@@ -87,6 +87,7 @@
     "resources": {
       "resources/darktable/": "darktable/",
       "resources/notices.txt": "notices.txt",
+      "icons/128x128.png": "icon.png",
       "../looks/": "looks/",
       "../sample/": "sample/",
       "../../LICENSE": "LICENSE"

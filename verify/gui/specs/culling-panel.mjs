@@ -79,8 +79,12 @@ export async function cullingPanel(t) {
   const rows = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-action')].map(b => ({
     text: b.textContent.trim(), disabled: b.disabled,
   })));
-  assert.equal(rows.length, 1, 'the panel shows only the Culling Preview action');
+  assert.equal(rows.length, 3, 'the panel shows the Culling Preview action and the two Auto Cull rows');
   assert.equal(rows[0].disabled, false, 'Culling Preview is enabled');
+  // rows: Preview, Blur detection, Duplicate detection (the Culling card has no placeholder actions)
+  assert([1, 2].every(n => !rows[n].disabled), 'Blur and Duplicate detection open Auto Cull when the grid has photos');
+  const labels = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-panel .group-label span')].map(s => s.textContent));
+  assert.deepEqual(labels, [''], 'Auto Cull keeps an empty status slot');
   await t.evidence('culling-panel');
 
   await click(t, '[data-panel-toggle="find"]');

@@ -41,7 +41,7 @@ import { NegativePanel, negAdvancedIds, type NegPick } from "./NegativePanel";
 import { FilmPanel, filmAdvancedIds } from "./FilmPanel";
 
 import { PrintPanel } from "./PrintPanel";
-import { CullingPanel } from "./CullingPanel";
+import { CullPill, CullingPanel } from "./CullingPanel";
 import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_POINTS, layout as printLayout,
          loadPrintSettings, NO_PROOF, PDF, PDF_PAPERS, printerInfo, printRequest, sheetPages, sheetRequest,
          storePrintSettings, type Paper, type Printer, type PrinterInfo, type PrintSettings, type Profile, type Proof,
@@ -72,7 +72,18 @@ import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
-import { nextJobId, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { CullCard } from "./CullCard";
+import { CullDialog } from "./CullDialog";
+import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullPreset, type Row } from "./cullModel";
+import { cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { carryOver, setLimitsAll, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
+import { useCullReview } from "./useCullReview";
+import { CullMenus } from "./CullMenus";
+import { CullDialogs } from "./CullEditDialogs";
+import { FillCard, ReviewOverlays } from "./CullTray";
+import { CullCompare } from "./CullCompare";
+import type { Arranged } from "./CullGroups";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
 import { negativeProfiles } from "./negProfiles";
@@ -166,7 +177,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
 import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
@@ -771,6 +782,8 @@ export default function App() {
   const [focusMode, setFocusMode] = useState(loadFocusMode);
   const [cullingExpanded, setCullingExpanded] = useState(false);
   const [findPanelExpanded, setFindPanelExpanded] = useState(true);
+  // the Auto Cull review card between Culling and Find
+  const [cullCardExpanded, setCullCardExpanded] = useState(true);
   const toggleLibraryPanel = (panel: "culling" | "find", alt: boolean) => {
     const opening = panel === "culling" ? !cullingExpanded : !findPanelExpanded;
     if (panel === "culling") setCullingExpanded(opening);
@@ -7847,6 +7860,7 @@ export default function App() {
         else if (session.current) setPreview(true);
       },
       "culling-preview": () => { if (gridRef.current) window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} })); },
+      "auto-cull": () => { window.dispatchEvent(new CustomEvent("auto-cull-open", { detail: { preset: "both" } })); },
       "info-overlay": () => { if (session.current) setInfoMode((m) => (m + 1) % 3); },
       "canvas": () => {
         if (!session.current) return;
@@ -8145,7 +8159,14 @@ export default function App() {
     };
   }, [reading, stackPairs]);
   const { knownPaths, listedPaths } = readingSets;
-  const { shown, collapsedPartners: partners, badges: stackBadges, allCells } = useMemo(() => {
+  // an Auto Cull under review: the chip's photos only, a set's together with its best first
+  const cull = useCull();
+  const reviewing = grid && cull.plan !== null;
+  // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
+  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
+  // By set: the plan's sets as sections (cullModel.ts arrange), whatever the Library layout is
+  const bySet = reviewing && viewFor(cull.view, cull.plan) === "set";
+  const { shown, collapsedPartners: partners, badges: stackBadges, allCells, blocks, reviewList } = useMemo(() => {
     const readPaths = knownPaths && new Set(images.map((i) => i.path));
     const unread = !readPaths ? []
       : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
@@ -8155,9 +8176,34 @@ export default function App() {
     const view = buildStackView(passing, allPartners, expandedStacks, stacked);
     const passingRaws = stackPairs ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
     const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
+    if (filling) {
+      const base = view.shown.filter((i) => cull.fill!.ids.has(i.imgid));
+      const blocks = arrangeProvisional(base, (i) => exifSeconds(i.exif?.datetime));
+      const byId = new Map(base.map((i) => [i.imgid, i]));
+      const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
+      return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: null as ImageEntry[] | null };
+    }
+    if (reviewing) {
+      // a RAW's JPEG is one photo with it: its twin is not listed as an undecided cell
+      const twins = new Set<number>();
+      for (const [head, list] of pairPartners(images.filter((i) => !i.remote))) {
+        const h = images.find((i) => i.imgid === head);
+        if (h && cull.decisions.has(decisionKey(h.path, h.version))) for (const c of list) twins.add(c.imgid);
+      }
+      const base = view.shown.filter((i) => !twins.has(i.imgid));
+      if (bySet) {
+        const blocks = arrange(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
+          { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers });
+        const byId = new Map(base.map((i) => [i.imgid, i]));
+        const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
+        return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
+      }
+      const ordered = reviewOrder(base, cull.decisions, cull.chip);
+      return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks: null as Row[] | null, reviewList: base };
+    }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
-    return { ...view, allCells };
-  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks]);
+    return { ...view, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
+  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -8167,11 +8213,190 @@ export default function App() {
     }
     setExpandedStacks((prev) => toggleStackKey(prev, badge.key));
   };
+  // Auto Cull reviewed by set: what the grid is given to draw it, and what the lightbox walks
+  const [cullAnnounce, setCullAnnounce] = useState("");
+  const reviewListRef = useRef<ImageEntry[] | null>(null);
+  reviewListRef.current = reviewList;
+  const blocksRef = useRef<Row[] | null>(null);
+  blocksRef.current = blocks;
+  const lightboxScope = useMemo(() => (bySet && reviewList ? lightboxScopes(reviewList, cull.decisions) : null), [bySet, reviewList, cull.decisions]);
+  // every photo of the arrangement, folded rejects included, so a set's lightbox can open them
+  const lightboxList = useMemo(() => {
+    if (!bySet || !reviewList) return null;
+    const byId = new Map(reviewList.map((i) => [i.imgid, i]));
+    return displayedIds(arrange(reviewList, cull.decisions, cull.chip, new Set())).map((id) => byId.get(id)!).filter(Boolean);
+  }, [bySet, reviewList, cull.decisions, cull.chip]);
+  // Auto Cull's review by set reaches the grid through one door (useCullReview.ts, cullEdits.ts): the selection and
+  // the cursor, the photos of the arrangement, and the library entries an edit on an applied cull rewrote
+  const shownRef = useRef<ImageEntry[]>([]);
+  const cullChangesRef = useRef<(c: CullChange[]) => void>(() => {});
+  const { entries: reviewEntries } = useCullReview({
+    bySet, reviewList, blocks, selection, setSelection: (s) => setSelection(s), selectionRef, keyboardFocus, pickAnchor, shownRef,
+    onChanges: (c) => cullChangesRef.current(c),
+  });
+  // the user's call on photos from the grid's menu: the plan keeps it (Apply and Undo stay whole-plan), the
+  // photo moves between its set's rows, and the selection goes to the next photo of its row
+  const cullDecide = async (targets: ImageEntry[], status: "keep" | "reject" | "proposed", makeBest: boolean | null) => {
+    const first = targets[0];
+    const run = blocksRef.current?.find((r) => r.kind === "photos" && first && r.ids.includes(first.imgid));
+    const near = run && run.kind === "photos" && first ? (() => {
+      const left = new Set(targets.map((i) => i.imgid));
+      const at = run.ids.indexOf(first.imgid);
+      return [...run.ids.slice(at + 1), ...run.ids.slice(0, at).reverse()].find((id) => !left.has(id)) ?? null;
+    })() : null;
+    const ds = targets.flatMap((i) => { const d = cullState().decisions.get(decisionKey(i.path, i.version)); return d ? [d] : []; });
+    if (!ds.length) return;
+    // one review edit for the whole selection, so one Undo takes it back (a failure shows in the review's toast)
+    const ids = ds.map((d) => d.id);
+    if (status === "proposed") await revertEdits(ids);
+    else if (makeBest === true && ds.length === 1 && ds[0].group !== null) await makeBestEdit(ids[0]);
+    else await decideEdits(ids, status);
+    if (status === "reject" && first) {
+      const g = cullState().decisions.get(decisionKey(first.path, first.version))?.group;
+      if (g !== null && g !== undefined) setCullAnnounce(t("cull.group.moved", { n: formatNumber(setNumberOf(g)) }));
+      if (bySet && near !== null) { keyboardFocus.current = near; pickAnchor.current = near; setSelection(new Set([near])); }
+    }
+  };
+  const arranged = useMemo<Arranged | null>(() => {
+    if ((!bySet && !filling) || !blocks) return null;
+    const groups = blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : []));
+    return {
+      blocks, announce: cullAnnounce, entries: reviewEntries,
+      onToggle: (key) => {
+        const row = blocks.find((r) => r.kind === "header" && r.rejects?.key === key);
+        if (row?.kind === "header" && row.rejects) setCullAnnounce(row.rejects.open ? t("cull.group.rejectsHidden", { set: formatNumber(row.set!) })
+          : t("cull.group.rejectsShown", { set: formatNumber(row.set!), n: row.counts.rejected }));
+        toggleFold(key);
+      },
+      onFoldAll: (fold) => setFolds(setAll(cullState().collapsed, groups, fold)),
+      onCompare: (g) => openCompare(g),
+      onCompareOf: (id) => {
+        const e = shownRef.current.find((i) => i.imgid === id);
+        const g = e && cullState().decisions.get(decisionKey(e.path, e.version))?.group;
+        if (g !== null && g !== undefined) openCompare(g);
+      },
+      onSelect: (ids, add) => { if (ids.length) pickAnchor.current = ids[0]; setSelection((old) => new Set(add ? [...old, ...ids] : ids)); },
+      onFocusPhoto: (id) => { keyboardFocus.current = id; pickAnchor.current = id; setSelection(new Set([id])); },
+      onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
+    };
+  }, [bySet, filling, blocks, cullAnnounce, cull.chip, reviewEntries]);
   const hasCullingPhotos = grid && shown.length > 0;
+  // Auto Cull measures the photos on this computer, one cull at a time
+  const canCull = grid && shown.some((i) => !isRemote(i));
+  // Auto Cull: the dialog over the selection, else the listed photos, then the
+  // analysis as a background job and, when it is done, the review in the Culling card
+  const [cullAsk, setCullAsk] = useState<{ items: CullScopeItem[]; selected: boolean; pairs: number; label: string; key: string; preset: CullPreset; carryFrom: number | null } | null>(null);
+  // `folder` (the folder tree's menu) scopes the cull to that whole folder, ignoring the
+  // selection: it is opened first when it is not the one on show, as a click on it would
+  // the Culling card opens, over its Auto Cull rows, which are the run while it goes
+  const showCullRun = () => {
+    revealRightPanel(); setCullingExpanded(true);
+    if (focusMode) setFindPanelExpanded(false);
+  };
+  const showCullRunRef = useRef(showCullRun);
+  showCullRunRef.current = showCullRun;
+  const openCullDialog = async (preset: CullPreset, folder?: string) => {
+    if (cullState().running) { showCullRun(); return; }
+    if (folder) {
+      setGrid(true);
+      if (immichRef.current || folderRef.current !== folder) {
+        if (!(await showFolderRef.current(folder))) return;
+        // the listing is on show and its RAW and JPEG partners are paired a render later
+        await new Promise((r) => window.setTimeout(r, 100));
+      }
+    }
+    if (!folder && !gridRef.current) return;
+    // a RAW and its JPEG are one photo for the cull, stacked or not
+    const local = imagesRef.current.filter((i) => !i.remote);
+    const { items, selected, pairs } = scopeFor(scopeSource(shownRef.current, reviewListRef.current), folder ? new Set() : selectionRef.current, partnersRef.current, pairPartners(local), local);
+    if (!items.length || (folder && folderRef.current !== folder)) return;
+    const dir = folder ?? folderRef.current;
+    lastCullPreset.current = preset;
+    // the folder's last cull, when the user changed something in it: the dialog offers to keep those changes
+    const shownPlan = cullState().plan;
+    const earlier = shownPlan && dir && planIsOf(shownPlan, dir) ? shownPlan.session
+      : dir ? restorable(await commands.cullSessions().catch(() => []), dir) : null;
+    const carryFrom = earlier && ((earlier.editCount ?? 0) > 0 || (earlier.reviewedCount ?? 0) > 0) ? earlier.id : null;
+    setCullAsk({ items, selected, pairs, key: scopeKey(dir ?? null, selected, items), label: selected ? t("cull.scope.selection") : dir ? baseName(dir) : t("cull.scope.listed"), preset, carryFrom });
+  };
+  // how many of the dialog's photos still need their own CLIP embedding (the dialog's time estimate)
+  const [cullMissing, setCullMissing] = useState<number | null>(null);
+  useEffect(() => {
+    setCullMissing(null);
+    if (!cullAsk || !clipReady) return;
+    let live = true;
+    commands.cullClipMissing(scopeOf(cullAsk.label, cullAsk.items, cullAsk.key).items).then((n) => { if (live) setCullMissing(n); }, () => {});
+    return () => { live = false; };
+  }, [cullAsk, clipReady]);
+  const lastCullPreset = useRef<CullPreset>("both");
+  const openCullDialogRef = useRef(openCullDialog);
+  openCullDialogRef.current = openCullDialog;
+  useEffect(() => {
+    const open = (e: Event) => {
+      if (document.querySelector(".modal-backdrop")) return;
+      const d = (e as CustomEvent<{ preset?: CullPreset; folder?: string }>).detail;
+      void openCullDialogRef.current(d?.preset ?? "both", d?.folder);
+    };
+    window.addEventListener("auto-cull-open", open);
+    return () => window.removeEventListener("auto-cull-open", open);
+  }, []);
+  // a finished cull opens the review card and folds Culling and Find
+  const showCullingRef = useRef(() => {});
+  showCullingRef.current = () => {
+    revealRightPanel();
+    // the review card opens and the other two fold, as Focus mode folds a neighbor; each can be reopened
+    setCullCardExpanded(true); setCullingExpanded(false); setFindPanelExpanded(false);
+  };
+  const runCullFor = (settings: CullSettings, keepMine: boolean, rules: { min: number | null; max: number | null } | null) => {
+    const ask = cullAsk;
+    setCullAsk(null);
+    if (!ask) return;
+    showCullRun();
+    // the timeline of the run's photos is drawn now, from the library's metadata; the events tick them in
+    const scope = new Set(ask.items.map((i) => i.path));
+    startFill(imagesRef.current.filter((i) => scope.has(i.path)));
+    void runCull(t("cull.job.title"), scopeOf(ask.label, ask.items, ask.key), settings, t("cull.stage.grouping"),
+      (plan) => {
+        showPlan(plan);
+        // the carried changes first, then the rules chosen before the run, for every set, as one change
+        const carried = keepMine && ask.carryFrom !== null ? carryOver(ask.carryFrom, plan.session.id) : Promise.resolve();
+        if (rules) void carried.then(() => setLimitsAll(rules.min, rules.max));
+        showCullingRef.current();
+        return { text: t("cull.job.done", { total: formatNumber(plan.session.totalCount), reject: formatNumber(plan.session.rejectCount) }), ok: true };
+      }, t("cull.job.failed"), t("cull.job.stopped"));
+  };
+  // photos a cull wrote to the library (Apply, Undo, an override after Apply)
+  const applyCullChanges = (changes: CullChange[]) => {
+    for (const c of changes) {
+      const hit = imagesRef.current.find((i) => i.path === c.target.path && (i.version ?? 0) === (c.target.version ?? 0));
+      if (hit) patchImage(hit.imgid, { rating: c.state.rating, rejected: c.state.rejected, labels: c.state.labels });
+    }
+  };
+  cullChangesRef.current = applyCullChanges;
+  // another folder is another shoot: the review ends with the folder it was of
+  const cullRestoreTried = useRef<string | null>(null);
+  useEffect(() => {
+    cullRestoreTried.current = null;
+    if (cullState().plan) showPlan(null);
+  }, [folder]);
+  // a folder that was culled before gets its latest cull back, once, when the grid shows it with
+  // the Culling card open (closing the review does not bring it back)
+  useEffect(() => {
+    const dir = folder;
+    if (!dir || !grid || !cullingExpanded || immichRef.current || cullRestoreTried.current === dir) return;
+    cullRestoreTried.current = dir;
+    void (async () => {
+      try {
+        const earlier = restorable(await commands.cullSessions(), dir);
+        const plan = earlier && await commands.cullSession(earlier.id);
+        if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) { showPlan(plan); setCullCardExpanded(true); }
+      } catch { /* no earlier cull to show */ }
+    })();
+  }, [folder, grid, cullingExpanded]);
   const hasPhoto = current !== null;
   const disabledMenuActions = useMemo(
-    () => disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview),
-    [grid, hasPhoto, hasCullingPhotos, cropping, preview],
+    () => disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }),
+    [grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running],
   );
   disabledMenuActionsRef.current = disabledMenuActions;
   useEffect(() => {
@@ -8187,7 +8412,6 @@ export default function App() {
         .filter((p) => !knownPaths?.has(p))
         // a raw's companions, stacked behind it
         .filter((p) => !rawNames?.has(pairKey(p)) || !isCompanion(p)), [reading, filter, grid, knownPaths, rawNames]);
-  const shownRef = useRef<ImageEntry[]>([]);
   shownRef.current = shown;
   // the open photo's cell in the filmstrip, if the filmstrip shows it, and
   // its entry whichever folder is shown
@@ -8416,7 +8640,15 @@ export default function App() {
     <div className="library-right-panels">
       <CullingPanel disabled={!hasCullingPhotos}
         onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))}
-        expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)} />
+        expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)}
+        autoCull={{ enabled: canCull, onOpen: (p) => { void openCullDialog(p); }, onReview: () => showCullingRef.current() }} />
+      {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={() => setCullCardExpanded((v) => !v)} onChanges={applyCullChanges}
+        onClose={() => {
+          showPlan(null);
+          // back to the row that started the run, if the Culling card shows it
+          const preset = lastCullPreset.current === "duplicates" ? "duplicates" : "blur";
+          window.setTimeout(() => document.querySelector<HTMLElement>(`.culling-card [data-cull-preset="${preset}"]`)?.focus(), 0);
+        }} />}
       <FindPanel state={find} onChange={changeFindFromPanel} images={images} immichAvailable={!!immichBase}
                 smart={smartAvailable(clipReady, !!immichBase, remoteClip)}
                 clipTip={clipTipVisible(clipKnown, clipReady, clipTipGone, allRemoteClip) ? {
@@ -8575,7 +8807,10 @@ export default function App() {
         and the progress is the activity line under the photo */}
     {pasting && <div className="batch-busy" data-batch-paste="busy" aria-busy="true" aria-label={t("app.action.pasting")}
       onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()} />}
-    {grid && <GridCulling key={folder ?? "remote"} images={shown} allImages={images} selection={selection}
+    {cullAsk && <CullDialog count={cullAsk.items.length} pairs={cullAsk.pairs} selected={cullAsk.selected} label={cullAsk.label} preset={cullAsk.preset}
+      clipReady={clipReady} clipMissing={cullMissing} carry={cullAsk.carryFrom !== null} onSetUpClip={() => { setCullAsk(null); setPrefsCard("local-search"); setPrefsOpen("general"); }}
+      onClose={() => setCullAsk(null)} onRun={runCullFor} />}
+    {grid && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}
       activeEditorId={session.current?.imgid}
@@ -8584,7 +8819,12 @@ export default function App() {
       prepare={async id => { if (session.current?.imgid === id) await session.current.saveForPreview(); }}
       onEdit={(i) => { setGrid(false); void openEntry(i); }} onMeta={(i, fields) => void setMeta(i.imgid, fields)}
       onTogglePick={(photo) => void togglePick([photo])}
-      onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }} />}
+      onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }}
+      onCullChanges={applyCullChanges} />}
+    {grid && cull.plan && <CullMenus />}
+    {grid && cull.plan && <CullDialogs />}
+    {grid && cull.plan && cull.compare !== null && <CullCompare group={cull.compare} photos={reviewList ?? shown} onChanges={applyCullChanges}
+      onClose={() => { openCompare(null); window.setTimeout(() => document.querySelector<HTMLElement>(`[data-band="set:${cull.compare}:compare"]`)?.focus(), 0); }} />}
     {/* the window's title bar is hidden (tauri.conf.json); this strip moves
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}
@@ -8710,6 +8950,7 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={grid ? "center library-grid" : "center"}>
+        {grid && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
         <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
@@ -9055,21 +9296,26 @@ export default function App() {
              } : floating.strip ? { bottom: toolbarSpace } : undefined}
              className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
-          <div>
+          <div data-cull-area={arranged ? "" : undefined}>
             {(cells.length > 0 || pending.length > 0) && !grid && (
               <Splitter axis="y" value={layout.stripHeight} min={90} max={300} invert hidden={!layout.strip}
                         onChange={(v) => setLayout((l) => ({ ...l, stripHeight: v }))} />
             )}
             <Filmstrip images={cells} stackBadges={stackBadges} onToggleStack={toggleStack} pending={pending}
-                       empty={immich ? (immich.busy ? "searching photos…" : "no photos match the search")
+                       empty={reviewing ? t("cull.group.nothing") : immich ? (immich.busy ? "searching photos…" : "no photos match the search")
                               : reading ? "reading the folder…"
                               : images.length ? "no photos match the filters"
                               : folder ? `no photos in this folder${includeSub ? "" : " (Include subfolders shows its subfolders' photos)"}`
                               : "add a folder to start"} current={inspectedEntry?.imgid ?? null} currentKey={inspectedEntry ? knownKey(inspectedEntry) : null} loader={loader.current!} onMenu={showFileMenu}
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
-                       libraryLayout={libraryLayout} navigation={libraryNavigation}
+                       libraryLayout={libraryLayout} navigation={libraryNavigation} arranged={arranged}
                        revealThumb={thumbRevealKey} source={folderSource}
                        onPress={(i, e) => pressPhoto(e, {
+                         // By set, a set's header or tiles, the singles or a set's rejects take the drop
+                         zone: bySet ? (value) => {
+                           const sel = selectionRef.current;
+                           void dropOn(value, sel.size > 1 && sel.has(i.imgid) ? [...sel] : [i.imgid]);
+                         } : undefined,
                          count: () => dragSet(i).filter(photoOnly).length,
                          from: () => [...new Set(dragSet(i).filter(localPhoto).map((p) => parentDir(p.path)))],
                          paths: () => dragSet(i).filter(localPhoto).map((p) => p.path),
@@ -9101,6 +9347,8 @@ export default function App() {
                          const entry = imagesRef.current.find((i) => i.imgid === photo.imgid);
                          if (entry) applyMark(markTargets([entry], partnersRef.current), mark);
                        }} />
+            {arranged && <ReviewOverlays />}
+            {arranged && filling && <FillCard />}
           </div>
         </div>
         <Toolbar rightPanel={rightPanel}
@@ -9753,6 +10001,24 @@ export default function App() {
       const immichItems = immichMenuState({ immichBase, immichSearch: immich?.search, hit, photoUrl, searchUrl });
       return (
         <FileMenu x={fileMenu.x} y={fileMenu.y}
+                  cull={(() => {
+                    // an Auto Cull under review: its verdict on the photos, shown only where it would change one
+                    if (!reviewing) return null;
+                    const ds = fileMenu.selected.map((i) => ({ i, d: cull.decisions.get(decisionKey(i.path, i.version)) })).filter((x) => x.d);
+                    if (!ds.length) return null;
+                    const list = ds.map((x) => x.i);
+                    return {
+                      keep: ds.some((x) => x.d!.status !== "keep") ? () => void cullDecide(list, "keep", null) : undefined,
+                      reject: ds.some((x) => x.d!.status !== "reject") ? () => void cullDecide(list, "reject", null) : undefined,
+                      best: ds.length === 1 && ds[0].d!.group !== null && !(ds[0].d!.best && ds[0].d!.status === "keep") ? () => void cullDecide(list, "keep", true) : undefined,
+                      // "Undo my change": the photos whose status, set or best mark differs from the proposal
+                      undo: ds.some((x) => x.d!.edited) ? () => void cullDecide(list.filter((i) => !!cull.decisions.get(decisionKey(i.path, i.version))?.edited), "proposed", null) : undefined,
+                      // By set, the frames can leave their set, move to another or be picked up
+                      remove: bySet && ds.some((x) => x.d!.group !== null) ? () => void removeFromSet(ds.map((x) => x.d!)) : undefined,
+                      move: bySet ? () => openMenu({ kind: "move", x: fileMenu.x, y: fileMenu.y, ids: list.map((i) => i.imgid) }) : undefined,
+                      pickUp: bySet ? () => pickUp(list.map((i) => i.imgid)) : undefined,
+                    };
+                  })()}
                   onSimilar={grid && hit && photoOnly(hit) && smartAvailable(clipReady, !!immichBase, remoteClip) ? () => void showSimilar(hit) : undefined}
                   rate={hit && canMark(hit) && markable.length ? {
                     rating: markable.every((i) => i.rating === markable[0].rating && !i.rejected) ? markable[0].rating : null,
