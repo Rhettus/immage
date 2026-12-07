@@ -34,21 +34,30 @@ pub(crate) enum CaptureProgress {
 
 type ReportProgress<'a> = &'a dyn Fn(CaptureProgress);
 
-struct CaptureTransfer<'a> {
+struct CaptureTransfer<'a, W: Write> {
     file: CaptureFile,
     total: u32,
     received: u32,
-    raw: Vec<u8>,
+    output: Option<&'a mut W>,
     last_update: Instant,
     report: ReportProgress<'a>,
 }
 
-impl<'a> CaptureTransfer<'a> {
-    fn new(file: CaptureFile, total: u32, report: ReportProgress<'a>) -> Result<Self, &'static str> {
-        let mut transfer = Self { file, total, received: 0, raw: Vec::new(), last_update: Instant::now(), report };
-        if matches!(file, CaptureFile::Raw) {
-            transfer.raw.try_reserve_exact(total as usize).map_err(|_| "save")?;
-        }
+impl<'a, W: Write> CaptureTransfer<'a, W> {
+    fn new(
+        file: CaptureFile,
+        total: u32,
+        output: Option<&'a mut W>,
+        report: ReportProgress<'a>,
+    ) -> Result<Self, &'static str> {
+        let transfer = Self {
+            file,
+            total,
+            received: 0,
+            output,
+            last_update: Instant::now(),
+            report,
+        };
         transfer.update();
         Ok(transfer)
     }
@@ -59,23 +68,28 @@ impl<'a> CaptureTransfer<'a> {
         });
     }
 
-    fn finish(self) -> Result<Vec<u8>, &'static str> {
+    fn finish(mut self) -> Result<u32, &'static str> {
         if self.received != self.total {
             return Err("uncertain");
         }
+        if let Some(output) = self.output.as_mut() {
+            output.flush().map_err(|_| "save")?;
+        }
         self.update();
-        Ok(self.raw)
+        Ok(self.received)
     }
 }
 
-impl Write for CaptureTransfer<'_> {
+impl<W: Write> Write for CaptureTransfer<'_, W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let count = u32::try_from(bytes.len()).map_err(|_| protocol())?;
         if count > self.total - self.received {
             return Err(protocol());
         }
         if matches!(self.file, CaptureFile::Raw) {
-            self.raw.extend_from_slice(bytes);
+            if let Some(output) = self.output.as_mut() {
+                output.write_all(bytes)?;
+            }
         }
         self.received += count;
         if self.received < self.total && self.last_update.elapsed() >= Duration::from_millis(125) {
@@ -86,6 +100,9 @@ impl Write for CaptureTransfer<'_> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        if let Some(output) = self.output.as_mut() {
+            output.flush()?;
+        }
         Ok(())
     }
 }
@@ -135,14 +152,59 @@ impl Channel {
     }
 
     fn read(&mut self, mut pending: &mut [u8]) -> io::Result<()> {
+        let mut last_timeout = Instant::now();
+        self.socket
+            .set_read_timeout(Some(remaining(self.deadline, self.idle_timeout)?))?;
         while !pending.is_empty() {
-            self.socket
-                .set_read_timeout(Some(remaining(self.deadline, self.idle_timeout)?))?;
-            let count = self.socket.read(pending)?;
+            if last_timeout.elapsed() >= Duration::from_secs(1) {
+                self.socket
+                    .set_read_timeout(Some(remaining(self.deadline, self.idle_timeout)?))?;
+                last_timeout = Instant::now();
+            }
+            let count = match self.socket.read(pending) {
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
             if count == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
             pending = &mut pending[count..];
+        }
+        Ok(())
+    }
+
+    fn read_header(&mut self, limit: usize) -> io::Result<(u32, usize)> {
+        let mut header = [0; 8];
+        self.read(&mut header)?;
+        let size = le32(&header, 0)? as usize;
+        if !(8..=limit).contains(&size) {
+            return Err(protocol());
+        }
+        Ok((le32(&header, 4)?, size - 8))
+    }
+
+    fn stream_exact(&mut self, mut remaining_bytes: usize, scratch: &mut [u8], mut out: impl Write) -> io::Result<()> {
+        let mut last_timeout = Instant::now();
+        self.socket
+            .set_read_timeout(Some(remaining(self.deadline, self.idle_timeout)?))?;
+        while remaining_bytes > 0 {
+            if last_timeout.elapsed() >= Duration::from_secs(1) {
+                self.socket
+                    .set_read_timeout(Some(remaining(self.deadline, self.idle_timeout)?))?;
+                last_timeout = Instant::now();
+            }
+            let want = remaining_bytes.min(scratch.len());
+            let count = match self.socket.read(&mut scratch[..want]) {
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
+            if count == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            out.write_all(&scratch[..count])?;
+            remaining_bytes -= count;
         }
         Ok(())
     }
@@ -152,15 +214,10 @@ impl Channel {
     }
 
     fn packet_with_limit(&mut self, limit: usize) -> io::Result<(u32, Vec<u8>)> {
-        let mut header = [0; 8];
-        self.read(&mut header)?;
-        let size = le32(&header, 0)? as usize;
-        if !(8..=limit).contains(&size) {
-            return Err(protocol());
-        }
-        let mut data = vec![0; size - 8];
+        let (kind, body_len) = self.read_header(limit)?;
+        let mut data = vec![0; body_len];
         self.read(&mut data)?;
-        Ok((le32(&header, 4)?, data))
+        Ok((kind, data))
     }
 
     fn expect(&mut self, expected: u32) -> io::Result<Vec<u8>> {
@@ -265,37 +322,30 @@ impl Camera {
         let allow_late_press = code == SHUTTER && params == [6];
         let mut ignored_late_press = false;
         let packet_limit = if code == 0x9484 { limit as usize + 12 } else { MAX_PACKET };
+        let mut scratch = Vec::new();
         loop {
-            let (kind, body) = self.commands.packet_with_limit(packet_limit)?;
+            let (kind, body_len) = self.commands.read_header(packet_limit)?;
             match kind {
-                7 => {
-                    let response_id = le32(&body, 2)?;
-                    if allow_late_press && !ignored_late_press && response_id == id - 1 {
-                        ignored_late_press = true;
-                        continue;
-                    }
-                    if response_id != id || (announced.is_some() && !ended) {
-                        return Err(protocol());
-                    }
-                    return Ok(u16::from_le_bytes(body[..2].try_into().unwrap()));
-                }
-                9 if announced.is_none() && limit > 0 => {
-                    let size = body.get(4..12).ok_or_else(protocol)?;
-                    let size = u64::from_le_bytes(size.try_into().unwrap());
-                    if le32(&body, 0)? != id || size > limit {
-                        return Err(protocol());
-                    }
-                    announced = Some(size);
-                }
                 10 | 12 if announced.is_some() && !ended => {
-                    if le32(&body, 0)? != id {
+                    if body_len < 4 {
                         return Err(protocol());
                     }
-                    received += (body.len() - 4) as u64;
+                    let mut tx = [0; 4];
+                    self.commands.read(&mut tx)?;
+                    if u32::from_le_bytes(tx) != id {
+                        return Err(protocol());
+                    }
+                    let payload_len = body_len - 4;
+                    received += payload_len as u64;
                     if received > announced.unwrap() {
                         return Err(protocol());
                     }
-                    output.write_all(&body[4..])?;
+                    if payload_len > 0 {
+                        if scratch.is_empty() {
+                            scratch.resize(64 * 1024, 0);
+                        }
+                        self.commands.stream_exact(payload_len, &mut scratch, &mut output)?;
+                    }
                     if kind == 12 {
                         if Some(received) != announced {
                             return Err(protocol());
@@ -303,8 +353,33 @@ impl Camera {
                         ended = true;
                     }
                 }
-                13 if body.is_empty() => self.commands.send(14, &[])?,
-                _ => return Err(protocol()),
+                _ => {
+                    let mut body = vec![0; body_len];
+                    self.commands.read(&mut body)?;
+                    match kind {
+                        7 => {
+                            let response_id = le32(&body, 2)?;
+                            if allow_late_press && !ignored_late_press && response_id == id - 1 {
+                                ignored_late_press = true;
+                                continue;
+                            }
+                            if response_id != id || (announced.is_some() && !ended) {
+                                return Err(protocol());
+                            }
+                            return Ok(u16::from_le_bytes(body[..2].try_into().unwrap()));
+                        }
+                        9 if announced.is_none() && limit > 0 => {
+                            let size = body.get(4..12).ok_or_else(protocol)?;
+                            let size = u64::from_le_bytes(size.try_into().unwrap());
+                            if le32(&body, 0)? != id || size > limit {
+                                return Err(protocol());
+                            }
+                            announced = Some(size);
+                        }
+                        13 if body.is_empty() => self.commands.send(14, &[])?,
+                        _ => return Err(protocol()),
+                    }
+                }
             }
         }
     }
@@ -412,7 +487,12 @@ fn raw_size(info: &[u8]) -> io::Result<Option<u64>> {
     Ok(None)
 }
 
-fn transfer(camera: &mut Camera, mut seen: HashSet<u32>, report: ReportProgress<'_>) -> Result<Vec<u8>, &'static str> {
+fn transfer<W: Write>(
+    camera: &mut Camera,
+    mut seen: HashSet<u32>,
+    output: &mut W,
+    report: ReportProgress<'_>,
+) -> Result<u32, &'static str> {
     camera.events.deadline = camera
         .events
         .deadline
@@ -463,7 +543,7 @@ fn transfer(camera: &mut Camera, mut seen: HashSet<u32>, report: ReportProgress<
         }
     }
     let (handle, size) = candidate.ok_or("noRaw")?;
-    let mut transfer = CaptureTransfer::new(CaptureFile::Raw, size as u32, report)?;
+    let mut transfer = CaptureTransfer::new(CaptureFile::Raw, size as u32, Some(output), report)?;
     if camera.operation(0x1009, &[handle], &mut transfer, size).map_err(|_| "uncertain")? != OK {
         return Err("uncertain");
     }
@@ -506,6 +586,7 @@ static CAMERA_CLOSING: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn begin_shutdown() {
     CAMERA_CLOSING.store(true, Ordering::Release);
+    preview::request_stop();
 }
 
 struct CameraUse;
@@ -532,9 +613,14 @@ impl Drop for CameraUse {
     }
 }
 
-fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Path>,
+fn capture<W: Write>(
+    address: SocketAddr,
+    name: &str,
+    guid: [u8; 16],
+    recovery: Option<&Path>,
+    output: &mut W,
     report: ReportProgress<'_>,
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<u32, &'static str> {
     let _camera_use = CameraUse::acquire()?;
     if let Some(path) = recovery {
         if path.try_exists().unwrap_or(true) {
@@ -556,7 +642,7 @@ fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Pa
     if let Some(recovery) = recovery {
         let serial = preview::camera_serial(&info).map_err(|_| "unsupported")?;
         let result = preview::with_direct_capture(camera, address, serial, name, guid, recovery,
-            |camera| high_res::capture(camera, high_res, report));
+            |camera| high_res::capture(camera, high_res, output, report));
         // Settings failures precede the shutter and recovery has already
         // completed. Only then can a single shot fall back to the card.
         if high_res || !matches!(result, Err("settings")) {
@@ -572,7 +658,7 @@ fn capture(address: SocketAddr, name: &str, guid: [u8; 16], recovery: Option<&Pa
     let before = camera.handles().map_err(|_| "connect")?;
     press_shutter(&mut camera, deadline, Duration::ZERO)?;
     report(CaptureProgress::WaitingForCamera);
-    transfer(&mut camera, before, report)
+    transfer(&mut camera, before, output, report)
 }
 
 fn press_shutter(camera: &mut Camera, deadline: Instant, hold: Duration) -> Result<(), &'static str> {
@@ -723,7 +809,10 @@ pub(crate) async fn take_om_photo(
 ) -> Result<SavedCapture, String> {
     let (address, identity) = connection_settings(&address, &name, &guid)?;
     let recovery = preview::recovery_path(&app)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let (folder, staged, first) = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(naming) = naming.as_ref() {
+            naming.validate()?;
+        }
         let folder = PathBuf::from(folder);
         if !folder.is_absolute() || !crate::volumes::answering(&folder) {
             return Err("destination");
@@ -734,15 +823,134 @@ pub(crate) async fn take_om_photo(
         {
             return Err("destination");
         }
-        shoot(address, &name, identity, &folder, Some(&recovery), naming.as_ref(), &|progress| {
-            let _ = on_progress.send(progress);
-        })
+        let first = first_destination(&folder, naming.as_ref())?;
+        let staged = tempfile::Builder::new()
+            .suffix(".orf.part")
+            .tempfile_in(&folder)
+            .map_err(|_| "destination")?;
+        Ok((folder, staged, (first, naming)))
     })
     .await
     .map_err(|_| "uncertain")?
-    .map_err(String::from)
+    .map_err(String::from)?;
+    let (first, naming) = first;
+    let staged_handle = staged.as_file().try_clone().map_err(|_| "destination")?;
+    match preview::try_capture(staged_handle, on_progress.clone()).await {
+        preview::SessionDispatch::Completed(result) => {
+            let expected_size = result.map_err(String::from)?;
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = on_progress.send(CaptureProgress::Saving);
+                let destinations = std::iter::once(first).chain(
+                    naming
+                        .iter()
+                        .flat_map(CaptureNaming::filenames)
+                        .map(|(filename, next_sequence)| {
+                            (
+                                folder.join(&filename),
+                                SavedCapture {
+                                    filename,
+                                    next_sequence,
+                                },
+                            )
+                        }),
+                );
+                crate::capture_orf::publish(staged, u64::from(expected_size), destinations)
+                    .map_err(|_| "save")
+            })
+            .await
+            .map_err(|_| "uncertain")?
+            .map_err(String::from)
+        }
+        preview::SessionDispatch::Inactive => {
+            tauri::async_runtime::spawn_blocking(move || {
+                shoot_staged(
+                    address,
+                    &name,
+                    identity,
+                    &folder,
+                    staged,
+                    first,
+                    Some(&recovery),
+                    naming.as_ref(),
+                    &|progress| {
+                        let _ = on_progress.send(progress);
+                    },
+                )
+            })
+            .await
+            .map_err(|_| "uncertain")?
+            .map_err(String::from)
+        }
+    }
 }
 
+fn first_destination(
+    folder: &Path,
+    naming: Option<&CaptureNaming>,
+) -> Result<(PathBuf, SavedCapture), &'static str> {
+    let mut destinations = naming
+        .into_iter()
+        .flat_map(CaptureNaming::filenames)
+        .chain(
+            naming
+                .is_none()
+                .then(|| (format!("Capture-{}.ORF", uuid::Uuid::new_v4()), None)),
+        )
+        .map(|(filename, next_sequence)| {
+            (
+                folder.join(&filename),
+                SavedCapture {
+                    filename,
+                    next_sequence,
+                },
+            )
+        });
+    // Check for an available name before firing. Publication still uses
+    // no-clobber because a file can arrive while the camera is transferring.
+    loop {
+        let candidate = destinations.next().ok_or("sequence")?;
+        match candidate.0.symlink_metadata() {
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(candidate),
+            Err(_) => return Err("destination"),
+        }
+    }
+}
+
+fn shoot_staged(
+    address: SocketAddr,
+    name: &str,
+    guid: [u8; 16],
+    folder: &Path,
+    mut staged: tempfile::NamedTempFile,
+    first: (PathBuf, SavedCapture),
+    recovery: Option<&Path>,
+    naming: Option<&CaptureNaming>,
+    report: ReportProgress<'_>,
+) -> Result<SavedCapture, &'static str> {
+    let expected_size = {
+        let mut writer = io::BufWriter::with_capacity(256 * 1024, staged.as_file_mut());
+        capture(address, name, guid, recovery, &mut writer, report)?
+    };
+    report(CaptureProgress::Saving);
+    let destinations = std::iter::once(first).chain(
+        naming
+            .into_iter()
+            .flat_map(CaptureNaming::filenames)
+            .map(|(filename, next_sequence)| {
+                (
+                    folder.join(&filename),
+                    SavedCapture {
+                        filename,
+                        next_sequence,
+                    },
+                )
+            }),
+    );
+    crate::capture_orf::publish(staged, u64::from(expected_size), destinations).map_err(|_| "save")
+}
+
+#[cfg(test)]
 fn shoot(
     address: SocketAddr,
     name: &str,
@@ -755,28 +963,12 @@ fn shoot(
     if let Some(naming) = naming {
         naming.validate()?;
     }
-    let mut destinations = naming.into_iter().flat_map(CaptureNaming::filenames)
-        .chain(naming.is_none().then(|| (format!("Capture-{}.ORF", uuid::Uuid::new_v4()), None)))
-        .map(|(filename, next_sequence)| (folder.join(&filename), SavedCapture { filename, next_sequence }));
-    // Check for an available name before firing. Publication still uses
-    // no-clobber because a file can arrive while the camera is transferring.
-    let first = loop {
-        let candidate = destinations.next().ok_or("sequence")?;
-        match candidate.0.symlink_metadata() {
-            Ok(_) => continue,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => break candidate,
-            Err(_) => return Err("destination"),
-        }
-    };
-    let mut staged = tempfile::Builder::new()
+    let first = first_destination(folder, naming)?;
+    let staged = tempfile::Builder::new()
         .suffix(".orf.part")
         .tempfile_in(folder)
         .map_err(|_| "destination")?;
-    let data = capture(address, name, guid, recovery, report)?;
-    report(CaptureProgress::Saving);
-    staged.write_all(&data).map_err(|_| "save")?;
-    crate::capture_orf::publish(staged, data.len() as u64, std::iter::once(first).chain(destinations))
-        .map_err(|_| "save")
+    shoot_staged(address, name, guid, folder, staged, first, recovery, naming, report)
 }
 
 #[cfg(test)]

@@ -22,8 +22,8 @@ Improvements
   folder for OM Capture RAWs, or save a Wi-Fi PC pairing in Preferences for
   single-shot RAW capture and live view. Use **Take photo** at the bottom of
   the panel. Read the exposure mode and adjust shutter speed,
-  aperture, and ISO where the camera allows it. Live view pauses and resumes
-  automatically for captures and exposure adjustments. Review new Wi-Fi
+  aperture, and ISO where the camera allows it. Live view stays connected
+  across captures and exposure adjustments. Review new Wi-Fi
   captures in the main photo area, hold them on screen, or open them in the
   editor or directly in the Negative workflow for film scans. Save a film
   base with a named session and reuse it when converting later frames.
@@ -98,6 +98,11 @@ Performance
 
 - Tethered downloads start when the camera announces a file through direct
   transfer.
+- Tethered OM-1 Mark II live view keeps its Wi-Fi session open across exposure
+  changes, focus, and shutter release instead of disconnecting and reconnecting
+  each time, streams RAW files directly to disk in larger chunks, pushes
+  live-view frames without polling delays, and registers new captures
+  immediately for review.
 - Marking photos as imported records lightweight file metadata locally without
   reading or hashing full files over USB, finishing large batches immediately
   and avoiding re-reading on future scans (existing hash-based marks continue to

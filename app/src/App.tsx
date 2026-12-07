@@ -4029,13 +4029,17 @@ export default function App() {
   const prepareOmCapture = async (filename: string) => {
     if (!captureFolder || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
     const key = captureEditsKey(captureFolder, filename);
-    if (!settings.get(key)) return;
+    const hasEdits = Boolean(settings.get(key));
     const generation = openGen.current;
     try {
       const path = `${captureFolder.replace(/[\\/]+$/, "")}/${filename}`;
       const existing = imagesRef.current.find(image => image.filename === filename && !image.version);
       const photo = existing ?? (await commands.registerCapture(path, false)).images.find(image => !image.version);
       if (!photo || generation !== openGen.current || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
+      if (!hasEdits) {
+        publishCaptures.current(captureFolder, [photo]);
+        return;
+      }
       if (!await openFile(photo.path, photo.imgid, false, undefined, undefined, true)) return;
       // Publish after saving so capture review can render the edited image.
       const updated = (await commands.meta(photo.imgid)).image;

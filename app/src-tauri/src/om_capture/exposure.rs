@@ -12,6 +12,16 @@ pub(crate) enum OmExposureProperty {
 }
 
 impl OmExposureProperty {
+    fn index(self) -> usize {
+        match self {
+            Self::Shutter => 0,
+            Self::Aperture => 1,
+            Self::Iso => 2,
+            Self::WhiteBalance => 3,
+            Self::HighRes => 4,
+        }
+    }
+
     fn descriptor(self) -> (u16, u16) {
         match self {
             Self::Shutter => (0x500d, 6),
@@ -93,10 +103,82 @@ fn read_setting(camera: &mut Camera, property: OmExposureProperty) -> Option<OmE
     descriptor(camera, code, datatype)
 }
 
-#[derive(serde::Deserialize, specta::Type)]
+#[derive(Clone, serde::Deserialize, specta::Type)]
 pub(crate) struct OmExposureChange {
     property: OmExposureProperty,
     value: u32,
+}
+
+#[derive(Default)]
+pub(super) struct ExposureCache {
+    choices: [Option<Vec<u32>>; 5],
+}
+
+pub(super) fn run_on_camera(
+    camera: &mut Camera,
+    change: Option<OmExposureChange>,
+    cache: Option<&mut ExposureCache>,
+) -> OmExposure {
+    let mut confirmed = true;
+    if let Some(change) = &change {
+        let (code, datatype) = change.property.descriptor();
+        let cached_allowed = cache
+            .as_deref()
+            .and_then(|c| c.choices[change.property.index()].as_deref())
+            .map(|choices| choices.contains(&change.value));
+        let allowed = match cached_allowed {
+            Some(true) => true,
+            _ => read_setting(camera, change.property)
+                .is_some_and(|setting| setting.choices.contains(&change.value)),
+        };
+        let bytes = change.value.to_le_bytes();
+        let width = if datatype == 6 { 4 } else { 2 };
+        confirmed = allowed
+            && matches!(
+                camera.exchange(
+                    0x1016,
+                    &[u32::from(code)],
+                    Some(&bytes[..width]),
+                    io::sink(),
+                    0
+                ),
+                Ok(OK)
+            );
+    }
+    let shutter = read_setting(camera, OmExposureProperty::Shutter);
+    let aperture = read_setting(camera, OmExposureProperty::Aperture);
+    let iso = read_setting(camera, OmExposureProperty::Iso);
+    let white_balance = read_setting(camera, OmExposureProperty::WhiteBalance);
+    let high_res = read_setting(camera, OmExposureProperty::HighRes);
+    let mode = descriptor(camera, 0x500e, 4).map(|value| value.current);
+    if let Some(cache) = cache {
+        cache.choices[0] = shutter.as_ref().map(|s| s.choices.clone());
+        cache.choices[1] = aperture.as_ref().map(|s| s.choices.clone());
+        cache.choices[2] = iso.as_ref().map(|s| s.choices.clone());
+        cache.choices[3] = white_balance.as_ref().map(|s| s.choices.clone());
+        cache.choices[4] = high_res.as_ref().map(|s| s.choices.clone());
+    }
+    if let Some(change) = change {
+        let current = match change.property {
+            OmExposureProperty::Shutter => &shutter,
+            OmExposureProperty::Aperture => &aperture,
+            OmExposureProperty::Iso => &iso,
+            OmExposureProperty::WhiteBalance => &white_balance,
+            OmExposureProperty::HighRes => &high_res,
+        };
+        confirmed &= current
+            .as_ref()
+            .is_some_and(|setting| setting.current == change.value);
+    }
+    OmExposure {
+        shutter,
+        aperture,
+        iso,
+        white_balance,
+        high_res,
+        mode,
+        confirmed,
+    }
 }
 
 #[tauri::command]
@@ -109,6 +191,10 @@ pub(crate) async fn om_exposure(
     change: Option<OmExposureChange>,
 ) -> Result<OmExposure, String> {
     let (address, guid) = connection_settings(&address, &name, &guid)?;
+    match preview::try_exposure(change.clone()).await {
+        preview::SessionDispatch::Completed(result) => return result.map_err(str::to_owned),
+        preview::SessionDispatch::Inactive => {}
+    }
     let recovery = preview::recovery_path(&app)?;
     // Reuse camera ownership. Exposure I/O runs off the event loop and
     // releases the camera before capture or live view can start.
@@ -129,53 +215,7 @@ pub(crate) async fn om_exposure(
             return Err("unsupported");
         }
         camera.open_session().map_err(|_| "connect")?;
-
-        let mut confirmed = true;
-        if let Some(change) = &change {
-            let (code, datatype) = change.property.descriptor();
-            let allowed = read_setting(&mut camera, change.property)
-                .is_some_and(|setting| setting.choices.contains(&change.value));
-            let bytes = change.value.to_le_bytes();
-            let width = if datatype == 6 { 4 } else { 2 };
-            confirmed = allowed
-                && matches!(
-                    camera.exchange(
-                        0x1016,
-                        &[u32::from(code)],
-                        Some(&bytes[..width]),
-                        io::sink(),
-                        0
-                    ),
-                    Ok(OK)
-                );
-        }
-        let shutter = read_setting(&mut camera, OmExposureProperty::Shutter);
-        let aperture = read_setting(&mut camera, OmExposureProperty::Aperture);
-        let iso = read_setting(&mut camera, OmExposureProperty::Iso);
-        let white_balance = read_setting(&mut camera, OmExposureProperty::WhiteBalance);
-        let high_res = read_setting(&mut camera, OmExposureProperty::HighRes);
-        let mode = descriptor(&mut camera, 0x500e, 4).map(|value| value.current);
-        if let Some(change) = change {
-            let current = match change.property {
-                OmExposureProperty::Shutter => &shutter,
-                OmExposureProperty::Aperture => &aperture,
-                OmExposureProperty::Iso => &iso,
-                OmExposureProperty::WhiteBalance => &white_balance,
-                OmExposureProperty::HighRes => &high_res,
-            };
-            confirmed &= current
-                .as_ref()
-                .is_some_and(|setting| setting.current == change.value);
-        }
-        Ok(OmExposure {
-            shutter,
-            aperture,
-            iso,
-            white_balance,
-            high_res,
-            mode,
-            confirmed,
-        })
+        Ok(run_on_camera(&mut camera, change, None))
     })
     .await
     .map_err(|_| "connect")?

@@ -1,28 +1,71 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-use super::{connection_settings, protocol, remaining, supported_model, Camera, CameraUse, OK};
+use super::{
+    check_shooting_mode, connection_settings, exposure::{ExposureCache, OmExposure, OmExposureChange},
+    high_res, protocol, remaining, supported_model, Camera, CameraUse, CaptureProgress, OK,
+};
 use serde::{Deserialize, Serialize};
+use std::fs::File;
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    Arc, Condvar, Mutex,
 };
 use std::time::{Duration, Instant};
 use tauri::Manager;
 use tokio::sync::oneshot;
 
 mod controls;
-use controls::{ControlResult, PreviewControl, PreviewFocusFrame};
+use controls::{ControlResult, FocusCache, PreviewControl, PreviewFocusFrame};
 
 const JPEG_LIMIT: u64 = 4 * 1024 * 1024;
 const SETUP_TIMEOUT: Duration = Duration::from_secs(6);
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(12);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
+const FRAME_INTERVAL: Duration = Duration::from_millis(25);
+const EMPTY_FRAME_INTERVAL: Duration = Duration::from_millis(10);
 const PROPERTIES: [u16; 3] = [0xd0dc, 0xd052, 0xd06d];
 const LIVE: [u32; 3] = [1, 1, 0x04000300];
+
+enum SessionCommand {
+    Control {
+        control: PreviewControl,
+        reply: oneshot::Sender<ControlResult>,
+    },
+    Exposure {
+        change: Option<OmExposureChange>,
+        reply: oneshot::Sender<Result<OmExposure, &'static str>>,
+    },
+    Capture {
+        staged: File,
+        progress: tauri::ipc::Channel<CaptureProgress>,
+        reply: oneshot::Sender<Result<u32, &'static str>>,
+    },
+}
+
+impl SessionCommand {
+    fn reject(self, code: &'static str) {
+        match self {
+            Self::Control { reply, .. } => {
+                let _ = reply.send(Err(code));
+            }
+            Self::Exposure { reply, .. } => {
+                let _ = reply.send(Err(code));
+            }
+            Self::Capture { reply, .. } => {
+                let _ = reply.send(Err(code));
+            }
+        }
+    }
+}
+
+pub(super) enum SessionDispatch<T> {
+    Completed(Result<T, &'static str>),
+    Inactive,
+}
 
 #[derive(Default)]
 struct Preview {
@@ -30,7 +73,8 @@ struct Preview {
     status: &'static str,
     sequence: u32,
     jpeg: Option<Arc<[u8]>>,
-    control: Option<(PreviewControl, oneshot::Sender<ControlResult>)>,
+    channel: Option<tauri::ipc::Channel<PreviewStatus>>,
+    command: Option<SessionCommand>,
     controlling: bool,
 }
 
@@ -39,9 +83,12 @@ static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
     status: "ended",
     sequence: 0,
     jpeg: None,
-    control: None,
+    channel: None,
+    command: None,
     controlling: false,
 });
+static PREVIEW_WAKE: Condvar = Condvar::new();
+
 pub(crate) fn active() -> bool {
     matches!(
         PREVIEW.lock().unwrap().status,
@@ -53,6 +100,7 @@ static STOP: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn request_stop() {
     STOP.store(true, Ordering::Release);
+    PREVIEW_WAKE.notify_all();
 }
 
 #[derive(Deserialize, Serialize)]
@@ -179,14 +227,28 @@ fn jpeg_length(data: &[u8]) -> Option<usize> {
 }
 
 fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
-    let mut state = PREVIEW.lock().unwrap();
-    state.status = status;
-    if let Some(jpeg) = jpeg {
-        state.sequence = state.sequence.wrapping_add(1);
-        state.jpeg = Some(jpeg);
-    }
-    if matches!(status, "ended" | "failed" | "recovery" | "stopping") {
-        state.jpeg = None;
+    let notification = {
+        let mut state = PREVIEW.lock().unwrap();
+        state.status = status;
+        if let Some(jpeg) = jpeg {
+            state.sequence = state.sequence.wrapping_add(1);
+            state.jpeg = Some(jpeg);
+        }
+        if matches!(status, "ended" | "failed" | "recovery" | "stopping") {
+            state.jpeg = None;
+        }
+        state.channel.clone().map(|channel| {
+            (
+                channel,
+                PreviewStatus {
+                    status: state.status,
+                    sequence: state.sequence,
+                },
+            )
+        })
+    };
+    if let Some((channel, payload)) = notification {
+        let _ = channel.send(payload);
     }
 }
 
@@ -212,47 +274,134 @@ fn event(camera: &mut Camera) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
-fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
-    let mut last_frame = Instant::now();
-    while !STOP.load(Ordering::Acquire) {
-        let pending = PREVIEW.lock().unwrap().control.take();
-        if let Some((command, reply)) = pending {
+fn run_session_command(
+    camera: &mut Camera,
+    command: SessionCommand,
+    magnified: &mut bool,
+    focus_cache: &mut FocusCache,
+    exposure_cache: &mut ExposureCache,
+) -> io::Result<()> {
+    match command {
+        SessionCommand::Control { control, reply } => {
             let result = if STOP.load(Ordering::Acquire) || reply.is_closed() {
                 Ok(Err("stopped"))
             } else {
-                controls::run(camera, command, magnified)
+                controls::run(camera, control, magnified, focus_cache)
             };
             PREVIEW.lock().unwrap().controlling = false;
             match result {
                 Ok(outcome) => {
                     let _ = reply.send(outcome);
+                    Ok(())
                 }
                 Err(error) => {
                     let _ = reply.send(Err("connection"));
-                    return Err(error);
+                    Err(error)
                 }
             }
+        }
+        SessionCommand::Exposure { change, reply } => {
+            let outcome = if STOP.load(Ordering::Acquire) || reply.is_closed() {
+                Err("stopped")
+            } else {
+                camera.commands.deadline = Instant::now() + Duration::from_secs(10);
+                Ok(super::exposure::run_on_camera(
+                    camera,
+                    change,
+                    Some(exposure_cache),
+                ))
+            };
+            let _ = reply.send(outcome);
+            PREVIEW.lock().unwrap().controlling = false;
+            Ok(())
+        }
+        SessionCommand::Capture {
+            staged,
+            progress,
+            reply,
+        } => {
+            if STOP.load(Ordering::Acquire) || reply.is_closed() {
+                let _ = reply.send(Err("busy"));
+                PREVIEW.lock().unwrap().controlling = false;
+                return Ok(());
+            }
+            camera.commands.deadline = Instant::now() + Duration::from_secs(70);
+            let outcome = match check_shooting_mode(camera) {
+                Ok(high_res) => {
+                    // Drain any already-buffered live-view events before firing.
+                    while matches!(event(camera), Ok(Some(_))) {}
+                    let mut writer = io::BufWriter::with_capacity(256 * 1024, staged);
+                    high_res::capture(camera, high_res, &mut writer, &|event| {
+                        let _ = progress.send(event);
+                    })
+                }
+                Err(code) => Err(code),
+            };
+            let fatal = matches!(
+                outcome,
+                Err("uncertain" | "releaseUnconfirmed" | "noRaw")
+            );
+            let _ = reply.send(outcome);
+            PREVIEW.lock().unwrap().controlling = false;
+            if fatal {
+                return Err(protocol());
+            }
+            Ok(())
+        }
+    }
+}
+
+fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
+    let mut last_frame = Instant::now();
+    let mut focus_cache = FocusCache::default();
+    let mut exposure_cache = ExposureCache::default();
+    while !STOP.load(Ordering::Acquire) {
+        let pending = PREVIEW.lock().unwrap().command.take();
+        if let Some(command) = pending {
+            run_session_command(
+                camera,
+                command,
+                magnified,
+                &mut focus_cache,
+                &mut exposure_cache,
+            )?;
             last_frame = Instant::now();
             if STOP.load(Ordering::Acquire) {
                 break;
             }
+            continue;
         }
-        camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
+        let frame_start = Instant::now();
+        camera.commands.deadline = frame_start + FRAME_TIMEOUT;
         let mut data = camera.data(0x9484, &[], JPEG_LIMIT)?;
         if STOP.load(Ordering::Acquire) {
             break;
         }
-        if let Some(length) = jpeg_length(&data) {
+        let got_frame = if let Some(length) = jpeg_length(&data) {
             data.truncate(length);
             update("live", Some(data.into()));
             last_frame = Instant::now();
+            true
         } else if !data.is_empty() {
             return Err(protocol());
-        } else if last_frame.elapsed() >= FRAME_TIMEOUT {
-            update("stalled", None);
-        }
+        } else {
+            if last_frame.elapsed() >= FRAME_TIMEOUT {
+                update("stalled", None);
+            }
+            false
+        };
         event(camera)?;
-        std::thread::sleep(Duration::from_millis(35));
+        let target = if got_frame {
+            FRAME_INTERVAL
+        } else {
+            EMPTY_FRAME_INTERVAL
+        };
+        if let Some(wait) = target.checked_sub(frame_start.elapsed()) {
+            let guard = PREVIEW.lock().unwrap();
+            if !STOP.load(Ordering::Acquire) && guard.command.is_none() {
+                let _ = PREVIEW_WAKE.wait_timeout(guard, wait);
+            }
+        }
     }
     Ok(())
 }
@@ -505,6 +654,7 @@ pub(crate) async fn start_om_preview(
     name: String,
     guid: String,
     recover: bool,
+    on_status: tauri::ipc::Channel<PreviewStatus>,
 ) -> Result<u32, String> {
     let path = recovery_path(&app)?;
     let (address, identity) = connection_settings(&address, &name, &guid)?;
@@ -519,6 +669,7 @@ pub(crate) async fn start_om_preview(
         state.status = if recover { "stopping" } else { "starting" };
         state.sequence = 0;
         state.jpeg = None;
+        state.channel = Some(on_status);
         state.id
     };
     tauri::async_runtime::spawn_blocking(move || {
@@ -533,19 +684,91 @@ pub(crate) async fn start_om_preview(
         };
         // Publish terminal status under the lock after releasing camera
         // ownership, so exposure can open a session as soon as stop ends.
-        let pending = {
+        let (pending, notification) = {
             let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
             drop(camera_use);
             state.status = status;
             state.jpeg = None;
             state.controlling = false;
-            state.control.take()
+            let pending = state.command.take();
+            let notification = state.channel.take().map(|channel| {
+                (
+                    channel,
+                    PreviewStatus {
+                        status,
+                        sequence: state.sequence,
+                    },
+                )
+            });
+            (pending, notification)
         };
-        if let Some((_, reply)) = pending {
-            let _ = reply.send(Err("stopped"));
+        if let Some(command) = pending {
+            command.reject("stopped");
+        }
+        if let Some((channel, payload)) = notification {
+            let _ = channel.send(payload);
         }
     });
     Ok(id)
+}
+
+pub(super) async fn try_exposure(
+    change: Option<OmExposureChange>,
+) -> SessionDispatch<OmExposure> {
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
+        match state.status {
+            "live" if !STOP.load(Ordering::Acquire) => {
+                if state.controlling {
+                    return SessionDispatch::Completed(Err("busy"));
+                }
+                state.controlling = true;
+                state.command = Some(SessionCommand::Exposure { change, reply: tx });
+            }
+            "starting" | "stalled" | "stopping" => {
+                return SessionDispatch::Completed(Err("busy"));
+            }
+            _ => return SessionDispatch::Inactive,
+        }
+    }
+    PREVIEW_WAKE.notify_all();
+    match rx.await {
+        Ok(result) => SessionDispatch::Completed(result),
+        Err(_) => SessionDispatch::Completed(Err("connect")),
+    }
+}
+
+pub(super) async fn try_capture(
+    staged: File,
+    progress: tauri::ipc::Channel<CaptureProgress>,
+) -> SessionDispatch<u32> {
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
+        match state.status {
+            "live" if !STOP.load(Ordering::Acquire) => {
+                if state.controlling {
+                    return SessionDispatch::Completed(Err("busy"));
+                }
+                state.controlling = true;
+                state.command = Some(SessionCommand::Capture {
+                    staged,
+                    progress,
+                    reply: tx,
+                });
+            }
+            "starting" | "stalled" | "stopping" => {
+                return SessionDispatch::Completed(Err("busy"));
+            }
+            _ => return SessionDispatch::Inactive,
+        }
+    }
+    PREVIEW_WAKE.notify_all();
+    match rx.await {
+        Ok(result) => SessionDispatch::Completed(result),
+        Err(_) => SessionDispatch::Completed(Err("uncertain")),
+    }
 }
 
 #[tauri::command]
@@ -567,8 +790,9 @@ pub(crate) async fn control_om_preview(
             return Err("busy".into());
         }
         state.controlling = true;
-        state.control = Some((control, tx));
+        state.command = Some(SessionCommand::Control { control, reply: tx });
     }
+    PREVIEW_WAKE.notify_all();
     // The worker handles this between frame polls. Dropping this request
     // cannot interrupt a camera press/release already in progress.
     rx.await.map_err(|_| "stopped")?.map_err(str::to_owned)

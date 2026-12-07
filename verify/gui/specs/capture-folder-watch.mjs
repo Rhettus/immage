@@ -160,19 +160,15 @@ export async function captureFolderWatch(t) {
         const alternative = options[options.indexOf(original) + 1] ?? options[options.indexOf(original) - 1];
         assert.ok(alternative, 'The camera reported an alternate shutter speed');
         const changeWhileLive = async value => {
-          const control = await reveal(t, selector);
-          assert.equal(control.disabled, false);
-          await t.driver.point(control.x, control.y);
+          const before = await until(source, 'a decoded camera frame before the change');
           const started = performance.now();
-          await t.driver.keys('\uE011', ...Array(options.indexOf(value)).fill('\uE015'), '\uE007');
-          await until(() => count(t, '.om-exposure[aria-busy="true"]'), 'automatic exposure transition begins');
-          const retained = await source();
-          assert.ok(retained, 'The last decoded frame remains visible during the change');
+          await choose(t, selector, value);
           await until(async () => {
             const frame = await source();
-            return frame && frame !== retained && await count(t, '.om-preview-stop:not(:disabled)')
-              && await count(t, '.om-exposure-read:not(:disabled)');
-          }, 'live view resumes with a fresh frame', 35000);
+            return frame && frame !== before && await count(t, '.om-preview-stop:not(:disabled)')
+              && await count(t, '.om-exposure-read:not(:disabled)')
+              && await count(t, '.om-exposure[aria-busy="false"]');
+          }, 'live view continues with a fresh frame', 35000);
           assert.equal(await count(t, '.om-exposure [role="status"]'), 0);
           assert.equal(await shutter(), value, 'The camera confirmed the shutter speed');
           t.measure({ name: 'live-view-exposure-transition', value, milliseconds: Math.round(performance.now() - started) });
@@ -197,7 +193,7 @@ export async function captureFolderWatch(t) {
     if (process.env.IMMAGE_GUI_NATIVE_NEGATIVE === '1') await click(t, '.tethering-check input');
     assert.equal(await count(t, '.right-foot > .om-take-photo'), 1);
     await click(t, '.om-take-photo:not(:disabled)');
-    const retained = preview ? await source() : null;
+    const retained = preview ? await until(source, 'the last camera frame remains visible during capture') : null;
     if (preview) {
       assert.ok(retained, 'The last camera frame remains visible during capture');
       assert.equal(await count(t, '.om-take-photo:disabled'), 1);

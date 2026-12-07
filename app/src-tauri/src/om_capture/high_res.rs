@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 const ITEM_READY: [u8; 2] = 0xc104u16.to_le_bytes();
 const ITEM_INFO: u16 = 0x9495;
 const READ_ITEM: u16 = 0x9493;
-const CHUNK_SIZE: u32 = 2 * 1024 * 1024;
+const CHUNK_SIZE: u32 = 4 * 1024 * 1024;
 
 #[derive(Debug, PartialEq)]
 struct DirectItem {
@@ -26,7 +26,7 @@ impl DirectItem {
             return None;
         }
         let file = match (le32(data, 0).ok()?, &data[4..8]) {
-            (3, b"FRO.") => CaptureFile::Raw,
+            (2 | 3, b"FRO.") => CaptureFile::Raw,
             (4, b"IRO.") => CaptureFile::Reference,
             (5, b"GPJ.") => CaptureFile::Preview,
             _ => return None,
@@ -58,12 +58,13 @@ fn wait_for_item(camera: &mut Camera, deadline: Instant) -> io::Result<()> {
     }
 }
 
-fn read_item(
+fn read_item<W: io::Write>(
     camera: &mut Camera,
     item: &DirectItem,
+    output: Option<&mut W>,
     report: ReportProgress<'_>,
-) -> Result<Vec<u8>, &'static str> {
-    let mut transfer = CaptureTransfer::new(item.file, item.size, report)?;
+) -> Result<u32, &'static str> {
+    let mut transfer = CaptureTransfer::new(item.file, item.size, output, report)?;
     let mut offset = 0;
     while offset < item.size {
         let size = CHUNK_SIZE.min(item.size - offset);
@@ -84,11 +85,12 @@ fn read_item(
     transfer.finish()
 }
 
-pub(super) fn capture(
+pub(super) fn capture<W: io::Write>(
     camera: &mut Camera,
     high_res: bool,
+    output: &mut W,
     report: ReportProgress<'_>,
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<u32, &'static str> {
     let deadline = Instant::now() + Duration::from_secs(120);
     camera.commands.deadline = deadline;
     // An existing direct-store item may belong to a previous capture. Leave
@@ -102,8 +104,10 @@ pub(super) fn capture(
         (_, false) => return Err("pendingTransfer"),
         _ => return Err("settings"),
     }
-    let hold = if high_res { Duration::from_millis(80) } else { Duration::ZERO };
-    press_shutter(camera, deadline, hold)?;
+    // Hold the shutter briefly before releasing: in live view, an immediate
+    // release can arrive before the camera registers the press.
+    let _ = high_res;
+    press_shutter(camera, deadline, Duration::from_millis(120))?;
     // Each file is announced separately. High Res can add a JPEG and an
     // ORI reference. Retain the ORF from either shooting mode.
     for _ in 0..3 {
@@ -111,9 +115,10 @@ pub(super) fn capture(
         wait_for_item(camera, deadline).map_err(|_| "noRaw")?;
         let data = camera.data(ITEM_INFO, &[], 256).map_err(|_| "uncertain")?;
         let item = DirectItem::parse(&data).ok_or("uncertain")?;
-        let raw = read_item(camera, &item, report)?;
+        let target = matches!(item.file, CaptureFile::Raw).then_some(&mut *output);
+        let written = read_item(camera, &item, target, report)?;
         if matches!(item.file, CaptureFile::Raw) {
-            return Ok(raw);
+            return Ok(written);
         }
     }
     Err("noRaw")
@@ -236,10 +241,12 @@ mod tests {
             session_open: false,
         };
         let progress = std::cell::RefCell::new(Vec::new());
+        let mut raw = Vec::new();
         assert_eq!(
-            capture(&mut camera, high_res, &|event| progress.borrow_mut().push(event)).unwrap(),
-            b"raw"
+            capture(&mut camera, high_res, &mut raw, &|event| progress.borrow_mut().push(event)).unwrap(),
+            3
         );
+        assert_eq!(raw, b"raw");
         let files: Vec<_> = progress
             .into_inner()
             .into_iter()

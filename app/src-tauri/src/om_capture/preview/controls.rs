@@ -91,10 +91,17 @@ pub(super) fn magnify_point(x: f64, y: f64) -> u32 {
 
 pub(super) type ControlResult = Result<Option<PreviewFocusFrame>, &'static str>;
 
+#[derive(Default)]
+pub(super) struct FocusCache {
+    grid: Option<Vec<u8>>,
+    choices: Option<Vec<u32>>,
+}
+
 pub(super) fn run(
     camera: &mut Camera,
     command: PreviewControl,
     magnified: &mut bool,
+    cache: &mut FocusCache,
 ) -> io::Result<ControlResult> {
     camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
     match command {
@@ -121,25 +128,43 @@ pub(super) fn run(
             *magnified = false;
             Ok(Ok(None))
         }
-        PreviewControl::Focus { x, y } => focus(camera, x, y, *magnified),
+        PreviewControl::Focus { x, y } => focus(camera, x, y, *magnified, cache),
         _ => Ok(Ok(None)),
     }
 }
 
-fn focus(camera: &mut Camera, x: f64, y: f64, magnified: bool) -> io::Result<ControlResult> {
+fn focus(
+    camera: &mut Camera,
+    x: f64,
+    y: f64,
+    magnified: bool,
+    cache: &mut FocusCache,
+) -> io::Result<ControlResult> {
     let mut target = None;
     if !magnified {
-        let mut grid = Vec::new();
-        if camera.operation(0x94c4, &[], &mut grid, 64 * 1024)? != OK {
-            return Ok(Err("target"));
+        if cache.grid.is_none() {
+            let mut grid = Vec::new();
+            if camera.operation(0x94c4, &[], &mut grid, 64 * 1024)? != OK {
+                return Ok(Err("target"));
+            }
+            cache.grid = Some(grid);
         }
-        let mut descriptor = Vec::new();
-        if camera.operation(0x1014, &[0xd051], &mut descriptor, 4096)? != OK {
-            return Ok(Err("target"));
+        if cache.choices.is_none() {
+            let mut descriptor = Vec::new();
+            if camera.operation(0x1014, &[0xd051], &mut descriptor, 4096)? != OK {
+                return Ok(Err("target"));
+            }
+            let Some(setting) = parse_descriptor(&descriptor, 0xd051, 4) else {
+                return Ok(Err("target"));
+            };
+            cache.choices = Some(setting.choices);
         }
-        let Some((id, frame)) = parse_descriptor(&descriptor, 0xd051, 4)
-            .and_then(|setting| focus_target(&grid, &setting.choices, x, y))
-        else {
+        let Some((id, frame)) = focus_target(
+            cache.grid.as_deref().unwrap(),
+            cache.choices.as_deref().unwrap(),
+            x,
+            y,
+        ) else {
             return Ok(Err("target"));
         };
         if STOP.load(Ordering::Acquire) {
@@ -184,18 +209,37 @@ impl AutofocusPress<'_> {
         if write_property(camera, 0xd0c4, 1)? != OK {
             return Ok(false);
         }
-        while !STOP.load(Ordering::Acquire) && Instant::now() < camera.commands.deadline {
-            let Some(body) = event(camera)? else {
-                std::thread::sleep(Duration::from_millis(20));
-                continue;
-            };
-            let code = body.get(..2);
-            let expected = if magnified { 0xc103u16 } else { 0xc111u16 };
-            if code == Some(&expected.to_le_bytes()) && body.get(6..10) == Some(&[1, 0, 0, 0]) {
-                return Ok(true);
+        let expected = if magnified { 0xc103u16 } else { 0xc111u16 };
+        let previous_idle = camera.events.idle_timeout;
+        camera.events.deadline = camera.commands.deadline;
+        camera.events.idle_timeout = Duration::from_millis(50);
+        let result = loop {
+            if STOP.load(Ordering::Acquire) || Instant::now() >= camera.commands.deadline {
+                break Ok(false);
             }
-        }
-        Ok(false)
+            match camera.events.packet_with_limit(1024) {
+                Ok((8, body)) => {
+                    if body.get(..2) == Some(&expected.to_le_bytes())
+                        && body.get(6..10) == Some(&[1, 0, 0, 0])
+                    {
+                        break Ok(true);
+                    }
+                }
+                Ok((13, data)) if data.is_empty() => camera.events.send(14, &[])?,
+                Ok(_) => break Err(super::protocol()),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error) => break Err(error),
+            }
+        };
+        camera.events.idle_timeout = previous_idle;
+        result
     }
 
     fn release(&mut self) -> io::Result<()> {

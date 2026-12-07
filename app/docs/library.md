@@ -179,11 +179,12 @@ folder on a local drive.
    The camera determines which values can be changed in its current mode.
    Immage reads the settings again after a change. Use **Read camera exposure**
    after changing settings on the camera. During live view, reading or
-   changing a camera setting briefly pauses the feed and keeps the last frame
-   visible. Immage resumes live view automatically when the camera is ready.
+   changing a camera setting keeps the live-view session open and holds the last
+   frame visible until the camera replies.
 5. Click **Take photo** at the bottom of the panel and keep Immage open
-   until the result appears. If live view is running, Immage pauses it,
-   keeps the last frame visible, and resumes it after capture.
+   until the result appears. If live view is running, Immage shoots within the
+   active live-view session, keeps the last frame visible during transfer, and
+   resumes the feed right after capture.
 
 The activity bar at the lower left of the viewer shows when Immage is
 waiting for the camera, transferring a file, or saving the photo. Immage
