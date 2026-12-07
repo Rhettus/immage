@@ -4,12 +4,37 @@
 // global HSL / Color -> Custom tab picking, Hue/Saturation/Lightness/Uniformity
 // and Color range controls, Range overlay eye toggle (yellow mask-tint canvas),
 // second color chip add/select/remove, Masks -> HSL -> Custom picking inside a
-// mask, and reset/cleanup back to the baseline photo.
+// mask, the tab's slider layout inside the panel (Issue #113), and reset/cleanup
+// back to the baseline photo.
 import assert from 'node:assert/strict';
 import { click, inspect, openTool, rangeSelector, reveal } from '../support/controls.mjs';
 import { openMaskGroup, panel, textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto, settledReset } from './smoke.mjs';
+
+// Issue #113: every Custom tab slider has its label over a full-width track,
+// and labels, tracks and values keep inside the padding of the section around them
+async function assertCustomLayout(t, scope) {
+  const bad = await t.driver.observe((s) => {
+    const box = document.querySelector(`${s} .custom-hsl`)?.closest('section');
+    if (!box) return ['no section around the Custom tab'];
+    const r0 = box.getBoundingClientRect(), cs = getComputedStyle(box);
+    const left = r0.left + parseFloat(cs.paddingLeft), right = r0.right - parseFloat(cs.paddingRight);
+    const out = [];
+    if (left - r0.left < 8 || r0.right - right < 8) out.push(`section padding ${cs.paddingLeft} / ${cs.paddingRight}`);
+    for (const el of document.querySelectorAll(`${s} .custom-hsl .slider`)) {
+      const id = el.dataset.controlId;
+      if (el.classList.contains('compact')) out.push(`${id} is a one-row slider`);
+      for (const part of el.querySelectorAll('label, .value, input[type=range]')) {
+        const r = part.getBoundingClientRect();
+        if (r.left < left - 1 || r.right > right + 1)
+          out.push(`${id} ${part.tagName.toLowerCase()} ${Math.round(r.left)}-${Math.round(r.right)} outside ${Math.round(left)}-${Math.round(right)}`);
+      }
+    }
+    return out;
+  }, scope);
+  assert.deepEqual(bad, [], 'Custom tab sliders are aligned inside the panel');
+}
 
 const ADJUST_IDS = [
   'custom_hsl_hue',
@@ -189,6 +214,7 @@ export async function hslCustom(t) {
   assert(await t.driver.observe(s => document.querySelector(`${s} .custom-hsl-chip:nth-child(1) .custom-hsl-chip-pick`)?.getAttribute('aria-pressed') === 'true', hsl), 'first chip selected');
   assert(await t.driver.observe(s => document.querySelector(`${s} .custom-hsl-reset`)?.disabled === true, hsl), 'Reset disabled before adjusting sliders');
   await assertCustomControlsRendered(t, hsl);
+  await assertCustomLayout(t, hsl);
   await t.evidence('hsl-custom-picked');
 
   // 3. Adjust Hue, Saturation, Lightness, Uniformity and toggle Range overlay eye
@@ -269,6 +295,7 @@ export async function hslCustom(t) {
   await until(async () => await t.driver.observe(chipCount, maskHsl) === 1, 'mask Custom HSL chip appears');
   assert.equal(await t.driver.observe(badgeText, maskHsl), '1', 'mask Custom tab badge shows 1');
   await assertCustomControlsRendered(t, maskHsl);
+  await assertCustomLayout(t, maskHsl);
 
   await setNumericValue(t, maskHsl, 'custom_hsl_saturation', 35);
   await until(() => t.driver.observe(s => !!document.querySelector(`${s} .custom-hsl-chip:nth-child(1) .custom-hsl-mod`), maskHsl), 'mask chip modified dot');

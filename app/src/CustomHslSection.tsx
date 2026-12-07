@@ -143,6 +143,9 @@ export function CustomHslSection({
   onRangeHover: (on: boolean) => void;
   renderSlider: (c: Control, value: number, onChange: (v: number) => void) => React.ReactNode;
 }) {
+  // every slider here takes the label-over-track layout, so the long range
+  // labels and their translations line up with the short ones
+  const slider = (c: Control, value: number, change: (v: number) => void) => renderSlider({ ...c, wide: true }, value, change);
   const safeIndex = colors.length ? Math.min(Math.max(0, activeIndex), colors.length - 1) : 0;
   const activeColor = colors[safeIndex] ?? null;
 
@@ -218,19 +221,19 @@ export function CustomHslSection({
                 <span>{t("fields.customHsl.resetColor")}</span>
               </button>
             </div>
-            {renderSlider({
+            {slider({
               id: "custom_hsl_hue", label: t("fields.customHsl.hue"),
               min: -100, max: 100, step: 1, neutral: 0, format: signedInt,
             }, activeColor.hue, (v) => updateAt(safeIndex, { hue: v }))}
-            {renderSlider({
+            {slider({
               id: "custom_hsl_saturation", label: t("fields.customHsl.saturation"),
               min: -100, max: 100, step: 1, neutral: 0, format: signedInt,
             }, activeColor.saturation, (v) => updateAt(safeIndex, { saturation: v }))}
-            {renderSlider({
+            {slider({
               id: "custom_hsl_lightness", label: t("fields.customHsl.lightness"),
               min: -100, max: 100, step: 1, neutral: 0, format: signedInt,
             }, activeColor.lightness, (v) => updateAt(safeIndex, { lightness: v }))}
-            {renderSlider({
+            {slider({
               id: "custom_hsl_uniformity", label: t("fields.customHsl.uniformity"),
               min: 0, max: 100, step: 1, neutral: 0, format: plainInt,
             }, activeColor.uniformity, (v) => updateAt(safeIndex, { uniformity: v }))}
@@ -242,7 +245,7 @@ export function CustomHslSection({
             allowOff={false}
             disabled={disabled}
             picking={picking === "repick"}
-            renderSlider={renderSlider}
+            renderSlider={slider}
             onChange={(next) => updateAt(safeIndex, { range: (next[0] ?? null) as unknown as Value })}
             onPick={(on) => onPick(on ? "repick" : null)}
             previewPinned={rangePreviewPinned}

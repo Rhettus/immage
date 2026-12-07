@@ -394,22 +394,24 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
             </div>
           )}
           {customTab && customHsl && (
-            <CustomHslSection
-              colors={customHsl.colors}
-              activeIndex={customHsl.activeIndex}
-              disabled={disabled}
-              picking={customHsl.picking}
-              rangePreviewPinned={customHsl.rangePreviewPinned}
-              onSelectIndex={customHsl.onSelectIndex}
-              onChange={customHsl.onChange}
-              onPick={customHsl.onPick}
-              onPreviewToggle={customHsl.onPreviewToggle}
-              onRangeHover={customHsl.onRangeHover}
-              renderSlider={(c, v, onChangeValue) => (
-                <Slider key={c.id} control={c} value={v} neutral={c.neutral ?? 0} disabled={disabled}
-                        values={values} onChange={onChangeValue} />
-              )}
-            />
+            <section>
+              <CustomHslSection
+                colors={customHsl.colors}
+                activeIndex={customHsl.activeIndex}
+                disabled={disabled}
+                picking={customHsl.picking}
+                rangePreviewPinned={customHsl.rangePreviewPinned}
+                onSelectIndex={customHsl.onSelectIndex}
+                onChange={customHsl.onChange}
+                onPick={customHsl.onPick}
+                onPreviewToggle={customHsl.onPreviewToggle}
+                onRangeHover={customHsl.onRangeHover}
+                renderSlider={(c, v, onChangeValue) => (
+                  <Slider key={c.id} control={c} value={v} neutral={c.neutral ?? 0} disabled={disabled}
+                          values={values} onChange={onChangeValue} />
+                )}
+              />
+            </section>
           )}
           {p.presets && (
             <PresetRow presets={p.presets} disabled={disabled} onApply={onChangeMany} onPreview={onPreview}
