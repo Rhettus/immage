@@ -443,6 +443,16 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 .segmented button:disabled { color: var(--text-3); cursor: default; }
 .segmented.small button { padding: 2px 6px; font-size: var(--fs-micro); }
 .tabs { margin: 4px 16px 4px; }
+.segmented.tabs { flex-wrap: wrap; }
+.segmented.tabs button {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
 
 /* sliders: label left, value right, a thin rounded track below */
 .slider {
@@ -1756,18 +1766,18 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* the Parametric component: darktable's channel tabs and gradient slider */
 .parametric { margin: 4px 0 6px; }
-.pm-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
-.pm-tabs { display: flex; flex: 1; gap: 2px; min-width: 0; }
+.pm-head { display: flex; align-items: flex-start; gap: 4px; margin-block-end: 4px; }
+.pm-tabs { display: flex; flex: 1; flex-wrap: wrap; gap: 2px; min-width: 0; }
 .pm-tabs button {
-  flex: 1; min-width: 0; padding: 3px 0; border: none; border-radius: 5px; background: none;
-  color: var(--text-2); font: inherit; font-size: var(--fs-small); cursor: pointer;
+  flex: 1 0 auto; min-width: 0; padding: 3px 6px; border: none; border-radius: 5px; background: none;
+  color: var(--text-2); font: inherit; font-size: var(--fs-small); white-space: nowrap; cursor: pointer;
 }
 .pm-tabs button:hover { background: var(--hover); }
 .pm-tabs button.on { background: var(--inset); color: var(--text); }
 /* a channel that narrows the mask, as darktable marks its tab */
 .pm-tabs button.changed { text-decoration: underline; text-underline-offset: 3px; }
 .pm-tool {
-  display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: none; border-radius: 6px;
+  flex: none; display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: none; border-radius: 6px;
   background: none; color: var(--text-2); cursor: pointer;
 }
 .pm-tool:hover { background: var(--hover); color: var(--text); }

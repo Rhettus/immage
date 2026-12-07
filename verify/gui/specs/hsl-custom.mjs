@@ -14,9 +14,42 @@ import { settledPhoto, settledReset } from './smoke.mjs';
 
 const meanError = (a, b) => { let e = 0; for (let i = 0; i < a.rgba.length; i++) e += Math.abs(a.rgba[i] - b.rgba[i]); return e / a.rgba.length; };
 
+// Issue #113: tab bars wrap cleanly without overflowing or overlapping their buttons
+async function assertTabRowLayout(t, containerSelector, label) {
+  const bad = await t.driver.observe((sel) => {
+    const box = document.querySelector(sel);
+    if (!box) return [`missing ${sel}`];
+    const r0 = box.getBoundingClientRect();
+    const buttons = [...box.querySelectorAll('button')];
+    if (!buttons.length) return [`no buttons in ${sel}`];
+    const rects = buttons.map((b) => ({
+      text: b.textContent.trim(),
+      r: b.getBoundingClientRect(),
+      overflow: b.scrollWidth - b.clientWidth,
+    }));
+    const out = [];
+    for (const { text, r, overflow } of rects) {
+      if (r.left < r0.left - 1 || r.right > r0.right + 1 || r.top < r0.top - 1 || r.bottom > r0.bottom + 1)
+        out.push(`${JSON.stringify(text)} outside container (${Math.round(r.left)}..${Math.round(r.right)} vs ${Math.round(r0.left)}..${Math.round(r0.right)})`);
+      if (overflow > 1)
+        out.push(`${JSON.stringify(text)} text overflows button by ${Math.round(overflow)}px`);
+    }
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i].r, b = rects[j].r;
+        if (a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1)
+          out.push(`${JSON.stringify(rects[i].text)} overlaps ${JSON.stringify(rects[j].text)}`);
+      }
+    }
+    return out;
+  }, containerSelector);
+  assert.deepEqual(bad, [], `${label} fit without overflow or overlap`);
+}
+
 // Issue #113: every Custom tab slider has its label over a full-width track,
 // and labels, tracks and values keep inside the padding of the section around them
 async function assertCustomLayout(t, scope) {
+  await assertTabRowLayout(t, `${scope} .segmented.tabs`, 'HSL tabs');
   const bad = await t.driver.observe((s) => {
     const box = document.querySelector(`${s} .custom-hsl`)?.closest('section');
     if (!box) return ['no section around the Custom tab'];
@@ -218,6 +251,15 @@ export async function hslCustom(t) {
   await assertCustomControlsRendered(t, hsl);
   await assertCustomLayout(t, hsl);
   await t.evidence('hsl-custom-picked');
+
+  // Issue #113: Color range -> Custom (ParametricEditor) channel tabs fit without overlapping
+  await textButton(t, `${hsl} .seg.heal-mode`, 'Custom');
+  await until(() => t.driver.observe(s => !!document.querySelector(`${s} .pm-tabs`), hsl), 'Parametric channel tabs rendered');
+  await assertTabRowLayout(t, `${hsl} .pm-tabs`, 'Parametric channel tabs');
+  await reveal(t, `${hsl} .segmented.tabs button:first-child`);
+  await t.evidence('hsl-custom-parametric');
+  await textButton(t, `${hsl} .seg.heal-mode`, 'Color');
+  await until(() => t.driver.observe(s => !document.querySelector(`${s} .pm-tabs`), hsl), 'Color range sliders restored');
 
   // 3. Adjust Hue, Saturation, Lightness, Uniformity and toggle Range overlay eye
   const targets = {

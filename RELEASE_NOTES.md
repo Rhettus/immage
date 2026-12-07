@@ -115,6 +115,8 @@ Bug fixes
 - **Export:** The option to show exported files displays your platform’s file
   manager name.
 - Long Metadata labels wrap and leave room for EXIF values to stay readable.
+- Parametric channel tabs and HSL tab bars wrap cleanly instead of overlapping
+  or overflowing in narrower sidebars and longer translations.
 - Updated the darktable engine to development revision `b06f8befde`.
   It fixes brighter output on some Bayer photos after AI Denoise and improves
   OpenCL stability and consistency with CPU rendering. Film Simulation lists
