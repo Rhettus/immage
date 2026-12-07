@@ -69,10 +69,10 @@ first, then puts every module back in darktable's default order for the photo.
 If darktable cannot use an order, the dialog says so and shows the current
 order again.
 
-## Hiding modules
+## Hiding, pinning, and workspace presets
 
 **Preferences > Modules > Advanced modules** lists every Advanced module by
-group, each with a switch. Turn one off to hide it: it leaves Add module, the
+group, each with a switch and a pin button. Turn one off to hide it: it leaves Add module, the
 module search and the tone mapper switch, so the lists you use hold only what you
 want. A filter box narrows the list by name, **Show all** and **Hide all** act on
 one group, and **Essentials only** hides every module without a Simple equivalent
@@ -81,6 +81,12 @@ and texture tools, color balance rgb, the curves, denoise, lens correction, rota
 and perspective, vignetting, grain and the color profiles). A module that appears
 in two groups, such as color balance rgb in Basic and Color Grading, hides in
 each group on its own.
+
+**Pinning a module:** Click the pin button beside a module in Preferences or select **Always show in Advanced** in a card's **...** menu. Pinned cards stay visible in their group on every applicable photo even when disabled and unedited, folded until you adjust or enable them. Pinned cards show a small pin icon in their header, which you can click to unpin.
+
+**Workspace presets:** Save, switch, rename, and delete custom layouts using named presets. Built-in presets include **All modules** and **Essentials**. Manage presets from the **Module layout presets** button beside **Module order** in Advanced mode or from **Preferences > Modules > Advanced modules**.
+
+**Expanded groups:** Expanded adjustment groups are remembered across sessions.
 
 Hiding never takes away an edit. A photo that uses a hidden module (it is on,
 in its history, or was added) still shows its card, with a small **hidden** tag
@@ -117,7 +123,7 @@ The Basic group has darktable's **exposure** module. Its card has:
   photo and leaves it on. These defaults can differ from how a new photo
   opens, since Immage's new-photo settings are not darktable's.
 - A header you click to fold the card. The card opens unfolded when this photo
-  has edited exposure.
+  has edited exposure, or if its group was expanded in a previous session.
 - The module's settings. **Mode** is Manual or Automatic. In Manual, you see
   **Compensate camera exposure** and **Exposure** (in EV). In Automatic, you see
   **Percentile** and **Target level**. **Black level correction** is always

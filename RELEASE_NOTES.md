@@ -29,7 +29,7 @@ Improvements
   captures in the main photo area, hold them on screen, or open them in the
   editor or directly in the Negative workflow for film scans. Save a film
   base with a named session and reuse it when converting later frames.
-- **Export destinations:** Use the Folder dropdown to save beside each original
+- **Advanced mode visibility and presets:** Persistent custom module visibility presets (built-in All modules and Essentials plus saved custom presets), pinning modules so their cards stay visible on every photo, quick switching from the Advanced mode header or Preferences > Modules > Advanced modules, and remembering expanded adjustment groups across sessions.
   or to a chosen folder, with a subfolder option for either destination.
   Existing presets keep their saved destinations and subfolder patterns.
 - **Clipping warnings:** Right-click either histogram triangle to switch

@@ -10,12 +10,16 @@ import { waitSetting } from '../support/settings.mjs';
 
 const MODE = 'immage.editMode';
 const HIDDEN = 'immage.hiddenModules';
+const PINNED = 'immage.pinnedModules';
+const PRESETS = 'immage.advancedModulePresets';
 const BOX = '.advanced-search input';
 const FOLD = 'button.module-prefs-fold[aria-controls="module-prefs-advanced"]';
 const ESCAPE = '';
 
 const list = v => { try { const l = JSON.parse(v ?? '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
 const hiddenNow = (t, ok, label) => waitSetting(t, HIDDEN, v => ok(list(v)), label).then(list);
+const pinnedNow = (t, ok, label) => waitSetting(t, PINNED, v => ok(list(v)), label).then(list);
+const presetsNow = (t, ok, label) => waitSetting(t, PRESETS, v => ok(list(v)), label).then(list);
 
 // Preferences > Modules with the Advanced modules fold open and the filter empty
 async function openModules(t) {
@@ -148,6 +152,55 @@ export async function advancedHidden(t) {
     await hiddenNow(t, l => !l.includes('detail:lowpass') && l.includes('effects:bloom'), 'Detail shown, Effects still hidden');
     assert((await hits(t, 'lowpass')).some(h => h.op === 'lowpass'), 'lowpass is found again after Show all');
     assert(!(await hits(t, 'bloom')).some(h => h.op === 'bloom'), 'bloom stays hidden: Show all acts on one group');
+
+    // 5. Pin Local contrast in Basic, save as a custom preset, switch to All modules, then restore the custom preset
+    await openModules(t);
+    await filter(t, 'local contrast');
+    await click(t, '#module-prefs-advanced [data-pref-label="Local contrast"] button.module-pref-pin');
+    await closePrefs(t);
+    await pinnedNow(t, l => l.includes('basic:bilat'), 'basic:bilat pinned');
+    await panel(t, 'basic');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-panel-id="basic"] [data-module="bilat#0"]')), 'pinned Local contrast card shown in Basic');
+    await t.evidence('advanced-pinned-card');
+
+    // Save current layout (Detail shown, Effects hidden, Local contrast pinned) as "My Layout"
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('.advanced-preset-menu')), 'preset menu open');
+    await click(t, '[data-advanced-preset-action="save"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('.advanced-preset-save input')), 'preset name input');
+    await t.driver.keys(...'My Layout');
+    await click(t, '.advanced-preset-save button.primary');
+    const savedPresets = await presetsNow(t, l => l.some(p => p.name === 'My Layout'), 'My Layout preset saved');
+    const saved = savedPresets.find(p => p.name === 'My Layout');
+    assert(saved && saved.pinned.includes('basic:bilat') && saved.hidden.includes('effects:bloom'), `saved preset holds pinned + hidden: ${JSON.stringify(saved)}`);
+
+    // Switch to All modules: pinned card disappears and hidden modules return
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-advanced-preset="all"]')), 'All modules option');
+    await click(t, '[data-advanced-preset="all"]');
+    await hiddenNow(t, l => l.length === 0, 'All modules clears hidden');
+    await pinnedNow(t, l => l.length === 0, 'All modules clears pinned');
+    await until(() => t.driver.observe(() => !document.querySelector('[data-panel-id="basic"] [data-module="bilat#0"]')), 'unpinned Local contrast card gone under All modules');
+
+    // Switch back to My Layout: pinned card and hidden modules come back immediately
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(id => !!document.querySelector(`[data-advanced-preset="${id}"]`), saved.id), 'My Layout preset listed');
+    await click(t, `[data-advanced-preset="${saved.id}"]`);
+    await pinnedNow(t, l => l.includes('basic:bilat'), 'My Layout restores pinned');
+    await hiddenNow(t, l => l.includes('effects:bloom'), 'My Layout restores hidden');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-panel-id="basic"] [data-module="bilat#0"]')), 'pinned Local contrast card restored by preset');
+    await t.evidence('advanced-preset-restored');
+
+    // Delete the custom preset and restore All modules
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-advanced-preset-action="delete"]')), 'Delete preset action');
+    await click(t, '[data-advanced-preset-action="delete"]');
+    await presetsNow(t, l => !l.some(p => p.id === saved.id), 'My Layout preset deleted');
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-advanced-preset="all"]')), 'All modules option for cleanup');
+    await click(t, '[data-advanced-preset="all"]');
+    await hiddenNow(t, l => l.length === 0, 'hidden cleared');
+    await pinnedNow(t, l => l.length === 0, 'pinned cleared');
   } finally {
     try {
       // leave nothing hidden, as the profile started

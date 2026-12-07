@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import { PipetteIcon } from "./icons";
-import { RotateCcw } from "lucide-react";
+import { Pin, RotateCcw } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { InstanceMenu, type InstanceChoice } from "./InstanceMenu";
 import { PresetMenu } from "./PresetMenu";
@@ -96,10 +96,13 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 // `siblings` is how many instances of the module the group shows, `index`
 // this one's place among them (pipe order); `fresh`, a card just added;
 // `focus`, a number that changes each time the module search picks the card
-export function ModuleCard({ hidden, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn }: {
+export function ModuleCard({ hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
+  // pinned in Advanced mode: always shown on every applicable photo
+  pinned?: boolean;
+  onTogglePin?: () => void;
   // mask cards have a smaller instance action menu
   maskOwned?: boolean;
   // a Simple mask adjustment also writes this module instance
@@ -235,6 +238,12 @@ export function ModuleCard({ hidden, maskOwned = false, simple = false, blockEna
           <FamilySwitch label={family.label} current={instance.op} options={family.options} onPick={family.onPick} />
         </span>}
         {hidden && <span className="module-card-tag" title={tr("fields.module.hiddenHint")}>{tr("fields.module.hidden")}</span>}
+        {pinned && onTogglePin && (
+          <button type="button" className="module-card-pin" title={tr("modules.unpin")} aria-label={tr("modules.unpin")}
+                  onClick={(e) => { e.stopPropagation(); onTogglePin(); }}>
+            <Pin size={12} strokeWidth={1.8} />
+          </button>
+        )}
         {(simple || (siblings > 1 && instance.priority === 0)) && <span className="module-card-tag" title={tr("fields.module.simpleHint")}>{tr("fields.module.simple")}</span>}
         {!schema.flags.hidden && <PresetMenu name={name} load={loadPresets} importPreset={importPreset} onPick={(n) => { setFold(true); onPreset(n); }} />}
         <button className="module-card-reset" title={tr("fields.module.resetHint")} aria-label={tr("fields.module.reset", { name })}
@@ -244,7 +253,8 @@ export function ModuleCard({ hidden, maskOwned = false, simple = false, blockEna
         <InstanceMenu name={name} oneInstance={!!schema.flags.one_instance} first={instance.priority === 0}
                       canUp={index > 0} canDown={index < siblings - 1}
                       maskOwned={maskOwned}
-                      onPick={(c) => { if (c === "rename") { ended.current = false; setRenaming(true); } else onInstance(c); }} />
+                      pinned={pinned}
+                      onPick={(c) => { if (c === "rename") { ended.current = false; setRenaming(true); } else if (c === "pin") onTogglePin?.(); else onInstance(c); }} />
         <Chevron open={open} />
       </div>
       <Collapse open={open}>

@@ -690,10 +690,7 @@ beside each tool's name in the panels; its **Set as default** writes the
 choice here (see [darktable modules](darktable.md)). Existing mask adjustments keep their modules;
 unused tools and new masks take these choices.
 
-A third **Advanced modules** section chooses which darktable modules Advanced
-editing mode offers in Add module, the module search and the tone mapper switch,
-with a switch per module, a filter, Show all and Hide all per group, and
-**Essentials only**. A photo that uses a hidden module still shows its card. See
+A third **Advanced modules** section configures hidden modules, per-module **Pin** buttons to keep modules always visible in Advanced mode, and **Workspace presets** (built-in All modules and Essentials plus named custom presets: Save as, Update, Rename, Delete). A photo that uses a hidden module still shows its card. See
 [Advanced mode](advanced-mode.md#hiding-modules).
 
 The Advanced modules section also has the **3D LUT folder**: where the LUT 3D

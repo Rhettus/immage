@@ -801,7 +801,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefCard>
               </>
             )}
-            {tab === "modules" && <ModulePrefs focusMode={focusMode} />}
+            {tab === "modules" && <ModulePrefs focusMode={focusMode} initialFold={card === "advanced-modules" ? "advanced" : undefined} />}
             {tab === "immich" && <ImmichPrefs />}
             {tab === "morfphoto" && <MorfPhotoPrefs />}
             {tab === "tethering" && <TetheringPrefs enabled={tethering} onEnabled={onTethering} camera={omCamera} />}

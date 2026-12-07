@@ -3261,6 +3261,17 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .module-prefs-tools { display: flex; gap: 8px; margin: 0 0 12px; }
 .module-prefs-tools .field { flex: 1; min-width: 0; }
 .module-prefs-bulk { display: flex; gap: 8px; justify-content: flex-end; }
+.module-prefs-preset-controls { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; min-width: 0; }
+.module-prefs-preset-controls .field { width: 100%; min-width: 180px; }
+.module-prefs-preset-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.module-prefs-preset-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.module-prefs-preset-form .field { flex: 1 1 140px; min-width: 120px; }
+.module-pref-controls { display: flex; align-items: center; gap: 8px; }
+.module-pref-pin { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 5px; border: 1px solid transparent; background: transparent; color: var(--text-3); cursor: pointer; }
+.module-pref-pin:hover { color: var(--text); background: var(--inset); }
+.module-pref-pin.active { color: var(--accent); background: var(--inset); border-color: var(--accent); }
+.module-card-pin { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--accent); cursor: pointer; flex: none; }
+.module-card-pin:hover { background: var(--inset); }
 .module-card-body .color-pick:disabled { opacity: 0.4; cursor: default; }
 /* the patch grid of the color look up table card (ModulePatches) */
 .module-card-curve .patches-area { display: block; width: 100%; max-width: 260px; margin: 6px auto; cursor: pointer; user-select: none; }
@@ -3430,6 +3441,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .advanced-search { display: flex; align-items: center; gap: 6px; }
 .advanced-search .field { flex: 1; min-width: 0; width: auto; }
 .advanced-search .tool:disabled { opacity: 0.4; cursor: default; }
+.advanced-preset-wrap { position: relative; flex: none; }
+.advanced-preset-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 25; min-width: 210px; max-width: 260px; }
+.advanced-preset-save { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; }
+.advanced-preset-save .field { width: 100%; box-sizing: border-box; }
+.advanced-preset-save-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .modal.module-order { width: min(420px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 80px)); outline: none; }
 .module-order .modal-body { min-height: 0; }
 .module-order .hint { margin: 2px 0 10px; }

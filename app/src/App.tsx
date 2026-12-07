@@ -412,7 +412,21 @@ export default function App() {
                                            known: Known[] } | null>(null);
   const readingRef = useRef(reading);
   readingRef.current = reading;
-  const [openPanels, setOpenPanels] = useState<Set<string>>(new Set(["basic"]));
+  const [openPanels, setOpenPanels] = useState<Set<string>>(() => {
+    try {
+      const raw = settings.get("immage.openPanels");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return new Set(parsed.filter((k): k is string => typeof k === "string" && !!k));
+      }
+    } catch { /* default */ }
+    return new Set(["basic"]);
+  });
+  const openPanelsInit = useRef(false);
+  useEffect(() => {
+    if (!openPanelsInit.current) { openPanelsInit.current = true; return; }
+    try { settings.set("immage.openPanels", JSON.stringify([...openPanels].sort())); } catch { /* not kept */ }
+  }, [openPanels]);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const setLayout = (f: (l: Layout) => Layout) =>
     setLayoutState((l) => { const n = f(l); saveLayout(n); return n; });
@@ -9491,6 +9505,7 @@ export default function App() {
           )}
           {rightMode === "adjust" && !cropping && editMode === "advanced" && (
             <AdvancedSearch photo={!!current} onPick={searchPick} onOrder={() => setOrderOpen(true)}
+                            onCustomize={() => { setPrefsCard("advanced-modules"); setPrefsOpen("modules"); }}
                             applicable={(op) => {
                               if (TONE_MAPPER_OPS.has(op) && !session.current?.toneMappable) return false;
                               const i = session.current?.instances.find((x) => x.op === op && x.priority === 0);

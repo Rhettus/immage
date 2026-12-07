@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { LayoutList } from "lucide-react";
 import { Chevron, Collapse } from "./Collapse";
 import { commands, type ModuleSchema } from "./commands";
 import { ModuleCard } from "./ModuleCard";
@@ -17,7 +18,25 @@ import { useDismiss } from "./MasksPanel";
 import { AddModuleMenu } from "./AddModuleMenu";
 import { GRAPHS } from "./graphMaps";
 import { MAX_NODES } from "./tonecurve";
-import { isHidden, loadHiddenModules, visibleLayouts } from "./hiddenModules";
+import {
+  BUILTIN_PRESET_ALL,
+  BUILTIN_PRESET_ESSENTIALS,
+  applyAdvancedPreset,
+  deleteAdvancedPreset,
+  getModuleVisibilityRevision,
+  isHidden,
+  isPinned,
+  isPresetModified,
+  loadActiveAdvancedPresetId,
+  loadAdvancedPresets,
+  loadHiddenModules,
+  loadPinnedModules,
+  saveAdvancedPreset,
+  subscribeModuleVisibility,
+  togglePinnedModule,
+  updateAdvancedPreset,
+  visibleLayouts,
+} from "./hiddenModules";
 import type { ImageEntry } from "./library";
 import { t } from "./i18n";
 import { ModuleOrderIcon } from "./icons";
@@ -28,14 +47,124 @@ import { presetLabel } from "./presetName";
 // holding darktable's modules as cards
 export const TECHNICAL_ID = "technical";
 
+const useModuleVisibility = () => useSyncExternalStore(subscribeModuleVisibility, getModuleVisibilityRevision);
+
+function presetDisplayName(id: string, name: string) {
+  if (id === BUILTIN_PRESET_ALL) return t("modules.presets.all");
+  if (id === BUILTIN_PRESET_ESSENTIALS) return t("modules.presets.essentials");
+  return name;
+}
+
+function AdvancedPresetMenu({ onCustomize }: { onCustomize?: () => void }) {
+  useModuleVisibility();
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(open, () => { setOpen(false); setSaving(false); setName(""); }, box);
+  const hidden = loadHiddenModules();
+  const pinned = loadPinnedModules();
+  const presets = loadAdvancedPresets(LAYOUTS);
+  const activeId = loadActiveAdvancedPresetId();
+  const activePreset = presets.find((p) => p.id === activeId) ?? null;
+  const modified = activePreset ? isPresetModified(activePreset, hidden, pinned) : false;
+  const activeLabel = activePreset
+    ? (modified ? t("modules.presets.modified", { name: presetDisplayName(activePreset.id, activePreset.name) })
+                : presetDisplayName(activePreset.id, activePreset.name))
+    : t("modules.presets.custom");
+  const commitSave = () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    saveAdvancedPreset(trimmed, hidden, pinned);
+    setSaving(false);
+    setName("");
+    setOpen(false);
+  };
+  return (
+    <div className="advanced-preset-wrap" ref={box}>
+      <button type="button" className={`tool${open ? " on" : ""}`} data-action="advanced-presets"
+              aria-haspopup="menu" aria-expanded={open}
+              title={`${t("fields.advanced.presets")}: ${activeLabel}`}
+              aria-label={t("fields.advanced.presets")}
+              onClick={() => { setOpen((v) => !v); setSaving(false); setName(""); }}>
+        <LayoutList size={15} strokeWidth={1.8} />
+      </button>
+      {open && (
+        <div className="context-menu module-menu advanced-preset-menu" role="menu">
+          <div className="menu-label">{activeLabel}</div>
+          {presets.map((p) => {
+            const label = presetDisplayName(p.id, p.name);
+            const selected = activePreset?.id === p.id;
+            return (
+              <button key={p.id} type="button" role="menuitemradio" aria-checked={selected && !modified}
+                      data-advanced-preset={p.id}
+                      onClick={() => { applyAdvancedPreset(p.id, LAYOUTS); setOpen(false); }}>
+                <span className="check">{selected ? (modified ? "•" : "✓") : ""}</span>
+                <span className="name">{label}</span>
+              </button>
+            );
+          })}
+          <div className="menu-sep" />
+          {saving ? (
+            <div className="advanced-preset-save" onClick={(e) => e.stopPropagation()}>
+              <input className="field" autoFocus placeholder={t("modules.presets.namePlaceholder")}
+                     aria-label={t("modules.presets.namePlaceholder")} spellCheck={false}
+                     value={name} onChange={(e) => setName(e.target.value)}
+                     onKeyDown={(e) => {
+                       e.stopPropagation();
+                       if (e.key === "Enter") commitSave();
+                       else if (e.key === "Escape") { setSaving(false); setName(""); }
+                     }} />
+              <div className="advanced-preset-save-actions">
+                <button type="button" className="btn small primary" disabled={!name.trim()} onClick={commitSave}>
+                  {t("modules.presets.confirmSave")}
+                </button>
+                <button type="button" className="btn small" onClick={() => { setSaving(false); setName(""); }}>
+                  {t("modules.presets.cancel")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" role="menuitem" data-advanced-preset-action="save"
+                    onClick={() => setSaving(true)}>
+              <span className="check" /><span className="name">{t("modules.presets.save")}</span>
+            </button>
+          )}
+          {activePreset && !activePreset.builtin && modified && (
+            <button type="button" role="menuitem" data-advanced-preset-action="update"
+                    onClick={() => { updateAdvancedPreset(activePreset.id, hidden, pinned); setOpen(false); }}>
+              <span className="check" /><span className="name">{t("modules.presets.update")}</span>
+            </button>
+          )}
+          {activePreset && !activePreset.builtin && (
+            <button type="button" role="menuitem" data-advanced-preset-action="delete"
+                    onClick={() => { deleteAdvancedPreset(activePreset.id); setOpen(false); }}>
+              <span className="check" /><span className="name">{t("modules.presets.delete")}</span>
+            </button>
+          )}
+          {onCustomize && <>
+            <div className="menu-sep" />
+            <button type="button" role="menuitem" data-advanced-preset-action="customize"
+                    onClick={() => { setOpen(false); onCustomize(); }}>
+              <span className="check" /><span className="name">{t("fields.advanced.customizeModules")}</span>
+            </button>
+          </>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // the module search above the groups: a drop-down of the modules (by title)
 // and settings (by label) it finds in every group. `applicable` says whether
 // darktable can apply a module to this photo; a module it cannot, or any with
 // no photo open, is greyed out
-export function AdvancedSearch({ photo, applicable, reasonFor, onPick, onOrder }: {
+export function AdvancedSearch({ photo, applicable, reasonFor, onPick, onOrder, onCustomize }: {
   photo: boolean; applicable: (op: string) => boolean; reasonFor?: (op: string) => string | undefined; onPick: (hit: SearchHit) => void;
   onOrder?: () => void;   // the Module order button beside the search
+  onCustomize?: () => void; // opens Preferences > Modules > Advanced modules
 }) {
+  useModuleVisibility();
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -66,6 +195,7 @@ export function AdvancedSearch({ photo, applicable, reasonFor, onPick, onOrder }
                else if (e.key === "Enter" && open && hits[active]) { e.preventDefault(); pick(hits[active]); }
                else if (e.key === "Escape") { e.stopPropagation(); close(); }
              }} />
+      <AdvancedPresetMenu onCustomize={onCustomize} />
       {onOrder && <button type="button" className="tool" title={t("dialogs.moduleOrder.title")} aria-label={t("dialogs.moduleOrder.title")}
                           disabled={!photo} onClick={onOrder}><ModuleOrderIcon /></button>}
       {open && hits.length > 0 && (
@@ -143,6 +273,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   // the photos of the folder being browsed, for Composite's photo
   photos?: ImageEntry[];
 }) {
+  useModuleVisibility();
   const [loaded, setLoaded] = useState<{ session: Session; schemas: Map<string, ModuleSchema> } | null>(null);
   // the cards this group could show, and the data they need, once per photo
   useEffect(() => {
@@ -175,17 +306,20 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
       return layout && schema && state ? [{ i, layout, schema, state }] : [];
     })
     : [];
+  const tmAllowed = (op: string) => !TONE_MAPPER_OPS.has(op) || !!session?.toneMappable;
+  const tmReason = (op: string) => TONE_MAPPER_OPS.has(op) && session && !session.toneMappable
+    ? t("fields.advanced.toneMapperNonRaw") : undefined;
+  const hiddenSet = loadHiddenModules();
+  const pinnedSet = loadPinnedModules();
   const shown = (c: typeof all[number]) =>
-    c.state.enabled || c.i.in_history || session!.cardsShown.has(`${c.i.op}#${c.i.priority}`);
+    c.state.enabled || c.i.in_history || session!.cardsShown.has(`${c.i.op}#${c.i.priority}`)
+    || (c.i.priority === 0 && !c.layout.instance && isPinned(pinnedSet, id, c.i.op) && c.i.switchable !== false && tmAllowed(c.i.op));
   // a family member that is off gives way to one that is on
   const familyOn = (f: { ops: string[] }) => all.some((c) => f.ops.includes(c.i.op) && c.state.enabled);
   const cards = all.filter((c) => {
     const f = familyOf(c.i.op);
     return shown(c) && (!f || c.state.enabled || !familyOn(f));
   }).sort((a, b) => layoutRank(a.i.op, id) - layoutRank(b.i.op, id));
-  const tmAllowed = (op: string) => !TONE_MAPPER_OPS.has(op) || !!session?.toneMappable;
-  const tmReason = (op: string) => TONE_MAPPER_OPS.has(op) && session && !session.toneMappable
-    ? t("fields.advanced.toneMapperNonRaw") : undefined;
   // Pop-up warning when an Advanced action would leave two tone mappers enabled.
   const guardToneMapper = (op: string, priority: number | null, label: string,
                            onEnableAnyway: () => void, onSwitch: () => void) => {
@@ -196,7 +330,6 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
     onToneMapperGuard({ current, next: fieldText(label), onSwitch, onEnableAnyway });
   };
   // hidden modules leave the tone mapper switch, but not the one the card is on
-  const hiddenSet = loadHiddenModules();
   const familyOptions = (f: { ops: string[] }, current: string) => f.ops.flatMap((op) => {
     if (op !== current && isHidden(hiddenSet, id, op)) return [];
     const l = layoutFor(op, id), first = all.find((c) => c.i.op === op && c.i.priority === 0);
@@ -272,8 +405,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
               const s = session!;
               const steps: Record<InstanceChoice, string> = { new: "New instance", duplicate: "Duplicate instance",
                 rename: "Rename instance", up: "Move instance", down: "Move instance", delete: "Delete instance",
-                remove: "Remove from mask", reset: "Reset module" };
-              if (c === "remove" || c === "reset") return;
+                remove: "Remove from mask", reset: "Reset module", pin: "Toggle pin" };
+              if (c === "remove" || c === "reset" || c === "pin") return;
               if ((c === "new" || c === "duplicate") && !tmAllowed(i.op)) return;
               const runInstance = () => {
                 // each action its own step, however quickly the next follows
@@ -310,6 +443,8 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
             };
             return (
               <ModuleCard key={key} hidden={isHidden(hiddenSet, id, i.op)}
+                pinned={!layout.instance && i.priority === 0 ? isPinned(pinnedSet, id, i.op) : undefined}
+                onTogglePin={!layout.instance && i.priority === 0 ? () => togglePinnedModule(id, i.op) : undefined}
                 blockEnable={!tmAllowed(i.op)} blockReason={tmReason(i.op)}
                 instance={i} layout={layout} schema={schema} state={state}
                 family={(() => {
@@ -379,6 +514,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
 export function AdvancedMaskCards({ mask, session, revision = 0, record, photos }: {
   mask: string; session?: Session | null; revision?: number; record?: AdvancedEdit; photos?: ImageEntry[];
 }) {
+  useModuleVisibility();
   const signature = session?.instances.filter((i) => i.owner === "mask" && i.mask === mask)
     .map((i) => `${i.op}#${i.priority}`).join(",") ?? "";
   const [loaded, setLoaded] = useState<{ session: Session; mask: string; signature: string; schemas: Map<string, ModuleSchema> } | null>(null);
