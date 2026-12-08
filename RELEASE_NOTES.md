@@ -95,6 +95,9 @@ Improvements
 - Turn on Film scanning in the Session card to keep capture review open and
   make Open in Negative its primary action. Reopen the last capture from
   the Capture card.
+- **Batch progress:** Paste Settings, Reset, Discard History and undoing a
+  paste show their progress as a bar at the bottom left, like exports, instead
+  of a box in the middle of the window.
 
 Performance
 

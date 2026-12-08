@@ -627,7 +627,9 @@ export default function App() {
   // the filmstrip's selection, by image: ratings, labels and rejects apply
   // to all of it, as in Lightroom; the open photo is the active one
   const [selection, setSelection] = useState<Set<number>>(new Set());
-  const [pasting, setPasting] = useState<string | null>(null);
+  // a batch paste, reset or undo of one: its line under the photo, while the
+  // window takes no input
+  const [pasting, setPasting] = useState<{ label: string; done: number; total: number } | null>(null);
   const pastingRef = useRef(false);
   const menuActionsRef = useRef<Partial<Record<ActionId, () => void>>>({});
   const [supportBundle, setSupportBundle] = useState<SupportValues | null>(null);
@@ -5913,12 +5915,12 @@ export default function App() {
     const hadSession = !!session.current && !!active;
     const before = hadSession ? snapshot(session.current!, `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`) : null;
     pastingRef.current = true;
-    setPasting(t("app.status.pastePreparing"));
+    setPasting({ label: t("app.status.pastePreparing"), done: 0, total: 0 });
     let message = "";
     try {
       if (hadSession) await pauseForPaste();
       const result = await runPaste(targets, frozen,
-        (done, total) => setPasting(t("app.status.pasteProgress", { done, total })), pasteSaved, s => preparePastePhoto(s, defaults));
+        (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
       if (result.token !== null) {
         if (before) {
           discardPastes(undo.current.future);
@@ -5964,7 +5966,7 @@ export default function App() {
     const defaults = newPhotoDefaults();
     const before = snapshot(session.current, "Discard history");
     pastingRef.current = true;
-    setPasting(t("app.status.discardHistoryProgress"));
+    setPasting({ label: t("app.status.discardHistoryProgress"), done: 0, total: 0 });
     let message = "";
     try {
       await pauseForPaste();
@@ -6007,12 +6009,12 @@ export default function App() {
     const hadSession = !!session.current && !!active;
     const before = hadSession ? snapshot(session.current!, targets.length === 1 ? "Reset photo" : `Reset ${targets.length} photos`) : null;
     pastingRef.current = true;
-    setPasting(t("app.status.resetProgress", { done: 0, total: targets.length }));
+    setPasting({ label: t("app.status.resetProgress", { done: 0, total: targets.length }), done: 0, total: targets.length });
     let message = "";
     try {
       if (hadSession) await pauseForPaste();
       else await commands.closeImage();
-      const result = await runReset(targets, (done, total) => setPasting(t("app.status.resetProgress", { done, total })), pasteSaved);
+      const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved);
       if (result.token !== null) {
         if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
         else void commands.pasteBatch("release", result.token, null).catch(() => {});
@@ -6049,7 +6051,7 @@ export default function App() {
       if (target.batch) {
         const active = currentRef.current!;
         pastingRef.current = true;
-        setPasting(t(back ? "app.status.undoing" : "app.status.redoing", { label: target.label }));
+        setPasting({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: target.label }), done: 0, total: 0 });
         let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: target.label });
         let ok = false;
         try {
@@ -8508,10 +8510,10 @@ export default function App() {
       && !sheet && !cellsPage && baMode === "off" && compare === null ? checkerHost : null,
       active: checkerActive, setActive: setCheckerActive, photo: current }}>
     <div className={`window${preview ? " preview" : ""}`} data-module-choices={JSON.stringify(Object.fromEntries(Object.entries(values).filter(([id]) => id.startsWith("mod_"))))}>
-    {pasting && <div className="modal-backdrop" data-batch-paste="busy" role="dialog" aria-modal="true" aria-label={t("app.action.pasting")}
-      onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()}>
-      <div className="modal"><div className="modal-head"><h2>{pasting}</h2></div></div>
-    </div>}
+    {/* the photos are being written: nothing is clicked or typed meanwhile,
+        and the progress is the activity line under the photo */}
+    {pasting && <div className="batch-busy" data-batch-paste="busy" aria-busy="true" aria-label={t("app.action.pasting")}
+      onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()} />}
     {grid && <GridCulling key={folder ?? "remote"} images={shown} allImages={images} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}
@@ -8930,6 +8932,8 @@ export default function App() {
             onClick={() => void openSupportBundleRef.current()}>{t("app.status.supportBundle")}</button>}</Notice>
           <div className={`activities${omShooting ? " camera-capture-active" : ""}`}>
           {omShooting && <CameraCaptureActivity updates={omCaptureProgress} />}
+          {pasting && <ActivityBar what={t("app.action.pasting")} label={pasting.label} done={pasting.done} total={pasting.total}
+            indeterminate={!pasting.total} />}
           {backgroundJobs.map((j) => <JobActivity key={j.id} job={j} />)}
           {morfPhotoCoverage && (
             <Notice className="activity waiting" stamp={morfPhotoCoverage} onDone={() => setMorfPhotoCoverage(null)} role="status">

@@ -187,7 +187,10 @@ part of the current photo's editing history; switching photos or compressing
 history clears it, as with other editing steps. Previous remains a single-photo
 action. Paste requires an open photo and is unavailable while cropping.
 
-A progress overlay prevents editing or navigation during a batch. Immage saves
+During a batch, a progress bar at the bottom left of the photo or grid counts
+the photos done, and the window takes no clicks or keys until it finishes; a
+reset, Discard History and undoing or redoing a paste show theirs there too.
+Immage saves
 each target's XMP sidecar and refreshes its thumbnail. If a target fails, the
 batch attempts to restore all targets. If recovery cannot write a sidecar,
 the status reports it and Undo can retry recovery once the problem is fixed.

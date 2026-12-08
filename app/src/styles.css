@@ -1021,6 +1021,10 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 .splitter.y::after { left: 40%; right: 40%; top: 3px; height: 2px; }
 .splitter:hover::after, .splitter:active::after { background: var(--ui-hover-5a5a5a, #5a5a5a); }
 
+/* a batch paste's input guard: the window shows through, its progress is
+   an activity line */
+.batch-busy { position: fixed; inset: 0; z-index: 70; cursor: progress; outline: none; }
+
 /* modal dialogs (export) */
 .modal-backdrop {
   position: fixed;
