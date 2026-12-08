@@ -2,9 +2,8 @@ import { Channel } from "@tauri-apps/api/core";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { commands, type OmExposureChange } from "./commands";
-import { t, formatNumber } from "./i18n";
+import { t } from "./i18n";
 import type { ImageEntry } from "./library";
-import { defaultReviewDuration, reviewDurations, saveDefaultReviewDuration } from "./ShootingSessions";
 import { OmExposureControls } from "./OmExposure";
 import { CaptureReview } from "./CaptureReview";
 import { LiveHistogram } from "./LiveHistogram";
@@ -105,14 +104,14 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
   </div>;
 }
 
-export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, sessionReviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
+export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
   address: string;
   name: string;
   guid: string;
   disabled: boolean;
   recoveryCheck: number;
   capturing: boolean;
-  sessionReviewSeconds?: number;
+  reviewSeconds: number;
   sessionCrop?: CropRect | null;
   onSessionCrop?: (rect: CropRect | null) => void;
   onCapture: (crop: CropRect | null) => Promise<string | undefined>;
@@ -124,7 +123,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   filmScanning: boolean;
   histogramHost: HTMLDivElement | null;
   footer: HTMLDivElement | null;
-  renderCards: (camera: ReactNode, capture: ReactNode) => ReactNode;
+  renderCards: (camera: ReactNode) => ReactNode;
   clip: ClipShow;
   clipMode: ClipMode;
   onClip: (end: "low" | "high") => void;
@@ -146,8 +145,6 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   const [preparingCapture, setPreparingCapture] = useState(false);
   const [reviewFilename, setReviewFilename] = useState<string>();
   const [lastFilename, setLastFilename] = useState<string>();
-  const [defaultSeconds, setDefaultSeconds] = useState(defaultReviewDuration);
-  const reviewSeconds = sessionReviewSeconds ?? defaultSeconds;
   const dismissReview = useCallback(() => setReviewFilename(undefined), []);
   const review = reviewFilename ? images.find(photo => photo.filename === reviewFilename
     && (photo.version ?? 0) === 0) : undefined;
@@ -498,18 +495,6 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
           </button>
         </div>
       </>}
-    </>, <>
-      {sessionReviewSeconds === undefined && !filmScanning && <label>{t("app.library.omReviewDuration")}
-        <select className="field" value={reviewSeconds} onChange={(event) => {
-          const seconds = Number(event.target.value);
-          setDefaultSeconds(seconds);
-          saveDefaultReviewDuration(seconds);
-        }}>
-          {reviewDurations.map(seconds => <option key={seconds} value={seconds}>
-            {t("app.library.omReviewSeconds", { seconds: formatNumber(seconds) })}
-          </option>)}
-        </select>
-      </label>}
     </>)}
   </>;
 }

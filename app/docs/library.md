@@ -214,7 +214,7 @@ for your original RAW. Keep watching that folder
 to see the RAW enter the Library. The main photo area briefly shows a review of the
 new capture and then returns to live view or the active photo. Use **Capture
 review duration** to choose 3, 5, or 10 seconds in the session settings or, when
-shooting without a saved session, in the camera controls. During review, **Hold review**
+shooting without a saved session, in the **Session** card. During review, **Hold review**
 keeps the capture visible, **Resume timer** restarts the countdown,
 **Dismiss review** returns to the previous view, and **Open in editor**
 stops live view and opens the captured RAW for editing. For a film scan,

@@ -2,7 +2,7 @@
 import { useId, type ReactNode } from "react";
 import { Chevron, Collapse } from "./Collapse";
 
-export type TetheringSection = "session" | "camera" | "capture" | "film";
+export type TetheringSection = "session" | "camera" | "film";
 
 export function TetheringCard({ title, open, onToggle, children }: {
   title: string;

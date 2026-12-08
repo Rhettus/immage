@@ -11,7 +11,7 @@ const panel = '.om-capture';
 const form = `${panel} .shooting-session-form`;
 const rail = '.rail button[aria-label="Tethering"]';
 const inputs = [1, 2, 3, 4].map(n => `${form} label:nth-of-type(${n}) input`);
-const saved = `${panel} .tethering-card:first-child select`;
+const saved = `${panel} select.shooting-saved`;
 const sessionActions = `${panel} .tethering-session-actions > summary`;
 const key = 'immage.shootingSessions';
 
@@ -42,9 +42,9 @@ export async function shootingSessions(t) {
   const openCards = () => t.driver.observe(scope => Array.from(
     document.querySelectorAll(`${scope} .panel-title[aria-expanded="true"]`),
     node => node.textContent.trim()), panel);
-  assert.deepEqual(await openCards(), ['Session', 'Camera', 'Capture']);
+  assert.deepEqual(await openCards(), ['Session', 'Camera']);
   await button('Camera');
-  await until(async () => (await openCards()).join() === 'Session,Capture', 'Camera folds independently');
+  await until(async () => (await openCards()).join() === 'Session', 'Camera folds independently');
   await button('Camera');
   await until(async () => (await openCards()).join() === 'Camera', 'opening Camera focuses it');
   await button('Session');

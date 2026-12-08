@@ -107,13 +107,15 @@ export function useShootingSessions() {
     filmScanning: active ? active.filmScanning === true : defaultFilmScanning, setFilmScanning };
 }
 
-export function ShootingSessions({ sessions, folder, busy, onResume, onClose, captureWatch }: {
+export function ShootingSessions({ sessions, folder, busy, onResume, onClose, captureWatch, reviewDefault, onReviewDefault }: {
   sessions: ReturnType<typeof useShootingSessions>;
   folder: string | null;
   busy: boolean;
   onResume: (entry: ShootingSession) => void;
   onClose: () => void;
   captureWatch?: React.ReactNode;
+  reviewDefault: number;
+  onReviewDefault: (seconds: number) => void;
 }) {
   const [selectedId, setSelectedId] = useState(sessions.active?.id ?? "");
   const [draft, setDraft] = useState<Draft>();
@@ -127,7 +129,7 @@ export function ShootingSessions({ sessions, folder, busy, onResume, onClose, ca
       id: crypto.randomUUID(), name: "",
       destination: setup?.destination ?? folder ?? "",
       pattern: setup?.pattern ?? "Capture-{seq}",
-      reviewSeconds: setup?.reviewSeconds ?? defaultReviewDuration(),
+      reviewSeconds: setup?.reviewSeconds ?? reviewDefault,
       sequence: "1",
       filmScanning: setup ? setup.filmScanning === true : sessions.filmScanning,
     });
@@ -149,8 +151,16 @@ export function ShootingSessions({ sessions, folder, busy, onResume, onClose, ca
         onChange={event => sessions.setFilmScanning(event.target.checked)} />
       {t("app.tethering.filmScanning")}
     </label>}
+    {!draft && !active && !sessions.filmScanning && <label>{t("app.library.omReviewDuration")}
+      <select className="field" value={reviewDefault} disabled={busy}
+        onChange={event => onReviewDefault(Number(event.target.value))}>
+        {reviewDurations.map(seconds => <option key={seconds} value={seconds}>
+          {t("app.library.omReviewSeconds", { seconds: formatNumber(seconds) })}
+        </option>)}
+      </select>
+    </label>}
     {sessions.saved.length > 0 && <label>{t("app.shooting.saved")}
-      <select className="field" value={selectedId} disabled={busy || !!draft}
+      <select className="field shooting-saved" value={selectedId} disabled={busy || !!draft}
         onChange={event => setSelectedId(event.target.value)}>
         <option value="">{t("app.shooting.select")}</option>
         {sessions.saved.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}

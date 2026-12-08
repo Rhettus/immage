@@ -171,7 +171,7 @@ import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
 import { useOmPairing } from "./TetheringPrefs";
-import { ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
+import { defaultReviewDuration, saveDefaultReviewDuration, ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
 import { buildRollCalibration, calibrationApplyPlan } from "./rollCalibration";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
@@ -3708,8 +3708,9 @@ export default function App() {
   const folderEdits = useRef(new Set<FolderEdits<ImageEntry>>());
   const activeFolderRead = useRef<{ dir: string; edits: FolderEdits<ImageEntry> } | null>(null);
   const shootingSessions = useShootingSessions();
+  const [reviewDefault, setReviewDefault] = useState(defaultReviewDuration);
   const [tetheringOpen, setTetheringOpen] = useState(() =>
-    new Set<TetheringSection>(["session", "camera", "capture", "film"]));
+    new Set<TetheringSection>(["session", "camera", "film"]));
   const [tetheringHistogramHost, setTetheringHistogramHost] = useState<HTMLDivElement | null>(null);
   const [tetheringFooter, setTetheringFooter] = useState<HTMLDivElement | null>(null);
   const [resumingShooting, setResumingShooting] = useState(false);
@@ -7268,7 +7269,7 @@ export default function App() {
   const anyOpen = tetherPanel ? tetheringOpen.size > 0 : rightMode === "presets" ? presetGroupsOpen
     : rightMode === "masks" ? maskGroupsOpen : rightMode === "adjust" && !cropping && openPanels.size > 0;
   const toggleAllPanels = () => {
-    if (tetherPanel) setTetheringOpen(old => old.size ? new Set() : new Set(["session", "camera", "capture", "film"]));
+    if (tetherPanel) setTetheringOpen(old => old.size ? new Set() : new Set(["session", "camera", "film"]));
     else if (rightMode === "masks") setMaskFold((f) => ({ open: !maskGroupsOpen, n: f.n + 1 }));
     else if (rightMode === "presets") setPresetFold((f) => ({ open: !presetGroupsOpen, n: f.n + 1 }));
     else setOpenPanels(openPanels.size ? new Set() : new Set([...panels.filter((p) => !p.hidden).map((p) => p.id), ...(editMode === "advanced" ? [TECHNICAL_ID] : [])]));
@@ -8553,20 +8554,12 @@ export default function App() {
         </button>
       </div>
     : <div>{t(matchingDestination ? "app.library.tetheringFolder" : "app.tethering.resumeDestination")}</div>;
-  const renderTetheringCards = (camera: React.ReactNode, capture: React.ReactNode) => <>
+  const renderTetheringCards = (camera: React.ReactNode) => <>
     <TetheringCard title={t("app.library.omCamera")} {...tetheringCard("camera")}>
       {!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
         : !omCamera.pairing && <div>{t("app.tethering.pairingNeeded")}</div>}
+      {omCamera.pairing && !omCameraReady && <div>{t("app.tethering.captureUnavailable")}</div>}
       {camera}
-    </TetheringCard>
-    <TetheringCard title={t("app.tethering.capture")} {...tetheringCard("capture")}>
-      {shootingSessions.filmScanning
-        ? <div>{t("app.tethering.filmReview")}</div>
-        : shootingSessions.active && <div>{t("app.tethering.reviewSummary", {
-            duration: t("app.library.omReviewSeconds", { seconds: formatNumber(shootingSessions.active.reviewSeconds) }),
-          })}</div>}
-      {!omCameraReady && <div>{t("app.tethering.captureUnavailable")}</div>}
-      {capture}
     </TetheringCard>
     {filmCard && <TetheringCard title={t("app.tethering.film")} {...tetheringCard("film")}>
       {negativePanelEl}
@@ -9193,7 +9186,8 @@ export default function App() {
             <TetheringCard title={t("app.shooting.title")} {...tetheringCard("session")}>
               <ShootingSessions sessions={shootingSessions} folder={folder}
                 busy={omShooting || resumingShooting} onResume={entry => void resumeShooting(entry)}
-                captureWatch={captureWatchRow}
+                captureWatch={captureWatchRow} reviewDefault={reviewDefault}
+                onReviewDefault={seconds => { setReviewDefault(seconds); saveDefaultReviewDuration(seconds); }}
                 onClose={() => {
                   shootingSessions.activate(null);
                   setCaptureReady(false);
@@ -9204,7 +9198,7 @@ export default function App() {
               ? <OmPreview key={JSON.stringify([captureFolder, omCamera.pairing, shootingSessions.active?.id])}
                   address={omCamera.pairing.address} name={omCamera.pairing.name} guid={omCamera.pairing.guid}
                   recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
-                  capturing={omShooting} sessionReviewSeconds={shootingSessions.active?.reviewSeconds}
+                  capturing={omShooting} reviewSeconds={shootingSessions.active?.reviewSeconds ?? reviewDefault}
                   sessionCrop={shootingSessions.active ? shootingSessions.active.crop ?? null : undefined}
                   onSessionCrop={shootingSessions.active
                     ? rect => shootingSessions.setCrop(shootingSessions.active!, rect) : undefined}
@@ -9214,7 +9208,7 @@ export default function App() {
                   footer={tetheringFooter} renderCards={renderTetheringCards} onCapture={takeOmPhoto} onPrepareCapture={prepareOmCapture} images={images}
                   onOpenCapture={(photo, negative) => void openTetheredCapture(photo, negative)}
                   showViewer={() => setGrid(false)} viewer={viewer} />
-              : renderTetheringCards(null, null)}
+              : renderTetheringCards(null)}
           </div>}
           {masksMode && !cropping && (
             <MasksPanel fold={maskFold} onAnyOpen={setMaskGroupsOpen} masks={masks} selected={maskSel} shape={shapeSel} tool={maskTool} target={toolTarget}
