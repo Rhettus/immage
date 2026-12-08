@@ -241,6 +241,9 @@ struct Slot {
     eff: Option<Vec<CullDecision>>,
     review_dirty: bool,
     review_flushed: Instant,
+    /// a new session whose first write is still on its way: a prune neither counts it as its scope's
+    /// newest nor removes it, and the session list leaves it out, since a failed write drops it
+    unwritten: bool,
 }
 
 impl Slot {
@@ -249,7 +252,7 @@ impl Slot {
             let proposal: Vec<&CullDecision> = file.decisions.iter().map(|r| &r.decision).collect();
             resolve(&proposal, &review.manual, &review.sets)
         };
-        let mut slot = Self { file, dirty: false, flushed: Instant::now(), review, light, eff: None, review_dirty: false, review_flushed: Instant::now() };
+        let mut slot = Self { file, dirty: false, flushed: Instant::now(), review, light, eff: None, review_dirty: false, review_flushed: Instant::now(), unwritten: false };
         slot.refresh_counts();
         slot
     }
@@ -334,7 +337,8 @@ fn run_job(job: Job) {
 /// The folder's file writer: one thread taking jobs in the order they were queued. Jobs are queued
 /// under the `Shared` lock, so they reach the disk in the order the state changed and an older
 /// snapshot never lands over a newer one. The thread takes no lock; callers wait for a job's answer
-/// (`Pending`) after releasing theirs. Without a thread (spawn failed) a job runs where it is queued.
+/// (`Pending`) after releasing theirs. Without a thread (spawn failed, or it died) a job runs where it is
+/// queued, under the caller's lock: a degraded path that keeps the order and writes under the lock.
 struct Writer(Option<mpsc::Sender<Job>>);
 
 impl Writer {
@@ -568,14 +572,14 @@ impl Shared {
     fn prune(&mut self, key: &str, label: &str) -> Removals {
         // a session from before the key has none: it is the same scope when its label is, as it always was
         let same = |s: &CullSession| if key.is_empty() { s.scope_key.is_empty() && s.scope_label == label } else { s.scope_key == key || (s.scope_key.is_empty() && s.scope_label == label) };
-        let Some(newest) = self.sessions.values().filter(|s| same(&s.file.session)).map(|s| s.file.session.id).max() else {
+        let Some(newest) = self.sessions.values().filter(|s| !s.unwritten && same(&s.file.session)).map(|s| s.file.session.id).max() else {
             return Removals::default();
         };
         // a session an Apply or Undo is writing is never pruned: it is the one holding the records
         let stale: Vec<i64> = self
             .sessions
             .values()
-            .filter(|s| same(&s.file.session) && s.file.session.id != newest && s.file.session.state != CullSessionState::Applied && !self.applying.contains(&s.file.session.id))
+            .filter(|s| !s.unwritten && same(&s.file.session) && s.file.session.id != newest && s.file.session.state != CullSessionState::Applied && !self.applying.contains(&s.file.session.id))
             .map(|s| s.file.session.id)
             .collect();
         let mut removals = Removals::default();
@@ -806,6 +810,7 @@ impl Store {
         let review = ReviewFile::new(id, file.decisions.len() as i64, groups as u32);
         let mut slot = Slot::new(file, review);
         slot.dirty = true;
+        slot.unwritten = true;
         shared.sessions.insert(id, slot);
         let pending = match shared.save(id) {
             Ok(p) => p,
@@ -820,7 +825,13 @@ impl Store {
             self.lock().sessions.remove(&id);
             return Err(error);
         }
-        let removals = self.lock().prune(scope_key, scope_label);
+        let removals = {
+            let mut shared = self.lock();
+            if let Some(slot) = shared.sessions.get_mut(&id) {
+                slot.unwritten = false;
+            }
+            shared.prune(scope_key, scope_label)
+        };
         removals.wait();
         Ok((session, out))
     }
@@ -831,7 +842,7 @@ impl Store {
 
     /// Newest first.
     pub fn sessions(&self) -> Result<Vec<CullSession>, String> {
-        let mut all: Vec<CullSession> = self.lock().sessions.values().map(|s| s.file.session.clone()).collect();
+        let mut all: Vec<CullSession> = self.lock().sessions.values().filter(|s| !s.unwritten).map(|s| s.file.session.clone()).collect();
         all.sort_by_key(|s| std::cmp::Reverse((s.updated_at, s.id)));
         Ok(all)
     }
@@ -1130,18 +1141,48 @@ mod tests {
         assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Undone);
     }
 
-    // the writer takes the jobs in the order they were queued, so the last state is the one on disk
+    // threads change the session at once; the writer takes their jobs in the order they were queued,
+    // so whatever state memory ends in is the one on disk
     #[test]
     fn the_newest_state_is_the_one_written() {
         let (dir, mut store) = store();
         let (session, _) = store.create_session("Folder", &CullSettings::default(), items(), vec![]).unwrap();
-        for state in [CullSessionState::Applied, CullSessionState::Undone, CullSessionState::Applied, CullSessionState::Undone] {
-            store.set_state(session.id, state).unwrap();
+        let path = dir_of(&dir);
+        std::thread::scope(|scope| {
+            for round in 0..16 {
+                let path = path.clone();
+                scope.spawn(move || {
+                    let handle = Store::open(&path).unwrap();
+                    let state = if round % 2 == 0 { CullSessionState::Applied } else { CullSessionState::Undone };
+                    handle.set_state(session.id, state).unwrap();
+                });
+            }
+        });
+        let in_memory = store.session(session.id).unwrap().unwrap().state;
+        let on_disk = read_session_file(&path.join(session_name(session.id))).unwrap().session.state;
+        assert_eq!(on_disk, in_memory);
+    }
+
+    // a new session whose first write has not landed is not its scope's newest: a prune meanwhile
+    // keeps the session it would replace, since a failed write drops the new one
+    #[test]
+    fn an_unwritten_session_replaces_nothing_yet() {
+        let (dir, mut store) = store();
+        let (old, _) = store.create_session("Folder", &CullSettings::default(), items(), vec![]).unwrap();
+        let (new, _) = store.create_session("Other", &CullSettings::default(), items(), vec![]).unwrap();
+        {
+            let mut shared = store.lock();
+            let slot = shared.sessions.get_mut(&new.id).unwrap();
+            slot.file.session.scope_label = "Folder".into();
+            slot.unwritten = true;
         }
-        drop(store);
-        Store::forget(&dir_of(&dir));
-        let store = Store::open(&dir_of(&dir)).unwrap();
-        assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Undone);
+        assert!(store.sessions().unwrap().iter().all(|s| s.id != new.id), "not listed yet");
+        store.lock().prune("", "Folder").wait();
+        assert!(store.session(old.id).unwrap().is_some());
+        assert!(dir_of(&dir).join(session_name(old.id)).exists());
+        store.lock().sessions.get_mut(&new.id).unwrap().unwritten = false;
+        store.lock().prune("", "Folder").wait();
+        assert!(store.session(old.id).unwrap().is_none(), "written, it replaces the older one");
     }
 
     // a write the disk refused leaves the session to be written again, by the next flush
@@ -1149,18 +1190,25 @@ mod tests {
     #[test]
     fn a_failed_write_is_retried_by_the_next_flush() {
         use std::os::unix::fs::PermissionsExt;
+        // the folder is writable again however the test ends, so its temporary folder can go
+        struct Writable(PathBuf);
+        impl Drop for Writable {
+            fn drop(&mut self) {
+                let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+            }
+        }
         let (dir, mut store) = store();
         let (session, _) = store.create_session("Folder", &CullSettings::default(), items(), vec![]).unwrap();
         let folder = dir_of(&dir);
+        let writable = Writable(folder.clone());
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
         // root writes regardless: then there is nothing to test
         if std::fs::write(folder.join("probe"), b"").is_ok() {
-            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
             return;
         }
         assert!(store.set_state(session.id, CullSessionState::Applied).is_err());
         assert!(store.lock().sessions[&session.id].dirty, "marked for a retry");
-        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        drop(writable);
         store.flush().unwrap();
         drop(store);
         Store::forget(&folder);
