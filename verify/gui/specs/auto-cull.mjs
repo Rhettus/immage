@@ -404,7 +404,7 @@ export async function autoCull(t) {
   await closeLightbox(t, 'Set review');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-viewer').length), 0, 'the grid has no inline set viewer');
   // By set: the set's name opens it in Compare, its best on the left
-  const bySet = '.culling-card .cull-view [data-view="set"]';
+  const bySet = '.cull-card .cull-view [data-view="set"]';
   await click(t, bySet);
   await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', bySet), 'By set is chosen');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-viewer').length), 0, 'By set has no inline set viewer');
