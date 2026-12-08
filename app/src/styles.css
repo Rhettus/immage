@@ -3816,6 +3816,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .lbc-badge.reject { background: #c42b31; color: #fff; }
 .lbc-problem { margin: 0; color: var(--error, #ff8a8e); font-size: var(--fs-small); }
 .lbc-actions { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding-block-start: 8px; border-block-start: 1px solid var(--border, #555); }
+.lbc-note { align-self: center; margin-inline-start: auto; color: var(--text-2); font-size: var(--fs-small); }
 .lbc-actions .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #111); }
 
 /* Auto Cull reviewed by set (CullGroups.tsx, cullModel.ts arrange). Every band has a fixed height

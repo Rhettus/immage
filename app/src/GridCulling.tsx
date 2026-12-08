@@ -185,6 +185,13 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   });
   const reviewDecision = () => cullState().decisions.get(decisionKey(subject?.path ?? "", subject?.version));
   // Ctrl+Enter: the set is reviewed, and the next one that is not opens, as in the grid (cullEdits confirmNext)
+  // what Reviewed, next set did, said in the lightbox; cleared after a while
+  const [lbNote, setLbNote] = useState("");
+  useEffect(() => {
+    if (!lbNote) return;
+    const id = window.setTimeout(() => setLbNote(""), 5000);
+    return () => window.clearTimeout(id);
+  }, [lbNote]);
   const reviewedNext = async () => {
     const group = cv?.kind === "set" ? cullState().decisions.get(decisionKey(cv.left.path, cv.left.version))?.group ?? null : null;
     if (group === null || !cullState().plan) return;
@@ -193,10 +200,11 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       const plan = cullState().plan;
       if (!plan) return;
       const next = nextToReview(setsInOrder(plan.decisions, plan.sets), group);
-      if (next === null) { showToast({ text: t("cull.review.allDone"), notes: [], undo: true, error: false }); return; }
+      if (next === null) { setLbNote(t("cull.review.allDone")); showToast({ text: t("cull.review.allDone"), notes: [], undo: true, error: false }); return; }
       const lead = bestOf(next) ?? membersOf(next)[0];
       const to = lead && allImages.find(i => i.path === lead.path && (i.version ?? 0) === lead.version);
       if (to) { direction.current = 1; setPhoto(to.imgid); }
+      setLbNote(t("cull.review.confirmedNext"));
       showToast({ text: t("cull.review.confirmedNext"), notes: [], undo: true, error: false });
     } catch (err) { setError(String(err)); }
   };
@@ -545,7 +553,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           </div>
         </div>
         {compareOn && cv ? <LightboxCompare view={cv} current={current} subject={subject ?? null} decisions={decisions} thumbnail={thumbnail} prepare={prepare}
-            outline={outline} setNumber={leftSet} canPrev={walk?.prev != null} busy={false} problem=""
+            outline={outline} setNumber={leftSet} canPrev={walk?.prev != null} busy={false} problem="" note={lbNote}
             onOpen={id => { setPhoto(id); }}
             onReject={() => { const d = reviewDecision(); if (d) decideCull(d, d.status === "reject" ? "keep" : "reject"); }}
             onPick={() => { const d = reviewDecision(); if (d && d.status !== "keep") decideCull(d, "keep"); }}

@@ -81,11 +81,12 @@ function Pane({ entry, tag, tone, decision, zoomed, onZoom, thumbnail, prepare, 
   </figure>;
 }
 
-export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, setNumber, canPrev, busy, problem,
+export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, setNumber, canPrev, busy, problem, note,
   onOpen, onReject, onPick, onBest, onPrevSet, onNextSet }: {
   view: CompareView<ImageEntry>; current: ImageEntry; subject: ImageEntry | null; decisions: Map<string, CullDecision>;
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
   outline: boolean; setNumber: number | null; canPrev: boolean; busy: boolean; problem: string;
+  note: string;               // what the last action did (the review's toast is drawn under the lightbox)
   onOpen: (id: number) => void; onReject: () => void; onPick: () => void; onBest: () => void; onPrevSet: () => void; onNextSet: () => void;
 }) {
   const [zoomed, setZoomed] = useState(false);
@@ -141,6 +142,7 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
               onClick={onPrevSet}>{t("cull.lightbox.prevSet")}</button>}
       {isSet && <button type="button" className="btn primary" disabled={busy} title={t("cull.lightbox.reviewedHint")}
               onClick={onNextSet}>{t("cull.lightbox.reviewedNext")}</button>}
+      <span className="lbc-note" role="status">{note}</span>
     </div>
   </div>;
 }
