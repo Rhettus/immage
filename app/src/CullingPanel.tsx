@@ -2,6 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { commands } from "./commands";
 import { ResetIcon } from "./icons";
 import { Chevron, Collapse } from "./Collapse";
@@ -107,12 +108,13 @@ function ResetDialog({ name, n, applied, onConfirm, onClose }: { name: string; n
     const back = opener.current;
     return () => { if (back && back.isConnected && back !== document.body) back.focus(); };
   }, []);
-  return <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+  // on the body, as the app's other dialogs: inside the card it would be clipped with the card
+  return createPortal(<div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); onClose(); } }}>
     <div ref={box} className="modal" role="dialog" aria-modal="true" aria-labelledby={id}>
       <div className="modal-head"><h2 id={id}>{t("cull.reset.title")}</h2></div>
       <div className="modal-body">
-        <p>{t("cull.reset.body", { name, count: n, n: formatNumber(n) })}</p>
+        <p>{t("cull.reset.body", { name, n, count: formatNumber(n) })}</p>
         {applied && <p>{t("cull.reset.applied")}</p>}
       </div>
       <div className="modal-foot">
@@ -120,7 +122,7 @@ function ResetDialog({ name, n, applied, onConfirm, onClose }: { name: string; n
         <button type="button" className="btn danger" onClick={onConfirm}>{t("cull.reset.confirm")}</button>
       </div>
     </div>
-  </div>;
+  </div>, document.body);
 }
 
 export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMode, autoCull }: {
