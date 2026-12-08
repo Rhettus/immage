@@ -66,7 +66,7 @@ is also on the [Immage website](https://immage.photo/guide/).
 - [Film Simulation](film-simulation.md): a photo rendered as a film stock,
   printed on a paper or scanned, from darktable's spektrafilm
 - [Film negatives](negative.md): converting a photo of a film negative,
-  color or black and white, and a whole roll from one frame
+  color or black and white, and calibrating a whole color roll at once
 - [HDR Merge](library.md#hdr-merge) and
   [Panorama Merge](library.md#panorama-merge): bracketed or overlapping
   raws into one new DNG

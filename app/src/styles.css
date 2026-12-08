@@ -2199,6 +2199,13 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 @keyframes activity-progress { from { margin-inline-start: 0; } to { margin-inline-start: 65%; } }
 @media (prefers-reduced-motion: reduce) { .activity .bar.indeterminate > div { animation: none; } }
 .window.preview .activities { display: none; }
+/* above the batch-busy cover, so a batch with a Stop can be stopped */
+.activities.stoppable { z-index: 71; }
+.activity .activity-stop {
+  align-self: flex-start; padding: 1px 8px; background: var(--hover, #2a2a2a); border: none; border-radius: 5px;
+  color: var(--text); font: inherit; cursor: pointer;
+}
+.activity .activity-stop:hover { background: var(--ui-inset-353535, #353535); }
 .activity.waiting { flex-direction: row; align-items: center; gap: 10px; }
 .activity.waiting button {
   padding: 1px 8px; background: var(--hover, #2a2a2a); border: none; border-radius: 5px; color: var(--text); font: inherit; cursor: pointer;

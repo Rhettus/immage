@@ -9,7 +9,7 @@
 // ones after the border locked until it is picked. Export to Library and
 // turning the conversion off are its last step, `footer` (PositiveFooter.tsx)
 import { useEffect, useState } from "react";
-import { Crop, Pipette, WandSparkles } from "lucide-react";
+import { Crop, Film, Pipette, WandSparkles } from "lucide-react";
 import { GuidedSteps, useStepOpen, type Step } from "./GuidedSteps";
 import { FILM_BW } from "./negadoctor";
 import { colorProfiles, type ColorProfiles } from "./session";
@@ -43,9 +43,11 @@ const TONE_IDS = ["highlights", "shadows", "neg_whites"];
 const PRESENCE_IDS = ["contrast", "neg_dehaze", "saturation", "vibrance"];
 
 export function NegativePanel({ photo, raw, values, disabled, converted, picking, busy, hasArea, note, renderControl,
-                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls, embedded }: {
+                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls, embedded, rollCount, onCalibrateRoll }: {
   fineColorChanged: boolean; onCrop: () => void; onWbAuto: () => void; onWbPick: () => void; wbPicking: boolean; cropping: boolean; footer: React.ReactNode;
   rollControls?: React.ReactNode;
+  // photos selected in the filmstrip, and the roll calibration over them (rollAuto.ts)
+  rollCount: number; onCalibrateRoll: () => void;
   embedded?: boolean;
   photo: object | null; raw: boolean; values: Record<string, number>; disabled: boolean; converted: boolean;
   picking: NegPick | null; busy: boolean; hasArea: boolean; note: string | null;
@@ -134,6 +136,12 @@ export function NegativePanel({ photo, raw, values, disabled, converted, picking
             {pickButton("area", t("fields.negative.pickPhotoArea"), t("fields.negative.pickAreaHint"))}
             {hasArea && <span className="note-plain">{t("fields.negative.set")}</span>}
           </div>
+          {converted && rollCount > 1 && <div className="neg-step">
+            <button className="btn small" disabled={disabled || busy || !!picking}
+                    title={t("app.negative.calibrateRollHint")} onClick={onCalibrateRoll}>
+              <Film size={13} strokeWidth={1.8} />{t("app.negative.calibrateRoll", { n: rollCount })}
+            </button>
+          </div>}
           <div className="note-plain">
             {picking ? PICK_HINTS[picking]
               : note ?? (converted ? t("fields.negative.pickingFrame") : t("fields.negative.startBorder"))}

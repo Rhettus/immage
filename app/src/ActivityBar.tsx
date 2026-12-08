@@ -57,8 +57,8 @@ export const keepPointer = {
 };
 
 // the activity line's progress bar
-export function ActivityBar({ what, done, total, label, indeterminate = false }: {
-  what: string; done: number; total: number; label?: string; indeterminate?: boolean;
+export function ActivityBar({ what, done, total, label, indeterminate = false, onStop }: {
+  what: string; done: number; total: number; label?: string; indeterminate?: boolean; onStop?: () => void;
 }) {
   return (
     <div className="activity" {...keepPointer}>
@@ -68,6 +68,7 @@ export function ActivityBar({ what, done, total, label, indeterminate = false }:
         aria-valuetext={total ? label : undefined}>
         <div style={{ width: indeterminate ? undefined : `${total ? (100 * done) / total : 0}%` }} />
       </div>
+      {onStop && <button className="activity-stop" onClick={onStop}>{t("library.activity.stop")}</button>}
     </div>
   );
 }

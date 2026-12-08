@@ -60,6 +60,12 @@ Improvements
   matching sliders edit the same settings. Copy Settings' Auto on Paste
   balances each pasted frame, and the profile menus list only profiles that
   suit negatives, suggesting linear Rec2020 for camera scans.
+- **Negative roll calibration:** Calibrate roll in the Border & Photo Area
+  step converts every selected frame of a camera-scanned color negative roll
+  with one conversion and one white balance, measured across the roll, so a
+  scene dominated by one color does not throw off a single frame. It shows
+  progress in the activity bar, Stop puts every photo back, and one Undo
+  reverts the whole roll. The user guide has a walkthrough.
 - **Custom HSL colors:** In HSL / Color and under Masks > HSL, the new Custom
   tab lets you pick any number of colors from the photo and adjust each one's
   Hue, Saturation, Lightness and Uniformity, with a range overlay to see what

@@ -20,6 +20,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 
 import { filterValuesForPhoto, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, type PasteUpdate } from "./batchPaste";
+import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
 import { ResetPhotosDialog } from "./ResetPhotosDialog";
 import { FolderMoveDialog } from "./FolderMoveDialog";
@@ -640,7 +641,8 @@ export default function App() {
   const [selection, setSelection] = useState<Set<number>>(new Set());
   // a batch paste, reset or undo of one: its line under the photo, while the
   // window takes no input
-  const [pasting, setPasting] = useState<{ label: string; done: number; total: number } | null>(null);
+  const [pasting, setPasting] = useState<{ label: string; done: number; total: number; onStop?: () => void } | null>(null);
+  const rollCancelRef = useRef(false);
   const pastingRef = useRef(false);
   const menuActionsRef = useRef<Partial<Record<ActionId, () => void>>>({});
   const [supportBundle, setSupportBundle] = useState<SupportValues | null>(null);
@@ -5963,6 +5965,76 @@ export default function App() {
       setStatus(message);
     }
   };
+  // Auto-calibrate the selected photos as one roll (rollAuto.ts): one negadoctor
+  // set and one balance for all, from the open photo's border and photo area.
+  // A batch like a paste, with a Stop that restores every photo
+  const calibrateRoll = async () => {
+    const active = currentRef.current, open = session.current;
+    if (!open || !active || croppingRef.current || pastingRef.current || aiBusy) return;
+    const border = negBorderRef.current;
+    if (open.values.neg_on !== 1 || !border) { setStatus(t("app.status.rollNeedsBorder")); return; }
+    const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
+    const picked = pasteTargets(imagesRef.current, selectionRef.current, entry, (i) => !localPhoto(i)).targets;
+    // the open photo is always one of them
+    const targets = picked.some(i => i.imgid === active.imgid) ? picked
+      : [...picked, ...imagesRef.current.filter(i => isOpen(i, active) && localPhoto(i))];
+    if (targets.length < 2) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
+    // both boxes are in the uncropped frame; a crop on the open photo is the
+    // photo area, as it is for the panel's own conversion
+    const v = open.values, film = v.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
+    const area: [number, number, number, number] = !open.uncropped()
+      ? [v.crop_l, v.crop_t, v.crop_r, v.crop_b] : negAreaRef.current ?? NEG_AREA;
+    const defaults = newPhotoDefaults();
+    const before = snapshot(open, `Calibrate roll on ${targets.length} photos`);
+    pastingRef.current = true;
+    rollCancelRef.current = false;
+    const stop = () => {
+      rollCancelRef.current = true;
+      setPasting(p => p && { ...p, label: t("library.activity.stopping"), onStop: undefined });
+    };
+    // painted before the first await
+    setPasting({ label: t("app.status.rollPreparing"), done: 0, total: 0, onStop: stop });
+    let message = "";
+    try {
+      await pauseForPaste();
+      const result = await runRollCalibration(targets, {
+        film, border, area,
+        convert: async (s) => {
+          const profiles = await negRemembered(s);
+          s.setMany(negConversionEntries(s, profiles, toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
+          offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
+        },
+        prepare: s => preparePastePhoto(s, defaults),
+        progress: (phase, done, total) => {
+          if (rollCancelRef.current) return;
+          const key = phase === "measure" ? "app.status.rollMeasuring" : phase === "balance" ? "app.status.rollBalancing" : "app.status.rollApplying";
+          setPasting({ label: t(key, { done: Math.min(done + 1, total), total }), done, total, onStop: stop });
+        },
+        saved: pasteSaved, canceled: () => rollCancelRef.current,
+      });
+      if (result.token !== null) {
+        discardPastes(undo.current.future);
+        undo.current.future = [];
+        undo.current.key = "";
+        before.batch = { token: result.token, recovery: result.recovery };
+        undo.current.past.push(before);
+        if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
+      }
+      message = result.canceled && !result.error ? t("app.status.rollCanceled")
+        : result.tooFew && !result.error ? t("app.status.rollTooFew")
+        : result.error ? t("app.status.rollError", { error: result.error })
+        : t("app.status.rollDone", { n: targets.length })
+          + (result.dropped ? t("app.status.rollLeftOut", { n: result.dropped }) : "");
+    } catch (e) { message = t("app.status.rollError", { error: e }); }
+    finally {
+      if (!session.current && !await openFile(active.path, active.imgid, true))
+        message += t("app.status.pasteReopenError");
+      pastingRef.current = false;
+      setPasting(null);
+      setHistoryRev(n => n + 1);
+      setStatus(message);
+    }
+  };
   // Lightroom's Previous: the last photo's settings, the parts Copy Settings
   // has ticked
   const pastePrevious = () => {
@@ -6207,7 +6279,13 @@ export default function App() {
   negPickRef.current = negPick;
   const [negArea, setNegAreaState] = useState<[number, number, number, number] | null>(null);
   const negAreaRef = useRef<[number, number, number, number] | null>(null);
-  const setNegArea = (box: [number, number, number, number] | null) => { negAreaRef.current = box; setNegAreaState(box); };
+  // the film border box last picked on the open photo, which Calibrate roll
+  // reads on every frame; cleared with the photo area
+  const negBorderRef = useRef<[number, number, number, number] | null>(null);
+  const setNegArea = (box: [number, number, number, number] | null) => {
+    negAreaRef.current = box; setNegAreaState(box);
+    if (!box) negBorderRef.current = null;
+  };
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
   const [rollFrame, setRollFrame] = useState<{ photo: Opened; sessionId: string } | null>(null);
@@ -6328,6 +6406,14 @@ export default function App() {
         && negativeProfiles(role, available[role], s.raw).some(([, p]) => p === v) ? [[id, v]] : [];
     });
   };
+  // what converting a photo as a negative sets: the Negative panel's own
+  // conversion and the roll calibration's (rollAuto.ts) share it. the caller
+  // then switches off the modules no slider covers (offUnmapped)
+  const negConversionEntries = (s: Session, profiles: [string, number][], negEntries: [string, number][],
+                                adjustEntries: [string, number][], bw: number | null): [string, number][] => [
+    ...(s.values.sf_on === 1 ? sfOffEntries(s) : []), ...profiles,
+    ["neg_on", 1], ...negEntries, ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
+    ...adjustEntries, ...(bw === null ? [] : [["bw_mode", bw] as [string, number]])];
   // a box picked for the panel. the first film border converts the photo:
   // the modules a negative turns off go off first, as negadoctor's input is
   // read without them, then the border and the photo area set its params,
@@ -6337,6 +6423,7 @@ export default function App() {
     const s = session.current;
     setNegPick(null);
     if (!s) return;
+    if (kind === "border" && !calibration && !captureArea) negBorderRef.current = box;
     if (kind === "area") { setNegArea(box); setNegNote(null); }
     const converting = kind === "border" && (s.values.neg_on !== 1 || !!calibration || !!captureArea);
     if (calibration && !converting) return;
@@ -6370,10 +6457,8 @@ export default function App() {
         fullCalibration = plan?.hasFullParams ?? false;
         const negEntries = plan ? plan.negEntries : toValues(PRESETS[film]);
         const adjustEntries = plan ? plan.adjustEntries : [];
-        changeMany([...(s.values.sf_on === 1 ? sfOffEntries(s) : []), ...profiles,
-                    ["neg_on", 1], ...negEntries, ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
-                    ...adjustEntries,
-                    ...(film === FILM_BW || calibration ? [["bw_mode", Number(film === FILM_BW)] as [string, number]] : [])], "Negative conversion");
+        changeMany(negConversionEntries(s, profiles, negEntries, adjustEntries,
+                                        film === FILM_BW || calibration ? Number(film === FILM_BW) : null), "Negative conversion");
         offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
       }
       if (fullCalibration) return;
@@ -8749,7 +8834,7 @@ export default function App() {
     }),
   });
   const negativePanelEl = (
-        <NegativePanel embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
+        <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                        onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
                        rollControls={rollSession && (rollSession.calibration || currentCalibration) && <>
                          {rollSession.calibration && <p className="note-plain">{t("app.shooting.calibrationReference", {
@@ -9259,10 +9344,10 @@ export default function App() {
           <Notice className="status" stamp={statusStamp} active={status !== ""} onDone={() => setStatusRaw("")}>
             {status}{isEngineExit(status) && <button className="status-action"
             onClick={() => void openSupportBundleRef.current()}>{t("app.status.supportBundle")}</button>}</Notice>
-          <div className={`activities${omShooting ? " camera-capture-active" : ""}`}>
+          <div className={`activities${omShooting ? " camera-capture-active" : ""}${pasting?.onStop ? " stoppable" : ""}`}>
           {omShooting && <CameraCaptureActivity updates={omCaptureProgress} />}
           {pasting && <ActivityBar what={t("app.action.pasting")} label={pasting.label} done={pasting.done} total={pasting.total}
-            indeterminate={!pasting.total} />}
+            indeterminate={!pasting.total} onStop={pasting.onStop} />}
           {/* in the grid the cull's own line, with Pause, Live and Review, stands for its job line */}
           {grid && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
           {backgroundJobs.filter((j) => !(grid && j.cancel === "cull")).map((j) => <JobActivity key={j.id} job={j} />)}

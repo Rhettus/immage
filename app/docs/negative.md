@@ -5,6 +5,9 @@ or a scanner, into a positive. It runs darktable's negadoctor module,
 which inverts the film by its densities and then simulates printing it on
 paper. Open it with the film strip button on the right-hand rail.
 
+To convert a whole roll of camera-scanned color negatives with one set of
+values, see [Converting a color negative roll](#converting-a-color-negative-roll).
+
 When scanning film with [OM-1 Mark II Wi-Fi tethering](library.md#experimental-tethering),
 turn on **Film scanning** in the **Session** card to keep capture review open
 and make **Open in Negative** its primary action. Take a photo and choose that
@@ -35,7 +38,8 @@ card and select **Apply roll calibration**.
 Keep the camera exposure, white balance, and light source consistent across the
 roll. If the setup or look changes, adjust any converted frame in the session
 and select **Save roll calibration** again. Saving a new calibration leaves
-earlier conversions as you edited them.
+earlier conversions as you edited them. For a roll that is already scanned as
+ordinary files, see [Converting a color negative roll](#converting-a-color-negative-roll).
 
 ## Before you start
 
@@ -232,6 +236,9 @@ a picked area the conversion reads the whole frame, sprocket holes and gaps
 included, which fogs the print and flattens its contrast, so crop to the
 picture or pick the area before judging color.
 
+To convert a whole roll with one set of values, see
+[Converting a color negative roll](#converting-a-color-negative-roll).
+
 ## The controls
 
 The eyedropper beside a conversion control sets that control alone
@@ -284,10 +291,90 @@ A photo is either a converted negative or a
 [film simulation](film-simulation.md), not both. Converting a photo that
 has a film simulation asks first, then turns the simulation off.
 
-## A whole roll
+## Converting a color negative roll
 
-Convert one well-exposed frame, then copy its settings to the rest of the
-roll: Copy… in the right-hand panel, tick **Negative** (it starts
+**Calibrate roll** converts every selected frame of a roll with one
+conversion and one white balance, measured across the whole roll, rather
+than balancing each frame on its own. It suits color negatives scanned with
+a camera under the same light. To use it:
+
+1. **Before scanning**, make every frame match: the same light source,
+   exposure, white balance and holder position. Include some unexposed
+   border in every frame, and expose to the right. See
+   [Before you start](#before-you-start).
+2. **Import the roll** and open a typical, well-exposed frame, not the
+   darkest or the most colorful one.
+3. **Profiles**: choose the **Input Profile** and **Working Profile** (see
+   [Color management](#color-management)). Linear Rec2020, the default
+   Working Profile, is a good start.
+4. **Film Type**, in the Border & Photo Area step: choose **Color**.
+5. **Pick Film Border**: drag a box a little inside the unexposed border
+   strip, clear of the edge printing. Then either crop the frame to the
+   picture in **Crop & Straighten**, or click **Pick Photo Area** and drag
+   a box a little inside the picture. If the open photo is cropped, its crop
+   is used as the photo area.
+6. **Select the roll's frames** in the filmstrip or the grid. The open photo
+   is one of them.
+7. **Press Calibrate roll (N photos)**, with N the number of selected photos.
+   The button appears in the Border & Photo Area step once the open photo is
+   converted and more than one photo is selected. The activity bar shows the
+   progress: "Measuring frame 3 of 24", then "Balancing
+   color, frame 24 of 24", then "Applying to frame 9 of 24". Wait for it to
+   finish, or press **Stop**, which puts every photo back as it was.
+8. **Check the frames.** The status line reports how many frames were
+   calibrated. One Undo puts every photo back as it was before the
+   calibration. A frame whose border reading is far off the rest is left out
+   of the measurement, and the status line counts it, but it still gets the
+   roll's settings, so look at it too.
+9. **If the whole roll needs a different look**, such as warmer or more
+   contrast, adjust one frame: Temp and Tint in **Adjust**, or Contrast,
+   White Point and the other controls. Then choose **Copy…** in the
+   right-hand panel with **Negative** ticked, and paste onto the other
+   frames with **Auto on Paste** off, so every frame keeps the same balance.
+10. **Crop each frame.** Frames sit slightly differently in a camera scan,
+    so check each crop in **Crop & Straighten**.
+11. **Export** the frames, or use **Export to Library** in the Export
+    Positive step.
+
+If the status line asks you to pick the film border on the open photo before
+calibrating the roll, pick it there first: the border has to be picked
+after opening that photo, as the roll is measured with the same box.
+
+### Why the whole roll at once
+
+Balancing each frame on its own is fooled by a scene dominated by one color,
+such as a yellow wall, green grass or a dark green backdrop: the balance
+takes the scene's own color for a cast and removes it, so the wall turns gray
+and the grass magenta. One
+balance for the whole roll is not fooled that way, as long as the roll was
+scanned under the same light. The roll's values come from the middle values
+of the frames, so a few unusual frames do not pull them off. It works best
+when the selected frames show varied scenes: if most of them share one color,
+such as a roll of foliage, the roll's balance leans against it too, so check
+Temp and Tint in **Adjust** afterwards and paste a correction as in step 9.
+
+### When to calibrate separately
+
+Calibrate a group of frames on its own when they differ from the rest of the
+roll: a different light, film or holder, a frame exposed very differently, or
+a one-off frame that does not belong with the roll. Select only that group
+and press **Calibrate roll**, or convert the single frame as described in
+[Converting a negative](#converting-a-negative).
+
+### If it says too few frames
+
+The status line says "Roll not calibrated: fewer than three frames gave usable
+readings. Check the film border pick, or select more frames. Nothing was
+changed." Calibrating needs at least three frames with a usable border
+reading. The usual causes are a border box that missed the unexposed border,
+so it caught the edge printing or the black frame gap, and too few frames
+selected. Pick the film border again on the open photo, a little further
+inside the strip, then select more frames and press **Calibrate roll** again.
+
+### Copy and paste instead
+
+You can also convert one well-exposed frame and copy its settings to the rest
+of the roll: Copy… in the right-hand panel, tick **Negative** (it starts
 unticked), and paste onto the other frames. Each one is converted and its
 modules turned off as if you had converted it. A frame exposed very
 differently may need its own picks.
@@ -295,8 +382,10 @@ differently may need its own picks.
 Tick **Auto on Paste**, which appears under Negative, to measure each frame's
 Temp and Tint instead of copying the first frame's. It reads the cropped
 picture, so crop the frames first or tick Crop too; an uncropped frame keeps
-its balance and the status line counts it. Frames sit differently in a camera
-scan, so check each frame's crop after pasting.
+its balance and the status line counts it. Auto on Paste balances each frame
+on its own, so it has the scene-color problem described above; for a color
+roll, use **Calibrate roll**. Frames sit differently in a camera scan, so
+check each frame's crop after pasting.
 
 ## Export a positive to the library
 

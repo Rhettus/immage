@@ -165,7 +165,7 @@ export async function restorePaste(token: number, action: "undo" | "redo" | "abo
   return r.updates ?? [];
 }
 
-async function rollbackBatch(token: number, e: unknown, saved: (update: PasteUpdate) => void) {
+export async function rollbackBatch(token: number, e: unknown, saved: (update: PasteUpdate) => void) {
   try {
     const updates = await restorePaste(token, "abort");
     updates.forEach(saved);
