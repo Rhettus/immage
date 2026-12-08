@@ -3796,8 +3796,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .lbc-tag { flex: none; align-self: flex-start; padding: 1px 9px; border-radius: 9px; font-size: var(--fs-small); font-weight: 600; background: var(--inset); color: var(--text); }
 .lbc-tag.best, .lbc-tag.keep { background: var(--success, #1b7f3b); color: #fff; }
 .lbc-tag.reject { background: var(--error, #c42b31); color: #fff; }
-.lbc-view { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; background: #000; border-radius: var(--radius-ctl); position: relative; }
-.lbc-frame { position: relative; display: grid; width: max-content; height: max-content; margin: auto; }
+.lbc-view { flex: 1; min-height: 0; overflow: auto; background: #000; border-radius: var(--radius-ctl); position: relative; }
+/* centred while it fits, scrollable to every edge once it does not (grid centring would clip the start) */
+.lbc-fill { min-width: 100%; min-height: 100%; width: max-content; height: max-content; display: grid; place-items: center; }
+.lbc-frame { position: relative; display: grid; width: max-content; height: max-content; }
 .lbc-frame canvas { max-width: none; flex-shrink: 0; }
 .lbc-empty { margin: 0; padding: 12px; color: var(--text-2); font-size: var(--fs-small); text-align: center; }
 .lbc-meta { flex: none; display: flex; gap: 10px; justify-content: space-between; font-size: var(--fs-micro); color: var(--text-2); }

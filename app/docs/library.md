@@ -1571,9 +1571,13 @@ P and X do the same as Keep and Reject (X toggles) instead of setting the photo'
 Pick and Reject flags.
 
 **Compare in the lightbox.** While a review is shown, the lightbox's toolbar has a
-**Single | Compare** switch (your choice is remembered; Single is the plain
-lightbox). On a photo of a set, Compare shows two panes with one zoom and one
-scroll position (click a pane to zoom between Fit and a larger preview): on the
+**Single | Compare** switch. Compare is shown first; choose Single for the plain
+lightbox and that choice is remembered. On a photo of a set, Compare shows two
+panes with one zoom and one scroll position, zoomed as in the plain lightbox:
+**Z** or a click switches between Fit and 100% (a click keeps the point under the
+pointer), the wheel and the zoom bar zoom both panes, and holding **Space** while
+dragging pans them together. The zoom stays as you move between photos, so the
+same detail is compared. On the
 left the set's best, tagged "Best of set", on the right the photo you are on,
 tagged "Suggested reject - 2 of 4" or "Keep". On the best itself, the right pane
 shows the first suggested reject. Under each pane are the file name and its

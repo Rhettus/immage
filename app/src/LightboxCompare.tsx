@@ -2,10 +2,12 @@
 // Copyright (C) 2026 the Immage authors
 
 // The culling lightbox's Compare view for an Auto Cull under review (choices in cullLightbox.ts): two panes with
-// one zoom and one scroll position, the set's frames in a strip, and the decision buttons. Each pane loads its
-// preview the way the lightbox loads a photo (the cached preview, else a render at the same size) and draws it on
-// its own canvas; nothing is rendered at full resolution here.
-import { useEffect, useRef, useState } from "react";
+// one zoom and one scroll position, the set's frames in a strip, and the decision buttons. The zoom is the
+// lightbox's own (Fit, or a scale where 1 is 100%), so Z, the wheel, a click, the zoom bar and Space + drag work
+// as they do on one photo. Each pane loads its preview the way the lightbox loads a photo (the cached preview,
+// else a render at the pane's size) and, zoomed in, the photo at full resolution.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { wheelZoom } from "./culling";
 import type { CullDecision } from "./commands";
 import { badgeOf, decisionKey } from "./cullModel";
 import type { CompareView } from "./cullLightbox";
@@ -13,40 +15,53 @@ import { CullOverlay } from "./CullInspector";
 import { fetchCachedThumb, fetchThumb, fileKind, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 
-const ZOOMED = 2.5;
+type Size = { w: number; h: number };
+// where a zoom change keeps still: a point of the photo (fractions) under a point of the pane (px); null keeps the centre
+export type ZoomAnchor = { ix: number; iy: number; sx: number; sy: number } | null;
 
-// a photo's preview at the pane's size, drawn on `canvas`; Fit is the pane's box, zoomed is larger by ZOOMED
+// a photo's preview drawn on `canvas`: the pane's size at Fit, full resolution zoomed in. `onSize` gets the
+// photo's own pixel size (the library's, else the full-resolution bitmap's, else the preview's)
 function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement | null>, canvas: React.RefObject<HTMLCanvasElement | null>,
-                 zoomed: boolean, thumbnail: (id: number) => ImageBitmap | undefined, prepare: (id: number) => Promise<void>) {
+                 full: boolean, thumbnail: (id: number) => ImageBitmap | undefined, prepare: (id: number) => Promise<void>,
+                 onSize: (s: Size) => void) {
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
   useEffect(() => {
     const el = box.current, cv = canvas.current;
     if (!entry || !el || !cv) { setState("idle"); return; }
     let stale = false;
-    const fit = (w: number, h: number) => {
-      const s = Math.min(el.clientWidth / w, el.clientHeight / h) * (zoomed ? ZOOMED : 1);
-      cv.style.width = w * s + "px"; cv.style.height = h * s + "px";
+    const known = entry.width > 0 && entry.height > 0 ? { w: entry.width, h: entry.height } : null;
+    const draw = (b: ImageBitmap) => {
+      cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0);
+      onSize(known ?? { w: b.width, h: b.height });
     };
-    const draw = (b: ImageBitmap) => { fit(b.width, b.height); cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0); };
-    // paint at once from the grid's thumbnail, then the real preview
+    // paint at once from the grid's thumbnail (the shown size is the photo's, so a small bitmap is only blurrier);
+    // zooming in keeps what is drawn until the full photo arrives
     const small = thumbnail(entry.imgid);
-    if (small && small.width > 0 && !zoomed) draw(small); else cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
+    if (!full) {
+      if (small && small.width > 0 && small.height > 0) draw(small); else cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
+    }
     setState("loading");
-    const size = Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1) * (zoomed ? ZOOMED : 1));
+    const size = full ? 0 : Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1));
     void (async () => {
       try {
         const kind = fileKind(entry.filename);
-        const preferSource = !entry.edited && (kind === "RAW" || kind === "JPEG");
-        const bitmap = (await fetchCachedThumb(entry, size, preferSource, false, entry.edited))
-          ?? (await prepare(entry.imgid), await fetchThumb(entry.imgid, size, entry, false, true, preferSource, false, entry.edited));
+        const preferSource = !full && !entry.edited && (kind === "RAW" || kind === "JPEG");
+        const bitmap = (await fetchCachedThumb(entry, size, preferSource, false, !full && entry.edited))
+          ?? (await prepare(entry.imgid), await fetchThumb(entry.imgid, size, entry, false, true, preferSource, false, !full && entry.edited));
         if (stale) { bitmap.close(); return; }
         draw(bitmap); bitmap.close(); setState("idle");
       } catch { if (!stale) setState("failed"); }
     })();
     return () => { stale = true; };
-  }, [entry?.imgid, entry?.path, entry?.version, entry?.edited, zoomed]);
+  }, [entry?.imgid, entry?.path, entry?.version, entry?.edited, full]);
   return state;
 }
+
+// the scale that fits a photo of `s` pixels in `el`, as a zoom (1 is 100%)
+export const fitIn = (el: HTMLElement | null, s: Size | null) => {
+  const dpr = window.devicePixelRatio || 1;
+  return el && s ? Math.min(el.clientWidth / Math.max(1, s.w / dpr), el.clientHeight / Math.max(1, s.h / dpr)) : 1;
+};
 
 const STRIP_PX = 192;
 // the grid's thumbnail when it has one; else (scrolled away, or replaced since) a small preview loaded here
@@ -74,19 +89,81 @@ function StripThumb({ entry, thumbnail, prepare }: { entry: ImageEntry; thumbnai
   return <canvas ref={ref} aria-hidden="true" />;
 }
 
-function Pane({ entry, tag, tone, decision, zoomed, onZoom, thumbnail, prepare, register, onScroll, outline }: {
-  entry: ImageEntry | null; tag: string; tone: "best" | "reject" | "keep" | "plain"; decision?: CullDecision; zoomed: boolean; onZoom: () => void;
+function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbnail, prepare, register, onScroll, outline }: {
+  entry: ImageEntry | null; tag: string; tone: "best" | "reject" | "keep" | "plain"; decision?: CullDecision;
+  zoom: number | null; anchor: React.RefObject<ZoomAnchor>; onZoom: (z: number | null, a: ZoomAnchor, fit: number) => void;
+  space: { held: boolean; current: React.RefObject<boolean> };
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
-  register: (el: HTMLDivElement | null) => void; onScroll: (el: HTMLDivElement) => void; outline: boolean;
+  register: (el: HTMLDivElement | null, size: () => Size | null) => void; onScroll: (el: HTMLDivElement) => void; outline: boolean;
 }) {
   const box = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const state = usePane(entry, box, canvas, zoomed, thumbnail, prepare);
+  const [size, setSize] = useState<Size | null>(null);
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const [panning, setPanning] = useState(false);
+  const panned = useRef(false);
+  useEffect(() => { setSize(null); }, [entry?.imgid]);
+  const state = usePane(entry, box, canvas, zoom !== null, thumbnail, prepare,
+    (s) => setSize((o) => (o && o.w === s.w && o.h === s.h ? o : s)));
+  // the shown size, then the scroll that keeps the anchor (or the centre) where it was
+  useLayoutEffect(() => {
+    const el = box.current, cv = canvas.current;
+    if (!el || !cv || !size) return;
+    const dpr = window.devicePixelRatio || 1;
+    const before = cv.getBoundingClientRect(), view = el.getBoundingClientRect();
+    const scale = zoom ?? fitIn(el, size);
+    const w = (size.w / dpr) * scale, h = (size.h / dpr) * scale;
+    const a = anchor.current ?? (before.width && before.height ? {
+      ix: Math.max(0, Math.min(1, (view.left + el.clientWidth / 2 - before.left) / before.width)),
+      iy: Math.max(0, Math.min(1, (view.top + el.clientHeight / 2 - before.top) / before.height)),
+      sx: el.clientWidth / 2, sy: el.clientHeight / 2,
+    } : { ix: 0.5, iy: 0.5, sx: el.clientWidth / 2, sy: el.clientHeight / 2 });
+    cv.style.width = w + "px"; cv.style.height = h + "px";
+    el.scrollLeft = Math.max(0, w * a.ix - a.sx); el.scrollTop = Math.max(0, h * a.iy - a.sy);
+  }, [zoom, size]);
+  // a point of the photo under the pointer, for a zoom that keeps it still
+  const at = (e: { clientX: number; clientY: number }): ZoomAnchor => {
+    const image = canvas.current?.getBoundingClientRect(), view = box.current!.getBoundingClientRect();
+    return image && image.width && image.height ? {
+      ix: Math.max(0, Math.min(1, (e.clientX - image.left) / image.width)),
+      iy: Math.max(0, Math.min(1, (e.clientY - image.top) / image.height)),
+      sx: e.clientX - view.left, sy: e.clientY - view.top,
+    } : null;
+  };
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!sizeRef.current) return;
+      e.preventDefault();
+      const fit = fitIn(el, sizeRef.current);
+      onZoom(wheelZoom(zoom ?? fit, e.deltaY, e.ctrlKey, fit), at(e), fit);
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  });
+  const zoomed = zoom !== null;
   return <figure className="lbc-pane">
     <figcaption className={`lbc-tag ${tone}`}>{tag}</figcaption>
-    <div className="lbc-view" ref={(el) => { box.current = el; register(el); }} onScroll={(e) => onScroll(e.currentTarget)}
-         onClick={onZoom} style={{ cursor: zoomed ? "zoom-out" : "zoom-in" }}>
-      {entry ? <div className="lbc-frame"><canvas ref={canvas} /><CullOverlay decision={decision} show={outline} /></div>
+    <div className="lbc-view" ref={(el) => { box.current = el; register(el, () => sizeRef.current); }} onScroll={(e) => onScroll(e.currentTarget)}
+         style={{ cursor: zoomed && space.held ? (panning ? "grabbing" : "grab") : zoomed ? "zoom-out" : "zoom-in" }}
+         onClick={(e) => {
+           if (panned.current || space.current.current) { panned.current = false; return; }
+           if (e.detail !== 1 || !sizeRef.current) return;
+           onZoom(zoomed ? null : 1, at(e), fitIn(box.current, sizeRef.current));
+         }}
+         onPointerDown={(e) => {
+           panned.current = false;
+           if (!zoomed || !space.current.current || e.button !== 0) return;
+           panned.current = true; setPanning(true);
+           const el = e.currentTarget; el.setPointerCapture(e.pointerId);
+           const x = e.clientX, y = e.clientY, left = el.scrollLeft, top = el.scrollTop;
+           const move = (ev: PointerEvent) => { el.scrollLeft = left + x - ev.clientX; el.scrollTop = top + y - ev.clientY; };
+           const end = () => { setPanning(false); el.removeEventListener("pointermove", move); el.removeEventListener("lostpointercapture", end); };
+           el.addEventListener("pointermove", move); el.addEventListener("lostpointercapture", end);
+         }}>
+      {entry ? <div className="lbc-fill"><div className="lbc-frame"><canvas ref={canvas} /><CullOverlay decision={decision} show={outline} /></div></div>
         : <p className="lbc-empty">{tag}</p>}
       {state === "failed" && <p className="lbc-empty" role="alert">{t("cull.compare.failed")}</p>}
     </div>
@@ -98,15 +175,26 @@ function Pane({ entry, tag, tone, decision, zoomed, onZoom, thumbnail, prepare, 
 }
 
 export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, setNumber, canPrev, busy, problem, note,
-  onOpen, onReject, onPick, onBest, onPrevSet, onNextSet }: {
+  zoom, onZoom, space, fitRef, zoomBar, onOpen, onReject, onPick, onBest, onPrevSet, onNextSet }: {
   view: CompareView<ImageEntry>; current: ImageEntry; subject: ImageEntry | null; decisions: Map<string, CullDecision>;
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
   outline: boolean; setNumber: number | null; canPrev: boolean; busy: boolean; problem: string;
   note: string;               // what the last action did (the review's toast is drawn under the lightbox)
+  zoom: number | null; onZoom: (z: number | null) => void;    // the lightbox's zoom: null is Fit, 1 is 100%
+  space: { held: boolean; current: React.RefObject<boolean> }; // Space held: a drag pans
+  fitRef: React.RefObject<() => number>;                       // filled here: the Fit scale, for the zoom bar
+  zoomBar: React.ReactNode;
   onOpen: (id: number) => void; onReject: () => void; onPick: () => void; onBest: () => void; onPrevSet: () => void; onNextSet: () => void;
 }) {
-  const [zoomed, setZoomed] = useState(false);
   const panes = useRef<(HTMLDivElement | null)[]>([null, null]);
+  const sizes = useRef<(() => Size | null)[]>([() => null, () => null]);
+  const anchor = useRef<ZoomAnchor>(null);
+  // Fit is the left pane's: both panes show the same zoom, and the left is the one compared against
+  fitRef.current = () => fitIn(panes.current[0], sizes.current[0]());
+  // the anchor is for this one change; the next (Z, the zoom bar) keeps the centre
+  useLayoutEffect(() => { anchor.current = null; }, [zoom]);
+  // a zoom that comes back to Fit (or under it) is Fit
+  const zoomTo = (z: number | null, a: ZoomAnchor, fit: number) => { anchor.current = a; onZoom(z === null || z <= fit * 1.001 ? null : z); };
   const syncing = useRef(false);
   const d = (i: ImageEntry | null) => i ? decisions.get(decisionKey(i.path, i.version)) : undefined;
   // one scroll position for both panes, as a fraction of the scrollable distance (their images fit the same way)
@@ -128,11 +216,12 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
   return <div className="lbc">
     {isSet && setNumber !== null && <p className="lbc-set">{t("cull.lightbox.setNo", { n: formatNumber(setNumber) })}</p>}
     <div className="lbc-panes">
-      <Pane entry={view.left} tag={leftTag} tone={isSet ? "best" : "reject"} decision={d(view.left)} zoomed={zoomed} onZoom={() => setZoomed(z => !z)}
-            thumbnail={thumbnail} prepare={prepare} register={(el) => { panes.current[0] = el; }} onScroll={sync} outline={!isSet && outline} />
+      <Pane entry={view.left} tag={leftTag} tone={isSet ? "best" : "reject"} decision={d(view.left)} zoom={zoom} anchor={anchor} onZoom={zoomTo}
+            space={space} thumbnail={thumbnail} prepare={prepare} register={(el, size) => { panes.current[0] = el; sizes.current[0] = size; }}
+            onScroll={sync} outline={!isSet && outline} />
       <Pane entry={view.right} tag={rightTag} tone={view.tag === "reject" ? "reject" : view.tag === "keep" ? "keep" : "plain"} decision={d(view.right)}
-            zoomed={zoomed} onZoom={() => setZoomed(z => !z)} thumbnail={thumbnail} prepare={prepare}
-            register={(el) => { panes.current[1] = el; }} onScroll={sync} outline={false} />
+            zoom={zoom} anchor={anchor} onZoom={zoomTo} space={space} thumbnail={thumbnail} prepare={prepare}
+            register={(el, size) => { panes.current[1] = el; sizes.current[1] = size; }} onScroll={sync} outline={false} />
     </div>
     <div className="lbc-strip" role="list" aria-label={t("cull.lightbox.strip")}>
       {view.strip.map((i) => {
@@ -159,6 +248,7 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
       {isSet && <button type="button" className="btn primary" disabled={busy} title={t("cull.lightbox.reviewedHint")}
               onClick={onNextSet}>{t("cull.lightbox.reviewedNext")}</button>}
       <span className="lbc-note" role="status">{note}</span>
+      {zoomBar}
     </div>
   </div>;
 }

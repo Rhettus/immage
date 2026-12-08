@@ -9,7 +9,8 @@ import { decisionKey, exifSeconds } from "./cullModel";
 export type Pic = { imgid: number; path: string; version?: number; exif?: { datetime?: string; file_datetime?: string } };
 export type LightboxView = "single" | "compare";
 export const LIGHTBOX_VIEW_KEY = "immage.cull.lightboxView";
-export const parseLightboxView = (raw: string | null | undefined): LightboxView => raw === "compare" ? "compare" : "single";
+// Compare unless Single was chosen
+export const parseLightboxView = (raw: string | null | undefined): LightboxView => raw === "single" ? "single" : "compare";
 
 // what the right-hand tag says: a duplicate's suggested reject, a frame kept, or a blur reject's nearest kept frame
 export type RightTag = "reject" | "keep" | "nearest";

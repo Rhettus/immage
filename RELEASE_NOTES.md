@@ -23,9 +23,10 @@ Improvements
 - **Auto Cull review:** Review the result set by set: keep, reject or make
   best, compare a set's frames side by side, move frames between sets, merge or
   split sets, and undo or redo any change, all from the keyboard as well, with
-  the usual P and X keys and B for best. The culling lightbox's Compare view
-  shows a set's best beside each suggested reject, or a blurry photo beside the
-  nearest kept frame. Running Auto Cull again on the same folder keeps your
+  the usual P and X keys and B for best. During a review the culling lightbox
+  opens in Compare: a set's best beside each suggested reject, or a blurry
+  photo beside the nearest kept frame, zoomed together with Z, the wheel or
+  the zoom bar and panned together with Space and drag. Running Auto Cull again on the same folder keeps your
   changes where the same photos still belong together. Apply flags the rejects
   (nothing is moved or deleted), and Undo puts back each photo's earlier
   rating.

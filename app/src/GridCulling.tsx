@@ -93,7 +93,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const [outline, setOutline] = useState(false);
   // Compare: the set's best beside the suggested reject, or a blur reject beside the nearest kept frame
   const decisions = useDecisions();
-  const [lbView, setLbViewState] = useState<LightboxView>(() => { try { return parseLightboxView(settings.get(LIGHTBOX_VIEW_KEY)); } catch { return "single"; } });
+  const [lbView, setLbViewState] = useState<LightboxView>(() => { try { return parseLightboxView(settings.get(LIGHTBOX_VIEW_KEY)); } catch { return "compare"; } });
   const setLbView = (v: LightboxView) => { setLbViewState(v); try { settings.set(LIGHTBOX_VIEW_KEY, v); } catch { /* not kept */ } };
   const cv = reviewing && current && !video && !remotePhoto ? compareView(current, images, gridImages, decisions) : null;
   const compareOn = !!cv && lbView === "compare";
@@ -110,7 +110,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   // dimensions, so swapping photos and zooming never moves the toolbar.
   const fitted = fitLightbox(windowSize.width, windowSize.height);
   const zoomShow = useRef<(scale: number, isFit: boolean) => void>(() => {});
+  const compareFit = useRef<() => number>(() => 1);
   const fitScale = () => {
+    if (compareOn) return compareFit.current();
     const box = viewport.current;
     if (!box || !current) return 1;
     const dpr = window.devicePixelRatio || 1;
@@ -492,7 +494,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     void show().catch(e => { if (!stale) { setError(String(e)); setBusy(false); } });
     return () => { stale = true; clearTimeout(timer); q.replace(); };
   }, [current?.imgid, current?.path, current?.version, current?.edited, current && revisionOf?.(current.imgid), activeEditorId, detailed, cameraFit, retry, video, remotePhoto, compareOn]);
-  useEffect(() => { setZoom(null); }, [photo]);
+  // Compare keeps its zoom from one reject to the next, so the same detail is compared; one photo starts at Fit
+  useEffect(() => { if (!compareOn) setZoom(null); }, [photo]);
   useEffect(() => () => { queue.current.replace(); ++previewEpoch.current; pendingPreviews.current.clear(); for (const bitmap of previews.current.values()) bitmap.close(); previews.current.clear(); ++keywordGeneration.current; }, []);
   useEffect(() => {
     if (targets.length && lists.length === targets.length)
@@ -512,6 +515,16 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       if (result.some(r => r.status === "rejected")) setError(t("library.culling.updateError"));
     } finally { setWriting(false); }
   };
+  const zoomBar = <ZoomBar disabled={false} register={show => {
+    zoomShow.current = show;
+    show(zoomRef.current ?? fitScale(), zoomRef.current === null);
+  }} fit={fitScale} onZoom={value => {
+    zoomAnchor.current = null;
+    setZoom(typeof value === "number" ? value : null);
+  }} onToggle={() => {
+    zoomAnchor.current = null;
+    setZoom(zoomRef.current === null ? 1 : null);
+  }} />;
   const shared = lists.length === targets.length ? (lists[0] ?? []).filter(k => lists.every(l => l.includes(k))) : [];
   return <>
     {current && <div className="modal-backdrop culling-backdrop"
@@ -559,7 +572,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
             onPick={() => { const d = reviewDecision(); if (d && d.status !== "keep") decideCull(d, "keep"); }}
             onBest={() => { const d = reviewDecision(); if (d && !d.best) void overrideDecision(d, "keep", true, onCullChanges).catch(err => setError(String(err))); }}
             onPrevSet={() => { if (walk?.prev != null) { direction.current = -1; setPhoto(walk.prev); } }}
-            onNextSet={() => void reviewedNext()} /> : <>
+            onNextSet={() => void reviewedNext()}
+            zoom={zoom} onZoom={setZoom} space={{ held: spaceHeld, current: space }} fitRef={compareFit}
+            zoomBar={zoomBar} /> : <>
         {video ? <div ref={viewport} className="culling-video-viewport">
           <CullingVideo key={current.imgid} entry={current} suspended={targets.length > 0} />
         </div> : <div ref={viewport} style={{ flex: 1, overflow: "auto", minHeight: 0,
@@ -620,16 +635,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
             {video && <button className="tool" aria-label={t("library.filters.picked")} title={t("library.filters.picked")}
               aria-pressed={isPicked(current)} onClick={() => onTogglePick(current)}><Flag size={16} aria-hidden="true" /></button>}
           </div>}
-          {!video && !remotePhoto && <ZoomBar disabled={false} register={show => {
-            zoomShow.current = show;
-            show(zoomRef.current ?? fitScale(), zoomRef.current === null);
-          }} fit={fitScale} onZoom={value => {
-            zoomAnchor.current = null;
-            setZoom(typeof value === "number" ? value : null);
-          }} onToggle={() => {
-            zoomAnchor.current = null;
-            setZoom(zoomRef.current === null ? 1 : null);
-          }} />}
+          {!video && !remotePhoto && zoomBar}
           <span className="culling-status" role="status">{busy ? t("library.culling.loading") : ""}</span>
         </div></>}
         {error && <div role="alert">{error}<button onClick={() => setRetry(n => n + 1)}>{t("library.culling.retry")}</button></div>}

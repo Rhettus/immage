@@ -75,5 +75,5 @@ test('a single keeper or a photo without a decision has no Compare view', () => 
 });
 
 test('the remembered view defaults to Single', () => {
-  assert.deepEqual([parseLightboxView(null), parseLightboxView('compare'), parseLightboxView('x')], ['single', 'compare', 'single']);
+  assert.deepEqual([parseLightboxView(null), parseLightboxView('single'), parseLightboxView('x')], ['compare', 'single', 'compare']);
 });
