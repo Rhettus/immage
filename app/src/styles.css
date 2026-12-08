@@ -4048,8 +4048,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cg-pick-card:focus-within { outline-color: var(--ui-focus-f2f2f2, #f2f2f2); }
 .cg-pick-img { width: 100%; height: 150px; object-fit: contain; background: #0e0e0e; border-radius: 4px; }
 .cg-pick-text { font-size: var(--fs-small); color: var(--text); }
-.cg-limit-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.cg-limit-row label { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-small); color: var(--text-2); }
+.cg-limit-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cg-limit-row label { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: var(--fs-small); color: var(--text-2); }
+/* a number input's intrinsic width is wider than half the Culling card */
+.cg-limit-row input { width: 100%; min-width: 0; box-sizing: border-box; }
 .cg-preview { min-height: calc(var(--fs-small) * 1.4); }
 .cg-edits { height: 138px; margin: 0; padding: 4px 8px 4px 28px; overflow-y: auto; border-radius: 8px; background: var(--inset); font-size: var(--fs-small); color: var(--text-2); }
 .cg-edits li { padding: 2px 0; font-variant-numeric: tabular-nums; }
