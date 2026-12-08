@@ -248,6 +248,15 @@ export function loadSliderScrollStep(): number {
 function storeSliderScrollStep(v: number) {
   try { settings.set(SLIDER_SCROLL_STEP_KEY, String(v)); } catch { /* not kept */ }
 }
+// right-clicking and dragging a slider moves it at a tenth of normal speed,
+// like darktable, alongside Shift-drag; off by default
+const SLIDER_RIGHT_CLICK_KEY = "immage.sliderRightClick";
+export function loadSliderRightClick(): boolean {
+  try { return settings.get(SLIDER_RIGHT_CLICK_KEY) === "1"; } catch { return false; }
+}
+export function storeSliderRightClick(on: boolean) {
+  try { settings.set(SLIDER_RIGHT_CLICK_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}
 
 // how much the photo gives up while it is being edited, for speed. a profile
 // is a set of defaults for a class of machine: Quality drags at full size,
@@ -600,6 +609,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   useEffect(() => { commands.keywords().then(setKnownKeywords).catch(() => {}); }, []);
   const [sliderScroll, setSliderScroll] = useState(loadSliderScroll);
   const [scrollStep, setScrollStep] = useState(loadSliderScrollStep);
+  const [sliderRightClick, setSliderRightClick] = useState(loadSliderRightClick);
   const [preview, setPreview] = useState(loadPreview);
   const [balancedSize, setBalancedSize] = useState(loadBalancedPreviewSize);
   const [sharedFrames, setSharedFrames] = useState(loadSharedFrames);
@@ -897,6 +907,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                            onChange={(e) => { const v = SCROLL_STEPS[Number(e.target.value)]; setScrollStep(v); storeSliderScrollStep(v); }} />
                   </PrefRow>
                 )}
+                <PrefRow id="Right-click slow drag" label={t("prefs.row.rightclickdrag")} summary={t("prefs.row.rightclickdrag.summary")}
+                         hint={keys(t("prefs.row.rightclickdrag.hint"))}>
+                  <PrefSwitch checked={sliderRightClick} onChange={(on) => { setSliderRightClick(on); storeSliderRightClick(on); }} />
+                </PrefRow>
                 <PrefRow id="Open generated photos" label={t("prefs.row.opengen")} summary={t("prefs.row.opengen.summary")} hint={t("prefs.row.opengen.hint")}>
                   <PrefSwitch checked={openGenerated} onChange={onOpenGenerated} />
                 </PrefRow>

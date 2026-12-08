@@ -9,7 +9,8 @@ import { ModuleSwitch } from "./ModuleSwitch";
 import { type Probe, invert, lightness, polyline } from "./probe";
 import { channelCurve, curve, monotone, curve as paramCurve } from "./tonecurve";
 import { keys } from "./keys";
-import { loadSliderScroll, loadSliderScrollStep } from "./Preferences";
+import { loadSliderRightClick, loadSliderScroll, loadSliderScrollStep } from "./Preferences";
+import { FINE_DRAG_SCALE, slowDragPosition } from "./sliderDrag";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { perf } from "./perf";
 import { t } from "./i18n";
@@ -98,10 +99,12 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   // speed after it is let go, so the slider does not leap to the pointer.
   // `at` is the track position of the first move after each change
   const fine = useRef<{ from: number; at: number | null; scale: number } | null>(null);
+  const cleanupRightDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanupRightDrag.current?.(), []);
   const startFine = (e: React.PointerEvent) => {
     const anchor = (shift: boolean) => {
       const v = live.current.value;
-      fine.current = { from: s ? s.toPos(v) : v, at: null, scale: shift ? 0.1 : 1 };
+      fine.current = { from: s ? s.toPos(v) : v, at: null, scale: shift ? FINE_DRAG_SCALE : 1 };
     };
     fine.current = null;
     if (e.shiftKey) anchor(true);
@@ -120,8 +123,64 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
   };
-  const startDrag = (e: React.PointerEvent) => {
-    startFine(e);
+  const startRightDrag = (e: React.PointerEvent<HTMLInputElement>) => {
+    cleanupRightDrag.current?.();
+    e.preventDefault();
+    const el = e.currentTarget;
+    const width = el.getBoundingClientRect().width;
+    const rtl = typeof getComputedStyle === "function" && getComputedStyle(el).direction === "rtl";
+    const lo = s ? s.min : c.min, hi = s ? s.max : c.max, step = s ? s.step : c.step;
+    const v0 = live.current.value;
+    const from = s ? s.toPos(v0) : v0;
+    const startX = e.clientX;
+    let last = from;
+    const pointerId = e.pointerId;
+    try { el.setPointerCapture?.(pointerId); } catch { /* synthetic or unsupported */ }
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId || live.current.disabled) return;
+      const nextPos = slowDragPosition(from, ev.clientX - startX, width, { min: lo, max: hi, step }, rtl);
+      if (nextPos === last) return;
+      last = nextPos;
+      send(s ? s.fromPos(nextPos) : nextPos);
+    };
+    const suppressMenu = (ev: MouseEvent) => { ev.preventDefault(); };
+    let menuTimer = 0;
+    const finish = (keepMenuSuppression: boolean) => {
+      cleanupRightDrag.current = null;
+      try { if (el.hasPointerCapture?.(pointerId)) el.releasePointerCapture(pointerId); } catch { /* ignore */ }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", onBlur);
+      if (keepMenuSuppression) {
+        menuTimer = window.setTimeout(() => window.removeEventListener("contextmenu", suppressMenu, true), 0);
+      } else {
+        window.clearTimeout(menuTimer);
+        window.removeEventListener("contextmenu", suppressMenu, true);
+      }
+    };
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      finish(true);
+    };
+    const onBlur = () => finish(false);
+    cleanupRightDrag.current = () => finish(false);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("contextmenu", suppressMenu, true);
+  };
+  const startDrag = (e: React.PointerEvent<HTMLInputElement>) => {
+    if (live.current.disabled) return;
+    if (e.button === 2) {
+      if (!loadSliderRightClick()) return;
+      startRightDrag(e);
+    } else if (e.button === 0) {
+      startFine(e);
+    } else {
+      return;
+    }
     if (!optionRef.current) return;
     let shown = false;
     const show = (on: boolean) => {
@@ -134,11 +193,13 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
       window.removeEventListener("keyup", onKey);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", end);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", end);
     show(e.altKey);
   };
   // a plain track shares its label's row; a colored one keeps the full
@@ -181,6 +242,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
               onDoubleClick={() => { if (!disabled) setEditing(true); }}>{c.format(value)}</span>
       )}
       <input type="range" disabled={disabled} onDoubleClick={reset} onPointerDown={startDrag}
+             onContextMenu={(e) => { if (loadSliderRightClick()) e.preventDefault(); }}
              style={track ? { ["--track" as string]: track } : undefined}
              className={track ? "custom-track" : ""}
              min={s ? s.min : c.min} max={s ? s.max : c.max} step={s ? s.step : c.step}

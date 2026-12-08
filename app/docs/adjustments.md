@@ -13,7 +13,10 @@ is no process version to choose: the tone mapper, AgX, plays that part.
 ## Working with sliders
 
 - **Drag** a slider, or click on its track to jump it there; the photo
-  follows either way.
+  follows either way. Hold **Shift** while dragging for fine adjustments at a
+  tenth of normal speed, or turn on **Right-click slow drag** in
+  **Preferences › General** to fine-tune by dragging with the right mouse
+  button.
 - **Double-click** the slider or its name to reset it.
 - **Double-click the number** to type a value; Enter sets it, Esc cancels.
 - **Scroll** over a slider to nudge it, if **Scroll adjusts sliders** is

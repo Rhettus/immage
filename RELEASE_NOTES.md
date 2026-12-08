@@ -79,6 +79,10 @@ Improvements
   of a box in the middle of the window.
 - **Film Simulation data updates:** Check for newer film and paper data from
   the Film Simulation panel and install it alongside your existing packs.
+- **Right-click slow drag on sliders:** Turn on **Right-click slow drag** in
+  Preferences > General to fine-tune sliders at a tenth of normal speed by
+  right-clicking and dragging, as in darktable. Shift-drag continues to work
+  alongside it.
 
 Bug fixes
 

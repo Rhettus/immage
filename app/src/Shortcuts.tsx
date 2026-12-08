@@ -74,6 +74,7 @@ const GROUPS: ShortcutGroup[] = [
 ["Double-click", t("dialogs.shortcuts.adjustments.entry2")],
 ["Double-click", t("dialogs.shortcuts.adjustments.entry3")],
 ["⇧-drag", t("dialogs.shortcuts.adjustments.entry4")],
+["Right-drag", t("dialogs.shortcuts.adjustments.rightdrag")],
 ["Scroll", t("dialogs.shortcuts.adjustments.entry5")],
 ["⌥-click", t("dialogs.shortcuts.adjustments.entry6")],
     ],
