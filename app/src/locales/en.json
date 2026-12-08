@@ -5808,7 +5808,7 @@
   "cull.tier.layoutHint": "Looks at capture times and the overall colors, so it follows a burst through pose changes. Needs no download.",
   "cull.tier.clipHint": "Also uses an AI model to compare what the photos show, so it tells similar-looking scenes apart. Slower: adds about {time} for these {n} photos the first time.",
   "cull.tier.clipHintNone": "Also uses an AI model to compare what the photos show, so it tells similar-looking scenes apart. Nothing extra to wait for: it reuses what Smart search has already computed for these {n} photos.",
-  "cull.tier.clipHintSome": "Also uses an AI model to compare what the photos show, so it tells similar-looking scenes apart. Slower: adds about {time} for the {missing} of these {n} photos that Smart search has not analysed yet.",
+  "cull.tier.clipHintSome": "Also uses an AI model to compare what the photos show, so it tells similar-looking scenes apart. Slower: adds about {time} for the {missing} of these {n} photos that Smart search has not analyzed yet.",
   "cull.tier.time.s": "{n} s",
   "cull.tier.time.min": "{n} min",
   "cull.tier.needModel": "Very accurate needs the AI model. Set it up in Preferences > General > Smart search (CLIP).",
