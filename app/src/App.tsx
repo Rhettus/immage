@@ -74,8 +74,7 @@ import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullCard } from "./CullCard";
-import { CullDialog } from "./CullDialog";
-import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullPreset, type Row } from "./cullModel";
+import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type CullPreset, type Row } from "./cullModel";
 import { cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
 import { carryOver, setLimitsAll, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
@@ -8283,18 +8282,47 @@ export default function App() {
   const hasCullingPhotos = grid && shown.length > 0;
   // Auto Cull measures the photos on this computer, one cull at a time
   const canCull = grid && shown.some((i) => !isRemote(i));
-  // Auto Cull: the dialog over the selection, else the listed photos, then the
+  // Auto Cull: the options in the Culling card over the selection, else the listed photos, then the
   // analysis as a background job and, when it is done, the review in the Culling card
-  const [cullAsk, setCullAsk] = useState<{ items: CullScopeItem[]; selected: boolean; pairs: number; label: string; key: string; preset: CullPreset; carryFrom: number | null } | null>(null);
-  // `folder` (the folder tree's menu) scopes the cull to that whole folder, ignoring the
-  // selection: it is opened first when it is not the one on show, as a click on it would
-  // the Culling card opens, over its Auto Cull rows, which are the run while it goes
+  const [cullAsk, setCullAsk] = useState<CullAsk | null>(null);
+  // a folder's menu pins the scope to that whole folder, ignoring the selection, while it is the one on show
+  const cullFolderPin = useRef<string | null>(null);
+  // the Culling card opens, over its Auto Cull sections, which show the run while it goes
   const showCullRun = () => {
     revealRightPanel(); setCullingExpanded(true);
     if (focusMode) setFindPanelExpanded(false);
   };
   const showCullRunRef = useRef(showCullRun);
   showCullRunRef.current = showCullRun;
+  // the photos a run would look at now, and the folder's last cull when it has changes of the user's to keep
+  const cullScope = async (folder?: string): Promise<CullAsk | null> => {
+    if (!folder && !gridRef.current) return null;
+    // a RAW and its JPEG are one photo for the cull, stacked or not
+    const local = imagesRef.current.filter((i) => !i.remote);
+    const { items, selected, pairs } = scopeFor(scopeSource(shownRef.current, reviewListRef.current), folder ? new Set() : selectionRef.current, partnersRef.current, pairPartners(local), local);
+    if (!items.length || (folder && folderRef.current !== folder)) return null;
+    const dir = folder ?? folderRef.current;
+    const shownPlan = cullState().plan;
+    const earlier = shownPlan && dir && planIsOf(shownPlan, dir) ? shownPlan.session
+      : dir ? restorable(await commands.cullSessions().catch(() => []), dir) : null;
+    const carryFrom = earlier && ((earlier.editCount ?? 0) > 0 || (earlier.reviewedCount ?? 0) > 0) ? earlier.id : null;
+    return { items, selected, pairs, key: scopeKey(dir ?? null, selected, items), label: selected ? t("cull.scope.selection") : dir ? baseName(dir) : t("cull.scope.listed"), carryFrom };
+  };
+  const pinnedFolder = () => {
+    const pin = cullFolderPin.current;
+    if (pin && !immichRef.current && folderRef.current === pin) return pin;
+    cullFolderPin.current = null;
+    return undefined;
+  };
+  const refreshCullScope = async () => {
+    if (cullState().running) return null;
+    const ask = await cullScope(pinnedFolder());
+    setCullAsk(ask);
+    return ask;
+  };
+  const [cullRequest, setCullRequest] = useState<{ n: number; preset: CullPreset } | null>(null);
+  // `folder` (the folder tree's menu) scopes the cull to that whole folder: it is opened first when it is
+  // not the one on show, as a click on it would
   const openCullDialog = async (preset: CullPreset, folder?: string) => {
     if (cullState().running) { showCullRun(); return; }
     if (folder) {
@@ -8304,22 +8332,16 @@ export default function App() {
         // the listing is on show and its RAW and JPEG partners are paired a render later
         await new Promise((r) => window.setTimeout(r, 100));
       }
-    }
-    if (!folder && !gridRef.current) return;
-    // a RAW and its JPEG are one photo for the cull, stacked or not
-    const local = imagesRef.current.filter((i) => !i.remote);
-    const { items, selected, pairs } = scopeFor(scopeSource(shownRef.current, reviewListRef.current), folder ? new Set() : selectionRef.current, partnersRef.current, pairPartners(local), local);
-    if (!items.length || (folder && folderRef.current !== folder)) return;
-    const dir = folder ?? folderRef.current;
+    } else if (!gridRef.current) return;
+    cullFolderPin.current = folder ?? null;
     lastCullPreset.current = preset;
-    // the folder's last cull, when the user changed something in it: the dialog offers to keep those changes
-    const shownPlan = cullState().plan;
-    const earlier = shownPlan && dir && planIsOf(shownPlan, dir) ? shownPlan.session
-      : dir ? restorable(await commands.cullSessions().catch(() => []), dir) : null;
-    const carryFrom = earlier && ((earlier.editCount ?? 0) > 0 || (earlier.reviewedCount ?? 0) > 0) ? earlier.id : null;
-    setCullAsk({ items, selected, pairs, key: scopeKey(dir ?? null, selected, items), label: selected ? t("cull.scope.selection") : dir ? baseName(dir) : t("cull.scope.listed"), preset, carryFrom });
+    showCullRun();
+    setCullRequest((r) => ({ n: (r?.n ?? 0) + 1, preset }));
+    void refreshCullScope();
   };
-  // how many of the dialog's photos still need their own CLIP embedding (the dialog's time estimate)
+  const refreshCullScopeRef = useRef(refreshCullScope);
+  refreshCullScopeRef.current = refreshCullScope;
+  // how many of the scope's photos still need their own CLIP embedding (the time estimate of Very accurate)
   const [cullMissing, setCullMissing] = useState<number | null>(null);
   useEffect(() => {
     setCullMissing(null);
@@ -8327,7 +8349,7 @@ export default function App() {
     let live = true;
     commands.cullClipMissing(scopeOf(cullAsk.label, cullAsk.items, cullAsk.key).items).then((n) => { if (live) setCullMissing(n); }, () => {});
     return () => { live = false; };
-  }, [cullAsk, clipReady]);
+  }, [cullAsk?.key, clipReady]);
   const lastCullPreset = useRef<CullPreset>("both");
   const openCullDialogRef = useRef(openCullDialog);
   openCullDialogRef.current = openCullDialog;
@@ -8347,10 +8369,11 @@ export default function App() {
     // the review card opens and the other two fold, as Focus mode folds a neighbor; each can be reopened
     setCullCardExpanded(true); setCullingExpanded(false); setFindPanelExpanded(false);
   };
-  const runCullFor = (settings: CullSettings, keepMine: boolean, rules: { min: number | null; max: number | null } | null) => {
-    const ask = cullAsk;
-    setCullAsk(null);
-    if (!ask) return;
+  const runCullFor = async (settings: CullSettings, keepMine: boolean, rules: { min: number | null; max: number | null } | null) => {
+    // the selection may have changed since the options were shown
+    const ask = await cullScope(pinnedFolder());
+    if (!ask) { setCullAsk(null); return; }
+    setCullAsk(ask);
     showCullRun();
     // the timeline of the run's photos is drawn now, from the library's metadata; the events tick them in
     const scope = new Set(ask.items.map((i) => i.path));
@@ -8641,7 +8664,14 @@ export default function App() {
       <CullingPanel disabled={!hasCullingPhotos}
         onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))}
         expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)}
-        autoCull={{ enabled: canCull, onOpen: (p) => { void openCullDialog(p); }, onReview: () => showCullingRef.current() }} />
+        focusMode={focusMode}
+        autoCull={{
+          enabled: canCull, onReview: () => showCullingRef.current(),
+          ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); }, request: cullRequest,
+          watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
+          clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
+          onRun: (st, keep, rules) => { void runCullFor(st, keep, rules); },
+        }} />
       {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={() => setCullCardExpanded((v) => !v)} onChanges={applyCullChanges}
         onClose={() => {
           showPlan(null);
@@ -8807,9 +8837,6 @@ export default function App() {
         and the progress is the activity line under the photo */}
     {pasting && <div className="batch-busy" data-batch-paste="busy" aria-busy="true" aria-label={t("app.action.pasting")}
       onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()} />}
-    {cullAsk && <CullDialog count={cullAsk.items.length} pairs={cullAsk.pairs} selected={cullAsk.selected} label={cullAsk.label} preset={cullAsk.preset}
-      clipReady={clipReady} clipMissing={cullMissing} carry={cullAsk.carryFrom !== null} onSetUpClip={() => { setCullAsk(null); setPrefsCard("local-search"); setPrefsOpen("general"); }}
-      onClose={() => setCullAsk(null)} onRun={runCullFor} />}
     {grid && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}

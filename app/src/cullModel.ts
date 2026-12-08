@@ -5,7 +5,7 @@
 // the scope a cull runs over, the options the setup dialog may leave, the chips
 // and counts of the review, the order and badge of a photo in the grid, which
 // earlier plan a folder gets back, and the text of the card's status slot. The
-// calls and the screens are CullDialog.tsx, CullCard.tsx, CullInspector.tsx
+// calls and the screens are CullOptions.tsx, CullCard.tsx, CullInspector.tsx
 // and cullStore.ts.
 import type {
   CullDecision, CullEditResult, CullHistory, CullPlan, CullScope, CullScopeItem, CullSession, CullSet, CullSettings, DuplicateRatio, Label,
@@ -49,7 +49,7 @@ export function clipExtra(count: number): { unit: "s" | "min"; n: number } {
 export const STEP_COUNT = 7;
 export const STEP_DEFAULT = 3;
 
-// what the setup dialog sets, and what is remembered between runs. The first
+// what the Culling card's options set, and what is remembered between runs. The first
 // two say what to look for; at least one is always on
 export type CullDefaults = {
   rejectBlurry: boolean; groupLookAlikes: boolean;
@@ -91,20 +91,22 @@ export function parseDefaults(raw: string | null | undefined): CullDefaults {
   return out;
 }
 
-// the dialog's two checkboxes: `which` set to `on`, never leaving both off (the
-// request to untick the last one is ignored)
-export function withLook(v: CullDefaults, which: "rejectBlurry" | "groupLookAlikes", on: boolean): CullDefaults {
-  const other = which === "rejectBlurry" ? v.groupLookAlikes : v.rejectBlurry;
-  return !on && !other ? v : { ...v, [which]: on };
-}
-
-// where the dialog opens from: a row of the card (one thing ticked) or the menu (both)
+// where Auto Cull is opened from: a section of the Culling card (one thing to look for) or the
+// menu and a folder's menu (both, with each section's Include box ticked)
 export type CullPreset = "blur" | "duplicates" | "both";
-export function withPreset(v: CullDefaults, preset: CullPreset): CullDefaults {
-  return { ...v, rejectBlurry: preset !== "duplicates", groupLookAlikes: preset !== "blur" };
-}
+// the two option sections of the Culling card; the one run looks for its own thing, and for the other when
+// its Include box is ticked
+export type CullSection = "blur" | "duplicates";
+export const sectionSettings = (v: CullDefaults, section: CullSection, include: boolean, clipReady = false): CullSettings =>
+  toSettings({ ...v, rejectBlurry: section === "blur" || include, groupLookAlikes: section === "duplicates" || include }, clipReady);
 
-// what the dialog sends: the planner's settings
+// the photos a run would look at, as the card shows and sends them
+export type CullAsk = {
+  items: CullScopeItem[]; selected: boolean; pairs: number; label: string; key: string;
+  carryFrom: number | null;    // the folder's last cull, when it has changes of the user's to keep
+};
+
+// what a run sends: the planner's settings
 export const toSettings = (v: CullDefaults, clipReady = false): CullSettings => ({
   shootType: v.shootType, duplicateRatio: v.duplicateRatio, highlightPercent: v.highlightPercent,
   blurStep: v.blurStep, lookAlikeStep: v.lookAlikeStep,

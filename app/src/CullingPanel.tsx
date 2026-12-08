@@ -1,16 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { Chevron } from "./Collapse";
+import { useEffect, useRef, useState } from "react";
+import { Chevron, Collapse } from "./Collapse";
+import type { CullSettings } from "./bindings";
+import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
+import { BlurOptions, DuplicateOptions } from "./CullOptions";
+import { settings } from "./settings";
 import { keepPointer } from "./ActivityBar";
 import { stopCull } from "./background";
-import { canReview, runView, statusOf, type CullPreset, type CullProgress, type Finish } from "./cullModel";
+import { canReview, runView, sectionSettings, statusOf, type CullAsk, type CullDefaults, type CullPreset, type CullProgress, type CullSection, type Finish } from "./cullModel";
 import { endFinish, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
 // `autoCull` is given only where the grid's photos are (the Library column);
-// without it the Auto Cull rows are there but cannot be used
-export type AutoCullHooks = { enabled: boolean; onOpen: (preset: CullPreset) => void; onReview: () => void };
+// without it the sections are there but Run cannot be used
+export type AutoCullHooks = {
+  enabled: boolean; onReview: () => void;
+  ask: CullAsk | null;                       // the photos a run would look at, as App last read them
+  refresh: () => void;                       // read them again (a section opened, the selection changed)
+  watch: string;                             // changes when the photos a run would look at may have
+  request: { n: number; preset: CullPreset } | null;   // the menu or a folder asked for Auto Cull: open the sections
+  clipReady: boolean; clipMissing: number | null; onSetUpClip: () => void;
+  onRun: (settings: CullSettings, keepMine: boolean, rules: { min: number | null; max: number | null } | null) => void;
+};
+
+type Open = Record<CullSection, boolean>;
+const OPEN_KEY = "immage.cull.open";
+const loadOpen = (focus: boolean): Open => {
+  let o: Open = { blur: false, duplicates: false };
+  try {
+    const raw = JSON.parse(settings.get(OPEN_KEY) ?? "{}");
+    o = { blur: raw.blur === true, duplicates: raw.duplicates === true };
+  } catch { /* closed */ }
+  // one section at a time in Focus mode: the first that was open
+  return focus && o.blur && o.duplicates ? { blur: true, duplicates: false } : o;
+};
 
 // "Measuring photos... 120 of 250", and about how long is left
 export function runText(p: CullProgress, now = Date.now()): { line: string; left: string; fraction: number } {
@@ -70,20 +95,89 @@ export function CullPill({ onShow, onReview }: { onShow: () => void; onReview: (
   </div>;
 }
 
-export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull }: {
+export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMode, autoCull }: {
   disabled: boolean; onPreview: () => void; expanded: boolean; onToggle: (alt: boolean) => void;
-  autoCull?: AutoCullHooks;
+  focusMode: boolean; autoCull?: AutoCullHooks;
 }) {
   const cull = useCull();
   const status = statusOf(cull.running, cull.plan);
   const statusText = status.kind === "running" ? t("app.culling.statusRunning")
     : status.kind === "review" ? t("app.culling.statusReview", { n: formatNumber(status.n) })
     : status.kind === "applied" ? t("app.culling.statusApplied") : "";
+  const running = !!cull.running && !!cull.progress;
   // one cull at a time; without photos or a grid there is nothing to cull
   const usable = !!autoCull?.enabled && !cull.running;
   const why = cull.running ? t("app.culling.runningHint") : !autoCull?.enabled ? t("app.culling.blurHint") : undefined;
-  const row = (label: string, preset: CullPreset) =>
-    <button className="culling-action" data-cull-preset={preset} disabled={!usable} title={usable ? undefined : why} onClick={() => autoCull?.onOpen(preset)}>{label}</button>;
+
+  // the sections follow Focus mode as the Export dialog's do: opening one closes the other, Alt keeps both
+  const [open, setOpen] = useState<Open>(() => loadOpen(focusMode));
+  const toggle = (id: CullSection, alt = false) => setOpen((o) => {
+    const other: CullSection = id === "blur" ? "duplicates" : "blur";
+    const solo = focusMode ? !alt && !o[id] : alt;
+    const n = solo ? { ...o, [id]: !o[id], [other]: false } as Open : { ...o, [id]: !o[id] };
+    try { settings.set(OPEN_KEY, JSON.stringify(n)); } catch { /* not kept */ }
+    return n;
+  });
+  // the options are one set of values, the last used; Highlights is shown in both sections
+  const [v, setV] = useState<CullDefaults>(loadCullDefaults);
+  const set = (p: Partial<CullDefaults>) => setV((o) => ({ ...o, ...p }));
+  const [include, setInclude] = useState<Record<CullSection, boolean>>({ blur: false, duplicates: false });
+  const [keepMine, setKeepMine] = useState(true);
+  // Keep at least / at most for every set, applied (one undoable change) when the sets are found
+  const [min, setMin] = useState(""), [max, setMax] = useState("");
+  const [ran, setRan] = useState<CullSection>("blur");
+
+  // Photo > Auto Cull and a folder's menu open both sections, each including the other's look
+  const seen = useRef(autoCull?.request?.n ?? 0);
+  useEffect(() => {
+    const r = autoCull?.request;
+    if (!r || r.n === seen.current) return;
+    seen.current = r.n;
+    const both = r.preset === "both";
+    const n: Open = { blur: both || r.preset === "blur", duplicates: both || r.preset === "duplicates" };
+    setOpen(n);
+    try { settings.set(OPEN_KEY, JSON.stringify(n)); } catch { /* not kept */ }
+    if (both) setInclude({ blur: true, duplicates: true });
+  }, [autoCull?.request]);
+  // the scope is read when a section opens, and again when the photos it covers may have changed
+  const anyOpen = open.blur || open.duplicates;
+  const refresh = autoCull?.refresh;
+  useEffect(() => { if (expanded && anyOpen && !cull.running) refresh?.(); }, [expanded, anyOpen, autoCull?.watch, cull.running]);
+
+  const run = (section: CullSection) => {
+    if (!autoCull || !usable) return;
+    const settingsNow = sectionSettings(v, section, include[section], autoCull.clipReady);
+    const lo = min.trim() === "" ? null : Math.floor(Number(min)), hi = max.trim() === "" ? null : Math.floor(Number(max));
+    const ok = (n: number | null) => n === null || (Number.isFinite(n) && n >= 1);
+    const rules = settingsNow.groupLookAlikes && ok(lo) && ok(hi) && (lo !== null || hi !== null) && !(lo !== null && hi !== null && lo > hi) ? { min: lo, max: hi } : null;
+    storeCullDefaults({ ...v, rejectBlurry: !!settingsNow.rejectBlurry, groupLookAlikes: !!settingsNow.groupLookAlikes });
+    setRan(section);
+    autoCull.onRun(settingsNow, keepMine && autoCull.ask?.carryFrom != null, rules);
+  };
+  const carry = autoCull?.ask?.carryFrom != null;
+  const common = (id: CullSection) => ({
+    idp: `cull-${id}`, v, set, ask: autoCull?.ask ?? null, include: include[id],
+    onInclude: (on: boolean) => setInclude((o) => ({ ...o, [id]: on })),
+    carry, keepMine, onKeepMine: setKeepMine, canRun: usable, why, onRun: () => run(id),
+  });
+  // while it runs, the section that was run shows the progress where its options were, so nothing moves
+  const section = (id: CullSection, title: string, body: React.ReactNode) => {
+    const here = running && ran === id;
+    return <section data-cull-section={id} className={`export-section${open[id] || here ? " open" : ""}`}>
+      <button type="button" className="export-section-head" data-cull-preset={id} aria-expanded={open[id] || here}
+        aria-controls={`cull-${id}-body`} onClick={(e) => toggle(id, e.altKey)}>
+        <Chevron open={open[id] || here} /><span className="title">{title}</span>
+      </button>
+      <Collapse open={open[id] || here}>
+        <div className="export-section-body" id={`cull-${id}-body`}>
+          <div className="cull-rows">
+            <div className={here ? "cull-rows-idle" : ""} aria-hidden={here ? true : undefined}>{body}</div>
+            {here && cull.progress && <RunBlock progress={cull.progress} />}
+          </div>
+        </div>
+      </Collapse>
+    </section>;
+  };
   return <section className={`culling-card panel${expanded ? " expanded" : ""}`}>
     <div className="panel-head"><button type="button" className="panel-title panel-title-toggle" aria-expanded={expanded}
       onClick={(e) => onToggle(e.altKey)}>{t("app.panel.culling")}<Chevron open={expanded} /></button></div>
@@ -96,15 +190,11 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     </button>
     {/* the slot is always here, so the heading is the same height with or without a status */}
     <h2 className="group-label">{t("app.culling.autoCull")}<span>{statusText}</span></h2>
-    {/* the rows and the run share one cell: the taller sets the height, only one shows */}
-    <div className="cull-rows">
-      <div className={cull.running && cull.progress ? "cull-rows-idle" : ""} aria-hidden={cull.running && cull.progress ? true : undefined}>
-        {row(t("app.culling.blur"), "blur")}
-        {row(t("app.culling.duplicates"), "duplicates")}
-      </div>
-      {cull.running && cull.progress && <RunBlock progress={cull.progress} />}
-    </div>
-    {/* how the last run ended; the two lines are reserved so it never moves the rows below */}
+    {section("blur", t("app.culling.blur"), <BlurOptions {...common("blur")} />)}
+    {section("duplicates", t("app.culling.duplicates"), <DuplicateOptions {...common("duplicates")}
+      clipReady={autoCull?.clipReady ?? false} clipMissing={autoCull?.clipMissing ?? null} onSetUpClip={autoCull?.onSetUpClip ?? (() => {})}
+      min={min} max={max} onMin={setMin} onMax={setMax} />)}
+    {/* how the last run ended; the two lines are reserved so it never moves the sections below */}
     <p className={`cull-run-note${cull.notice?.kind === "failed" ? " warn" : ""}`} role="status">{!cull.running && cull.notice ? <>
       {finishText(cull.notice)}{autoCull && <FinishActions f={cull.notice} onReview={autoCull.onReview} />}</> : ""}</p>
     </div>}

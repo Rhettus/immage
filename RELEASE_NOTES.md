@@ -7,12 +7,16 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Auto Cull:** Photo > Auto Cull..., the Culling card or a folder's
-  right-click menu measures the photos in the grid, groups look-alikes into
-  sets and proposes keepers and rejects; nothing changes until you apply it.
-  Choose how look-alikes are found (Fast, Accurate, or Very accurate with the
-  Smart search model, which reuses what Smart search already analyzed), how
-  strict to be and whether blurry frames are rejected. A RAW and its JPEG count
+- **Auto Cull:** the Culling card's Blur detection and Duplicate detection
+  sections (or Photo > Auto Cull... or a folder's right-click menu, which open
+  both) measure the photos in the grid, group look-alikes into sets and
+  propose keepers and rejects; nothing changes until you apply it. The options
+  open inside the card and follow Focus mode like the Export dialog's
+  sections. Choose how look-alikes are found (Fast, Accurate, or Very accurate
+  with the Smart search model, which reuses what Smart search already
+  analyzed and is shown greyed, with a tip and a Set up button, until the
+  model is installed), how strict to be and whether blurry frames are
+  rejected. A RAW and its JPEG count
   as one photo. Photos appear at once and settle into sets as they are
   measured, with Pause and Stop, and a run that ends while Immage is in the
   background shows a notification.
