@@ -354,6 +354,19 @@ export function statusOf(running: boolean, plan: CullPlan | null): CardStatus {
   return plan.session.state === "applied" ? { kind: "applied" } : { kind: "review", n: plan.session.rejectCount };
 }
 
+// whether the panel's options differ from the defaults (Shoot type is not shown, so it is not compared)
+export const optionsChanged = (v: CullDefaults, include: Record<string, boolean>, min: string, max: string): boolean =>
+  (Object.keys(DEFAULT_SETTINGS) as (keyof CullDefaults)[]).some((k) => k !== "shootType" && v[k] !== DEFAULT_SETTINGS[k])
+  || Object.values(include).some(Boolean) || min.trim() !== "" || max.trim() !== "";
+
+// Reset in the Culling card: something to clear (a plan, the run's note or changed options), and no run going
+export const canReset = (running: boolean, plan: unknown, notice: unknown, changed: boolean): boolean =>
+  !running && (!!plan || !!notice || changed);
+
+// what Reset would lose: the user's own changes to the shown cull (edits and sets marked reviewed)
+export const changesToLose = (s: { editCount?: number; reviewedCount?: number } | null | undefined): number =>
+  s ? (s.editCount ?? 0) + (s.reviewedCount ?? 0) : 0;
+
 // the earlier cull a reopened folder gets back: the newest session (they come newest first) made over this
 // folder, by its scope key; one from before the key is found by its name
 export function restorable(sessions: CullSession[], folder: string): CullSession | null {

@@ -1356,6 +1356,15 @@ undo, and can still be overridden for one set from More.
 
 Press **Run** or Enter. Immage remembers your choices for the next cull.
 
+**Reset.** The reset icon in the Culling card's header clears the cull on show
+for the folder, the note about how the last run ended, and puts both sections'
+options back to their defaults. A cull you have not applied is deleted, so it is
+not brought back when the folder reopens. If you have changes of your own in it,
+Immage asks first. Photos already applied keep their flags (use **Undo** in the
+review first to take them off), and an applied cull is only cleared from the
+panel: it is not shown again until you restart Immage. The icon is dimmed while a
+cull runs and when there is nothing to clear.
+
 **While it runs.** In the grid the timeline appears once the run has taken
 more than about 0.4 seconds (a run over photos Immage already measured ends
 first, without the timeline flashing by): the run's photos

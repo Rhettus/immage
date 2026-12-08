@@ -146,6 +146,9 @@ export const openCheat = (cheat: boolean) => setCull({ cheat });
 export const openDialog = (dialog: CullDialog | null) => setCull({ dialog, menu: null });
 export const openMenu = (menu: CullMenu | null) => setCull({ menu });
 
+// applied sessions the user cleared with Reset: kept on disk for Undo, but not shown again when their folder reopens in this run of the app
+export const clearedSessions = new Set<number>();
+
 // dismissing the result, or opening its review
 export function endFinish(event: "dismiss" | "review") {
   setCull({ notice: finishAfter(state.notice, event) });

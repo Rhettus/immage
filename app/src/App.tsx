@@ -75,7 +75,7 @@ import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullCard } from "./CullCard";
 import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type CullPreset, type Row } from "./cullModel";
-import { cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { clearedSessions, cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
 import { carryOver, setLimitsAll, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
@@ -8411,7 +8411,7 @@ export default function App() {
     void (async () => {
       try {
         const earlier = restorable(await commands.cullSessions(), dir);
-        const plan = earlier && await commands.cullSession(earlier.id);
+        const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
         if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) { showPlan(plan); setCullCardExpanded(true); }
       } catch { /* no earlier cull to show */ }
     })();

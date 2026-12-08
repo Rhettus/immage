@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { commands } from "./commands";
+import { ResetIcon } from "./icons";
 import { Chevron, Collapse } from "./Collapse";
 import type { CullSettings } from "./bindings";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
@@ -9,8 +11,8 @@ import { BlurOptions, DuplicateOptions } from "./CullOptions";
 import { settings } from "./settings";
 import { keepPointer } from "./ActivityBar";
 import { stopCull } from "./background";
-import { canReview, runView, sectionSettings, statusOf, type CullAsk, type CullDefaults, type CullPreset, type CullProgress, type CullSection, type Finish } from "./cullModel";
-import { endFinish, useCull } from "./cullStore";
+import { DEFAULT_SETTINGS, canReset, canReview, changesToLose, optionsChanged, runView, sectionSettings, statusOf, type CullAsk, type CullDefaults, type CullPreset, type CullProgress, type CullSection, type Finish } from "./cullModel";
+import { clearedSessions, endFinish, showPlan, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
 // `autoCull` is given only where the grid's photos are (the Library column);
@@ -95,6 +97,32 @@ export function CullPill({ onShow, onReview }: { onShow: () => void; onReview: (
   </div>;
 }
 
+// Reset asks first only when the user has changes of their own to lose
+function ResetDialog({ name, n, applied, onConfirm, onClose }: { name: string; n: number; applied: boolean; onConfirm: () => void; onClose: () => void }) {
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const opener = useRef(document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>("button.danger")?.focus();
+    const back = opener.current;
+    return () => { if (back && back.isConnected && back !== document.body) back.focus(); };
+  }, []);
+  return <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); onClose(); } }}>
+    <div ref={box} className="modal" role="dialog" aria-modal="true" aria-labelledby={id}>
+      <div className="modal-head"><h2 id={id}>{t("cull.reset.title")}</h2></div>
+      <div className="modal-body">
+        <p>{t("cull.reset.body", { name, count: n, n: formatNumber(n) })}</p>
+        {applied && <p>{t("cull.reset.applied")}</p>}
+      </div>
+      <div className="modal-foot">
+        <button type="button" className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
+        <button type="button" className="btn danger" onClick={onConfirm}>{t("cull.reset.confirm")}</button>
+      </div>
+    </div>
+  </div>;
+}
+
 export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMode, autoCull }: {
   disabled: boolean; onPreview: () => void; expanded: boolean; onToggle: (alt: boolean) => void;
   focusMode: boolean; autoCull?: AutoCullHooks;
@@ -155,6 +183,23 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
     autoCull.onRun(settingsNow, keepMine && autoCull.ask?.carryFrom != null, rules);
   };
   const carry = autoCull?.ask?.carryFrom != null;
+
+  // Reset: the shown cull, the run's note and the options go back to nothing. An unapplied session is deleted so it
+  // is not restored when the folder reopens; an applied one stays for Undo and is only not shown again in this run
+  const [confirming, setConfirming] = useState(false);
+  const changed = optionsChanged(v, include, min, max);
+  const lose = changesToLose(cull.plan?.session);
+  const reset = () => {
+    const session = cull.plan?.session;
+    setConfirming(false);
+    showPlan(null);
+    endFinish("dismiss");
+    setV(DEFAULT_SETTINGS); setInclude({ blur: false, duplicates: false }); setMin(""); setMax(""); setKeepMine(true);
+    storeCullDefaults(DEFAULT_SETTINGS);
+    if (!session) return;
+    if (session.state === "applied") clearedSessions.add(session.id);
+    else void commands.cullDeleteSession(session.id).catch(() => false);
+  };
   const common = (id: CullSection) => ({
     idp: `cull-${id}`, v, set, ask: autoCull?.ask ?? null, include: include[id],
     onInclude: (on: boolean) => setInclude((o) => ({ ...o, [id]: on })),
@@ -180,7 +225,14 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
   };
   return <section className={`culling-card panel${expanded ? " expanded" : ""}`}>
     <div className="panel-head"><button type="button" className="panel-title panel-title-toggle" aria-expanded={expanded}
-      onClick={(e) => onToggle(e.altKey)}>{t("app.panel.culling")}<Chevron open={expanded} /></button></div>
+      onClick={(e) => onToggle(e.altKey)}>{t("app.panel.culling")}<Chevron open={expanded} /></button>
+      <div className="head-tools">
+        <button type="button" className="tool find-clear" disabled={!canReset(!!cull.running, cull.plan, cull.notice, changed)}
+          onClick={() => (lose > 0 ? setConfirming(true) : reset())}
+          aria-label={t("cull.reset")} title={t("cull.reset")}><ResetIcon /></button>
+      </div></div>
+    {confirming && cull.plan && <ResetDialog name={cull.plan.session.scopeLabel} n={lose} applied={cull.plan.session.state === "applied"}
+      onConfirm={reset} onClose={() => setConfirming(false)} />}
     {expanded && <div className="culling-panel">
     {/* the finished cull is said once to a screen reader, wherever the card is open */}
     <div className="cull-live" role="status">{autoCull && cull.plan && !cull.running ? t("cull.job.done", { total: formatNumber(cull.plan.session.totalCount), reject: formatNumber(cull.plan.session.rejectCount) }) : ""}</div>

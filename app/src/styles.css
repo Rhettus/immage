@@ -3689,7 +3689,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* the review card between Culling and Find: a list that scrolls and a footer that does not */
 .library-right-panels > .cull-card.expanded { flex: 1 1 0; min-block-size: 240px; display: flex; flex-direction: column; overflow: hidden; }
 .library-right-panels { overflow-y: auto; }
-.library-right-panels .cull-card .head-tools { position: absolute; inset-inline-end: 40px; }
+.library-right-panels .cull-card .head-tools,
+.library-right-panels .culling-card .head-tools { position: absolute; inset-inline-end: 40px; }
 .cull-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 12px 12px; }
 .cull-summary { margin: 4px 4px 0; color: var(--text-2); font-size: var(--fs-body); line-height: 1.4; min-height: calc(var(--fs-body) * 1.4); }
 .cull-summary.warn { color: #f5b041; min-height: 0; }
