@@ -159,7 +159,9 @@ test('every literal t() key in app/src exists in en.json', () => {
     const text = readFileSync(f, 'utf8');
     for (const m of text.matchAll(/(?<![\w.$])t\(\s*(["'`])([a-z][\w.-]*(?:\$\{[^}]*\}[\w.-]*)*)\1/g)) {
       const key = m[2];
-      if (key.includes('${')) {
+      // t("a.b." + name) builds its key like a template does: only its prefix is literal
+      const joined = /^\s*\+/.test(text.slice(m.index + m[0].length));
+      if (key.includes('${') || joined) {
         const prefix = key.split('${')[0];
         if (!Object.keys(en).some((k) => k.startsWith(prefix))) missing.push(`${f.pathname.split('/src/')[1]}: ${key}`);
       } else if (key.includes('.') && !own(en, key) && !own(en, `${key}_other`)) missing.push(`${f.pathname.split('/src/')[1]}: ${key}`);
