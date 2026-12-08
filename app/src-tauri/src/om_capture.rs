@@ -917,6 +917,7 @@ fn first_destination(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn shoot_staged(
     address: SocketAddr,
     name: &str,
