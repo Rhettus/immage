@@ -136,7 +136,7 @@ const SAME_SECOND_DISTRUST: usize = 20;
 /// beside the layout.
 pub fn histogram_of_rgb(rgb: &[u8]) -> [u8; CELLS] {
     let mut counts = [0u32; CELLS];
-    for p in rgb.chunks_exact(3) {
+    for p in rgb.as_chunks::<3>().0 {
         counts[usize::from(p[0] >> 6) * 16 + usize::from(p[1] >> 6) * 4 + usize::from(p[2] >> 6)] += 1;
     }
     let total = counts.iter().sum::<u32>().max(1) as f32;
@@ -217,9 +217,8 @@ fn hash_score(bits: u32) -> f32 {
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut lanes = [0.0f32; 8];
-    let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
-    let (ra, rb) = (ca.remainder(), cb.remainder());
-    for (x, y) in ca.zip(cb) {
+    let ((ca, ra), (cb, rb)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    for (x, y) in ca.iter().zip(cb) {
         for k in 0..8 {
             lanes[k] += x[k] * y[k];
         }
@@ -255,7 +254,7 @@ impl<'a> Prep<'a> {
             }
             layout[c * LAYOUT_LEN..(c + 1) * LAYOUT_LEN].copy_from_slice(lay);
             layout_ok[c] = true;
-            let gray: Vec<u16> = lay.chunks_exact(3).map(|p| u16::from(p[0]) + u16::from(p[1]) + u16::from(p[2])).collect();
+            let gray: Vec<u16> = lay.as_chunks::<3>().0.iter().map(|p| u16::from(p[0]) + u16::from(p[1]) + u16::from(p[2])).collect();
             let mut bit = 0;
             for y in 0..8 {
                 for x in 0..7 {

@@ -278,6 +278,7 @@ fn share_embedding(cache: &crate::search_cache::SearchCache, target: &CullTarget
 /// Measures a photo, or reads its cached measurements; the preview is decoded once and only
 /// when something is missing (the measurements, or an embedding a CLIP run needs and neither
 /// Smart search's cache nor the cull's own has). `stop` is checked before each long step.
+#[allow(clippy::too_many_arguments)]
 fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64, modified_ms: i64, want_clip: bool, embed_failed: &AtomicUsize, stop: &dyn Fn() -> bool) -> Result<Gathered, String> {
     let hit = store.and_then(|s| s.cached(target, size, modified_ms)).and_then(Cached::into_features);
     let mut embedding = if want_clip {
@@ -353,7 +354,7 @@ fn analyse_all(app: &AppHandle, job: u64, items: &[CullScopeItem], want_clip: bo
                 return Err("cancelled".into());
             }
             let tagged = app.state::<AppState>().tagged.clone();
-            cull_queue::give_way(|| tagged.quiet_for(), &stop, YIELD_GRACE, YIELD_MAX, std::time::Duration::from_millis(25), std::thread::sleep);
+            cull_queue::give_way(|| tagged.quiet_for(), stop, YIELD_GRACE, YIELD_MAX, std::time::Duration::from_millis(25), std::thread::sleep);
             let item = &list[index];
             let target = CullTarget { path: item.path.clone(), version: item.version };
             let (size, modified_ms) = cull_apply::file_identity(Path::new(&item.path)).ok_or("the file is missing or unreadable")?;

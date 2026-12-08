@@ -98,7 +98,7 @@ const PRINT_SIDE: usize = 8;
 /// directions)
 pub const FINGERPRINT_BITS: u32 = (2 * (PRINT_SIDE - 1) * PRINT_SIDE) as u32;
 /// bytes in a fingerprint
-pub const FINGERPRINT_BYTES: usize = (FINGERPRINT_BITS as usize + 7) / 8;
+pub const FINGERPRINT_BYTES: usize = (FINGERPRINT_BITS as usize).div_ceil(8);
 
 // ---------------------------------------------------------------------------
 // result types
@@ -182,7 +182,7 @@ impl Fingerprint {
     }
 
     /// lowercase hexadecimal, two characters a byte
-    pub fn to_text(&self) -> String {
+    pub fn to_text(self) -> String {
         const DIGITS: &[u8; 16] = b"0123456789abcdef";
         let mut out = String::with_capacity(FINGERPRINT_BYTES * 2);
         for b in self.0 {
@@ -208,7 +208,7 @@ impl Fingerprint {
             }
         };
         let mut bytes = [0u8; FINGERPRINT_BYTES];
-        for (i, pair) in raw.chunks_exact(2).enumerate() {
+        for (i, pair) in raw.as_chunks::<2>().0.iter().enumerate() {
             bytes[i] = (digit(pair[0])? << 4) | digit(pair[1])?;
         }
         Some(Fingerprint(bytes))
@@ -231,7 +231,7 @@ pub fn measure(img: &RgbImage) -> FrameReading {
     // the frame as supplied
     let mut luma = Vec::with_capacity(w * h);
     let (mut low, mut high) = (0u64, 0u64);
-    for px in raw.chunks_exact(3) {
+    for px in raw.as_chunks::<3>().0 {
         let y = ((px[0] as u32 * 77 + px[1] as u32 * 150 + px[2] as u32 * 29 + 128) >> 8) as u8;
         low += (y <= LOW_CLIP) as u64;
         high += (y >= HIGH_CLIP) as u64;
@@ -519,10 +519,10 @@ fn find_spots(s: &BlockStats, w: usize, h: usize) -> (Option<Patch>, Option<Patc
                 continue;
             }
             let e = area(&e_t, x, y) / resp;
-            if soft.map_or(true, |(best, _, _)| e < best) {
+            if soft.is_none_or(|(best, _, _)| e < best) {
                 soft = Some((e, x, y));
             }
-            if crisp.map_or(true, |(best, _, _)| e > best) {
+            if crisp.is_none_or(|(best, _, _)| e > best) {
                 crisp = Some((e, x, y));
             }
         }

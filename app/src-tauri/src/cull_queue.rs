@@ -80,6 +80,9 @@ impl<T> Drop for Report<T> {
 
 static RUNS: AtomicU64 = AtomicU64::new(0);
 
+/// what a run does for each job
+pub type Work<T> = Arc<dyn Fn(usize, &Job) -> Result<T, String> + Send + Sync>;
+
 /// Runs `work(index, job)` for every index below `count` on `queue` and returns the outcomes
 /// in index order. Photos finish in any order; the order of the result does not depend on it.
 /// `work` should look at `job.cancelled()` and `cancel` before each long step and return an
@@ -89,7 +92,7 @@ pub fn run<T: Send + 'static>(
     count: usize,
     cancel: &AtomicBool,
     timing: Timing,
-    work: Arc<dyn Fn(usize, &Job) -> Result<T, String> + Send + Sync>,
+    work: Work<T>,
     report: &mut dyn FnMut(Event),
 ) -> Result<Vec<Result<T, String>>, Ended> {
     let run_id = RUNS.fetch_add(1, Ordering::Relaxed);
