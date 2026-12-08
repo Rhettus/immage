@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// The review by set as the app draws it: the real Filmstrip with its bands, viewer, tray and selection bars, menus,
+// The review by set as the app draws it: the real Filmstrip with its bands, tray and selection bars, menus,
 // dialogs, Compare and the Auto Cull card, over a fixture plan and the stand-in backend (cullBackend.ts), with the
 // grid's selection handled the way App.tsx handles it (click, Shift and Ctrl click, the arrows, drag).
 import { createRoot } from "react-dom/client";
@@ -12,7 +12,8 @@ import { CullCard } from "../src/CullCard";
 import { CullCompare } from "../src/CullCompare";
 import { CullDialogs } from "../src/CullEditDialogs";
 import { CullMenus } from "../src/CullMenus";
-import { FillCard, ReviewOverlays } from "../src/CullTray";
+import { ReviewOverlays } from "../src/CullTray";
+import { CullPill } from "../src/CullingPanel";
 import type { Arranged } from "../src/CullGroups";
 import { Filmstrip } from "../src/Filmstrip";
 import { arrange, arrangeProvisional, decisionKey, displayedIds, exifSeconds, setAll, type Row } from "../src/cullModel";
@@ -35,7 +36,7 @@ export function run(q: URLSearchParams) {
   document.body.style.margin = "0";
   if (q.get("break") === "1") {   // a deliberately bad style: the shift test must catch it (negative control)
     const st = document.createElement("style");
-    st.textContent = `.cg-reviewed:hover, .cg-set:hover, .thumb:hover, .thumb.cg-waiting { margin-top: 3px; } .cg-viewer { height: 400px !important; }`;
+    st.textContent = `.cg-reviewed:hover, .cg-set:hover, .thumb:hover, .thumb.cg-waiting { margin-top: 3px; }`;
     document.head.append(st);
   }
   const size = (q.get("size") === "small" ? "small" : "large") as Size;
@@ -190,7 +191,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
                      count: () => (selectionRef.current.size > 1 && selectionRef.current.has(i.imgid) ? selectionRef.current.size : 1), from: () => [], drop: () => {},
                    })} />
         <ReviewOverlays />
-        {filling && <FillCard />}
+        {filling && <div className="activities"><CullPill onShow={() => {}} onReview={() => {}} /></div>}
       </div>
     </div>
     <div className="library-right-panels" style={{ display: "flex", flexDirection: "column", minHeight: 0, background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>

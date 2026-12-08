@@ -3,7 +3,7 @@
 // tray and selection bars, a toast, a menu, the Reviewed toggle and the "You" tag never change a band's height or move
 // a tile; a user action that changes the structure (open a set, merge, move, fold) moves only the rows below it; the
 // band heights are the same in English, French and Arabic; and every new piece of text is at least 12 px and 4.5:1.
-// app/harness/cullreview.tsx renders the real Filmstrip, bands, viewer, bars, menus, dialogs and card over a fixture
+// app/harness/cullreview.tsx renders the real Filmstrip, bands, bars, menus, dialogs and card over a fixture
 // plan; this drives it with Playwright (real hover, focus, keys and mouse) in headless Chrome. It skips when Playwright,
 // Chrome or app/node_modules is missing.
 import test, { after, before } from 'node:test';
@@ -93,8 +93,8 @@ test('the timeline is drawn at once: provisional scenes, placeholders, no decisi
   await page.keyboard.press('d');
   assert.equal(await page.evaluate(() => window.__h.state().plan), null);
   assert.equal(await page.evaluate(() => window.__h.state().toast), null);
-  // the card: count, Pause, Live, Stop
-  const card = await page.locator('.cg-fill').innerText();
+  // the progress line: count, Pause, Live, Stop
+  const card = await page.locator('.cull-pill').innerText();
   assert.match(card, /Pause/); assert.match(card, /Live/); assert.match(card, /Stop/);
   await page.getByRole('button', { name: 'Live' }).click();
   assert.equal(await page.getByRole('button', { name: 'Live' }).getAttribute('aria-pressed'), 'true');
@@ -118,7 +118,7 @@ for (const [w, h] of [[1440, 900], [2560, 1400]]) {
       assert.ok((await page.locator('.thumb.cg-waiting').count()) <= waiting, 'photos left the waiting state');
     }
     assert.ok(total > 0);
-    assert.match(await page.locator('.cg-fill-line').innerText(), /\d+ of/);
+    assert.match(await page.locator('.cull-pill-main').innerText(), /\d+ of/);
     await page.close();
   });
 }
@@ -149,7 +149,7 @@ test('the settle keeps the place: the photo at the top of the view stays where i
   const after = await page.evaluate((id) => document.querySelector(`.thumb[data-imgid="${id}"]`)?.getBoundingClientRect().top ?? null, keep.id);
   assert.notEqual(after, null, 'the photo is still on screen');
   assert.ok(Math.abs(after - keep.top) <= 2, `the photo moved ${after - keep.top} px`);
-  assert.equal(await page.locator('.cg-fill').count(), 0, 'the card is gone');
+  assert.equal(await page.locator('.cull-pill').count(), 0, 'the progress line is gone');
   assert.deepEqual(page.errors, []);
   await page.close();
 });
@@ -187,15 +187,15 @@ test('the same-name check fails on name-only matching (negative control)', { ski
   await page.close();
 });
 
-const pauseLabel = (page) => page.locator('.cg-fill-btns button').first().innerText();
+const pauseLabel = (page) => page.locator('.cull-pill button[aria-pressed]').first().innerText();
 
-test('the card shows the real pause: a pause made elsewhere appears, and a resume too', { skip }, async () => {
+test('the progress line shows the real pause: a pause made elsewhere appears, and a resume too', { skip }, async () => {
   const page = await load();
   assert.equal(await pauseLabel(page), 'Pause');
   await page.evaluate(() => window.__pause(true));      // General > Background work paused the queue
-  await page.waitForFunction(() => document.querySelector('.cg-fill-btns button').innerText === 'Resume', null, { timeout: 4000 });
-  assert.equal(await page.locator('.cg-fill-btns button').first().getAttribute('aria-pressed'), 'true');
-  await page.locator('.cg-fill-btns button').first().click();   // the card resumes it
+  await page.waitForFunction(() => document.querySelector('.cull-pill button[aria-pressed]').innerText === 'Resume', null, { timeout: 4000 });
+  assert.equal(await page.locator('.cull-pill button[aria-pressed]').first().getAttribute('aria-pressed'), 'true');
+  await page.locator('.cull-pill button[aria-pressed]').first().click();   // the line resumes it
   assert.equal(await pauseLabel(page), 'Pause');
   await page.evaluate(() => window.__pause(false));
   await page.waitForTimeout(1500);
@@ -218,7 +218,7 @@ async function watched(delay, settleAt) {
     window.__seen = { scene: 0, card: 0 };
     new MutationObserver(() => {
       if (document.querySelector('.cg-scene')) window.__seen.scene++;
-      if (document.querySelector('.cg-fill')) window.__seen.card++;
+      if (document.querySelector('.cull-pill')) window.__seen.card++;
     }).observe(document, { subtree: true, childList: true });
   });
   await page.goto(`http://127.0.0.1:${PORT}/harness/cullreview.html?size=large&run=1&delay=${delay}`);

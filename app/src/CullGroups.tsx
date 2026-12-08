@@ -9,14 +9,12 @@
 // sentence in the title and the accessible name. The photos are still `FilmCell`s, drawn by Filmstrip.
 import { Check, Columns2, ChevronRight, EyeOff, Merge, MoreHorizontal } from "lucide-react";
 import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
-import { ViewerRow } from "./CullViewer";
-import { dropTray, focusSet, setReviewed } from "./cullEdits";
+import { dropTray, focusSet, reviewBridge, setReviewed } from "./cullEdits";
 import {
   chunkRows, groupedGeometry, headerDetail, spanIsRange, type GroupedGeometry, type Span, type HeaderDetail, type Row, type SectionCounts, type SetTag,
 } from "./cullModel";
 import { openDialog, openMenu, openSet, useCull } from "./cullStore";
 import { formatDate, formatNumber, t } from "./i18n";
-import type { ImageEntry } from "./library";
 import { usePhotoDrag } from "./photoDrag";
 
 export const GRID_GAP = 6;
@@ -32,7 +30,6 @@ export type Arranged = {
   onSelect: (ids: number[], add: boolean) => void;   // a header's click: its shown photos
   onFocusPhoto: (id: number) => void;             // the keyboard moved onto a photo from a band
   announce: string;                               // the polite live region's text
-  entries: ReadonlyMap<number, ImageEntry>;       // the photos of the arrangement, for the open set's viewer
 };
 
 // the grid's columns and geometry for the arrangement: the root's width decides how many photos a line
@@ -139,7 +136,6 @@ export function GroupBands({ geo, range, on, go, selected }: {
                 onKeyDown={stopArrows} onClick={(e) => openDialog({ kind: "merge", a: r.a, b: r.b })}>
           <Merge size={14} aria-hidden="true" /><span>{text}</span></button></div>;
     }
-    if (r.kind === "viewer") return <ViewerRow key={r.key} set={r.set} number={numberOf.get(r.set) ?? r.set} entries={on.entries} style={style} />;
     if (r.kind === "scene") {
       // a provisional scene of a run still measuring: a dotted dot, its time and photos, and the words that say it is not final
       const when = r.untimed ? t("cull.fill.untimed") : spanText(r.span);
@@ -212,13 +208,18 @@ export function GroupBands({ geo, range, on, go, selected }: {
               // the keyboard arriving on the header opens its set; a press on the chevron or the text decides for itself
               onKeyDown={keys} onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) openSet(r.set!); }}
               onClick={(e) => {
-                // the keyboard (detail 0) and the chevron fold it; the text opens the set, with Ctrl or Cmd it adds its photos to the selection
+                // the keyboard (detail 0) and the chevron fold it; the text opens the set in the lightbox's Compare, on its best,
+                // with Ctrl or Cmd it adds its photos to the selection
                 const chevron = (e.target as Element).closest(".cg-chevron");
                 if (chevron || e.detail === 0) {
                   if (!open) focusSet(r.set!); else if (focused) openSet(null);
                   on.onToggle(r.key);
                 } else if (e.ctrlKey || e.metaKey) { if (ids.length) on.onSelect(ids, true); }
-                else focusSet(r.set!);
+                else {
+                  focusSet(r.set!);
+                  const id = reviewBridge()?.cursor();
+                  if (id !== null && id !== undefined) window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid: id } }));
+                }
               }}>
         <Toggle open={open} />
         <span className="cg-text"><span className="cg-set-name">{name}</span>

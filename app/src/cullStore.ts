@@ -27,7 +27,7 @@ export type CullState = {
   // how the last run ended (done, stopped, failed): kept in the card and the grid's pill until dismissed
   notice: Finish | null;
   // review by set (cullEdits.ts runs the edits, the backend holds the rules): the sets as the backend counts them,
-  // the number each is called by, the set whose viewer is open, the card's All / To review / Reviewed filter
+  // the number each is called by, the open set (the cursor's), the card's All / To review / Reviewed filter
   sets: Map<number, CullSet>;
   numbers: Map<number, number>;
   open: number | null;
@@ -129,7 +129,7 @@ export function setShow(show: ReviewShow) {
   // the open set has to be in the list: else the nearest shown set opens
   setCull({ show, ...(state.plan ? { open: openAfter(state.open, shownSets(state.plan, show), shownSets(state.plan, state.show)) } : {}) });
 }
-// the grid's selection and cursor, as the bars and the viewer show them
+// the grid's selection and cursor, as the bars show them
 export function mirrorSelection(sel: ReadonlySet<number>, cursor: number | null) {
   // two empty selections are the same: outside By set the page asks for a fresh empty Set on every render, and
   // each of those must not notify (it re-rendered the page, which asked again, until React gave up)
@@ -145,6 +145,9 @@ export const clearToast = () => { if (state.toast) setCull({ toast: null }); };
 export const openCheat = (cheat: boolean) => setCull({ cheat });
 export const openDialog = (dialog: CullDialog | null) => setCull({ dialog, menu: null });
 export const openMenu = (menu: CullMenu | null) => setCull({ menu });
+
+// applied sessions the user cleared with Reset: kept on disk for Undo, but not shown again when their folder reopens in this run of the app
+export const clearedSessions = new Set<number>();
 
 // dismissing the result, or opening its review
 export function endFinish(event: "dismiss" | "review") {
@@ -162,7 +165,7 @@ export const useSetNumber = (group: number | null | undefined) =>
 export const setNumberOf = (group: number): number => state.numbers.get(group) ?? group;
 // a photo picked up and not yet dropped (it is drawn dim)
 export const useHeld = (imgid: number) => useSyncExternalStore(subscribe, () => state.tray.includes(imgid));
-// the set whose viewer is open (its frames carry a ring for their decision)
+// the open set: the cursor's (its frames carry a ring for their decision)
 export const useOpenSet = () => useSyncExternalStore(subscribe, () => state.open);
 
 // ---- the fill: the timeline of a run's photos, drawn before anything is measured ----
@@ -207,3 +210,5 @@ export const setFillPaused = (paused: boolean) => { if (state.fill && state.fill
 export const endFill = () => { clearFillTimer(); if (state.fill) setCull({ fill: null }); };
 // a photo of the run not measured yet is a quiet placeholder
 export const useWaiting = (imgid: number) => useSyncExternalStore(subscribe, () => !!state.fill && state.fill.shown && state.fill.ids.has(imgid) && !state.fill.measured.has(imgid));
+// every decision by photo, for the lightbox's Compare view (a new map after each edit)
+export const useDecisions = () => useSyncExternalStore(subscribe, () => state.decisions);

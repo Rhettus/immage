@@ -5,7 +5,7 @@
 // the scope a cull runs over, the options the setup dialog may leave, the chips
 // and counts of the review, the order and badge of a photo in the grid, which
 // earlier plan a folder gets back, and the text of the card's status slot. The
-// calls and the screens are CullDialog.tsx, CullCard.tsx, CullInspector.tsx
+// calls and the screens are CullOptions.tsx, CullCard.tsx, CullInspector.tsx
 // and cullStore.ts.
 import type {
   CullDecision, CullEditResult, CullHistory, CullPlan, CullScope, CullScopeItem, CullSession, CullSet, CullSettings, DuplicateRatio, Label,
@@ -49,7 +49,7 @@ export function clipExtra(count: number): { unit: "s" | "min"; n: number } {
 export const STEP_COUNT = 7;
 export const STEP_DEFAULT = 3;
 
-// what the setup dialog sets, and what is remembered between runs. The first
+// what the Culling card's options set, and what is remembered between runs. The first
 // two say what to look for; at least one is always on
 export type CullDefaults = {
   rejectBlurry: boolean; groupLookAlikes: boolean;
@@ -91,20 +91,22 @@ export function parseDefaults(raw: string | null | undefined): CullDefaults {
   return out;
 }
 
-// the dialog's two checkboxes: `which` set to `on`, never leaving both off (the
-// request to untick the last one is ignored)
-export function withLook(v: CullDefaults, which: "rejectBlurry" | "groupLookAlikes", on: boolean): CullDefaults {
-  const other = which === "rejectBlurry" ? v.groupLookAlikes : v.rejectBlurry;
-  return !on && !other ? v : { ...v, [which]: on };
-}
-
-// where the dialog opens from: a row of the card (one thing ticked) or the menu (both)
+// where Auto Cull is opened from: a section of the Culling card (one thing to look for) or the
+// menu and a folder's menu (both, with each section's Include box ticked)
 export type CullPreset = "blur" | "duplicates" | "both";
-export function withPreset(v: CullDefaults, preset: CullPreset): CullDefaults {
-  return { ...v, rejectBlurry: preset !== "duplicates", groupLookAlikes: preset !== "blur" };
-}
+// the two option sections of the Culling card; the one run looks for its own thing, and for the other when
+// its Include box is ticked
+export type CullSection = "blur" | "duplicates";
+export const sectionSettings = (v: CullDefaults, section: CullSection, include: boolean, clipReady = false): CullSettings =>
+  toSettings({ ...v, rejectBlurry: section === "blur" || include, groupLookAlikes: section === "duplicates" || include }, clipReady);
 
-// what the dialog sends: the planner's settings
+// the photos a run would look at, as the card shows and sends them
+export type CullAsk = {
+  items: CullScopeItem[]; selected: boolean; pairs: number; label: string; key: string;
+  carryFrom: number | null;    // the folder's last cull, when it has changes of the user's to keep
+};
+
+// what a run sends: the planner's settings
 export const toSettings = (v: CullDefaults, clipReady = false): CullSettings => ({
   shootType: v.shootType, duplicateRatio: v.duplicateRatio, highlightPercent: v.highlightPercent,
   blurStep: v.blurStep, lookAlikeStep: v.lookAlikeStep,
@@ -352,6 +354,19 @@ export function statusOf(running: boolean, plan: CullPlan | null): CardStatus {
   return plan.session.state === "applied" ? { kind: "applied" } : { kind: "review", n: plan.session.rejectCount };
 }
 
+// whether the panel's options differ from the defaults (Shoot type is not shown, so it is not compared)
+export const optionsChanged = (v: CullDefaults, include: Record<string, boolean>, min: string, max: string): boolean =>
+  (Object.keys(DEFAULT_SETTINGS) as (keyof CullDefaults)[]).some((k) => k !== "shootType" && v[k] !== DEFAULT_SETTINGS[k])
+  || Object.values(include).some(Boolean) || min.trim() !== "" || max.trim() !== "";
+
+// Reset in the Culling card: something to clear (a plan, the run's note or changed options), and no run going
+export const canReset = (running: boolean, plan: unknown, notice: unknown, changed: boolean): boolean =>
+  !running && (!!plan || !!notice || changed);
+
+// what Reset would lose: the user's own changes to the shown cull (edits and sets marked reviewed)
+export const changesToLose = (s: { editCount?: number; reviewedCount?: number } | null | undefined): number =>
+  s ? (s.editCount ?? 0) + (s.reviewedCount ?? 0) : 0;
+
 // the earlier cull a reopened folder gets back: the newest session (they come newest first) made over this
 // folder, by its scope key; one from before the key is found by its name
 export function restorable(sessions: CullSession[], folder: string): CullSession | null {
@@ -435,13 +450,12 @@ export function sectionSummary<T extends Item>(s: Pick<SetBuckets<T>, "best" | "
 }
 
 // the sizes of what is not a photo, in CSS pixels; constant, so no text can move the grid
-// (the viewer row is the open set's big frame and its buttons, a fixed height whatever it shows)
-export const BAND_HEIGHT = { header: 44, label: 28, join: 36, viewer: 480 } as const;
+export const BAND_HEIGHT = { header: 44, label: 28, join: 36 } as const;
 
 export type HeaderId = "sets" | "set" | "singles" | "blurrySingles";
 export type LabelId = "dups" | "blurry" | "highlights" | "others" | "added";
 export type SetTag = "merged" | "split" | "large" | "limits";
-// a set with this many photos or more is a "Large set": the viewer and the tile grid scroll inside their bands
+// a set with this many photos or more is a "Large set"
 export const LARGE_SET = 10;
 export type Row =
   | { kind: "header"; key: string; id: HeaderId; level: 1 | 2; h: number; set?: number; counts: SectionCounts; sets?: number;
@@ -454,11 +468,10 @@ export type Row =
       // a set's rejects, folded or open, on the header's own line
       rejects?: { key: string; open: boolean; ids: number[] } }
   | { kind: "label"; key: string; id: LabelId; h: number }
-  // the merge band between two adjacent set headers, and the open set's viewer
+  // the merge band between two adjacent set headers
   | { kind: "join"; key: string; a: number; b: number; h: number }
   // a provisional scene of a run still measuring (arrangeProvisional): never a set, no decisions
   | { kind: "scene"; key: string; n: number; count: number; span: Span | null; untimed: boolean; h: number }
-  | { kind: "viewer"; key: string; set: number; h: number }
   // `tile` is the placeholder cell at the end of the run for rejects folded away (or, open, to fold them):
   // it takes a normal cell slot, so a run with one is a cell longer; `toggle` is the collapse key it flips
   | { kind: "photos"; key: string; ids: number[]; dim: boolean; set?: number; tile?: RejectTile };
@@ -513,7 +526,7 @@ export function setAll(collapsed: ReadonlySet<string>, groups: readonly number[]
   return next;
 }
 
-// what the review adds to an arrangement: which set is open (its viewer row), which sets show (the card's
+// what the review adds to an arrangement: which set is open (its frames' rings), which sets show (the card's
 // All / To review / Reviewed), and the sets' own records. `numbers` are the display numbers (setNumbers)
 export type ReviewShow = "all" | "todo" | "done";
 export type ReviewArg = {
@@ -546,22 +559,14 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
   // a set whose reviewed flag the filter does not want is left out, with its photos
   const wanted = s.sets.filter((x) => show === "all" || (review?.sets.get(x.group)?.reviewed ?? false) === (show === "done"));
   const numbers = review ? (review.numbers ?? setNumbers([...decisions.values()])) : null;
-  // time order of a list, when the open set is shown by it
-  const byTime = (list: T[]) => {
-    if (!time) return list;
-    const at = new Map(list.map((i, n) => [i, n]));
-    return [...list].sort((a, b) => (time(a) ?? Infinity) - (time(b) ?? Infinity) || at.get(a)! - at.get(b)!);
-  };
   if (wanted.length) {
     const all = wanted.map((x) => sectionSummary(x, decisions));
     const total = { ...zero, photos: all.reduce((n, c) => n + c.photos, 0) };
     out.push({ kind: "header", key: "sec:sets", id: "sets", level: 1, h: BAND_HEIGHT.header, counts: total, sets: wanted.length,
       collapsed: false, collapsible: false, noKeeper: false, ...plain });
     wanted.forEach((x, n) => {
-      const isOpen = review?.open === x.group;
-      const counts = all[n], key = `set:${x.group}`, folded = collapsed.has(key) && !isOpen;
-      // the open set shows every frame, its rejects too, as a Show row about rejects does
-      const open = !!counts.rejected && (forced || isOpen || !collapsed.has(`rej:${x.group}`));
+      const counts = all[n], key = `set:${x.group}`, folded = collapsed.has(key);
+      const open = !!counts.rejected && (forced || !collapsed.has(`rej:${x.group}`));
       const rec = review?.sets.get(x.group);
       const tags: SetTag[] = [];
       if (rec?.origin === "merged") tags.push("merged");
@@ -580,12 +585,9 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
         number: numbers?.get(x.group) ?? x.group, reviewed: rec?.reviewed ?? false, edited: rec?.edited ?? 0, tags, limits,
         ...(counts.rejected ? { rejects: { key: `rej:${x.group}`, open: open && !folded, ids: idsOf([...x.dups, ...x.blurry]) } } : {}) });
       if (folded) return;
-      if (isOpen) out.push({ kind: "viewer", key: `viewer:${x.group}`, set: x.group, h: BAND_HEIGHT.viewer });
       // the tile that says the rejects are folded (or folds them again): not when a Show row forces them open
-      const tile: RejectTile | undefined = counts.rejected && !forced && !isOpen ? { toggle: `rej:${x.group}`, open, count: counts.rejected, set: x.group } : undefined;
-      // the open set: Best first, then by capture time
-      const keep = isOpen ? [...x.best, ...byTime(x.kept)] : [...x.best, ...x.kept];
-      const dups = isOpen ? byTime(x.dups) : x.dups, blurry = isOpen ? byTime(x.blurry) : x.blurry;
+      const tile: RejectTile | undefined = counts.rejected && !forced ? { toggle: `rej:${x.group}`, open, count: counts.rejected, set: x.group } : undefined;
+      const keep = [...x.best, ...x.kept], dups = x.dups, blurry = x.blurry;
       if (keep.length) out.push({ kind: "photos", key: `${key}:keep`, ids: idsOf(keep), dim: false, set: x.group, ...(tile && !open ? { tile } : {}) });
       else if (tile && !open) out.push({ kind: "photos", key: `${key}:keep`, ids: [], dim: false, set: x.group, tile });
       if (!open) return;
@@ -919,22 +921,6 @@ export function alreadyThere(decisions: readonly CullDecision[], ids: readonly n
     return !!d && (target.type === "single" ? d.group === null : d.group === target.set);
   });
 }
-
-// the frames of a set as the viewer steps through them: Best first, then the keepers, then the rejects,
-// each by capture time (`time` is the page's own, for photos the plan has no time for)
-export function viewerFrames<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>, set: number,
-                                             time?: (i: T) => number | null): T[] {
-  const rows = items.flatMap((i, n) => {
-    const d = decisions.get(decisionKey(i.path, i.version));
-    return d && d.group === set ? [{ i, d, n }] : [];
-  });
-  const rank = (d: CullDecision) => (d.status === "reject" ? 2 : d.best ? 0 : 1);
-  rows.sort((a, b) => rank(a.d) - rank(b.d) || (time ? (time(a.i) ?? Infinity) - (time(b.i) ?? Infinity) : 0) || compareFrameKeys(a.d, b.d) || a.n - b.n);
-  return rows.map((r) => r.i);
-}
-// Left and Right step to the previous and next frame and stop at the ends
-export const nextFrame = (frames: readonly unknown[], at: number, dir: 1 | -1): number =>
-  Math.max(0, Math.min(frames.length - 1, at + dir));
 
 // the keep limits' effect on a set, for the dialog's line: the best always counts; above `max` the least
 // sharp keepers are dropped, below `min` the sharpest rejects come back (rule R8, as the backend applies it)

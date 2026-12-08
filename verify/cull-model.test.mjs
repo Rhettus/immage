@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeKey, runView, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
-  withLook, withPreset, DEFAULT_SETTINGS, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
+  sectionSettings, DEFAULT_SETTINGS, canReset, optionsChanged, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
   setAll, arrowTarget, nextSet, spotOf, lightboxScopes, lightboxOrder, compareFrames, compareColumns, headerDetail, anchorAt, scrollFor, BAND_HEIGHT } from '../app/src/cullModel.ts';
@@ -136,20 +136,14 @@ test('stored defaults keep only valid values', () => {
   assert.deepEqual(parseDefaults(JSON.stringify({ rejectBlurry: false })).groupLookAlikes, true);
 });
 
-test('the last thing to look for cannot be unticked, and each entry point presets its own', () => {
-  const both = parseDefaults(null);
-  const blurOnly = withLook(both, 'groupLookAlikes', false);
-  assert.deepEqual([blurOnly.rejectBlurry, blurOnly.groupLookAlikes], [true, false]);
-  assert.equal(withLook(blurOnly, 'rejectBlurry', false), blurOnly);   // ignored
-  assert.deepEqual(withLook(blurOnly, 'groupLookAlikes', true), both);
-  const dup = withPreset(blurOnly, 'duplicates');
-  assert.deepEqual([dup.rejectBlurry, dup.groupLookAlikes], [false, true]);
-  const blur = withPreset(dup, 'blur');
+test('each section runs its own look, and the other only when included', () => {
+  const v = parseDefaults(null);
+  const blur = sectionSettings(v, 'blur', false), dup = sectionSettings(v, 'duplicates', false);
   assert.deepEqual([blur.rejectBlurry, blur.groupLookAlikes], [true, false]);
-  const menu = withPreset(blur, 'both');
-  assert.deepEqual([menu.rejectBlurry, menu.groupLookAlikes], [true, true]);
+  assert.deepEqual([dup.rejectBlurry, dup.groupLookAlikes], [false, true]);
+  assert.deepEqual([sectionSettings(v, 'blur', true).groupLookAlikes, sectionSettings(v, 'duplicates', true).rejectBlurry], [true, true]);
   // the planner gets exactly its own settings, with no faces fields
-  const s = toSettings(dup);
+  const s = dup;
   assert.deepEqual([s.rejectBlurry, s.groupLookAlikes, s.duplicateRatio], [false, true, 'moderate']);
   assert.deepEqual(Object.keys(s).sort(), ['blurStep', 'duplicateRatio', 'groupLookAlikes', 'highlightPercent', 'lookAlikeStep',
     'rejectBlurry', 'shootType', 'similarityMode']);
@@ -726,4 +720,24 @@ test('the folded-rejects tile is a cell: it takes the next free slot, or a line 
   assert.equal(rows.find((r) => r.key.startsWith('sec:blurry:photos') && r.tile).tile.open, true);
   // a Show row that forces rejects open has no tile
   assert.ok(groupedRows(photos, dec, 'rejected', folded, 3).every((r) => r.kind !== 'photos' || !r.tile));
+});
+
+test('Reset needs something to clear and no run going', () => {
+  const inc = { blur: false, duplicates: false };
+  assert.equal(optionsChanged(DEFAULT_SETTINGS, inc, '', ''), false);
+  assert.equal(optionsChanged({ ...DEFAULT_SETTINGS, shootType: 'wildlife' }, inc, '', ''), false);
+  assert.equal(optionsChanged({ ...DEFAULT_SETTINGS, blurStep: 1 }, inc, '', ''), true);
+  assert.equal(optionsChanged(DEFAULT_SETTINGS, { ...inc, blur: true }, '', ''), true);
+  assert.equal(optionsChanged(DEFAULT_SETTINGS, inc, ' ', '2'), true);
+  assert.equal(canReset(false, null, null, false), false);
+  assert.equal(canReset(false, {}, null, false), true);
+  assert.equal(canReset(false, null, { kind: 'done' }, false), true);
+  assert.equal(canReset(false, null, null, true), true);
+  assert.equal(canReset(true, {}, {}, true), false);
+});
+
+test('Reset confirms only for the user\'s changes', () => {
+  assert.equal(changesToLose(null), 0);
+  assert.equal(changesToLose({}), 0);
+  assert.equal(changesToLose({ editCount: 2, reviewedCount: 3 }), 5);
 });

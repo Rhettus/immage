@@ -421,6 +421,19 @@ try {
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
     report.cullingFixtures = 3;
   }
+  // auto-cull: sharp copies and two blurred copies (ffmpeg's gblur) so a blur run has something to reject
+  if (selectedCases.includes('auto-cull')) {
+    const { SHARP, SOFT } = await import('./specs/auto-cull.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));
+    try {
+      for (const name of SOFT) execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture,
+        '-vf', 'gblur=sigma=12', '-frames:v', '1', '-q:v', '3', join(fixtures, name + '.jpg')], { stdio: 'pipe', timeout: 60000 });
+    } catch (e) {
+      throw new Blocked(`auto-cull needs ffmpeg to blur the fixture (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
+    }
+    report.autoCullFixtures = { sharp: SHARP.length, soft: SOFT.length };
+  }
   if (selectedCases.includes('library-video')) {
     const { videoFixtureName } = await import('./specs/library-video.mjs');
     execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-filter_threads', '1',

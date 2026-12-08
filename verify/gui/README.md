@@ -695,6 +695,27 @@ the system WebKit driver. `library-workers` checks the 2-worker default, saves
 The headless DNG verifier covers all EXIF orientations and edited-photo
 behavior; the GUI DNG case verifies the visible fallback thumbnail only.
 
+`culling-panel` also checks the Culling card's layout: Blur and Duplicate
+detection are disclosure section heads (`[data-cull-preset]`, not
+`.culling-action` rows) and the card header has a Reset button, disabled at start.
+`auto-cull` drives the Auto Cull UI in that card. The runner copies the fixture to
+`cull-sharp-01..03` and blurs it with ffmpeg (`gblur=sigma=12`) into
+`cull-soft-01..02.jpg` (blocked when ffmpeg cannot read the fixture; use a JPEG,
+PNG or TIFF fixture then). The case turns Focus mode on and checks that the two
+sections follow it (Alt-click keeps both) and stay inside the card unclipped; that
+Very accurate is `aria-disabled` but focusable, its tooltip stays inside the window
+on hover and keyboard focus, and clicking it does not select it (the isolated
+profile has no CLIP model). It runs Blur detection alone and requires the blurred
+copies to be suggested rejects, opens one in the lightbox's Compare view (soft
+reject with the softest-area outline beside the nearest kept frame, both panes
+drawn), and checks that X and P change only the cull decision and never the
+library reject flag. Reset must ask first (changes exist), Escape cancels, and
+confirming clears the plan, the badges and the options. A Fast duplicate run
+must group the sharp copies into one set; Compare shows the best beside a
+suggested reject, B makes the opened photo best and Ctrl+Enter marks the set
+reviewed; a final Reset clears again. Detection waits up to 180 s per run.
+Not yet run live: `notes/gui-run-workspace.sh verify/gui/local.json culling-panel,auto-cull`.
+
 `edited-culling-preview` checks the render-ahead of an edited RAW's culling
 preview. The feature is RAW-only, so the runner ignores the configured fixture
 and copies a RAW from the local `benchmarking/corpus/` (`P6060404.ORF`, else any

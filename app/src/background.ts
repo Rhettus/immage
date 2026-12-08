@@ -191,7 +191,7 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
       const p = cullState().progress;
       if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping" } });
     });
-  // the card and the pill show the run from this moment, however the rest goes
+  // the progress line shows the run from this moment, however the rest goes
   void askNotifyPermission();
   setCull({ running: true, notice: null, progress: { job: 0, done: 0, total: scope.items.length, grouping: false, startedAt: Date.now(), stopping: false } });
   let id = 0;
@@ -213,7 +213,7 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
     const j = jobs.find((x) => x.id === id);
     const kind: FinishKind = plan ? "done" : j?.failed ? "failed" : "stopped";
     setCull({ running: false, progress: null, notice: j?.summary ? finishOf(kind, j.summary, plan, Date.now()) : null });
-    // the result stays in the card and the pill; a window in the background is also flashed and notified
+    // the result stays in the progress line and the card's note; a window in the background is also flashed and notified
     if (j?.summary) {
       const body = kind === "done" && plan
         ? t("cull.notify.body.done", { keep: formatNumber(plan.session.keepCount), reject: formatNumber(plan.session.rejectCount), scope: scope.label })

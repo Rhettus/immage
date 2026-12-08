@@ -106,10 +106,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   );
   // By set feeds the same windowing, scrolling and arrow-key code a justified layout
   // has, with rows of different heights (cullModel.ts groupedGeometry); the fixed grid's cannot hold bands
-  // the open set's viewer takes the height the grid has, less its header and one row of frames, so the photo is as large as
-  // the window allows; it changes with the window's size and nothing else, so nothing moves while it is used
-  const [viewerH, setViewerH] = useState(0);
-  const blocks = useMemo(() => (arranged ? arranged.blocks.map((r) => (r.kind === "viewer" && viewerH ? { ...r, h: viewerH } : r)) : null), [arranged?.blocks, viewerH]);
+  const blocks = arranged ? arranged.blocks : null;
   const group = useGroupedGrid(blocks, strip, gridColumn, cellSize);
   const justified = (arranged ? group.geo : hook.layout) as JustifiedLayout | null;
   const indices = arranged ? group.indices : hook.indices;
@@ -313,15 +310,6 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // of the open photo; typing in a field or a dialog is never taken
   // the review's own keys (cullKeys.ts) while the arrangement is by set
   useCullKeys(!!arranged);
-  useEffect(() => {
-    const root = strip.current;
-    if (!arranged || !root) return;
-    const fit = () => setViewerH(Math.max(480, Math.round(root.clientHeight - 44 - 12 - (cellSize + 30))));
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(root);
-    return () => ro.disconnect();
-  }, [!!arranged, cellSize]);
   // the review asked to scroll a set's header, or a photo, into view (a set opened or confirmed from the keyboard,
   // an edit that moved the cursor). The handler is kept current in a ref: it reads this render's geometry
   const onReveal = useRef((_: Event) => {});
@@ -350,7 +338,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const root = strip.current, geo = group.geo;
     if (!arranged || !root || !geo || e.button !== 0 || e.pointerType === "touch") return;
     // only the empty space starts one: not a photo, a band, the viewer, a button or the scrollbar
-    if ((e.target as Element).closest(".thumb, button, a, select, input, .cg-band, .cg-viewer, .cg-join, .cg-label")) return;
+    if ((e.target as Element).closest(".thumb, button, a, select, input, .cg-band, .cg-join, .cg-label")) return;
     const box = root.getBoundingClientRect();
     if (e.clientX > box.left + root.clientWidth) return;
     const pad = padding(root);

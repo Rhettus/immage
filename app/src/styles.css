@@ -125,23 +125,15 @@ button { font: inherit; color: inherit; }
 .culling-card .culling-panel { min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 
 .culling-panel .group-label span { margin-inline-start: auto; color: var(--text-3); font-size: var(--fs-micro); font-weight: 500; letter-spacing: 0; text-transform: none; }
-.cull-rows { display: grid; }
-.cull-rows > * { grid-area: 1 / 1; min-width: 0; }
-.cull-rows-idle { visibility: hidden; }
-.cull-run { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
-.cull-run-line { display: flex; justify-content: space-between; gap: 8px; margin: 0 14px; color: var(--text); font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
-.cull-run-left { color: var(--text-2); white-space: nowrap; }
-.cull-run-bar { height: 4px; margin: 0 14px; border-radius: 2px; background: color-mix(in srgb, var(--ui-foreground, #ffffff) 12%, transparent); overflow: hidden; }
-.cull-run-bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
-.cull-run-stop { justify-content: center; margin-bottom: 4px; }
 .cull-run-note { margin: 0 14px 4px; min-height: calc(var(--fs-body) * 1.4 * 2); color: var(--text-2); font-size: var(--fs-body); line-height: 1.4; }
 .cull-run-note.warn { color: #f5b041; }
-/* over the grid, bottom left: the activity lines are under the grid there */
-.library-grid > .cull-pill { grid-area: 1 / 1; align-self: end; justify-self: start; z-index: 30; margin: 0 0 8px 12px; flex-direction: row; align-items: center; gap: 10px; max-width: calc(100% - 24px); }
+/* one of the activity lines, bottom left */
+.activity.cull-pill { flex-direction: row; align-items: center; gap: 10px; }
+.cull-pill button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #111); }
 .cull-pill-main { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; background: none; border: none; color: inherit; font: inherit; cursor: pointer; text-align: start; }
 .cull-pill button:not(.cull-pill-main) { padding: 1px 8px; background: var(--hover, #2a2a2a); border: none; border-radius: 5px; color: var(--text); font: inherit; cursor: pointer; }
 .cull-finish { gap: 8px; }
-.cull-finish-review, .cull-run-note .cull-finish-review { margin-inline-start: 8px; padding: 1px 10px; background: var(--accent, #3b82f6); color: #fff; border: none; border-radius: 5px; font: inherit; cursor: pointer; }
+.cull-finish-review, .cull-run-note .cull-finish-review { margin-inline-start: 8px; padding: 1px 10px; background: var(--accent, #3b82f6); color: var(--on-accent, #111); border: none; border-radius: 5px; font: inherit; cursor: pointer; }
 .cull-finish-x { margin-inline-start: 6px; padding: 0 6px; background: none; border: none; color: var(--text-2); font: inherit; cursor: pointer; }
 .cull-pill .cull-finish-x { background: none; }
 .cull-pill button:disabled { opacity: 0.6; cursor: default; }
@@ -3323,6 +3315,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* The keyword dialog follows the preview in DOM order and paints above it. */
 .modal-backdrop.culling-backdrop,
 .culling-backdrop + [data-grid-keywords-dialog] { z-index: 1000; }
+/* the review's dialogs (merge, limits, keys) open from the lightbox too, so above it */
+.modal-backdrop.cull-dialog-backdrop { z-index: 1050; }
 .modal-backdrop.culling-backdrop { background: rgba(0, 0, 0, .65); }
 .keyword-dialog-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .keyword-dialog-content { font-size: var(--fs-small); }
@@ -3630,11 +3624,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-dialog .modal-foot { padding: 16px 24px 20px; gap: 12px; border-top: 1px solid var(--border, #3e3e3e); margin-top: 8px; }
 .cull-dialog .modal-foot .btn { height: 36px; padding-block: 0; font-size: var(--cull-fs); }
 .cull-dialog .modal-foot .cull-run { min-width: 112px; }
-.cull-intro { margin-bottom: 8px; }
 .cull-scope { margin: 0 0 4px; color: var(--text); font-size: var(--cull-fs); }
 .cull-note { margin: 0 0 2px; color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; }
-.cull-section { display: flex; flex-direction: column; gap: 8px; margin: 24px 0 0; padding: 0; border: 0; min-inline-size: 0; }
-.cull-h { padding: 0; margin: 0 0 4px; color: var(--text); font-size: var(--fs-card); font-weight: 600; line-height: 1.3; }
 .cull-label { color: var(--text); font-size: var(--cull-fs); font-weight: 600; }
 .cull-hint { color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; }
 .cull-check { display: flex; align-items: flex-start; gap: 12px; min-height: 36px; padding: 6px 0; cursor: pointer; }
@@ -3644,11 +3635,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-check-hint { color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; }
 .cull-check:has(input:disabled) { cursor: default; }
 .cull-field { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 0; padding: 0; border: 0; min-inline-size: 0; }
-.cull-section > .cull-field { margin: 0; }
 .cull-field .field, .cull-field select { width: 100%; flex: none; height: 36px; font-size: var(--cull-fs); }
 .cull-field .segmented:disabled, .cull-field .segmented button:disabled, .cull-field .field:disabled, .cull-field select:disabled { opacity: 0.4; }
 .cull-ratio { align-self: stretch; padding: 4px; }
-.cull-ratio button { min-height: 36px; padding: 0 8px; font-size: var(--cull-fs); }
 .cull-slider-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
 .cull-slider-value { min-width: 56px; text-align: right; color: var(--text); font-size: var(--cull-fs); font-weight: 600; font-variant-numeric: tabular-nums; }
 .cull-slider input[type="range"] { width: 100%; height: 24px; margin: 0; }
@@ -3660,43 +3649,36 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-ticks { display: flex; justify-content: space-between; padding: 0 7px; margin-top: -4px; }
 .cull-ticks i { width: 1px; height: 6px; background: var(--text-3); }
 .cull-slider-ends { display: flex; justify-content: space-between; gap: 12px; color: var(--text-2); font-size: var(--fs-small); }
-.cull-slider:has(input:disabled) .cull-slider-head, .cull-slider:has(input:disabled) .cull-slider-ends, .cull-slider:has(input:disabled) .cull-ticks, .cull-slider:has(input:disabled) .cull-hint { opacity: 0.4; }
-/* the three ways to find look-alikes: separate options, each tall enough to read and hit; the chosen one filled */
-.cull-tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.cull-tiers button { min-height: 48px; padding: 6px 10px; background: var(--inset); border: 1px solid transparent; border-radius: var(--radius-ctl); color: var(--text);
-  font: inherit; font-size: var(--cull-fs); font-weight: 600; line-height: 1.25; text-align: center; white-space: normal; cursor: pointer; }
-.cull-tiers button:hover:not(:disabled):not(.active) { background: var(--hover); }
-.cull-tiers button.active { background: var(--accent); color: var(--on-accent, #111); }
-.cull-tiers button:disabled { opacity: 0.4; cursor: default; }
-.cull-tiers button[aria-disabled="true"] { color: var(--text-2); cursor: default; border-style: dashed; border-color: var(--text-3); }
-.cull-tiers button[aria-disabled="true"]:hover { background: var(--inset); }
-.cull-tiers button:focus-visible { outline: 2px solid var(--focus, #bfc2c4); outline-offset: 2px; }
-.cull-section:has(.cull-tiers button:disabled) .cull-hint { opacity: 0.4; }
-.cull-tier-need { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-.cull-tier-need .btn { height: 32px; padding-block: 0; font-size: var(--fs-body); }
-/* the rarely changed settings, folded under one labelled row */
-.cull-advanced { margin: 24px 0 8px; border-top: 1px solid var(--inset); padding-top: 8px; }
-.cull-advanced summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; border-radius: var(--radius-ctl); cursor: pointer; list-style: none; color: var(--text); }
-.cull-advanced summary::-webkit-details-marker { display: none; }
-.cull-advanced summary:hover { background: var(--hover); }
-.cull-advanced summary:focus-visible { outline: 2px solid var(--focus, #bfc2c4); outline-offset: 1px; }
-.cull-chev { flex: none; transition: transform 0.12s; }
-.cull-advanced[open] .cull-chev { transform: rotate(90deg); }
-.cull-fine-name { font-size: var(--fs-card); font-weight: 600; }
-.cull-fine-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--fs-body); }
-.cull-fine { padding-bottom: 8px; }
-.cull-fine > .cull-field { margin-top: 20px; }
-.cull-fine > .cull-field:first-child { margin-top: 12px; }
-[dir="rtl"] .cull-chev { transform: scaleX(-1); }
-[dir="rtl"] .cull-advanced[open] .cull-chev { transform: scaleX(-1) rotate(90deg); }
-@media (prefers-reduced-motion: reduce) { .cull-chev { transition: none; } }
-@media (forced-colors: active) { .cull-tiers button.active { outline: 2px solid Highlight; } }
+.cull-slider:has(input:disabled) .cull-slider-head, .cull-slider:has(input:disabled) .cull-slider-ends, .cull-slider:has(input:disabled) .cull-ticks { opacity: 0.4; }
+/* the options inside the Culling card: the Export dialog's section heads, the dialog's field styles at card width */
+.culling-card { --cull-fs: 14px; }
+.culling-card .export-section { margin: 0 14px; }
+.cull-options { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
+.cull-options .cull-scope { margin: 0; color: var(--text); font-size: var(--cull-fs); }
+.cull-options .cull-field { margin-top: 14px; }
+.cull-ratio button { min-height: 32px; padding: 0 8px; font-size: var(--fs-body); }
+.cull-go { align-self: stretch; height: 36px; margin-top: 12px; padding-block: 0; font-size: var(--cull-fs); }
+.cull-radio { position: relative; display: flex; align-items: flex-start; gap: 8px; }
+.cull-radio > button[role="radio"] { flex: 1 1 auto; display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 6px 4px; border: 0; border-radius: var(--radius-ctl); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cull-radio > button[role="radio"] > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cull-radio > button[role="radio"] > i { flex: none; width: 14px; height: 14px; margin-top: 3px; border: 2px solid var(--text-3); border-radius: 50%; }
+.cull-radio > button[role="radio"].on > i { border-color: var(--accent); background: radial-gradient(var(--accent) 0 40%, transparent 45%); }
+.cull-radio > button[role="radio"]:hover { background: var(--hover); }
+.cull-radio > button[role="radio"]:focus-visible { outline: 2px solid var(--focus, #bfc2c4); outline-offset: 1px; }
+.cull-radio.blocked > button[role="radio"] { opacity: 0.55; cursor: default; }
+.cull-radio.blocked > button[role="radio"]:hover { background: none; }
+.cull-radio-setup { flex: none; margin-top: 6px; }
+.cull-label-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cull-help { margin-block: 0; }
+.cull-radio > .cull-help { margin-top: 8px; }
+.cull-check .cull-label-line { align-items: center; }
+.pref-help-tip.cull-help-tip { max-width: min(260px, calc(100vw - 16px)); }
+.cull-tip { display: none; position: absolute; z-index: 10; inset-block-start: 100%; inset-inline: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel, #1c1c1e); color: var(--text); font-size: var(--fs-small); pointer-events: none; }
+.cull-radio.blocked:hover .cull-tip, .cull-radio.blocked:focus-within .cull-tip { display: block; }
 @media (max-width: 420px) {
   .cull-dialog .modal-head { padding: 18px 16px 12px; }
   .cull-dialog .modal-body { padding: 0 16px 8px; }
   .cull-dialog .modal-foot { padding: 12px 16px 16px; }
-  .cull-tiers { grid-template-columns: 1fr; }
-  .cull-fine-sum { display: none; }
 }
 
 /* the finished cull, read aloud once; it takes no room */
@@ -3705,7 +3687,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* the review card between Culling and Find: a list that scrolls and a footer that does not */
 .library-right-panels > .cull-card.expanded { flex: 1 1 0; min-block-size: 240px; display: flex; flex-direction: column; overflow: hidden; }
 .library-right-panels { overflow-y: auto; }
-.library-right-panels .cull-card .head-tools { position: absolute; inset-inline-end: 40px; }
+.library-right-panels .cull-card .head-tools,
+.library-right-panels .culling-card .head-tools { position: absolute; inset-inline-end: 40px; }
 .cull-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 12px 12px; }
 .cull-summary { margin: 4px 4px 0; color: var(--text-2); font-size: var(--fs-body); line-height: 1.4; min-height: calc(var(--fs-body) * 1.4); }
 .cull-summary.warn { color: #f5b041; min-height: 0; }
@@ -3805,6 +3788,38 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-region-label { position: absolute; inset-block-start: 6px; inset-inline-start: 6px; padding: 0 8px; height: 22px; display: inline-flex; align-items: center;
   border-radius: 6px; background: #101010e0; color: #fff; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
 
+/* the lightbox's Compare view (LightboxCompare.tsx): two panes with one zoom, the set's frames, the decision buttons */
+.lbc-switch { flex: none; }
+.lbc-switch button { padding-inline: 10px; }
+.lbc { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-block-start: 8px; }
+.lbc-set { margin: 0; color: var(--text-2); font-size: var(--fs-small); }
+.lbc-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.lbc-pane { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.lbc-tag { flex: none; align-self: flex-start; padding: 1px 9px; border-radius: 9px; font-size: var(--fs-small); font-weight: 600; background: var(--inset); color: var(--text); }
+.lbc-tag.best, .lbc-tag.keep { background: var(--success, #1b7f3b); color: #fff; }
+.lbc-tag.reject { background: var(--error, #c42b31); color: #fff; }
+.lbc-view { flex: 1; min-height: 0; overflow: auto; background: #000; border-radius: var(--radius-ctl); position: relative; }
+/* centred while it fits, scrollable to every edge once it does not (grid centring would clip the start) */
+.lbc-fill { min-width: 100%; min-height: 100%; width: max-content; height: max-content; display: grid; place-items: center; }
+.lbc-frame { position: relative; display: grid; width: max-content; height: max-content; }
+.lbc-frame canvas { max-width: none; flex-shrink: 0; }
+.lbc-empty { margin: 0; padding: 12px; color: var(--text-2); font-size: var(--fs-small); text-align: center; }
+.lbc-meta { flex: none; display: flex; gap: 10px; justify-content: space-between; font-size: var(--fs-micro); color: var(--text-2); }
+.lbc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lbc-strip { flex: none; display: flex; gap: 6px; overflow-x: auto; padding-block: 2px; }
+.lbc-frame-btn { position: relative; flex: none; width: 76px; height: 54px; padding: 0; background: var(--inset); border: 2px solid transparent; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.lbc-frame-btn.on { border-color: var(--accent); }
+.lbc-frame-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lbc-frame-btn canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lbc-badge { position: absolute; inset-block-end: 2px; inset-inline-start: 2px; padding: 0 5px; border-radius: 7px; font-size: var(--fs-micro); font-weight: 600; line-height: 1.5; background: #1b7f3b; color: #fff; }
+.lbc-badge.best { background: #f2b01e; color: #1a1300; }
+.lbc-badge.reject { background: #c42b31; color: #fff; }
+.lbc-problem { margin: 0; color: var(--error, #ff8a8e); font-size: var(--fs-small); }
+.lbc-actions { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding-block-start: 8px; border-block-start: 1px solid var(--border, #555); }
+.lbc-note { align-self: center; margin-inline-start: auto; color: var(--text-2); font-size: var(--fs-small); }
+.lbc-actions .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #111); }
+.lbc-actions .lbc-more { display: inline-flex; align-items: center; gap: 6px; }
+
 /* Auto Cull reviewed by set (CullGroups.tsx, cullModel.ts arrange). Every band has a fixed height
    (BAND_HEIGHT) and one line of text, so the photos never move. */
 :root { --cull-best: #f2b01e; --cull-keep: #1b7f3b; --cull-reject: #c42b31; }
@@ -3901,7 +3916,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cg-rejects:hover { background: var(--hover); }
 .cg-rejects:focus-visible { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: -2px; }
 
-/* ---- Auto Cull: editing the sets by hand (CullGroups.tsx, CullViewer.tsx, CullTray.tsx, CullMenus.tsx, CullEditDialogs.tsx)
+/* ---- Auto Cull: editing the sets by hand (CullGroups.tsx, CullTray.tsx, CullMenus.tsx, CullEditDialogs.tsx)
    Every band keeps its fixed height (BAND_HEIGHT: header 44, label 28, join 36, viewer 480). Tags and the drop button live in the
    header's one line, counts ellipsize; bars, toasts and menus are overlays; the "You" tag is an overlay inside the tile. ---- */
 .cg-tags { flex: none; display: flex; align-items: center; gap: 6px; margin-inline-start: 4px; }
@@ -3945,44 +3960,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   font-size: var(--fs-small); font-weight: 600; line-height: 1.5; pointer-events: none; white-space: nowrap; }
 .cg-you-inline { position: static; flex: none; }
 
-/* the open set's viewer: the photo as large as the grid allows, one three-way control, Confirm and More */
-.cg-viewer { display: grid; grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: minmax(0, 1fr) auto; gap: 10px 18px; box-sizing: border-box; padding: 6px 4px 4px;
-  overflow: hidden; color: var(--text); }
-.cgv-main { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
-.cgv-box { position: relative; flex: 1 1 0; min-height: 0; box-sizing: border-box; overflow: hidden; padding: 5px; border: 2px solid transparent; border-radius: 10px; background: #0e0e0e; }
-.cgv-box.best { border-color: var(--cull-best); }
-.cgv-box canvas { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
-.cgv-caption { position: absolute; inset-block-start: 10px; inset-inline-end: 12px; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 1px 8px; border-radius: 9px; background: #000c; color: #fff; font-size: var(--fs-small); pointer-events: none; }
-.cgv-caption.yours { color: #6aa9ff; }
-.cgv-box .cull-badge { inset-block-start: 10px; inset-inline-start: 12px; }
-.cgv-info { flex: none; display: flex; align-items: baseline; gap: 14px; min-width: 0; height: 20px; margin: 0; overflow: hidden; white-space: nowrap; font-size: var(--fs-small);
-  color: var(--text-2); font-variant-numeric: tabular-nums; }
-.cgv-info strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: var(--fs-body); }
-.cgv-info span { flex: none; }
-.cgv-side { grid-area: 1 / 2; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding-top: 6px; }
-.cgv-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: var(--inset); }
-.cgv-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; min-width: 0; padding: 0 6px; border: 0; border-radius: 9px; background: transparent;
-  color: var(--text); font: inherit; font-size: var(--fs-body); font-weight: 600; cursor: pointer; }
-.cgv-seg button:hover:not(:disabled):not(.on) { background: var(--hover); }
-.cgv-seg button:disabled { opacity: .5; cursor: default; }
-.cgv-seg .cgv-seg-reject.on { background: #c42b31; color: #fff; }
-.cgv-seg .cgv-seg-keep.on { background: var(--cull-keep); color: #fff; }
-.cgv-seg .cgv-seg-best.on { background: var(--cull-best); color: #1a1300; }
-.cgv-confirm { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 56px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent, #111);
-  font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
-.cgv-confirm kbd { font: inherit; font-size: var(--fs-small); font-weight: 500; opacity: .75; }
-.cgv-confirm:disabled { opacity: .5; cursor: default; }
-.cgv-more { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border: 0; border-radius: 10px; background: var(--inset); color: var(--text);
-  font: inherit; font-size: var(--fs-body); font-weight: 600; cursor: pointer; }
-.cgv-more kbd { font: inherit; font-size: var(--fs-small); font-weight: 500; color: var(--text-2); }
-.cgv-more:hover:not(:disabled) { background: var(--hover); }
-.cgv-hint { grid-area: 2 / 1 / 3 / 3; display: flex; flex-wrap: nowrap; gap: 18px; align-items: center; min-width: 0; height: 22px; margin: 0; overflow: hidden; white-space: nowrap;
-  font-size: var(--fs-small); color: var(--text-2); }
-.cgv-hint > span { flex: none; display: inline-flex; gap: 4px; align-items: baseline; }
-.cgv-hint > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; }
-.cgv-hint kbd { font: inherit; font-size: var(--fs-small); color: var(--text); padding: 0 4px; border-radius: 4px; background: var(--inset); }
-.cg-viewer button:focus-visible { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 2px; }
 /* each frame of the open set carries a ring for its decision, beside Best's gold */
 .thumb.ring-keep { outline: 2px solid var(--cull-keep); outline-offset: -2px; border-radius: 4px; }
 .thumb.ring-reject { outline: 2px solid #c42b31; outline-offset: -2px; border-radius: 4px; }
@@ -4035,8 +4012,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cg-pick-card:focus-within { outline-color: var(--ui-focus-f2f2f2, #f2f2f2); }
 .cg-pick-img { width: 100%; height: 150px; object-fit: contain; background: #0e0e0e; border-radius: 4px; }
 .cg-pick-text { font-size: var(--fs-small); color: var(--text); }
-.cg-limit-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.cg-limit-row label { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-small); color: var(--text-2); }
+.cg-limit-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cg-limit-row label { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: var(--fs-small); color: var(--text-2); }
+/* a number input's intrinsic width is wider than half the Culling card */
+.cg-limit-row input { width: 100%; min-width: 0; box-sizing: border-box; }
 .cg-preview { min-height: calc(var(--fs-small) * 1.4); }
 .cg-edits { height: 138px; margin: 0; padding: 4px 8px 4px 28px; overflow-y: auto; border-radius: 8px; background: var(--inset); font-size: var(--fs-small); color: var(--text-2); }
 .cg-edits li { padding: 2px 0; font-variant-numeric: tabular-nums; }
@@ -4075,10 +4054,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-hist-list button > i { flex: none; font-style: normal; color: var(--text-2); }
 .cull-hist-list button:focus-visible { outline: 2px solid var(--focus, #bfc2c4); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .cg-toast, .cg-bar { transition: none; } }
-.cull-carry { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0 4px; cursor: pointer; }
-.cull-carry input { margin-top: 3px; flex: none; }
-.cull-carry > span { display: flex; flex-direction: column; gap: 2px; }
-.cull-carry-name { font-size: var(--fs-body); font-weight: 600; color: var(--text); }
 .cg-dialog .modal-body { flex: 1 1 auto; min-height: 0; }
 /* the header's text gives up its counts first, then the date; the name stays whole */
 .cg-set .cg-text { display: flex; align-items: baseline; }
@@ -4115,16 +4090,3 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   background: var(--text-dim, #9a9a9a); animation: cg-wait-pulse 1.2s ease-in-out infinite; }
 @keyframes cg-wait-pulse { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .thumb.cg-waiting .thumb-image::after { animation: none; } }
-.cg-fill { position: absolute; inset-inline-end: 14px; bottom: 14px; width: 300px; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
-  background: var(--card); color: var(--text); border: 1px solid var(--border, #555); border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); font-size: var(--fs-body); pointer-events: auto; }
-.cg-fill-line { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
-.cg-fill-left { color: var(--text-2); white-space: nowrap; }
-.cg-fill-bar { height: 6px; border-radius: 3px; background: var(--inset); overflow: hidden; }
-.cg-fill-bar > div { height: 100%; background: var(--accent); }
-.cg-fill-note { margin: 0; color: var(--text-2); font-size: var(--fs-small); line-height: 1.4; }
-.cg-fill-btns { display: flex; gap: 6px; }
-.cg-fill-btns button { flex: 1 1 0; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-ctl); background: var(--inset); color: var(--text); font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer; }
-.cg-fill-btns button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #111); }
-.cg-fill-btns button:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--hover); }
-.cg-fill-btns button:focus-visible { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
-.cull-rules-row { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 4px; }

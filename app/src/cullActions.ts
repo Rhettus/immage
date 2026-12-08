@@ -41,10 +41,10 @@ export function actions(cursor: CullDecision | undefined, anchor?: { x: number; 
     ({ id, label, words: `${label} ${words}`.toLowerCase(), run, key: o.key, off: !!o.off || !!s.applying });
   const at = () => anchor ?? { x: 120, y: 120 };
   return [
-    a("keep", t("cull.menu.keep"), "accept yes", () => void decide(ids, "keep"), { key: "A", off: none }),
-    a("reject", t("cull.menu.reject"), "discard no delete", () => void decide(ids, "reject"), { key: "D", off: none }),
+    a("keep", t("cull.menu.keep"), "accept yes", () => void decide(ids, "keep"), { key: "P", off: none }),
+    a("reject", t("cull.menu.reject"), "discard no delete", () => void decide(ids, "reject"), { off: none }),
     a("best", t("cull.menu.makeBest"), "star pick", () => d && void makeBest(d.id), { key: "B", off: none || !d?.group || (d.best && d.status === "keep") }),
-    a("flip", t("cull.viewer.flip"), "toggle swap", () => void flip(ids), { key: "T", off: none }),
+    a("flip", t("cull.viewer.flip"), "toggle swap", () => void flip(ids), { key: "X", off: none }),
     a("remove", t("cull.menu.remove"), "take out single leave", () => void removeFromSet(ds), { key: "E", off: none || !ds.some((x) => x.group !== null) }),
     a("move", t("cull.menu.moveTo"), "send another scene", () => openMenu({ kind: "move", ids: ds.map((x) => cullBridgeId(x)), ...at() }), { key: "V", off: none }),
     a("newSet", t("cull.menu.newSet"), "group together", () => void newSetFrom(ids), { key: "N", off: ids.length < 2 }),

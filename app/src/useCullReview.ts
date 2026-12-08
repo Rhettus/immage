@@ -4,7 +4,7 @@
 // The review by set's wiring to the grid: one hook for the page that owns the grid's selection (App.tsx, and the
 // review harness). It gives cullEdits.ts its door to the grid (the selection, the keyboard's cursor, the photos on
 // screen, a decision's photo), keeps the store's mirror of the selection and the cursor, holds the selection to one
-// place of photos on screen (rule R9), and opens the set the cursor is in, so the viewer follows the keyboard.
+// place of photos on screen (rule R9), and opens the set the cursor is in, so its rings follow the keyboard.
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import type { CullChange } from "./commands";
 import { setBridge, type ReviewBridge } from "./cullEdits";
@@ -72,13 +72,13 @@ export function useCullReview(o: {
     }
     mirrorSelection(selection as Set<number>, cursor());
   }, [selection, bySet, blocks, decisions]);
-  // the viewer opens the set the cursor is in
+  // the set the cursor is in is the open one
   useEffect(() => {
     if (!bySet) return;
     const c = cursor(), e = c === null ? undefined : live.current.entries.get(c);
     const d = e && cullState().decisions.get(decisionKey(e.path, e.version));
     if (!d) return;
-    // moving the cursor into another set says which, as the viewer changes under it
+    // moving the cursor into another set says which, as its rings move to it
     if (d.group !== null && cullState().open !== d.group) {
       const count = [...cullState().decisions.values()].filter((x) => x.group === d.group).length;
       say(`${t("cull.group.set", { n: formatNumber(setNumberOf(d.group)) })}, ${t("cull.group.photos", { n: count })}`);

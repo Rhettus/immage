@@ -84,7 +84,7 @@ test('arrange with a review: join bands, the open set, the Show filter', () => {
   const { items, map, sets } = fixture();
   const review = { open: null, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
   const plain = M.arrange(items, map, 'all', new Set(), undefined, review);
-  assert.deepEqual(kinds(plain).filter((k) => k.startsWith('join') || k.startsWith('viewer')), ['join:join:7:3', 'join:join:3:9']);
+  assert.deepEqual(kinds(plain).filter((k) => k.startsWith('join')), ['join:join:7:3', 'join:join:3:9']);
   const h = plain.filter((r) => r.kind === 'header' && r.id === 'set');
   assert.deepEqual(h.map((r) => [r.set, r.number, r.reviewed]), [[7, 1, false], [3, 2, false], [9, 3, true]]);
   // no review argument: no join bands, as before
@@ -103,24 +103,16 @@ test('arrange with a review: join bands, the open set, the Show filter', () => {
   assert.equal(M.arrange(items, map, 'all', new Set(), undefined, { ...review, show: 'done', sets: new Map([[9, set(9)]]) }).some((r) => r.id === 'sets'), false);
 });
 
-test('the open set gets a viewer row under its header, its rejects open, Best first then by time', () => {
+test('the open set changes nothing in the arrangement: no viewer row, its rejects folded as the others', () => {
   const { items, map, sets } = fixture();
   const review = { open: 7, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
-  const rows = M.arrange(items, map, 'all', M.defaultCollapsed([...map.values()]), (i) => ({ 1: 40, 2: 30, 3: 20, 4: 10 })[i.imgid] ?? null, review);
-  const at = rows.findIndex((r) => r.key === 'set:7');
-  assert.equal(rows[at + 1].kind, 'viewer');
-  assert.equal(rows[at + 1].h, M.BAND_HEIGHT.viewer);
-  assert.equal(rows[at + 1].set, 7);
-  // the rejects are open though folded by default, and there is no hide tile for the open set
-  const rest = kinds(rows.slice(at, at + 8));
-  assert.deepEqual(rest.slice(0, 3), ['header:set:7', 'viewer:viewer:7', 'p1,2']);
-  assert.ok(rest.some((k) => k === 'p4,3'), `rejects by time: ${rest}`);
-  assert.ok(!rows.some((r) => r.kind === 'photos' && r.set === 7 && r.tile));
-  // the other sets keep their folded rejects and tile
-  assert.ok(rows.some((r) => r.kind === 'photos' && r.set === 3 && r.tile));
-  // a folded open set opens (the viewer needs its header's room)
+  const closed = M.arrange(items, map, 'all', M.defaultCollapsed([...map.values()]), undefined, { ...review, open: null });
+  const rows = M.arrange(items, map, 'all', M.defaultCollapsed([...map.values()]), undefined, review);
+  assert.deepEqual(kinds(rows), kinds(closed));
+  assert.ok(rows.some((r) => r.kind === 'photos' && r.set === 7 && r.tile));
+  // a folded set stays folded when it is the open one
   const folded = M.arrange(items, map, 'all', new Set(['set:7']), undefined, review);
-  assert.equal(folded.find((r) => r.key === 'set:7').collapsed, false);
+  assert.equal(folded.find((r) => r.key === 'set:7').collapsed, true);
 });
 
 test('header rows carry the reviewed flag, edited count, tags and limits', () => {
@@ -141,8 +133,7 @@ test('the review arrangement keeps every band height constant and sums to the gr
   const { items, map, sets } = fixture();
   const review = { open: 9, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
   const g = M.groupedGeometry(M.groupedRows(items, map, 'all', new Set(), 3, review), { cols: 3, cell: 100, column: 100, gap: 6, width: 400 });
-  for (const n of g.bands) assert.ok([44, 28, 36, 480].includes(g.rowHeights[n]), String(g.rowHeights[n]));
-  assert.equal(g.bands.filter((n) => g.rows[n].kind === 'viewer').length, 1);
+  for (const n of g.bands) assert.ok([44, 28, 36].includes(g.rowHeights[n]), String(g.rowHeights[n]));
 });
 
 test('review progress, next to review (wraps, null when none) and the chips', () => {
@@ -186,14 +177,6 @@ test('move targets, and whether a drop would change anything', () => {
   assert.equal(M.alreadyThere(decisions, [10, 5], { type: 'single' }), false);
   assert.equal(M.alreadyThere(decisions, [10, 11], { type: 'newSet' }), false);
   assert.equal(M.alreadyThere(decisions, [], { type: 'single' }), false);
-});
-
-test('the viewer steps Best first, then the keepers, then the rejects, and stops at the ends', () => {
-  const { items, map } = fixture();
-  assert.deepEqual(M.viewerFrames(items, map, 7).map((i) => i.imgid), [1, 2, 3, 4]);
-  const lateBest = new Map([...map].map(([k, v]) => [k, v.id === 2 ? { ...v, best: true } : v.id === 1 ? { ...v, best: false } : v]));
-  assert.deepEqual(M.viewerFrames(items, lateBest, 7).map((i) => i.imgid), [2, 1, 3, 4]);
-  assert.deepEqual([M.nextFrame([1, 2, 3], 0, -1), M.nextFrame([1, 2, 3], 2, 1), M.nextFrame([1, 2, 3], 1, 1), M.nextFrame([], 0, 1)], [0, 2, 2, 0]);
 });
 
 test('keep limits preview as the backend applies them: the best always counts', () => {
@@ -296,10 +279,9 @@ const ctx = (o = {}) => ({ mac: false, focus: true, typing: false, applying: fal
 const ck = (e, c) => K.cullKey(e, ctx(c));
 
 test('cullKey: every row of the key table', () => {
-  assert.equal(ck(ev('a')), 'keep');
-  assert.equal(ck(ev('d')), 'reject');
+  assert.equal(ck(ev('p')), 'keep');
+  assert.equal(ck(ev('x')), 'flip');
   assert.equal(ck(ev('b')), 'best');
-  assert.equal(ck(ev('t')), 'flip');
   assert.equal(ck(ev('e')), 'remove');
   assert.equal(ck(ev('v')), 'moveMenu');
   assert.equal(ck(ev('n'), { selected: 0 }), 'split');
@@ -341,23 +323,23 @@ test('cullKey: Ctrl+Z falls through to the app when the review history does not 
 });
 
 test('cullKey: Tab, plain Enter and the app\'s own letters are never taken', () => {
-  for (const key of ['Tab', 'Enter', 'Delete', 'Backspace', 'p', 'x', 'f', 'k', 'y', 'i', 'l', 'g', 'w', 'o', 'h', 's', 'j', 'm', 'r', 'q', 'z', '\\', ...'0123456789'.split(''), 'ArrowLeft', 'ArrowUp', 'Home', 'PageDown']) {
+  for (const key of ['Tab', 'Enter', 'Delete', 'Backspace', 'a', 'd', 't', 'f', 'k', 'y', 'i', 'l', 'g', 'w', 'o', 'h', 's', 'j', 'm', 'r', 'q', 'z', '\\', ...'0123456789'.split(''), 'ArrowLeft', 'ArrowUp', 'Home', 'PageDown']) {
     assert.equal(ck(ev(key)), null, `plain ${key}`);
   }
   assert.equal(ck(ev('Tab', { shiftKey: true })), null);
-  for (const key of ['a', 'd', 'b', 'e', 'n', 't', 'u', 'v', ' ', 'Enter', 'z', 'x']) {
+  for (const key of ['p', 'x', 'b', 'e', 'n', 'u', 'v', ' ', 'Enter', 'z']) {
     assert.equal(ck(ev(key, { altKey: true })), null, `Alt+${key}`);
     assert.equal(ck(ev(key, { altKey: true, ctrlKey: true })), null, `Ctrl+Alt+${key}`);
   }
   // Shift with a letter that has no shifted meaning is the app's (Shift+J, Shift+M, Shift+H)
-  for (const key of ['A', 'D', 'B', 'E', 'N', 'T', 'V', 'J', 'M', 'H', 'S']) assert.equal(ck(ev(key, { shiftKey: true })), null, `Shift+${key}`);
+  for (const key of ['P', 'X', 'B', 'E', 'N', 'V', 'J', 'M', 'H', 'S']) assert.equal(ck(ev(key, { shiftKey: true })), null, `Shift+${key}`);
   assert.equal(ck(ev('x', { ctrlKey: true, shiftKey: true })), null);
   assert.equal(ck(ev('c', { ctrlKey: true })), null);
   assert.equal(ck(ev('a', { ctrlKey: true })), null, 'select all stays the app\'s');
 });
 
 test('cullKey: nothing while typing, in a dialog, applying, outside the area or with no sets', () => {
-  for (const key of ['a', 'd', 'b', ' ', 'n', 'u', 'Escape', '?']) {
+  for (const key of ['p', 'x', 'b', ' ', 'n', 'u', 'Escape', '?']) {
     assert.equal(ck(ev(key), { typing: true }), null, `typing ${key}`);
     assert.equal(ck(ev(key), { applying: true }), null, `applying ${key}`);
     assert.equal(ck(ev(key), { focus: false }), null, `outside ${key}`);
@@ -369,15 +351,15 @@ test('cullKey: nothing while typing, in a dialog, applying, outside the area or 
   assert.equal(ck(ev('Escape'), { selected: 1, tray: 0 }), null);
 });
 
-test('Compare\'s keys: Y or A keep, N or D reject, B makes best; the rest are its own', () => {
+test('Compare\'s keys: P keeps, X toggles reject and keep, B makes best; the rest are its own', () => {
   const c = (key, o) => K.compareKey(ev(key, o));
-  assert.deepEqual(['y', 'Y', 'a', 'A'].map((k) => c(k)), ['keep', 'keep', 'keep', 'keep']);
-  assert.deepEqual(['n', 'N', 'd', 'D'].map((k) => c(k)), ['reject', 'reject', 'reject', 'reject']);
+  assert.deepEqual(['p', 'P'].map((k) => c(k)), ['keep', 'keep']);
+  assert.deepEqual(['x', 'X'].map((k) => c(k)), ['toggle', 'toggle']);
   assert.equal(c('b'), 'best');
-  for (const key of ['1', '8', '0', 'Escape', 'ArrowLeft', 'x', ' ']) assert.equal(c(key), null);
-  assert.equal(c('a', { ctrlKey: true }), null);
-  assert.equal(c('d', { metaKey: true }), null);
-  assert.equal(c('d', { altKey: true }), null);
+  for (const key of ['1', '8', '0', 'Escape', 'ArrowLeft', 'y', 'n', 'a', 'd', ' ']) assert.equal(c(key), null);
+  assert.equal(c('p', { ctrlKey: true }), null);
+  assert.equal(c('x', { metaKey: true }), null);
+  assert.equal(c('x', { altKey: true }), null);
 });
 
 // ---- cullEdits against a scripted backend ----------------------------------------------------------------------

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Walks the table of BUILD-SPEC section 2 and round 2's "how every operation is reached": every operation by its key, by More
 // (a button, and "/" to search it) and by the frame's right-click menu, in headless Chrome over the harness page
-// (app/harness/cullreview.tsx: the real Filmstrip, bands, viewer, bars, menus, dialogs and card over a fixture plan and a
+// (app/harness/cullreview.tsx: the real Filmstrip, bands, bars, menus, dialogs and card over a fixture plan and a
 // small stand-in for the backend). It checks what the page does with input: which keys it takes and which it leaves,
 // where the cursor and the open set go, selection, pick up and drop, drag and drop, Compare's keys, the dialogs' focus.
 // The rules themselves are the backend's (cargo test). Skips when Playwright, Chrome or app/node_modules is missing.
@@ -75,9 +75,9 @@ async function fresh() {
   return { page, pick };
 }
 const key = async (page, k) => { await page.keyboard.press(k); await settle(page); };
-// More: the button, or "/" to search; pick an item by its name
+// More: "/" (the button is the lightbox's), then search; pick an item by its name
 const more = async (page, name, how = 'button') => {
-  if (how === 'button') await page.locator('.cgv-more').click(); else await page.keyboard.press('/');
+  void how; await page.keyboard.press('/');
   await page.waitForSelector('[role=menu] .cg-ask');
   assert.equal(await page.evaluate(() => document.activeElement?.className), 'cg-ask', 'the search has the focus');
   await page.keyboard.type(name.toLowerCase().split(' ')[0]);
@@ -187,7 +187,7 @@ test('Undo, redo and the history list: keys, the card and More', { skip }, async
   await key(page, 'd'); await key(page, 't');
   await key(page, 'Control+z'); assert.equal((await state(page)).hist, 1);
   await key(page, 'Control+Shift+z'); assert.equal((await state(page)).hist, 2);
-  await page.locator('.cgv-more').click();
+  await page.keyboard.press('/');
   await page.locator('[role=menuitem]', { hasText: /^Undo/ }).filter({ hasNotText: 'my change' }).click(); await settle(page);
   assert.equal((await state(page)).hist, 1);
   await more(page, 'Redo', 'button'); assert.equal((await state(page)).hist, 2);
@@ -202,20 +202,6 @@ test('Undo my change (revert) from More and the right-click menu once a frame is
   await key(page, 'd');
   await more(page, 'Undo my change', 'search');
   assert.equal((await state(page)).hist, 2);
-  await page.close();
-});
-
-test('the Reject, Keep and Best control decides the frame, by mouse and by its arrows', { skip }, async () => {
-  const { page, pick } = await fresh();
-  await page.locator('.cgv-seg [data-d="reject"]').click(); await settle(page);
-  assert.equal(await page.locator('.cgv-seg [data-d="reject"][aria-checked="true"]').count(), 1);
-  await page.locator('.cgv-seg [data-d="reject"]').focus();
-  await page.keyboard.press('ArrowRight'); await settle(page);
-  assert.equal(await page.locator('.cgv-seg [data-d="keep"][aria-checked="true"]').count(), 1);
-  await page.keyboard.press('ArrowRight'); await settle(page);
-  assert.equal(await page.locator('.cgv-seg [data-d="best"][aria-checked="true"]').count(), 1);
-  assert.equal((await state(page)).hist, 3);
-  void pick;
   await page.close();
 });
 

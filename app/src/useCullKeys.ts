@@ -3,7 +3,7 @@
 
 // Installs the review's keys (cullKeys.ts) while Auto Cull is reviewed by set. A capture listener on `window`,
 // as the lightbox's Auto Cull block has, so a key it consumes never reaches App.tsx's handler; every other key
-// is left alone. The keyboard is "in the By-set area" when focus is inside it (the grid, its viewer, the tray and
+// is left alone. The keyboard is "in the By-set area" when focus is inside it (the grid, the tray and
 // selection bars), or on the page itself after a press in the area: the grid's tiles are not focusable, so a
 // click on a photo leaves focus on the body. A press anywhere else (a panel, the toolbar) ends that, and a field,
 // menu, dialog or the lightbox keeps its keys.
@@ -17,7 +17,7 @@ import { fieldKeeps, IS_MAC } from "./keys";
 const AREA = "[data-cull-area]";
 // whether the keyboard belongs to the By-set area. It follows the user: a press or focus inside the area gives it
 // to the area, a press or focus anywhere else takes it away. The focused element alone cannot say: a press on a
-// tile or a viewer button may leave the focus where it was (a button of the card, the toolbar, a dialog's opener),
+// tile or a menu item may leave the focus where it was (a button of the card, the toolbar, a dialog's opener),
 // and a key must still reach the area then
 let armed = true;
 

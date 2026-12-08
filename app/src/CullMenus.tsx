@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// The review's menus, one at a time (cullStore.ts `menu`): the move menu (V, a viewer button, the selection bar),
+// The review's menus, one at a time (cullStore.ts `menu`): the move menu (V, the selection bar),
 // the frame menu (the keyboard's context menu, Shift+F10 or the Menu key) and a set's menu (the header's ...).
 // Each is a fixed-position list kept on screen, opened with its first item focused, Up and Down between items,
 // Escape and a click elsewhere close it and give the focus back to the control that opened it.
@@ -10,7 +10,7 @@ import { actions, search, type Action } from "./cullActions";
 import { FrameImage } from "./FrameImage";
 import { menuKeys } from "./cardMenu";
 import {
-  bestOf, bestOnly, decide, keepAll, makeBest, markReviewed, membersOf, moveTo, neighbor, pickUpTargets, removeFromSet, reviewBridge, revert, setReviewed,
+  bestOf, bestOnly, cursorDecision, decide, keepAll, makeBest, markReviewed, membersOf, moveTo, neighbor, pickUpTargets, removeFromSet, reviewBridge, revert, setReviewed,
 } from "./cullEdits";
 import { moveTargets } from "./cullModel";
 import { openDialog, openMenu, useCull, type CullMenu } from "./cullStore";
@@ -81,10 +81,7 @@ function MoveMenu({ at }: { at: CullMenu }) {
 // an operation by name ("merge", "discard"), Up and Down to choose, Enter to run it
 function ActionMenu({ at }: { at: CullMenu }) {
   const [q, setQ] = useState("");
-  const b = reviewBridge();
-  const c = b?.cursor();
-  const cursor = c !== null && c !== undefined ? b?.decision(c) : undefined;
-  const all = actions(cursor);
+  const all = actions(cursorDecision());
   const list = search(all, q);
   const run = (x: Action) => { if (!x.off) { openMenu(null); x.run(); } };
   return <Menu at={at} label={t("cull.more.title")}>

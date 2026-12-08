@@ -119,6 +119,25 @@ export class AppDriver {
     ];
     await this.command('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
   }
+  // a drag with a key held from before the press until after the release, as Space + drag pans a zoomed photo
+  async keyDrag(key, from, to) {
+    await this.guard();
+    this.log({ action: 'key-drag', key, from, to });
+    const steps = 6;
+    try {
+      await this.command('POST', '/actions', { actions: [
+        { type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: key }, { type: 'pause', duration: 120 },
+          ...Array.from({ length: steps + 2 }, () => ({ type: 'pause', duration: 0 })), { type: 'keyUp', value: key }] },
+        { type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+          { type: 'pause', duration: 0 },
+          { type: 'pointerMove', duration: 120, origin: 'viewport', x: Math.round(from.x), y: Math.round(from.y) },
+          { type: 'pointerDown', button: 0 },
+          ...Array.from({ length: steps }, (_, i) => ({ type: 'pointerMove', duration: 60, origin: 'viewport',
+            x: Math.round(from.x + (to.x - from.x) * (i + 1) / steps), y: Math.round(from.y + (to.y - from.y) * (i + 1) / steps) })),
+          { type: 'pointerUp', button: 0 }] },
+      ] });
+    } finally { await this.command('DELETE', '/actions'); }
+  }
   // a drag left held at `to`, for reading the frames shown mid-drag;
   // release() lets go. both act only through this session's pointer source
   async hold(from, to) {

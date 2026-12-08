@@ -7,21 +7,31 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Auto Cull:** Photo > Auto Cull..., the Culling card or a folder's
-  right-click menu measures the photos in the grid, groups look-alikes into
-  sets and proposes keepers and rejects; nothing changes until you apply it.
-  Choose how look-alikes are found (Fast, Accurate, or Very accurate with the
-  Smart search model, which reuses what Smart search already analyzed), how
-  strict to be and whether blurry frames are rejected. A RAW and its JPEG count
-  as one photo. Photos appear at once and settle into sets as they are
-  measured, with Pause and Stop, and a run that ends while Immage is in the
-  background shows a notification.
+- **Auto Cull:** Open Blur detection or Duplicate detection in the Culling
+  card (Photo > Auto Cull... and a folder's right-click menu open both) to
+  measure the photos in the grid, group look-alikes into sets and propose
+  keepers and rejects; nothing changes until you apply it. The options open
+  inside the card and follow Focus mode. Choose how look-alikes are found
+  (Fast, Accurate, or Very accurate, which uses the Smart search model, reuses
+  what Smart search already analyzed, and stays greyed with a Set up button
+  until the model is installed), how strict to be and whether blurry frames
+  are rejected. A RAW and its JPEG count as one photo. Photos appear at once
+  and settle into sets as they are measured, with Pause and Stop in one
+  progress line at the bottom left, and a run
+  that ends while Immage is in the background shows a notification. The
+  card's Reset icon clears the cull on show and puts the options back.
 - **Auto Cull review:** Review the result set by set: keep, reject or make
   best, compare a set's frames side by side, move frames between sets, merge or
-  split sets, and undo or redo any change, all from the keyboard as well.
-  Running Auto Cull again on the same folder keeps your changes where the same
-  photos still belong together. Apply flags the rejects (nothing is moved or
-  deleted), and Undo puts back each photo's earlier rating.
+  split sets, and undo or redo any change, all from the keyboard as well, with
+  the usual P and X keys and B for best. A click on a set's name or a
+  double-click on a photo opens the culling lightbox in Compare: a set's best
+  beside each suggested reject, or a blurry photo beside the nearest kept
+  frame, zoomed together with Z, the wheel or the zoom bar and panned together
+  with Space and drag, with More (or a right-click on a frame) for splitting,
+  moving, merging and keep limits. Running Auto Cull again on the same folder keeps your
+  changes where the same photos still belong together. Apply flags the rejects
+  (nothing is moved or deleted), and Undo puts back each photo's earlier
+  rating.
 - **Tethered shooting (experimental, OM-1 Mark II):** Turn on Tethering in
   Preferences and open its panel from the right rail. Shoot over Wi-Fi with
   live view, or watch a folder for photos taken with OM Capture. Set the
