@@ -89,16 +89,25 @@ async function setInclude(t, id, on) {
 const badges = t => t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .cull-badge').length);
 const failed = t => t.driver.observe(() => !!document.querySelector('.cull-pill .failed, .cull-finish.failed, .cull-run-note.warn'));
 
-// runs one section and waits until every named photo has a verdict and the run block is gone
+// runs one section and waits until every named photo has a verdict and the progress line is gone
 async function run(t, id, label) {
   await until(async () => !(await t.driver.observe(inspect, go(id)))?.disabled, `${label}: Run is enabled`, 30000);
   await click(t, go(id));
+  // while it runs, the bottom-left activity line is its only progress: no second card or block, no hidden job line
+  let extra = null;
   const ended = await until(async () => {
     const f = await failed(t);
-    const idle = await t.driver.observe(() => !document.querySelector('.cull-run') && !!document.querySelector('.cull-badge'));
-    return (f || idle) && { failed: f };
+    const seen = await t.driver.observe(() => ({
+      idle: !document.querySelector('.cull-pill-main') && !!document.querySelector('.cull-badge'),
+      extra: document.querySelectorAll('.cull-pill-main').length > 1 ? 'two progress lines'
+        : document.querySelector('.cg-fill, .cull-run') ? 'a second progress panel'
+        : document.querySelector('.cull-pill-main') && !document.querySelector('.activities .cull-pill-main') ? 'the line is not with the activity lines' : null,
+    }));
+    extra ??= seen.extra;
+    return (f || seen.idle) && { failed: f };
   }, `${label}: the run finishes`, RUN_MS);
   assert(!ended.failed, `${label}: the run did not fail`);
+  assert(!extra, `${label}: one progress line (${extra})`);
   // a run that finds sets arranges the grid by set with the rejects folded away: Folder order shows every tile
   const folder = '.cull-view [data-view="folder"]';
   if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'false', folder)) {
