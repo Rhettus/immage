@@ -12,7 +12,7 @@ import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CullChange } from "./commands";
 import { badgeOf, compareColumns, compareFrames, decisionKey } from "./cullModel";
-import { compareKey } from "./cullKeys";
+import { compareKey, digitOf } from "./cullKeys";
 import { overrideDecision } from "./CullInspector";
 import { useCull, useSetNumber } from "./cullStore";
 import { formatNumber, t } from "./i18n";
@@ -147,12 +147,12 @@ export function CullCompare({ group, photos, onChanges, onClose }: {
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
-      const k = e.key.toLowerCase();
+      const digit = digitOf(e);
       // buttons keep Enter and Space for themselves
       if ((e.key === "Enter" || e.key === " ") && (document.activeElement as HTMLElement | null)?.closest("button")) return;
       e.stopPropagation();
-      if (k >= "1" && k <= "8") { const p = frames[Number(k) - 1]; if (p) { e.preventDefault(); setFocus(p.imgid); } }
-      else if (k === "0") { e.preventDefault(); setView(FIT); }
+      if (digit !== null && digit >= "1" && digit <= "8") { const p = frames[Number(digit) - 1]; if (p) { e.preventDefault(); setFocus(p.imgid); } }
+      else if (digit === "0") { e.preventDefault(); setView(FIT); }
       else if (e.key.startsWith("Arrow")) {
         e.preventDefault();
         const cols = compareColumns(frames.length);

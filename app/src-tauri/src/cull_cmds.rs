@@ -368,8 +368,8 @@ fn analyse_all(app: &AppHandle, job: u64, items: &[CullScopeItem], want_clip: bo
     })
     .map_err(|ended| match ended {
         cull_queue::Ended::Cancelled => "cancelled".to_string(),
-        cull_queue::Ended::Reset => "Smart search's analysis was reset while the cull ran. Run Auto Cull again.".to_string(),
-        cull_queue::Ended::Unavailable => "The analysis queue is not available. Try again in a moment.".to_string(),
+        cull_queue::Ended::Reset => "cull.error.analysisReset".to_string(),
+        cull_queue::Ended::Unavailable => "cull.error.queueUnavailable".to_string(),
     })?;
     let (mut measured, mut failed) = (Vec::new(), Vec::new());
     for (item, outcome) in items.iter().zip(outcomes) {

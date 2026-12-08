@@ -57,6 +57,14 @@ export function letterOf(e: Pick<KeyEvent, "key" | "code">): string {
   return e.key.length === 1 ? e.key.toLowerCase() : e.key;
 }
 
+// The digit a key stands for, by its physical key: on AZERTY the unshifted top row types symbols, so `key` is no
+// guide. The numpad counts only when it types digits (NumLock on), else it is End, Home and the arrows
+export function digitOf(e: Pick<KeyEvent, "key" | "code">): string | null {
+  const top = /^Digit([0-9])$/.exec(e.code ?? "");
+  if (top) return top[1];
+  return /^Numpad[0-9]$/.test(e.code ?? "") && /^[0-9]$/.test(e.key) ? e.key : null;
+}
+
 export function cullKey(e: KeyEvent, c: KeyCtx): CullKey | null {
   if (!c.sets || !c.focus || c.typing || c.applying || e.isComposing || e.altKey) return null;
   const command = c.mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;

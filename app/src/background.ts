@@ -71,7 +71,7 @@ const track = async <R,>(id: number, run: () => Promise<R>, summarize: (r: R) =>
   } catch (e) {
     // a merge stopped from its Stop answers so (main.c, _merge_step)
     if (String(e) === "stopped") {
-      update(id, { summary: stopped ?? `${jobs.find((j) => j.id === id)?.what ?? "the job"}: stopped`, failed: false });
+      update(id, { summary: stopped ?? t("app.status.jobStopped", { what: jobs.find((j) => j.id === id)?.what ?? t("app.status.jobFallback") }), failed: false });
       return null;
     }
     // an engine that exited meanwhile is restarted; the rest of the job is not resumed
