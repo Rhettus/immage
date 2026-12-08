@@ -207,3 +207,5 @@ export const setFillPaused = (paused: boolean) => { if (state.fill && state.fill
 export const endFill = () => { clearFillTimer(); if (state.fill) setCull({ fill: null }); };
 // a photo of the run not measured yet is a quiet placeholder
 export const useWaiting = (imgid: number) => useSyncExternalStore(subscribe, () => !!state.fill && state.fill.shown && state.fill.ids.has(imgid) && !state.fill.measured.has(imgid));
+// every decision by photo, for the lightbox's Compare view (a new map after each edit)
+export const useDecisions = () => useSyncExternalStore(subscribe, () => state.decisions);

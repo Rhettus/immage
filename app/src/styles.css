@@ -3789,6 +3789,34 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-region-label { position: absolute; inset-block-start: 6px; inset-inline-start: 6px; padding: 0 8px; height: 22px; display: inline-flex; align-items: center;
   border-radius: 6px; background: #101010e0; color: #fff; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
 
+/* the lightbox's Compare view (LightboxCompare.tsx): two panes with one zoom, the set's frames, the decision buttons */
+.lbc-switch { flex: none; }
+.lbc-switch button { padding-inline: 10px; }
+.lbc { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-block-start: 8px; }
+.lbc-set { margin: 0; color: var(--text-2); font-size: var(--fs-small); }
+.lbc-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.lbc-pane { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.lbc-tag { flex: none; align-self: flex-start; padding: 1px 9px; border-radius: 9px; font-size: var(--fs-small); font-weight: 600; background: var(--inset); color: var(--text); }
+.lbc-tag.best, .lbc-tag.keep { background: var(--success, #1b7f3b); color: #fff; }
+.lbc-tag.reject { background: var(--error, #c42b31); color: #fff; }
+.lbc-view { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; background: #000; border-radius: var(--radius-ctl); position: relative; }
+.lbc-frame { position: relative; display: grid; width: max-content; height: max-content; margin: auto; }
+.lbc-frame canvas { max-width: none; flex-shrink: 0; }
+.lbc-empty { margin: 0; padding: 12px; color: var(--text-2); font-size: var(--fs-small); text-align: center; }
+.lbc-meta { flex: none; display: flex; gap: 10px; justify-content: space-between; font-size: var(--fs-micro); color: var(--text-2); }
+.lbc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lbc-strip { flex: none; display: flex; gap: 6px; overflow-x: auto; padding-block: 2px; }
+.lbc-frame-btn { position: relative; flex: none; width: 76px; height: 54px; padding: 0; background: var(--inset); border: 2px solid transparent; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.lbc-frame-btn.on { border-color: var(--accent); }
+.lbc-frame-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lbc-frame-btn canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lbc-badge { position: absolute; inset-block-end: 2px; inset-inline-start: 2px; padding: 0 5px; border-radius: 7px; font-size: var(--fs-micro); font-weight: 600; line-height: 1.5; background: #1b7f3b; color: #fff; }
+.lbc-badge.best { background: #f2b01e; color: #1a1300; }
+.lbc-badge.reject { background: #c42b31; color: #fff; }
+.lbc-problem { margin: 0; color: var(--error, #ff8a8e); font-size: var(--fs-small); }
+.lbc-actions { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding-block-start: 8px; border-block-start: 1px solid var(--border, #555); }
+.lbc-actions .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #111); }
+
 /* Auto Cull reviewed by set (CullGroups.tsx, cullModel.ts arrange). Every band has a fixed height
    (BAND_HEIGHT) and one line of text, so the photos never move. */
 :root { --cull-best: #f2b01e; --cull-keep: #1b7f3b; --cull-reject: #c42b31; }

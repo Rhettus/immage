@@ -1560,6 +1560,26 @@ the plan for that photo; Make best needs a photo in a set. While a review is sho
 P and X do the same as Keep and Reject (X toggles) instead of setting the photo's
 Pick and Reject flags.
 
+**Compare in the lightbox.** While a review is shown, the lightbox's toolbar has a
+**Single | Compare** switch (your choice is remembered; Single is the plain
+lightbox). On a photo of a set, Compare shows two panes with one zoom and one
+scroll position (click a pane to zoom between Fit and a larger preview): on the
+left the set's best, tagged "Best of set", on the right the photo you are on,
+tagged "Suggested reject - 2 of 4" or "Keep". On the best itself, the right pane
+shows the first suggested reject. Under each pane are the file name and its
+crispness, and under the panes a strip of the set's frames with Best, Keep and
+Reject badges; click a frame to put it on the right. **Left** and **Right** step
+through the set's suggested rejects, not every photo, and **[** and **]** move
+between sets. The buttons below act on the right-hand photo: **Reject** (X, a
+toggle), **Pick** (P keeps it), **Make best** (B), **Previous set** (**[**) and
+**Reviewed, next set** (**Ctrl+Enter**, **Cmd+Enter** on a Mac), which marks the
+set reviewed and opens the next one still to review. On a photo rejected as blurry
+and in no set, Compare puts the reject on the left, with the softest area
+outlined (switch it in the Why panel, which you can still open), and the kept
+frame nearest to it by capture time on the right, tagged "Nearest kept frame";
+the strip holds the blur rejects, and the arrows step through them. Compare
+needs a photo with a decision; a photo kept on its own shows the plain lightbox.
+
 **Apply and Undo.** The footer of the card stays in view while the list
 scrolls. Its status line says what Apply will do, then what it did. When you
 changed something, or sets are still to review, **Apply** first opens a summary: "This
