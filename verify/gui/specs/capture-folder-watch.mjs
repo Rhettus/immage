@@ -7,8 +7,8 @@ import { dragAt } from '../support/cards.mjs';
 import { Blocked, choose, openStep, textButton } from '../support/scenario.mjs';
 import { pause, until } from '../support/webdriver.mjs';
 
-const start = '.om-capture button[data-capture-watch][aria-label="Watch for RAW captures"]';
-const stop = '.om-capture button[data-capture-watch][aria-label="Stop capture watch"]';
+const start = '.om-capture button[data-capture-watch][aria-label="Turn on capture watch"]';
+const stop = '.om-capture button[data-capture-watch][aria-label="Turn off capture watch"]';
 const rail = '.rail button[aria-label="Tethering"]';
 const preference = '[data-pref-label="Experimental tethering"] .switch';
 const tile = name => `.filmstrip .thumb[data-imgid][title="${name}"]`;
@@ -36,7 +36,7 @@ export async function captureFolderWatch(t) {
   assert.equal(await count(t, rail), 1, 'Enabling tethering shows exactly one rail button');
   await click(t, rail);
   await click(t, start);
-  await until(() => t.driver.observe(s => document.querySelector(s)?.textContent === 'Stop capture watch', stop),
+  await until(() => t.driver.observe(s => document.querySelector(s) !== null, '.om-capture .capture-watch-dot.on'),
     'capture baseline complete');
 
   const preview = process.env.IMMAGE_GUI_NATIVE_PREVIEW === '1';

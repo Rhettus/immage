@@ -2479,16 +2479,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .tethering-pref-actions, .tethering-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .tethering-session-actions > summary { cursor: pointer; }
 .tethering-session-actions > .tethering-actions { margin-block-start: 8px; }
-.shooting-session-form fieldset, .om-exposure-values { border: 0; padding: 0; margin: 0; }
-.om-exposure { display: grid; gap: 8px; min-inline-size: 0; }
-.om-exposure-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.om-exposure-mode { color: var(--text-2); font-size: var(--fs-small); }
-.om-exposure-values { display: grid; gap: 6px; min-inline-size: 0; }
-.tethering-card .om-exposure-row {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px;
-}
-.om-exposure-row span { color: var(--text-2); overflow-wrap: anywhere; }
-.om-exposure-row select { font-variant-numeric: tabular-nums; }
+.shooting-session-form fieldset { border: 0; padding: 0; margin: 0; }
 .tethering-histogram-label {
   display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px;
   margin-block-end: 6px; font-size: var(--fs-small);
@@ -2887,6 +2878,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* the Negative panel */
 .panel.negative .neg-step, .panel.film .neg-step { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.panel.negative .neg-roll { padding: 8px 10px 4px; border-bottom: 1px solid var(--border, #333); }
+.panel.negative .neg-roll .note-plain { margin: 0 0 4px; }
+.panel.negative .neg-roll .neg-step { margin: 4px 0 6px; }
 .panel.negative .neg-step .btn svg { margin-right: 5px; vertical-align: -2px; }
 .panel.negative .neg-swatch { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--track); }
 .panel.negative .neg-row { display: flex; align-items: center; gap: 6px; }
@@ -3539,3 +3533,57 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .custom-hsl-sliders { display: flex; flex-direction: column; }
 .custom-hsl-sliders-head { display: flex; justify-content: flex-end; margin-block-end: 2px; }
 .custom-hsl-reset { display: inline-flex; align-items: center; gap: 4px; }
+
+/* tethering: camera grid and shutter footer */
+.om-exposure { display: grid; gap: 8px; min-inline-size: 0; }
+.om-exposure-header { display: flex; align-items: center; gap: 10px; }
+.om-exposure-header strong { flex: 1; min-inline-size: 0; }
+.om-exposure-mode {
+  display: grid; place-items: center; flex: none; box-sizing: border-box; inline-size: 44px; block-size: 44px;
+  border-radius: 10px; background: #e8e8e8; color: #111; font-size: 22px; font-weight: 700; line-height: 1;
+}
+.om-exposure-values {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; min-inline-size: 0;
+  margin: 0; padding: 0; border: 0; border-radius: var(--radius-ctl); overflow: hidden; background: var(--window);
+}
+.tethering-card .om-exposure-row {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-block-size: 52px; padding: 6px 4px; background: var(--inset); color: var(--text); cursor: pointer;
+}
+.om-exposure-row svg { color: var(--text-2); }
+.om-exposure-caption { color: var(--text-2); font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; line-height: 16px; }
+.om-exposure-value {
+  max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.om-exposure-select { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer; }
+.tethering-card .om-exposure-row:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+.tethering-card .om-exposure-row:has(select:disabled), .om-exposure-values:disabled .om-exposure-row {
+  opacity: .45; cursor: default;
+}
+.om-live-group { display: grid; gap: 6px; min-inline-size: 0; }
+.om-live-caption {
+  color: var(--text-2); font-size: var(--fs-caption); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.om-live-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
+.om-live-buttons:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.om-live-buttons .btn { min-inline-size: 0; overflow-wrap: anywhere; }
+.tethering-footer { flex-direction: column; align-items: stretch; gap: 8px; }
+.tethering-footer .om-preview-toggle { flex: none; inline-size: 100%; }
+.om-shutter-pill {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; box-sizing: border-box;
+  block-size: 64px; padding-inline: 8px; border: 1px solid var(--border); border-radius: 32px;
+}
+.om-shutter-pill .om-take-photo { flex: 1; inline-size: auto; inline-size: auto; block-size: 48px; border-radius: 24px; }
+
+/* tethering: session and film scan */
+.capture-watch { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--inset); border-radius: var(--radius-ctl); }
+.capture-watch-dot { flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: #6b6b6b; }
+.capture-watch-dot.on { background: #4caf6a; }
+.capture-watch-text { flex: 1; min-inline-size: 0; }
+.capture-watch-title { font-size: var(--fs-small); }
+.capture-watch .btn { flex: none; margin-inline-start: auto; }
+.tethering-session-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.tethering-session-row > .btn { margin-inline-start: auto; }
+.tethering-session-row > .tethering-session-actions { flex: 1; min-inline-size: 0; }
+.tethering-card .panel.negative.embedded { padding: 0; border: 0; background: none; }

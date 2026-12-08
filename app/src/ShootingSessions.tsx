@@ -4,7 +4,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { formatNumber, t } from "./i18n";
 import type { CropRect } from "./CropTool";
 import { settings } from "./settings";
-import { FILM_BW, FILM_COLOR, type RGB } from "./negadoctor";
+import { validCalibration, type RollCalibration } from "./rollCalibration";
+
+export type { RollCalibration };
 
 const key = "immage.shootingSessions";
 const reviewSecondsKey = "immage.captureReviewSeconds";
@@ -21,13 +23,6 @@ export function saveDefaultReviewDuration(value: number) {
 }
 
 type Setup = { destination: string; pattern: string; reviewSeconds: number; filmScanning?: boolean };
-export type RollCalibration = {
-  film: number;
-  dmin: RGB;
-  input: number;
-  working: number;
-  reference: string;
-};
 export type ShootingSession = Setup & { id: string; name: string; sequence: number; calibration?: RollCalibration; crop?: CropRect | null };
 type Sessions = { active: string | null; saved: ShootingSession[] };
 type Draft = Omit<ShootingSession, "sequence"> & { sequence: string };
@@ -44,14 +39,6 @@ function validSession(value: unknown): value is ShootingSession {
     && typeof entry.destination === "string" && typeof entry.pattern === "string"
     && validPattern(entry.pattern) && reviewDurations.includes(entry.reviewSeconds)
     && Number.isInteger(entry.sequence) && entry.sequence >= 1 && entry.sequence <= maxSequence + 1;
-}
-
-function validCalibration(value: RollCalibration | undefined): value is RollCalibration {
-  return !!value && (value.film === FILM_BW || value.film === FILM_COLOR)
-    && Array.isArray(value.dmin) && value.dmin.length === 3
-    && value.dmin.every(channel => Number.isFinite(channel) && channel > 0 && channel <= 1.5)
-    && Number.isInteger(value.input) && Number.isInteger(value.working)
-    && typeof value.reference === "string";
 }
 
 function load(): Sessions {
@@ -120,12 +107,13 @@ export function useShootingSessions() {
     filmScanning: active ? active.filmScanning === true : defaultFilmScanning, setFilmScanning };
 }
 
-export function ShootingSessions({ sessions, folder, busy, onResume, onClose }: {
+export function ShootingSessions({ sessions, folder, busy, onResume, onClose, captureWatch }: {
   sessions: ReturnType<typeof useShootingSessions>;
   folder: string | null;
   busy: boolean;
   onResume: (entry: ShootingSession) => void;
   onClose: () => void;
+  captureWatch?: React.ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState(sessions.active?.id ?? "");
   const [draft, setDraft] = useState<Draft>();
@@ -155,6 +143,7 @@ export function ShootingSessions({ sessions, folder, busy, onResume, onClose }: 
         name: active.pattern.replace("{seq}", String(active.sequence).padStart(4, "0")),
       })}</div>}
     </>}
+    {!draft && captureWatch}
     {!draft && <label className="tethering-check">
       <input type="checkbox" checked={sessions.filmScanning} disabled={busy}
         onChange={event => sessions.setFilmScanning(event.target.checked)} />
@@ -231,20 +220,20 @@ export function ShootingSessions({ sessions, folder, busy, onResume, onClose }: 
         {selected && <button className="btn" disabled={busy}
           onClick={() => onResume(selected)}>{t("app.shooting.resume")}</button>}
       </div>
-      {(selected || active) && <details className="tethering-session-actions">
-        <summary>{t("app.tethering.sessionActions")}</summary>
-        <div className="tethering-actions">
-          {selected && <>
+      {(selected || active) && <div className="tethering-session-row">
+        {selected && <details className="tethering-session-actions">
+          <summary>{t("app.tethering.sessionOptions")}</summary>
+          <div className="tethering-actions">
             <button className="btn" disabled={busy} onClick={() => {
               setStatus("");
               setDraft({ ...selected, sequence: String(selected.sequence) });
             }}>{t("app.shooting.edit")}</button>
             <button className="btn" disabled={busy}
               onClick={() => newSession(selected)}>{t("app.shooting.preset")}</button>
-          </>}
-          {active && <button className="btn" disabled={busy} onClick={onClose}>{t("app.shooting.close")}</button>}
-        </div>
-      </details>}
+          </div>
+        </details>}
+        {active && <button className="btn" disabled={busy} onClick={onClose}>{t("app.shooting.end")}</button>}
+      </div>}
     </>}
   </>;
 }

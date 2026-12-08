@@ -412,10 +412,21 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       <LiveHistogram image={image} paused={status !== "live" || action !== null || !!review}
         clip={clip} clipMode={clipMode} onClip={onClip} />, histogramHost,
     )}
-    {footer && createPortal(
-      <ShutterButton disabled={busy || controlling || needsRecovery || action !== null || preparingCapture}
-        capturing={capturing || action === "capture"} onClick={() => void capture()} />, footer,
-    )}
+    {footer && createPortal(<>
+      {running || (action !== null && image)
+        ? <button className="btn om-preview-stop om-preview-toggle" disabled={status === "stopping" || action !== null}
+          onClick={stop}>
+          {t("app.library.omPreviewStop")}
+        </button>
+        : <button className="btn om-preview-start om-preview-toggle" disabled={busy || action !== null}
+          onClick={() => void start(false)}>
+          {t("app.library.omPreviewStart")}
+        </button>}
+      <div className="om-shutter-pill">
+        <ShutterButton disabled={busy || controlling || needsRecovery || action !== null || preparingCapture}
+          capturing={capturing || action === "capture"} onClick={() => void capture()} />
+      </div>
+    </>, footer)}
     {image && viewer.current && createPortal(
       <PreviewFrame image={image} clip={clip} clipMode={clipMode} crop={magnified ? null : crop}
         editingCrop={editingCrop && !review} onCrop={setLocalCrop} focusFrame={focusFrame}
@@ -434,53 +445,54 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       {action === "exposure" && image
         ? <div role="status">{t("app.omExposure.reading")}</div>
         : messages[status] && <div role="status">{t(messages[status])}</div>}
-      {running || (action !== null && image)
-        ? <button className="btn om-preview-stop" disabled={status === "stopping" || action !== null} onClick={stop}>
-          {t("app.library.omPreviewStop")}
-        </button>
-        : <button className="btn om-preview-start" disabled={busy || action !== null}
-          onClick={() => void start(false)}>
-          {t("app.library.omPreviewStart")}
-        </button>}
       <OmExposureControls disabled={busy || controlling || needsRecovery || action !== null}
         busy={action === "exposure"} onUpdate={updateExposure} />
-      {image && <>
-        <button type="button" className="btn" disabled={!canControl || editingCrop}
-          onClick={() => void controlPreview(magnified ? { kind: "fit" } : { kind: "magnify", ...focusPoint.current })}>
-          {t(magnified ? "app.tethering.fitLiveView" : "app.tethering.magnify")}
-        </button>
-        {magnified && <button type="button" className="btn" disabled={!canControl}
-          onClick={() => void controlPreview({ kind: "focus", x: 0.5, y: 0.5 })}>
-          {t("app.tethering.focusCenter")}
-        </button>}
-        {controlStatus && <div role="status">{t(controlStatus)}</div>}
-      </>}
-      {image && !magnified && <button type="button" className="btn" disabled={busy || controlling || action !== null || !!review}
-        onClick={() => {
-          if (editingCrop) onSessionCrop?.(localCrop);
-          else setLocalCrop(crop ?? { l: 0.1, t: 0.1, r: 0.9, b: 0.9 });
-          setEditingCrop(!editingCrop);
-        }}>
-        {t(editingCrop ? "app.tethering.finishCrop" : "app.tethering.editCrop")}
-      </button>}
-      {crop && <button type="button" className="btn" onClick={() => {
-        setLocalCrop(null);
-        onSessionCrop?.(null);
-        setEditingCrop(false);
-      }}>{t("app.tethering.clearCrop")}</button>}
-      {needsRecovery && (confirmDiscard
-        ? <>
-          <div>{t("app.library.omPreviewDiscardConfirm")}</div>
+      {controlStatus && image && <div role="status">{t(controlStatus)}</div>}
+      {(image || crop || needsRecovery || lastCapture) && <div className="om-live-group" role="group" aria-label={t("app.tethering.liveViewGroup")}>
+        <div className="om-live-caption" aria-hidden="true">{t("app.tethering.liveViewGroup")}</div>
+        <div className="om-live-buttons">
+          {image && <button type="button" className="btn" disabled={!canControl || editingCrop}
+            onClick={() => void controlPreview(magnified ? { kind: "fit" } : { kind: "magnify", ...focusPoint.current })}>
+            {t(magnified ? "app.tethering.fitLiveView" : "app.tethering.magnify")}
+          </button>}
+          {image && magnified && <button type="button" className="btn" disabled={!canControl}
+            onClick={() => void controlPreview({ kind: "focus", x: 0.5, y: 0.5 })}>
+            {t("app.tethering.focusCenter")}
+          </button>}
+          {image && !magnified && <button type="button" className="btn" disabled={busy || controlling || action !== null || !!review}
+            onClick={() => {
+              if (editingCrop) onSessionCrop?.(localCrop);
+              else setLocalCrop(crop ?? { l: 0.1, t: 0.1, r: 0.9, b: 0.9 });
+              setEditingCrop(!editingCrop);
+            }}>
+            {t(editingCrop ? "app.tethering.finishCrop" : "app.tethering.editCrop")}
+          </button>}
+          {crop && <button type="button" className="btn" onClick={() => {
+            setLocalCrop(null);
+            onSessionCrop?.(null);
+            setEditingCrop(false);
+          }}>{t("app.tethering.clearCrop")}</button>}
+          {needsRecovery && !confirmDiscard && <button className="btn" disabled={disabled}
+            onClick={() => setConfirmDiscard(true)}>
+            {t("app.library.omPreviewDiscard")}
+          </button>}
+          {lastCapture && <button className="btn" disabled={busy || needsRecovery || action !== null}
+            onClick={() => { showViewer(); setReviewFilename(lastCapture.filename); }}>
+            {t("app.tethering.reviewLast")}
+          </button>}
+        </div>
+      </div>}
+      {needsRecovery && confirmDiscard && <>
+        <div>{t("app.library.omPreviewDiscardConfirm")}</div>
+        <div className="om-live-buttons">
           <button className="btn" disabled={disabled} onClick={() => void discard()}>
             {t("app.library.omPreviewDiscard")}
           </button>
           <button className="btn" onClick={() => setConfirmDiscard(false)}>
             {t("app.library.omPreviewKeep")}
           </button>
-        </>
-        : <button className="btn" disabled={disabled} onClick={() => setConfirmDiscard(true)}>
-          {t("app.library.omPreviewDiscard")}
-        </button>)}
+        </div>
+      </>}
     </>, <>
       {sessionReviewSeconds === undefined && !filmScanning && <label>{t("app.library.omReviewDuration")}
         <select className="field" value={reviewSeconds} onChange={(event) => {
@@ -493,10 +505,6 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
           </option>)}
         </select>
       </label>}
-        {lastCapture && <button className="btn" disabled={busy || needsRecovery || action !== null}
-          onClick={() => { showViewer(); setReviewFilename(lastCapture.filename); }}>
-          {t("app.tethering.reviewLast")}
-        </button>}
     </>)}
   </>;
 }

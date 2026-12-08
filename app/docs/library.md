@@ -128,14 +128,24 @@ If the last folder is unavailable, Immage tries your other recent folders.
 Tethering is off by default. Under **Preferences → Tethering**, turn on
 **Experimental tethering** to show the camera icon on the right rail. Click
 the camera icon to open the **Tethering** panel. Turning the preference off
-hides the tool, stops the watch, and ends live view.
+hides the tool, turns off capture watch, and ends live view.
 
-The right sidebar has three collapsible cards. **Session** holds the
-destination, naming, saved sessions, and the **Film scanning** option.
-**Camera** holds the capture watch, live view, and exposure controls.
-**Capture** shows the review settings and lets you reopen the last capture
-after dismissing review. The round red **Take photo** button stays at the
-bottom of the sidebar.
+The **Tethering** panel has these parts, from top to bottom:
+
+- **Session** shows the active session, its destination, and the next filename.
+  It also holds the **Capture watch** status row, the **Film scanning** switch,
+  and the **End session** button. **Session options** holds **Edit session** and
+  **Use as preset**.
+- **Film scan** appears under **Session** when **Film scanning** is on. It has
+  the same steps as the [Negative panel](negative.md), plus the roll calibration
+  controls.
+- **Camera** shows the exposure mode as a large letter badge (M, A, S, or P).
+  Shutter speed, aperture, ISO, white balance, and High Res are a grid of tiles
+  with icons. Click a tile to choose a value. The live view controls are grouped
+  under **Live view**.
+- At the bottom, **Start live view** (or **Stop live view**), with a large
+  shutter button below it.
+
 The cards follow the workspace’s panel focus setting. Hold Alt (Option on Mac)
 when opening a card to reverse the usual focus behavior.
 
@@ -143,23 +153,22 @@ Direct Wi-Fi capture and live view currently support the OM-1 Mark II.
 
 ### Watching for OM Capture RAWs
 
-Open the destination folder in the Library and click **Watch for RAW
-captures** in the **Camera** card. When the button changes to **Stop capture
-watch**, take a photo in OM Capture. New OM-1 Mark II ORFs appear in the grid
+Open the destination folder in the Library, then select **Turn on** in the
+**Capture watch** row of the **Session** card. When the row reads **Capture
+watch on**, take a photo in OM Capture. New OM-1 Mark II ORFs appear in the grid
 and filmstrip as their RAW data finishes arriving. The watch uses the
 original files in the folder and keeps your current photo and selection.
 
 The watch checks the open folder only. Files already present when the watch
-starts, JPEGs, and subfolders are outside the watch. Click **Stop capture
-watch**, switch folders, or open search results to stop watching. An import
+starts, JPEGs, and subfolders are outside the watch. Select **Turn off**,
+switch folders, or open search results to stop watching. An import
 already in progress can finish in the catalog. This feature is available for
 folders opened from the filesystem.
 
 ### Taking one OM-1 Mark II photo over Wi-Fi
 
-The **Camera** card shows the direct controls once the capture watch has
-started and pairing is set up. Start with a writable
-folder on a local drive.
+The **Camera** card shows the direct controls once capture watch is on and
+pairing is set up. Start with a writable folder on a local drive.
 
 1. Put the camera in **Wi-Fi Connection → PC Connection** on the same local
    network and close OM Capture. Use the camera's existing PC pairing.
@@ -172,19 +181,20 @@ folder on a local drive.
    entered values until Immage quits and leaves any saved pairing intact.
    **Forget pairing** clears the saved and active values. Immage uses an
    existing PC pairing and asks for no separate password.
-4. With the capture watch active and the pairing available, Immage
+4. With capture watch on and the pairing available, Immage
    automatically reads the camera’s exposure mode, shutter speed, aperture,
-   ISO, white balance, and High Res Shot. Use **White balance** to select a mode offered
-   by the camera. The aperture row shows the f-number reported by the OM-1 Mark II.
+   ISO, white balance, and High Res Shot into the **Camera** card. Use the
+   **White balance** tile to select a mode offered by the camera. The aperture
+   tile shows the f-number reported by the OM-1 Mark II.
    The camera determines which values can be changed in its current mode.
-   Immage reads the settings again after a change. Use **Read camera exposure**
-   after changing settings on the camera. During live view, reading or
+   Immage reads the settings again after a change. Use **Read camera
+   exposure** after changing settings on the camera. During live view, reading or
    changing a camera setting keeps the live-view session open and holds the last
    frame visible until the camera replies.
-5. Click **Take photo** at the bottom of the panel and keep Immage open
-   until the result appears. If live view is running, Immage shoots within the
-   active live-view session, keeps the last frame visible during transfer, and
-   resumes the feed right after capture.
+5. Click the large shutter button at the bottom of the **Tethering** panel and
+   keep Immage open until the result appears. If live view is running, Immage
+   shoots within the active live-view session, keeps the last frame visible
+   during transfer, and resumes the feed right after capture.
 
 The activity bar at the lower left of the viewer shows when Immage is
 waiting for the camera, transferring a file, or saving the photo. Immage
@@ -193,7 +203,7 @@ errors stay visible in the Tethering panel. During transfer, it shows how much o
 can transfer a camera preview and reference frame before the merged RAW.
 
 For a multi-shot RAW, choose **Tripod** or **Handheld** under **High Res Shot**,
-then select **Take photo** and wait for the camera to finish merging and
+then press the shutter button and wait for the camera to finish merging and
 transferring the result. Immage saves the merged ORF from the camera’s
 direct transfer. Select **Off** under **High Res Shot** to return to
 single-shot capture.
@@ -202,16 +212,17 @@ Immage saves the completed ORF under a unique filename in the original
 destination. Direct transfer targets the computer, so check the destination
 for your original RAW. Keep watching that folder
 to see the RAW enter the Library. The main photo area briefly shows a review of the
-new capture and then returns to live view or the active photo. Use **Capture review
-duration** to choose 3, 5, or 10 seconds in the session settings or, when
+new capture and then returns to live view or the active photo. Use **Capture
+review duration** to choose 3, 5, or 10 seconds in the session settings or, when
 shooting without a saved session, in the camera controls. During review, **Hold review**
 keeps the capture visible, **Resume timer** restarts the countdown,
 **Dismiss review** returns to the previous view, and **Open in editor**
 stops live view and opens the captured RAW for editing. For a film scan,
 choose **Open in Negative** to stop live view and open the RAW in the
-[Negative workflow](negative.md). Turn on **Film scanning** in the **Session**
+film scan card. Turn on **Film scanning** in the **Session**
 card to make **Open in Negative** the primary action and keep review open
-until you choose an action. If you switch folders during the shot,
+until you choose an action. The scan stays in the Tethering panel, so you do
+not switch to the Negative panel and back. If you switch folders during the shot,
 you can still return to the destination and open the saved RAW. If Immage
 reports an uncertain capture or an unconfirmed release, check the camera
 and destination folder before shooting again. Immage sends each shutter request once.
@@ -220,7 +231,7 @@ The capture path was tested with firmware 1.00 from Linux.
 
 ### Saving and resuming shooting sessions
 
-In the **Tethering** panel, select **New session**, name the shoot, and
+In the **Session** card, select **New session**, name the shoot, and
 choose a writable local **Destination**. Set the **Filename pattern**,
 **Next sequence**, and **Capture review duration**, then select **Save and
 resume**. Immage opens the destination and starts watching for captures.
@@ -234,22 +245,23 @@ sequence after saving the RAW. Starting again with an earlier sequence
 also skips existing files.
 
 After restarting Immage, open **Tethering**, select the saved session,
-and choose **Resume session**. Open **Session actions** to edit the session,
-use it as a preset, or close it.
-**Use as preset** copies the destination, pattern, and review duration into
-a new named session with its own sequence starting at 1. **Close session**
-stops the watch and keeps the session available to resume. The pattern
-and sequence apply to Wi-Fi captures taken in Immage. Files delivered
-by OM Capture keep their original names.
+and choose **Resume session**. The **Session** card shows the active session
+and its next filename. Under **Session options**, **Edit session** changes the
+session's settings, and **Use as preset** copies the destination, pattern, and
+review duration into a new named session with its own sequence starting at 1.
+**End session** turns capture watch off and keeps the session available to
+resume. The pattern and sequence apply to Wi-Fi captures taken in Immage. Files
+delivered by OM Capture keep their original names.
 
 For film scanning, a named session can also save a
-[film-base calibration](negative.md#reuse-a-film-base-across-a-roll) from a
-reference RAW and apply it to later captures you open in Negative.
+[roll calibration](negative.md#reuse-a-reference-conversion-across-a-roll) with
+all Negative conversion settings from a reference RAW and apply them to later
+captures automatically or on demand.
 
 ### Using OM-1 Mark II live view over Wi-Fi
 
-With the same pairing details and an active folder watch, select **Start live
-view** in the **Camera** card. The main photo area displays
+With the same pairing details and capture watch on, select **Start live
+view** at the bottom of the **Tethering** panel. The main photo area displays
 the camera feed and returns to the active photo when live view ends.
 The RGB histogram above the cards shows the camera’s JPEG preview. The left
 triangle shows shadow clipping and the right triangle shows highlight clipping.
@@ -261,7 +273,8 @@ triangle to see the percentage of sampled preview pixels clipped at that end.
 The captured RAW can have different headroom. The histogram holds its last
 reading when the feed pauses.
 
-In the Camera card, select **Adjust crop guide** to add a framing rectangle
+In the **Live view** group of the **Camera** card, select **Adjust crop guide**
+to add a framing rectangle
 to live view. Drag inside the rectangle to move it, or drag an edge or corner
 to resize it. Select **Done adjusting crop** to leave the guide visible
 without the drag handles, or **Clear crop guide** to remove it. Immage
@@ -274,7 +287,8 @@ autofocus point and focus without taking a photo. The rectangle shows the
 selected point after the camera confirms focus. Select **Magnify live view**
 to inspect the last point you clicked, or the frame center if you have not
 selected a point. While magnified, use **Focus at center** to focus on that
-area or **Fit live view** to return to the full frame.
+area or **Fit live view** to return to the full frame. **Review last capture**
+in the same group reopens the most recent capture after review was dismissed.
 
 Select **Stop live view** to end the feed and restore the camera settings.
 Changing the watched folder or closing the Tethering panel also ends live view.

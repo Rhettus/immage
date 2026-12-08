@@ -22,13 +22,19 @@ Improvements
 - **Experimental OM-1 Mark II tethering:** Enable the tool in the
   Tethering preferences tab and open its panel from the right rail. Watch a
   folder for OM Capture RAWs, or save a Wi-Fi PC pairing in Preferences for
-  single-shot RAW capture and live view. Use **Take photo** at the bottom of
-  the panel. Read the exposure mode and adjust shutter speed,
-  aperture, and ISO where the camera allows it. Live view stays connected
-  across captures and exposure adjustments. Review new Wi-Fi
-  captures in the main photo area, hold them on screen, or open them in the
-  editor or directly in the Negative workflow for film scans. Save a film
-  base with a named session and reuse it when converting later frames.
+  single-shot RAW capture and live view. The **Session** card shows the active
+  session, its destination, and the next filename, with the capture watch and
+  **End session**. The **Camera** card shows the exposure mode as a large letter
+  and sets shutter speed, aperture, ISO, white balance, and High Res from tiles
+  you click, with live view controls grouped under **Live view**. Start or stop
+  live view and take photos with the buttons at the bottom of the panel. Turn on
+  **Film scanning** in the **Session** card to show a **Film scan** card in the
+  same panel, with the Negative steps and roll calibration, so you can scan a
+  capture without leaving Tethering. Live view stays connected across captures
+  and exposure adjustments. Review new Wi-Fi captures in the main photo area,
+  hold them on screen, or open them in the editor or the film scan. Save a roll
+  calibration from a reference photo with a named session to reuse all of its
+  Negative conversion settings on later frames.
 - **Advanced mode visibility and presets:** Persistent custom module visibility presets (built-in All modules and Essentials plus saved custom presets), pinning modules so their cards stay visible on every photo, quick switching from the Advanced mode header or Preferences > Modules > Advanced modules, and remembering expanded adjustment groups across sessions.
   or to a chosen folder, with a subfolder option for either destination.
   Existing presets keep their saved destinations and subfolder patterns.
@@ -73,8 +79,8 @@ Improvements
 - Save and resume Wi-Fi shooting sessions with a destination, filename
   pattern, next sequence number, and capture review duration. Reuse any saved
   session as a preset for a new shoot. Numbered captures skip existing files.
-- Tethering uses collapsible Session, Camera, and Capture cards that follow
-  panel focus mode. The round red shutter stays visible while you scroll.
+- Tethering uses Session and Camera cards that follow panel focus mode, with
+  the live view button and a large shutter button at the bottom of the panel.
 - Tethering automatically reads exposure settings when the paired camera
   controls become available.
 - Press J to show shadow and highlight clipping on the live camera feed,
@@ -82,8 +88,9 @@ Improvements
 - Set the camera’s white-balance mode in the Tethering Camera card.
 - Apply the live-view crop guide as an editable crop while retaining the
   full RAW. Saved shooting sessions remember their guide.
-- Reuse a saved roll calibration automatically on subsequent tethered shots.
-  Negative conversion measures each frame within the live-view crop.
+- Reuse a saved roll calibration automatically on subsequent tethered shots,
+  applying all Negative conversion settings (profiles, film base, color, tone,
+  and Adjust sliders) from the reference photo along with the live-view crop.
 - Click the OM-1 Mark II live feed to select an autofocus point. Magnify the
   selected area to inspect focus and return to the full frame when ready.
 - Select Tripod or Handheld High Res Shot on the OM-1 Mark II and transfer
@@ -93,8 +100,8 @@ Improvements
 - Tethering automatically restores settings left behind by interrupted live
   view. Start live view retries recovery if the camera was unavailable.
 - Turn on Film scanning in the Session card to keep capture review open and
-  make Open in Negative its primary action. Reopen the last capture from
-  the Capture card.
+  make Open in Negative its primary action. Reopen the last capture with
+  Review last capture under Live view.
 - **Batch progress:** Paste Settings, Reset, Discard History and undoing a
   paste show their progress as a bar at the bottom left, like exports, instead
   of a box in the middle of the window.

@@ -43,9 +43,10 @@ const TONE_IDS = ["highlights", "shadows", "neg_whites"];
 const PRESENCE_IDS = ["contrast", "neg_dehaze", "saturation", "vibrance"];
 
 export function NegativePanel({ photo, raw, values, disabled, converted, picking, busy, hasArea, note, renderControl,
-                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls }: {
+                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls, embedded }: {
   fineColorChanged: boolean; onCrop: () => void; onWbAuto: () => void; onWbPick: () => void; wbPicking: boolean; cropping: boolean; footer: React.ReactNode;
   rollControls?: React.ReactNode;
+  embedded?: boolean;
   photo: object | null; raw: boolean; values: Record<string, number>; disabled: boolean; converted: boolean;
   picking: NegPick | null; busy: boolean; hasArea: boolean; note: string | null;
   renderControl: (id: string, options?: [string, number][]) => React.ReactNode;
@@ -133,7 +134,6 @@ export function NegativePanel({ photo, raw, values, disabled, converted, picking
             {pickButton("area", t("fields.negative.pickPhotoArea"), t("fields.negative.pickAreaHint"))}
             {hasArea && <span className="note-plain">{t("fields.negative.set")}</span>}
           </div>
-          {rollControls}
           <div className="note-plain">
             {picking ? PICK_HINTS[picking]
               : note ?? (converted ? t("fields.negative.pickingFrame") : t("fields.negative.startBorder"))}
@@ -218,8 +218,9 @@ export function NegativePanel({ photo, raw, values, disabled, converted, picking
     { id: "export", title: t("fields.negative.exportPositive"), locked, lockNote, summary: t("fields.negative.exportSummary"), content: footer },
   ];
   return (
-    <div className="panel negative">
-      <div className="panel-title"><span>{t("fields.negative.title")}</span></div>
+    <div className={`panel negative${embedded ? " embedded" : ""}`}>
+      {!embedded && <div className="panel-title"><span>{t("fields.negative.title")}</span></div>}
+      {rollControls && <div className="neg-roll">{rollControls}</div>}
       <GuidedSteps steps={steps} open={stepOpen} onOpen={setStepOpen} />
     </div>
   );

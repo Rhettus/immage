@@ -11,7 +11,6 @@ const panel = '.om-capture';
 const form = `${panel} .shooting-session-form`;
 const rail = '.rail button[aria-label="Tethering"]';
 const inputs = [1, 2, 3, 4].map(n => `${form} label:nth-of-type(${n}) input`);
-const watch = `${panel} [data-capture-watch]`;
 const saved = `${panel} .tethering-card:first-child select`;
 const sessionActions = `${panel} .tethering-session-actions > summary`;
 const key = 'immage.shootingSessions';
@@ -24,7 +23,7 @@ export async function shootingSessions(t) {
   const readForm = () => t.driver.observe(selectors =>
     selectors.map(selector => document.querySelector(selector)?.value), [...inputs, `${form} select`]);
   const isWatching = () => t.driver.observe(s =>
-    document.querySelector(s)?.textContent.trim() === 'Stop capture watch', watch);
+    document.querySelector(s) !== null, `${panel} .capture-watch-dot.on`);
   const openPanel = async () => {
     await until(() => t.driver.observe(s => !!document.querySelector(s), rail), 'Tethering rail button');
     if (await t.driver.observe(() => !!document.querySelector('.tour'))) {
@@ -89,8 +88,7 @@ export async function shootingSessions(t) {
   await button('Use as preset');
   assert.deepEqual(await readForm(), ['', t.fixtureDir, 'Studio-{seq}', '1', '10']);
   await button('Cancel');
-  await click(t, sessionActions);
-  await button('Close session');
+  await button('End session');
   await until(async () => !await isWatching(), 'closing the session stopped the watch');
   assert.ok(await value(saved), 'closing keeps the saved session available');
 }

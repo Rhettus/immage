@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import type { OmExposure, OmExposureChange, OmExposureProperty } from "./bindings";
 import { formatNumber, t } from "./i18n";
@@ -10,6 +10,13 @@ const properties = [
   ["white_balance", "WhiteBalance", "wbLabel"],
   ["high_res", "HighRes", "highResLabel"],
 ] as const;
+
+const icons: Record<string, ReactNode> = {
+  shutter: <><circle cx="12" cy="13" r="8" /><path d="M12 13V9M10 2h4" /></>,
+  aperture: <><circle cx="12" cy="12" r="9" /><path d="M12 3l3 8M21 12l-8 3M12 21l-3-8M3 12l8-3" /></>,
+  high_res: <><rect x="4" y="4" width="16" height="16" rx="1" />
+    <path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16" /></>,
+};
 
 const whiteBalances: Record<number, string> = {
   1: "auto",
@@ -48,7 +55,7 @@ function display(property: OmExposureProperty, value: number) {
   }
 }
 
-const modes: Record<number, string> = {
+const modeKeys: Record<number, string> = {
   1: "manual",
   2: "program",
   3: "aperturePriority",
@@ -85,16 +92,16 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
 
   const readLabel = t(busy ? "app.omExposure.reading" : "app.omExposure.read");
   const mode = exposure?.mode;
-  const modeName = mode == null ? null : modes[mode] ? t("app.omExposure." + modes[mode]) : formatNumber(mode);
+  const modeName = mode == null ? null : modeKeys[mode] ? t("app.omExposure." + modeKeys[mode]) : formatNumber(mode);
+  const modeBadge = mode == null || modeName === null ? null
+    : modeKeys[mode] ? t("app.omExposure.letter." + modeKeys[mode]) : modeName;
 
   return <section className="om-exposure" aria-label={t("app.omExposure.legend")} aria-busy={busy}>
     <header className="om-exposure-header">
-      <div>
-        <strong>{t("app.omExposure.legend")}</strong>
-        {modeName !== null && <div className="om-exposure-mode">
-          {t("app.omExposure.mode", { mode: modeName })}
-        </div>}
-      </div>
+      {modeBadge !== null && modeName !== null && <div className="om-exposure-mode" role="img"
+        aria-label={t("app.omExposure.mode", { mode: modeName })}
+        title={t("app.omExposure.mode", { mode: modeName })}>{modeBadge}</div>}
+      <strong>{t("app.omExposure.legend")}</strong>
       <button className={exposure ? "tool om-exposure-read" : "btn om-exposure-read"}
         aria-label={readLabel} title={readLabel} disabled={disabled || busy} onClick={() => void update(null)}>
         {exposure ? <RefreshCw size={15} aria-hidden="true" /> : readLabel}
@@ -108,9 +115,18 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
         if (!setting) return null;
         const values = setting.choices.includes(setting.current)
           ? setting.choices : [setting.current, ...setting.choices];
+        const name = t("app.omExposure." + label);
+        const icon = icons[key];
         return <label key={key} className="om-exposure-row">
-          <span>{t("app.omExposure." + label)}</span>
-          <select className="field" value={setting.current} disabled={!setting.choices.length}
+          {icon
+            ? <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon}</svg>
+            : <span className="om-exposure-caption" aria-hidden="true">
+              {t(key === "iso" ? "app.omExposure.isoLabel" : "app.omExposure.wbShort")}
+            </span>}
+          <span className="om-exposure-value" aria-hidden="true">{display(property, setting.current)}</span>
+          <select className="om-exposure-select" aria-label={name} value={setting.current}
+            disabled={!setting.choices.length}
             onChange={event => void update({ property, value: Number(event.target.value) })}>
             {values.map(value => <option key={value} value={value} disabled={!setting.choices.includes(value)}>
               {display(property, value)}

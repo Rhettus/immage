@@ -172,6 +172,7 @@ import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
 import { useOmPairing } from "./TetheringPrefs";
 import { ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
+import { buildRollCalibration, calibrationApplyPlan } from "./rollCalibration";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
 
@@ -3708,7 +3709,7 @@ export default function App() {
   const activeFolderRead = useRef<{ dir: string; edits: FolderEdits<ImageEntry> } | null>(null);
   const shootingSessions = useShootingSessions();
   const [tetheringOpen, setTetheringOpen] = useState(() =>
-    new Set<TetheringSection>(["session", "camera", "capture"]));
+    new Set<TetheringSection>(["session", "camera", "capture", "film"]));
   const [tetheringHistogramHost, setTetheringHistogramHost] = useState<HTMLDivElement | null>(null);
   const [tetheringFooter, setTetheringFooter] = useState<HTMLDivElement | null>(null);
   const [resumingShooting, setResumingShooting] = useState(false);
@@ -6196,18 +6197,19 @@ export default function App() {
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
   const [rollFrame, setRollFrame] = useState<{ photo: Opened; sessionId: string } | null>(null);
-  const [rollSample, setRollSample] = useState<{ photo: Opened; calibration: RollCalibration } | null>(null);
-  const rollSession = rollFrame && rollFrame.photo === current && shootingSessions.active?.id === rollFrame.sessionId
-    ? shootingSessions.active : undefined;
-  const sampledBase = rollSample?.photo === current ? rollSample.calibration : null;
-  const currentDmin = sampledBase && fromValues(values).dmin;
-  const canSaveRollBase = sampledBase && values.neg_on === 1
-    && sampledBase.film === values.neg_film && sampledBase.input === values.neg_input_profile
-    && sampledBase.working === values.neg_working_profile
-    && currentDmin && sampledBase.dmin.every((channel, index) => channel === currentDmin[index]);
+  const sameFolder = (a: string, b: string) =>
+    a.replaceAll("\\", "/").replace(/\/+$/, "") === b.replaceAll("\\", "/").replace(/\/+$/, "");
+  const rollSession = shootingSessions.active && current && (
+    (rollFrame?.photo === current && shootingSessions.active.id === rollFrame.sessionId)
+    || sameFolder(parentDir(current.path), shootingSessions.active.destination)
+  ) ? shootingSessions.active : undefined;
+  const currentCalibration = rollSession && current ? buildRollCalibration(values, current.path) : null;
   const [negWarning, setNegWarning] = useState(false);
   const [negNoWarn, setNegNoWarn] = useState(false);
-  const negView = !!current && layout.right && rightMode === "negative";
+  const filmCard = tetherPanel && shootingSessions.filmScanning && !!current;
+  const negInTether = filmCard && tetheringOpen.has("film");
+  const negWarnStay = useRef(false);
+  const negView = !!current && layout.right && (rightMode === "negative" || negInTether);
   useEffect(() => { setNegPick(null); setNegArea(null); setNegNote(null); }, [current]);
   useEffect(() => { if (!negView) setNegPick(null); }, [negView]);
   // a negative's own picker takes over from the white balance picker
@@ -6228,19 +6230,30 @@ export default function App() {
     const shown = rightOpen && rightMode === "negative" && !croppingRef.current;
     if ((forceOpen || !shown) && session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
       setNegNoWarn(false);
+      negWarnStay.current = false;
       setNegWarning(true);
       return;
     }
     showRight("negative", forceOpen);
   };
   const openTetheredCapture = async (photo: ImageEntry, negative: boolean) => {
+    const inTether = tetherPanelRef.current;
     const sessionId = shootingSessions.active?.id;
-    const opening = openEntry(photo);
+    // a scan stays in Tethering, where its Film scan card converts it
+    const opening = negative && inTether && !isRemote(photo)
+      ? openFile(photo.path, photo.imgid, false, undefined, undefined, true) : openEntry(photo);
     const generation = openGen.current;
     if (await opening && negative && openGen.current === generation
         && currentRef.current?.path === photo.path) {
       setRollFrame(sessionId ? { photo: currentRef.current, sessionId } : null);
-      openNegative(true);
+      if (inTether) {
+        setTetheringOpen(old => new Set<TetheringSection>([...old, "film"]));
+        if (session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
+          setNegNoWarn(false);
+          negWarnStay.current = true;
+          setNegWarning(true);
+        }
+      } else openNegative(true);
     } else if (!negative && currentRef.current?.path === photo.path) showRight("adjust", true);
   };
   // what a box holds at negadoctor's input, once the edits ahead of it are in
@@ -6308,11 +6321,10 @@ export default function App() {
   const negPicked = async (kind: NegPick, box: [number, number, number, number], swap = false,
                            calibration?: RollCalibration, captureArea?: [number, number, number, number]) => {
     const s = session.current;
-    const photo = currentRef.current;
     setNegPick(null);
     if (!s) return;
     if (kind === "area") { setNegArea(box); setNegNote(null); }
-    const converting = kind === "border" && (s.values.neg_on !== 1 || !!captureArea);
+    const converting = kind === "border" && (s.values.neg_on !== 1 || !!calibration || !!captureArea);
     if (calibration && !converting) return;
     // before the conversion the photo area is only kept, for it
     if (!converting && s.values.neg_on !== 1) return;
@@ -6326,6 +6338,7 @@ export default function App() {
     setNegBusy(true);
     setNegNote(null);
     try {
+      let fullCalibration = false;
       if (converting) {
         const film = calibration?.film ?? (s.values.neg_film === FILM_BW ? FILM_BW : FILM_COLOR);
         let profiles: [string, number][];
@@ -6339,12 +6352,17 @@ export default function App() {
           profiles = [["neg_input_profile", calibration.input], ["neg_working_profile", calibration.working]];
         } else profiles = await negRemembered(s);
         if (session.current !== s) return;
-        const initial = calibration ? { ...PRESETS[film], dmin: calibration.dmin } : PRESETS[film];
+        const plan = calibration ? calibrationApplyPlan(calibration) : null;
+        fullCalibration = plan?.hasFullParams ?? false;
+        const negEntries = plan ? plan.negEntries : toValues(PRESETS[film]);
+        const adjustEntries = plan ? plan.adjustEntries : [];
         changeMany([...(s.values.sf_on === 1 ? sfOffEntries(s) : []), ...profiles,
-                    ["neg_on", 1], ...toValues(initial), ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
+                    ["neg_on", 1], ...negEntries, ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
+                    ...adjustEntries,
                     ...(film === FILM_BW || calibration ? [["bw_mode", Number(film === FILM_BW)] as [string, number]] : [])], "Negative conversion");
         offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
       }
+      if (fullCalibration) return;
       let p = fromValues(s.values);
       if (kind === "border") {
         p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await negSample(box));
@@ -6360,13 +6378,6 @@ export default function App() {
         // the photo is cropped or its area picked
         if (!captureArea && !negAreaRef.current) setNegNote(t("app.negative.cropOrAreaFirst"));
       } else if (entries.length) changeMany(entries, NEG_PICK_LABELS[kind]);
-      if (kind === "border" && !calibration && photo && rollSession) {
-        const values = s.values;
-        setRollSample({ photo, calibration: {
-          film: values.neg_film, dmin: fromValues(values).dmin,
-          input: values.neg_input_profile, working: values.neg_working_profile, reference: photo.path,
-        } });
-      }
     } catch (e) {
       setNegNote(`${e}`);
     } finally {
@@ -7257,7 +7268,7 @@ export default function App() {
   const anyOpen = tetherPanel ? tetheringOpen.size > 0 : rightMode === "presets" ? presetGroupsOpen
     : rightMode === "masks" ? maskGroupsOpen : rightMode === "adjust" && !cropping && openPanels.size > 0;
   const toggleAllPanels = () => {
-    if (tetherPanel) setTetheringOpen(old => old.size ? new Set() : new Set(["session", "camera", "capture"]));
+    if (tetherPanel) setTetheringOpen(old => old.size ? new Set() : new Set(["session", "camera", "capture", "film"]));
     else if (rightMode === "masks") setMaskFold((f) => ({ open: !maskGroupsOpen, n: f.n + 1 }));
     else if (rightMode === "presets") setPresetFold((f) => ({ open: !presetGroupsOpen, n: f.n + 1 }));
     else setOpenPanels(openPanels.size ? new Set() : new Set([...panels.filter((p) => !p.hidden).map((p) => p.id), ...(editMode === "advanced" ? [TECHNICAL_ID] : [])]));
@@ -8473,23 +8484,77 @@ export default function App() {
       return next;
     }),
   });
+  const negativePanelEl = (
+        <NegativePanel embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
+                       onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
+                       rollControls={rollSession && (rollSession.calibration || currentCalibration) && <>
+                         {rollSession.calibration && <p className="note-plain">{t("app.shooting.calibrationReference", {
+                           name: baseName(rollSession.calibration.reference),
+                         })}</p>}
+                         <div className="neg-step">
+                           {rollSession.calibration && <button className="btn small"
+                             disabled={negBusy || !!negPick} onClick={() => {
+                               if (rollSession.calibration) void negPicked("border", NEG_AREA, false, rollSession.calibration);
+                             }}>{t("app.shooting.applyCalibration")}</button>}
+                           {currentCalibration && <button className="btn small" disabled={negBusy || !!negPick}
+                             onClick={() => shootingSessions.calibrate(rollSession.id, currentCalibration)}>
+                             {t("app.shooting.saveCalibration")}
+                           </button>}
+                         </div>
+                       </>}
+                       footer={<PositiveFooter format={positiveFormat} exporting={positiveExporting} disabled={negBusy || !!negPick}
+                                 onFormat={(f) => { setPositiveFormat(f); storeNegativeExportFormat(f); }}
+                                 onExport={() => exportPositive("negative")} onTurnOff={negTurnOff}
+                                 turnOffLabel="Turn Off Conversion"
+                                 turnOffTitle="the photo back as a negative, with Basic's tools as they were" />} photo={session.current} values={values} disabled={!current} converted={values.neg_on === 1} picking={negPick}
+                       busy={negBusy} hasArea={!!negArea} note={negNote} onPick={setNegPick}
+                       onResetColor={() => changeMany(["wbl", "wbh"].flatMap((k) => ["r", "g", "b"]
+                         .map((c): [string, number] => [`neg_${k}_${c}`, 1])), "Reset Color")}
+                       renderControl={(id, options) => {
+                         const c = { ...controlById.get(id)!, ...(options ? { options } : {}) };
+                         const profile = id === "neg_input_profile" || id === "neg_working_profile";
+                         const props = { control: c, value: values[id] ?? c.neutral ?? 0,
+                                         neutral: session.current?.neutral[id] ?? c.neutral ?? 0,
+                                         disabled: !current || negBusy || (profile ? !options?.length : id !== "neg_film" && values.neg_on !== 1),
+                                         values, onChange: (v: number) => {
+                                           if (id === "neg_film") negFilm(v);
+                                           else {
+                                             change(c, v);
+                                             if (profile) {
+                                               storeNegProfile(id === "neg_input_profile" ? "input" : "working", v);
+                                               setNegPick(null); setNegArea(null);
+                                               setNegNote(t("app.negative.profileChanged"));
+                                             }
+                                           }
+                                         } };
+                         return c.kind === "choice" ? <Choice key={id} {...props} /> : <Slider key={id} {...props} />;
+                       }} />
+  );
   const matchingDestination = !shootingSessions.active || shootingSessions.active.destination === folder;
   const omCameraReady = rightOpen && !!folder && captureAvailable && captureFolder === folder
     && captureReady && matchingDestination && !!omCamera.pairing;
+  const captureWatchRow = folder && captureAvailable && matchingDestination
+    ? <div className="capture-watch">
+        <span className={`capture-watch-dot${captureFolder && captureReady ? " on" : ""}`} aria-hidden="true" />
+        <div className="capture-watch-text">
+          <div className="capture-watch-title" role="status">{t(captureFolder
+            ? captureReady ? "app.tethering.watchOn" : "app.tethering.watchStarting"
+            : "app.tethering.watchOff")}</div>
+          <div className="tethering-destination">{t(captureFolder ? "app.tethering.watchOnHint" : "app.tethering.watchOffHint")}</div>
+        </div>
+        <button className="btn" data-capture-watch
+          aria-label={t(captureFolder ? "app.tethering.watchTurnOffLabel" : "app.tethering.watchTurnOnLabel")}
+          disabled={omShooting || resumingShooting}
+          onClick={() => {
+            setCaptureReady(false);
+            setCaptureFolder(captureFolder ? null : folder);
+          }}>
+          {t(captureFolder ? "app.tethering.watchTurnOff" : "app.tethering.watchTurnOn")}
+        </button>
+      </div>
+    : <div>{t(matchingDestination ? "app.library.tetheringFolder" : "app.tethering.resumeDestination")}</div>;
   const renderTetheringCards = (camera: React.ReactNode, capture: React.ReactNode) => <>
     <TetheringCard title={t("app.library.omCamera")} {...tetheringCard("camera")}>
-      {folder && captureAvailable && matchingDestination
-        ? <button className="btn" data-capture-watch disabled={omShooting || resumingShooting}
-            aria-label={t(captureFolder ? "app.library.stopCaptureWatch" : "app.library.watchCaptures")}
-            onClick={() => {
-              setCaptureReady(false);
-              setCaptureFolder(captureFolder ? null : folder);
-            }}>
-            {t(captureFolder
-              ? captureReady ? "app.library.stopCaptureWatch" : "app.library.startingCaptureWatch"
-              : "app.library.watchCaptures")}
-          </button>
-        : <div>{t(matchingDestination ? "app.library.tetheringFolder" : "app.tethering.resumeDestination")}</div>}
       {!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
         : !omCamera.pairing && <div>{t("app.tethering.pairingNeeded")}</div>}
       {camera}
@@ -8503,6 +8568,9 @@ export default function App() {
       {!omCameraReady && <div>{t("app.tethering.captureUnavailable")}</div>}
       {capture}
     </TetheringCard>
+    {filmCard && <TetheringCard title={t("app.tethering.film")} {...tetheringCard("film")}>
+      {negativePanelEl}
+    </TetheringCard>}
   </>;
 
   return (
@@ -9125,6 +9193,7 @@ export default function App() {
             <TetheringCard title={t("app.shooting.title")} {...tetheringCard("session")}>
               <ShootingSessions sessions={shootingSessions} folder={folder}
                 busy={omShooting || resumingShooting} onResume={entry => void resumeShooting(entry)}
+                captureWatch={captureWatchRow}
                 onClose={() => {
                   shootingSessions.activate(null);
                   setCaptureReady(false);
@@ -9340,50 +9409,7 @@ export default function App() {
               )}
             </div>
           )}
-          {rightMode === "negative" && !cropping && (
-            <NegativePanel raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
-                           onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
-                           rollControls={rollSession && <>
-                             {rollSession.calibration && <p>{t("app.shooting.calibrationReference", {
-                               name: baseName(rollSession.calibration.reference),
-                             })}</p>}
-                             {rollSession.calibration && values.neg_on !== 1 && <button className="btn small"
-                               disabled={negBusy || !!negPick} onClick={() => {
-                                 if (rollSession.calibration) void negPicked("border", NEG_AREA, false, rollSession.calibration);
-                               }}>{t("app.shooting.applyCalibration")}</button>}
-                             {canSaveRollBase && <button className="btn small" disabled={negBusy || !!negPick}
-                               onClick={() => shootingSessions.calibrate(rollSession.id, sampledBase)}>
-                               {t("app.shooting.saveCalibration")}
-                             </button>}
-                           </>}
-                           footer={<PositiveFooter format={positiveFormat} exporting={positiveExporting} disabled={negBusy || !!negPick}
-                                     onFormat={(f) => { setPositiveFormat(f); storeNegativeExportFormat(f); }}
-                                     onExport={() => exportPositive("negative")} onTurnOff={negTurnOff}
-                                     turnOffLabel="Turn Off Conversion"
-                                     turnOffTitle="the photo back as a negative, with Basic's tools as they were" />} photo={session.current} values={values} disabled={!current} converted={values.neg_on === 1} picking={negPick}
-                           busy={negBusy} hasArea={!!negArea} note={negNote} onPick={setNegPick}
-                           onResetColor={() => changeMany(["wbl", "wbh"].flatMap((k) => ["r", "g", "b"]
-                             .map((c): [string, number] => [`neg_${k}_${c}`, 1])), "Reset Color")}
-                           renderControl={(id, options) => {
-                             const c = { ...controlById.get(id)!, ...(options ? { options } : {}) };
-                             const profile = id === "neg_input_profile" || id === "neg_working_profile";
-                             const props = { control: c, value: values[id] ?? c.neutral ?? 0,
-                                             neutral: session.current?.neutral[id] ?? c.neutral ?? 0,
-                                             disabled: !current || negBusy || (profile ? !options?.length : id !== "neg_film" && values.neg_on !== 1),
-                                             values, onChange: (v: number) => {
-                                               if (id === "neg_film") negFilm(v);
-                                               else {
-                                                 change(c, v);
-                                                 if (profile) {
-                                                   storeNegProfile(id === "neg_input_profile" ? "input" : "working", v);
-                                                   setNegPick(null); setNegArea(null);
-                                                   setNegNote(t("app.negative.profileChanged"));
-                                                 }
-                                               }
-                                             } };
-                             return c.kind === "choice" ? <Choice key={id} {...props} /> : <Slider key={id} {...props} />;
-                           }} />
-          )}
+          {rightMode === "negative" && !cropping && negativePanelEl}
           {rightMode === "film" && !cropping && (
             <FilmPanel darkroomChanged={advancedEdited(filmAdvancedIds(values), values, session.current?.neutral ?? {})} values={values} disabled={!current} on={values.sf_on === 1} stocks={sfStocks} fetch={sfFetch}
                        checking={sfChecking} onCheck={() => sfFetchAction("check")} onUpdate={() => sfFetchAction("update")}
@@ -9880,11 +9906,12 @@ export default function App() {
             </label>
           </div>
           <div className="modal-foot">
-            <button className="btn" onClick={() => setNegWarning(false)}>{t("app.action.cancel")}</button>
+            <button className="btn" onClick={() => { negWarnStay.current = false; setNegWarning(false); }}>{t("app.action.cancel")}</button>
             <button className="btn primary" autoFocus onClick={() => {
               if (negNoWarn) storeNegWarn(false);
               setNegWarning(false);
-              showRight("negative", true);
+              if (negWarnStay.current) negWarnStay.current = false;
+              else showRight("negative", true);
             }}>{t("app.action.continue")}</button>
           </div>
         </div>
