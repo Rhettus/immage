@@ -9350,8 +9350,8 @@ export default function App() {
                        })}
                        candidate={compare}
                        onDouble={(i) => {
-                         // a photo of a review by set opens in the lightbox, where Compare shows it beside its set's best
-                         if (isVideo(i) || bySet) { openCulling(i.imgid); return; }
+                         // during a review a photo opens in the lightbox, where Compare shows it beside its set's best
+                         if (isVideo(i) || reviewing) { openCulling(i.imgid); return; }
                          setCompare(null); void openEntry(i); setGrid(false);
                        }}
                        onOpenKnown={(k, double) => {
