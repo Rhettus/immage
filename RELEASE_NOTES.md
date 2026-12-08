@@ -22,7 +22,8 @@ Improvements
   background shows a notification.
 - **Auto Cull review:** Review the result set by set: keep, reject or make
   best, compare a set's frames side by side, move frames between sets, merge or
-  split sets, and undo or redo any change, all from the keyboard as well.
+  split sets, and undo or redo any change, all from the keyboard as well
+  (the usual P and X keys decide the suggestion during a review; B makes best).
   Running Auto Cull again on the same folder keeps your changes where the same
   photos still belong together. Apply flags the rejects (nothing is moved or
   deleted), and Undo puts back each photo's earlier rating.

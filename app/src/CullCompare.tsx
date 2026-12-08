@@ -14,7 +14,7 @@ import type { CullChange } from "./commands";
 import { badgeOf, compareColumns, compareFrames, decisionKey } from "./cullModel";
 import { compareKey, digitOf } from "./cullKeys";
 import { overrideDecision } from "./CullInspector";
-import { useCull, useSetNumber } from "./cullStore";
+import { cullState, useCull, useSetNumber } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 import { fetchCachedThumb, fetchThumb, fileKind, type ImageEntry } from "./library";
 
@@ -82,9 +82,9 @@ function Frame({ photo, focused, index, view, onFocus, onPan, onZoom, onDecide }
       <span className="cc-sharp">{d ? t("cull.compare.crispness", { n: formatNumber(Math.round(d.reading.crispness ?? 0)) }) : ""}</span>
       <div className="cc-buttons" role="group" aria-label={t("cull.inspector.override")}>
         <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "keep"} disabled={!d || d.status === "keep"} onClick={() => onDecide("keep", null)}
-                title={`${t("cull.inspector.keepHint")}`}>{t("cull.inspector.keep")} <kbd>Y</kbd></button>
+                title={`${t("cull.inspector.keepHint")}`}>{t("cull.inspector.keep")} <kbd>P</kbd></button>
         <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "reject"} disabled={!d || d.status === "reject"} onClick={() => onDecide("reject", null)}
-                title={t("cull.inspector.rejectHint")}>{t("cull.inspector.reject")} <kbd>N</kbd></button>
+                title={t("cull.inspector.rejectHint")}>{t("cull.inspector.reject")} <kbd>X</kbd></button>
         <button type="button" className="cull-btn" aria-pressed={!!d && d.best} disabled={!d || d.best || d.group === null} onClick={() => onDecide("keep", true)}
                 title={t("cull.inspector.bestHint")}>{t("cull.inspector.best")} <kbd>B</kbd></button>
       </div>
@@ -160,10 +160,11 @@ export function CullCompare({ group, photos, onChanges, onClose }: {
         const to = Math.max(0, Math.min(frames.length - 1, (here < 0 ? 0 : here + by)));
         if (frames[to]) setFocus(frames[to].imgid);
       } else if (here >= 0 && compareKey(e)) {
-        // Y or A keep, N or D reject, B makes best
+        // P keeps, X toggles reject and keep, B makes best
         const what = compareKey(e);
         e.preventDefault();
-        void act.current(frames[here], what === "reject" ? "reject" : "keep", what === "best" ? true : null);
+        const rejected = cullState().decisions.get(decisionKey(frames[here].path, frames[here].version))?.status === "reject";
+        void act.current(frames[here], what === "toggle" ? (rejected ? "keep" : "reject") : "keep", what === "best" ? true : null);
       }
     };
     window.addEventListener("keydown", key, true);

@@ -77,13 +77,13 @@ test('a click opens the set; A, D, B and T decide the cursor frame; one history 
   const s0 = await state(page);
   assert.ok(s0.open !== null && s0.sel.length === 1 && s0.cursor === s0.sel[0]);
   const id = s0.cursor;
-  await page.keyboard.press('d'); await settle(page);
+  await page.keyboard.press('x'); await settle(page);
   assert.equal((await decision(page, id)).status, 'reject');
   assert.equal((await state(page)).hist, 1);
   assert.match((await state(page)).toast, /^Reject /);
-  await page.keyboard.press('a'); await settle(page);
+  await page.keyboard.press('p'); await settle(page);
   assert.equal((await decision(page, id)).status, 'keep');
-  await page.keyboard.press('t'); await settle(page);
+  await page.keyboard.press('x'); await settle(page);
   assert.equal((await decision(page, id)).status, 'reject');
   await page.keyboard.press('b'); await settle(page);
   const d = await decision(page, id);
@@ -102,7 +102,7 @@ test('Ctrl+Z and Ctrl+Shift+Z undo and redo review edits, and fall through when 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
   }));
   assert.equal(prevented, false);
-  await page.keyboard.press('d'); await settle(page);
+  await page.keyboard.press('x'); await settle(page);
   await page.keyboard.press('Control+z'); await settle(page);
   assert.deepEqual([(await state(page)).hist, (await state(page)).toast.startsWith('Undid')], [0, true]);
   await page.keyboard.press('Control+Shift+z'); await settle(page);
@@ -123,7 +123,7 @@ test('Tab is never taken, plain Enter is left to the app, and typing in a field 
     setTimeout(() => { window.removeEventListener('keydown', on); ok(seen); }, 400);
   }));
   void kept;
-  for (const key of ['Tab', 'Enter', 'x', 'k', 'y']) {
+  for (const key of ['Tab', 'Enter', 'a', 'd', 't', 'k', 'y']) {
     const prevented = await page.evaluate((k) => new Promise((ok) => {
       window.addEventListener('keydown', (e) => setTimeout(() => ok(e.defaultPrevented)), { once: true });
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));

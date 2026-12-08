@@ -77,7 +77,7 @@ export function ViewerRow({ set, number, entries, style }: {
     </div>
     <div className="cgv-side">
       <div className="cgv-seg" role="radiogroup" aria-label={label} onKeyDown={radio}>
-        {([["reject", X, "D"], ["keep", Check, "A"], ["best", Star, "B"]] as const).map(([k, Icon, key]) =>
+        {([["reject", X, "X"], ["keep", Check, "P"], ["best", Star, "B"]] as const).map(([k, Icon, key]) =>
           <button key={k} type="button" role="radio" data-d={k} aria-checked={choice === k} aria-keyshortcuts={key} tabIndex={choice === k || (!choice && k === "keep") ? 0 : -1}
                   className={`cgv-seg-${k}${choice === k ? " on" : ""}`} disabled={off} onClick={() => pick(k)}>
             <Icon size={16} aria-hidden="true" />{{ reject: t("cull.viewer.reject"), keep: t("cull.viewer.keep"), best: t("cull.viewer.best") }[k]}</button>)}
@@ -89,7 +89,7 @@ export function ViewerRow({ set, number, entries, style }: {
         <MoreHorizontal size={16} aria-hidden="true" />{t("cull.viewer.more")} <kbd aria-hidden="true">/</kbd></button>
     </div>
     <p className="cgv-hint">
-      <span><kbd>←</kbd><kbd>→</kbd> {t("cull.hint.frame")}</span><span><kbd>A</kbd> {t("cull.hint.keep")}</span><span><kbd>D</kbd> {t("cull.hint.reject")}</span>
+      <span><kbd>←</kbd><kbd>→</kbd> {t("cull.hint.frame")}</span><span><kbd>P</kbd> {t("cull.hint.keep")}</span><span><kbd>X</kbd> {t("cull.hint.reject")}</span>
       <span><kbd>B</kbd> {t("cull.hint.best")}</span><span><kbd>{keys("⌘↩")}</kbd> {t("cull.hint.confirm")}</span><span>{t("cull.hint.more")}</span></p>
   </div>;
 }

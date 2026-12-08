@@ -9,6 +9,8 @@ import { CullOverlay, CullSide, overrideDecision } from "./CullInspector";
 import type { LightboxScope } from "./cullModel";
 import { cullState, useDecision, useReviewing } from "./cullStore";
 import { decisionKey } from "./cullModel";
+import type { CullDecision } from "./commands";
+import { letterOf } from "./cullKeys";
 import { cullingKey, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
 import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
@@ -169,6 +171,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     window.addEventListener("grid-culling-open", open);
     return () => window.removeEventListener("grid-culling-open", open);
   });
+  const reviewDecision = () => cullState().decisions.get(decisionKey(current?.path ?? "", current?.version));
+  const decideCull = (d: CullDecision, status: "keep" | "reject") =>
+    void overrideDecision(d, status, null, onCullChanges).catch((err) => setError(String(err)));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const k = e.code === "KeyP"
@@ -211,17 +216,34 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           if (next) setPhoto(next.imgid);
           break;
         }
-        case "rate": if (!remotePhoto) onMeta(current!, { rating: action.value, rejected: false }); break;
+        case "rate": if (!remotePhoto) {
+          onMeta(current!, { rating: action.value, rejected: false });
+          // a rating is a keep: it takes a photo the cull proposed to reject off the reject list
+          const d = reviewing ? reviewDecision() : undefined;
+          if (d?.status === "reject" && action.value >= 1) decideCull(d, "keep");
+        } break;
         case "label": if (!remotePhoto) onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); break;
-        case "togglePick": if (!remotePhoto) onTogglePick(current!); break;
-        case "toggleReject": if (!remotePhoto) onMeta(current!, { rejected: !current!.rejected }); break;
+        // during a review P and X decide the cull's proposal (written on Apply, undoable in its history), not the
+        // library flag; P only keeps, it does not also toggle the pick keyword (a toggle would unpick on a second press)
+        case "togglePick": {
+          const d = reviewing ? reviewDecision() : undefined;
+          if (d) { if (d.status !== "keep") decideCull(d, "keep"); }
+          else if (!remotePhoto) onTogglePick(current!);
+          break;
+        }
+        case "toggleReject": {
+          const d = reviewing ? reviewDecision() : undefined;
+          if (d) decideCull(d, d.status === "reject" ? "keep" : "reject");
+          else if (!remotePhoto) onMeta(current!, { rejected: !current!.rejected });
+          break;
+        }
       }
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   });
-  // Auto Cull: ] and [ move to the next and previous set, and Y, N and B decide the open photo (the grid's K is
-  // keywords). Its own listener, so the lightbox's key table stays as it was
+  // Auto Cull: ] and [ move to the next and previous set, and B makes the open photo the best (P, X and the ratings
+  // decide it in the lightbox's own table above). Its own listener, so that table stays as it was
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (photo === null || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.shiftKey || document.querySelector("[data-grid-keywords-dialog]")
@@ -230,11 +252,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       const to = e.key === "]" ? w?.next : e.key === "[" ? w?.prev : undefined;
       if (to != null) { e.preventDefault(); e.stopImmediatePropagation(); direction.current = e.key === "]" ? 1 : -1; setPhoto(to); return; }
       const d = cullState().decisions.get(decisionKey(current?.path ?? "", current?.version));
-      const verdict = ({ y: ["keep", null], n: ["reject", null], b: ["keep", true] } as Record<string, ["keep" | "reject", boolean | null]>)[e.key.toLowerCase()];
-      if (!verdict || !d || !reviewing) return;
+      if (letterOf(e) !== "b" || !d || !reviewing) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      const same = verdict[1] === true ? d.best && d.status === "keep" || d.group === null : verdict[0] === d.status;
-      if (!same) void overrideDecision(d, verdict[0], verdict[1], onCullChanges).catch((err) => setError(String(err)));
+      if (!(d.best && d.status === "keep" || d.group === null)) void overrideDecision(d, "keep", true, onCullChanges).catch((err) => setError(String(err)));
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);

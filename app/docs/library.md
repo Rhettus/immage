@@ -1456,7 +1456,7 @@ set's header and a rejects line, which Space or Enter opens or folds (Left
 folds and Right opens); Home and End go to the first and last photo. **]** and
 **[** go to the next and previous set (its Best frame), and **Shift+]** and
 **Shift+[** to the next and previous section. Shift-click ranges follow what
-you see, and skip folded rejects. The letter keys (A, D, B, T, E, N, U, V, C) work
+you see, and skip folded rejects. The letter keys (P, X, B, E, N, U, V, C) work
 on keyboards whose letters are not Latin, such as Russian or Greek, by the
 physical key. An edit made while another is still being saved waits its turn.
 
@@ -1465,7 +1465,7 @@ photos selected) opens all the frames of the set side by side: two to four in a
 row, five to eight in two rows, and for a larger set the first eight (Best
 first) with **Show all**. The wheel zooms every frame together, dragging pans
 them together and **0** fits them. Click a frame or press **1** to **8** to pick
-it, the arrow keys to move, then **Y** or **A** keeps it, **N** or **D** rejects it and **B**
+it, the arrow keys to move, then **P** keeps it, **X** rejects it (or keeps it again) and **B**
 makes it the best of its set (also the buttons under each frame); the grid under
 the dialog follows. Each decision is one change of yours that Undo takes back,
 and a frame you changed carries the blue **You** tag. **Esc** closes it and returns to the set's button.
@@ -1485,8 +1485,8 @@ the grid allows shows the frame at the cursor inside its ring (gold only for the
 Best frame), with one three-way control, **Reject | Keep | Best**, a big
 **Confirm, next set**, and **More**. The set's frames are under it, each with a
 ring for its decision (green keep, red reject, gold best), and a line of keys:
-left and right step through the frames and stop at the ends, A keeps, D rejects,
-B makes best, Ctrl+Enter confirms, a right-click on a frame has everything
+left and right step through the frames and stop at the ends, P keeps, X rejects or
+keeps again, B makes best, Ctrl+Enter confirms, a right-click on a frame has everything
 else. **Confirm, next set** marks the set reviewed and opens the next one still
 to review (it wraps round, and says when every set is reviewed).
 
@@ -1501,8 +1501,10 @@ change, Pick up, Confirm, Back to review, Undo, Redo and the list of keys.
 
 You can change:
 
-- **Keep, reject or make best.** A, D and B on the frame, or on the selection
-  (the right-click menu and the buttons do the same). **T** flips keep and reject.
+- **Keep, reject or make best.** **P** (keep), **X** (reject, or keep again if it is
+  rejected) and **B** on the frame, or on the selection (the right-click menu and
+  the buttons do the same). These change Auto Cull's suggestion, not the photo's
+  Pick or Reject flag.
   Making a frame best turns the old best into a keeper. Rejecting the best
   promotes the sharpest remaining keeper and says so; if no keeper is left, the
   set has no best ("No keeper") and Apply warns about it.
@@ -1547,14 +1549,16 @@ By set, **Remove from set**, **Move to a set...** and **Pick up**. The photo
 moves to where its new verdict puts it, and the selection goes to the next photo
 in its row. In the culling preview of a set, the arrows stay inside the set (its
 rejects included, folded or not), the count reads "Set 7 · 3/5", **]** and
-**[** go to the next and previous set, and **Y**, **N** and **B** keep,
-reject and make best (K is keywords there, as in the grid).
+**[** go to the next and previous set, **P** keeps, **X** rejects or keeps
+again and **B** makes best (K is keywords there, as in the grid). A rating from
+1 to 5 also keeps a photo the cull had rejected.
 
 Open a photo in the culling preview (**F**) to see a panel beside it: the
 verdict, why, and an **Outline the softest area** switch that draws the
 softest part over the photo. **Keep**, **Reject** and **Make best** overrule
-the plan for that photo; Make best needs a photo in a set. P (Pick) and X
-(Reject) keep their usual meaning there.
+the plan for that photo; Make best needs a photo in a set. While a review is shown,
+P and X do the same as Keep and Reject (X toggles) instead of setting the photo's
+Pick and Reject flags.
 
 **Apply and Undo.** The footer of the card stays in view while the list
 scrolls. Its status line says what Apply will do, then what it did. When you

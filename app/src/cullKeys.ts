@@ -4,8 +4,9 @@
 // The keys of reviewing an Auto Cull by set, as one pure function so a node test can run it: given a key
 // event and where the keyboard is, which review action it is, or null when it is not ours. The page
 // (useCullKeys.ts) consumes only the keys this returns an action for, so every other key reaches the app's
-// own handlers untouched. Tab, plain Enter and the letters the app already uses (P, X, F, K, Y, I, L, G, W, O, H,
-// S, J, M, R, Q, Z, the digits, Delete and Backspace) are never ours, nor is any Alt chord.
+// own handlers untouched. Tab, plain Enter and the letters the app already uses (F, K, Y, I, L, G, W, O, H, S, J, M,
+// R, Q, Z, A, D, T, the digits, Delete and Backspace) are never ours, nor is any Alt chord. P and X are the exception: in
+// the By-set area they act on the cull's decision, as everywhere else they pick and reject.
 // The table is BUILD-SPEC section 4; verify/cull-keys.test.mjs fails when the app grows a key that collides.
 
 export type CullKey =
@@ -35,7 +36,9 @@ export type KeyCtx = {
 };
 
 const PLAIN: Record<string, CullKey> = {
-  a: "keep", d: "reject", b: "best", t: "flip", e: "remove", v: "moveMenu", c: "compare", u: "mergeNext",
+  // P and X are the app's own pick and reject keys: in a review they decide the cull's proposal instead (keep; flip
+  // between keep and reject), so the library's flag does not change. B is the only letter Auto Cull adds for deciding
+  p: "keep", x: "flip", b: "best", e: "remove", v: "moveMenu", c: "compare", u: "mergeNext",
 };
 
 // the keys the page runs itself rather than leaving to a handler that already exists: the next and previous set and
@@ -47,7 +50,7 @@ export const OWN: ReadonlySet<CullKey> = new Set<CullKey>([
 ]);
 
 // The letter a key stands for. On a layout whose letters are not Latin (Russian, Greek, Hebrew) `key` is the local
-// letter, so A, D, B, T, E, N, U, V and C would never match: the physical key (`code`, KeyA) says which it is.
+// letter, so B, E, N, U, V, X, P and C would never match: the physical key (`code`, KeyA) says which it is.
 // A Latin key, or a symbol, is read as typed, so AZERTY and Dvorak keep their own letters
 export function letterOf(e: Pick<KeyEvent, "key" | "code">): string {
   if (e.key.length === 1 && /^\p{L}$/u.test(e.key) && !/^[a-z]$/i.test(e.key)) {
@@ -118,11 +121,11 @@ export function frameStep(e: Pick<KeyEvent, "key" | "ctrlKey" | "metaKey" | "alt
   return null;
 }
 
-// Compare's keys: Y or A keep, N or D reject, B makes best; digits and arrows, 0 and Esc are the dialog's own
-export function compareKey(e: Pick<KeyEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): "keep" | "reject" | "best" | null {
+// Compare's keys: P keeps, X toggles reject and keep, B makes best; digits and arrows, 0 and Esc are the dialog's own
+export function compareKey(e: Pick<KeyEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): "keep" | "toggle" | "best" | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   const k = letterOf(e);
-  return k === "y" || k === "a" ? "keep" : k === "n" || k === "d" ? "reject" : k === "b" ? "best" : null;
+  return k === "p" ? "keep" : k === "x" ? "toggle" : k === "b" ? "best" : null;
 }
 
 // the cheat sheet, one row per key: [keys as written on a Mac, locale key of its meaning]; the page
@@ -133,7 +136,7 @@ export const KEY_SHEET: readonly (readonly [string, readonly KeyRow[]])[] = [
     ["← →", "cull.keys.rowLeftRight"], ["Home End", "cull.keys.rowHomeEnd"], ["↑ ↓", "cull.keys.rowUpDown"],
     ["] [", "cull.keys.rowSkip"], ["C", "cull.keys.rowCompare"]]],
   ["cull.keys.decide", [
-    ["A", "cull.keys.rowKeep"], ["D", "cull.keys.rowReject"], ["B", "cull.keys.rowBest"], ["T", "cull.keys.rowFlip"]]],
+    ["P", "cull.keys.rowKeep"], ["X", "cull.keys.rowFlip"], ["B", "cull.keys.rowBest"]]],
   ["cull.keys.select", [
     ["Space", "cull.keys.rowSpace"], ["⇧← ⇧→", "cull.keys.rowExtend"], ["Esc", "cull.keys.rowEsc"]]],
   ["cull.keys.frames", [
