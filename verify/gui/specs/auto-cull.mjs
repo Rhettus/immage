@@ -403,6 +403,12 @@ export async function autoCull(t) {
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane').length), 2, 'the lightbox stays open under the menu');
   await closeLightbox(t, 'Set review');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-viewer').length), 0, 'the grid has no inline set viewer');
+  assert((await allTiles(t)).every(x => !x.rejectedFlag), 'the set review changed no library flags');
+  // in Folder order, a double-click on a photo of the review opens it in the lightbox, not the editor
+  const again = await tile(t, rejectName);
+  await click(t, `.filmstrip.grid .thumb[data-imgid="${again.id}"]`, 2);
+  await until(() => t.driver.observe(lightboxName).then(n => n?.startsWith(rejectName + '.')), 'a double-click opens the photo in the lightbox');
+  await closeLightbox(t, 'Double-click');
   // By set: the set's name opens it in Compare, its best on the left
   const bySet = '.cull-card .cull-view [data-view="set"]';
   await click(t, bySet);
@@ -413,12 +419,6 @@ export async function autoCull(t) {
   assert.equal((await panesLoaded(t, 'Set name'))[0].tag, 'Best of set', 'the set name opens on its best');
   await t.evidence('auto-cull-h-set-name');
   await closeLightbox(t, 'Set name');
-  // a double-click on a photo of the review opens it in the lightbox, not the editor
-  const again = await tile(t, rejectName);
-  await click(t, `.filmstrip.grid .thumb[data-imgid="${again.id}"]`, 2);
-  await until(() => t.driver.observe(lightboxName).then(n => n?.startsWith(rejectName + '.')), 'a double-click opens the photo in the lightbox');
-  await closeLightbox(t, 'Double-click');
-  assert((await allTiles(t)).every(x => !x.rejectedFlag), 'the set review changed no library flags');
 
   // i. Reset again
   await reset(t, { expectConfirm: false, label: 'Reset 2' });
