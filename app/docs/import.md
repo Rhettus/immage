@@ -18,17 +18,19 @@ the current card or folder so newly added photos and thumbnails appear.
 
 ## 1. Choose a source
 
-- Click a card to import its DCIM folder, or click one folder in its
-  tree. A card opens with its camera folders (such as `100OMSYS`) showing;
-  **▸** opens or closes a folder.
-- On Linux with GVfs/gPhoto2, connect and turn on a supported USB camera.
-  Immage mounts it automatically and lists it by its readable name (when
-  available), complete with card space (used/total) when reported by the camera.
-  Select it to browse its photos, or use **▸** to browse individual folders.
+- Click a card to import its DCIM folder, or click **▸** to expand its
+  folder tree and pick individual folders (such as `100OMSYS`). Cards and
+  cameras start with their folder tree collapsed by default.
+- On Linux, connect and turn on a supported USB camera. Immage mounts
+  GVfs/gPhoto2 cameras automatically and shows both GVfs/gPhoto2 cameras and
+  USB mass-storage cameras (such as Panasonic Lumix) with their readable camera
+  name and a camera icon instead of a raw device path like `/dev/sdb1`, complete
+  with card space (used/total) when reported. Select the camera to browse its
+  photos, or click **▸** to browse individual folders.
 - **Choose folder…** imports from any accessible folder.
-- **Include subfolders**, **Skip _Rejected folders** and **Include videos**
-  narrow what is shown. If you cull in FastRawViewer first, pick its
-  `_Selected` folder.
+- **Include subfolders** (on by default), **Skip _Rejected folders** and
+  **Include videos** narrow what is shown. If you cull in FastRawViewer first,
+  pick its `_Selected` folder.
 
 When **Include videos** is on, the importer copies videos into the destination
 folder. Play and cull the copied clips in the Library grid after import.
@@ -73,19 +75,25 @@ Immich set up, ones already on the server are marked **In Immich**.
   import directly to it.
 - The folder template sorts photos into dated folders. The default makes
   `2026/October`. Tokens include `{YYYY}`, `{MMMM}`, `{MM}`, `{DD}`,
-  `{camera}` and `{original}`; a `/` makes a subfolder.
+  `{make}`, `{camera}`, `{lens}`, `{focal_length}`, `{aperture}`, `{speed}`,
+  and `{original}`; a `/` makes a subfolder.
 - A file name template can rename the files. A RAW and its JPEG get the
-  same name. Type `{` in either template field to see tokens. Keep typing to
-  filter the suggestions, use the arrow keys to move through them, and
-  press Enter or Tab to insert one.
+  same name. Type `{` in either template field to see tokens along with a
+  short description beside each suggestion (including format examples for
+  `{datecaptured}` and `{timecaptured}`). Keep typing to filter the
+  suggestions, use the arrow keys to move through them, and press Enter or Tab
+  to insert one.
 - You can use the Export names `{filename}`, `{year}`, `{month}`, `{day}`,
-  `{datecaptured}`, `{timecaptured}`, and trailing-digit tokens `{999}` and
-  `{9999}` (which keep the last 3 or 4 digits from the original filename, e.g.,
+  `{datecaptured}`, `{timecaptured}`, EXIF tokens (`{lens}`, `{focal_length}`,
+  `{aperture}`, `{speed}`), and trailing-digit tokens `{999}` and `{9999}`
+  (which keep the last 3 or 4 digits from the original filename, e.g.,
   `IMG_1234.CR2` gives `1234` or `234`, so `{datecaptured:YYMMDD}_{9999}`
-  produces `261205_1234`). Both tokens appear in `{` autocomplete. The capture
-  date defaults to `YYYY-MM-DD` and the capture time to `HHmmss`. Set a format
-  inside a token with a pattern like `{datecaptured:YYYYMMDD}`. In Import,
-  `{seq}` starts at `0001` for each batch and follows capture order.
+  produces `261205_1234`). All of these appear in `{` autocomplete. The
+  capture date defaults to `YYYY-MM-DD` and the capture time to `HHmmss`. Set
+  a format inside a token with a pattern like `{datecaptured:YYYYMMDD}`. For
+  numbering, `{seq}` starts at `0001` for each batch in capture order, while
+  `{counter}` keeps a continuous sequence across imports from `0001` to `9999`
+  before wrapping back to `0001`.
 - **Paranoid verification** (on by default) reads the card a second time
   to check it.
 

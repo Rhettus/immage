@@ -23,7 +23,7 @@ index a542d56..e328d2b 100644
    "allow-set-dedupe-config",
    "allow-rebuild-dest-index",
 diff --git i/src-tauri/plugin/src/catalog.rs w/src-tauri/plugin/src/catalog.rs
-index 9000fe0..56e1e7c 100644
+index 9000fe0..878f3a1 100644
 --- i/src-tauri/plugin/src/catalog.rs
 +++ w/src-tauri/plugin/src/catalog.rs
 @@ -37,8 +37,49 @@ pub(crate) struct MatchKey<'a> {
@@ -100,7 +100,32 @@ index 9000fe0..56e1e7c 100644
  CREATE TABLE IF NOT EXISTS dest_files (
      path TEXT PRIMARY KEY,
      root TEXT NOT NULL,
-@@ -256,6 +314,85 @@ impl Catalog {
+@@ -141,6 +199,24 @@ impl Catalog {
+         Ok(())
+     }
+ 
++    pub fn next_counter(&self) -> rusqlite::Result<u32> {
++        let raw: Option<String> = self
++            .conn
++            .lock()
++            .query_row("SELECT value FROM settings WHERE key = 'import_counter'", [], |r| r.get(0))
++            .optional()?;
++        Ok(raw
++            .and_then(|s| s.trim().parse::<u32>().ok())
++            .filter(|&n| n >= 1)
++            .map(|n| ((n - 1) % 9999) + 1)
++            .unwrap_or(1))
++    }
++
++    pub fn set_next_counter(&self, next: u32) -> rusqlite::Result<()> {
++        let normalized = if next == 0 { 1 } else { ((next - 1) % 9999) + 1 };
++        self.set_setting("import_counter", &normalized.to_string())
++    }
++
+     // ---- imported -------------------------------------------------------
+ 
+     pub fn imported_by_name_size(&self, name: &str, size: u64) -> Vec<ImportedRow> {
+@@ -256,6 +332,85 @@ impl Catalog {
          stmt.query_row([path], Self::dest_row).optional().ok().flatten()
      }
  
@@ -186,7 +211,7 @@ index 9000fe0..56e1e7c 100644
      /// Group indexed lookups under one short connection lease. Output stays
      /// positional, including misses and repeated names on the card.
      pub(crate) fn local_matches(&self, root: Option<&str>, keys: &[MatchKey<'_>]) -> Vec<LocalMatches> {
-@@ -270,7 +407,22 @@ impl Catalog {
+@@ -270,7 +425,22 @@ impl Catalog {
                  })
                  .collect();
              let planned = key.planned.as_deref().and_then(|path| Self::dest_by_path_on(&conn, path));
@@ -210,7 +235,7 @@ index 9000fe0..56e1e7c 100644
          }).collect()
      }
  
-@@ -425,4 +577,34 @@ mod tests {
+@@ -425,4 +595,55 @@ mod tests {
          c.item_update(a, "done", None, Some("h"), None);
          assert_eq!(c.interrupted_items(), vec![(b, "/lib/.b.importing".to_string())]);
      }
@@ -244,9 +269,30 @@ index 9000fe0..56e1e7c 100644
 +        let matches = c.local_matches(None, &[MatchKey { name: "P1.ORF", size: 123, planned: None }]);
 +        assert!(matches[0].manual_files.is_empty());
 +    }
++
++    #[test]
++    fn import_counter_persists_and_normalizes() {
++        let c = Catalog::open_in_memory().unwrap();
++        assert_eq!(c.next_counter().unwrap(), 1);
++
++        c.set_next_counter(42).unwrap();
++        assert_eq!(c.next_counter().unwrap(), 42);
++
++        c.set_next_counter(9999).unwrap();
++        assert_eq!(c.next_counter().unwrap(), 9999);
++
++        c.set_next_counter(10000).unwrap();
++        assert_eq!(c.next_counter().unwrap(), 1);
++
++        c.set_next_counter(0).unwrap();
++        assert_eq!(c.next_counter().unwrap(), 1);
++
++        c.set_setting("import_counter", "not-a-number").unwrap();
++        assert_eq!(c.next_counter().unwrap(), 1);
++    }
  }
 diff --git i/src-tauri/plugin/src/dedupe.rs w/src-tauri/plugin/src/dedupe.rs
-index 1c0e423..78d7c88 100644
+index 1c0e423..ad87b14 100644
 --- i/src-tauri/plugin/src/dedupe.rs
 +++ w/src-tauri/plugin/src/dedupe.rs
 @@ -16,7 +16,7 @@ use std::time::{Duration, UNIX_EPOCH};
@@ -275,7 +321,19 @@ index 1c0e423..78d7c88 100644
  }
  
  pub struct VerifyJob {
-@@ -173,7 +183,7 @@ impl Deduper {
+@@ -150,6 +160,11 @@ impl Deduper {
+                 model: metas[0].model.as_deref(),
+                 original: &item.files[0].stem,
+                 seq: 1,
++                counter: 1,
++                lens: metas[0].lens.as_deref(),
++                focal_length: metas[0].focal_length.as_deref(),
++                aperture: metas[0].aperture.as_deref(),
++                shutter_speed: metas[0].shutter_speed.as_deref(),
+             }));
+             keys.extend(item.files.iter().map(|file| MatchKey {
+                 name: &file.name,
+@@ -173,7 +188,7 @@ impl Deduper {
          }
      }
  
@@ -284,7 +342,7 @@ index 1c0e423..78d7c88 100644
          let mut jobs = Vec::new();
          let mut immich_jobs = Vec::new();
          let new_status = self.new_status(s);
-@@ -182,18 +192,24 @@ impl Deduper {
+@@ -182,18 +197,24 @@ impl Deduper {
              if st.eval_gen != eval_gen {
                  return; // a newer evaluation is running
              }
@@ -317,7 +375,7 @@ index 1c0e423..78d7c88 100644
                  }
              }
          }
-@@ -206,8 +222,11 @@ impl Deduper {
+@@ -206,8 +227,11 @@ impl Deduper {
          s.mark_dirty(idx as u32);
      }
  
@@ -331,7 +389,7 @@ index 1c0e423..78d7c88 100644
          let mut rows = matches.same_name;
          for (row, dest) in matches.imported {
              let other = PhotoMeta {
-@@ -234,7 +253,7 @@ impl Deduper {
+@@ -234,7 +258,7 @@ impl Deduper {
                  cands.push(Candidate::Dest(row));
              }
          }
@@ -340,7 +398,7 @@ index 1c0e423..78d7c88 100644
      }
  
      pub fn evaluate_all(&self, s: &Arc<Session>) {
-@@ -284,6 +303,7 @@ impl Deduper {
+@@ -284,6 +308,7 @@ impl Deduper {
              Some(h) => h,
              None => {
                  let check_immich = self.immich.read().is_some();
@@ -348,7 +406,7 @@ index 1c0e423..78d7c88 100644
                  let hash = if check_immich {
                      readonly::hash_file_both(&f.path, false).map(|(h, sha1, n)| (h, Some(sha1), n))
                  } else {
-@@ -291,8 +311,10 @@ impl Deduper {
+@@ -291,8 +316,10 @@ impl Deduper {
                  };
                  match hash {
                      Ok((h, sha1, n)) if n == f.size => {
@@ -359,7 +417,7 @@ index 1c0e423..78d7c88 100644
                          if sha1.is_some() {
                              st.files[job.file].sha1 = sha1;
                          }
-@@ -306,9 +328,14 @@ impl Deduper {
+@@ -306,9 +333,14 @@ impl Deduper {
                  }
              }
          };
@@ -374,7 +432,19 @@ index 1c0e423..78d7c88 100644
                  Candidate::Dest(row) => {
                      // A current hash settles the comparison without opening the library file.
                      // On a cache miss, cheap EXIF rejection can avoid hashing a different shot.
-@@ -507,12 +534,15 @@ impl Deduper {
+@@ -382,6 +414,11 @@ impl Deduper {
+             model: meta.model.as_deref(),
+             original: &it.files[0].stem,
+             seq: 1,
++            counter: 1,
++            lens: meta.lens.as_deref(),
++            focal_length: meta.focal_length.as_deref(),
++            aperture: meta.aperture.as_deref(),
++            shutter_speed: meta.shutter_speed.as_deref(),
+         };
+         let rel = template::plan(&cfg.folder_tpl, &cfg.name_tpl, &ctx, &it.files[file].ext);
+         Some(rel.to_string_lossy().replace('\\', "/"))
+@@ -507,12 +544,15 @@ impl Deduper {
                  if let Some(h) = s.state[j.item].lock().files[j.file].sha1.clone() {
                      return Some(h);
                  }
@@ -390,7 +460,7 @@ index 1c0e423..78d7c88 100644
                  st.files[j.file].sha1 = Some(sha1.clone());
                  Some(sha1)
              };
-@@ -584,6 +614,83 @@ mod tests {
+@@ -584,6 +624,83 @@ mod tests {
          panic!("did not settle");
      }
  
@@ -475,10 +545,40 @@ index 1c0e423..78d7c88 100644
      /// and only when their content really matches.
      #[test]
 diff --git i/src-tauri/plugin/src/import.rs w/src-tauri/plugin/src/import.rs
-index 6c2fc3d..217915d 100644
+index 6c2fc3d..ec8d0bb 100644
 --- i/src-tauri/plugin/src/import.rs
 +++ w/src-tauri/plugin/src/import.rs
-@@ -431,7 +431,11 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+@@ -396,10 +396,12 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+         }
+     };
+ 
+-    // Order by capture date so {seq} counts in shooting order.
++    // Order by capture date so {seq} and {counter} count in shooting order.
+     let mut ids: Vec<u32> = opts.item_ids.iter().copied().filter(|&i| (i as usize) < s.items.len()).collect();
+     ids.sort_by_key(|&i| (s.item_date(i), i));
+ 
++    let start_counter = catalog.next_counter().unwrap_or(1);
++
+     struct Planned {
+         item: u32,
+         file: usize,
+@@ -422,16 +424,26 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+             }
+             continue;
+         };
++        let seq = n as u32 + 1;
+         let ctx = template::Ctx {
+             date,
+             make: primary_meta.make.as_deref(),
+             model: primary_meta.model.as_deref(),
+             original: &item.files[0].stem,
+-            seq: n as u32 + 1,
++            seq,
++            counter: template::advance_counter(start_counter, seq - 1),
++            lens: primary_meta.lens.as_deref(),
++            focal_length: primary_meta.focal_length.as_deref(),
++            aperture: primary_meta.aperture.as_deref(),
++            shutter_speed: primary_meta.shutter_speed.as_deref(),
          };
          for (fi, f) in item.files.iter().enumerate() {
              let fs = &st.files[fi];
@@ -491,8 +591,144 @@ index 6c2fc3d..217915d 100644
              work.push(Planned {
                  item: id,
                  file: fi,
+@@ -449,6 +461,7 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+     let files_done = AtomicU64::new(0);
+     let next = AtomicU64::new(0);
+     let summary = Mutex::new(Summary::default());
++    let imported_items = Mutex::new(std::collections::HashSet::<u32>::new());
+     let last_emit = Mutex::new(Instant::now());
+ 
+     let emit_progress = |force: bool, current: &str| {
+@@ -496,7 +509,10 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+                 {
+                     let mut sm = summary.lock();
+                     match &outcome {
+-                        Outcome::Imported { .. } => sm.imported += 1,
++                        Outcome::Imported { .. } => {
++                            sm.imported += 1;
++                            imported_items.lock().insert(w.item);
++                        }
+                         Outcome::AlreadyPresent { .. } => sm.already_present += 1,
+                         Outcome::Skipped { .. } => sm.skipped += 1,
+                         Outcome::Failed { .. } => {
+@@ -524,6 +540,14 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+         session_id,
+         if sm.cancelled { "cancelled" } else if sm.failed > 0 { "failed" } else { "done" },
+     );
++    let imported_items = imported_items.into_inner().len() as u32;
++    if imported_items > 0
++        && (template::uses_counter(&opts.folder_tpl) || template::uses_counter(&opts.name_tpl))
++    {
++        if let Err(e) = catalog.set_next_counter(template::advance_counter(start_counter, imported_items)) {
++            eprintln!("Failed to persist import counter: {e}");
++        }
++    }
+     sm
+ }
+ 
+@@ -675,4 +699,100 @@ mod tests {
+         assert!(other.exists());
+         assert!(c.interrupted_items().is_empty());
+     }
++
++    #[test]
++    fn persistent_counter_across_imports_and_wraparound() {
++        use crate::metadata::parse_exif_datetime;
++        use crate::scan::Session;
++
++        let d = tempfile::tempdir().unwrap();
++        let (card, lib) = (d.path().join("card"), d.path().join("lib"));
++        fs::create_dir_all(&card).unwrap();
++        fs::create_dir_all(&lib).unwrap();
++        let c = Arc::new(Catalog::open_in_memory().unwrap());
++
++        let make_session = |files: Vec<(&str, &[u8], &str)>| {
++            let groups: Vec<Vec<SourceFile>> = files
++                .iter()
++                .map(|(name, bytes, _)| vec![source(&card, name, bytes)])
++                .collect();
++            let s = Session::new("card".into(), card.clone(), groups, Arc::new(|_, _| {}));
++            for (idx, (_, _, ts)) in files.iter().enumerate() {
++                let mut st = s.state[idx].lock();
++                st.files[0].meta = Some(PhotoMeta {
++                    capture: parse_exif_datetime(ts),
++                    ..Default::default()
++                });
++                st.meta_done = true;
++            }
++            s
++        };
++
++        // First import: 0001 and 0002.
++        let s1 = make_session(vec![
++            ("A.ORF", b"photo-a", "2026:10:05 10:00:01"),
++            ("B.ORF", b"photo-b", "2026:10:05 10:00:02"),
++        ]);
++        let sum1 = run(
++            c.clone(),
++            s1,
++            ImportOpts {
++                dest_root: lib.to_string_lossy().into(),
++                folder_tpl: String::new(),
++                name_tpl: "shot_{counter}".into(),
++                item_ids: vec![0, 1],
++                paranoid: false,
++            },
++            Arc::new(AtomicBool::new(false)),
++        );
++        assert_eq!(sum1.imported, 2);
++        assert!(lib.join("shot_0001.ORF").exists());
++        assert!(lib.join("shot_0002.ORF").exists());
++        assert_eq!(c.next_counter().unwrap(), 3);
++
++        // Second import: continues at 0003 and 0004.
++        let s2 = make_session(vec![
++            ("C.ORF", b"photo-c", "2026:10:05 10:00:03"),
++            ("D.ORF", b"photo-d", "2026:10:05 10:00:04"),
++        ]);
++        let sum2 = run(
++            c.clone(),
++            s2,
++            ImportOpts {
++                dest_root: lib.to_string_lossy().into(),
++                folder_tpl: String::new(),
++                name_tpl: "shot_{counter}".into(),
++                item_ids: vec![0, 1],
++                paranoid: false,
++            },
++            Arc::new(AtomicBool::new(false)),
++        );
++        assert_eq!(sum2.imported, 2);
++        assert!(lib.join("shot_0003.ORF").exists());
++        assert!(lib.join("shot_0004.ORF").exists());
++        assert_eq!(c.next_counter().unwrap(), 5);
++
++        // Wraparound from 9999 -> 0001 on the second photo.
++        c.set_next_counter(9999).unwrap();
++        let s3 = make_session(vec![
++            ("E.ORF", b"photo-e", "2026:10:05 10:00:05"),
++            ("F.ORF", b"photo-f", "2026:10:05 10:00:06"),
++        ]);
++        let sum3 = run(
++            c.clone(),
++            s3,
++            ImportOpts {
++                dest_root: lib.to_string_lossy().into(),
++                folder_tpl: String::new(),
++                name_tpl: "shot_{counter}".into(),
++                item_ids: vec![0, 1],
++                paranoid: false,
++            },
++            Arc::new(AtomicBool::new(false)),
++        );
++        assert_eq!(sum3.imported, 2);
++        assert!(lib.join("shot_9999.ORF").exists());
++        assert!(lib.join("shot_0001.ORF").exists());
++        assert_eq!(c.next_counter().unwrap(), 2);
++    }
+ }
 diff --git i/src-tauri/plugin/src/lib.rs w/src-tauri/plugin/src/lib.rs
-index 37f2d15..e45c770 100644
+index 37f2d15..95b415e 100644
 --- i/src-tauri/plugin/src/lib.rs
 +++ w/src-tauri/plugin/src/lib.rs
 @@ -41,6 +41,10 @@ pub struct AppState {
@@ -538,6 +774,15 @@ index 37f2d15..e45c770 100644
  }
  
  #[tauri::command]
+@@ -117,7 +131,7 @@ async fn scan_source(
+     } else {
+         (
+             vec![picked.clone()],
+-            scan::WalkOpts { recursive: include_subfolders.unwrap_or(false), skip_rejected, include_videos },
++            scan::WalkOpts { recursive: include_subfolders.unwrap_or(true), skip_rejected, include_videos },
+         )
+     };
+     let root = roots[0].clone();
 @@ -162,6 +176,65 @@ fn set_visible(state: State<'_, AppState>, gen: u64, start: usize, end: usize) {
      }
  }
@@ -604,7 +849,32 @@ index 37f2d15..e45c770 100644
  #[tauri::command]
  fn get_settings(state: State<'_, AppState>) -> Option<serde_json::Value> {
      state.catalog.get_setting("ui").and_then(|s| serde_json::from_str(&s).ok())
-@@ -576,9 +649,8 @@ fn cancel_import(state: State<'_, AppState>) {
+@@ -311,7 +384,23 @@ fn example_path(state: State<'_, AppState>, folder_tpl: String, name_tpl: String
+     let (date, meta, stem, ext) = picked.unwrap_or_else(|| {
+         (chrono::Local::now().naive_local(), Default::default(), "P1010001".into(), "ORF".into())
+     });
+-    let ctx = template::Ctx { date, make: meta.make.as_deref(), model: meta.model.as_deref(), original: &stem, seq: 1 };
++    let counter = state.catalog.next_counter().unwrap_or(1);
++    let lens = if from_item { meta.lens.as_deref() } else { Some("M.Zuiko 12-40mm F2.8") };
++    let focal_length = if from_item { meta.focal_length.as_deref() } else { Some("50mm") };
++    let aperture = if from_item { meta.aperture.as_deref() } else { Some("f2.8") };
++    let shutter_speed = if from_item { meta.shutter_speed.as_deref() } else { Some("1-250s") };
++    let ctx = template::Ctx {
++        date,
++        make: meta.make.as_deref(),
++        model: meta.model.as_deref(),
++        original: &stem,
++        seq: 1,
++        counter,
++        lens,
++        focal_length,
++        aperture,
++        shutter_speed,
++    };
+     Example { path: template::plan(&folder_tpl, &name_tpl, &ctx, &ext).to_string_lossy().to_string(), from_item }
+ }
+ 
+@@ -576,9 +665,8 @@ fn cancel_import(state: State<'_, AppState>) {
      }
  }
  
@@ -615,7 +885,7 @@ index 37f2d15..e45c770 100644
          loop {
              std::thread::sleep(Duration::from_secs(2));
              let now = volumes::list();
-@@ -665,6 +737,9 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
+@@ -665,6 +753,9 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
                  dest_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
                  import_cancel: Mutex::new(None),
                  watching: AtomicBool::new(false),
@@ -625,7 +895,7 @@ index 37f2d15..e45c770 100644
              });
              Ok(())
          })
-@@ -681,6 +756,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
+@@ -681,6 +772,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
              close_source,
              set_visible,
              get_settings,
@@ -633,6 +903,175 @@ index 37f2d15..e45c770 100644
              save_settings,
              set_dedupe_config,
              rebuild_dest_index,
+diff --git i/src-tauri/plugin/src/metadata.rs w/src-tauri/plugin/src/metadata.rs
+index e958da0..c9a1b43 100644
+--- i/src-tauri/plugin/src/metadata.rs
++++ w/src-tauri/plugin/src/metadata.rs
+@@ -71,6 +71,10 @@ pub struct PhotoMeta {
+     pub serial: Option<String>,
+     pub image_number: Option<u32>,
+     pub orientation: Option<u16>,
++    pub lens: Option<String>,
++    pub focal_length: Option<String>,
++    pub aperture: Option<String>,
++    pub shutter_speed: Option<String>,
+     /// Videos only.
+     pub duration_secs: Option<f64>,
+     pub width: Option<u32>,
+@@ -109,6 +113,48 @@ fn non_empty(s: &str) -> Option<String> {
+     (!t.is_empty()).then(|| t.to_string())
+ }
+ 
++/// Format focal length as filename-safe string (e.g. `50mm`, `24.5mm`).
++pub fn format_focal_length(mm: f64) -> Option<String> {
++    if !(mm > 0.0 && mm.is_finite()) {
++        return None;
++    }
++    if (mm - mm.round()).abs() < 0.05 {
++        Some(format!("{:.0}mm", mm.round()))
++    } else {
++        Some(format!("{mm:.1}mm"))
++    }
++}
++
++/// Format aperture as filename-safe string (e.g. `f8`, `f2.8`).
++pub fn format_aperture(fnum: f64) -> Option<String> {
++    if !(fnum > 0.0 && fnum.is_finite()) {
++        return None;
++    }
++    let s = format!("{fnum:.1}");
++    let s = s.strip_suffix(".0").unwrap_or(&s);
++    Some(format!("f{s}"))
++}
++
++/// Format shutter speed as filename-safe string (e.g. `1-250s`, `2s`, `1.5s`).
++pub fn format_shutter_speed(num: u32, den: u32) -> Option<String> {
++    if num == 0 || den == 0 {
++        return None;
++    }
++    if num < den {
++        let denom = (den as f64 / num as f64).round().max(1.0) as u32;
++        Some(format!("1-{denom}s"))
++    } else {
++        let secs = num as f64 / den as f64;
++        if (secs - secs.round()).abs() < 0.05 {
++            Some(format!("{}s", secs.round() as u32))
++        } else {
++            let s = format!("{secs:.1}");
++            let s = s.strip_suffix(".0").unwrap_or(&s);
++            Some(format!("{s}s"))
++        }
++    }
++}
++
+ /// Read metadata from a buffer holding (a prefix of) the file.
+ pub fn read_meta(buf: &[u8], kind: Kind) -> PhotoMeta {
+     let mut meta = PhotoMeta::default();
+@@ -117,15 +163,24 @@ pub fn read_meta(buf: &[u8], kind: Kind) -> PhotoMeta {
+             meta = m;
+         }
+     }
+-    if meta.capture.is_none() {
++    if meta.capture.is_none()
++        || meta.lens.is_none()
++        || meta.focal_length.is_none()
++        || meta.aperture.is_none()
++        || meta.shutter_speed.is_none()
++    {
+         if let Some(m) = read_kamadak(buf) {
+-            // Keep any identity fields rawler already found.
+-            meta.capture = m.capture;
++            // Keep any fields rawler already found.
++            meta.capture = meta.capture.or(m.capture);
+             meta.make = meta.make.or(m.make);
+             meta.model = meta.model.or(m.model);
+             meta.serial = meta.serial.or(m.serial);
+             meta.image_number = meta.image_number.or(m.image_number);
+             meta.orientation = meta.orientation.or(m.orientation);
++            meta.lens = meta.lens.or(m.lens);
++            meta.focal_length = meta.focal_length.or(m.focal_length);
++            meta.aperture = meta.aperture.or(m.aperture);
++            meta.shutter_speed = meta.shutter_speed.or(m.shutter_speed);
+         }
+     }
+     meta
+@@ -151,6 +206,18 @@ fn read_rawler(buf: &[u8]) -> Option<PhotoMeta> {
+             serial: e.serial_number.as_deref().and_then(non_empty),
+             image_number: e.image_number,
+             orientation: e.orientation,
++            lens: e.lens_model.as_deref().and_then(non_empty),
++            focal_length: e
++                .focal_length
++                .filter(|r| r.d > 0)
++                .and_then(|r| format_focal_length(r.n as f64 / r.d as f64)),
++            aperture: e
++                .fnumber
++                .filter(|r| r.d > 0)
++                .and_then(|r| format_aperture(r.n as f64 / r.d as f64)),
++            shutter_speed: e
++                .exposure_time
++                .and_then(|r| format_shutter_speed(r.n, r.d)),
+             ..Default::default()
+         })
+     }))
+@@ -173,6 +240,12 @@ fn read_kamadak(buf: &[u8]) -> Option<PhotoMeta> {
+         }
+     };
+     let uint = |tag: Tag| ex.get_field(tag, In::PRIMARY).and_then(|f| f.value.get_uint(0));
++    let rational = |tag: Tag| -> Option<(u32, u32)> {
++        match &ex.get_field(tag, In::PRIMARY)?.value {
++            Value::Rational(v) => v.first().map(|r| (r.num, r.denom)),
++            _ => None,
++        }
++    };
+     Some(PhotoMeta {
+         capture: string(Tag::DateTimeOriginal)
+             .or_else(|| string(Tag::DateTimeDigitized))
+@@ -183,6 +256,14 @@ fn read_kamadak(buf: &[u8]) -> Option<PhotoMeta> {
+         serial: string(Tag::BodySerialNumber),
+         image_number: ex.get_field(Tag(exif::Context::Tiff, 0x9211), In::PRIMARY).and_then(|f| f.value.get_uint(0)),
+         orientation: uint(Tag::Orientation).map(|v| v as u16),
++        lens: string(Tag::LensModel),
++        focal_length: rational(Tag::FocalLength)
++            .filter(|&(_, d)| d > 0)
++            .and_then(|(n, d)| format_focal_length(n as f64 / d as f64)),
++        aperture: rational(Tag::FNumber)
++            .filter(|&(_, d)| d > 0)
++            .and_then(|(n, d)| format_aperture(n as f64 / d as f64)),
++        shutter_speed: rational(Tag::ExposureTime).and_then(|(n, d)| format_shutter_speed(n, d)),
+         ..Default::default()
+     })
+ }
+@@ -241,4 +322,29 @@ mod tests {
+         assert_eq!(kind_for_ext("thm"), Some(Kind::Sidecar));
+         assert_eq!(kind_for_ext("xmp"), None);
+     }
++
++    #[test]
++    fn formats_exif_fields() {
++        assert_eq!(format_focal_length(50.0).as_deref(), Some("50mm"));
++        assert_eq!(format_focal_length(50.02).as_deref(), Some("50mm"));
++        assert_eq!(format_focal_length(24.5).as_deref(), Some("24.5mm"));
++        assert_eq!(format_focal_length(0.0), None);
++        assert_eq!(format_focal_length(-10.0), None);
++        assert_eq!(format_focal_length(f64::NAN), None);
++
++        assert_eq!(format_aperture(8.0).as_deref(), Some("f8"));
++        assert_eq!(format_aperture(2.8).as_deref(), Some("f2.8"));
++        assert_eq!(format_aperture(1.4).as_deref(), Some("f1.4"));
++        assert_eq!(format_aperture(0.0), None);
++        assert_eq!(format_aperture(f64::INFINITY), None);
++
++        assert_eq!(format_shutter_speed(1, 250).as_deref(), Some("1-250s"));
++        assert_eq!(format_shutter_speed(10, 2500).as_deref(), Some("1-250s"));
++        assert_eq!(format_shutter_speed(2, 1).as_deref(), Some("2s"));
++        assert_eq!(format_shutter_speed(1, 1).as_deref(), Some("1s"));
++        assert_eq!(format_shutter_speed(5, 2).as_deref(), Some("2.5s"));
++        assert_eq!(format_shutter_speed(20, 10).as_deref(), Some("2s"));
++        assert_eq!(format_shutter_speed(0, 250), None);
++        assert_eq!(format_shutter_speed(1, 0), None);
++    }
+ }
 diff --git i/src-tauri/plugin/src/scan.rs w/src-tauri/plugin/src/scan.rs
 index f65c99a..918e667 100644
 --- i/src-tauri/plugin/src/scan.rs
@@ -672,25 +1111,35 @@ index f65c99a..918e667 100644
      pub sha1: Option<String>,
      pub immich: Option<ImmichMatch>,
 diff --git i/src-tauri/plugin/src/template.rs w/src-tauri/plugin/src/template.rs
-index 40e2e85..0bc87b5 100644
+index 40e2e85..5c81c3e 100644
 --- i/src-tauri/plugin/src/template.rs
 +++ w/src-tauri/plugin/src/template.rs
-@@ -1,7 +1,7 @@
+@@ -1,7 +1,8 @@
  //! Folder and file-name templates, e.g. `{YYYY}/{MMMM}` → `2026/October`.
  //!
  //! Tokens: {YYYY} {YY} {MM} {M} {MMMM} {MMM} {DD} {D} {HH} {mm} {ss}
 -//!         {make} {camera} {original} {seq}
-+//!         {make} {camera} {original} {999} {9999} {seq}
++//!         {make} {camera} {lens} {focal_length} {aperture} {speed}
++//!         {original} {999} {9999} {seq} {counter}
  
  use std::path::PathBuf;
  
-@@ -17,26 +17,65 @@ pub struct Ctx<'a> {
+@@ -14,34 +15,94 @@ pub struct Ctx<'a> {
+     /// Original file name without extension.
+     pub original: &'a str,
+     pub seq: u32,
++    pub counter: u32,
++    pub lens: Option<&'a str>,
++    pub focal_length: Option<&'a str>,
++    pub aperture: Option<&'a str>,
++    pub shutter_speed: Option<&'a str>,
  }
  
  pub const TOKENS: &[&str] = &[
 -    "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "camera", "original", "seq",
-+    "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "camera", "original", "999", "9999",
-+    "seq", "filename", "year", "month", "day", "datecaptured", "timecaptured",
++    "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "camera", "lens", "focal_length",
++    "aperture", "speed", "original", "999", "9999", "seq", "counter", "filename", "year", "month", "day",
++    "datecaptured", "timecaptured",
  ];
  
 +fn trailing_digits(stem: &str, count: usize) -> String {
@@ -753,9 +1202,37 @@ index 40e2e85..0bc87b5 100644
 +        "999" => trailing_digits(c.original, 3),
 +        "9999" => trailing_digits(c.original, 4),
          "seq" => format!("{:04}", c.seq),
++        "counter" => format!("{:04}", c.counter),
++        "lens" => c.lens.unwrap_or("").to_string(),
++        "focal_length" => c.focal_length.unwrap_or("").to_string(),
++        "aperture" => c.aperture.unwrap_or("").to_string(),
++        "speed" => c.shutter_speed.unwrap_or("").to_string(),
          _ => return None,
      })
-@@ -141,6 +180,15 @@ mod tests {
+ }
+ 
++pub fn uses_counter(tpl: &str) -> bool {
++    tpl.contains("{counter}")
++}
++
++/// Advance the persistent 1..=9999 counter by `count`, wrapping `9999 -> 1`.
++pub fn advance_counter(start: u32, count: u32) -> u32 {
++    let base = if start == 0 { 1 } else { ((start - 1) % 9999) + 1 };
++    ((base - 1 + (count % 9999)) % 9999) + 1
++}
++
+ /// Expand tokens. Unknown `{tokens}` are kept literally so typos are visible.
+ pub fn expand(tpl: &str, c: &Ctx) -> String {
+     let mut out = String::with_capacity(tpl.len() + 16);
+@@ -138,9 +199,23 @@ mod tests {
+             model: Some("OM-1 Mark II"),
+             original: "P8200112",
+             seq: 7,
++            counter: 42,
++            lens: Some("M.Zuiko 12-40mm F2.8"),
++            focal_length: Some("50mm"),
++            aperture: Some("f2.8"),
++            shutter_speed: Some("1-250s"),
          }
      }
  
@@ -771,7 +1248,7 @@ index 40e2e85..0bc87b5 100644
      #[test]
      fn year_month_name() {
          assert_eq!(folder("{YYYY}/{MMMM}", &ctx()), PathBuf::from("2026/October"));
-@@ -170,4 +218,24 @@ mod tests {
+@@ -170,4 +245,51 @@ mod tests {
          assert_eq!(sanitize_component("a:b*c?. "), "a-b-c-");
          assert_eq!(file_stem("..", &ctx()), "P8200112");
      }
@@ -795,9 +1272,36 @@ index 40e2e85..0bc87b5 100644
 +        assert_eq!(expand("{999}", &c), "");
 +        assert_eq!(expand("{9999}", &c), "");
 +    }
++
++    #[test]
++    fn extra_exif_and_counter_tokens() {
++        let mut c = ctx();
++        assert_eq!(
++            expand("{counter}_{lens}_{focal_length}_{aperture}_{speed}", &c),
++            "0042_M.Zuiko 12-40mm F2.8_50mm_f2.8_1-250s"
++        );
++        c.lens = None;
++        c.focal_length = None;
++        c.aperture = None;
++        c.shutter_speed = None;
++        assert_eq!(expand("{lens}{focal_length}{aperture}{speed}", &c), "");
++
++        assert!(uses_counter("{YYYY}_{counter}"));
++        assert!(!uses_counter("{YYYY}_{seq}"));
++    }
++
++    #[test]
++    fn counter_advances_and_wraps() {
++        assert_eq!(advance_counter(1, 0), 1);
++        assert_eq!(advance_counter(1, 50), 51);
++        assert_eq!(advance_counter(9998, 2), 1);
++        assert_eq!(advance_counter(9999, 1), 1);
++        assert_eq!(advance_counter(9999, 2), 2);
++        assert_eq!(advance_counter(0, 1), 2);
++    }
  }
 diff --git i/src-tauri/plugin/src/volumes.rs w/src-tauri/plugin/src/volumes.rs
-index c0325be..3d68e20 100644
+index c0325be..ec29483 100644
 --- i/src-tauri/plugin/src/volumes.rs
 +++ w/src-tauri/plugin/src/volumes.rs
 @@ -1,7 +1,15 @@
@@ -816,7 +1320,16 @@ index c0325be..3d68e20 100644
  use serde::Serialize;
  use sysinfo::Disks;
  
-@@ -40,6 +48,130 @@ fn is_candidate(mount: &Path) -> bool {
+@@ -16,6 +24,8 @@ pub struct Volume {
+     pub file_system: String,
+     /// The volume has a DCIM folder (camera card).
+     pub has_dcim: bool,
++    /// The volume is a camera (gphoto2/MTP or USB mass-storage camera).
++    pub is_camera: bool,
+ }
+ 
+ fn is_candidate(mount: &Path) -> bool {
+@@ -40,6 +50,351 @@ fn is_candidate(mount: &Path) -> bool {
      }
  }
  
@@ -907,6 +1420,226 @@ index c0325be..3d68e20 100644
 +}
 +
 +#[cfg(target_os = "linux")]
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct UsbDeviceInfo {
++    manufacturer: Option<String>,
++    product: Option<String>,
++    id_vendor: Option<String>,
++}
++
++#[cfg(target_os = "linux")]
++impl UsbDeviceInfo {
++    fn is_camera(&self, has_dcim: bool) -> bool {
++        let mfg = self.manufacturer.as_deref().unwrap_or("");
++        let prod = self.product.as_deref().unwrap_or("");
++        let combined = format!("{mfg} {prod}").to_ascii_lowercase();
++        if combined.trim().is_empty() {
++            return false;
++        }
++        if ["card reader", "sd reader", "reader", "hub", "flash"]
++            .iter()
++            .any(|excl| combined.contains(excl))
++        {
++            return false;
++        }
++        const CAMERA_KEYWORDS: &[&str] = &[
++            "panasonic",
++            "lumix",
++            "canon",
++            "nikon",
++            "sony",
++            "olympus",
++            "om digital",
++            "fujifilm",
++            "fuji",
++            "leica",
++            "ricoh",
++            "pentax",
++            "sigma",
++            "hasselblad",
++            "kodak",
++            "gopro",
++            "dji",
++            "insta360",
++        ];
++        if CAMERA_KEYWORDS.iter().any(|kw| combined.contains(kw)) {
++            return true;
++        }
++        has_dcim
++            && ["camera", "dsc", "dmc-", "dc-"]
++                .iter()
++                .any(|kw| combined.contains(kw))
++    }
++
++    fn display_name(&self) -> Option<String> {
++        let mfg = self.manufacturer.as_deref().filter(|s| !is_generic_usb_string(s));
++        let prod = self.product.as_deref().filter(|s| !is_generic_usb_string(s));
++        match (mfg, prod) {
++            (Some(m), Some(p)) => {
++                let short_m = strip_corp_suffix(m);
++                if starts_with_word_ci(p, m) || (!short_m.is_empty() && starts_with_word_ci(p, short_m)) {
++                    Some(p.to_owned())
++                } else {
++                    Some(format!("{m} {p}"))
++                }
++            }
++            (Some(m), None) => Some(m.to_owned()),
++            (None, Some(p)) => Some(p.to_owned()),
++            (None, None) => None,
++        }
++    }
++}
++
++#[cfg(target_os = "linux")]
++fn is_generic_usb_string(s: &str) -> bool {
++    matches!(
++        s.to_ascii_lowercase().as_str(),
++        "" | "generic"
++            | "usb"
++            | "usb device"
++            | "usb mass storage"
++            | "mass storage"
++            | "mass storage device"
++            | "card reader"
++            | "usb card reader"
++            | "sd card reader"
++            | "mass storage card reader"
++            | "usb flash disk"
++            | "usb flash drive"
++            | "flash disk"
++            | "flash drive"
++            | "storage"
++            | "unknown"
++            | "standard"
++            | "scsi disk"
++    )
++}
++
++#[cfg(target_os = "linux")]
++fn strip_corp_suffix(s: &str) -> &str {
++    let lower = s.to_ascii_lowercase();
++    for suffix in [
++        " co., ltd.",
++        " co.,ltd.",
++        " co. ltd.",
++        " corporation",
++        " corp.",
++        " corp",
++        " inc.",
++        " inc",
++        " ltd.",
++        " ltd",
++        " gmbh",
++    ] {
++        if lower.ends_with(suffix) {
++            return s[..s.len() - suffix.len()].trim_end();
++        }
++    }
++    s
++}
++
++#[cfg(target_os = "linux")]
++fn starts_with_word_ci(haystack: &str, prefix: &str) -> bool {
++    let h = haystack.to_ascii_lowercase();
++    let p = prefix.to_ascii_lowercase();
++    if p.is_empty() || !h.starts_with(&p) {
++        return false;
++    }
++    h[p.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric())
++}
++
++#[cfg(target_os = "linux")]
++fn read_sysfs_string(path: &Path) -> Option<String> {
++    let raw = std::fs::read_to_string(path).ok()?;
++    let cleaned = raw
++        .replace('\0', "")
++        .split_whitespace()
++        .collect::<Vec<_>>()
++        .join(" ");
++    if cleaned.is_empty() {
++        None
++    } else {
++        Some(cleaned)
++    }
++}
++
++#[cfg(target_os = "linux")]
++fn block_dev_name(dev_path: &str) -> Option<String> {
++    let rest = dev_path.strip_prefix("/dev/")?;
++    if rest.is_empty() {
++        return None;
++    }
++    let resolved = std::fs::canonicalize(dev_path).ok();
++    let path = resolved.as_deref().unwrap_or_else(|| Path::new(dev_path));
++    path.file_name().map(|n| n.to_string_lossy().into_owned())
++}
++
++#[cfg(target_os = "linux")]
++fn usb_device_for_dev(dev_path: &str, sys_root: &Path) -> Option<UsbDeviceInfo> {
++    let dev_name = block_dev_name(dev_path)?;
++    let block_path = sys_root.join("class/block").join(dev_name);
++    let resolved = std::fs::canonicalize(&block_path).ok()?;
++    let sys_canon = std::fs::canonicalize(sys_root).unwrap_or_else(|_| sys_root.to_path_buf());
++
++    let mut cur: Option<&Path> = Some(resolved.as_path());
++    for _ in 0..12 {
++        let dir = cur?;
++        if dir == sys_canon || !dir.starts_with(&sys_canon) {
++            break;
++        }
++        let id_vendor_path = dir.join("idVendor");
++        let mfg_path = dir.join("manufacturer");
++        let prod_path = dir.join("product");
++        if id_vendor_path.is_file() || mfg_path.is_file() || prod_path.is_file() {
++            let id_vendor = read_sysfs_string(&id_vendor_path);
++            if id_vendor.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("1d6b")) {
++                // Linux Foundation USB root hub, not a peripheral device.
++                return None;
++            }
++            return Some(UsbDeviceInfo {
++                manufacturer: read_sysfs_string(&mfg_path),
++                product: read_sysfs_string(&prod_path),
++                id_vendor,
++            });
++        }
++        cur = dir.parent();
++    }
++    None
++}
++
++#[cfg(target_os = "linux")]
++fn resolve_linux_volume_name(raw_name: &str, mp: &Path, has_dcim: bool, sys_root: &Path) -> (String, bool) {
++    if raw_name.is_empty() || raw_name.starts_with("/dev/") {
++        let usb = if raw_name.starts_with("/dev/") {
++            usb_device_for_dev(raw_name, sys_root)
++        } else {
++            None
++        };
++        let is_camera = usb.as_ref().is_some_and(|info| info.is_camera(has_dcim));
++        let usb_name = usb.as_ref().and_then(UsbDeviceInfo::display_name);
++        if is_camera {
++            if let Some(name) = usb_name {
++                return (name, true);
++            }
++        }
++        let mount_basename = mp
++            .file_name()
++            .map(|n| n.to_string_lossy().into_owned())
++            .filter(|s| !s.is_empty());
++        let name = mount_basename.or(usb_name).unwrap_or_else(|| {
++            if raw_name.is_empty() {
++                mp.to_string_lossy().into_owned()
++            } else {
++                raw_name.to_owned()
++            }
++        });
++        (name, false)
++    } else {
++        (raw_name.to_owned(), false)
++    }
++}
++
++#[cfg(target_os = "linux")]
 +fn gvfs_cameras(gvfs: &Path) -> impl Iterator<Item = Volume> {
 +    let entries: Vec<(String, String, PathBuf)> = std::fs::read_dir(gvfs)
 +        .into_iter()
@@ -938,6 +1671,7 @@ index c0325be..3d68e20 100644
 +                removable: true,
 +                file_system: "gphoto2".into(),
 +                has_dcim: false,
++                is_camera: true,
 +            }
 +        })
 +        .collect::<Vec<_>>()
@@ -947,7 +1681,39 @@ index c0325be..3d68e20 100644
  pub fn list() -> Vec<Volume> {
      let disks = Disks::new_with_refreshed_list();
      let mut out: Vec<Volume> = disks
-@@ -65,6 +197,10 @@ pub fn list() -> Vec<Volume> {
+@@ -48,11 +403,20 @@ pub fn list() -> Vec<Volume> {
+         .filter(|d| is_candidate(d.mount_point()))
+         .map(|d| {
+             let mp = d.mount_point();
+-            let name = d.name().to_string_lossy().to_string();
+-            let name = if name.is_empty() {
+-                mp.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| mp.to_string_lossy().to_string())
+-            } else {
+-                name
++            let has_dcim = mp.join("DCIM").is_dir();
++            let raw_name = d.name().to_string_lossy();
++            #[cfg(target_os = "linux")]
++            let (name, is_camera) = resolve_linux_volume_name(&raw_name, mp, has_dcim, Path::new("/sys"));
++            #[cfg(not(target_os = "linux"))]
++            let (name, is_camera) = {
++                let name = if raw_name.is_empty() {
++                    mp.file_name()
++                        .map(|n| n.to_string_lossy().to_string())
++                        .unwrap_or_else(|| mp.to_string_lossy().to_string())
++                } else {
++                    raw_name.into_owned()
++                };
++                (name, false)
+             };
+             Volume {
+                 name,
+@@ -61,10 +425,15 @@ pub fn list() -> Vec<Volume> {
+                 available: d.available_space(),
+                 removable: d.is_removable(),
+                 file_system: d.file_system().to_string_lossy().to_string(),
+-                has_dcim: mp.join("DCIM").is_dir(),
++                has_dcim,
++                is_camera,
              }
          })
          .collect();
@@ -958,7 +1724,7 @@ index c0325be..3d68e20 100644
      // Camera cards first, then removable, then by name.
      out.sort_by(|a, b| {
          (!a.has_dcim, !a.removable, a.name.to_lowercase()).cmp(&(!b.has_dcim, !b.removable, b.name.to_lowercase()))
-@@ -72,3 +208,71 @@ pub fn list() -> Vec<Volume> {
+@@ -72,3 +441,231 @@ pub fn list() -> Vec<Volume> {
      out.dedup_by(|a, b| a.mount_point == b.mount_point);
      out
  }
@@ -988,7 +1754,9 @@ index c0325be..3d68e20 100644
 +        symlink(&network, gvfs.join("gphoto2:host=alias")).unwrap();
 +        symlink(&network, flat.join("outside")).unwrap();
 +
-+        let mut mounts: Vec<_> = gvfs_cameras(&gvfs).map(|v| PathBuf::from(v.mount_point)).collect();
++        let cameras: Vec<_> = gvfs_cameras(&gvfs).collect();
++        assert!(cameras.iter().all(|v| v.is_camera));
++        let mut mounts: Vec<_> = cameras.into_iter().map(|v| PathBuf::from(v.mount_point)).collect();
 +        mounts.sort();
 +        assert_eq!(mounts, [flat.clone(), nested.clone()]);
 +
@@ -1029,6 +1797,164 @@ index c0325be..3d68e20 100644
 +            "OM Digital Solutions OM-1 Mark II"
 +        );
 +    }
++
++    fn write_mock_usb_block(
++        sys_root: &Path,
++        dev_name: &str,
++        id_vendor: Option<&str>,
++        manufacturer: Option<&str>,
++        product: Option<&str>,
++    ) {
++        let usb_root = sys_root.join("devices/pci0000:00/0000:00:14.0/usb1");
++        let usb_dev = usb_root.join("1-2");
++        let block_dir = usb_dev.join("1-2:1.0/host4/target4:0:0/4:0:0:0/block/sdb").join(dev_name);
++        fs::create_dir_all(&block_dir).unwrap();
++        // Decoy Linux USB root hub higher in the hierarchy to ensure we stop at the device node.
++        fs::write(usb_root.join("idVendor"), "1d6b\n").unwrap();
++        fs::write(usb_root.join("manufacturer"), "Linux xhci-hcd\n").unwrap();
++        fs::write(usb_root.join("product"), "xHCI Host Controller\n").unwrap();
++
++        if let Some(v) = id_vendor {
++            fs::write(usb_dev.join("idVendor"), format!("{v}\n")).unwrap();
++        }
++        if let Some(m) = manufacturer {
++            fs::write(usb_dev.join("manufacturer"), format!("{m}\n")).unwrap();
++        }
++        if let Some(p) = product {
++            fs::write(usb_dev.join("product"), format!("{p}\n")).unwrap();
++        }
++
++        let class_block = sys_root.join("class/block");
++        fs::create_dir_all(&class_block).unwrap();
++        symlink(&block_dir, class_block.join(dev_name)).unwrap();
++    }
++
++    #[test]
++    fn usb_camera_sysfs_detection_returns_readable_name_and_marks_camera() {
++        let sys = tempfile::tempdir().unwrap();
++        write_mock_usb_block(sys.path(), "sdb1", Some("04da"), Some("Panasonic  "), Some("LUMIX   DC-S5\n"));
++
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdb1",
++            Path::new("/run/media/user/LUMIX"),
++            true,
++            sys.path(),
++        );
++        assert_eq!(name, "Panasonic LUMIX DC-S5");
++        assert!(is_camera);
++
++        // Deduplicates manufacturer if product already starts with it (even with Inc. suffix).
++        let sys2 = tempfile::tempdir().unwrap();
++        write_mock_usb_block(
++            sys2.path(),
++            "sdc1",
++            Some("04a9"),
++            Some("Canon Inc."),
++            Some("Canon Digital Camera"),
++        );
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdc1",
++            Path::new("/media/user/CANON_DC"),
++            true,
++            sys2.path(),
++        );
++        assert_eq!(name, "Canon Digital Camera");
++        assert!(is_camera);
++
++        // Model prefix like DMC- requires has_dcim when manufacturer is generic.
++        let sys3 = tempfile::tempdir().unwrap();
++        write_mock_usb_block(sys3.path(), "sdd1", Some("04da"), Some("Generic"), Some("DMC-GX85"));
++        let (name_dcim, is_cam_dcim) = resolve_linux_volume_name(
++            "/dev/sdd1",
++            Path::new("/media/user/CARD"),
++            true,
++            sys3.path(),
++        );
++        assert_eq!(name_dcim, "DMC-GX85");
++        assert!(is_cam_dcim);
++
++        let (name_no_dcim, is_cam_no_dcim) = resolve_linux_volume_name(
++            "/dev/sdd1",
++            Path::new("/media/user/CARD"),
++            false,
++            sys3.path(),
++        );
++        assert_eq!(name_no_dcim, "CARD");
++        assert!(!is_cam_no_dcim);
++    }
++
++    #[test]
++    fn generic_usb_card_reader_is_not_camera_and_falls_back_to_mount_basename() {
++        let sys = tempfile::tempdir().unwrap();
++        write_mock_usb_block(
++            sys.path(),
++            "sdb1",
++            Some("0bda"),
++            Some("Generic"),
++            Some("Mass Storage Card Reader"),
++        );
++
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdb1",
++            Path::new("/run/media/user/EOS_DIGITAL"),
++            true,
++            sys.path(),
++        );
++        assert_eq!(name, "EOS_DIGITAL");
++        assert!(!is_camera);
++
++        // Named card reader also stays is_camera == false and uses mount basename first.
++        let sys2 = tempfile::tempdir().unwrap();
++        write_mock_usb_block(
++            sys2.path(),
++            "sdc1",
++            Some("0781"),
++            Some("SanDisk"),
++            Some("ImageMate PRO Reader"),
++        );
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdc1",
++            Path::new("/run/media/user/SD_CARD"),
++            true,
++            sys2.path(),
++        );
++        assert_eq!(name, "SD_CARD");
++        assert!(!is_camera);
++    }
++
++    #[test]
++    fn dev_path_without_sysfs_usb_info_falls_back_to_mount_basename() {
++        let sys = tempfile::tempdir().unwrap();
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdb1",
++            Path::new("/run/media/user/PHOTOS"),
++            true,
++            sys.path(),
++        );
++        assert_eq!(name, "PHOTOS");
++        assert!(!is_camera);
++
++        // If mount point has no basename (e.g. "/"), falls back to raw /dev path.
++        let (name, is_camera) = resolve_linux_volume_name("/dev/sdb1", Path::new("/"), false, sys.path());
++        assert_eq!(name, "/dev/sdb1");
++        assert!(!is_camera);
++    }
++
++    #[test]
++    fn volume_serializes_is_camera_as_camel_case() {
++        let v = Volume {
++            name: "Panasonic LUMIX DC-S5".into(),
++            mount_point: "/run/media/user/LUMIX".into(),
++            total: 100,
++            available: 50,
++            removable: true,
++            file_system: "exfat".into(),
++            has_dcim: true,
++            is_camera: true,
++        };
++        let json = serde_json::to_string(&v).unwrap();
++        assert!(json.contains("\"isCamera\":true"));
++    }
 +}
 diff --git i/src/App.tsx w/src/App.tsx
 index 3ffdc9f..e8ef24b 100644
@@ -1055,7 +1981,7 @@ index 3ffdc9f..e8ef24b 100644
    }, []);
  
 diff --git i/src/api.ts w/src/api.ts
-index 92b6d13..67365bd 100644
+index 92b6d13..380cb93 100644
 --- i/src/api.ts
 +++ w/src/api.ts
 @@ -13,7 +13,8 @@ export type FileStatus =
@@ -1068,7 +1994,24 @@ index 92b6d13..67365bd 100644
  
  export interface ImmichMatch {
    assetId: string;
-@@ -200,6 +201,8 @@ export const api = {
+@@ -58,6 +59,7 @@ export interface Volume {
+   removable: boolean;
+   fileSystem: string;
+   hasDcim: boolean;
++  isCamera?: boolean;
+ }
+ 
+ export type MediaKind = "raw" | "jpeg" | "other" | "video" | "sidecar";
+@@ -177,7 +179,7 @@ export const defaultSettings: Settings = {
+   paranoid: true,
+   tileSize: 180,
+   hideDuplicates: false,
+-  includeSubfolders: false,
++  includeSubfolders: true,
+   skipRejected: true,
+   includeVideos: true,
+   sortBy: "capture",
+@@ -200,6 +202,8 @@ export const api = {
    listFolders: (path: string) => invoke<FolderEntry[]>("list_folders", { path }),
    closeSource: () => invoke<void>("close_source"),
    setVisible: (gen: number, start: number, end: number) => invoke<void>("set_visible", { gen, start, end }),
@@ -1078,7 +2021,7 @@ index 92b6d13..67365bd 100644
    saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
    setDedupeConfig: (destRoot: string | null, folderTpl: string, nameTpl: string) =>
 diff --git i/src/components/OptionsPanel.tsx w/src/components/OptionsPanel.tsx
-index c414396..91d7d8e 100644
+index c414396..392c22d 100644
 --- i/src/components/OptionsPanel.tsx
 +++ w/src/components/OptionsPanel.tsx
 @@ -1,7 +1,9 @@
@@ -1092,12 +2035,13 @@ index c414396..91d7d8e 100644
  import { Section, Toggle } from "./ui";
  
  const FOLDER_PRESETS = [
-@@ -19,9 +21,12 @@ const NAME_PRESETS = [
+@@ -19,9 +21,13 @@ const NAME_PRESETS = [
    { label: "Date_Sequence", value: "{YYYY}-{MM}-{DD}_{seq}" },
  ];
  
 -const TOKENS = "{YYYY} {YY} {MMMM} {MMM} {MM} {DD} {HH} {mm} {ss} {camera} {make} {original} {seq}";
-+const TOKENS = ["filename", "datecaptured", "timecaptured", "year", "month", "day", "camera", "seq",
++const TOKENS = ["filename", "datecaptured", "timecaptured", "year", "month", "day",
++  "camera", "lens", "focal_length", "aperture", "speed", "seq", "counter",
 +  "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "original", "999", "9999"];
  
  export default function OptionsPanel() {
@@ -1106,7 +2050,7 @@ index c414396..91d7d8e 100644
    const settings = useStore((s) => s.settings);
    const update = useStore((s) => s.updateSettings);
    const selected = useStore((s) => s.selected);
-@@ -65,7 +70,7 @@ export default function OptionsPanel() {
+@@ -65,7 +71,7 @@ export default function OptionsPanel() {
      for (const id of selected) if (items[id]?.status === "pending") n++;
      return n;
    }, [selected, items]);
@@ -1115,7 +2059,7 @@ index c414396..91d7d8e 100644
    const sep = example.includes("\\") ? "\\" : "/";
  
    return (
-@@ -113,7 +118,7 @@ export default function OptionsPanel() {
+@@ -113,7 +119,7 @@ export default function OptionsPanel() {
              ))}
              <option value="__custom">Custom…</option>
            </select>
@@ -1124,7 +2068,7 @@ index c414396..91d7d8e 100644
          </Section>
  
          <Section title="File naming">
-@@ -129,8 +134,7 @@ export default function OptionsPanel() {
+@@ -129,8 +135,7 @@ export default function OptionsPanel() {
              ))}
              <option value="__custom">Custom…</option>
            </select>
@@ -1134,13 +2078,14 @@ index c414396..91d7d8e 100644
          </Section>
  
          <div className="rounded-md bg-surface px-3 py-2.5">
-@@ -258,15 +262,14 @@ function DestStatus() {
+@@ -258,15 +263,17 @@ function DestStatus() {
  }
  
  
 -function TemplateInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
 +function TemplateInput(props: Pick<React.ComponentProps<typeof TokenPattern>,
 +  "value" | "onChange" | "placeholder" | "label" | "suggestionsLabel">) {
++  const labels = useContext(ImportLabelsContext);
    return (
 -    <input
 -      value={value}
@@ -1149,11 +2094,13 @@ index c414396..91d7d8e 100644
 -      onChange={(e) => onChange(e.target.value)}
 -      className="w-full rounded-md border border-border-color bg-bg-primary px-2 py-1.5 font-mono text-[12px] outline-none focus:border-text-secondary"
 -    />
-+    <TokenPattern {...props} tokens={TOKENS} tokenNames={{}}
++    <TokenPattern {...props} tokens={TOKENS} tokenNames={labels.tokenNames}
 +      wrapperClass="relative"
 +      inputClass="w-full rounded-md border border-border-color bg-bg-primary px-2 py-1.5 font-mono text-[12px]"
-+      listClass="absolute z-20 max-h-44 w-full overflow-auto rounded-md border border-border-color bg-surface p-1 shadow-lg"
-+      optionClass="cursor-pointer rounded px-2 py-1 text-xs hover:bg-card-active aria-selected:bg-card-active" />
++      listClass="absolute z-20 max-h-56 w-full overflow-auto rounded-md border border-border-color bg-surface p-1 shadow-lg"
++      optionClass="flex cursor-pointer items-baseline justify-between gap-2 rounded px-2 py-1 text-xs hover:bg-card-active aria-selected:bg-card-active"
++      codeClass="shrink-0"
++      descriptionClass="truncate text-[11px] text-text-secondary" />
    );
  }
  
@@ -1357,16 +2304,16 @@ index 540a6e9..ebf452f 100644
            {item.status === "deleted" && <Badge icon={<Trash2 size={11} />} text="Deleted" />}
 diff --git i/src/components/TokenPattern.tsx w/src/components/TokenPattern.tsx
 new file mode 100644
-index 0000000..50b95c0
+index 0000000..d17340a
 --- /dev/null
 +++ w/src/components/TokenPattern.tsx
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,101 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// Copyright (C) 2026 the Immage authors
 +
 +import { useId, useLayoutEffect, useRef, useState } from "react";
 +
-+export function TokenPattern({ value, onChange, label, suggestionsLabel, tokenNames, tokens, inputClass, listClass, wrapperClass, optionClass, placeholder }: {
++export function TokenPattern({ value, onChange, label, suggestionsLabel, tokenNames, tokens, inputClass, listClass, wrapperClass, optionClass, codeClass, descriptionClass, placeholder }: {
 +  value: string;
 +  onChange: (value: string) => void;
 +  label: string;
@@ -1377,6 +2324,8 @@ index 0000000..50b95c0
 +  listClass: string;
 +  wrapperClass: string;
 +  optionClass?: string;
++  codeClass?: string;
++  descriptionClass?: string;
 +  placeholder?: string;
 +}) {
 +  const id = useId();
@@ -1449,9 +2398,10 @@ index 0000000..50b95c0
 +          {matches.map((token) => (
 +            <li key={token} id={`${id}-${token}`} ref={token === active ? activeOption : undefined}
 +                className={optionClass} role="option" aria-selected={token === active}
++                title={tokenNames[token]}
 +                onMouseDown={(e) => e.preventDefault()} onClick={() => insert(token)}>
-+              <code>{`{${token}}`}</code>
-+              <span>{tokenNames[token]}</span>
++              <code className={codeClass}>{`{${token}}`}</code>
++              <span className={descriptionClass}>{tokenNames[token]}</span>
 +            </li>
 +          ))}
 +        </ul>
@@ -1460,7 +2410,7 @@ index 0000000..50b95c0
 +  );
 +}
 diff --git i/src/components/VolumeList.tsx w/src/components/VolumeList.tsx
-index 2397879..b5af8d2 100644
+index 2397879..60f5fb2 100644
 --- i/src/components/VolumeList.tsx
 +++ w/src/components/VolumeList.tsx
 @@ -1,6 +1,7 @@
@@ -1529,10 +2479,10 @@ index 2397879..b5af8d2 100644
 -  // A card opens with its folders showing (see AutoOpen).
 -  const [expanded, setExpanded] = useState(v.hasDcim || v.removable);
 +  const labels = useContext(ImportLabelsContext);
-+  const isCamera = v.fileSystem === "gphoto2";
++  const isCamera = Boolean(v.isCamera) || v.fileSystem === "gphoto2";
 +  const isCard = v.hasDcim || v.removable;
-+  // Wait for the user to open a USB camera before reading its folders.
-+  const [expanded, setExpanded] = useState(isCard && !isCamera);
++  // Start collapsed by default; users can click the chevron to expand.
++  const [expanded, setExpanded] = useState(false);
    const active = v.mountPoint === source;
 -  const Icon = v.hasDcim || v.removable ? CardSim : HardDrive;
 -  const used = v.total > 0 ? 1 - v.available / v.total : 0;
@@ -1623,10 +2573,10 @@ index f83f98f..f02e007 100644
  export type { ImmichSettings, ImmichSettingsView, ImmichTestResult } from "./api";
 diff --git i/src/importLabels.ts w/src/importLabels.ts
 new file mode 100644
-index 0000000..0a46127
+index 0000000..06b690f
 --- /dev/null
 +++ w/src/importLabels.ts
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,46 @@
 +import { createContext } from "react";
 +
 +export const defaultImportLabels = {
@@ -1639,6 +2589,36 @@ index 0000000..0a46127
 +  folder: "Folder template",
 +  filename: "File name template",
 +  suggestions: "Template tokens",
++  tokenNames: {
++    filename: "Original filename",
++    original: "Original filename",
++    999: "Last 3 digits of original filename",
++    9999: "Last 4 digits of original filename",
++    datecaptured: "Capture date (e.g. {datecaptured:YYMMDD})",
++    timecaptured: "Capture time (e.g. {timecaptured:HHmmss})",
++    seq: "Batch sequence starting at 0001",
++    counter: "Continuous sequence (0001–9999 across imports)",
++    year: "4-digit year",
++    month: "2-digit month",
++    day: "2-digit day",
++    YYYY: "4-digit year",
++    YY: "2-digit year",
++    MMMM: "Full month name",
++    MMM: "Short month name",
++    MM: "2-digit month",
++    M: "Month number",
++    DD: "2-digit day",
++    D: "Day of month",
++    HH: "Hour (00–23)",
++    mm: "Minute (00–59)",
++    ss: "Second (00–59)",
++    make: "Camera make",
++    camera: "Camera model",
++    lens: "Lens model",
++    focal_length: "Focal length (e.g. 50mm)",
++    aperture: "Aperture (e.g. f2.8)",
++    speed: "Shutter speed (e.g. 1-250s)",
++  } as Record<string, string>,
 +};
 +
 +export type ImportLabels = typeof defaultImportLabels;

@@ -26,7 +26,7 @@ registerHooks({
   resolve(spec, ctx, next) {
     if (spec === 'react') {
       return {
-        url: 'data:text/javascript,export const useSyncExternalStore=()=>{};export default{useSyncExternalStore,useCallback:f=>f,useDebugValue:()=>{}};',
+        url: 'data:text/javascript,export const useSyncExternalStore=()=>{};export const createContext=(v)=>v;export default{useSyncExternalStore,createContext,useCallback:f=>f,useDebugValue:()=>{}};',
         shortCircuit: true,
       };
     }
@@ -81,6 +81,7 @@ registerHooks({
 });
 
 const { useStore, isOnVolume } = await import('../immporter/src/store.ts');
+const { defaultImportLabels } = await import('../immporter/src/importLabels.ts');
 
 const makeVol = (mountPoint, name = 'CARD') => ({
   name,
@@ -318,4 +319,38 @@ test('openSource ignores stale out-of-order scan responses for the same path', a
   await p1;
   assert.equal(useStore.getState().gen, 20);
   assert.deepEqual(useStore.getState().items.map((i) => i.name), ['FRESH.ARW']);
+});
+
+test('defaultSettings.includeSubfolders is true in immporter/src/api.ts', () => {
+  const src = readFileSync(new URL('../immporter/src/api.ts', import.meta.url), 'utf8');
+  const { errors } = parseSync('api.ts', src);
+  assert.equal(errors.length, 0);
+  const block = src.match(/export const defaultSettings:\s*Settings\s*=\s*\{([\s\S]*?)\};/);
+  assert.ok(block, 'expected defaultSettings in immporter/src/api.ts');
+  assert.match(block[1], /\bincludeSubfolders:\s*true\b/);
+  assert.match(src, /export interface Volume\s*\{[\s\S]*?\bisCamera\?:\s*boolean\b/);
+});
+
+test('defaultImportLabels.tokenNames has non-empty descriptions for every token in OptionsPanel', () => {
+  const src = readFileSync(new URL('../immporter/src/components/OptionsPanel.tsx', import.meta.url), 'utf8');
+  const { errors } = parseSync('OptionsPanel.tsx', src);
+  assert.equal(errors.length, 0);
+  const match = src.match(/const TOKENS\s*=\s*\[([\s\S]*?)\];/);
+  assert.ok(match, 'expected TOKENS array in OptionsPanel.tsx');
+  const tokens = Array.from(match[1].matchAll(/"([^"]+)"/g), (m) => m[1]);
+  assert.equal(tokens.length, 28);
+  for (const token of tokens) {
+    const desc = defaultImportLabels.tokenNames[token];
+    assert.equal(typeof desc, 'string', `missing tokenNames entry for ${token}`);
+    assert.ok(desc.trim().length > 0, `empty tokenNames entry for ${token}`);
+  }
+  assert.match(src, /tokenNames=\{labels\.tokenNames\}/);
+});
+
+test('VolumeList initializes expanded to false and checks v.isCamera', () => {
+  const src = readFileSync(new URL('../immporter/src/components/VolumeList.tsx', import.meta.url), 'utf8');
+  const { errors } = parseSync('VolumeList.tsx', src);
+  assert.equal(errors.length, 0);
+  assert.match(src, /const isCamera\s*=\s*Boolean\(v\.isCamera\)\s*\|\|\s*v\.fileSystem\s*===\s*"gphoto2"/);
+  assert.match(src, /const \[expanded,\s*setExpanded\]\s*=\s*useState\(false\)/);
 });

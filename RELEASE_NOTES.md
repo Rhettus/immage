@@ -68,14 +68,20 @@ Improvements
   profiles are left out; Advanced mode still lists every profile), Default for
   Photo names the profile it uses, and the Profiles step suggests linear
   Rec2020 for camera scans.
-- In Import, right-click highlighted photos to mark them as imported or clear
+- In Import, cards and cameras start with their folder tree collapsed (click
+  **▸** to browse individual folders) and **Include subfolders** is on by
+  default. Right-click highlighted photos to mark them as imported or clear
   the mark, recording lightweight file metadata locally without reading or
   hashing full files. Type `{` in folder and file name templates for
-  autocomplete, including Export-style tokens and `{999}` / `{9999}` trailing
-  original-filename digit tokens.
+  autocomplete with token descriptions (including format examples for
+  `{datecaptured}` and `{timecaptured}`), Export-style tokens, `{999}` /
+  `{9999}` trailing original-filename digit tokens, EXIF tokens (`{lens}`,
+  `{focal_length}`, `{aperture}`, `{speed}`), and a persistent `{counter}`
+  token (`0001`–`9999` across imports).
 - On Linux, Import automatically mounts supported USB cameras through
-  GVfs/gPhoto2 and lists them by their readable name and card space (used/total)
-  when reported by the camera.
+  GVfs/gPhoto2 and lists both GVfs/gPhoto2 cameras and USB mass-storage cameras
+  with their readable camera name, a camera icon (instead of a raw device path
+  such as `/dev/sdb1`), and card space (used/total) when reported.
 - Save and resume Wi-Fi shooting sessions with a destination, filename
   pattern, next sequence number, and capture review duration. Reuse any saved
   session as a preset for a new shoot. Numbered captures skip existing files.
