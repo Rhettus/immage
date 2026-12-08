@@ -56,7 +56,7 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   s.endBaseline();
   // a negative's conversion or a film simulation, pasted onto a photo
   // without it, turns off the modules it replaces that no slider covers
-  const values = routeForNegative(filterValuesForPhoto(c.values, s.toneMappable), s.values.neg_on === 1);
+  const values = routeForNegative(filterValuesForPhoto(c.values, s.toneMappable, s.lensEmbedded), s.values.neg_on === 1);
   const converts = CONVERSIONS.filter((v) => values[v.flag] === 1 && s.values[v.flag] !== 1);
   if (values.tm_mode === TM_AGX || values.tm_mode === TM_SIGMOID) {
     s.disableOtherToneMappers({ op: values.tm_mode === TM_AGX ? "agx" : "sigmoid", priority: 0 });

@@ -79,7 +79,7 @@
   "prefs.row.profile.hint": "le rendu couleur d’un RAW à l’ouverture : l’un de ceux d’AgX, ou ceux de la balance couleur rgb de darktable ; les JPEG gardent celui de l’appareil",
   "prefs.row.lensMethod": "Méthode de correction d’objectif",
   "prefs.row.lensMethod.summary": "D’où les nouvelles photos RAW tirent les données de l’objectif.",
-  "prefs.row.lensMethod.hint": "La base Lensfun utilise son profil de l’objectif quand elle en a un ; les métadonnées intégrées utilisent les données de correction du fichier RAW. Les photos déjà retouchées gardent leur méthode",
+  "prefs.row.lensMethod.hint": "La base Lensfun utilise son profil de l’objectif quand elle en a un ; les métadonnées intégrées utilisent les données de correction du fichier RAW et se rabattent sur Lensfun quand le fichier n’en contient pas. Les photos déjà retouchées gardent leur méthode",
   "prefs.lensMethod.lensfun": "Base Lensfun",
   "prefs.lensMethod.embedded": "Métadonnées intégrées",
   "prefs.row.expcomp": "Correction d’exposition",

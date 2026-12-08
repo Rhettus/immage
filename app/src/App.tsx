@@ -1961,7 +1961,7 @@ export default function App() {
   // Simulation panel does: on, it turns off a converted negative, asking
   // first; off, its tools go back to the modules Preferences picks
   const resolvedPresetValues = (preset: Preset, s: Session) => {
-    const values = filterValuesForPhoto(presetValues(preset), s.toneMappable);
+    const values = filterValuesForPhoto(presetValues(preset), s.toneMappable, s.lensEmbedded);
     if (values.sf_on === 1 && s.values.neg_on === 1) {
       Object.assign(values, Object.fromEntries(negOffEntries(s)), SF_CHOICES);
     }

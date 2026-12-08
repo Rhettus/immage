@@ -79,7 +79,7 @@
   "prefs.row.profile.hint": "der Farblook, mit dem ein RAW beginnt: einer von AgX oder der von darktables Farbbalance RGB; JPEGs behalten den der Kamera",
   "prefs.row.lensMethod": "Methode der Objektivkorrektur",
   "prefs.row.lensMethod.summary": "Woher neue RAW-Fotos ihre Objektivdaten beziehen.",
-  "prefs.row.lensMethod.hint": "Lensfun-Datenbank verwendet ihr Profil für das Objektiv, sofern vorhanden; Eingebettete Metadaten nutzt die Korrekturdaten in der RAW-Datei. Bereits bearbeitete Fotos behalten ihre Methode",
+  "prefs.row.lensMethod.hint": "Lensfun-Datenbank verwendet ihr Profil für das Objektiv, sofern vorhanden; Eingebettete Metadaten nutzt die Korrekturdaten in der RAW-Datei und fällt auf Lensfun zurück, wenn die Datei keine enthält. Bereits bearbeitete Fotos behalten ihre Methode",
   "prefs.lensMethod.lensfun": "Lensfun-Datenbank",
   "prefs.lensMethod.embedded": "Eingebettete Metadaten",
   "prefs.row.expcomp": "Belichtungskorrektur",

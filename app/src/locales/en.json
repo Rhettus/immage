@@ -79,7 +79,7 @@
   "prefs.row.profile.hint": "the color look a raw starts with: one of AgX's own, or darktable's color balance rgb's; JPEGs keep the camera's",
   "prefs.row.lensMethod": "Lens correction method",
   "prefs.row.lensMethod.summary": "Where new RAW photos take their lens data from.",
-  "prefs.row.lensMethod.hint": "Lensfun database uses its profile for the lens when it has one; Embedded metadata uses the correction data in the raw file. Photos already edited keep their method",
+  "prefs.row.lensMethod.hint": "Lensfun database uses its profile for the lens when it has one; Embedded metadata uses the correction data in the raw file and falls back to Lensfun when the file has none. Photos already edited keep their method",
   "prefs.lensMethod.lensfun": "Lensfun database",
   "prefs.lensMethod.embedded": "Embedded metadata",
   "prefs.row.expcomp": "Exposure compensation",

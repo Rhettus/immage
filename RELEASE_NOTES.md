@@ -82,6 +82,10 @@ Improvements
 
 Bug fixes
 
+- When Preferences' Lens correction method is set to Embedded metadata (or when
+  pasting or applying a preset that uses it), RAW photos without embedded
+  correction data now fall back to the Lensfun database instead of applying no
+  lens correction.
 - Grid thumbnails and Fit culling previews of edited photos now render in sRGB
   instead of Adobe RGB, so their colors match the editor and zoomed previews.
 - **Reset all** in Adjustments now resets the photo's Profile back to its

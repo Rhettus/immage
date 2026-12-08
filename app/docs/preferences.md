@@ -618,8 +618,10 @@ photo's starting point: they don't mark it as edited.
   data from: the **Lensfun database** (the default) or the **Embedded
   metadata** in the raw file. It is set after the preset, so it wins over a
   method the preset holds. If Lensfun has no lens for the photo, darktable's
-  own choice stays. It only applies when the photo's lens corrections are on,
-  and photos already edited keep their method.
+  own choice stays; if **Embedded metadata** is chosen for a raw without
+  embedded correction data, Immage falls back to **Lensfun database**. It only
+  applies when the photo's lens corrections are on, and photos already edited
+  keep their method.
 - **Exposure compensation** and **Amount**: brightens or darkens every new
   raw by an amount in EV, for a camera whose raws come out too dark or too
   light; +1 is common. Exposure in Basic still starts at 0 and adds to it,

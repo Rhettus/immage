@@ -79,7 +79,7 @@
   "prefs.row.profile.hint": "el aspecto de color con el que empieza un RAW: uno propio de AgX o el de balance de color rgb de darktable; los JPEG conservan el de la cámara",
   "prefs.row.lensMethod": "Método de corrección de lente",
   "prefs.row.lensMethod.summary": "De dónde toman los datos de lente las fotos RAW nuevas.",
-  "prefs.row.lensMethod.hint": "Base de datos Lensfun usa su perfil de la lente cuando lo tiene; Metadatos incrustados usa los datos de corrección del archivo RAW. Las fotos ya editadas conservan su método",
+  "prefs.row.lensMethod.hint": "Base de datos Lensfun usa su perfil de la lente cuando lo tiene; Metadatos incrustados usa los datos de corrección del archivo RAW y recurre a Lensfun cuando el archivo no los incluye. Las fotos ya editadas conservan su método",
   "prefs.lensMethod.lensfun": "Base de datos Lensfun",
   "prefs.lensMethod.embedded": "Metadatos incrustados",
   "prefs.row.expcomp": "Compensación de exposición",
