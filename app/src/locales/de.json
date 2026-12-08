@@ -6265,7 +6265,6 @@
   "cull.fill.scene": "Szene {n}",
   "cull.fill.provisional": "Wird noch gemessen",
   "cull.fill.untimed": "Keine Aufnahmezeit",
-  "cull.fill.title": "Fotos werden gemessen",
   "cull.fill.note": "Die Fotos werden nach Aufnahmezeit gruppiert, während Auto Cull sie misst. Entscheidungen beginnen, wenn es fertig ist.",
   "cull.fill.pause": "Pause",
   "cull.fill.resume": "Fortsetzen",

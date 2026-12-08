@@ -125,19 +125,11 @@ button { font: inherit; color: inherit; }
 .culling-card .culling-panel { min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 
 .culling-panel .group-label span { margin-inline-start: auto; color: var(--text-3); font-size: var(--fs-micro); font-weight: 500; letter-spacing: 0; text-transform: none; }
-.cull-rows { display: grid; }
-.cull-rows > * { grid-area: 1 / 1; min-width: 0; }
-.cull-rows-idle { visibility: hidden; }
-.cull-run { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
-.cull-run-line { display: flex; justify-content: space-between; gap: 8px; margin: 0 14px; color: var(--text); font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
-.cull-run-left { color: var(--text-2); white-space: nowrap; }
-.cull-run-bar { height: 4px; margin: 0 14px; border-radius: 2px; background: color-mix(in srgb, var(--ui-foreground, #ffffff) 12%, transparent); overflow: hidden; }
-.cull-run-bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
-.cull-run-stop { justify-content: center; margin-bottom: 4px; }
 .cull-run-note { margin: 0 14px 4px; min-height: calc(var(--fs-body) * 1.4 * 2); color: var(--text-2); font-size: var(--fs-body); line-height: 1.4; }
 .cull-run-note.warn { color: #f5b041; }
-/* over the grid, bottom left: the activity lines are under the grid there */
-.library-grid > .cull-pill { grid-area: 1 / 1; align-self: end; justify-self: start; z-index: 30; margin: 0 0 8px 12px; flex-direction: row; align-items: center; gap: 10px; max-width: calc(100% - 24px); }
+/* one of the activity lines, bottom left */
+.activity.cull-pill { flex-direction: row; align-items: center; gap: 10px; }
+.cull-pill button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #111); }
 .cull-pill-main { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; background: none; border: none; color: inherit; font: inherit; cursor: pointer; text-align: start; }
 .cull-pill button:not(.cull-pill-main) { padding: 1px 8px; background: var(--hover, #2a2a2a); border: none; border-radius: 5px; color: var(--text); font: inherit; cursor: pointer; }
 .cull-finish { gap: 8px; }
@@ -3662,7 +3654,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-options { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
 .cull-options .cull-scope { margin: 0; color: var(--text); font-size: var(--cull-fs); }
 .cull-options .cull-field { margin-top: 14px; }
-.export-section-body .cull-run-line, .export-section-body .cull-run-bar { margin-inline: 0; }
 .cull-ratio button { min-height: 32px; padding: 0 8px; font-size: var(--fs-body); }
 .cull-go { align-self: stretch; height: 36px; margin-top: 12px; padding-block: 0; font-size: var(--cull-fs); }
 .cull-radio { position: relative; display: flex; align-items: flex-start; gap: 8px; }
@@ -4132,15 +4123,3 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   background: var(--text-dim, #9a9a9a); animation: cg-wait-pulse 1.2s ease-in-out infinite; }
 @keyframes cg-wait-pulse { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .thumb.cg-waiting .thumb-image::after { animation: none; } }
-.cg-fill { position: absolute; inset-inline-end: 14px; bottom: 14px; width: 300px; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
-  background: var(--card); color: var(--text); border: 1px solid var(--border, #555); border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); font-size: var(--fs-body); pointer-events: auto; }
-.cg-fill-line { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
-.cg-fill-left { color: var(--text-2); white-space: nowrap; }
-.cg-fill-bar { height: 6px; border-radius: 3px; background: var(--inset); overflow: hidden; }
-.cg-fill-bar > div { height: 100%; background: var(--accent); }
-.cg-fill-note { margin: 0; color: var(--text-2); font-size: var(--fs-small); line-height: 1.4; }
-.cg-fill-btns { display: flex; gap: 6px; }
-.cg-fill-btns button { flex: 1 1 0; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-ctl); background: var(--inset); color: var(--text); font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer; }
-.cg-fill-btns button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #111); }
-.cg-fill-btns button:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--hover); }
-.cg-fill-btns button:focus-visible { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }

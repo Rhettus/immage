@@ -6265,7 +6265,6 @@
   "cull.fill.scene": "Escena {n}",
   "cull.fill.provisional": "Aún midiendo",
   "cull.fill.untimed": "Sin hora de captura",
-  "cull.fill.title": "Midiendo fotos",
   "cull.fill.note": "Las fotos se agrupan por hora de captura mientras Auto Cull las mide. Las decisiones empiezan al terminar.",
   "cull.fill.pause": "Pausa",
   "cull.fill.resume": "Reanudar",

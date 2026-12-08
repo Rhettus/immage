@@ -80,7 +80,7 @@ import { carryOver, setLimitsAll, decide as decideEdits, dropOn, makeBest as mak
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
-import { FillCard, ReviewOverlays } from "./CullTray";
+import { ReviewOverlays } from "./CullTray";
 import { CullCompare } from "./CullCompare";
 import type { Arranged } from "./CullGroups";
 import { withModel } from "./aiModel";
@@ -8286,7 +8286,7 @@ export default function App() {
   const [cullAsk, setCullAsk] = useState<CullAsk | null>(null);
   // a folder's menu pins the scope to that whole folder, ignoring the selection, while it is the one on show
   const cullFolderPin = useRef<string | null>(null);
-  // the Culling card opens, over its Auto Cull sections, which show the run while it goes
+  // the Culling card opens, where the run's options are
   const showCullRun = () => {
     revealRightPanel(); setCullingExpanded(true);
     if (focusMode) { setFindPanelExpanded(false); setCullCardExpanded(false); }
@@ -8976,7 +8976,6 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={grid ? "center library-grid" : "center"}>
-        {grid && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
         <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
@@ -9262,7 +9261,9 @@ export default function App() {
           {omShooting && <CameraCaptureActivity updates={omCaptureProgress} />}
           {pasting && <ActivityBar what={t("app.action.pasting")} label={pasting.label} done={pasting.done} total={pasting.total}
             indeterminate={!pasting.total} />}
-          {backgroundJobs.map((j) => <JobActivity key={j.id} job={j} />)}
+          {/* in the grid the cull's own line, with Pause, Live and Review, stands for its job line */}
+          {grid && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
+          {backgroundJobs.filter((j) => !(grid && j.cancel === "cull")).map((j) => <JobActivity key={j.id} job={j} />)}
           {morfPhotoCoverage && (
             <Notice className="activity waiting" stamp={morfPhotoCoverage} onDone={() => setMorfPhotoCoverage(null)} role="status">
               <span>{t("morfphoto.coverage", {
@@ -9374,7 +9375,6 @@ export default function App() {
                          if (entry) applyMark(markTargets([entry], partnersRef.current), mark);
                        }} />
             {arranged && <ReviewOverlays />}
-            {arranged && filling && <FillCard />}
           </div>
         </div>
         <Toolbar rightPanel={rightPanel}

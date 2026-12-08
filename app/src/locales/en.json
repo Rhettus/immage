@@ -6265,7 +6265,6 @@
   "cull.fill.scene": "Scene {n}",
   "cull.fill.provisional": "Still measuring",
   "cull.fill.untimed": "No capture time",
-  "cull.fill.title": "Measuring photos",
   "cull.fill.note": "Photos are grouped by capture time while Auto Cull measures them. Decisions start when it finishes.",
   "cull.fill.pause": "Pause",
   "cull.fill.resume": "Resume",

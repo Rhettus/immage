@@ -6265,7 +6265,6 @@
   "cull.fill.scene": "Scène {n}",
   "cull.fill.provisional": "Mesure en cours",
   "cull.fill.untimed": "Sans heure de prise de vue",
-  "cull.fill.title": "Mesure des photos",
   "cull.fill.note": "Les photos sont regroupées par heure de prise de vue pendant que le Tri automatique les mesure. Les décisions commencent à la fin.",
   "cull.fill.pause": "Pause",
   "cull.fill.resume": "Reprendre",

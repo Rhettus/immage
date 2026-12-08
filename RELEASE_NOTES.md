@@ -16,7 +16,8 @@ Improvements
   what Smart search already analyzed, and stays greyed with a Set up button
   until the model is installed), how strict to be and whether blurry frames
   are rejected. A RAW and its JPEG count as one photo. Photos appear at once
-  and settle into sets as they are measured, with Pause and Stop, and a run
+  and settle into sets as they are measured, with Pause and Stop in one
+  progress line at the bottom left, and a run
   that ends while Immage is in the background shows a notification. The
   card's Reset icon clears the cull on show and puts the options back.
 - **Auto Cull review:** Review the result set by set: keep, reject or make

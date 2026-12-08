@@ -1375,25 +1375,24 @@ more than 10 minutes apart (photos with no capture time make a last scene), each
 labeled **Still measuring** with a dotted dot. A photo not measured yet shows its
 own thumbnail, a little dimmed with a small pulsing dot, and each one becomes
 normal as it is measured (by its full path, so two photos with the same file
-name in different folders are told apart); nothing moves while that happens. A small card over the grid shows the count and time left, with **Pause**
-(the analysis queue's own switch, shared with Smart search and General >
-Background work: the button shows the real state, so a pause made there shows
-here within a second), **Live** (the grid
-follows the photos as they are measured) and **Stop**. There are no decisions
+name in different folders are told apart); nothing moves while that happens. There are no decisions
 yet and the review keys are off; when the run ends the scenes become the real
-sets in place, with the photo at the top of the view kept where it was. Run shows progress at once, in every view. The Culling card
-opens and the section you ran gives way to the progress: "Measuring photos... 120
-of 250", a bar, about how long is left once a few photos are measured, and
-**Stop**. In the grid, a pill at the bottom left says the same ("Auto Cull:
-Measuring photos... 120 of 250") with its own **Stop**; click the pill to show
-the Culling card. In the editor the activity line under the photo names the photo
-being measured. Stopping keeps nothing, but measured photos are remembered, so
+sets in place, with the photo at the top of the view kept where it was.
+
+Run shows progress at once, in one line at the bottom left of the grid with the
+other background work: "Auto Cull: Measuring photos... 120 of 250", a bar,
+about how long is left once a few photos are measured, **Pause** (the analysis
+queue's own switch, shared with Smart search and General > Background work: the
+button shows the real state, so a pause made there shows here within a second),
+**Live** (the grid follows the photos as they are measured) and **Stop**. Click
+the line to show the Culling card. In the editor the activity line under the
+photo names the photo being measured. Stopping keeps nothing, but measured photos are remembered, so
 running again is faster.
 
 **When it ends.** The result stays until you dismiss it (**×**), open the
 review, start another cull or close the review: "Auto Cull finished: 125 to
 keep, 125 to reject" with **Review** (opens the Auto Cull card), in the grid's
-pill and in the Culling card's note. A stopped or failed run says so there too
+progress line and in the Culling card's note. A stopped or failed run says so there too
 (a failure in red), with only the dismiss. If Immage is not the focused window
 when the run ends, the taskbar entry flashes (the dock icon bounces once on
 macOS) and the system shows a notification with the Immage icon: "Auto Cull finished", "Auto Cull
@@ -1409,7 +1408,7 @@ window forward itself.
 
 While a cull runs, **Photo > Auto Cull...** and the Folders
 right-click item are dimmed with the tip "A cull is already running"; choosing
-Auto Cull from a row then shows the progress instead. The grid and editor stay
+Auto Cull from a row then opens the Culling card instead. The grid and editor stay
 usable.
 
 **Review.** When it finishes, an **Auto Cull** card opens between Culling

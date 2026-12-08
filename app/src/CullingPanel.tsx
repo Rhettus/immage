@@ -13,7 +13,7 @@ import { settings } from "./settings";
 import { keepPointer } from "./ActivityBar";
 import { stopCull } from "./background";
 import { DEFAULT_SETTINGS, canReset, canReview, changesToLose, optionsChanged, runView, sectionSettings, statusOf, type CullAsk, type CullDefaults, type CullPreset, type CullProgress, type CullSection, type Finish } from "./cullModel";
-import { clearedSessions, endFinish, showPlan, useCull } from "./cullStore";
+import { clearedSessions, endFinish, setFillLive, setFillPaused, showPlan, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
 // `autoCull` is given only where the grid's photos are (the Library column);
@@ -63,34 +63,52 @@ function FinishActions({ f, onReview }: { f: Finish; onReview: () => void }) {
   </>;
 }
 
-// the Culling card's Auto Cull rows give their place to the run, so nothing moves
-function RunBlock({ progress }: { progress: CullProgress }) {
-  const r = runText(progress);
-  return <div className="cull-run" role="group" aria-label={t("cull.job.title")}>
-    <div className="cull-run-line"><span>{r.line}</span><span className="cull-run-left">{r.left}</span></div>
-    <div className="cull-run-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * r.fraction)}>
-      <div style={{ width: `${100 * r.fraction}%` }} /></div>
-    <button type="button" className="culling-action cull-run-stop" disabled={progress.stopping} onClick={stopCull}>
-      {progress.stopping ? t("library.activity.stopping") : t("cull.run.stop")}</button>
-  </div>;
-}
+const FILL_POLL_MS = 1000;
 
-// over the grid, where the activity lines are not shown: the run's count, then how it ended
+// bottom left, with the other activity lines: the run's count, Pause and Live while it measures,
+// Stop, then how it ended
 export function CullPill({ onShow, onReview }: { onShow: () => void; onReview: () => void }) {
   const cull = useCull();
+  const fill = cull.fill;
+  useEffect(() => {
+    if (fill?.live && fill.last !== null) window.dispatchEvent(new CustomEvent("cull-reveal", { detail: { imgid: fill.last } }));
+  }, [fill?.live, fill?.last]);
+  // Pause is the analysis queue's own switch, which General > Background work and Find's indicator also set:
+  // read the real state while the run is up, so a pause made elsewhere shows here
+  const watching = fill !== null && !!cull.progress;
+  useEffect(() => {
+    if (!watching) return;
+    let alive = true;
+    const read = async () => {
+      try { const s = await commands.searchAnalysisStatus(); if (alive) setFillPaused(s.paused); } catch { /* the last reading stays */ }
+    };
+    void read();
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void read(); }, FILL_POLL_MS);
+    return () => { alive = false; clearInterval(timer); };
+  }, [watching]);
   if (!cull.progress && !cull.notice) return null;
   if (cull.progress) {
     const r = runText(cull.progress);
-    return <div className="activity cull-pill" role="status" {...keepPointer}>
-      <button type="button" className="cull-pill-main" onClick={onShow} title={t("cull.run.show")}>
-        <span>{t("cull.run.pill", { text: r.line })}{r.left ? ` · ${r.left}` : ""}</span>
-        <div className="bar"><div style={{ width: `${100 * r.fraction}%` }} /></div>
+    const pause = async () => {
+      if (!fill) return;
+      const next = !fill.paused;
+      setFillPaused(next);
+      try { await commands.searchPause(next); } catch { setFillPaused(!next); }
+    };
+    return <div className="activity cull-pill" role="group" aria-label={t("cull.job.title")} {...keepPointer}>
+      <button type="button" className="cull-pill-main" onClick={onShow}
+        title={fill?.shown ? `${t("cull.run.show")}\n${t("cull.fill.note")}` : t("cull.run.show")}>
+        <span role="status">{t("cull.run.pill", { text: r.line })}{r.left ? ` · ${r.left}` : ""}</span>
+        <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * r.fraction)}>
+          <div style={{ width: `${100 * r.fraction}%` }} /></div>
       </button>
+      {fill && <button type="button" aria-pressed={fill.paused} onClick={() => void pause()}>{t(fill.paused ? "cull.fill.resume" : "cull.fill.pause")}</button>}
+      {fill?.shown && <button type="button" aria-pressed={fill.live} title={t("cull.fill.liveHint")} onClick={() => setFillLive(!fill.live)}>{t("cull.fill.live")}</button>}
       <button type="button" disabled={cull.progress.stopping} onClick={stopCull}>
         {cull.progress.stopping ? t("library.activity.stopping") : t("cull.run.stop")}</button>
     </div>;
   }
-  // the result stays until dismissed; the pill floats over the grid, so it moves nothing
+  // the result stays until dismissed
   const n = cull.notice!;
   return <div className={`activity cull-pill cull-finish ${n.kind}`} role="status" {...keepPointer}>
     <span className={n.kind === "failed" ? "failed" : ""}>{finishText(n)}</span>
@@ -134,7 +152,6 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
   const statusText = status.kind === "running" ? t("app.culling.statusRunning")
     : status.kind === "review" ? t("app.culling.statusReview", { n: formatNumber(status.n) })
     : status.kind === "applied" ? t("app.culling.statusApplied") : "";
-  const running = !!cull.running && !!cull.progress;
   // one cull at a time; without photos or a grid there is nothing to cull
   const usable = !!autoCull?.enabled && !cull.running;
   const why = cull.running ? t("app.culling.runningHint") : !autoCull?.enabled ? t("app.culling.blurHint") : undefined;
@@ -155,7 +172,6 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
   const [keepMine, setKeepMine] = useState(true);
   // Keep at least / at most for every set, applied (one undoable change) when the sets are found
   const [min, setMin] = useState(""), [max, setMax] = useState("");
-  const [ran, setRan] = useState<CullSection>("blur");
 
   // Photo > Auto Cull and a folder's menu open both sections, each including the other's look
   const seen = useRef(autoCull?.request?.n ?? 0);
@@ -181,7 +197,6 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
     const ok = (n: number | null) => n === null || (Number.isFinite(n) && n >= 1);
     const rules = settingsNow.groupLookAlikes && ok(lo) && ok(hi) && (lo !== null || hi !== null) && !(lo !== null && hi !== null && lo > hi) ? { min: lo, max: hi } : null;
     storeCullDefaults({ ...v, rejectBlurry: !!settingsNow.rejectBlurry, groupLookAlikes: !!settingsNow.groupLookAlikes });
-    setRan(section);
     autoCull.onRun(settingsNow, keepMine && autoCull.ask?.carryFrom != null, rules);
   };
   const carry = autoCull?.ask?.carryFrom != null;
@@ -207,20 +222,15 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
     onInclude: (on: boolean) => setInclude((o) => ({ ...o, [id]: on })),
     carry, keepMine, onKeepMine: setKeepMine, canRun: usable, why, onRun: () => run(id),
   });
-  // while it runs, the section that was run shows the progress where its options were, so nothing moves
   const section = (id: CullSection, title: string, body: React.ReactNode) => {
-    const here = running && ran === id;
-    return <section data-cull-section={id} className={`export-section${open[id] || here ? " open" : ""}`}>
-      <button type="button" className="export-section-head" data-cull-preset={id} aria-expanded={open[id] || here}
+    return <section data-cull-section={id} className={`export-section${open[id] ? " open" : ""}`}>
+      <button type="button" className="export-section-head" data-cull-preset={id} aria-expanded={open[id]}
         aria-controls={`cull-${id}-body`} onClick={(e) => toggle(id, e.altKey)}>
-        <Chevron open={open[id] || here} /><span className="title">{title}</span>
+        <Chevron open={open[id]} /><span className="title">{title}</span>
       </button>
-      <Collapse open={open[id] || here}>
+      <Collapse open={open[id]}>
         <div className="export-section-body" id={`cull-${id}-body`}>
-          <div className="cull-rows">
-            <div className={here ? "cull-rows-idle" : ""} aria-hidden={here ? true : undefined}>{body}</div>
-            {here && cull.progress && <RunBlock progress={cull.progress} />}
-          </div>
+          {body}
         </div>
       </Collapse>
     </section>;

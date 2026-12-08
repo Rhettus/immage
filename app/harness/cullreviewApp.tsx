@@ -12,7 +12,8 @@ import { CullCard } from "../src/CullCard";
 import { CullCompare } from "../src/CullCompare";
 import { CullDialogs } from "../src/CullEditDialogs";
 import { CullMenus } from "../src/CullMenus";
-import { FillCard, ReviewOverlays } from "../src/CullTray";
+import { ReviewOverlays } from "../src/CullTray";
+import { CullPill } from "../src/CullingPanel";
 import type { Arranged } from "../src/CullGroups";
 import { Filmstrip } from "../src/Filmstrip";
 import { arrange, arrangeProvisional, decisionKey, displayedIds, exifSeconds, setAll, type Row } from "../src/cullModel";
@@ -190,7 +191,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
                      count: () => (selectionRef.current.size > 1 && selectionRef.current.has(i.imgid) ? selectionRef.current.size : 1), from: () => [], drop: () => {},
                    })} />
         <ReviewOverlays />
-        {filling && <FillCard />}
+        {filling && <div className="activities"><CullPill onShow={() => {}} onReview={() => {}} /></div>}
       </div>
     </div>
     <div className="library-right-panels" style={{ display: "flex", flexDirection: "column", minHeight: 0, background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>

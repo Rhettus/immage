@@ -8,11 +8,8 @@
 import { Check, Hand, Move, Scissors, Undo2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { cursorMenuAt, decide, dropTray, newSetFrom, pickUpTargets, putBackTray, removeFromSet, runKey, targetDecisions, undoEdit } from "./cullEdits";
-import { clearToast, setFillLive, setFillPaused, useCull } from "./cullStore";
-import { commands } from "./commands";
-import { stopCull } from "./background";
-import { runText } from "./CullingPanel";
-import { formatNumber, t } from "./i18n";
+import { clearToast, useCull } from "./cullStore";
+import { t } from "./i18n";
 import { keys } from "./keys";
 
 // how long a toast stays when nothing holds it
@@ -58,42 +55,3 @@ export function ReviewOverlays() {
   </div>;
 }
 
-// the run's card over the grid while it measures: the count and time left, and Pause (the analysis queue's own switch, shared with
-// Smart search), Live (the grid follows the photos as they are measured) and Stop. Decisions start when the run ends
-const FILL_POLL_MS = 1000;
-export function FillCard() {
-  const { fill, progress } = useCull();
-  useEffect(() => {
-    if (fill?.live && fill.last !== null) window.dispatchEvent(new CustomEvent("cull-reveal", { detail: { imgid: fill.last } }));
-  }, [fill?.live, fill?.last]);
-  // Pause is the analysis queue's own switch, which General > Background work and Find's indicator also set:
-  // read the real state while the card is up, so a pause made elsewhere shows here
-  const watching = fill !== null;
-  useEffect(() => {
-    if (!watching) return;
-    let alive = true;
-    const read = async () => {
-      try { const s = await commands.searchAnalysisStatus(); if (alive) setFillPaused(s.paused); } catch { /* the last reading stays */ }
-    };
-    void read();
-    const timer = setInterval(() => { if (document.visibilityState === "visible") void read(); }, FILL_POLL_MS);
-    return () => { alive = false; clearInterval(timer); };
-  }, [watching]);
-  if (!fill) return null;
-  const r = progress ? runText(progress) : null;
-  const pause = async () => {
-    const next = !fill.paused;
-    setFillPaused(next);
-    try { await commands.searchPause(next); } catch { setFillPaused(!next); }
-  };
-  return <div className="cg-fill" role="group" aria-label={t("cull.job.title")}>
-    <div className="cg-fill-line"><span>{r?.line ?? t("cull.fill.title")}</span><span className="cg-fill-left">{r?.left ?? ""}</span></div>
-    <div className="cg-fill-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * (r?.fraction ?? 0))}><div style={{ width: `${100 * (r?.fraction ?? 0)}%` }} /></div>
-    <p className="cg-fill-note">{t("cull.fill.note")}</p>
-    <div className="cg-fill-btns">
-      <button type="button" aria-pressed={fill.paused} onClick={() => void pause()}>{t(fill.paused ? "cull.fill.resume" : "cull.fill.pause")}</button>
-      <button type="button" aria-pressed={fill.live} title={t("cull.fill.liveHint")} onClick={() => setFillLive(!fill.live)}>{t("cull.fill.live")}</button>
-      <button type="button" disabled={!progress || progress.stopping} onClick={stopCull}>{t("cull.run.stop")}</button>
-    </div>
-  </div>;
-}
