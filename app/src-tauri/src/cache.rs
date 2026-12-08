@@ -371,7 +371,7 @@ pub(crate) fn free_space(dir: &Path) -> Option<u64> {
 
 // darktable's sidecar for a version of a photo: IMG_1.CR3.xmp, and for
 // version 2 IMG_1_02.CR3.xmp (dt_image_path_append_version_no_db())
-fn sidecar(photo: &Path, version: i64) -> PathBuf {
+pub(crate) fn sidecar(photo: &Path, version: i64) -> PathBuf {
     let mut s = photo.as_os_str().to_os_string();
     if version > 0 {
         let name = photo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

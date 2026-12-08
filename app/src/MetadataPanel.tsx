@@ -9,6 +9,7 @@ import { t } from "./i18n";
 import { LocationEditor } from "./LocationEditor";
 import { baseName } from "./paths";
 import { LABEL_COLORS, isVideo, type Exif, type ImageEntry } from "./library";
+import { starMeta } from "./starRating";
 
 
 export type TextFields = { title: string; description: string; rights: string; creator: string };
@@ -113,7 +114,7 @@ export function MetadataPanel({ image, text, onText, onMeta, onLocationSaved, on
             {[1, 2, 3, 4, 5].map((n) => (
               <button key={n} className={!image.rejected && image.rating >= n ? "on" : ""}
                       title={t("dialogs.metadata.ratingStars", { count: n })}
-                      onClick={() => onMeta({ rating: image.rating === n ? 0 : n, rejected: false })}>★</button>
+                      onClick={() => onMeta(starMeta(image, n))}>★</button>
             ))}
           </span>
           <span className="k">{t("dialogs.metadata.label")}</span>

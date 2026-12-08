@@ -27,7 +27,7 @@ registerHooks({
 });
 
 const { settings } = await import('../app/src/settings.ts');
-const { expand, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
+const { expand, expandText, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
 const { bitDepths, exportOptionsFor, loadSettings, DEFAULTS } = await import('../app/src/exportSettings.ts');
 
 test('JPEG XL sends quality and its own bit depth', () => {
@@ -74,6 +74,15 @@ test('shared filename tokens use metadata, capture date formats and padded seque
   assert.equal(expand('{datecaptured}-{timecaptured:HH-mm}-{seq}', photo, meta, 4, 1000, 'YYYY-MM-DD'),
     '2026-11-18-15-40-0004');
   assert.equal(expand('{caption}', photo, meta, 1, 1, 'YYYYMMDD'), 'Rock River');
+});
+
+test('a rejected photo exports no stars, whatever the library kept for it', () => {
+  const photo = { filename: 'IMG.CR3', rating: 3, rejected: false, exif: { datetime: '', model: '', lens: 'n/a', iso: 0, aperture: 0, exposure: 0, focal_length: 0, exposure_bias: 0, focus_distance: 0 } };
+  const rejected = { ...photo, rejected: true };
+  assert.equal(expand('{rating}', photo, EMPTY_META, 1, 1, 'YYYYMMDD'), '3');
+  assert.equal(expand('{filename}-{rating}', rejected, EMPTY_META, 1, 1, 'YYYYMMDD'), 'IMG-0', 'the file name token');
+  assert.equal(expandText('{rating}', photo, EMPTY_META), '\u2605\u2605\u2605');
+  assert.equal(expandText('{rating}', rejected, EMPTY_META), '', 'the frame text');
 });
 
 test('folder patterns make one folder per part and drop the empty ones', () => {

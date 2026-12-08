@@ -7,6 +7,21 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Auto Cull:** Photo > Auto Cull..., the Culling card or a folder's
+  right-click menu measures the photos in the grid, groups look-alikes into
+  sets and proposes keepers and rejects; nothing changes until you apply it.
+  Choose how look-alikes are found (Fast, Accurate, or Very accurate with the
+  Smart search model, which reuses what Smart search already analyzed), how
+  strict to be and whether blurry frames are rejected. A RAW and its JPEG count
+  as one photo. Photos appear at once and settle into sets as they are
+  measured, with Pause and Stop, and a run that ends while Immage is in the
+  background shows a notification.
+- **Auto Cull review:** Review the result set by set: keep, reject or make
+  best, compare a set's frames side by side, move frames between sets, merge or
+  split sets, and undo or redo any change, all from the keyboard as well.
+  Running Auto Cull again on the same folder keeps your changes where the same
+  photos still belong together. Apply flags the rejects (nothing is moved or
+  deleted), and Undo puts back each photo's earlier rating.
 - **Tethered shooting (experimental, OM-1 Mark II):** Turn on Tethering in
   Preferences and open its panel from the right rail. Shoot over Wi-Fi with
   live view, or watch a folder for photos taken with OM Capture. Set the
@@ -81,6 +96,8 @@ Bug fixes
   along the seam.
 - A mask's Dehaze on a converted negative now acts on the positive picture,
   as Dehaze does elsewhere, instead of on the film.
+- Removing a photo's reject flag gives back the stars it had before it was
+  rejected, as darktable does, instead of clearing them.
 - On Linux, videos in the Library show a still frame instead of a blank tile.
 - Long Metadata labels wrap and leave room for their values.
 - Parametric mask channel tabs wrap instead of overlapping in narrow panels

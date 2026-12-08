@@ -57,6 +57,38 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 
 In full screen preview, Z, ⌘= ⌘-, Y, X, I, L, \, 0-9 and ← → still work.
 
+## Auto Cull review by set
+
+While Auto Cull is reviewed by set and the grid has the keyboard (not in a field, menu or dialog; **?** shows this list):
+
+| Key | Action |
+| --- | --- |
+| ← → | Previous or next frame of the open set (stops at the ends) |
+| ↑ ↓ | Previous or next set |
+| ] [ | Skip to the next or previous set; with Shift, the next or previous section |
+| C | Compare the set |
+| A | Keep the selection, or the frame at the cursor |
+| D | Reject |
+| B | Make best |
+| T | Flip keep and reject |
+| Space | Select or deselect the frame at the cursor |
+| ⇧← ⇧→ | Extend the selection |
+| Esc | Put picked-up frames back, else clear the selection |
+| ⌘X | Pick up the selection |
+| ⌘V | Drop the picked-up frames in the open set |
+| V | Move to a set... |
+| E | Remove from set |
+| N | New set from two or more selected frames, else split before this frame |
+| U ⇧U | Merge with the next or previous set |
+| ⌘↩ | Confirm the set, go to the next set to review |
+| ⇧⌘↩ | Back to review |
+| ⌘Z ⇧⌘Z | Undo or redo a review change; when there is none, the editor's own |
+| Shift+F10 or the Menu key | The frame menu |
+| / ⌘K | More: search every operation |
+| ? | The list of keys |
+
+In Compare set: **1** to **8** pick a frame, **Y** or **A** keeps, **N** or **D** rejects, **B** makes best, **0** fits, **Esc** closes.
+
 ## Photos
 
 | Key | Action |

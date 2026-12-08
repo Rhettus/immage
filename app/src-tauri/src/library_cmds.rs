@@ -822,7 +822,7 @@ fn cache_mutation_metadata(
 // A successful metadata edit invalidates the cached JSON in the engine link.
 // Re-read the engine's authoritative metadata and repopulate the disposable
 // search index without making a successful edit depend on cache availability.
-async fn refresh_search_metadata(state: &AppState, imgid: i64) {
+pub(crate) async fn refresh_search_metadata(state: &AppState, imgid: i64) {
     let Some(index) = state.search_cache.clone() else { return };
     let Some(photo) = state.tagged.known_photo(imgid) else { return };
     let copy_key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };

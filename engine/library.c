@@ -689,9 +689,11 @@ void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean f
   dt_image_full_path(imgid, path, sizeof(path), &from_cache);
   engine_add_string(b, "path", path);
   engine_add_string(b, "filename", img->filename);
-  // the reject flag sits beside the stars in the same field (image.h)
+  // the reject flag sits beside the stars in the same field (image.h) and
+  // keeps them: a rejected photo reports the stars it will have again when
+  // un-rejected, and callers that mean "no stars" check `rejected` first
   json_builder_set_member_name(b, "rating");
-  json_builder_add_int_value(b, img->flags & DT_IMAGE_REJECTED ? 0 : (img->flags & 0x7));
+  json_builder_add_int_value(b, img->flags & DT_VIEW_RATINGS_MASK);
   json_builder_set_member_name(b, "rejected");
   json_builder_add_boolean_value(b, (img->flags & DT_IMAGE_REJECTED) != 0);
   json_builder_set_member_name(b, "width");
@@ -2295,9 +2297,21 @@ gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
     dt_ratings_apply_on_image(imgid, DT_VIEW_REJECT, FALSE, FALSE, FALSE);
   else if(json_object_has_member(req, "rating") || json_object_has_member(req, "rejected"))
   {
-    const int r = json_object_has_member(req, "rating")
-      ? CLAMP(json_object_get_int_member(req, "rating"), 0, 5) : dt_ratings_get(imgid);
-    dt_ratings_apply_on_image(imgid, r == DT_VIEW_REJECT ? 0 : r, FALSE, FALSE, FALSE);
+    int r = 0;
+    if(json_object_has_member(req, "rating"))
+      r = CLAMP(json_object_get_int_member(req, "rating"), 0, 5);
+    else
+    {
+      // un-reject alone: dt_ratings_get() answers "rejected" for a rejected
+      // photo, which would write 0 stars; keep the ones the flag sits beside
+      dt_image_t *img = dt_image_cache_get(imgid, 'r');
+      if(img)
+      {
+        r = img->flags & DT_VIEW_RATINGS_MASK;
+        dt_image_cache_read_release(img);
+      }
+    }
+    dt_ratings_apply_on_image(imgid, r, FALSE, FALSE, FALSE);
   }
   if(json_object_has_member(req, "labels"))
   {

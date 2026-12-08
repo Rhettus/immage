@@ -8,9 +8,13 @@
 // while, or until dismissed when anything went wrong
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
-import { commands, type ExportReply } from "./commands";
+import { commands, type CullPlan, type CullScope, type CullSettings, type ExportReply } from "./commands";
 import { formatNumber, t } from "./i18n";
 import { engineText } from "./engineState";
+import { cullState, endFill, markMeasured, setCull, setFillJob } from "./cullStore";
+import { applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
+import { askNotifyPermission, notifyCullEnded, type NotifyApi } from "./cullNotify";
+import { UserAttentionType, getCurrentWindow } from "@tauri-apps/api/window";
 
 export type Action = { label: string; run: () => void };
 
@@ -20,7 +24,7 @@ export type Job = {
   done: number;
   total: number;           // 0 for work with no count, as a denoise
   stage: string | null;    // past the count, as a panorama's "blending"
-  cancel: "export" | "merge" | "move" | null;   // the kind of command that stops it, if any
+  cancel: "export" | "merge" | "move" | "cull" | null;   // the kind of command that stops it, if any
   stopping: boolean;
   summary: string | null;  // set once it is over
   failed: boolean;
@@ -53,7 +57,7 @@ const start = (what: string, total: number, cancel: Job["cancel"]) => {
 };
 
 const track = async <R,>(id: number, run: () => Promise<R>, summarize: (r: R) => Outcome | null,
-                         failed: string): Promise<R | null> => {
+                         failed: string, stopped?: string): Promise<R | null> => {
   try {
     const r = await run();
     const s = summarize(r);
@@ -67,7 +71,7 @@ const track = async <R,>(id: number, run: () => Promise<R>, summarize: (r: R) =>
   } catch (e) {
     // a merge stopped from its Stop answers so (main.c, _merge_step)
     if (String(e) === "stopped") {
-      update(id, { summary: `${jobs.find((j) => j.id === id)?.what ?? "the job"}: stopped`, failed: false });
+      update(id, { summary: stopped ?? t("app.status.jobStopped", { what: jobs.find((j) => j.id === id)?.what ?? t("app.status.jobFallback") }), failed: false });
       return null;
     }
     // an engine that exited meanwhile is restarted; the rest of the job is not resumed
@@ -158,6 +162,94 @@ export async function runMove<R>(what: string, total: number, run: (job: number)
   return track(id, async () => { await moving; return run(id); }, summarize, failed);
 }
 
+let culling: Promise<unknown> | null = null;
+
+// the app's window and notifications for notifyCullEnded; the permissions are in capabilities/default.json
+const notifyApi = (): NotifyApi => {
+  const w = getCurrentWindow();
+  return {
+    isFocused: () => w.isFocused(),
+    requestAttention: () => w.requestUserAttention(UserAttentionType.Informational),
+    permitted: async () => (await import("@tauri-apps/plugin-notification")).isPermissionGranted(),
+    send: async (title, body, icon) => { (await import("@tauri-apps/plugin-notification")).sendNotification({ title, body, ...(icon ? { icon } : {}) }); },
+    // Linux shows an icon given by file path; the bundled icon.png (tauri.conf.json resources) is a real file next to the
+    // app in dev, installed and AppImage runs alike. macOS and Windows take the app's own icon.
+    icon: async () => navigator.userAgent.includes("Linux") ? (await import("@tauri-apps/api/path")).resolveResource("icon.png") : undefined,
+  };
+};
+
+// an Auto Cull of `scope` as job `what`: the activity line names the photo being
+// measured (cull-run-progress) and Stop cancels it, which stores nothing. Resolves
+// with the plan, or null when it was stopped (`stopped` is the line) or failed
+export async function runCull(what: string, scope: CullScope, settings: CullSettings, groupingStage: string,
+                              summarize: (r: CullPlan) => Outcome, failed: string, stopped: string): Promise<CullPlan | null> {
+  culling ??= listen<{ job: number; stage: string; done: number; total: number; file: string; path?: string }>("cull-run-progress",
+    (e) => {
+      const { job, stage, done, total, file, path } = e.payload;
+      if (stage === "analyzing" && file) markMeasured(file, path, job);
+      update(job, { done, total, stage: stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : file || null });
+      const p = cullState().progress;
+      if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping" } });
+    });
+  // the card and the pill show the run from this moment, however the rest goes
+  void askNotifyPermission();
+  setCull({ running: true, notice: null, progress: { job: 0, done: 0, total: scope.items.length, grouping: false, startedAt: Date.now(), stopping: false } });
+  let id = 0;
+  let plan: CullPlan | null = null;
+  try {
+    try { await culling; } catch { /* no live counts; the run still goes */ }
+    id = start(what, scope.items.length, "cull");
+    const p = cullState().progress;
+    if (p) setCull({ progress: { ...p, job: id } });
+    setFillJob(id);
+    plan = await track(id, async () => {
+      try { return await commands.cullPlan(id, scope, settings); }
+      catch (e) { throw String(e) === "cancelled" ? "stopped" : e; }
+    }, summarize, failed, stopped);
+    return plan;
+  } finally {
+    // never left running: a stop, an error or a dropped event all end here
+    endFill();
+    const j = jobs.find((x) => x.id === id);
+    const kind: FinishKind = plan ? "done" : j?.failed ? "failed" : "stopped";
+    setCull({ running: false, progress: null, notice: j?.summary ? finishOf(kind, j.summary, plan, Date.now()) : null });
+    // the result stays in the card and the pill; a window in the background is also flashed and notified
+    if (j?.summary) {
+      const body = kind === "done" && plan
+        ? t("cull.notify.body.done", { keep: formatNumber(plan.session.keepCount), reject: formatNumber(plan.session.rejectCount), scope: scope.label })
+        : t(`cull.notify.body.${kind}`, { scope: scope.label });
+      void notifyCullEnded(notifyApi(), t(`cull.notify.title.${kind}`), body);
+    }
+  }
+}
+
+let applyListener: Promise<unknown> | null = null;
+
+// an Apply or Undo of `session` (`call`): the card shows its stage and count
+// from the moment it is asked for, and from `cull-apply-progress` after that.
+// Cleared in one place, whatever the end. It cannot be stopped: a half-applied
+// session could only be undone, and the run is seconds
+export async function runCullApply<R>(session: number, kind: ApplyKind, call: () => Promise<R>): Promise<R> {
+  setCull({ applying: applyStart(session, kind, Date.now()) });
+  try {
+    applyListener ??= listen<ApplyEvent>("cull-apply-progress",
+      (e) => setCull({ applying: applyNext(cullState().applying, e.payload, Date.now()) }));
+    try { await applyListener; } catch { /* no live counts; the run still goes */ }
+    return await call();
+  } finally {
+    setCull({ applying: null });
+  }
+}
+
+// Stop on the Culling card or the grid's pill: the same as the activity line's
+export function stopCull() {
+  const p = cullState().progress;
+  const job = p && jobs.find((j) => j.id === p.job);
+  if (!p || !job || p.stopping) return;
+  setCull({ progress: { ...p, stopping: true } });
+  stopJob(job);
+}
+
 // `run` as job `what`, which cannot be stopped; `failed` heads its error
 export function runInBackground<R>(what: string, run: () => Promise<R>, summarize: (r: R) => Outcome | null,
                                    failed: string): Promise<R | null> {
@@ -177,6 +269,7 @@ export function stopJob(job: Job) {
   if (!job.cancel) return;
   update(job.id, { stopping: true });
   void (job.cancel === "export" ? commands.exportCancel(job.id)
+    : job.cancel === "cull" ? commands.cullCancel(job.id)
     : job.cancel === "move" ? commands.moveCancel(job.id) : commands.mergeCancel(job.id));
 }
 
