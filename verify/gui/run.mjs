@@ -193,7 +193,7 @@ try {
   await memoryPreflight('before-setup');
   if (!process.env.WAYLAND_DISPLAY && !process.env.DISPLAY) throw Error('A visible desktop is required.');
   const config = JSON.parse(await readFile(resolve(root, configFile), 'utf8'));
-  const allowed = ['binary', 'engine', 'tauriDriver', 'nativeDriver', 'fixture', 'binaryRevision'];
+  const allowed = ['binary', 'engine', 'tauriDriver', 'nativeDriver', 'fixture', 'binaryRevision', 'negativeRoll'];
   for (const key of Object.keys(config)) if (!allowed.includes(key)) throw Error(`Unsupported configuration key: ${key}`);
   for (const key of ['binary', 'engine', 'tauriDriver', 'nativeDriver', 'fixture'])
     if (typeof config[key] !== 'string' || !config[key]) throw Error(`Missing configuration path: ${key}`);
@@ -286,6 +286,28 @@ try {
     for (const stem of ['ecp-a', 'ecp-b', 'ecp-c']) await copyFile(join(corpus, source), join(fixtures, stem + ext));
     copiedFixture = join(fixtures, 'ecp-a' + ext);
     report.editedCullingPreviewFixture = { source, copies: ['ecp-a' + ext, 'ecp-b' + ext, 'ecp-c' + ext] };
+  }
+  // negative-roll: five camera RAWs of one color negative roll, from the folder
+  // local.json names under negativeRoll, spread across its sorted list and
+  // copied WITHOUT sidecars; the originals are never opened. roll-1 launches.
+  if (selectedCases.includes('negative-roll')) {
+    if (selectedCases.some(n => !['startup', 'negative-roll'].includes(n)))
+      throw Error('negative-roll launches with its own RAW copies and must run alone (after startup)');
+    if (typeof config.negativeRoll !== 'string' || !config.negativeRoll)
+      throw new Blocked('negative-roll needs "negativeRoll" in local.json: an absolute folder of camera-scanned color negative RAWs');
+    const roll = resolve(root, config.negativeRoll);
+    const names = (await readdir(roll).catch(() => [])).filter(n => /\.(orf|arw|cr2|cr3|nef|rw2|raf|dng)$/i.test(n)).sort();
+    if (names.length < 5) throw new Blocked(`negative-roll needs at least 5 RAW files in negativeRoll (${roll}); found ${names.length}`);
+    const picked = [0, 1, 2, 3, 4].map(i => names[Math.round(i * (names.length - 1) / 4)]);
+    const copies = [];
+    for (const [i, source] of picked.entries()) {
+      const copy = `roll-${i + 1}${extname(source).toLowerCase()}`;
+      await copyFile(join(roll, source), join(fixtures, copy));
+      copies.push(copy);
+    }
+    await rm(copiedFixture, { force: true });
+    copiedFixture = join(fixtures, copies[0]);
+    report.negativeRollFixture = { sources: picked, copies };
   }
   if (selectedCases.includes('advanced-presets')) {
     await copyFile(join(root, 'verify/gui/support/exposure.dtpreset'), join(fixtures, 'exposure.dtpreset'));

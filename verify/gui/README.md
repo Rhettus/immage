@@ -606,6 +606,31 @@ and verifies that Undo restores the previous render and sidecar edits.
 Inspection is read-only and limited to the app and this run's fixture sidecars.
 The case uses only controls in the Immage webview.
 
+## Calibrate roll
+
+`--case negative-roll` (run alone) checks the Negative panel's "Calibrate roll"
+button on a real roll. It needs camera-scanned color negative RAWs: set the
+optional key `negativeRoll` in `verify/gui/local.json` to an absolute folder
+holding at least five (see `local.example.json`). The runner copies five of them,
+spread across the sorted list, without sidecars into its own fixture folder as
+`roll-1` to `roll-5` and launches with `roll-1`; the originals are never opened.
+Without the key or the files the case is blocked.
+
+```sh
+# GUI command: obtain fresh approval first.
+node verify/gui/run.mjs --config verify/gui/local.json --case negative-roll
+```
+
+The case drags a box over the film border strip (image-relative x 0.35-0.65,
+y 0.176-0.184 of the uncropped frame) and over the photo area (x 0.22-0.78,
+y 0.23-0.78), selects all five photos with guarded modifier clicks, checks the
+"Calibrate roll (5 photos)" button, clicks it, and checks the activity bar with
+Stop and the "Calibrated 5 frames" status. It then reads the five sidecars (the
+run's own copies only): each must carry an enabled negadoctor entry with the same
+parameters. One Undo must return `roll-1` to its own conversion and the others to
+unconverted. The box coordinates fit one roll's border position; adjust them in
+`specs/negative-roll.mjs` for another.
+
 ## Moving photos by drag
 
 `--case move-photos,move-copy` works with any fixture. Before launch the runner
