@@ -7,110 +7,6 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Custom HSL picked colors:** In **HSL / Color** and under **Masks → HSL**, a
-  new **Custom** tab sits beside **Hue**, **Saturation**, and **Luminance**.
-  Click **+** to pick any number of colors directly from the photo (click a point
-  or drag a box to average an area). Each picked color can be adjusted
-  independently with Hue (±30°), Saturation, Lightness, and Uniformity (to
-  smooth hue and tonal variation within the color range). Each includes a Range
-  section with a Re-pick eyedropper and live yellow range overlay (hover over
-  Range, click the eye icon, or press `Shift+O`). Picked colors can be temporarily
-  hidden, reset, or removed, and are saved compatibly with darktable, included
-  in Undo/Redo, Copy/Paste Settings, and Develop Presets, and disabled in B&W mode.
-  A mask's eye and the Before view hide its picked colors along with its other
-  adjustments.
-- **Experimental OM-1 Mark II tethering:** Enable the tool in the
-  Tethering preferences tab and open its panel from the right rail. Watch a
-  folder for OM Capture RAWs, or save a Wi-Fi PC pairing in Preferences for
-  single-shot RAW capture and live view. The **Session** card shows the active
-  session, its destination, and the next filename, with the capture watch and
-  **End session**. The **Camera** card shows the exposure mode as a large letter
-  and sets shutter speed, aperture, ISO, white balance, and High Res from tiles
-  you click, with live view controls grouped under **Live view**. Start or stop
-  live view and take photos with the buttons at the bottom of the panel. Turn on
-  **Film scanning** in the **Session** card to show a **Film scan** card in the
-  same panel, with the Negative steps and roll calibration, so you can scan a
-  capture without leaving Tethering. Live view stays connected across captures
-  and exposure adjustments. Review new Wi-Fi captures in the main photo area,
-  hold them on screen, or open them in the editor or the film scan. Save a roll
-  calibration from a reference photo with a named session to reuse all of its
-  Negative conversion settings on later frames.
-- **Advanced mode visibility and presets:** Persistent custom module visibility presets (built-in All modules and Essentials plus saved custom presets), pinning modules so their cards stay visible on every photo, quick switching from the Advanced mode header or Preferences > Modules > Advanced modules, and remembering expanded adjustment groups across sessions.
-  or to a chosen folder, with a subfolder option for either destination.
-  Existing presets keep their saved destinations and subfolder patterns.
-- **Clipping warnings:** Right-click either histogram triangle to switch
-  both warnings between RGB channels and luminance only. Luminance only
-  helps set black and white points, and Immage remembers your choice.
-- **Film Simulation data updates:** Check for newer film and paper data from
-  the Film Simulation panel and install it alongside your existing packs.
-- **Crop & Straighten in Negative:** A new step after Border & Photo Area opens
-  the Crop tool, so you can crop out the film border and rebate and level the
-  frame without leaving the guided steps. When no photo area was picked,
-  applying a crop makes it the photo area, so White Point and Black Point are
-  set from the picture rather than the sprocket holes, Temp and Tint are
-  balanced once if you have not set them, and after the film
-  border is picked the step's note says to crop or pick the photo area first.
-- **Adjust step in Negative:** A new Adjust step has Temp and Tint for the
-  converted picture, with an Auto button and an eyedropper, plus Highlights,
-  Shadows, Whites, Contrast, Dehaze, Saturation and Vibrance (shared with Basic,
-  except Whites and Dehaze). Basic's Temp, Tint, Whites and Dehaze edit them too
-  while the photo is converted, and converting resets Basic's Whites. Temp and Tint reach +-150,
-  and Auto handles strongly masked film and reads the photo area when the frame
-  is not cropped. Converted negatives no longer need a trip through a DNG to be
-  balanced.
-- **Auto on Paste for negatives:** Copy Settings' Auto on Paste also appears
-  under Negative and balances each pasted frame's Temp and Tint on its cropped
-  picture; uncropped frames are left alone and counted in the status line. A
-  raw's own camera crop (such as a 16:9 crop) counts as uncropped, since it
-  still shows the whole film strip.
-- **Negative profile menus:** The Input and Working Profile menus list only
-  profiles that suit film negatives (curved working spaces, HDR and test
-  profiles are left out; Advanced mode still lists every profile), Default for
-  Photo names the profile it uses, and the Profiles step suggests linear
-  Rec2020 for camera scans.
-- In Import, cards keep their folder tree expanded, Import defaults to the
-  first card's `DCIM` folder when opened, and **Include subfolders** is on by
-  default so all camera folders show immediately. Right-click highlighted photos to mark them as imported or clear
-  the mark, recording lightweight file metadata locally without reading or
-  hashing full files. Type `{` in folder and file name templates for
-  autocomplete with token descriptions (including format examples for
-  `{datecaptured}` and `{timecaptured}`), Export-style tokens, `{999}` /
-  `{9999}` trailing original-filename digit tokens, EXIF tokens (`{lens}`,
-  `{focal_length}`, `{aperture}`, `{speed}`), and a persistent `{counter}`
-  token (`0001`–`9999` across imports).
-- On Linux, Import automatically mounts supported USB cameras through
-  GVfs/gPhoto2 and lists both GVfs/gPhoto2 cameras and USB mass-storage cameras
-  with their readable camera name, a camera icon (instead of a raw device path
-  such as `/dev/sdb1`), and card space (used/total) when reported.
-- Save and resume Wi-Fi shooting sessions with a destination, filename
-  pattern, next sequence number, and capture review duration. Reuse any saved
-  session as a preset for a new shoot. Numbered captures skip existing files.
-- Tethering uses Session and Camera cards that follow panel focus mode, with
-  the live view button and a large shutter button at the bottom of the panel.
-- Tethering automatically reads exposure settings when the paired camera
-  controls become available.
-- Press J to show shadow and highlight clipping on the live camera feed,
-  or click either clipping triangle in the live-view histogram.
-- Set the camera’s white-balance mode in the Tethering Camera card.
-- Apply the live-view crop guide as an editable crop while retaining the
-  full RAW. Saved shooting sessions remember their guide.
-- Reuse a saved roll calibration automatically on subsequent tethered shots,
-  applying all Negative conversion settings (profiles, film base, color, tone,
-  and Adjust sliders) from the reference photo along with the live-view crop.
-- Click the OM-1 Mark II live feed to select an autofocus point. Magnify the
-  selected area to inspect focus and return to the full frame when ready.
-- Select Tripod or Handheld High Res Shot on the OM-1 Mark II and transfer
-  the camera’s merged RAW to the watched folder.
-- The lower-left activity bar shows camera capture, per-file transfer
-  progress, and saving during tethered shooting.
-- Tethering automatically restores settings left behind by interrupted live
-  view. Start live view retries recovery if the camera was unavailable.
-- Turn on Film scanning in the Session card to keep capture review open and
-  make Open in Negative its primary action. Reopen the last capture with
-  Review last capture under Live view.
-- **Batch progress:** Paste Settings, Reset, Discard History and undoing a
-  paste show their progress as a bar at the bottom left, like exports, instead
-  of a box in the middle of the window.
 - **Auto Cull:** Photo > Auto Cull..., the Culling card or a folder's
   right-click menu measures the photos in the grid, groups look-alikes into
   sets and proposes keepers and rejects; nothing changes until you apply it.
@@ -126,55 +22,89 @@ Improvements
   Running Auto Cull again on the same folder keeps your changes where the same
   photos still belong together. Apply flags the rejects (nothing is moved or
   deleted), and Undo puts back each photo's earlier rating.
-
-Performance
-
-- Tethered downloads start when the camera announces a file through direct
-  transfer.
-- Tethered OM-1 Mark II live view keeps its Wi-Fi session open across exposure
-  changes, focus, and shutter release instead of disconnecting and reconnecting
-  each time, streams RAW files directly to disk in larger chunks, pushes
-  live-view frames without polling delays, and registers new captures
-  immediately for review.
-- Marking photos as imported records lightweight file metadata locally without
-  reading or hashing full files over USB, finishing large batches immediately
-  and avoiding re-reading on future scans (existing hash-based marks continue to
-  work).
+- **Tethered shooting (experimental, OM-1 Mark II):** Turn on Tethering in
+  Preferences and open its panel from the right rail. Shoot over Wi-Fi with
+  live view, or watch a folder for photos taken with OM Capture. Set the
+  exposure mode, shutter speed, aperture, ISO, white balance and High Res
+  (Tripod or Handheld) from the Camera card, click the live view to pick a
+  focus point and magnify it to check focus, and press J to see clipped
+  shadows and highlights. New photos arrive in the Library as they are taken,
+  with their transfer shown at the bottom left, and can be reviewed full size,
+  held on screen or opened in the editor. Live view stays connected while you
+  change settings and shoot.
+- **Shooting sessions:** Save a session with its destination folder, file
+  name pattern, next number and review time, resume it later or reuse it for
+  a new shoot; numbered photos never overwrite existing files. A session
+  remembers its crop guide, which can be applied to new photos as an editable
+  crop.
+- **Film scanning with a camera:** Turn on Film scanning in a tethering
+  session to show the Negative steps in the same panel and open each capture
+  straight into them. Save a roll calibration from a reference frame, and
+  later frames of the roll get the same conversion and crop automatically.
+- **Negative conversion:** New steps guide more of the work. Crop & Straighten
+  removes the film border and levels the frame; when no photo area was picked,
+  the crop becomes it, so the white and black points come from the picture.
+  Adjust sets Temp and Tint for the converted picture (with Auto and an
+  eyedropper, now strong enough for heavily masked film) plus Highlights,
+  Shadows, Whites, Contrast, Dehaze, Saturation and Vibrance, and Basic's
+  matching sliders edit the same settings. Copy Settings' Auto on Paste
+  balances each pasted frame, and the profile menus list only profiles that
+  suit negatives, suggesting linear Rec2020 for camera scans.
+- **Custom HSL colors:** In HSL / Color and under Masks > HSL, the new Custom
+  tab lets you pick any number of colors from the photo and adjust each one's
+  Hue, Saturation, Lightness and Uniformity, with a range overlay to see what
+  it affects (Shift+O). Picked colors work with Undo, Copy/Paste Settings and
+  presets, stay compatible with darktable, and a mask's eye and the Before
+  view hide them with its other adjustments.
+- **Import:** Card folders open expanded with the first card's DCIM folder
+  chosen and Include subfolders on, so camera photos show at once. On Linux,
+  cameras plugged in over USB appear by name with their card space.
+  Right-click photos to mark them as imported, or clear the mark, instantly,
+  without reading the files. Type `{` in folder and file name templates for a
+  described list of tokens, including the lens, focal length, aperture,
+  shutter speed, the original file number and a counter that continues across
+  imports.
+- **Advanced mode layouts:** Save which module cards Advanced mode shows as
+  presets, switch between them (All modules and Essentials are built in), and
+  pin modules so their cards show on every photo. Expanded adjustment groups
+  are remembered.
+- **Export destinations:** Use the Folder dropdown to save beside each original
+  or to a chosen folder, with a subfolder option for either destination.
+  Existing presets keep their saved destinations and subfolder patterns.
+- **Clipping warnings:** Right-click either histogram triangle to switch
+  both warnings between RGB channels and luminance only. Luminance only
+  helps set black and white points, and Immage remembers your choice.
+- **Batch progress:** Paste Settings, Reset, Discard History and undoing a
+  paste show their progress as a bar at the bottom left, like exports, instead
+  of a box in the middle of the window.
+- **Film Simulation data updates:** Check for newer film and paper data from
+  the Film Simulation panel and install it alongside your existing packs.
 
 Bug fixes
 
+- Immage no longer crashes when you zoom or edit a photo that has Lens
+  Corrections on together with a module whose Masking is above zero, such as
+  Sharpen.
+- The Linux ARM64 AppImage now starts. It used to close at launch, saying
+  its engine could not start.
+- AI Denoise no longer brightens some RAW photos, GPU rendering is more stable
+  and closer to the CPU's, Film Simulation lists the stocks of the pack an
+  edit uses, and Color Checker says when it cannot correct exposure (from the
+  updated darktable engine).
+- **Panorama Merge:** Frames with dark or bright borders, such as film
+  negatives scanned with a camera, no longer leave a bright and dark halo
+  along the seam.
+- A mask's Dehaze on a converted negative now acts on the positive picture,
+  as Dehaze does elsewhere, instead of on the film.
 - Removing a photo's reject flag gives back the stars it had before it was
   rejected, as darktable does, instead of clearing them.
-- **Export:** The option to show exported files displays your platform’s file
-  manager name.
-- Long Metadata labels wrap and leave room for EXIF values to stay readable.
-- Parametric channel tabs and HSL tab bars wrap cleanly instead of overlapping
-  or overflowing in narrower sidebars and longer translations.
-- Updated the darktable engine to development revision `b06f8befde`.
-  It fixes brighter output on some Bayer photos after AI Denoise and improves
-  OpenCL stability and consistency with CPU rendering. Film Simulation lists
-  the stocks from the pack used by the edit. Color Checker uses the sampled
-  Exposure settings for normalization and reports when it cannot normalize.
-- A mask's Dehaze on a converted negative now works on the positive picture.
-  It used to work on the film before the conversion, where its result did
-  not match what Dehaze does elsewhere.
-- On Linux, videos in the Library show a still frame on their tile instead of
-  a blank tile.
-- The Linux ARM64 AppImage now starts. It used to close at launch with an
-  error that its engine could not start.
-- Handheld High Res RAWs transfer correctly, and capture errors remain
-  visible in Tethering.
-- Tethering displays and sets aperture using the OM-1 Mark II’s actual
-  aperture values.
-- Removed the duplicate Culling button from the right rail. Open Culling
-  Preview from the Library grid.
-- Fixed an engine crash when switching between zoom levels or editing a
-  photo that has Lens Corrections on and a module whose Masking (details
-  threshold) is above zero, such as Sharpen.
-- **Panorama Merge:** Frames with dark or bright borders (such as camera-scanned
-  film negatives in a holder) no longer leave a bright-and-dark halo along the
-  seam. Seams are kept away from single-frame borders, and discarded border
-  pixels are excluded from the multi-band blend.
+- On Linux, videos in the Library show a still frame instead of a blank tile.
+- Long Metadata labels wrap and leave room for their values.
+- Parametric mask channel tabs wrap instead of overlapping in narrow panels
+  and longer translations.
+- The option to show exported files names your system's file manager.
+- The right rail no longer has a second Culling button; open Culling Preview
+  from the Library grid.
 
 ## 0.49.1
 
@@ -568,7 +498,7 @@ Bug fixes
 - View > Culling Preview is enabled only when the grid shows a local photo.
   Full Screen Preview and other editor-only View commands are dimmed in the grid.
 - Find's analysis icon now shows how many photos are really waiting for Smart
-  search analysis, and no longer says every photo is analyzed while some are
+  search analysis, and no longer says every photo is analysed while some are
   still pending. It stays visible, dimmed, without the CLIP model, a still arc
   shows photos that are waiting but not being worked on, and Smart/Filename
   and Search in always stay on one line. Find checks for missing and offline
