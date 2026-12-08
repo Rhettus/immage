@@ -403,7 +403,11 @@ export async function autoCull(t) {
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane').length), 2, 'the lightbox stays open under the menu');
   await closeLightbox(t, 'Set review');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-viewer').length), 0, 'the grid has no inline set viewer');
-  // the set's name opens it in Compare, its best on the left
+  // By set: the set's name opens it in Compare, its best on the left
+  const bySet = '.culling-card .cull-view [data-view="set"]';
+  await click(t, bySet);
+  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', bySet), 'By set is chosen');
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-viewer').length), 0, 'By set has no inline set viewer');
   await click(t, `[data-band="set:${setId}"]`);
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the set name opens the lightbox in Compare');
   assert.equal((await panesLoaded(t, 'Set name'))[0].tag, 'Best of set', 'the set name opens on its best');
