@@ -48,13 +48,28 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
   return state;
 }
 
-function StripThumb({ entry, thumbnail }: { entry: ImageEntry; thumbnail: (id: number) => ImageBitmap | undefined }) {
+const STRIP_PX = 192;
+// the grid's thumbnail when it has one; else (scrolled away, or replaced since) a small preview loaded here
+function StripThumb({ entry, thumbnail, prepare }: { entry: ImageEntry; thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void> }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const b = thumbnail(entry.imgid), cv = ref.current;
-    if (!b || !cv) return;
-    cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0);
-  }, [entry.imgid, entry.version]);
+    const cv = ref.current;
+    if (!cv) return;
+    const draw = (b: ImageBitmap) => { cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0); };
+    try { const b = thumbnail(entry.imgid); if (b) { draw(b); return; } } catch { /* a closed bitmap: load one below */ }
+    let stale = false;
+    void (async () => {
+      try {
+        const kind = fileKind(entry.filename);
+        const preferSource = !entry.edited && (kind === "RAW" || kind === "JPEG");
+        const b = (await fetchCachedThumb(entry, STRIP_PX, preferSource, false, entry.edited))
+          ?? (await prepare(entry.imgid), await fetchThumb(entry.imgid, STRIP_PX, entry, false, true, preferSource, false, entry.edited));
+        if (!stale) draw(b);
+        b.close();
+      } catch { /* the frame stays blank; its name is in the title */ }
+    })();
+    return () => { stale = true; };
+  }, [entry.imgid, entry.version, entry.edited]);
   return <canvas ref={ref} aria-hidden="true" />;
 }
 
@@ -125,7 +140,7 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
         const on = i.imgid === (subject?.imgid ?? current.imgid);
         return <button key={i.imgid} type="button" role="listitem" className={`lbc-frame-btn${on ? " on" : ""}`} aria-current={on ? "true" : undefined}
                        title={i.filename} onClick={() => onOpen(i.imgid)}>
-          <StripThumb entry={i} thumbnail={thumbnail} />
+          <StripThumb entry={i} thumbnail={thumbnail} prepare={prepare} />
           <span className={`lbc-badge ${badge}`}>{t(`cull.badge.${badge}`)}</span>
         </button>;
       })}
