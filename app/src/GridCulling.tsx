@@ -7,13 +7,13 @@ import { BanIcon, StarIcon } from "./icons";
 import { commands, type CullChange } from "./commands";
 import { CullOverlay, CullSide, overrideDecision } from "./CullInspector";
 import type { LightboxScope } from "./cullModel";
-import { cullState, showToast, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
+import { cullState, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
 import { LightboxCompare } from "./LightboxCompare";
 import { compareView, LIGHTBOX_VIEW_KEY, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
-import { bestOf, markReviewed, membersOf } from "./cullEdits";
+import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
 import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
 import type { CullDecision } from "./commands";
-import { letterOf } from "./cullKeys";
+import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
 import { cullingKey, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
 import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
@@ -100,6 +100,18 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   // the photo P, X and B decide: the right-hand one of a set (the left is its best), else the open photo
   const subject = compareOn && cv.kind === "set" ? cv.right ?? current! : current;
   const leftSet = useSetNumber(cv?.kind === "set" ? decisions.get(decisionKey(cv.left.path, cv.left.version))?.group : null);
+  // while the lightbox is open over a review, its photo is what More, its menus and the set keys act on: the
+  // right-hand one, or the strip's frame a right-click opened the menu for, until that menu closes
+  const openCullMenu = useCull().menu;
+  const [menuFor, setMenuFor] = useState<number | null>(null);
+  useEffect(() => { if (!openCullMenu) setMenuFor(null); }, [openCullMenu]);
+  const held = reviewing && subject ? menuFor ?? subject.imgid : null;
+  useEffect(() => { holdTarget(held); }, [held]);
+  useEffect(() => () => holdTarget(null), []);
+  const more = (at: { x: number; y: number; opener: HTMLElement | null }, id?: number) => {
+    if (id !== undefined) { setMenuFor(id); holdTarget(id); }
+    openMenu({ kind: "more", ...at });
+  };
   useLayoutEffect(() => {
     if (lightboxOpen) window.dispatchEvent(new Event("grid-video-hover-stop"));
   }, [lightboxOpen]);
@@ -214,8 +226,10 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     void overrideDecision(d, status, null, onCullChanges).catch((err) => setError(String(err)));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      // B, [ and ] are Auto Cull's (its listener below): this table swallows keys it does not know, and runs first
-      if (reviewing && photo !== null && (letterOf(e) === "b" || e.key === "[" || e.key === "]")) return;
+      // the review's menus and dialogs open over the lightbox and take the keys while they are open
+      if (document.querySelector(".cg-menu, .cull-dialog-backdrop")) return;
+      // B, [ and ] and the set keys are Auto Cull's (its listener below): this table swallows keys it does not know, and runs first
+      if (reviewing && photo !== null && (letterOf(e) === "b" || e.key === "[" || e.key === "]" || reviewKey(e))) return;
       const k = e.code === "KeyP"
         ? (e.shiftKey || e.repeat ? "" : "pick")
         : e.key.toLowerCase();
@@ -292,6 +306,15 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   // decide it in the lightbox's own table above). Its own listener, so that table stays as it was
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (document.querySelector(".cg-menu, .cull-dialog-backdrop")) return;
+      const rk = reviewing && photo !== null && !document.querySelector("[data-grid-keywords-dialog]")
+        && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]') ? reviewKey(e) : null;
+      if (rk) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (rk === "more") { const r = document.querySelector(".lbc-more")?.getBoundingClientRect(); openMenu({ kind: "more", x: r?.left ?? 120, y: (r?.top ?? 128) - 8, opener: document.activeElement as HTMLElement | null }); }
+        else runKey(rk);
+        return;
+      }
       if (compareOn && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat && e.code === "Enter"
           && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]')) {
         e.preventDefault(); e.stopImmediatePropagation(); void reviewedNext(); return;
@@ -574,7 +597,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
             onPrevSet={() => { if (walk?.prev != null) { direction.current = -1; setPhoto(walk.prev); } }}
             onNextSet={() => void reviewedNext()}
             zoom={zoom} onZoom={setZoom} space={{ held: spaceHeld, current: space }} fitRef={compareFit}
-            zoomBar={zoomBar} /> : <>
+            zoomBar={zoomBar} onMore={more} /> : <>
         {video ? <div ref={viewport} className="culling-video-viewport">
           <CullingVideo key={current.imgid} entry={current} suspended={targets.length > 0} />
         </div> : <div ref={viewport} style={{ flex: 1, overflow: "auto", minHeight: 0,

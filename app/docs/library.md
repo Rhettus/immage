@@ -1490,17 +1490,17 @@ reviewed" with a progress bar and the chips **All sets**, **To review** and
 change that alters what is in a set, or which frame is its best, takes the mark
 off again; deciding a frame inside the set does not.
 
-Click a photo, or the set's header, and the set **opens**: a viewer as large as
-the grid allows shows the frame at the cursor inside its ring (gold only for the
-Best frame), with one three-way control, **Reject | Keep | Best**, a big
-**Confirm, next set**, and **More**. The set's frames are under it, each with a
-ring for its decision (green keep, red reject, gold best), and a line of keys:
-left and right step through the frames and stop at the ends, P keeps, X rejects or
-keeps again, B makes best, Ctrl+Enter confirms, a right-click on a frame has everything
-else. **Confirm, next set** marks the set reviewed and opens the next one still
-to review (it wraps round, and says when every set is reviewed).
+Click a set's name to open it in the culling lightbox's **Compare** (below):
+its best on the left, its first suggested reject on the right. A double-click
+on a photo opens the lightbox on that photo, and **F** on the photo at the
+cursor. In the grid, a click on a photo puts the cursor there and selects it;
+the frames of the set at the cursor carry a ring for their decision (green
+keep, red reject, gold best). **Ctrl+Enter** marks that set reviewed and moves
+to the next one still to review (it wraps round, and says when every set is
+reviewed).
 
-**More** (or **/** or **Ctrl+K**, Cmd+K on a Mac, or a right-click on a frame)
+**More** (**/** or **Ctrl+K**, Cmd+K on a Mac, a right-click on a frame, or
+the lightbox's **More** button)
 lists every other operation with its key and a search box: type "merge" or
 "discard" to find one by its name. It holds Flip, Remove from set, Move to a
 set, New set from selection, Split before this frame, Merge with the next or
@@ -1533,7 +1533,7 @@ You can change:
 - **Merge and split.** The band between two sets merges them (so does **U** for the
   next set, **Shift+U** for the previous one, or More); a dialog asks
   which frame is the best, the sharper one preselected. **N** with the cursor on a
-  frame (or the viewer's button) splits the set before that frame, which
+  frame splits the set before that frame, which
   starts a new set; **N** with two or more frames selected makes a new set of them.
 - **How many frames a set keeps.** **Keep at least** and **Keep at most**, from More for one set or **Rules for every set** for all of them: the best
   frame always counts, the sharpest others fill up to the limit and the
@@ -1587,7 +1587,11 @@ through the set's suggested rejects, not every photo, and **[** and **]** move
 between sets. The buttons below act on the right-hand photo: **Reject** (X, a
 toggle), **Pick** (P keeps it), **Make best** (B), **Previous set** (**[**) and
 **Reviewed, next set** (**Ctrl+Enter**, **Cmd+Enter** on a Mac), which marks the
-set reviewed and opens the next one still to review. On a photo rejected as blurry
+set reviewed and opens the next one still to review, and **More** (**/** or
+**Ctrl+K**) with every other change for that photo. A right-click on a frame of
+the strip opens More for that frame. The set keys work here too, on the
+right-hand photo: **N** splits the set before it, **V** moves it, **E** removes
+it from its set, and **U** and **Shift+U** merge with the next and previous set. On a photo rejected as blurry
 and in no set, Compare puts the reject on the left, with the softest area
 outlined (switch it in the Why panel, which you can still open), and the kept
 frame nearest to it by capture time on the right, tagged "Nearest kept frame";

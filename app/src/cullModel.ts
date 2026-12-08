@@ -450,13 +450,12 @@ export function sectionSummary<T extends Item>(s: Pick<SetBuckets<T>, "best" | "
 }
 
 // the sizes of what is not a photo, in CSS pixels; constant, so no text can move the grid
-// (the viewer row is the open set's big frame and its buttons, a fixed height whatever it shows)
-export const BAND_HEIGHT = { header: 44, label: 28, join: 36, viewer: 480 } as const;
+export const BAND_HEIGHT = { header: 44, label: 28, join: 36 } as const;
 
 export type HeaderId = "sets" | "set" | "singles" | "blurrySingles";
 export type LabelId = "dups" | "blurry" | "highlights" | "others" | "added";
 export type SetTag = "merged" | "split" | "large" | "limits";
-// a set with this many photos or more is a "Large set": the viewer and the tile grid scroll inside their bands
+// a set with this many photos or more is a "Large set"
 export const LARGE_SET = 10;
 export type Row =
   | { kind: "header"; key: string; id: HeaderId; level: 1 | 2; h: number; set?: number; counts: SectionCounts; sets?: number;
@@ -469,11 +468,10 @@ export type Row =
       // a set's rejects, folded or open, on the header's own line
       rejects?: { key: string; open: boolean; ids: number[] } }
   | { kind: "label"; key: string; id: LabelId; h: number }
-  // the merge band between two adjacent set headers, and the open set's viewer
+  // the merge band between two adjacent set headers
   | { kind: "join"; key: string; a: number; b: number; h: number }
   // a provisional scene of a run still measuring (arrangeProvisional): never a set, no decisions
   | { kind: "scene"; key: string; n: number; count: number; span: Span | null; untimed: boolean; h: number }
-  | { kind: "viewer"; key: string; set: number; h: number }
   // `tile` is the placeholder cell at the end of the run for rejects folded away (or, open, to fold them):
   // it takes a normal cell slot, so a run with one is a cell longer; `toggle` is the collapse key it flips
   | { kind: "photos"; key: string; ids: number[]; dim: boolean; set?: number; tile?: RejectTile };
@@ -528,7 +526,7 @@ export function setAll(collapsed: ReadonlySet<string>, groups: readonly number[]
   return next;
 }
 
-// what the review adds to an arrangement: which set is open (its viewer row), which sets show (the card's
+// what the review adds to an arrangement: which set is open (its frames' rings), which sets show (the card's
 // All / To review / Reviewed), and the sets' own records. `numbers` are the display numbers (setNumbers)
 export type ReviewShow = "all" | "todo" | "done";
 export type ReviewArg = {
@@ -561,22 +559,14 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
   // a set whose reviewed flag the filter does not want is left out, with its photos
   const wanted = s.sets.filter((x) => show === "all" || (review?.sets.get(x.group)?.reviewed ?? false) === (show === "done"));
   const numbers = review ? (review.numbers ?? setNumbers([...decisions.values()])) : null;
-  // time order of a list, when the open set is shown by it
-  const byTime = (list: T[]) => {
-    if (!time) return list;
-    const at = new Map(list.map((i, n) => [i, n]));
-    return [...list].sort((a, b) => (time(a) ?? Infinity) - (time(b) ?? Infinity) || at.get(a)! - at.get(b)!);
-  };
   if (wanted.length) {
     const all = wanted.map((x) => sectionSummary(x, decisions));
     const total = { ...zero, photos: all.reduce((n, c) => n + c.photos, 0) };
     out.push({ kind: "header", key: "sec:sets", id: "sets", level: 1, h: BAND_HEIGHT.header, counts: total, sets: wanted.length,
       collapsed: false, collapsible: false, noKeeper: false, ...plain });
     wanted.forEach((x, n) => {
-      const isOpen = review?.open === x.group;
-      const counts = all[n], key = `set:${x.group}`, folded = collapsed.has(key) && !isOpen;
-      // the open set shows every frame, its rejects too, as a Show row about rejects does
-      const open = !!counts.rejected && (forced || isOpen || !collapsed.has(`rej:${x.group}`));
+      const counts = all[n], key = `set:${x.group}`, folded = collapsed.has(key);
+      const open = !!counts.rejected && (forced || !collapsed.has(`rej:${x.group}`));
       const rec = review?.sets.get(x.group);
       const tags: SetTag[] = [];
       if (rec?.origin === "merged") tags.push("merged");
@@ -595,12 +585,9 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
         number: numbers?.get(x.group) ?? x.group, reviewed: rec?.reviewed ?? false, edited: rec?.edited ?? 0, tags, limits,
         ...(counts.rejected ? { rejects: { key: `rej:${x.group}`, open: open && !folded, ids: idsOf([...x.dups, ...x.blurry]) } } : {}) });
       if (folded) return;
-      if (isOpen) out.push({ kind: "viewer", key: `viewer:${x.group}`, set: x.group, h: BAND_HEIGHT.viewer });
       // the tile that says the rejects are folded (or folds them again): not when a Show row forces them open
-      const tile: RejectTile | undefined = counts.rejected && !forced && !isOpen ? { toggle: `rej:${x.group}`, open, count: counts.rejected, set: x.group } : undefined;
-      // the open set: Best first, then by capture time
-      const keep = isOpen ? [...x.best, ...byTime(x.kept)] : [...x.best, ...x.kept];
-      const dups = isOpen ? byTime(x.dups) : x.dups, blurry = isOpen ? byTime(x.blurry) : x.blurry;
+      const tile: RejectTile | undefined = counts.rejected && !forced ? { toggle: `rej:${x.group}`, open, count: counts.rejected, set: x.group } : undefined;
+      const keep = [...x.best, ...x.kept], dups = x.dups, blurry = x.blurry;
       if (keep.length) out.push({ kind: "photos", key: `${key}:keep`, ids: idsOf(keep), dim: false, set: x.group, ...(tile && !open ? { tile } : {}) });
       else if (tile && !open) out.push({ kind: "photos", key: `${key}:keep`, ids: [], dim: false, set: x.group, tile });
       if (!open) return;
@@ -934,22 +921,6 @@ export function alreadyThere(decisions: readonly CullDecision[], ids: readonly n
     return !!d && (target.type === "single" ? d.group === null : d.group === target.set);
   });
 }
-
-// the frames of a set as the viewer steps through them: Best first, then the keepers, then the rejects,
-// each by capture time (`time` is the page's own, for photos the plan has no time for)
-export function viewerFrames<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>, set: number,
-                                             time?: (i: T) => number | null): T[] {
-  const rows = items.flatMap((i, n) => {
-    const d = decisions.get(decisionKey(i.path, i.version));
-    return d && d.group === set ? [{ i, d, n }] : [];
-  });
-  const rank = (d: CullDecision) => (d.status === "reject" ? 2 : d.best ? 0 : 1);
-  rows.sort((a, b) => rank(a.d) - rank(b.d) || (time ? (time(a.i) ?? Infinity) - (time(b.i) ?? Infinity) : 0) || compareFrameKeys(a.d, b.d) || a.n - b.n);
-  return rows.map((r) => r.i);
-}
-// Left and Right step to the previous and next frame and stop at the ends
-export const nextFrame = (frames: readonly unknown[], at: number, dir: 1 | -1): number =>
-  Math.max(0, Math.min(frames.length - 1, at + dir));
 
 // the keep limits' effect on a set, for the dialog's line: the best always counts; above `max` the least
 // sharp keepers are dropped, below `min` the sharpest rejects come back (rule R8, as the backend applies it)

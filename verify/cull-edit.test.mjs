@@ -84,7 +84,7 @@ test('arrange with a review: join bands, the open set, the Show filter', () => {
   const { items, map, sets } = fixture();
   const review = { open: null, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
   const plain = M.arrange(items, map, 'all', new Set(), undefined, review);
-  assert.deepEqual(kinds(plain).filter((k) => k.startsWith('join') || k.startsWith('viewer')), ['join:join:7:3', 'join:join:3:9']);
+  assert.deepEqual(kinds(plain).filter((k) => k.startsWith('join')), ['join:join:7:3', 'join:join:3:9']);
   const h = plain.filter((r) => r.kind === 'header' && r.id === 'set');
   assert.deepEqual(h.map((r) => [r.set, r.number, r.reviewed]), [[7, 1, false], [3, 2, false], [9, 3, true]]);
   // no review argument: no join bands, as before
@@ -103,24 +103,16 @@ test('arrange with a review: join bands, the open set, the Show filter', () => {
   assert.equal(M.arrange(items, map, 'all', new Set(), undefined, { ...review, show: 'done', sets: new Map([[9, set(9)]]) }).some((r) => r.id === 'sets'), false);
 });
 
-test('the open set gets a viewer row under its header, its rejects open, Best first then by time', () => {
+test('the open set changes nothing in the arrangement: no viewer row, its rejects folded as the others', () => {
   const { items, map, sets } = fixture();
   const review = { open: 7, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
-  const rows = M.arrange(items, map, 'all', M.defaultCollapsed([...map.values()]), (i) => ({ 1: 40, 2: 30, 3: 20, 4: 10 })[i.imgid] ?? null, review);
-  const at = rows.findIndex((r) => r.key === 'set:7');
-  assert.equal(rows[at + 1].kind, 'viewer');
-  assert.equal(rows[at + 1].h, M.BAND_HEIGHT.viewer);
-  assert.equal(rows[at + 1].set, 7);
-  // the rejects are open though folded by default, and there is no hide tile for the open set
-  const rest = kinds(rows.slice(at, at + 8));
-  assert.deepEqual(rest.slice(0, 3), ['header:set:7', 'viewer:viewer:7', 'p1,2']);
-  assert.ok(rest.some((k) => k === 'p4,3'), `rejects by time: ${rest}`);
-  assert.ok(!rows.some((r) => r.kind === 'photos' && r.set === 7 && r.tile));
-  // the other sets keep their folded rejects and tile
-  assert.ok(rows.some((r) => r.kind === 'photos' && r.set === 3 && r.tile));
-  // a folded open set opens (the viewer needs its header's room)
+  const closed = M.arrange(items, map, 'all', M.defaultCollapsed([...map.values()]), undefined, { ...review, open: null });
+  const rows = M.arrange(items, map, 'all', M.defaultCollapsed([...map.values()]), undefined, review);
+  assert.deepEqual(kinds(rows), kinds(closed));
+  assert.ok(rows.some((r) => r.kind === 'photos' && r.set === 7 && r.tile));
+  // a folded set stays folded when it is the open one
   const folded = M.arrange(items, map, 'all', new Set(['set:7']), undefined, review);
-  assert.equal(folded.find((r) => r.key === 'set:7').collapsed, false);
+  assert.equal(folded.find((r) => r.key === 'set:7').collapsed, true);
 });
 
 test('header rows carry the reviewed flag, edited count, tags and limits', () => {
@@ -141,8 +133,7 @@ test('the review arrangement keeps every band height constant and sums to the gr
   const { items, map, sets } = fixture();
   const review = { open: 9, show: 'all', sets: new Map(sets.map((s) => [s.id, s])) };
   const g = M.groupedGeometry(M.groupedRows(items, map, 'all', new Set(), 3, review), { cols: 3, cell: 100, column: 100, gap: 6, width: 400 });
-  for (const n of g.bands) assert.ok([44, 28, 36, 480].includes(g.rowHeights[n]), String(g.rowHeights[n]));
-  assert.equal(g.bands.filter((n) => g.rows[n].kind === 'viewer').length, 1);
+  for (const n of g.bands) assert.ok([44, 28, 36].includes(g.rowHeights[n]), String(g.rowHeights[n]));
 });
 
 test('review progress, next to review (wraps, null when none) and the chips', () => {
@@ -186,14 +177,6 @@ test('move targets, and whether a drop would change anything', () => {
   assert.equal(M.alreadyThere(decisions, [10, 5], { type: 'single' }), false);
   assert.equal(M.alreadyThere(decisions, [10, 11], { type: 'newSet' }), false);
   assert.equal(M.alreadyThere(decisions, [], { type: 'single' }), false);
-});
-
-test('the viewer steps Best first, then the keepers, then the rejects, and stops at the ends', () => {
-  const { items, map } = fixture();
-  assert.deepEqual(M.viewerFrames(items, map, 7).map((i) => i.imgid), [1, 2, 3, 4]);
-  const lateBest = new Map([...map].map(([k, v]) => [k, v.id === 2 ? { ...v, best: true } : v.id === 1 ? { ...v, best: false } : v]));
-  assert.deepEqual(M.viewerFrames(items, lateBest, 7).map((i) => i.imgid), [2, 1, 3, 4]);
-  assert.deepEqual([M.nextFrame([1, 2, 3], 0, -1), M.nextFrame([1, 2, 3], 2, 1), M.nextFrame([1, 2, 3], 1, 1), M.nextFrame([], 0, 1)], [0, 2, 2, 0]);
 });
 
 test('keep limits preview as the backend applies them: the best always counts', () => {

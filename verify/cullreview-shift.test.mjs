@@ -3,7 +3,7 @@
 // tray and selection bars, a toast, a menu, the Reviewed toggle and the "You" tag never change a band's height or move
 // a tile; a user action that changes the structure (open a set, merge, move, fold) moves only the rows below it; the
 // band heights are the same in English, French and Arabic; and every new piece of text is at least 12 px and 4.5:1.
-// app/harness/cullreview.tsx renders the real Filmstrip, bands, viewer, bars, menus, dialogs and card over a fixture
+// app/harness/cullreview.tsx renders the real Filmstrip, bands, bars, menus, dialogs and card over a fixture
 // plan; this drives it with Playwright (real hover, focus, keys and mouse) in headless Chrome. It skips when Playwright,
 // Chrome or app/node_modules is missing.
 import test, { after, before } from 'node:test';
@@ -56,7 +56,7 @@ async function load(query = '', w = 1440, h = 900) {
 
 // the rect of every band, tile and card block, by element, in the content's own coordinates (a scroll is not a move)
 const SNAP = `(() => {
-  const SEL = '.cg-band, .cg-join, .cg-viewer, .cg-label, .filmstrip.arranged .thumb, .cg-tile, .cull-progress, .cull-progress-text, .cull-chips, .cull-yours, .cull-undo-row, .cull-hist summary, .cull-card-foot, .cull-result';
+  const SEL = '.cg-band, .cg-join, .cg-label, .filmstrip.arranged .thumb, .cg-tile, .cull-progress, .cull-progress-text, .cull-chips, .cull-yours, .cull-undo-row, .cull-hist summary, .cull-card-foot, .cull-result';
   window.__n ??= 0;
   const out = {};
   for (const el of document.querySelectorAll(SEL)) {
@@ -105,13 +105,13 @@ for (const [w, h] of [[1440, 900], [2560, 1400]]) {
       checks++;
     };
     // hover
-    for (const sel of ['.cg-set.focused .cg-dot', '.cgv-more', '.cgv-more', '.cg-set.focused .cg-main', '.cg-join button',
-      '.filmstrip.arranged .thumb', '.cgv-seg button', '.cull-chip', '.cull-hist summary', '.cull-undo-row .btn']) {
+    for (const sel of ['.cg-set.focused .cg-dot', '.cg-set.focused .cg-main', '.cg-join button',
+      '.filmstrip.arranged .thumb', '.cull-chip', '.cull-hist summary', '.cull-undo-row .btn']) {
       await page.locator(sel).first().hover();
       await same(`hover ${sel}`);
     }
     // keyboard focus
-    for (const sel of ['.cg-set.focused .cg-dot', '.cgv-more', '.cgv-more', '.cg-join button', '.cgv-seg button', '.cull-chip', '.cull-hist summary']) {
+    for (const sel of ['.cg-set.focused .cg-dot', '.cg-join button', '.cull-chip', '.cull-hist summary']) {
       await page.locator(sel).first().focus();
       await same(`focus ${sel}`);
     }
@@ -138,9 +138,9 @@ for (const [w, h] of [[1440, 900], [2560, 1400]]) {
     await page.locator('.cg-toast-x').click();
     await same('toast closed');
     // menus
-    await page.locator('.cgv-more').click();
+    await page.locator('.filmstrip.arranged .thumb').first().click({ button: 'right' });
     await page.waitForSelector('[role=menu]');
-    await same('set menu');
+    await same('frame menu');
     await page.keyboard.press('Escape');
     await arm(page);
     await page.keyboard.press('v');
@@ -173,7 +173,7 @@ test('the You tag appears on an edited frame without moving a band or any other 
   // bands keep their heights; tiles other than the edited one keep their places unless the row split changed
   for (const id of Object.keys(before)) {
     const a = before[id], b = after[id];
-    if (b && /^cg-(band|join|viewer|label)/.test(a.k)) assert.equal(a.h, b.h, `${a.k} height`);
+    if (b && /^cg-(band|join|label)/.test(a.k)) assert.equal(a.h, b.h, `${a.k} height`);
   }
   assert.ok((await page.locator('.cg-you').count()) >= 1);
   await page.close();
@@ -254,7 +254,7 @@ test('the shift test fails on a style that moves things (negative control)', { s
   await page.locator('.filmstrip.arranged .thumb').nth(1).click();
   await page.waitForTimeout(400);
   const base = await snap(page);
-  await page.locator('.cg-viewer').hover();
+  await page.locator('.cg-set.focused .cg-main').hover();
   await page.locator('.filmstrip.arranged .thumb').nth(2).hover();
   const m = moved(base, await snap(page));
   assert.ok(m.max >= 3, `expected a large delta, got ${m.max}`);
@@ -273,8 +273,6 @@ for (const lang of ['en', 'fr', 'de', 'es', 'rtl']) {
       for (const [cls, ok] of Object.entries(H)) {
         for (const el of document.querySelectorAll(`.${cls}`)) { const h = Math.round(el.getBoundingClientRect().height); if (!ok.includes(h)) bad.push(`${cls} ${h}`); }
       }
-      // the viewer takes the height the grid has (never less than 480) and is one height in every state
-      for (const el of document.querySelectorAll('.cg-viewer')) if (el.getBoundingClientRect().height < 480) bad.push('viewer too short');
       // a header is one line: no text node taller than a line, and nothing sticks out sideways
       for (const el of document.querySelectorAll('.cg-set, .cg-top')) {
         if (el.scrollWidth > el.clientWidth + 1) bad.push(`header overflows ${el.scrollWidth} > ${el.clientWidth}`);
@@ -296,7 +294,7 @@ for (const lang of ['en', 'fr', 'de', 'es', 'rtl']) {
 
 // text of at least 12 px and 4.5:1 against what is behind it, in ten states, for what this build added
 const LEGIBLE = `(() => {
-  const NEW = '.cg-tag, .cg-reviewed, .cg-more, .cg-drop, .cg-join, .cg-viewer, .cg-bar, .cg-toast, .cull-chip, .cull-progress-text, .cull-undo-row, .cull-yours, .cull-hist, .cg-you, .cg-menu, .cg-dialog, .cull-carry';
+  const NEW = '.cg-tag, .cg-reviewed, .cg-more, .cg-drop, .cg-join, .cg-bar, .cg-toast, .cull-chip, .cull-progress-text, .cull-undo-row, .cull-yours, .cull-hist, .cg-you, .cg-menu, .cg-dialog, .cull-carry';
   const parse = (s) => { const m = s.match(/rgba?\\(([^)]+)\\)/); if (!m) return null; const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 }; };
   const lum = (c) => { const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c.r) + .7152 * f(c.g) + .0722 * f(c.b); };
   const over = (top, bottom) => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
@@ -345,8 +343,8 @@ for (const theme of ['dark', 'light']) {
     await probe('toast and You tags');
     await page.locator('.cull-hist summary').click();
     await probe('history list');
-    await page.locator('.cgv-more').click();
-    await probe('set menu');
+    await page.locator('.filmstrip.arranged .thumb').first().click({ button: 'right' });
+    await probe('frame menu');
     await page.keyboard.press('Escape');
     await page.locator('.cg-join button').first().click();
     await page.waitForSelector('.cg-pick');
@@ -366,50 +364,3 @@ for (const theme of ['dark', 'light']) {
   });
 }
 
-// the Best ring is a real border and the photo sits inside it: all four edges of the viewer's box are gold in the rendered pixels
-const RING = `async (shot) => {
-  const box = document.querySelector('.cgv-box');
-  const r = box.getBoundingClientRect();
-  const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + shot)).blob());
-  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-  const k = img.width / innerWidth;
-  const at = (x, y) => Array.from(g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data);
-  const gold = (p) => p[0] > 200 && p[1] > 140 && p[2] < 90;
-  const mid = (a, b) => (a + b) / 2;
-  const edges = { top: at(mid(r.left, r.right), r.top + 1), bottom: at(mid(r.left, r.right), r.bottom - 2), left: at(r.left + 1, mid(r.top, r.bottom)), right: at(r.right - 2, mid(r.top, r.bottom)) };
-  const cv = box.querySelector('canvas').getBoundingClientRect();
-  return { edges: Object.fromEntries(Object.entries(edges).map(([n, p]) => [n, gold(p)])), inset: [cv.top - r.top, r.bottom - cv.bottom, cv.left - r.left, r.right - cv.right], border: getComputedStyle(box).borderTopWidth };
-}`;
-const bestFrame = async (page) => {
-  await page.locator('.filmstrip.arranged .thumb').nth(1).click();
-  await page.waitForTimeout(500);
-  // the cursor on the set's Best frame, the first tile of the open set
-  const ids = await page.evaluate(() => { const o = window.__h.state().open; return [...document.querySelectorAll(`.thumb[data-drop-set="${o}"]`)].map((e) => Number(e.dataset.imgid)); });
-  const best = await page.evaluate(() => { const s = window.__h.state(); return s.plan.decisions.find((d) => d.group === s.open && d.best).id; });
-  await page.evaluate(([i]) => window.__h.select([i], i), [best]);
-  await page.evaluate(() => { const f = document.querySelector('.filmstrip'); const h = document.querySelector('.cg-set.focused'); f.scrollTop += h.getBoundingClientRect().top - f.getBoundingClientRect().top - 10; });
-  await page.waitForTimeout(500);
-  assert.ok(ids.length > 1);
-  assert.equal(await page.locator('.cgv-box.best').count(), 1);
-};
-test('the Best ring is whole: four gold edges in the pixels, the photo inset inside a real border', { skip }, async () => {
-  const page = await load();
-  await bestFrame(page);
-  const shot = (await page.screenshot()).toString('base64');
-  const r = await page.evaluate(`(${RING})('${shot}')`);
-  assert.deepEqual(r.edges, { top: true, bottom: true, left: true, right: true }, JSON.stringify(r));
-  assert.equal(r.border, '2px');
-  assert.ok(r.inset.every((n) => n >= 4), `the photo is inset: ${r.inset}`);
-  await page.close();
-});
-test('the ring check fails on the old CSS (an inset outline under the photo)', { skip }, async () => {
-  const page = await load();
-  await page.addStyleTag({ content: '.cgv-box { border: 0 !important; padding: 0 !important; outline: 2px solid #f2b01e !important; outline-offset: -2px !important; } .cgv-box canvas { border-radius: 0 !important; }' });
-  await bestFrame(page);
-  const shot = (await page.screenshot()).toString('base64');
-  const r = await page.evaluate(`(${RING})('${shot}')`);
-  const whole = Object.values(r.edges).every(Boolean) && r.border === '2px' && r.inset.every((n) => n >= 4);
-  assert.equal(whole, false, `the old CSS passed: ${JSON.stringify(r)}`);
-  await page.close();
-});

@@ -27,7 +27,7 @@ export type CullState = {
   // how the last run ended (done, stopped, failed): kept in the card and the grid's pill until dismissed
   notice: Finish | null;
   // review by set (cullEdits.ts runs the edits, the backend holds the rules): the sets as the backend counts them,
-  // the number each is called by, the set whose viewer is open, the card's All / To review / Reviewed filter
+  // the number each is called by, the open set (the cursor's), the card's All / To review / Reviewed filter
   sets: Map<number, CullSet>;
   numbers: Map<number, number>;
   open: number | null;
@@ -129,7 +129,7 @@ export function setShow(show: ReviewShow) {
   // the open set has to be in the list: else the nearest shown set opens
   setCull({ show, ...(state.plan ? { open: openAfter(state.open, shownSets(state.plan, show), shownSets(state.plan, state.show)) } : {}) });
 }
-// the grid's selection and cursor, as the bars and the viewer show them
+// the grid's selection and cursor, as the bars show them
 export function mirrorSelection(sel: ReadonlySet<number>, cursor: number | null) {
   // two empty selections are the same: outside By set the page asks for a fresh empty Set on every render, and
   // each of those must not notify (it re-rendered the page, which asked again, until React gave up)
@@ -165,7 +165,7 @@ export const useSetNumber = (group: number | null | undefined) =>
 export const setNumberOf = (group: number): number => state.numbers.get(group) ?? group;
 // a photo picked up and not yet dropped (it is drawn dim)
 export const useHeld = (imgid: number) => useSyncExternalStore(subscribe, () => state.tray.includes(imgid));
-// the set whose viewer is open (its frames carry a ring for their decision)
+// the open set: the cursor's (its frames carry a ring for their decision)
 export const useOpenSet = () => useSyncExternalStore(subscribe, () => state.open);
 
 // ---- the fill: the timeline of a run's photos, drawn before anything is measured ----

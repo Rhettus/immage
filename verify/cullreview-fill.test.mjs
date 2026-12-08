@@ -3,7 +3,7 @@
 // tray and selection bars, a toast, a menu, the Reviewed toggle and the "You" tag never change a band's height or move
 // a tile; a user action that changes the structure (open a set, merge, move, fold) moves only the rows below it; the
 // band heights are the same in English, French and Arabic; and every new piece of text is at least 12 px and 4.5:1.
-// app/harness/cullreview.tsx renders the real Filmstrip, bands, viewer, bars, menus, dialogs and card over a fixture
+// app/harness/cullreview.tsx renders the real Filmstrip, bands, bars, menus, dialogs and card over a fixture
 // plan; this drives it with Playwright (real hover, focus, keys and mouse) in headless Chrome. It skips when Playwright,
 // Chrome or app/node_modules is missing.
 import test, { after, before } from 'node:test';

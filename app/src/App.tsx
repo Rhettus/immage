@@ -8228,7 +8228,7 @@ export default function App() {
   // the cursor, the photos of the arrangement, and the library entries an edit on an applied cull rewrote
   const shownRef = useRef<ImageEntry[]>([]);
   const cullChangesRef = useRef<(c: CullChange[]) => void>(() => {});
-  const { entries: reviewEntries } = useCullReview({
+  useCullReview({
     bySet, reviewList, blocks, selection, setSelection: (s) => setSelection(s), selectionRef, keyboardFocus, pickAnchor, shownRef,
     onChanges: (c) => cullChangesRef.current(c),
   });
@@ -8259,7 +8259,7 @@ export default function App() {
     if ((!bySet && !filling) || !blocks) return null;
     const groups = blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : []));
     return {
-      blocks, announce: cullAnnounce, entries: reviewEntries,
+      blocks, announce: cullAnnounce,
       onToggle: (key) => {
         const row = blocks.find((r) => r.kind === "header" && r.rejects?.key === key);
         if (row?.kind === "header" && row.rejects) setCullAnnounce(row.rejects.open ? t("cull.group.rejectsHidden", { set: formatNumber(row.set!) })
@@ -8277,7 +8277,7 @@ export default function App() {
       onFocusPhoto: (id) => { keyboardFocus.current = id; pickAnchor.current = id; setSelection(new Set([id])); },
       onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
     };
-  }, [bySet, filling, blocks, cullAnnounce, cull.chip, reviewEntries]);
+  }, [bySet, filling, blocks, cullAnnounce, cull.chip]);
   const hasCullingPhotos = grid && shown.length > 0;
   // Auto Cull measures the photos on this computer, one cull at a time
   const canCull = grid && shown.some((i) => !isRemote(i));
@@ -9350,7 +9350,8 @@ export default function App() {
                        })}
                        candidate={compare}
                        onDouble={(i) => {
-                         if (isVideo(i)) { openCulling(i.imgid); return; }
+                         // a photo of a review by set opens in the lightbox, where Compare shows it beside its set's best
+                         if (isVideo(i) || bySet) { openCulling(i.imgid); return; }
                          setCompare(null); void openEntry(i); setGrid(false);
                        }}
                        onOpenKnown={(k, double) => {

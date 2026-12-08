@@ -6,6 +6,7 @@
 // lightbox's own (Fit, or a scale where 1 is 100%), so Z, the wheel, a click, the zoom bar and Space + drag work
 // as they do on one photo. Each pane loads its preview the way the lightbox loads a photo (the cached preview,
 // else a render at the pane's size) and, zoomed in, the photo at full resolution.
+import { MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { wheelZoom } from "./culling";
 import type { CullDecision } from "./commands";
@@ -175,7 +176,7 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
 }
 
 export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, setNumber, canPrev, busy, problem, note,
-  zoom, onZoom, space, fitRef, zoomBar, onOpen, onReject, onPick, onBest, onPrevSet, onNextSet }: {
+  zoom, onZoom, space, fitRef, zoomBar, onOpen, onReject, onPick, onBest, onPrevSet, onNextSet, onMore }: {
   view: CompareView<ImageEntry>; current: ImageEntry; subject: ImageEntry | null; decisions: Map<string, CullDecision>;
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
   outline: boolean; setNumber: number | null; canPrev: boolean; busy: boolean; problem: string;
@@ -185,6 +186,8 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
   fitRef: React.RefObject<() => number>;                       // filled here: the Fit scale, for the zoom bar
   zoomBar: React.ReactNode;
   onOpen: (id: number) => void; onReject: () => void; onPick: () => void; onBest: () => void; onPrevSet: () => void; onNextSet: () => void;
+  // every other operation of the review (cullActions.ts) at a point, for a frame of the strip or the right-hand photo
+  onMore: (at: { x: number; y: number; opener: HTMLElement | null }, id?: number) => void;
 }) {
   const panes = useRef<(HTMLDivElement | null)[]>([null, null]);
   const sizes = useRef<(() => Size | null)[]>([() => null, () => null]);
@@ -229,7 +232,8 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
         const badge = x ? badgeOf(x) : "keep";
         const on = i.imgid === (subject?.imgid ?? current.imgid);
         return <button key={i.imgid} type="button" role="listitem" className={`lbc-frame-btn${on ? " on" : ""}`} aria-current={on ? "true" : undefined}
-                       title={i.filename} onClick={() => onOpen(i.imgid)}>
+                       title={i.filename} onClick={() => onOpen(i.imgid)}
+                       onContextMenu={(e) => { e.preventDefault(); onMore({ x: e.clientX, y: e.clientY, opener: e.currentTarget }, i.imgid); }}>
           <StripThumb entry={i} thumbnail={thumbnail} prepare={prepare} />
           <span className={`lbc-badge ${badge}`}>{t(`cull.badge.${badge}`)}</span>
         </button>;
@@ -247,6 +251,9 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
               onClick={onPrevSet}>{t("cull.lightbox.prevSet")}</button>}
       {isSet && <button type="button" className="btn primary" disabled={busy} title={t("cull.lightbox.reviewedHint")}
               onClick={onNextSet}>{t("cull.lightbox.reviewedNext")}</button>}
+      <button type="button" className="btn lbc-more" aria-haspopup="menu" aria-keyshortcuts="/" disabled={!sd || busy} title={t("cull.lightbox.moreHint")}
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMore({ x: r.left, y: r.top - 8, opener: e.currentTarget }); }}>
+        <MoreHorizontal size={16} aria-hidden="true" />{t("cull.viewer.more")}</button>
       <span className="lbc-note" role="status">{note}</span>
       {zoomBar}
     </div>

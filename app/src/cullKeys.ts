@@ -20,7 +20,7 @@ export type KeyEvent = {
 };
 export type KeyCtx = {
   mac: boolean;
-  // the keyboard is inside the By-set area (the grid, its viewer row, the tray and selection bars)
+  // the keyboard is inside the By-set area (the grid, the tray and selection bars)
   focus: boolean;
   // a field, menu, dialog or composition has the keyboard (`fieldKeeps` in keys.ts), or a modal is open
   typing: boolean;
@@ -58,6 +58,19 @@ export function letterOf(e: Pick<KeyEvent, "key" | "code">): string {
     if (code) return code[1].toLowerCase();
   }
   return e.key.length === 1 ? e.key.toLowerCase() : e.key;
+}
+
+// The set keys the culling lightbox runs on its photo while it is open over a review, as the grid does on its
+// cursor: N splits before it, V moves it, U and Shift+U merge with the next and previous set, E removes it from
+// its set, and / or Ctrl+K (Cmd+K) open More. P, X, B, [ and ] are the lightbox's own (GridCulling.tsx)
+export function lightboxKey(e: Pick<KeyEvent, "key" | "code" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey"> & { repeat?: boolean }): CullKey | "more" | null {
+  if (e.repeat || e.altKey) return null;
+  if (e.ctrlKey || e.metaKey) return !e.shiftKey && e.code === "KeyK" ? "more" : null;
+  if (e.key === "/") return "more";
+  const k = letterOf(e);
+  if (k === "u") return e.shiftKey ? "mergePrev" : "mergeNext";
+  if (e.shiftKey) return null;
+  return k === "n" ? "split" : k === "v" ? "moveMenu" : k === "e" ? "remove" : null;
 }
 
 // The digit a key stands for, by its physical key: on AZERTY the unshifted top row types symbols, so `key` is no

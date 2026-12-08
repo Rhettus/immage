@@ -27,7 +27,7 @@ function Modal({ title, onClose, children, wide = false }: { title: string; onCl
     const back = opener.current;
     return () => { if (back && back.isConnected && back !== document.body) back.focus(); };
   }, []);
-  return <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+  return <div className="modal-backdrop cull-dialog-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     onKeyDown={(e) => {
       e.stopPropagation();
       if (e.key === "Escape") { e.preventDefault(); onClose(); }

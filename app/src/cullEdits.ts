@@ -58,10 +58,16 @@ const changed = (r: CullEditResult) => r.decisions.length > 0 || r.sets.length >
 
 // ---- the cursor and the targets --------------------------------------------------------------------------
 
-// the photos an action is about: the selection, else the cursor photo
+// the lightbox's photo while it is open over the review: the one photo every action and menu is about,
+// whether or not its tile is on screen (a folded reject)
+let held: number | null = null;
+export const holdTarget = (id: number | null) => { held = id; };
+
+// the photos an action is about: the lightbox's photo, else the selection, else the cursor photo
 export function targetIds(): number[] {
   const b = bridge;
   if (!b) return [];
+  if (held !== null) return [held];
   const shown = new Set(b.displayed());
   const sel = [...b.selection()].filter((id) => shown.has(id));
   const c = b.cursor();
@@ -71,8 +77,8 @@ export function targetDecisions(): CullDecision[] {
   const b = bridge;
   return b ? targetIds().flatMap((id) => { const d = b.decision(id); return d ? [d] : []; }) : [];
 }
-const cursorDecision = (): CullDecision | undefined => {
-  const c = bridge?.cursor();
+export const cursorDecision = (): CullDecision | undefined => {
+  const c = held ?? bridge?.cursor();
   return c !== null && c !== undefined ? bridge?.decision(c) : undefined;
 };
 // the place a frame is in for the selection (rule R9): its set, or the singles
@@ -297,10 +303,13 @@ export async function setReviewed(set: number, reviewed: boolean) {
 // where a menu for the cursor photo is placed: under its tile
 export function cursorMenuAt(kind: "move" | "frame" | "more"): void {
   const b = bridge;
-  const c = b?.cursor();
+  const c = held ?? b?.cursor();
   if (!b || c === null || c === undefined) return;
+  // in the lightbox, over its More button
+  const more = held !== null ? document.querySelector(".lbc-more")?.getBoundingClientRect() : undefined;
   const r = b.tileRect(c);
   const ids = targetIds();
+  if (more) { openMenu({ kind, x: more.left, y: more.top - 8, ids, opener: document.activeElement as HTMLElement | null }); return; }
   openMenu({ kind, x: r ? r.left + 12 : 80, y: r ? r.bottom - 40 : 80, ids, opener: document.activeElement as HTMLElement | null });
 }
 

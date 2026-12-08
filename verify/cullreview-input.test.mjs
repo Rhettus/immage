@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Auto Cull's review by set with real keys and a real mouse, in headless Chrome over the harness page
-// (app/harness/cullreview.tsx: the real Filmstrip, bands, viewer, bars, menus, dialogs and card over a fixture plan and a
+// (app/harness/cullreview.tsx: the real Filmstrip, bands, bars, menus, dialogs and card over a fixture plan and a
 // small stand-in for the backend). It checks what the page does with input: which keys it takes and which it leaves,
 // where the cursor and the open set go, selection, pick up and drop, drag and drop, Compare's keys, the dialogs' focus.
 // The rules themselves are the backend's (cargo test). Skips when Playwright, Chrome or app/node_modules is missing.
@@ -131,7 +131,7 @@ test('Tab is never taken, plain Enter is left to the app, and typing in a field 
     assert.equal(prevented, false, `${key} was taken`);
   }
   // a field has the keyboard: the limits dialog's inputs take letters, the selection and history stay as they were
-  await page.locator('.cgv-more').click();
+  await tile(page, 0).click({ button: 'right' });
   await page.getByRole('menuitem', { name: /Keep at least/ }).click();
   await page.waitForSelector('.cg-dialog input');
   await page.locator('.cg-dialog input').first().focus();
@@ -428,7 +428,7 @@ test('a rectangle dragged over the empty space selects the photos it touches, in
   await page.close();
 });
 
-// the real app's focus differs from a bare page: a press on a tile or a viewer button can leave the focus on a control
+// the real app's focus differs from a bare page: a press on a tile or a menu item can leave the focus on a control
 // outside the grid (the card's chip, the toolbar, the opener of the Run dialog), as WebKit does for buttons and as a
 // handler that cancels mousedown does. The keys must still reach the review then (the bug the live app showed)
 test('keys work when a press leaves the focus on a control outside the grid', { skip }, async () => {
@@ -440,12 +440,13 @@ test('keys work when a press leaves the focus on a control outside the grid', { 
   const id = (await state(page)).cursor;
   await page.keyboard.press('d'); await settle(page);
   assert.equal((await decision(page, id)).status, 'reject', 'D after a click on a tile');
-  // the viewer's own button, then a key
+  // the frame's own menu, then a key
   await page.locator('.cull-chip').first().focus();
-  await page.locator('.cgv-seg button', { hasText: 'Keep' }).first().click(); await settle(page);
+  await tile(page, 1).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Keep/ }).first().click(); await settle(page);
   assert.equal((await decision(page, id)).status, 'keep');
   await page.keyboard.press('d'); await settle(page);
-  assert.equal((await decision(page, id)).status, 'reject', 'D after a click on a viewer button');
+  assert.equal((await decision(page, id)).status, 'reject', 'D after a click on a menu item');
   // and a key typed in a field outside still goes to the field
   await page.evaluate(() => { const i = document.createElement('input'); i.id = 'outside-field'; document.body.append(i); i.focus(); });
   const hist = (await state(page)).hist;

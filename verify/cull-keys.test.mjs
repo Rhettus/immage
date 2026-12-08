@@ -141,3 +141,17 @@ test('letter keys work on a layout of non-Latin letters, by the physical key', (
 test('C is the review\'s own key: App.tsx would take it for the editor\'s compare before the grid saw it', () => {
   assert.ok(K.OWN.has('compare'));
 });
+
+test('the lightbox runs the set keys on its photo: N V E U Shift+U, / and Ctrl+K for More', () => {
+  const k = (key, o = {}) => K.lightboxKey({ key, code: o.code ?? (key.length === 1 && /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : ''),
+    ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o });
+  assert.deepEqual([k('n'), k('v'), k('e'), k('u'), k('U', { shiftKey: true }), k('/')],
+    ['split', 'moveMenu', 'remove', 'mergeNext', 'mergePrev', 'more']);
+  assert.equal(k('k', { ctrlKey: true }), 'more');
+  assert.equal(k('k', { metaKey: true }), 'more');
+  // P, X, B and the arrows stay the lightbox's own; a repeat, Alt or Shift+N run nothing
+  assert.deepEqual([k('p'), k('x'), k('b'), k('ArrowLeft'), k('n', { repeat: true }), k('n', { altKey: true }), k('N', { shiftKey: true })],
+    [null, null, null, null, null, null, null]);
+  // a Russian layout: the physical key says which letter it is
+  assert.equal(k('т', { code: 'KeyN' }), 'split');
+});
