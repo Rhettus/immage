@@ -23,7 +23,8 @@ impl Drop for Busy {
 
 impl Shared {
     /// Runs `change` on a session's review, then reports what differs in the effective plan.
-    fn change(&mut self, session: i64, change: impl FnOnce(&mut ReviewFile, &[&CullDecision]) -> Result<Vec<Label>, String>) -> Result<CullEditResult, String> {
+    /// The review file's write, when due, is queued and returned for the caller to wait on outside the lock.
+    fn change(&mut self, session: i64, change: impl FnOnce(&mut ReviewFile, &[&CullDecision]) -> Result<Vec<Label>, String>) -> Result<(CullEditResult, Option<Pending>), String> {
         if self.applying.contains(&session) {
             return Err("cull.error.sessionBusy".into());
         }
@@ -51,10 +52,8 @@ impl Shared {
         slot.review_dirty = true;
         slot.file.session.updated_at = now();
         let result_session = slot.file.session.clone();
-        if slot.review_flushed.elapsed() >= FLUSH_EVERY {
-            self.save_review(session)?;
-        }
-        Ok(CullEditResult { decisions, sets, removed_sets, notes, history, session: result_session, changes: Vec::new() })
+        let pending = if slot.review_flushed.elapsed() >= FLUSH_EVERY { self.save_review(session)? } else { None };
+        Ok((CullEditResult { decisions, sets, removed_sets, notes, history, session: result_session, changes: Vec::new() }, pending))
     }
 }
 
@@ -63,30 +62,41 @@ impl Store {
     /// and records no history.
     pub fn edit(&mut self, session: i64, edit: &CullEdit) -> Result<CullEditResult, String> {
         let at = now();
-        self.lock().change(session, |review, proposal| Ok(apply_edit(proposal, review, edit, at)?.map(|a| a.notes).unwrap_or_default()))
+        let changed = self.lock().change(session, |review, proposal| Ok(apply_edit(proposal, review, edit, at)?.map(|a| a.notes).unwrap_or_default()));
+        self.written(changed)
+    }
+
+    /// A review change's result once its file write (if one was due) is done, outside the lock.
+    fn written(&self, changed: Result<(CullEditResult, Option<Pending>), String>) -> Result<CullEditResult, String> {
+        let (result, pending) = changed?;
+        self.finish(pending)?;
+        Ok(result)
     }
 
     /// Takes the newest review edit back (an empty result when there is none).
     pub fn undo_edit(&mut self, session: i64) -> Result<CullEditResult, String> {
-        self.lock().change(session, |review, _| {
+        let changed = self.lock().change(session, |review, _| {
             review.undo();
             Ok(Vec::new())
-        })
+        });
+        self.written(changed)
     }
 
     pub fn redo_edit(&mut self, session: i64) -> Result<CullEditResult, String> {
-        self.lock().change(session, |review, _| {
+        let changed = self.lock().change(session, |review, _| {
             review.redo();
             Ok(Vec::new())
-        })
+        });
+        self.written(changed)
     }
 
     /// Undoes or redoes to `cursor` entries in force (a click in the History list).
     pub fn jump_edit(&mut self, session: i64, cursor: u32) -> Result<CullEditResult, String> {
-        self.lock().change(session, |review, _| {
+        let changed = self.lock().change(session, |review, _| {
             review.jump(cursor)?;
             Ok(Vec::new())
-        })
+        });
+        self.written(changed)
     }
 
     pub fn history(&self, session: i64) -> Result<CullHistory, String> {
@@ -121,17 +131,8 @@ impl Store {
     /// Writes every changed session and review file now, past the usual flush interval: an Apply or
     /// Undo calls it so a crash cannot leave library flags without the records that undo them.
     pub fn flush(&self) -> Result<(), String> {
-        let mut shared = self.lock();
-        let ids: Vec<i64> = shared.sessions.iter().filter(|(_, s)| s.dirty || s.review_dirty).map(|(id, _)| *id).collect();
-        for id in ids {
-            if shared.sessions.get(&id).is_some_and(|s| s.dirty) {
-                shared.save(id)?;
-            }
-            if shared.sessions.get(&id).is_some_and(|s| s.review_dirty) {
-                shared.save_review(id)?;
-            }
-        }
-        Ok(())
+        let pending = self.lock().flush_dirty();
+        self.finish(pending)
     }
 
     /// Whether an Apply or Undo is writing `session`.
@@ -168,7 +169,9 @@ impl Store {
         slot.review = review;
         slot.rebuild();
         slot.review_dirty = true;
-        shared.save_review(to)?;
+        let pending = shared.save_review(to)?;
+        drop(shared);
+        self.finish(pending)?;
         Ok(report)
     }
 }

@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[path = "cull_review_store.rs"]
@@ -295,15 +295,112 @@ struct Shared {
     /// sessions a re-run superseded while the user had edited them, kept in memory (their files are
     /// gone) so `cull_carry_edits` can still bring the edits over; at most `RETIRED_KEPT`
     retired: BTreeMap<i64, Slot>,
+    /// does every file write, rename and removal of this folder, so none happens under the lock
+    writer: Writer,
 }
 
 /// How many superseded, edited sessions wait in memory for a carry.
 const RETIRED_KEPT: usize = 4;
 
+/// A file job of the store's writer.
+enum Op {
+    Write(Vec<u8>),
+    Remove,
+}
+
+struct Job {
+    path: PathBuf,
+    op: Op,
+    done: Option<mpsc::Sender<Result<(), String>>>,
+}
+
+fn run_job(job: Job) {
+    let result = match &job.op {
+        Op::Write(bytes) => job
+            .path
+            .parent()
+            .map_or(Ok(()), |dir| std::fs::create_dir_all(dir).map_err(|e| format!("culling store: {e}")))
+            .and_then(|_| write_atomic(&job.path, bytes)),
+        Op::Remove => {
+            let _ = std::fs::remove_file(&job.path);
+            Ok(())
+        }
+    };
+    if let Some(done) = job.done {
+        let _ = done.send(result);
+    }
+}
+
+/// The folder's file writer: one thread taking jobs in the order they were queued. Jobs are queued
+/// under the `Shared` lock, so they reach the disk in the order the state changed and an older
+/// snapshot never lands over a newer one. The thread takes no lock; callers wait for a job's answer
+/// (`Pending`) after releasing theirs. Without a thread (spawn failed) a job runs where it is queued.
+struct Writer(Option<mpsc::Sender<Job>>);
+
+impl Writer {
+    fn start() -> Self {
+        let (tx, rx) = mpsc::channel::<Job>();
+        match std::thread::Builder::new().name("cull-store".into()).spawn(move || rx.into_iter().for_each(run_job)) {
+            Ok(_) => Self(Some(tx)),
+            Err(error) => {
+                eprintln!("cull: no store writer thread ({error}); writing in place");
+                Self(None)
+            }
+        }
+    }
+
+    fn queue(&self, path: PathBuf, op: Op) {
+        self.send(Job { path, op, done: None });
+    }
+
+    /// Queues a job whose outcome the caller waits for.
+    fn queue_waited(&self, path: PathBuf, op: Op) -> mpsc::Receiver<Result<(), String>> {
+        let (done, rx) = mpsc::channel();
+        self.send(Job { path, op, done: Some(done) });
+        rx
+    }
+
+    fn send(&self, job: Job) {
+        match &self.0 {
+            Some(tx) => {
+                if let Err(mpsc::SendError(job)) = tx.send(job) {
+                    run_job(job);
+                }
+            }
+            None => run_job(job),
+        }
+    }
+}
+
+/// Removals queued by a delete or a prune; `wait` (outside the lock) returns once the files are gone.
+#[derive(Default)]
+#[must_use]
+struct Removals(Vec<mpsc::Receiver<Result<(), String>>>);
+
+impl Removals {
+    fn wait(self) {
+        for rx in self.0 {
+            let _ = rx.recv();
+        }
+    }
+}
+
+/// A session or review file queued for writing; `Store::finish` waits for it, outside the lock.
+#[must_use]
+struct Pending {
+    session: i64,
+    review: bool,
+    rx: mpsc::Receiver<Result<(), String>>,
+}
+
 /// One `Shared` per folder for the life of the process: commands open a
-/// `Store` each, and all of them see the same sessions behind one lock.
-fn registry() -> &'static Mutex<HashMap<PathBuf, Arc<Mutex<Shared>>>> {
-    static REGISTRY: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<Shared>>>>> = OnceLock::new();
+/// `Store` each, and all of them see the same sessions behind one lock. The
+/// registry's lock only finds a folder's cell; the folder is loaded in the
+/// cell's `get_or_init`, with no lock held.
+type Cell = Arc<OnceLock<Arc<Mutex<Shared>>>>;
+
+fn registry() -> &'static Mutex<HashMap<PathBuf, Cell>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<PathBuf, Cell>>> = OnceLock::new();
     REGISTRY.get_or_init(Default::default)
 }
 
@@ -410,52 +507,48 @@ impl Shared {
             }
         }
         let cache = DiskCache::new(dir.join("analysis"), CACHE_LIMIT, false);
-        Self { dir: dir.to_path_buf(), sessions, last_id, cache, applying: Default::default(), retired: BTreeMap::new() }
+        Self { dir: dir.to_path_buf(), sessions, last_id, cache, applying: Default::default(), retired: BTreeMap::new(), writer: Writer::start() }
     }
 
-    fn save(&mut self, id: i64) -> Result<(), String> {
+    /// Queues the session file; the slot counts as clean from here (a failed write marks it dirty
+    /// again, `Store::finish`). None when there is no such session.
+    fn save(&mut self, id: i64) -> Result<Option<Pending>, String> {
         let dir = self.dir.clone();
-        let Some(slot) = self.sessions.get_mut(&id) else { return Ok(()) };
-        std::fs::create_dir_all(&dir).map_err(|e| format!("culling store: {e}"))?;
+        let Some(slot) = self.sessions.get_mut(&id) else { return Ok(None) };
         let bytes = serde_json::to_vec(&slot.file).map_err(|e| e.to_string())?;
-        write_atomic(&dir.join(session_name(id)), &bytes)?;
         slot.dirty = false;
         slot.flushed = Instant::now();
-        Ok(())
+        let rx = self.writer.queue_waited(dir.join(session_name(id)), Op::Write(bytes));
+        Ok(Some(Pending { session: id, review: false, rx }))
     }
 
-    /// Writes the review file (an empty review has none).
-    fn save_review(&mut self, id: i64) -> Result<(), String> {
-        let dir = self.dir.clone();
-        let Some(slot) = self.sessions.get_mut(&id) else { return Ok(()) };
-        if slot.review.is_empty() {
-            let _ = std::fs::remove_file(dir.join(review_name(id)));
-        } else {
-            std::fs::create_dir_all(&dir).map_err(|e| format!("culling store: {e}"))?;
-            let bytes = serde_json::to_vec(&slot.review).map_err(|e| e.to_string())?;
-            write_atomic(&dir.join(review_name(id)), &bytes)?;
-        }
+    /// Queues the review file (an empty review has none).
+    fn save_review(&mut self, id: i64) -> Result<Option<Pending>, String> {
+        let path = self.dir.join(review_name(id));
+        let Some(slot) = self.sessions.get_mut(&id) else { return Ok(None) };
+        let op = if slot.review.is_empty() { Op::Remove } else { Op::Write(serde_json::to_vec(&slot.review).map_err(|e| e.to_string())?) };
         slot.review_dirty = false;
         slot.review_flushed = Instant::now();
-        Ok(())
+        let rx = self.writer.queue_waited(path, op);
+        Ok(Some(Pending { session: id, review: true, rx }))
     }
 
-    fn flush_dirty(&mut self) {
+    /// Queues every changed session and review file.
+    fn flush_dirty(&mut self) -> Vec<Pending> {
         let ids: Vec<i64> = self.sessions.iter().filter(|(_, s)| s.dirty || s.review_dirty).map(|(id, _)| *id).collect();
+        let mut pending = Vec::new();
         for id in ids {
             let dirty = self.sessions.get(&id).is_some_and(|s| s.dirty);
             let review_dirty = self.sessions.get(&id).is_some_and(|s| s.review_dirty);
-            if dirty {
-                if let Err(error) = self.save(id) {
-                    eprintln!("cull: {error}");
-                }
-            }
-            if review_dirty {
-                if let Err(error) = self.save_review(id) {
-                    eprintln!("cull: {error}");
+            let queued = [dirty.then(|| self.save(id)), review_dirty.then(|| self.save_review(id))];
+            for result in queued.into_iter().flatten() {
+                match result {
+                    Ok(p) => pending.extend(p),
+                    Err(error) => eprintln!("cull: {error}"),
                 }
             }
         }
+        pending
     }
 
     fn slot(&mut self, id: i64) -> Result<&mut Slot, String> {
@@ -471,11 +564,12 @@ impl Shared {
     /// Keeps the newest session of a scope, and any older one still
     /// applied (its Undo is pending); the rest of that scope are deleted. A session of another scope is
     /// never touched, whatever its label says.
-    fn prune(&mut self, key: &str, label: &str) {
+    /// Returns the removals it queued, for the caller to wait on outside the lock.
+    fn prune(&mut self, key: &str, label: &str) -> Removals {
         // a session from before the key has none: it is the same scope when its label is, as it always was
         let same = |s: &CullSession| if key.is_empty() { s.scope_key.is_empty() && s.scope_label == label } else { s.scope_key == key || (s.scope_key.is_empty() && s.scope_label == label) };
         let Some(newest) = self.sessions.values().filter(|s| same(&s.file.session)).map(|s| s.file.session.id).max() else {
-            return;
+            return Removals::default();
         };
         // a session an Apply or Undo is writing is never pruned: it is the one holding the records
         let stale: Vec<i64> = self
@@ -484,6 +578,7 @@ impl Shared {
             .filter(|s| same(&s.file.session) && s.file.session.id != newest && s.file.session.state != CullSessionState::Applied && !self.applying.contains(&s.file.session.id))
             .map(|s| s.file.session.id)
             .collect();
+        let mut removals = Removals::default();
         for id in stale {
             if let Some(slot) = self.sessions.remove(&id) {
                 if !slot.review.is_empty() {
@@ -493,32 +588,41 @@ impl Shared {
                     }
                 }
             }
-            let _ = std::fs::remove_file(self.dir.join(session_name(id)));
-            let _ = std::fs::remove_file(self.dir.join(review_name(id)));
+            removals.0.extend(self.remove_files(id).0);
         }
+        removals
+    }
+
+    /// Queues the removal of a session's files.
+    fn remove_files(&self, id: i64) -> Removals {
+        Removals(vec![
+            self.writer.queue_waited(self.dir.join(session_name(id)), Op::Remove),
+            self.writer.queue_waited(self.dir.join(review_name(id)), Op::Remove),
+        ])
     }
 
     fn next_id(&mut self) -> i64 {
         self.last_id += 1;
-        let _ = std::fs::create_dir_all(&self.dir);
-        let _ = write_atomic(&self.dir.join("counter"), self.last_id.to_string().as_bytes());
+        // queued ahead of the new session's file, which its creator waits for
+        self.writer.queue(self.dir.join("counter"), Op::Write(self.last_id.to_string().into_bytes()));
         self.last_id
     }
 }
 
 impl Drop for Store {
     fn drop(&mut self) {
-        self.shared.lock().unwrap_or_else(|e| e.into_inner()).flush_dirty();
+        let pending = self.lock().flush_dirty();
+        if let Err(error) = self.finish(pending) {
+            eprintln!("cull: {error}");
+        }
     }
 }
 
 impl Store {
     /// Opens the store in `dir` (made when the first session is written).
     pub fn open(dir: &Path) -> Result<Self, String> {
-        let shared = {
-            let mut registry = registry().lock().unwrap_or_else(|e| e.into_inner());
-            registry.entry(dir.to_path_buf()).or_insert_with(|| Arc::new(Mutex::new(Shared::load(dir)))).clone()
-        };
+        let cell = registry().lock().unwrap_or_else(|e| e.into_inner()).entry(dir.to_path_buf()).or_default().clone();
+        let shared = cell.get_or_init(|| Arc::new(Mutex::new(Shared::load(dir)))).clone();
         let cache = shared.lock().unwrap_or_else(|e| e.into_inner()).cache.clone();
         Ok(Self { shared, cache })
     }
@@ -527,12 +631,31 @@ impl Store {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Waits for queued writes; call it with the lock released. A write that failed marks its slot
+    /// dirty again, so the next flush retries it; the first error is returned.
+    fn finish(&self, pending: impl IntoIterator<Item = Pending>) -> Result<(), String> {
+        let mut first = None;
+        for p in pending {
+            if let Err(error) = p.rx.recv().unwrap_or_else(|_| Err("culling store: the writer stopped".into())) {
+                if let Some(slot) = self.lock().sessions.get_mut(&p.session) {
+                    if p.review { slot.review_dirty = true } else { slot.dirty = true }
+                }
+                first.get_or_insert(error);
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+
     /// Forgets the in-memory sessions of `dir`, as a restart would, so the
     /// next `open` reads the files again.
     #[cfg(test)]
     pub fn forget(dir: &Path) {
-        if let Some(shared) = registry().lock().unwrap().remove(dir) {
-            shared.lock().unwrap().flush_dirty();
+        let cell = registry().lock().unwrap().remove(dir);
+        if let Some(shared) = cell.as_ref().and_then(|c| c.get()) {
+            let pending = shared.lock().unwrap().flush_dirty();
+            for p in pending {
+                let _ = p.rx.recv();
+            }
         }
     }
 
@@ -684,12 +807,21 @@ impl Store {
         let mut slot = Slot::new(file, review);
         slot.dirty = true;
         shared.sessions.insert(id, slot);
-        // write first: a failed write must not delete the session it replaces
-        if let Err(error) = shared.save(id) {
-            shared.sessions.remove(&id);
+        let pending = match shared.save(id) {
+            Ok(p) => p,
+            Err(error) => {
+                shared.sessions.remove(&id);
+                return Err(error);
+            }
+        };
+        drop(shared);
+        // written first: a failed write must not delete the session it replaces
+        if let Err(error) = self.finish(pending) {
+            self.lock().sessions.remove(&id);
             return Err(error);
         }
-        shared.prune(scope_key, scope_label);
+        let removals = self.lock().prune(scope_key, scope_label);
+        removals.wait();
         Ok((session, out))
     }
 
@@ -715,10 +847,9 @@ impl Store {
             return Err("cull.error.busy".into());
         }
         let had = shared.sessions.remove(&id).is_some();
-        if had {
-            let _ = std::fs::remove_file(shared.dir.join(session_name(id)));
-            let _ = std::fs::remove_file(shared.dir.join(review_name(id)));
-        }
+        let removals = if had { shared.remove_files(id) } else { Removals::default() };
+        drop(shared);
+        removals.wait();
         Ok(had)
     }
 
@@ -765,10 +896,9 @@ impl Store {
         record.applied_records = records.to_vec();
         slot.eff = None;
         slot.dirty = true;
-        if slot.flushed.elapsed() >= FLUSH_EVERY {
-            shared.save(session)?;
-        }
-        Ok(())
+        let pending = if slot.flushed.elapsed() >= FLUSH_EVERY { shared.save(session)? } else { None };
+        drop(shared);
+        self.finish(pending)
     }
 
     pub fn set_state(&self, id: i64, state: CullSessionState) -> Result<(), String> {
@@ -777,9 +907,12 @@ impl Store {
         slot.file.session.state = state;
         slot.file.session.updated_at = now();
         let (label, key) = (slot.file.session.scope_label.clone(), slot.file.session.scope_key.clone());
-        shared.save(id)?;
+        let pending = shared.save(id)?;
+        drop(shared);
+        self.finish(pending)?;
         // an Undo ends the reason an older session was kept
-        shared.prune(&key, &label);
+        let removals = self.lock().prune(&key, &label);
+        removals.wait();
         Ok(())
     }
 }
@@ -995,6 +1128,44 @@ mod tests {
         assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Applied);
         store.set_state(session.id, CullSessionState::Undone).unwrap();
         assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Undone);
+    }
+
+    // the writer takes the jobs in the order they were queued, so the last state is the one on disk
+    #[test]
+    fn the_newest_state_is_the_one_written() {
+        let (dir, mut store) = store();
+        let (session, _) = store.create_session("Folder", &CullSettings::default(), items(), vec![]).unwrap();
+        for state in [CullSessionState::Applied, CullSessionState::Undone, CullSessionState::Applied, CullSessionState::Undone] {
+            store.set_state(session.id, state).unwrap();
+        }
+        drop(store);
+        Store::forget(&dir_of(&dir));
+        let store = Store::open(&dir_of(&dir)).unwrap();
+        assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Undone);
+    }
+
+    // a write the disk refused leaves the session to be written again, by the next flush
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_write_is_retried_by_the_next_flush() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, mut store) = store();
+        let (session, _) = store.create_session("Folder", &CullSettings::default(), items(), vec![]).unwrap();
+        let folder = dir_of(&dir);
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // root writes regardless: then there is nothing to test
+        if std::fs::write(folder.join("probe"), b"").is_ok() {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
+        assert!(store.set_state(session.id, CullSessionState::Applied).is_err());
+        assert!(store.lock().sessions[&session.id].dirty, "marked for a retry");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        store.flush().unwrap();
+        drop(store);
+        Store::forget(&folder);
+        let store = Store::open(&folder).unwrap();
+        assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Applied);
     }
 
     #[test]
