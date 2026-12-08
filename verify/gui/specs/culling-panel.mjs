@@ -6,7 +6,7 @@ import { click, inspect } from '../support/controls.mjs';
 const previewName = () => document.querySelector('.modal-backdrop[aria-label="Culling preview"] .culling-lightbox')?.firstElementChild?.textContent ?? null;
 const noPreview = () => !document.querySelector('.modal-backdrop[aria-label="Culling preview"]');
 
-async function revealCulling(t) {
+export async function revealCulling(t) {
   const edge = await t.driver.observe(() => ({ x: innerWidth - 2, y: innerHeight / 2 }));
   await t.driver.move(edge.x, edge.y);
   await until(() => t.driver.observe(() => {
@@ -48,12 +48,12 @@ export async function cullingPanel(t) {
       find: !!aside.querySelector('[role="search"][aria-label="Find"]'),
       chevrons: aside.querySelectorAll('.library-right-panels .panel-title-toggle .chevron').length,
       chevronAfterReset: chevron && reset && chevron.getBoundingClientRect().left >= reset.getBoundingClientRect().right,
-      findGap: find?.getBoundingClientRect().top - aside.querySelector('.library-right-panels .culling-action:last-child').getBoundingClientRect().bottom, preview: !!document.querySelector('.culling-lightbox') };
+      findGap: find?.getBoundingClientRect().top - aside.querySelector('.library-right-panels .culling-card').getBoundingClientRect().bottom, preview: !!document.querySelector('.culling-lightbox') };
   }), 'Culling panel opens over the grid');
   assert(panel.grid, 'opening Culling keeps the grid and selection active');
   assert.equal(panel.chevrons, 2, 'Both panel titles have chevrons');
   assert(panel.chevronAfterReset, 'Find chevron is to the right of Reset');
-  assert(panel.findGap >= 0 && panel.findGap < 24, 'Find follows the last Culling action');
+  assert(panel.findGap >= 0 && panel.findGap < 24, 'Find follows the Culling card');
   assert(panel.find, 'Find remains below Culling in the Library column');
   assert(!panel.preview, 'opening Culling does not launch the preview');
 
@@ -76,13 +76,26 @@ export async function cullingPanel(t) {
   assert(await t.driver.observe(() => !!document.querySelector('.library-right-panels .culling-card .culling-panel')
     && !!document.querySelector('.find-pop .find-head')), 'Alt-click expands Find alongside Culling in Focus mode');
 
+  // the Culling card: one Preview action, then Blur and Duplicate detection as disclosure section heads (not
+  // .culling-action rows) with their options inside the card, and a Reset button in the card header
   const rows = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-action')].map(b => ({
     text: b.textContent.trim(), disabled: b.disabled,
   })));
-  assert.equal(rows.length, 3, 'the panel shows the Culling Preview action and the two Auto Cull rows');
+  assert.equal(rows.length, 1, 'the panel shows only the Culling Preview as an action row');
   assert.equal(rows[0].disabled, false, 'Culling Preview is enabled');
-  // rows: Preview, Blur detection, Duplicate detection (the Culling card has no placeholder actions)
-  assert([1, 2].every(n => !rows[n].disabled), 'Blur and Duplicate detection open Auto Cull when the grid has photos');
+  const heads = await t.driver.observe(() => [...document.querySelectorAll('.culling-card [data-cull-preset]')].map(b => ({
+    id: b.dataset.cullPreset, text: b.textContent.trim(), tag: b.tagName, expanded: b.getAttribute('aria-expanded'),
+    controls: b.getAttribute('aria-controls'), action: b.classList.contains('culling-action'), disabled: b.disabled,
+    section: !!b.closest('section.export-section[data-cull-section]'),
+  })));
+  assert.deepEqual(heads.map(h => h.id), ['blur', 'duplicates'], 'Blur and Duplicate detection are the two section heads');
+  assert.deepEqual(heads.map(h => h.text), ['Blur detection', 'Duplicate detection'], 'section heads are labelled');
+  assert(heads.every(h => h.tag === 'BUTTON' && !h.action && !h.disabled && h.section && (h.expanded === 'true' || h.expanded === 'false') && h.controls),
+    `section heads are enabled disclosure buttons, not action rows: ${JSON.stringify(heads)}`);
+  const reset = await t.driver.observe(inspect, '.culling-card .head-tools .find-clear');
+  assert(reset?.visible, 'the Culling card header has a Reset button');
+  assert(reset.disabled, 'Reset is disabled before any culling');
+  assert.equal(await t.driver.observe(() => document.querySelector('.culling-card .head-tools .find-clear').getAttribute('aria-label')), 'Reset culling', 'Reset is labelled');
   const labels = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-panel .group-label span')].map(s => s.textContent));
   assert.deepEqual(labels, [''], 'Auto Cull keeps an empty status slot');
   await t.evidence('culling-panel');

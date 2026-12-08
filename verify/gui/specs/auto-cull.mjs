@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Auto Cull in the Culling card: the Blur and Duplicate detection sections, the blocked Very accurate option,
+// a blur run, the culling lightbox's Compare view with the review keys, Reset, and a duplicate run.
+import assert from 'node:assert/strict';
+import { until } from '../support/webdriver.mjs';
+import { click, inspect, reveal } from '../support/controls.mjs';
+import { revealCulling } from './culling-panel.mjs';
+
+export const SHARP = [1, 2, 3].map(n => `cull-sharp-0${n}`);
+export const SOFT = [1, 2].map(n => `cull-soft-0${n}`);
+const CTRL = '', ENTER = '', ESC = '', HOME = '', DOWN = '';
+const RUN_MS = 180000;
+
+const head = id => `.culling-card [data-cull-preset="${id}"]`;
+const section = id => `.culling-card [data-cull-section="${id}"]`;
+const go = id => `${section(id)} .cull-go`;
+const includeBox = id => `${section(id)} .cull-check`;
+const resetButton = '.culling-card .head-tools .find-clear';
+
+// a grid tile by its photo's file name (the tile's title begins with it), with its cull verdict and set
+const tileOf = name => {
+  const el = [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')].find(c => c.title.startsWith(name + '.'));
+  if (!el) return null;
+  const badge = el.querySelector('.cull-badge'), r = el.getBoundingClientRect();
+  const group = el.dataset.dropSet ?? /Set (\d+)/.exec(badge?.textContent ?? '')?.[1] ?? null;
+  return { id: el.dataset.imgid, title: el.title, x: r.x + r.width / 2, y: r.y + r.height / 2,
+    badge: badge ? ['best', 'keep', 'reject'].find(k => badge.classList.contains(k)) : null,
+    group: group === 'single' ? null : group, rejectedFlag: el.classList.contains('rejected') };
+};
+const tile = (t, name) => t.driver.observe(tileOf, name);
+const allTiles = t => t.driver.observe(() => [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')].map(el => {
+  const badge = el.querySelector('.cull-badge');
+  const group = el.dataset.dropSet ?? /Set (\d+)/.exec(badge?.textContent ?? '')?.[1] ?? null;
+  return { name: el.title.split(',')[0], badge: badge ? ['best', 'keep', 'reject'].find(k => badge.classList.contains(k)) : null,
+    group: group === 'single' ? null : group, rejectedFlag: el.classList.contains('rejected') };
+}));
+const clickTile = async (t, name) => {
+  const c = await tile(t, name);
+  assert(c, `${name} is in the grid`);
+  await click(t, `.filmstrip.grid .thumb[data-imgid="${c.id}"]`);
+  await until(() => t.driver.observe(id => document.querySelector(`.filmstrip.grid .thumb[data-imgid="${id}"]`)?.classList.contains('active'), c.id),
+    `${name} is selected`);
+  return c;
+};
+const settled = t => until(() => t.driver.observe(() => !document.getAnimations().some(a =>
+  a.playState === 'running' && a.effect?.target?.closest?.('.culling-card'))), 'Culling card animations settle');
+
+async function openCulling(t) {
+  await revealCulling(t);
+  if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-toggle')?.getAttribute('aria-expanded') !== 'true'))
+    await click(t, '.culling-card .panel-title-toggle');
+  await until(() => t.driver.observe(() => !!document.querySelector('.culling-card .culling-panel')), 'Culling card is open');
+  await settled(t);
+}
+const isOpen = (t, id) => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-expanded') === 'true', head(id));
+async function expectOpen(t, id, open, why) {
+  await until(() => t.driver.observe((h, b, o) => document.querySelector(h)?.getAttribute('aria-expanded') === String(o)
+    && (o ? !!document.querySelector(b) && document.querySelector(b).getBoundingClientRect().height > 20 : !document.querySelector(b)),
+  head(id), `#cull-${id}-body`, open), `${id} section is ${open ? 'open' : 'closed'}: ${why}`);
+  await settled(t);
+}
+// the section's body is inside the card horizontally and nothing in it is clipped sideways
+async function assertInside(t, id, label) {
+  const r = await t.driver.observe(i => {
+    const body = document.querySelector(`#cull-${i}-body`), card = document.querySelector('.culling-card');
+    const b = body.getBoundingClientRect(), c = card.getBoundingClientRect();
+    // text kept for screen readers only is 1px wide on purpose
+    const shown = e => !e.closest('.cull-live, .sr-only') && e.getBoundingClientRect().width > 1;
+    const scrolled = [body, ...body.querySelectorAll('*')].filter(shown).filter(e => e.scrollWidth > e.clientWidth + 1
+      && getComputedStyle(e).overflowX !== 'visible').map(e => e.className || e.tagName);
+    const spill = [...body.querySelectorAll('*')].filter(shown).filter(e => { const x = e.getBoundingClientRect();
+      return x.width > 0 && (x.left < c.left - 1 || x.right > c.right + 1); }).map(e => e.className || e.tagName);
+    return { inside: b.left >= c.left - 1 && b.right <= c.right + 1, body: [b.left, b.right], card: [c.left, c.right],
+      clippedBody: body.scrollWidth > body.clientWidth + 1, scrolled, spill };
+  }, id);
+  assert(r.inside, `${label}: ${id} body is inside the Culling card horizontally ${JSON.stringify(r)}`);
+  assert(!r.clippedBody && r.scrolled.length === 0, `${label}: ${id} body is not clipped horizontally ${JSON.stringify(r)}`);
+  assert.equal(r.spill.length, 0, `${label}: nothing in ${id} spills out of the card ${JSON.stringify(r)}`);
+}
+async function altClick(t, selector) {
+  const c = await reveal(t, selector);
+  await t.driver.pointWithModifier(c.x, c.y, '');
+}
+async function setInclude(t, id, on) {
+  await until(() => t.driver.observe(s => !!document.querySelector(s), includeBox(id)), `${id} Include box`);
+  if (await t.driver.observe(s => document.querySelector(s + ' input').checked, includeBox(id)) !== on) await click(t, includeBox(id));
+  await until(() => t.driver.observe(s => document.querySelector(s + ' input').checked, includeBox(id)).then(v => v === on && 'ok'), `${id} Include is ${on ? 'ticked' : 'unticked'}`);
+}
+const badges = t => t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .cull-badge').length);
+const failed = t => t.driver.observe(() => !!document.querySelector('.cull-pill .failed, .cull-finish.failed, .cull-run-note.warn'));
+
+// runs one section and waits until every named photo has a verdict and the run block is gone
+async function run(t, id, label) {
+  await until(async () => !(await t.driver.observe(inspect, go(id)))?.disabled, `${label}: Run is enabled`, 30000);
+  await click(t, go(id));
+  const ended = await until(async () => {
+    const f = await failed(t);
+    const idle = await t.driver.observe(() => !document.querySelector('.cull-run') && !!document.querySelector('.cull-badge'));
+    return (f || idle) && { failed: f };
+  }, `${label}: the run finishes`, RUN_MS);
+  assert(!ended.failed, `${label}: the run did not fail`);
+  // a run that finds sets arranges the grid by set with the rejects folded away: Folder order shows every tile
+  const folder = '.cull-view [data-view="folder"]';
+  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'false', folder)) {
+    await click(t, folder);
+    await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', folder), `${label}: Folder order is chosen`);
+  }
+  await until(async () => {
+    const tiles = await Promise.all([...SHARP, ...SOFT].map(n => tile(t, n)));
+    return tiles.every(x => x?.badge) && 'ok';
+  }, `${label}: every test photo has a verdict`, 30000);
+}
+// Reset: confirms when asked; `cancelFirst` presses Escape on the dialog and checks the plan stays
+async function reset(t, { expectConfirm, cancelFirst = false, label }) {
+  await click(t, resetButton);
+  const read = () => t.driver.observe(() => {
+    const d = document.querySelector('.modal-backdrop .modal[role="dialog"]');
+    return d ? { title: d.querySelector('h2')?.textContent, text: d.querySelector('.modal-body')?.textContent } : null;
+  });
+  // without changes Reset clears at once: give a dialog a moment to show before deciding there is none
+  const dialog = expectConfirm ? await until(read, `${label}: confirm dialog appears`, 10000)
+    : await until(async () => (await read()) || ((await badges(t)) === 0 && 'none'), `${label}: Reset finishes or asks`, 10000).then(d => d === 'none' ? null : d);
+  if (expectConfirm) assert(dialog, `${label}: Reset asks first because there are changes`);
+  if (dialog) {
+    assert.equal(dialog.title, 'Reset culling?', `${label}: dialog title`);
+    await t.evidence(`auto-cull-${label}-confirm`);
+    if (cancelFirst) {
+      await t.driver.keys(ESC);
+      await until(() => t.driver.observe(() => !document.querySelector('.modal-backdrop .modal[role="dialog"]')), `${label}: Escape closes the dialog`);
+      assert(await badges(t) > 0, `${label}: cancelling keeps the plan shown`);
+      assert(!(await t.driver.observe(inspect, resetButton)).disabled, `${label}: Reset stays enabled after cancelling`);
+      await click(t, resetButton);
+      await until(() => t.driver.observe(() => !!document.querySelector('.modal-backdrop .modal[role="dialog"]')), `${label}: Reset asks again`);
+    }
+    await click(t, '.modal-backdrop .modal button.danger');
+    await until(() => t.driver.observe(() => !document.querySelector('.modal-backdrop .modal[role="dialog"]')), `${label}: dialog closes on confirm`);
+  }
+  await until(async () => (await badges(t)) === 0, `${label}: the plan is cleared (no cull badges)`);
+  await until(async () => (await t.driver.observe(inspect, resetButton)).disabled, `${label}: Reset is disabled again`);
+}
+
+const lightboxName = () => document.querySelector('.culling-backdrop .culling-filename')?.textContent ?? null;
+const pane = (i) => { // read-only view of a Compare pane
+  const p = document.querySelectorAll('.lbc-pane')[i];
+  if (!p) return null;
+  const cv = p.querySelector('.lbc-view canvas');
+  let ink = 0;
+  if (cv && cv.width > 1 && cv.height > 1) {
+    const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+    for (let k = 3; k < d.length; k += 4 * 97) if (d[k] > 0) ink++;
+  }
+  const tag = p.querySelector('.lbc-tag');
+  return { tag: tag?.textContent, tone: tag?.className.replace('lbc-tag', '').trim(), name: p.querySelector('.lbc-name')?.textContent ?? null,
+    outline: !!p.querySelector('.cull-region'), loaded: ink > 0 };
+};
+async function openLightbox(t, name, label) {
+  await clickTile(t, name);
+  await t.driver.keys('f');
+  await until(() => t.driver.observe(lightboxName).then(n => n?.startsWith(name + '.')), `${label}: F opens ${name} in the lightbox`);
+}
+async function closeLightbox(t, label) {
+  await t.driver.keys(ESC);
+  await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop')), `${label}: Escape closes the lightbox`);
+}
+async function showCompare(t, label) {
+  const active = await t.driver.observe(() => document.querySelector('.lbc-switch button:last-child')?.getAttribute('aria-pressed'));
+  assert(active !== null, `${label}: the lightbox has a Single/Compare switch`);
+  if (active !== 'true') await click(t, '.lbc-switch button:last-child');
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), `${label}: Compare shows two panes`);
+}
+const panesLoaded = (t, label) => until(async () => {
+  const a = await t.driver.observe(pane, 0), b = await t.driver.observe(pane, 1);
+  return a?.loaded && b?.loaded && [a, b];
+}, `${label}: both Compare panes have drawn their photo`, 60000);
+
+export async function autoCull(t) {
+  // a. the grid, the Culling card, Focus mode
+  await until(() => t.driver.observe(n => document.querySelectorAll('.filmstrip .thumb[data-imgid]').length >= n, 6),
+    'the test photos are in the folder', 120000);
+  if (!await t.driver.observe(() => !!document.querySelector('.filmstrip.grid'))) await t.driver.keys('g');
+  await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'grid view');
+  for (const n of [...SHARP, ...SOFT]) await until(async () => !!(await tile(t, n)), `${n} is in the grid`, 60000);
+  await click(t, 'button[data-tour="prefs"]');
+  const focus = '[data-pref-label="Focus mode"] input.switch';
+  await until(() => t.driver.observe(s => !!document.querySelector(s), focus), 'Focus mode setting');
+  if (!await t.driver.observe(s => document.querySelector(s).checked, focus)) await click(t, focus);
+  await click(t, '.prefs-foot button');
+  await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
+  await openCulling(t);
+  await t.evidence('auto-cull-a-card');
+
+  // b. sections follow Focus mode and stay inside the card
+  for (const id of ['blur', 'duplicates']) if (await isOpen(t, id)) { await click(t, head(id)); await expectOpen(t, id, false, 'start closed'); }
+  await click(t, head('blur'));
+  await expectOpen(t, 'blur', true, 'clicked');
+  await expectOpen(t, 'duplicates', false, 'Blur is open alone');
+  const strict = '#cull-blur-blur';
+  await until(() => t.driver.observe(s => !!document.querySelector(s), strict), 'Blur strictness slider appears inside the card');
+  assert((await t.driver.observe(inspect, strict)).visible, 'Blur strictness slider is visible');
+  assert(await t.driver.observe(s => !!document.querySelector(s), go('blur')), 'Blur has a Run button');
+  const defaultStrictness = await t.driver.observe(s => document.querySelector(s).value, strict);
+  await assertInside(t, 'blur', 'Blur alone');
+  await t.evidence('auto-cull-b-blur');
+  await click(t, head('duplicates'));
+  await expectOpen(t, 'duplicates', true, 'clicked');
+  await expectOpen(t, 'blur', false, 'Focus mode closes Blur when Duplicate opens');
+  await assertInside(t, 'duplicates', 'Duplicate alone');
+  await t.evidence('auto-cull-b-duplicates');
+  await altClick(t, head('blur'));
+  await expectOpen(t, 'blur', true, 'Alt-click opens Blur alongside');
+  await expectOpen(t, 'duplicates', true, 'Alt-click keeps Duplicate open');
+  await assertInside(t, 'blur', 'Both open');
+  await assertInside(t, 'duplicates', 'Both open');
+  await t.evidence('auto-cull-b-both');
+
+  // c. Very accurate is blocked without the CLIP model
+  await click(t, head('blur')); // Focus mode: leaves Duplicate alone
+  await expectOpen(t, 'blur', false, 'closed again');
+  const radios = `${section('duplicates')} button[role="radio"]`;
+  const fastRadio = `${section('duplicates')} button[aria-describedby="cull-duplicates-tier-hash-hint"]`;
+  const blocked = `${section('duplicates')} .cull-radio.blocked button[role="radio"]`;
+  await until(() => t.driver.observe(s => !!document.querySelector(s), blocked), 'Very accurate radio is shown blocked (CLIP is not installed)');
+  const info = await t.driver.observe(s => { const b = document.querySelector(s);
+    return { disabledAttr: b.disabled, aria: b.getAttribute('aria-disabled'), checked: b.getAttribute('aria-checked'),
+      described: !!document.getElementById(b.getAttribute('aria-describedby')), setUp: !!b.parentElement.querySelector('.cull-radio-setup') }; }, blocked);
+  assert.equal(info.aria, 'true', 'Very accurate is aria-disabled');
+  assert(!info.disabledAttr, 'Very accurate stays focusable (not a disabled button)');
+  assert.equal(info.checked, 'false', 'Very accurate is not selected');
+  assert(info.setUp, 'a Set up button sits beside Very accurate');
+  const tipCss = () => t.driver.observe(s => { const tip = document.querySelector(s).parentElement.querySelector('.cull-tip');
+    const r = tip.getBoundingClientRect();
+    return { display: getComputedStyle(tip).display, text: tip.textContent, inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, rect: [r.left, r.top, r.right, r.bottom] }; }, blocked);
+  assert.equal((await tipCss()).display, 'none', 'the tooltip is hidden until hover or focus');
+  const radio = await reveal(t, blocked);
+  await t.driver.move(radio.x, radio.y);
+  const tip = await until(async () => { const x = await tipCss(); return x.display !== 'none' && x; }, 'hovering Very accurate shows its tooltip');
+  assert(tip.inWindow, `the tooltip is inside the window ${JSON.stringify(tip.rect)}`);
+  assert(/Smart search|AI model/.test(tip.text), `the tooltip says what is needed: ${tip.text}`);
+  await t.evidence('auto-cull-c-tooltip');
+  await click(t, blocked);
+  assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked'), blocked), 'false', 'clicking Very accurate does not select it');
+  assert.equal(await t.driver.observe(s => document.querySelectorAll(s + '[aria-checked="true"]').length, radios), 1, 'exactly one tier stays selected');
+  // keyboard: arrows move focus onto it without choosing it, and focus shows the tooltip
+  await click(t, fastRadio);
+  await t.driver.keys(DOWN, DOWN);
+  await until(() => t.driver.observe(s => document.activeElement === document.querySelector(s), blocked), 'arrow keys move focus to Very accurate');
+  assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked'), blocked), 'false', 'focus does not select Very accurate');
+  await until(async () => (await tipCss()).display !== 'none', 'keyboard focus shows the tooltip');
+
+  // d. a blur-only run
+  await click(t, head('blur'));
+  await expectOpen(t, 'blur', true, 'Blur reopened for the run');
+  await setInclude(t, 'blur', false);
+  await run(t, 'blur', 'Blur run');
+  await t.evidence('auto-cull-d-blur-result');
+  for (const n of SOFT) assert.equal((await tile(t, n)).badge, 'reject', `${n} (blurred) is a suggested reject`);
+  const afterBlur = await allTiles(t);
+  assert(SHARP.some(n => afterBlur.find(x => x.name.startsWith(n))?.badge !== 'reject'), 'at least one sharp copy is kept');
+  assert(afterBlur.every(x => !x.rejectedFlag), 'the cull suggestion did not mark any photo rejected in the library');
+
+  // e. Compare in the lightbox on a soft reject
+  const soft = SOFT[0];
+  await openLightbox(t, soft, 'Blur');
+  await showCompare(t, 'Blur');
+  const sw = '.culling-backdrop .cull-switch';
+  await until(() => t.driver.observe(s => !!document.querySelector(s), sw), 'the review pane offers the softest-area outline');
+  if (await t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked'), sw) !== 'true') await click(t, sw);
+  await until(() => t.driver.observe(() => !!document.querySelector('.lbc-pane .cull-region')), 'the softest-area outline is drawn');
+  const [left, right] = await panesLoaded(t, 'Blur');
+  assert.equal(left.tag, 'Rejected as soft', 'left pane is tagged as the soft reject');
+  assert.equal(left.tone, 'reject', 'left tag is in the reject tone');
+  assert(left.name.startsWith(soft + '.'), `left pane shows ${soft}, not ${left.name}`);
+  assert(left.outline, 'the softest-area outline is on the left pane');
+  assert.equal(right.tag, 'Nearest kept frame', 'right pane is the nearest kept frame');
+  assert(right.name && !right.name.startsWith('cull-soft'), `right pane shows a sharp photo, not ${right.name}`);
+  assert(!right.outline, 'no outline on the kept frame');
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane').length), 2, 'two panes');
+  await t.evidence('auto-cull-e-compare-blur');
+
+  // f. X toggles the cull's decision, P keeps; the library flag is untouched
+  const verdict = () => tile(t, soft).then(x => x.badge);
+  await t.driver.keys('x');
+  await until(async () => (await verdict()) === 'keep', 'X turns the soft reject into a keep (cull decision)');
+  await t.evidence('auto-cull-f-x-keep');
+  await t.driver.keys('x');
+  await until(async () => (await verdict()) === 'reject', 'X again puts it back to reject');
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'Compare returns for the reject');
+  assert.equal(await t.driver.observe(() => document.querySelector('.lbc-actions button[aria-pressed="true"]')?.textContent), 'Reject',
+    'the Reject button shows pressed again');
+  await t.driver.keys('p');
+  await until(async () => (await verdict()) === 'keep', 'P keeps the photo (cull decision)');
+  await t.evidence('auto-cull-f-p-keep');
+  await closeLightbox(t, 'Blur review');
+  assert((await allTiles(t)).every(x => !x.rejectedFlag), 'X and P changed only the cull decision: no photo is rejected in the library');
+
+  // g. Reset with changes: confirm, cancel with Escape, confirm
+  await openCulling(t);
+  await expectOpen(t, 'blur', true, 'Blur still open before Reset');
+  await setInclude(t, 'blur', true);
+  await click(t, strict);
+  await t.driver.keys(HOME);
+  assert.notEqual(await t.driver.observe(s => document.querySelector(s).value, strict), defaultStrictness, 'strictness was moved off its default');
+  assert(!(await t.driver.observe(inspect, resetButton)).disabled, 'Reset is enabled with a plan shown');
+  await reset(t, { expectConfirm: true, cancelFirst: true, label: 'Reset 1' });
+  await openCulling(t);
+  assert.equal(await t.driver.observe(s => document.querySelector(s).value, strict), defaultStrictness, 'Reset puts Strictness back to its default');
+  assert.equal(await t.driver.observe(s => document.querySelector(s + ' input').checked, includeBox('blur')), false, 'Reset unticks Include duplicate detection');
+  await t.evidence('auto-cull-g-reset');
+
+  // h. a duplicate run: the sharp copies form one set
+  await click(t, head('duplicates'));
+  await expectOpen(t, 'duplicates', true, 'Duplicate opened for the run');
+  const fast = `${section('duplicates')} button[aria-describedby="cull-duplicates-tier-hash-hint"]`;
+  await click(t, fast);
+  await until(() => t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked') === 'true', fast), 'Fast is selected');
+  await setInclude(t, 'duplicates', false);
+  await run(t, 'duplicates', 'Duplicate run');
+  await t.evidence('auto-cull-h-duplicates-result');
+  const dups = await allTiles(t);
+  const mine = SHARP.map(n => dups.find(x => x.name.startsWith(n)));
+  assert(mine.every(x => x?.group), `the sharp copies each belong to a set ${JSON.stringify(mine)}`);
+  assert.equal(new Set(mine.map(x => x.group)).size, 1, 'the three sharp copies are in one set');
+  const setId = mine[0].group;
+  const members = dups.filter(x => x.group === setId);
+  assert.equal(members.filter(x => x.badge === 'best').length, 1, 'the set has exactly one best');
+  assert(members.some(x => x.badge === 'reject'), 'the set has suggested rejects');
+  const rejectName = members.find(x => x.badge === 'reject').name.replace(/\.[^.]+$/, '');
+  const bestBefore = members.find(x => x.badge === 'best').name;
+  await openLightbox(t, rejectName, 'Set');
+  await showCompare(t, 'Set');
+  const [bestPane, rejPane] = await panesLoaded(t, 'Set');
+  assert.equal(bestPane.tag, 'Best of set', 'left pane is the best of the set');
+  assert.equal(bestPane.tone, 'best', 'left tag is in the best tone');
+  assert.equal(bestPane.name, bestBefore, 'left pane shows the best photo');
+  assert(/^Suggested reject/.test(rejPane.tag), `right pane is a suggested reject: ${rejPane.tag}`);
+  assert(rejPane.name.startsWith(rejectName + '.'), 'right pane shows the opened reject');
+  const strip = await t.driver.observe(() => [...document.querySelectorAll('.lbc-strip .lbc-frame-btn')].map(b => b.querySelector('.lbc-badge')?.className.replace('lbc-badge', '').trim()));
+  assert.equal(strip.length, members.length, 'the strip shows every frame of the set');
+  assert(strip.includes('best') && strip.includes('reject'), `the strip carries Best and Reject badges ${strip}`);
+  await t.evidence('auto-cull-h-compare-set');
+  await t.driver.keys('b');
+  await until(async () => (await t.driver.observe(pane, 0))?.name?.startsWith(rejectName + '.'), 'B makes the right-hand photo the best (left pane changes)');
+  assert.notEqual((await t.driver.observe(pane, 0)).name, bestBefore, 'the left pane no longer shows the old best');
+  await t.evidence('auto-cull-h-made-best');
+  await t.driver.chord(CTRL, ENTER);
+  const toast = await until(() => t.driver.observe(() => document.querySelector('.lbc-note')?.textContent || null),
+    'Ctrl+Enter marks the set reviewed (the lightbox says so)');
+  assert(/[Rr]eviewed/.test(toast), `the toast confirms the review: ${toast}`);
+  await t.evidence('auto-cull-h-reviewed');
+  await closeLightbox(t, 'Set review');
+  assert((await allTiles(t)).every(x => !x.rejectedFlag), 'the set review changed no library flags');
+
+  // i. Reset again
+  await reset(t, { expectConfirm: false, label: 'Reset 2' });
+  await openCulling(t);
+  await click(t, head('blur'));
+  await expectOpen(t, 'blur', true, 'Blur opened to check its options');
+  assert.equal(await t.driver.observe(s => document.querySelector(s).value, strict), defaultStrictness, 'options are at their defaults');
+  assert.equal(await t.driver.observe(s => document.querySelector(s + ' input').checked, includeBox('blur')), false, 'Include is unticked');
+  await t.evidence('auto-cull-i-reset');
+  t.measure({ name: 'auto-cull', sharp: SHARP.length, soft: SOFT.length, setSize: members.length });
+}
