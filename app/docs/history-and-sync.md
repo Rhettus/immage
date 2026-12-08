@@ -99,8 +99,8 @@ New Photos preset gave it (a raw's lens corrections, with the Default
 preset), and turns Capture Sharpening off. Each tool goes back to the
 module **Preferences › Modules** picks, even one the photo used a
 different module for. It is one step, so ⌘Z brings everything back.
-Reset all keeps the profile, tone mapper, exposure compensation,
-orientation, and modules added in darktable. To remove those too, use
+Reset all keeps the tone mapper, exposure compensation, orientation, and
+modules added in darktable. To remove those too, use
 [Start over](#start-over) in the History card.
 
 ## Copying settings to other photos

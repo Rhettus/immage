@@ -1861,10 +1861,10 @@ export default function App() {
       // Capture native state before any reset slider writes, so undo has
       // the pre-reset conversion and profiles as well as unexposed params.
       s.resetModules();
-      // the profile, tone mapper and exposure compensation are the photo's
-      // own, not adjustments; the orientation stays too, as in Lightroom.
-      // each tool goes back to the module Preferences picks
-      changeMany([...Object.entries(s.neutral).filter(([id]) => !isModuleSetting(id) && id !== "profile"
+      // the tone mapper and exposure compensation are the photo's own, not
+      // adjustments; the orientation stays too, as in Lightroom. each tool
+      // goes back to the module Preferences picks
+      changeMany([...Object.entries(s.neutral).filter(([id]) => !isModuleSetting(id)
                                                              && id !== "exp_comp" && id !== "orient"),
                   ...s.preferredModules()]);
       if (s.look) applyLook(null);
