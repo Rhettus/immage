@@ -347,6 +347,19 @@ export async function autoCull(t) {
     'Ctrl+Enter marks the set reviewed (the lightbox says so)');
   assert(/[Rr]eviewed/.test(toast), `the toast confirms the review: ${toast}`);
   await t.evidence('auto-cull-h-reviewed');
+  // every frame of Compare's strip shows its photo
+  const frames = await until(async () => {
+    const r = await t.driver.observe(() => [...document.querySelectorAll('.lbc-strip canvas')].map(c => {
+      let lit = 0;
+      try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 0) lit++; } catch { lit = -1; }
+      return { title: c.parentElement?.title, w: c.width, h: c.height, lit };
+    }));
+    return r.length && r.every(f => f.lit > 0) ? r : null;
+  }, 'every Compare strip frame shows its photo', 10000).catch(async e => {
+    const r = await t.driver.observe(() => [...document.querySelectorAll('.lbc-strip canvas')].map(c => ({ title: c.parentElement?.title, w: c.width, h: c.height })));
+    throw new Error(`${e.message} ${JSON.stringify(r)}`);
+  });
+  assert(frames.length > 1);
   await closeLightbox(t, 'Set review');
   assert((await allTiles(t)).every(x => !x.rejectedFlag), 'the set review changed no library flags');
 
