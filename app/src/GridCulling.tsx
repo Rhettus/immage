@@ -204,6 +204,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     void overrideDecision(d, status, null, onCullChanges).catch((err) => setError(String(err)));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // B, [ and ] are Auto Cull's (its listener below): this table swallows keys it does not know, and runs first
+      if (reviewing && photo !== null && (letterOf(e) === "b" || e.key === "[" || e.key === "]")) return;
       const k = e.code === "KeyP"
         ? (e.shiftKey || e.repeat ? "" : "pick")
         : e.key.toLowerCase();
