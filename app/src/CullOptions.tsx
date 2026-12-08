@@ -5,7 +5,8 @@
 // Blur detection and Duplicate detection sections. Every field is always here and a field
 // that does not apply is disabled, so a section never changes size. Run starts the analysis
 // (App.tsx runCullFor), which goes on in the activity line (background.ts runCull).
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { CullDefaults, CullAsk } from "./cullModel";
 import { BLUR_NAMES, clipExtra, clipHintKey, DEFAULT_SETTINGS, effectiveTier, TIERS, SIMILARITY_DISPLAY_NAMES, flipStep, stepIndex, stepValue, RATIOS } from "./cullModel";
 import { formatNumber, t } from "./i18n";
@@ -19,28 +20,75 @@ export type OptionsProps = {
   canRun: boolean; why?: string; onRun: () => void;
 };
 
-// how many photos, in what, and the RAW+JPEG pairs counted as one
-function ScopeLine({ ask }: { ask: CullAsk | null }) {
+// the "?" after an option's label: its longer explanation, on hover and on keyboard focus. The text is also
+// always in the page (visually hidden, `id`) and the button is described by it, so a screen reader gets it
+// without the tooltip. The tip opens below the button and toward the inside of the narrow panel, in the
+// body so the card cannot clip it; Escape, scrolling and resizing close it (the same behavior as Preferences' help).
+function CullHelp({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const close = () => { clearTimeout(timer.current); setPos(null); };
+  const show = () => {
+    clearTimeout(timer.current);
+    const r = button.current?.getBoundingClientRect();
+    if (r) setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 268)), top: r.bottom + 6 });
+  };
+  const leave = () => { timer.current = setTimeout(() => { if (document.activeElement !== button.current) setPos(null); }, 150); };
+  useEffect(() => {
+    if (!pos) return;
+    const r = tip.current?.getBoundingClientRect();
+    if (r && r.bottom > window.innerHeight - 8) {
+      const a = button.current!.getBoundingClientRect();
+      setPos((p) => p && { ...p, top: Math.max(8, a.top - r.height - 6) });
+    }
+    const key = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    const scroll = (e: Event) => { if (!(e.target instanceof Node) || !tip.current?.contains(e.target)) close(); };
+    document.addEventListener("keydown", key, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", scroll, true);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", scroll, true);
+    };
+  }, [!!pos]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return <>
+    <button type="button" ref={button} className="pref-help cull-help" aria-label={t("cull.options.help", { label })} aria-describedby={id}
+            onMouseEnter={show} onMouseLeave={leave} onFocus={show} onBlur={close} onClick={show}>?</button>
+    <span id={id} className="cull-live">{children}</span>
+    {pos && createPortal(<div ref={tip} role="tooltip" className="pref-help-tip cull-help-tip" style={pos}
+      onMouseEnter={() => clearTimeout(timer.current)} onMouseLeave={leave}>{children}</div>, document.body)}
+  </>;
+}
+
+// a label with its help beside it
+const Labeled = ({ children, help }: { children: ReactNode; help?: ReactNode }) =>
+  <span className="cull-label-line">{children}{help}</span>;
+
+// how many photos, in what; the RAW+JPEG pairs counted as one are in a tip
+function ScopeLine({ idp, ask }: { idp: string; ask: CullAsk | null }) {
   if (!ask) return <p className="cull-scope">{"\u00a0"}</p>;
   const n = ask.items.length;
-  return <>
-    <p className="cull-scope">{t(ask.selected ? "cull.dialog.scopeSelection" : "cull.dialog.scopeFolder", { n, count: formatNumber(n), name: ask.label })}</p>
-    {ask.pairs > 0 && <p className="cull-note">{t("cull.dialog.pairs", { count: formatNumber(ask.pairs), n: ask.pairs })}</p>}
-  </>;
+  const text = t(ask.selected ? "cull.options.scopeSelection" : "cull.options.scopeFolder", { n, count: formatNumber(n), name: ask.label });
+  return <p className="cull-scope cull-label-line">{text}
+    {ask.pairs > 0 && <CullHelp id={`${idp}-pairs-hint`} label={text}>{t("cull.dialog.pairs", { count: formatNumber(ask.pairs), n: ask.pairs })}</CullHelp>}</p>;
 }
 
 const Highlights = ({ idp, v, set }: Pick<OptionsProps, "idp" | "v" | "set">) =>
   <Slider id={`${idp}-highlights`} label={t("cull.dialog.highlights")} min={0} max={100} value={v.highlightPercent}
-          shown={`${v.highlightPercent}%`} low={t("cull.dialog.highlightsLow")} high={t("cull.dialog.highlightsHigh")}
+          shown={`${v.highlightPercent}%`} help={t("cull.dialog.highlightsHelp")} low={t("cull.dialog.highlightsLow")} high={t("cull.dialog.highlightsHigh")}
           onChange={(n) => set({ highlightPercent: n })} onReset={() => set({ highlightPercent: DEFAULT_SETTINGS.highlightPercent })} />;
 
 function Foot({ idp, ask, includeLabel, include, onInclude, carry, keepMine, onKeepMine, canRun, why, onRun }: OptionsProps & { includeLabel: string }) {
   return <>
     <label className="cull-check"><input type="checkbox" checked={include} onChange={(e) => onInclude(e.target.checked)} />
       <span><span className="cull-check-name">{includeLabel}</span></span></label>
-    {carry && <label className="cull-check"><input type="checkbox" checked={keepMine} onChange={(e) => onKeepMine(e.target.checked)} aria-describedby={`${idp}-carry-hint`} />
-      <span><span className="cull-check-name">{t("cull.carry.option")}</span>
-        <span className="cull-check-hint" id={`${idp}-carry-hint`}>{t("cull.carry.optionHint")}</span></span></label>}
+    {carry && <label className="cull-check"><input type="checkbox" checked={keepMine} onChange={(e) => onKeepMine(e.target.checked)} />
+      <span><Labeled help={<CullHelp id={`${idp}-carry-hint`} label={t("cull.carry.option")}>{t("cull.carry.optionHint")}</CullHelp>}>
+        <span className="cull-check-name">{t("cull.carry.option")}</span></Labeled></span></label>}
     <button type="button" className="btn primary cull-go" disabled={!canRun || !ask || ask.items.length === 0}
             title={canRun ? undefined : why} onClick={onRun}>{t("cull.dialog.run")}</button>
   </>;
@@ -49,7 +97,7 @@ function Foot({ idp, ask, includeLabel, include, onInclude, carry, keepMine, onK
 export function BlurOptions(p: OptionsProps) {
   const { idp, v, set, ask } = p;
   return <div className="cull-options">
-    <ScopeLine ask={ask} />
+    <ScopeLine idp={idp} ask={ask} />
     <StepSlider id={`${idp}-blur`} label={t("cull.options.strictness")} prefix="cull.blur" names={BLUR_NAMES}
                 step={stepIndex(v.blurStep)} onChange={(i) => set({ blurStep: stepValue(i) })}
                 onReset={() => set({ blurStep: DEFAULT_SETTINGS.blurStep })} />
@@ -79,7 +127,7 @@ export function DuplicateOptions(p: OptionsProps & {
     if (next.getAttribute("aria-disabled") !== "true") next.click();
   };
   return <div className="cull-options">
-    <ScopeLine ask={ask} />
+    <ScopeLine idp={idp} ask={ask} />
     <div className="cull-field" role="radiogroup" aria-labelledby={`${idp}-tier-label`} onKeyDown={keys}>
       <span id={`${idp}-tier-label`} className="cull-label">{t("cull.dialog.tier")}</span>
       {TIERS.map((k) => {
@@ -90,9 +138,9 @@ export function DuplicateOptions(p: OptionsProps & {
           <button type="button" role="radio" aria-checked={tier === k} aria-disabled={blocked ? true : undefined}
                   aria-describedby={`${idp}-tier-${k}-hint`} tabIndex={tier === k ? 0 : -1}
                   className={tier === k ? "on" : ""} onClick={() => { if (!blocked) set({ similarityMode: k }); }}>
-            <i aria-hidden="true" /><span><span className="cull-check-name">{t(`cull.tier.${k}`)}</span>
-              <span className="cull-check-hint" id={`${idp}-tier-${k}-hint`}>{hint}</span></span>
+            <i aria-hidden="true" /><span><span className="cull-check-name">{t(`cull.tier.${k}`)}</span></span>
           </button>
+          <CullHelp id={`${idp}-tier-${k}-hint`} label={t(`cull.tier.${k}`)}>{hint}</CullHelp>
           {blocked && <>
             <button type="button" className="btn small cull-radio-setup" onClick={onSetUpClip}>{t("cull.tier.setUp")}</button>
             <span className="cull-tip" role="tooltip">{t("cull.tier.needModel")}</span>
@@ -101,23 +149,23 @@ export function DuplicateOptions(p: OptionsProps & {
       })}
     </div>
     <div className="cull-field">
-      <span id={`${idp}-ratio-label`} className="cull-label">{t("cull.dialog.ratio")}</span>
+      <Labeled help={<CullHelp id={`${idp}-ratio-hint`} label={t("cull.dialog.ratio")}>{t(`cull.ratio.${v.duplicateRatio}Hint`)}</CullHelp>}>
+        <span id={`${idp}-ratio-label`} className="cull-label">{t("cull.dialog.ratio")}</span></Labeled>
       <div className="segmented cull-ratio" role="group" aria-labelledby={`${idp}-ratio-label`}>
         {RATIOS.map((k) => <button key={k} type="button" className={v.duplicateRatio === k ? "active" : ""}
           aria-pressed={v.duplicateRatio === k} onClick={() => set({ duplicateRatio: k })}>{t(`cull.ratio.${k}`)}</button>)}
       </div>
-      <span className="cull-hint">{t(`cull.ratio.${v.duplicateRatio}Hint`)}</span>
     </div>
     <StepSlider id={`${idp}-similarity`} label={t("cull.dialog.similarity")} prefix="cull.similarity" names={SIMILARITY_DISPLAY_NAMES}
                 step={flipStep(stepIndex(v.lookAlikeStep))} onChange={(i) => set({ lookAlikeStep: stepValue(flipStep(i)) })}
                 onReset={() => set({ lookAlikeStep: DEFAULT_SETTINGS.lookAlikeStep })} />
     <div className="cull-field">
-      <span className="cull-label">{t("cull.dialog.rules")}</span>
+      <Labeled help={<CullHelp id={`${idp}-rules-hint`} label={t("cull.dialog.rules")}>{t("cull.dialog.rulesHint")}</CullHelp>}>
+        <span className="cull-label">{t("cull.dialog.rules")}</span></Labeled>
       <div className="cg-limit-row">
         <label>{t("cull.limits.atLeast")}<input type="number" min={1} inputMode="numeric" value={min} placeholder={t("cull.limits.any")} onChange={(e) => onMin(e.target.value)} /></label>
         <label>{t("cull.limits.atMost")}<input type="number" min={1} inputMode="numeric" value={max} placeholder={t("cull.limits.any")} onChange={(e) => onMax(e.target.value)} /></label>
       </div>
-      <span className="cull-hint">{t("cull.dialog.rulesHint")}</span>
     </div>
     <Highlights idp={idp} v={v} set={set} />
     <Foot {...p} includeLabel={t("cull.options.includeBlur")} />
@@ -128,30 +176,30 @@ export function DuplicateOptions(p: OptionsProps & {
 // it. Arrows step by one, Page Up and Down by more, Home and End go to the ends
 // (native range keys); a double-click puts the default back. A disabled one keeps
 // its place, so nothing in the card moves.
-export function Slider({ id, label, min, max, value, shown, text, low, high, hint, disabled, onChange, onReset }: {
+export function Slider({ id, label, min, max, value, shown, text, low, high, help, disabled, onChange, onReset }: {
   id: string; label: string; min: number; max: number; value: number;
   shown: string;              // the readout
   text?: string;              // the value as a screen reader says it, when it is not the position
-  low: string; high: string; hint?: string; disabled?: boolean;
+  low: string; high: string; disabled?: boolean;
+  help?: string;              // the longer text, in a tip disabled?: boolean;
   onChange: (n: number) => void; onReset: () => void;
 }) {
   return <div className="cull-field cull-slider">
     <div className="cull-slider-head">
-      <label htmlFor={id} className="cull-label">{label}</label>
+      <Labeled help={help && <CullHelp id={`${id}-hint`} label={label}>{help}</CullHelp>}>
+        <label htmlFor={id} className="cull-label">{label}</label></Labeled>
       <output htmlFor={id} className="cull-slider-value">{shown}</output>
     </div>
     <input id={id} type="range" min={min} max={max} step={1} value={value} disabled={disabled}
-           aria-valuetext={text ?? shown} aria-describedby={hint ? `${id}-hint` : undefined}
+           aria-valuetext={text ?? shown} aria-describedby={help ? `${id}-hint` : undefined}
            onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => { if (!disabled) onReset(); }} />
     <div className="cull-slider-ends" aria-hidden="true"><span>{low}</span><span>{high}</span></div>
-    {hint && <span id={`${id}-hint`} className="cull-hint">{hint}</span>}
   </div>;
 }
 
-// a slider over named steps: the step's name beside the label, a tick per step, and one
-// sentence under it for what the step does. Every name and sentence is laid in one grid
-// cell and only the current one shown, so the area is as large as the longest text in the
-// language and nothing moves when the step changes. Keys are the native range's.
+// a slider over named steps: the step's name beside the label, a tick per step, and what the
+// step does in the label's tip. Every name is laid in one grid cell and only the current one
+// shown, so nothing moves when the step changes. Keys are the native range's.
 export function StepSlider({ id, label, prefix, names, step, disabled, onChange, onReset }: {
   id: string; label: string; prefix: string; names: readonly string[]; step: number; disabled?: boolean;
   onChange: (i: number) => void; onReset: () => void;
@@ -159,7 +207,8 @@ export function StepSlider({ id, label, prefix, names, step, disabled, onChange,
   const name = t(`${prefix}.${names[step]}`);
   return <div className="cull-field cull-slider">
     <div className="cull-slider-head">
-      <label htmlFor={id} className="cull-label">{label}</label>
+      <Labeled help={<CullHelp id={`${id}-hint`} label={label}>{t(`${prefix}.${names[step]}Hint`)}</CullHelp>}>
+        <label htmlFor={id} className="cull-label">{label}</label></Labeled>
       <output htmlFor={id} className="cull-slider-value cull-stack">
         {names.map((n, i) => <span key={n} className={i === step ? "on" : ""} aria-hidden={i !== step}>{t(`${prefix}.${n}`)}</span>)}
       </output>
@@ -168,8 +217,5 @@ export function StepSlider({ id, label, prefix, names, step, disabled, onChange,
            aria-valuetext={name} aria-describedby={`${id}-hint`}
            onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => { if (!disabled) onReset(); }} />
     <div className="cull-ticks" aria-hidden="true">{names.map((n) => <i key={n} />)}</div>
-    <span id={`${id}-hint`} className="cull-hint cull-stack">
-      {names.map((n, i) => <span key={n} className={i === step ? "on" : ""} aria-hidden={i !== step}>{t(`${prefix}.${n}Hint`)}</span>)}
-    </span>
   </div>;
 }

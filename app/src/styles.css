@@ -3655,7 +3655,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-ticks { display: flex; justify-content: space-between; padding: 0 7px; margin-top: -4px; }
 .cull-ticks i { width: 1px; height: 6px; background: var(--text-3); }
 .cull-slider-ends { display: flex; justify-content: space-between; gap: 12px; color: var(--text-2); font-size: var(--fs-small); }
-.cull-slider:has(input:disabled) .cull-slider-head, .cull-slider:has(input:disabled) .cull-slider-ends, .cull-slider:has(input:disabled) .cull-ticks, .cull-slider:has(input:disabled) .cull-hint { opacity: 0.4; }
+.cull-slider:has(input:disabled) .cull-slider-head, .cull-slider:has(input:disabled) .cull-slider-ends, .cull-slider:has(input:disabled) .cull-ticks { opacity: 0.4; }
 /* the options inside the Culling card: the Export dialog's section heads, the dialog's field styles at card width */
 .culling-card { --cull-fs: 14px; }
 .culling-card .export-section { margin: 0 14px; }
@@ -3675,6 +3675,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-radio.blocked > button[role="radio"] { opacity: 0.55; cursor: default; }
 .cull-radio.blocked > button[role="radio"]:hover { background: none; }
 .cull-radio-setup { flex: none; margin-top: 6px; }
+.cull-label-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cull-help { margin-block: 0; }
+.cull-radio > .cull-help { margin-top: 8px; }
+.cull-check .cull-label-line { align-items: center; }
+.pref-help-tip.cull-help-tip { max-width: min(260px, calc(100vw - 16px)); }
 .cull-tip { display: none; position: absolute; z-index: 10; inset-block-start: 100%; inset-inline: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel, #1c1c1e); color: var(--text); font-size: var(--fs-small); pointer-events: none; }
 .cull-radio.blocked:hover .cull-tip, .cull-radio.blocked:focus-within .cull-tip { display: block; }
 @media (max-width: 420px) {

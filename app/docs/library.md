@@ -1265,7 +1265,7 @@ upper or lower case) count as one photo, whether or not **Stack RAW+JPEG
 pairs as one photo** is on and whether or not the stack is expanded: the RAW
 is measured, the decision, Apply and Undo cover both files, and the options, the
 progress, the Show list and the lightbox count the pair once. When pairs are
-in the scope the section says how many. A selected JPEG stands for its RAW, and
+in the scope the section's top line (for example "9 photos in Fixtures") has a **?** that says how many. A selected JPEG stands for its RAW, and
 a RAW's JPEG follows its decision even when it is not selected. Two RAW files
 with the same name (such as .ARW and .RAF), virtual copies and Immich photos
 are not paired.
@@ -1278,7 +1278,10 @@ setting, shown in both sections) and an **Include blur detection** box. **Run**
 at the foot of a section starts a cull that looks for that section's thing and,
 when its Include box is ticked, for the other too. While it runs, the section
 you ran shows the progress in the place of its options. The options are
-remembered between runs. Each option has a one-line description.
+remembered between runs. The options carry no explanatory text of their own: each
+has a **?** after its name, and hovering it or moving the keyboard focus to it
+shows a short explanation (Escape closes it). **Fast**, **Accurate** and **Very
+accurate** each have one too.
 
 - **Duplicates to reject**: how many frames of a set of look-alikes
   stay. The best frame of a set always stays. **More** keeps only that frame.
@@ -1303,18 +1306,17 @@ remembered between runs. Each option has a one-line description.
   pair, the average pair and each photo against the set's most central photo
   must all be alike enough, so a slow drift from one pose or scene to another
   cannot chain two different pictures into one set. Two neighboring sets whose
-  touching frames match are then joined. **Fast but less accurate** compares
+  touching frames match are then joined. **Fast** compares
   only a compact fingerprint of each picture's light and dark pattern, so a bird that changes pose can
-  fall out of its burst. **Accurate but fast** (the default) uses the overall
+  fall out of its burst. **Accurate** (the default) uses the overall
   colors and shapes; it needs nothing downloaded. **Very accurate** adds the
   AI model. It reuses what Smart search has already computed for unedited
   photos, so when Smart search has been through your photos it adds nothing to
-  the wait; it only analyses the photos Smart search has not (the option's text says
+  the wait; it only analyses the photos Smart search has not (the **?** beside the option says
   which case applies, and gives a time estimate for the others; later runs
   reuse the result). It is shown grayed out until the model is installed: hover it or focus it
   and a tip says it needs the Smart search (CLIP) model, and a **Set up**
-  button beside it opens Preferences > General > Smart search (CLIP), A run that cannot use the model still runs as **Accurate
-  but fast** and the review card says so. Photos with no capture time (no EXIF
+  button beside it opens Preferences > General > Smart search (CLIP), A run that cannot use the model still runs as **Accurate** and the review card says so. Photos with no capture time (no EXIF
   date, such as a resized copy or an export, or a camera clock that was never
   set or gives every photo the same second) are matched by how they look, with
   each other and with photos that have a time. The file's modified time is not
@@ -1415,7 +1417,7 @@ and Find (Culling and Find fold; reopen either from its title), and the
 Culling card's Auto Cull heading shows how many photos are to review. The
 card says how many photos were measured and how look-alikes were found
 (and, if they were, how many photos had no capture time, or that **Very
-accurate** could not use the AI model and **Accurate but fast** ran instead),
+accurate** could not use the AI model and **Accurate** ran instead),
 and under **Show** one list filters
 the grid: **All photos**, **Keep** (with **Highlights** under it), **Reject**
 (with **Blurry** and **Duplicate of a better frame** under it) and **In sets
