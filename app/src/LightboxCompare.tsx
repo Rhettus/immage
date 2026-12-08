@@ -30,7 +30,7 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
     const draw = (b: ImageBitmap) => { fit(b.width, b.height); cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0); };
     // paint at once from the grid's thumbnail, then the real preview
     const small = thumbnail(entry.imgid);
-    if (small && !zoomed) draw(small); else cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
+    if (small && small.width > 0 && !zoomed) draw(small); else cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
     setState("loading");
     const size = Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1) * (zoomed ? ZOOMED : 1));
     void (async () => {
@@ -56,7 +56,8 @@ function StripThumb({ entry, thumbnail, prepare }: { entry: ImageEntry; thumbnai
     const cv = ref.current;
     if (!cv) return;
     const draw = (b: ImageBitmap) => { cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0); };
-    try { const b = thumbnail(entry.imgid); if (b) { draw(b); return; } } catch { /* a closed bitmap: load one below */ }
+    // a bitmap the grid has since closed has no size and draws nothing (WebKit does not throw)
+    try { const b = thumbnail(entry.imgid); if (b && b.width > 0 && b.height > 0) { draw(b); return; } } catch { /* load one below */ }
     let stale = false;
     void (async () => {
       try {
