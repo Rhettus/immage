@@ -174,7 +174,8 @@ async function closeLightbox(t, label) {
 async function showCompare(t, label) {
   const active = await t.driver.observe(() => document.querySelector('.lbc-switch button:last-child')?.getAttribute('aria-pressed'));
   assert(active !== null, `${label}: the lightbox has a Single/Compare switch`);
-  if (active !== 'true') await click(t, '.lbc-switch button:last-child');
+  // nothing in this case chooses Single, so Compare is what a review opens with
+  assert.equal(active, 'true', `${label}: the lightbox opens in Compare`);
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), `${label}: Compare shows two panes`);
 }
 const panesLoaded = (t, label) => until(async () => {
@@ -347,6 +348,30 @@ export async function autoCull(t) {
   assert.equal(strip.length, members.length, 'the strip shows every frame of the set');
   assert(strip.includes('best') && strip.includes('reject'), `the strip carries Best and Reject badges ${strip}`);
   await t.evidence('auto-cull-h-compare-set');
+  // the lightbox's zoom: Z is 100% in both panes, Space + drag pans them together, Z again is Fit
+  const views = () => [...document.querySelectorAll('.lbc-view')].map(v => {
+    const c = v.querySelector('canvas');
+    return { cw: v.clientWidth, ch: v.clientHeight, w: c?.getBoundingClientRect().width ?? 0, h: c?.getBoundingClientRect().height ?? 0,
+      x: v.scrollLeft, y: v.scrollTop, label: document.querySelector('.lbc-actions .zoom-bar')?.textContent ?? null };
+  });
+  await t.driver.keys('z');
+  const zoomed = await until(async () => {
+    const v = await t.driver.observe(views);
+    return v.length === 2 && v.every(p => p.w > p.cw || p.h > p.ch) && /100\s*%/.test(v[0].label ?? '') && v;
+  }, 'Z zooms both Compare panes to 100%');
+  await t.evidence('auto-cull-h-compare-zoomed');
+  const box = await t.driver.observe(() => { const r = document.querySelectorAll('.lbc-view')[1].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await t.driver.keyDrag(' ', box, { x: box.x - 120, y: box.y - 80 });
+  const panned = await until(async () => {
+    const v = await t.driver.observe(views);
+    return v.every((p, i) => Math.abs(p.x - zoomed[i].x) + Math.abs(p.y - zoomed[i].y) > 40) && v;
+  }, 'Space + drag pans both Compare panes');
+  assert(panned.every(p => p.w > p.cw || p.h > p.ch), 'the drag pans without leaving 100% (a click would have gone to Fit)');
+  await t.driver.keys('z');
+  await until(async () => {
+    const v = await t.driver.observe(views);
+    return v.every(p => p.w <= p.cw + 1 && p.h <= p.ch + 1) && /Fit/.test(v[0].label ?? '') && 'ok';
+  }, 'Z again fits both panes');
   await t.driver.keys('b');
   await until(async () => (await t.driver.observe(pane, 0))?.name?.startsWith(rejectName + '.'), 'B makes the right-hand photo the best (left pane changes)');
   assert.notEqual((await t.driver.observe(pane, 0)).name, bestBefore, 'the left pane no longer shows the old best');
