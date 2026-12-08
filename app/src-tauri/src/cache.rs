@@ -404,7 +404,7 @@ fn stamps_now(photo: &Path, version: i64) -> Option<(String, String)> {
 fn named(photo: &Path, version: i64, size: u32, (file, side): (String, String)) -> String {
     let mut h = Sha256::new();
     h.update(photo.to_string_lossy().as_bytes());
-    h.update(format!("\0{version}\0{file}\0{side}\0{size}"));
+    h.update(format!("\0{version}\0{file}\0{side}\0{size}\0srgb"));
     format!("{}.jpg", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
@@ -677,7 +677,7 @@ pub fn refresh(listed: &Mutex<Listed>, photo: &Path, version: i64, size: u32) ->
 pub fn known_name(photo: &Path, version: i64, size: u32) -> String {
     let mut h = Sha256::new();
     h.update(photo.to_string_lossy().as_bytes());
-    h.update(format!("\0{version}\0{size}"));
+    h.update(format!("\0{version}\0{size}\0srgb"));
     format!("{}.last", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 

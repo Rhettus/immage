@@ -1882,6 +1882,11 @@ int main(int argc, char **argv)
   // thumbnail cache on disk, keyed by id, would show another run's images
   dt_conf_set_bool("cache_disk_backend", FALSE);
   dt_conf_set_bool("cache_disk_backend_full", FALSE);
+  // darktable's cache_color_managed defaults to TRUE, which renders mipmap
+  // thumbnails in Adobe RGB (mipmap_cache.c, dt_mipmap_cache_get_colorspace).
+  // Immage displays and caches thumbnails as sRGB, so keep the thumbnail pipe
+  // on DT_COLORSPACE_DISPLAY, which in this headless engine is sRGB.
+  dt_conf_set_bool("cache_color_managed", FALSE);
   // Lightroom imports unrated; darktable's default gives every image a star
   dt_conf_set_int("ui_last/import_initial_rating", 0);
   // imports run with sidecar writing muted, and darktable then imports a

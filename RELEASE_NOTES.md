@@ -82,6 +82,8 @@ Improvements
 
 Bug fixes
 
+- Grid thumbnails and Fit culling previews of edited photos now render in sRGB
+  instead of Adobe RGB, so their colors match the editor and zoomed previews.
 - Immage no longer crashes when you zoom or edit a photo that has Lens
   Corrections on together with a module whose Masking is above zero, such as
   Sharpen.
