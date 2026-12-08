@@ -347,10 +347,26 @@ test('defaultImportLabels.tokenNames has non-empty descriptions for every token 
   assert.match(src, /tokenNames=\{labels\.tokenNames\}/);
 });
 
-test('VolumeList initializes expanded to false and checks v.isCamera', () => {
+test('VolumeList keeps card trees expanded and checks v.isCamera', () => {
   const src = readFileSync(new URL('../immporter/src/components/VolumeList.tsx', import.meta.url), 'utf8');
   const { errors } = parseSync('VolumeList.tsx', src);
   assert.equal(errors.length, 0);
-  assert.match(src, /const isCamera\s*=\s*Boolean\(v\.isCamera\)\s*\|\|\s*v\.fileSystem\s*===\s*"gphoto2"/);
-  assert.match(src, /const \[expanded,\s*setExpanded\]\s*=\s*useState\(false\)/);
+  assert.match(src, /const isGphoto2\s*=\s*v\.fileSystem\s*===\s*"gphoto2"/);
+  assert.match(src, /const isCamera\s*=\s*Boolean\(v\.isCamera\)\s*\|\|\s*isGphoto2/);
+  assert.match(src, /const \[expanded,\s*setExpanded\]\s*=\s*useState\(isCard\s*&&\s*!isGphoto2\)/);
+});
+
+test('refreshSource auto-selects the first card DCIM folder when no source is open', async () => {
+  const vol = makeVol('/Volumes/CARD');
+  resetStore({ volumes: [], source: null, sourceRoot: null });
+  const scanned = [];
+  apiCalls.listVolumes = async () => [vol];
+  apiCalls.scanSource = async (path, includeSubfolders) => {
+    scanned.push({ path, includeSubfolders });
+    return { gen: 1, root: path, items: [makeItem(0, 'P001.ORF')] };
+  };
+
+  await useStore.getState().refreshSource();
+  assert.deepEqual(scanned, [{ path: '/Volumes/CARD/DCIM', includeSubfolders: true }]);
+  assert.equal(useStore.getState().source, '/Volumes/CARD/DCIM');
 });

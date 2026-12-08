@@ -18,9 +18,10 @@ the current card or folder so newly added photos and thumbnails appear.
 
 ## 1. Choose a source
 
-- Click a card to import its DCIM folder, or click **▸** to expand its
-  folder tree and pick individual folders (such as `100OMSYS`). Cards and
-  cameras start with their folder tree collapsed by default.
+- Click a card to import its DCIM folder, or click one folder in its tree.
+  Cards open with their folder tree expanded (such as `DCIM` and `100OMSYS`),
+  and Import starts on the first card's `DCIM` folder automatically so your
+  photos appear right away; **▸** opens or closes a folder.
 - On Linux, connect and turn on a supported USB camera. Immage mounts
   GVfs/gPhoto2 cameras automatically and shows both GVfs/gPhoto2 cameras and
   USB mass-storage cameras (such as Panasonic Lumix) with their readable camera

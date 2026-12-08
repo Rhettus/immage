@@ -68,9 +68,9 @@ Improvements
   profiles are left out; Advanced mode still lists every profile), Default for
   Photo names the profile it uses, and the Profiles step suggests linear
   Rec2020 for camera scans.
-- In Import, cards and cameras start with their folder tree collapsed (click
-  **▸** to browse individual folders) and **Include subfolders** is on by
-  default. Right-click highlighted photos to mark them as imported or clear
+- In Import, cards keep their folder tree expanded, Import defaults to the
+  first card's `DCIM` folder when opened, and **Include subfolders** is on by
+  default so all camera folders show immediately. Right-click highlighted photos to mark them as imported or clear
   the mark, recording lightweight file metadata locally without reading or
   hashing full files. Type `{` in folder and file name templates for
   autocomplete with token descriptions (including format examples for

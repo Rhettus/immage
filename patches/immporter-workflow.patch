@@ -2410,7 +2410,7 @@ index 0000000..d17340a
 +  );
 +}
 diff --git i/src/components/VolumeList.tsx w/src/components/VolumeList.tsx
-index 2397879..60f5fb2 100644
+index 2397879..2691501 100644
 --- i/src/components/VolumeList.tsx
 +++ w/src/components/VolumeList.tsx
 @@ -1,6 +1,7 @@
@@ -2472,17 +2472,18 @@ index 2397879..60f5fb2 100644
            className="flex w-full items-center justify-center gap-2 rounded-md border border-border-color bg-surface px-3 py-2 text-text-secondary transition-colors hover:bg-card-active hover:text-text-primary disabled:opacity-50"
          >
            <FolderOpen size={15} /> Choose folder…
-@@ -76,11 +79,18 @@ export default function VolumeList() {
+@@ -76,11 +79,19 @@ export default function VolumeList() {
  function VolumeNode({ volume: v, disabled }: { volume: Volume; disabled: boolean }) {
    const source = useStore((s) => s.source);
    const openSource = useStore((s) => s.openSource);
 -  // A card opens with its folders showing (see AutoOpen).
 -  const [expanded, setExpanded] = useState(v.hasDcim || v.removable);
 +  const labels = useContext(ImportLabelsContext);
-+  const isCamera = Boolean(v.isCamera) || v.fileSystem === "gphoto2";
++  const isGphoto2 = v.fileSystem === "gphoto2";
++  const isCamera = Boolean(v.isCamera) || isGphoto2;
 +  const isCard = v.hasDcim || v.removable;
-+  // Start collapsed by default; users can click the chevron to expand.
-+  const [expanded, setExpanded] = useState(false);
++  // Keep card trees expanded; wait for the user to expand slow gPhoto2 PTP cameras.
++  const [expanded, setExpanded] = useState(isCard && !isGphoto2);
    const active = v.mountPoint === source;
 -  const Icon = v.hasDcim || v.removable ? CardSim : HardDrive;
 -  const used = v.total > 0 ? 1 - v.available / v.total : 0;
@@ -2495,7 +2496,7 @@ index 2397879..60f5fb2 100644
  
    return (
      <div>
-@@ -93,14 +103,22 @@ function VolumeNode({ volume: v, disabled }: { volume: Volume; disabled: boolean
+@@ -93,14 +104,22 @@ function VolumeNode({ volume: v, disabled }: { volume: Volume; disabled: boolean
          <button className="flex min-w-0 flex-1 items-start gap-2.5 text-left" onClick={() => openSource(v.mountPoint)}>
            <Icon size={18} className={`mt-0.5 shrink-0 ${active ? "text-accent" : "text-text-secondary"}`} />
            <div className="min-w-0 flex-1">
@@ -2624,7 +2625,7 @@ index 0000000..06b690f
 +export type ImportLabels = typeof defaultImportLabels;
 +export const ImportLabelsContext = createContext(defaultImportLabels);
 diff --git i/src/store.ts w/src/store.ts
-index 64be65b..2064dcc 100644
+index 64be65b..f24aabc 100644
 --- i/src/store.ts
 +++ w/src/store.ts
 @@ -40,6 +40,7 @@ interface State {
@@ -2651,7 +2652,27 @@ index 64be65b..2064dcc 100644
    progress: null,
    outcomes: new Map(),
    summary: null,
-@@ -385,7 +388,7 @@ export const useStore = create<State>((set, get) => ({
+@@ -215,7 +218,18 @@ export const useStore = create<State>((set, get) => ({
+     const v = await api.listVolumes();
+     set((st) => ({ volumes: v, refreshSeq: st.refreshSeq + 1 }));
+     const s = get();
+-    if (!srcBefore || s.source !== srcBefore || s.importing) return;
++    if (!srcBefore) {
++      if (!s.source && !s.importing) {
++        const card = v.find((x) => x.hasDcim && x.fileSystem !== "gphoto2");
++        if (card) {
++          const sep = card.mountPoint.includes("\\") ? "\\" : "/";
++          const base = card.mountPoint.replace(/[\\/]+$/, "");
++          await get().openSource(`${base}${sep}DCIM`);
++        }
++      }
++      return;
++    }
++    if (s.source !== srcBefore || s.importing) return;
+     const wasVolume = prevVolumes.some((x) => isOnVolume(srcBefore, x.mountPoint));
+     const matchedVol = v
+       .filter((x) => isOnVolume(srcBefore, x.mountPoint))
+@@ -385,7 +399,7 @@ export const useStore = create<State>((set, get) => ({
    startImport: async (ids) => {
      const s = get();
      const { destRoot, folderTpl, nameTpl, paranoid } = s.settings;
