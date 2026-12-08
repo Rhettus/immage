@@ -62,7 +62,7 @@ export async function captureFolderWatch(t) {
       const settings = await t.driver.observe(() => {
         const panel = document.querySelector('.om-exposure');
         return {
-          labels: Array.from(panel.querySelectorAll('label'), label => label.querySelector('span').textContent),
+          labels: Array.from(panel.querySelectorAll('.om-exposure-row select'), select => select.getAttribute('aria-label')),
           mode: panel.querySelector('.om-exposure-mode')?.textContent ?? null,
           choices: Array.from(panel.querySelectorAll('select'), select => select.options.length),
           error: panel.querySelector('[role="status"]')?.textContent ?? null,
@@ -76,9 +76,10 @@ export async function captureFolderWatch(t) {
       assert.equal(settings.error, null);
       assert.deepEqual(settings.labels, ['Shutter speed', 'Aperture', 'ISO', 'White balance', 'High Res Shot']);
       assert.ok(settings.mode, 'The camera reported an exposure mode');
-      assert.equal(new Set(settings.rows.map(row => row.y)).size, settings.labels.length,
-        'Camera settings have distinct rows');
-      assert.equal(new Set(settings.rows.map(row => row.x)).size, 1, 'Exposure rows share a leading edge');
+      assert.equal(new Set(settings.rows.map(row => row.y)).size, Math.ceil(settings.labels.length / 3),
+        'Camera settings fill rows of three tiles');
+      assert.equal(new Set(settings.rows.map(row => row.x)).size, Math.min(3, settings.labels.length),
+        'Camera settings form three columns');
       await t.evidence('exposure-controls', '.om-exposure');
       if (process.env.IMMAGE_GUI_NATIVE_EXPOSURE_WRITE === '1') {
         const readExposure = async selector => {
@@ -135,7 +136,7 @@ export async function captureFolderWatch(t) {
       await t.driver.keys('j');
       await until(async () => !(await count(t, '.om-preview-clipping')),
         'the clipping shortcut hides the overlay');
-      await textButton(t, '.om-capture', 'Adjust crop guide');
+      await click(t, '.om-capture button[aria-label="Adjust crop guide"]:not(:disabled)');
       const crop = '.om-live-view .crop-rect';
       const left = () => t.driver.observe(selector =>
         document.querySelector(selector)?.getBoundingClientRect().left, crop);
@@ -143,9 +144,9 @@ export async function captureFolderWatch(t) {
       const originalLeft = await left();
       await dragAt(t, crop, [0.5, 0.5], [0.55, 0.5]);
       assert.ok(await left() > originalLeft, 'dragging moves the framing guide');
-      await textButton(t, '.om-capture', 'Done adjusting crop');
+      await click(t, '.om-capture button[aria-label="Done adjusting crop"]:not(:disabled)');
       assert.equal(await count(t, '.om-crop-guide .crop-rect'), 1);
-      await textButton(t, '.om-capture', 'Clear crop guide');
+      await click(t, '.om-capture button[aria-label="Clear crop guide"]:not(:disabled)');
       assert.equal(await count(t, crop), 0);
       await until(async () => {
         const next = await source();
@@ -191,7 +192,7 @@ export async function captureFolderWatch(t) {
       return;
     }
     if (process.env.IMMAGE_GUI_NATIVE_NEGATIVE === '1') await click(t, '.tethering-check input');
-    assert.equal(await count(t, '.right-foot > .om-take-photo'), 1);
+    assert.equal(await count(t, '.right-foot .om-shutter-pill > .om-take-photo'), 1);
     await click(t, '.om-take-photo:not(:disabled)');
     const retained = preview ? await until(source, 'the last camera frame remains visible during capture') : null;
     if (preview) {

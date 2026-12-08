@@ -3568,6 +3568,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-live-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
 .om-live-buttons:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .om-live-buttons .btn { min-inline-size: 0; overflow-wrap: anywhere; }
+.om-live-tools { display: flex; gap: 4px; }
+.om-live-buttons:empty { display: none; }
+.om-crop-x { position: relative; display: inline-flex; }
+.om-crop-x > svg:last-child { position: absolute; inset-block-end: -3px; inset-inline-end: -4px; background: var(--card); border-radius: 50%; }
 .tethering-footer { flex-direction: column; align-items: stretch; gap: 8px; }
 .tethering-footer .om-preview-toggle { flex: none; inline-size: 100%; }
 .om-shutter-pill {

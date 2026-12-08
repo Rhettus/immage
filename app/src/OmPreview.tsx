@@ -10,6 +10,7 @@ import { CaptureReview } from "./CaptureReview";
 import { LiveHistogram } from "./LiveHistogram";
 import { paintClipping, type ClipMode, type ClipShow } from "./histogram";
 import { CropOverlay, type CropRect } from "./CropTool";
+import { Check, Crop, LocateFixed, X, ZoomIn, ZoomOut } from "lucide-react";
 import { ShutterButton } from "./ShutterButton";
 import type { PreviewControl, PreviewFocusFrame, PreviewStatus } from "./bindings";
 
@@ -440,8 +441,8 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
         onOpenNegative={() => openReview(review, true)} />,
       viewer.current,
     )}
-    {captureError && <div role="alert">{captureError}</div>}
     {renderCards(<>
+      {captureError && <div role="alert">{captureError}</div>}
       {action === "exposure" && image
         ? <div role="status">{t("app.omExposure.reading")}</div>
         : messages[status] && <div role="status">{t(messages[status])}</div>}
@@ -450,28 +451,32 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       {controlStatus && image && <div role="status">{t(controlStatus)}</div>}
       {(image || crop || needsRecovery || lastCapture) && <div className="om-live-group" role="group" aria-label={t("app.tethering.liveViewGroup")}>
         <div className="om-live-caption" aria-hidden="true">{t("app.tethering.liveViewGroup")}</div>
-        <div className="om-live-buttons">
-          {image && <button type="button" className="btn" disabled={!canControl || editingCrop}
+        {(image || crop) && <div className="om-live-tools">
+          {image && <IconButton label={t(magnified ? "app.tethering.fitLiveView" : "app.tethering.magnify")}
+            disabled={!canControl || editingCrop}
             onClick={() => void controlPreview(magnified ? { kind: "fit" } : { kind: "magnify", ...focusPoint.current })}>
-            {t(magnified ? "app.tethering.fitLiveView" : "app.tethering.magnify")}
-          </button>}
-          {image && magnified && <button type="button" className="btn" disabled={!canControl}
+            {magnified ? <ZoomOut size={16} strokeWidth={1.8} /> : <ZoomIn size={16} strokeWidth={1.8} />}
+          </IconButton>}
+          {image && magnified && <IconButton label={t("app.tethering.focusCenter")} disabled={!canControl}
             onClick={() => void controlPreview({ kind: "focus", x: 0.5, y: 0.5 })}>
-            {t("app.tethering.focusCenter")}
-          </button>}
-          {image && !magnified && <button type="button" className="btn" disabled={busy || controlling || action !== null || !!review}
+            <LocateFixed size={16} strokeWidth={1.8} />
+          </IconButton>}
+          {image && !magnified && <IconButton label={t(editingCrop ? "app.tethering.finishCrop" : "app.tethering.editCrop")}
+            on={editingCrop} disabled={busy || controlling || action !== null || !!review}
             onClick={() => {
               if (editingCrop) onSessionCrop?.(localCrop);
               else setLocalCrop(crop ?? { l: 0.1, t: 0.1, r: 0.9, b: 0.9 });
               setEditingCrop(!editingCrop);
             }}>
-            {t(editingCrop ? "app.tethering.finishCrop" : "app.tethering.editCrop")}
-          </button>}
-          {crop && <button type="button" className="btn" onClick={() => {
+            {editingCrop ? <Check size={16} strokeWidth={1.8} /> : <Crop size={16} strokeWidth={1.8} />}
+          </IconButton>}
+          {crop && <IconButton label={t("app.tethering.clearCrop")} onClick={() => {
             setLocalCrop(null);
             onSessionCrop?.(null);
             setEditingCrop(false);
-          }}>{t("app.tethering.clearCrop")}</button>}
+          }}><CropX /></IconButton>}
+        </div>}
+        <div className="om-live-buttons">
           {needsRecovery && !confirmDiscard && <button className="btn" disabled={disabled}
             onClick={() => setConfirmDiscard(true)}>
             {t("app.library.omPreviewDiscard")}
@@ -507,4 +512,18 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       </label>}
     </>)}
   </>;
+}
+
+function IconButton({ label, on, disabled, onClick, children }: {
+  label: string; on?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode;
+}) {
+  return <button type="button" className={`tool${on ? " on" : ""}`} aria-label={label} title={label}
+    aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick}>{children}</button>;
+}
+
+// the crop icon struck through: clears the framing guide
+function CropX() {
+  return <span className="om-crop-x" aria-hidden="true">
+    <Crop size={16} strokeWidth={1.8} /><X size={10} strokeWidth={2.4} />
+  </span>;
 }

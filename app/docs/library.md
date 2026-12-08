@@ -273,22 +273,24 @@ triangle to see the percentage of sampled preview pixels clipped at that end.
 The captured RAW can have different headroom. The histogram holds its last
 reading when the feed pauses.
 
-In the **Live view** group of the **Camera** card, select **Adjust crop guide**
-to add a framing rectangle
-to live view. Drag inside the rectangle to move it, or drag an edge or corner
-to resize it. Select **Done adjusting crop** to leave the guide visible
-without the drag handles, or **Clear crop guide** to remove it. Immage
-uses the rectangle as an editable crop on new captures and saves the full
-RAW. A named session remembers its crop guide when you resume it. Changing
-the guide affects subsequent shots.
+The **Live view** group of the **Camera** card has icon buttons for magnifying
+and for the crop guide; hold the pointer over one to see its name. Select the
+crop icon (**Adjust crop guide**) to add a framing rectangle to live view.
+Drag inside the rectangle to move it, or drag an edge or corner to resize it.
+Select the check icon (**Done adjusting crop**) to leave the guide visible
+without the drag handles, or the crossed-out crop icon (**Clear crop guide**)
+to remove it. Immage uses the rectangle as an editable crop on new captures
+and saves the full RAW. A named session remembers its crop guide when you
+resume it. Changing the guide affects subsequent shots.
 
 Click a subject in the full live view to select the nearest available
 autofocus point and focus without taking a photo. The rectangle shows the
-selected point after the camera confirms focus. Select **Magnify live view**
-to inspect the last point you clicked, or the frame center if you have not
-selected a point. While magnified, use **Focus at center** to focus on that
-area or **Fit live view** to return to the full frame. **Review last capture**
-in the same group reopens the most recent capture after review was dismissed.
+selected point after the camera confirms focus. Select the zoom icon
+(**Magnify live view**) to inspect the last point you clicked, or the frame
+center if you have not selected a point. While magnified, use **Focus at
+center** to focus on that area or **Fit live view** to return to the full
+frame. **Review last capture** in the same group reopens the most recent
+capture after review was dismissed.
 
 Select **Stop live view** to end the feed and restore the camera settings.
 Changing the watched folder or closing the Tethering panel also ends live view.
