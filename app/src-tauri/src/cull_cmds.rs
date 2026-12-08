@@ -488,9 +488,10 @@ pub(crate) async fn cull_clip_missing(app: AppHandle, items: Vec<CullScopeItem>)
             .iter()
             .filter(|item| {
                 let target = CullTarget { path: item.path.clone(), version: item.version };
+                // file_identity asks the drive first; the lookups below read the file and its sidecar
+                let Some((size, modified)) = cull_apply::file_identity(Path::new(&item.path)) else { return true };
                 let from_search = state.search_cache.as_deref().is_some_and(|cache| search_embedding(cache, &target).is_some());
-                !from_search
-                    && !cull_apply::file_identity(Path::new(&item.path)).is_some_and(|(size, modified)| store.as_ref().is_some_and(|s| s.embedding(&target, size, modified).is_some()))
+                !from_search && !store.as_ref().is_some_and(|s| s.embedding(&target, size, modified).is_some())
             })
             .count() as u32)
     })

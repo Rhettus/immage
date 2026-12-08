@@ -99,6 +99,10 @@ pub struct CullApplyResult {
 
 /// the file as it is now, as the analysis saw it: size and mtime in ms
 pub fn file_identity(path: &Path) -> Option<(i64, i64)> {
+    // a drive that stopped answering (a share whose server went) would hold the stat for good
+    if !crate::volumes::answering(path) {
+        return None;
+    }
     let meta = std::fs::metadata(path).ok()?;
     let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64;
     Some((meta.len() as i64, modified))
