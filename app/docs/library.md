@@ -1638,8 +1638,10 @@ sidebar is hidden, open it with the right-panel button in the bottom toolbar.
 Click a card title or its chevron to expand or collapse it. Choose
 **Culling Preview** or press **F** to open the single-photo lightbox.
 Expanding the Culling card keeps the grid and current photo selection active.
-With **Focus mode** on, expanding one panel collapses the other. Alt-click a
-panel title to keep both expanded. [Auto Cull](#auto-cull) is below.
+With **Focus mode** on, expanding one card collapses the others, including
+the Auto Cull review card between Culling and Find. Alt-click a card title to
+keep the others expanded. With Focus mode off, cards open and close on their
+own, and Alt-click leaves only the clicked one open. [Auto Cull](#auto-cull) is below.
 
 Press **K** in the grid to keyword selected photos, or the photo under the
 pointer when nothing is selected. Shared keywords can be removed from every

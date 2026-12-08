@@ -783,14 +783,13 @@ export default function App() {
   const [findPanelExpanded, setFindPanelExpanded] = useState(true);
   // the Auto Cull review card between Culling and Find
   const [cullCardExpanded, setCullCardExpanded] = useState(true);
-  const toggleLibraryPanel = (panel: "culling" | "find", alt: boolean) => {
-    const opening = panel === "culling" ? !cullingExpanded : !findPanelExpanded;
-    if (panel === "culling") setCullingExpanded(opening);
-    else setFindPanelExpanded(opening);
-    if (opening && focusMode && !alt) {
-      if (panel === "culling") setFindPanelExpanded(false);
-      else setCullingExpanded(false);
-    }
+  // Culling, the Auto Cull review card and Find share the column: Focus mode keeps one open, and Alt does
+  // the reverse, as the editing panels do
+  const toggleLibraryPanel = (panel: "culling" | "cullCard" | "find", alt: boolean) => {
+    const open = { culling: cullingExpanded, cullCard: cullCardExpanded, find: findPanelExpanded };
+    const solo = focusMode ? !alt && !open[panel] : alt;
+    const next = solo ? { culling: false, cullCard: false, find: false, [panel]: !open[panel] } : { ...open, [panel]: !open[panel] };
+    setCullingExpanded(next.culling); setCullCardExpanded(next.cullCard); setFindPanelExpanded(next.find);
   };
   const [editMode, setEditMode] = useState(loadEditMode);
   // the Adjustments header's mode button and Preferences > General share this
@@ -8290,7 +8289,7 @@ export default function App() {
   // the Culling card opens, over its Auto Cull sections, which show the run while it goes
   const showCullRun = () => {
     revealRightPanel(); setCullingExpanded(true);
-    if (focusMode) setFindPanelExpanded(false);
+    if (focusMode) { setFindPanelExpanded(false); setCullCardExpanded(false); }
   };
   const showCullRunRef = useRef(showCullRun);
   showCullRunRef.current = showCullRun;
@@ -8672,7 +8671,7 @@ export default function App() {
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
           onRun: (st, keep, rules) => { void runCullFor(st, keep, rules); },
         }} />
-      {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={() => setCullCardExpanded((v) => !v)} onChanges={applyCullChanges}
+      {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={(alt) => toggleLibraryPanel("cullCard", alt)} onChanges={applyCullChanges}
         onClose={() => {
           showPlan(null);
           // back to the row that started the run, if the Culling card shows it
