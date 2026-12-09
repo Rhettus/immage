@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Reset all also resets the photo's Profile (0.50.0): the Profile chosen on a RAW goes back to
-// the default and the picture to the one it started with, and Undo brings the choice back.
+// the default (AgX Default, value 0) and the picture to the Reset all baseline, and Undo brings
+// the choice back. Reset all clears the New Photos preset by design, so the baseline is taken
+// after a first Reset all, not from the opened photo.
 import assert from 'node:assert/strict';
 import { inspect, undoRedo } from '../support/controls.mjs';
 import { Blocked, choose, panel, expandSections, resetAll } from '../support/scenario.mjs';
@@ -14,9 +16,13 @@ export async function resetAllProfile(t) {
   if (!t.fixture.raw) throw new Blocked('the Profile menu needs a RAW fixture');
   const root = await panel(t, 'basic');
   await expandSections(t, root);
+  const opened = await settledPhoto(t);
+  await resetAll(t);
+  try { await settledPhoto(t, q => q.hash !== opened.hash); } catch {}
   const initial = await settledPhoto(t);
   const control = await t.driver.observe(inspect, menu);
   const original = control.value;
+  if (original !== '0') throw new Error(`Reset all leaves Profile ${original}, not AgX Default (0)`);
   const other = control.options.find(o => !o.disabled && Number(o.value) >= 0 && o.value !== original);
   if (!other) throw new Blocked('the Profile menu offers only one choice');
   await choose(t, menu, other.value);
