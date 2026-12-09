@@ -8,7 +8,7 @@ import { commands, type CullChange } from "./commands";
 import { CullDecide, CullOverlay, CullSide, CullStrip, overrideDecision } from "./CullInspector";
 import type { LightboxScope } from "./cullModel";
 import { reviewTakes } from "./useCullKeys";
-import { cullState, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
+import { cullState, openCheat, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
 import { comparePreviewSize, LightboxCompare } from "./LightboxCompare";
 import { compareView, INSPECTOR_OPEN_KEY, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
 import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
@@ -31,7 +31,7 @@ import { starMeta } from "./starRating";
 const CULL_MEMORY_AHEAD = 3;
 const CULL_DISK_AHEAD = 12;
 
-export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, scope = null }: {
+export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null }: {
   images: ImageEntry[]; allImages: ImageEntry[]; selection: Set<number>; anchor: number | null;
   thumbnail: (id: number) => ImageBitmap | undefined;
   activeEditorId?: number;
@@ -45,6 +45,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   onKeywords: (id: number, keywords: string[]) => void;
   // library entries an Auto Cull override rewrote
   onCullChanges: (changes: CullChange[]) => void;
+  // opens the app's Keyboard Shortcuts list (?, when no Auto Cull is under review)
+  onShortcuts: () => void;
   // By set: the photos the lightbox walks from this one (its set, rejects included) and the Best frames
   // of the sets either side; `images` is then every photo, so a folded reject can open
   scope?: ((id: number) => LightboxScope<ImageEntry> | null) | null;
@@ -239,8 +241,17 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     void overrideDecision(d, status, null, onCullChanges).catch((err) => setError(String(err)));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      // the review's menus and dialogs open over the lightbox and take the keys while they are open
-      if (document.querySelector(".cg-menu, .cull-dialog-backdrop")) return;
+      // the review's menus and dialogs open over the lightbox and take the keys while they are open, as does the
+      // Keyboard Shortcuts list
+      if (document.querySelector(".cg-menu, .cull-dialog-backdrop, .shortcuts-backdrop")) return;
+      // ? lists the keys: the review's own while an Auto Cull is under review, else the app's
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && targets.length === 0
+          && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]')
+          && (photo !== null || !document.querySelector(".modal-backdrop"))) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!e.repeat) { if (cullState().plan) openCheat(true); else onShortcuts(); }
+        return;
+      }
       // B, [ and ] and the set keys are Auto Cull's (its listener below): this table swallows keys it does not know, and runs first
       // in the By-set grid K keeps (useCullKeys.ts), so it does not open keywords there
       if (reviewing && photo === null && reviewTakes(e)) return;
@@ -317,7 +328,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   // ratings decide it in the lightbox's own table above). Its own listener, so that table stays as it was
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector(".cg-menu, .cull-dialog-backdrop")) return;
+      if (document.querySelector(".cg-menu, .cull-dialog-backdrop, .shortcuts-backdrop")) return;
       const rk = reviewing && photo !== null && !document.querySelector("[data-grid-keywords-dialog]")
         && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]') ? reviewKey(e) : null;
       if (rk) {

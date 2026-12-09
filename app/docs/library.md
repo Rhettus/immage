@@ -1369,6 +1369,10 @@ the editor's); History opens a list: click an entry to go back or forward
 to that point. The history keeps the last 500 changes and survives closing the
 folder. **?** lists the keys.
 
+In the culling grid and the culling lightbox, **?** opens the list of keyboard
+shortcuts: Auto Cull's review keys while a cull is under review, otherwise the
+app's Keyboard Shortcuts.
+
 Auto Cull's own numbers for a set (its "Set 7") follow its first frame in time, so a merge or split
 renumbers the sets after it; messages quote the numbers as they were when you
 made the change.

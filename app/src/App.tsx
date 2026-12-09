@@ -8939,7 +8939,7 @@ export default function App() {
       onEdit={(i) => { setGrid(false); void openEntry(i); }} onMeta={(i, fields) => void setMeta(i.imgid, fields)}
       onTogglePick={(photo) => void togglePick([photo])}
       onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }}
-      onCullChanges={applyCullChanges} />}
+      onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} />}
     {grid && cull.plan && <CullMenus />}
     {grid && cull.plan && <CullDialogs />}
     {grid && cull.plan && cull.compare !== null && <CullCompare group={cull.compare} photos={reviewList ?? shown} onChanges={applyCullChanges}

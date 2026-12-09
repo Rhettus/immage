@@ -3337,6 +3337,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .culling-backdrop + [data-grid-keywords-dialog] { z-index: 1000; }
 /* the review's dialogs (merge, limits, keys) open from the lightbox too, so above it */
 .modal-backdrop.cull-dialog-backdrop { z-index: 1050; }
+/* the Keyboard Shortcuts list opens from the culling lightbox too (?) */
+.modal-backdrop.shortcuts-backdrop { z-index: 1050; }
 .modal-backdrop.culling-backdrop { background: rgba(0, 0, 0, .65); }
 .keyword-dialog-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .keyword-dialog-content { font-size: var(--fs-small); }
