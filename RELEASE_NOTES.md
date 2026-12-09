@@ -10,6 +10,7 @@ Improvements
 - **Auto Cull:** One click finds blurry photos and groups look-alikes into
   sets, suggesting which to keep. Review set by set, compare frames side by
   side, change any decision, then apply. Nothing is moved or deleted.
+  Thanks to @ssarangi (#115).
 - **Tethered shooting (experimental, OM-1 Mark II):** Shoot from Immage over
   Wi-Fi, or USB on macOS, with live view, camera settings and focus control.
   New photos appear in the Library as you take them.
@@ -21,13 +22,15 @@ Improvements
 - **Shooting sessions:** Save a shoot's folder, file naming and crop guide,
   and pick it up again later.
 - **Custom HSL colors:** Pick any colors from the photo and adjust each one
-  on its own.
+  on its own. Thanks to @J-GMann (#113) and @fourdogslong (#114) for their
+  reports.
 - **Import:** Memory cards and USB cameras show their photos straight away,
-  and folder and file names can use more details from the photo.
+  and folder and file names can use more details from the photo. Requested
+  by @cjoliprsf (#109).
 - **Export destinations:** Save exports beside the originals or in a chosen
   folder, with an optional subfolder.
 - **Advanced mode layouts:** Save and switch between sets of module cards,
-  and pin the ones you always want.
+  and pin the ones you always want. Requested by @J-GMann (#112).
 - **Advanced mode cards** follow Focus mode: they start folded, one opens
   at a time, and each stays as you left it when you come back to its group.
 - **Clipping warnings:** Switch between color channel and brightness-only
@@ -36,7 +39,7 @@ Improvements
   their progress at the bottom left instead of blocking the window.
 - **Film Simulation:** Check for and install newer film and paper data.
 - **Slow slider drag:** Optionally right-click and drag a slider to fine-tune
-  it.
+  it. Requested by @cjoliprsf (#117).
 - **Culling preview:** The preview fills more of the window, and a zoomed
   photo pans with a plain drag; a click still zooms. Fit no longer enlarges a
   preview smaller than the window, so it stays sharp.
@@ -61,7 +64,8 @@ Bug fixes
 - Picking a negative's film border no longer turns the conversion green when
   it catches a sprocket hole.
 - A mask's Dehaze on a converted negative now works on the positive picture.
-- Removing a reject flag restores the photo's earlier stars.
+- Removing a reject flag restores the photo's earlier stars. Thanks to
+  @ssarangi (#115).
 - **Reset all** in Adjustments also resets the Profile.
 - Right-clicking a slider no longer opens a Reload menu.
 - Videos in the Library show a still frame on Linux.
