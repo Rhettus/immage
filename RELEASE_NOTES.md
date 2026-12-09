@@ -7,161 +7,62 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Auto Cull:** Open the Culling card (Photo > Auto Cull... and a folder's
-  right-click menu open its sections) and press one **Run Auto Cull** to
-  measure the photos in the grid, reject blurry frames, group look-alikes into
-  sets and propose keepers and rejects; nothing changes until you apply it.
-  Blur detection has a Strictness slider; Duplicate detection chooses how
-  look-alikes are found (Fast, Accurate, or Very accurate, which uses the Smart
-  search model, reuses what Smart search already analyzed, and stays greyed
-  with a Set up button until the model is installed), how many duplicates to
-  reject and how alike photos must be. The two sections are shaded cards that
-  follow Focus mode, and with both folded a summary says what the run will do.
-  Your changes to the folder's last cull always carry over. A RAW and its JPEG count as one photo. Photos appear at once
-  and settle into sets as they are measured, with Pause and Stop in one
-  progress line at the bottom left, and a run
-  that ends while Immage is in the background shows a notification. The
-  card's Reset icon clears the cull on show and puts the options back.
-- **Auto Cull review:** The Culling review card shows one summary line (photos, sets and how they were found), a progress bar for
-  sets reviewed, a Show list with a Sets to review row, a single row for your changes with Undo, Redo and
-  History buttons, and Mark highlights above Apply and Unapply. Review the result set by set: keep, reject or make
-  best, compare a set's frames side by side, move frames between sets, merge or
-  split sets, and undo or redo any change, all from the keyboard as well, with
-  the usual P and X keys and B for best. A click on a set's name or a
-  double-click on a photo opens the culling lightbox in Compare: a set's best
-  beside each suggested reject, or a blurry photo beside the nearest kept
-  frame, zoomed together with Z, the wheel or the zoom bar and panned together
-  with Space and drag, with More (or a right-click on a frame) for splitting,
-  moving, merging and keep limits. Running Auto Cull again on the same folder keeps your
-  changes where the same photos still belong together. Apply flags the rejects
-  (nothing is moved or deleted), and Undo puts back each photo's earlier
-  rating.
-- **Tethered shooting (experimental, OM-1 Mark II):** Turn on Tethering in
-  Preferences and open its panel from the right rail. Choose **Connection**
-  (**Wi-Fi** or **USB**) under **Preferences → Tethering → OM SYSTEM** to shoot
-  over Wi-Fi on all platforms or directly over USB on macOS (with the camera's
-  USB Mode set to PC Remote, no Wi-Fi pairing required) with live view, or watch
-  a folder for photos taken with OM Capture. Adjust exposure compensation (`-5`
-  to `+5` EV) with `-`/`+` buttons beside the exposure mode badge, and set
-  shutter speed, aperture, ISO, white balance, High Res (Tripod or Handheld),
-  AF mode (`S-AF`, `C-AF`, `MF`, etc.), drive mode and metering (`ESP`, Center,
-  Spot, etc.) from the Camera card. In live view, click the frame to pick a
-  focus point, use **Half / AF-On** or `Near` / `Far` manual focus drive steps
-  (small, medium, large) beside the shutter button, magnify to check focus, and
-  press J to see clipped shadows and highlights. New photos arrive in the
-  Library as they are taken, with their transfer shown at the bottom left, and
-  can be reviewed full size, held on screen or opened in the editor. Live view
-  stays connected while you change settings and shoot. For Wi-Fi setup on
-  macOS, **Preferences → Tethering** also includes **Pair over USB** to read
-  the camera's four pairing slots, pair into a free slot (or replace or clear
-  a slot with confirmation), and fill in the Wi-Fi pairing details without
-  needing OM Capture.
-- **Shooting sessions:** Save a session with its destination folder, file
-  name pattern, next number and review time, resume it later or reuse it for
-  a new shoot; numbered photos never overwrite existing files. A session
-  remembers its crop guide, which can be applied to new photos as an editable
-  crop.
-- **Film scanning with a camera:** Turn on Film scanning in a tethering
-  session to show the Negative steps in the same panel and open each capture
-  straight into them. Save a roll calibration from a reference frame, and
-  later frames of the roll get the same conversion and crop automatically.
-- **Negative conversion:** New steps guide more of the work. Crop & Straighten
-  removes the film border and levels the frame; when no photo area was picked,
-  the crop becomes it, so the white and black points come from the picture.
-  Adjust sets Temp and Tint for the converted picture (with Auto and an
-  eyedropper, now strong enough for heavily masked film) plus Highlights,
-  Shadows, Whites, Contrast, Dehaze, Saturation and Vibrance, and Basic's
-  matching sliders edit the same settings. Copy Settings' Auto on Paste
-  balances each pasted frame, and the profile menus list only profiles that
-  suit negatives, suggesting linear Rec2020 for camera scans.
-- **Negative roll calibration:** Calibrate roll in the Border & Photo Area
-  step converts every selected frame of a camera-scanned color negative roll
-  with one conversion and one white balance, measured across the roll, so a
-  scene dominated by one color does not throw off a single frame. The film
-  border is picked once, on the open photo, and every frame gets its film
-  base and profiles; each frame's photo area is measured. It shows progress
-  in the activity bar, Stop puts every photo back, one Undo reverts the whole
-  roll, and the result stays on the status line. The button is always in the
-  step, greyed until the open photo is converted and other frames are
-  selected; hovering or clicking it says what is still needed. The user guide
-  has a walkthrough.
-- **Negative profiles:** Converting a camera raw negative now uses linear
-  Rec2020 as both input and working profile until you choose others in the
-  Profiles step; with a camera matrix input, camera scans could keep a color
-  cast that Temp and Tint could not reach.
-- **Custom HSL colors:** In HSL / Color and under Masks > HSL, the new Custom
-  tab lets you pick any number of colors from the photo and adjust each one's
-  Hue, Saturation, Lightness and Uniformity, with a range overlay to see what
-  it affects (Shift+O). Picked colors work with Undo, Copy/Paste Settings and
-  presets, stay compatible with darktable, and a mask's eye and the Before
-  view hide them with its other adjustments.
-- **Import:** Card folders open expanded with the first card's DCIM folder
-  chosen and Include subfolders on, so camera photos show at once. On Linux,
-  cameras plugged in over USB appear by name with their card space.
-  Right-click photos to mark them as imported, or clear the mark, instantly,
-  without reading the files. Type `{` in folder and file name templates for a
-  described list of tokens, including the lens, focal length, aperture,
-  shutter speed, the original file number and a counter that continues across
-  imports.
-- **Advanced mode layouts:** Save which module cards Advanced mode shows as
-  presets, switch between them (All modules and Essentials are built in), and
-  pin modules so their cards show on every photo. Expanded adjustment groups
-  are remembered.
-- **Export destinations:** Use the Folder dropdown to save beside each original
-  or to a chosen folder, with a subfolder option for either destination.
-  Existing presets keep their saved destinations and subfolder patterns.
-- **Clipping warnings:** Right-click either histogram triangle to switch
-  both warnings between RGB channels and luminance only. Luminance only
-  helps set black and white points, and Immage remembers your choice.
-- **Batch progress:** Paste Settings, Reset, Discard History and undoing a
-  paste show their progress as a bar at the bottom left, like exports, instead
-  of a box in the middle of the window.
-- **Film Simulation data updates:** Check for newer film and paper data from
-  the Film Simulation panel and install it alongside your existing packs.
-- **Right-click slow drag on sliders:** Turn on **Right-click slow drag** in
-  Preferences > General to fine-tune sliders at a tenth of normal speed by
-  right-clicking and dragging, as in darktable. Shift-drag continues to work
-  alongside it.
+- **Auto Cull:** One click finds blurry photos and groups look-alikes into
+  sets, suggesting which to keep. Review set by set, compare frames side by
+  side, change any decision, then apply. Nothing is moved or deleted.
+- **Tethered shooting (experimental, OM-1 Mark II):** Shoot from Immage over
+  Wi-Fi, or USB on macOS, with live view, camera settings and focus control.
+  New photos appear in the Library as you take them.
+- **Negative conversion:** New guided steps crop and level the frame and
+  adjust color and tone, and Calibrate roll converts a whole roll
+  consistently in one go.
+- **Film scanning with a camera:** Tethered captures open straight into the
+  negative steps, and a saved roll calibration applies to each new frame.
+- **Shooting sessions:** Save a shoot's folder, file naming and crop guide,
+  and pick it up again later.
+- **Custom HSL colors:** Pick any colors from the photo and adjust each one
+  on its own.
+- **Import:** Memory cards and USB cameras show their photos straight away,
+  and folder and file names can use more details from the photo.
+- **Export destinations:** Save exports beside the originals or in a chosen
+  folder, with an optional subfolder.
+- **Advanced mode layouts:** Save and switch between sets of module cards,
+  and pin the ones you always want.
+- **Clipping warnings:** Switch between color channel and brightness-only
+  warnings with a right-click on the histogram.
+- **Batch progress:** Paste Settings, Reset and similar batch actions show
+  their progress at the bottom left instead of blocking the window.
+- **Film Simulation:** Check for and install newer film and paper data.
+- **Slow slider drag:** Optionally right-click and drag a slider to fine-tune
+  it.
+
+Performance
+
+- Marking many photos as imported finishes at once, without rereading the
+  files.
 
 Bug fixes
 
-- A right-click on a slider, or a two-finger press on a trackpad, no longer
-  opens the web view's Reload menu, with Right-click slow drag on or off.
-- When Preferences' Lens correction method is set to Embedded metadata (or when
-  pasting or applying a preset that uses it), RAW photos without embedded
-  correction data now fall back to the Lensfun database instead of applying no
-  lens correction.
-- Grid thumbnails and Fit culling previews of edited photos now render in sRGB
-  instead of Adobe RGB, so their colors match the editor and zoomed previews.
-- **Reset all** in Adjustments now resets the photo's Profile back to its
-  default, matching Reset Photo.
-- Immage no longer crashes when you zoom or edit a photo that has Lens
-  Corrections on together with a module whose Masking is above zero, such as
-  Sharpen.
-- The Linux ARM64 AppImage now starts. It used to close at launch, saying
-  its engine could not start.
-- AI Denoise no longer brightens some RAW photos, GPU rendering is more stable
-  and closer to the CPU's, Film Simulation lists the stocks of the pack an
-  edit uses, and Color Checker says when it cannot correct exposure (from the
-  updated darktable engine).
-- **Panorama Merge:** Frames with dark or bright borders, such as film
-  negatives scanned with a camera, no longer leave a bright and dark halo
-  along the seam.
-- A mask's Dehaze on a converted negative now acts on the positive picture,
-  as Dehaze does elsewhere, instead of on the film.
-- Removing a photo's reject flag gives back the stars it had before it was
-  rejected, as darktable does, instead of clearing them.
-- On Linux, videos in the Library show a still frame instead of a blank tile.
-- Long Metadata labels wrap and leave room for their values.
-- Parametric mask channel tabs wrap instead of overlapping in narrow panels
-  and longer translations.
-- The option to show exported files names your system's file manager.
-- The right rail no longer has a second Culling button; open Culling Preview
-  from the Library grid.
-- **Negative film border:** Pick Film Border reads its box in slices and
-  ignores the ones that catch a sprocket hole's bright edge, which could
-  tint a whole conversion green; the hint now suggests the film's outer
-  edge.
+- Immage no longer crashes when zooming or editing a photo with Lens
+  Corrections and a masked module such as Sharpen.
+- The Linux ARM64 AppImage starts again.
+- AI Denoise no longer brightens some RAW photos, and GPU rendering is more
+  stable.
+- Edited photos' thumbnails and previews now match the editor's colors.
+- Lens correction falls back to the lens database when a RAW has no
+  built-in correction data.
+- Panorama Merge no longer leaves a halo along seams of frames with dark or
+  bright borders.
+- Picking a negative's film border no longer turns the conversion green when
+  it catches a sprocket hole.
+- A mask's Dehaze on a converted negative now works on the positive picture.
+- Removing a reject flag restores the photo's earlier stars.
+- **Reset all** in Adjustments also resets the Profile.
+- Right-clicking a slider no longer opens a Reload menu.
+- Videos in the Library show a still frame on Linux.
+- Long labels in Metadata and mask tabs wrap instead of overlapping.
+- The option to show exported files names your file manager.
+- The right rail no longer has a duplicate Culling button.
 
 ## 0.49.1
 
