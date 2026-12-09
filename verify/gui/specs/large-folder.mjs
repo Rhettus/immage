@@ -75,7 +75,9 @@ export async function largeFolder(t) {
   for (let i = 0; i < 12; i++) {
     await t.driver.wheel(s.box.x + s.box.width / 2, s.box.y + s.box.height / 2, 4000);
     await pause(150);
-    const now = await t.driver.observe(strip);
+    let now = await t.driver.observe(strip);
+    // the window of cells is redrawn a frame or two after a long jump
+    for (let k = 0; k < 10 && !now.centreIsCell; k++) { await pause(150); now = await t.driver.observe(strip); }
     scrolls.push({ scrollTop: now.scrollTop, drawn: now.drawn, centreIsCell: now.centreIsCell });
   }
   t.measure({ name: 'grid-scroll', scrolls });
