@@ -2,11 +2,12 @@
 // Copyright (C) 2026 the Immage authors
 
 // The lightbox's inspector while an Auto Cull is under review: why the cull
-// decided as it did, in plain words, and the buttons to overrule it. One pane
-// of a fixed width whatever it shows, with the buttons pinned below it. The
-// softest area is outlined over the photo by CullOverlay. Hover, focus and press
+// decided as it did, in plain words. Folded, one line over the photo (CullStrip);
+// opened, a column of a fixed width beside it (CullSide). The buttons to overrule
+// it are in the bottom bar (CullDecide). The softest area is outlined over the
+// photo by CullOverlay. Hover, focus and press
 // only paint (background, outline); nothing here changes a size.
-import { Check, CircleMinus, Minus } from "lucide-react";
+import { Check, CircleMinus, Minus, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { commands, type CullChange, type CullDecision, type CullStatus } from "./commands";
 import { badgeOf, reasonOf } from "./cullModel";
@@ -36,16 +37,12 @@ export async function overrideDecision(d: CullDecision, status: CullStatus, make
   await decideOne(d, status, makeBest, onChanges);
 }
 
-export function CullSide({ image, outline, onOutline, onChanges }: {
-  image: ImageEntry; outline: boolean; onOutline: (on: boolean) => void;
-  onChanges: (changes: CullChange[]) => void;
-}) {
+// Keep, Reject and Make best for the open photo, in the lightbox's bottom bar (Compare has its own under the panes)
+export function CullDecide({ image, onChanges }: { image: ImageEntry; onChanges: (changes: CullChange[]) => void }) {
   const d = useDecision(image.path, image.version);
-  const setNo = useSetNumber(d?.group);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   useEffect(() => { setProblem(""); }, [image.imgid]);
-
   async function decide(status: CullStatus, makeBest: boolean | null) {
     if (!d || busy) return;
     setBusy(true); setProblem("");
@@ -53,18 +50,65 @@ export function CullSide({ image, outline, onOutline, onChanges }: {
     catch (e) { setProblem(String(e)); }
     finally { setBusy(false); }
   }
+  // three buttons of one size, all there whatever the photo's state
+  return <div className="cull-override cull-decide" role="group" aria-label={t("cull.inspector.override")}>
+    <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "keep"} disabled={!d || busy || d.status === "keep"}
+            title={t("cull.inspector.keepHint")} onClick={() => void decide("keep", null)}>{t("cull.inspector.keep")}</button>
+    <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "reject"} disabled={!d || busy || d.status === "reject"}
+            title={t("cull.inspector.rejectHint")} onClick={() => void decide("reject", null)}>{t("cull.inspector.reject")}</button>
+    <button type="button" className="cull-btn" aria-pressed={!!d && d.best} disabled={!d || busy || d.best || d.group === null}
+            title={d && d.group === null ? t("cull.inspector.bestNone") : t("cull.inspector.bestHint")}
+            onClick={() => void decide("keep", true)}>{t("cull.inspector.best")}</button>
+    {problem && <span role="alert" className="cull-note warn" title={problem}>{t("cull.inspector.failed")}</span>}
+  </div>;
+}
 
-  const badge = d ? badgeOf(d) : "keep";
+function Verdict({ d, setNo }: { d: CullDecision; setNo: number | null }) {
+  return <div className="cull-verdict">
+    <span className={`cull-tile ${d.status}`} aria-hidden="true">{d.status === "reject" ? <Minus size={18} /> : <Check size={18} />}</span>
+    <div className="cull-verdict-text"><h3>{t(`cull.verdict.${badgeOf(d)}`)}</h3>
+      <div className="cull-sub">{d.group !== null ? t("cull.inspector.set", { n: formatNumber(setNo ?? d.group) }) : t("cull.inspector.noSet")}
+        {d.highlight && d.status === "keep" && ` · ${t("cull.verdict.highlight")}`}{d.applied && ` · ${t("cull.inspector.applied")}`}</div></div>
+  </div>;
+}
+
+function SoftSwitch({ outline, onOutline }: { outline: boolean; onOutline: (on: boolean) => void }) {
+  return <button type="button" role="switch" aria-checked={outline} className="cull-switch"
+    onClick={() => onOutline(!outline)}>{t("cull.inspector.showSoft")}<span className="cull-track" aria-hidden="true" /></button>;
+}
+
+// The inspector folded to one line over the photo: the verdict, its reason, the softest-area switch and the
+// button that opens the full column. It takes the photo's height, not its width
+export function CullStrip({ image, outline, onOutline, onOpen }: {
+  image: ImageEntry; outline: boolean; onOutline: (on: boolean) => void; onOpen: () => void;
+}) {
+  const d = useDecision(image.path, image.version);
+  const setNo = useSetNumber(d?.group);
+  return <section className="cull-strip" aria-label={t("cull.inspector.title")}>
+    {d ? <>
+      <Verdict d={d} setNo={setNo} />
+      <p className="cull-reason" title={t(`cull.reason.${reasonOf(d)}`)}>{t(`cull.reason.${reasonOf(d)}`)}</p>
+      {d.softSpot && <SoftSwitch outline={outline} onOutline={onOutline} />}
+    </> : <p className="cull-note cull-reason">{t("cull.inspector.noDecision")}</p>}
+    <button type="button" className="cull-why" aria-expanded={false} title={t("cull.inspector.expand")} onClick={onOpen}>
+      {t("cull.inspector.why")}{d && <span className="cull-count">{formatNumber(d.factors.length)}</span>}
+      <PanelRightOpen size={16} aria-hidden="true" /></button>
+  </section>;
+}
+
+// The inspector opened: why the cull decided as it did, beside the photo
+export function CullSide({ image, outline, onOutline, onClose }: {
+  image: ImageEntry; outline: boolean; onOutline: (on: boolean) => void; onClose: () => void;
+}) {
+  const d = useDecision(image.path, image.version);
+  const setNo = useSetNumber(d?.group);
   return <aside className="cull-side" aria-label={t("cull.inspector.title")}>
-    <h2 className="cull-head">{t("cull.inspector.title")}</h2>
+    <div className="cull-head"><h2>{t("cull.inspector.title")}</h2>
+      <button type="button" className="tool" aria-expanded={true} aria-label={t("cull.inspector.collapse")} title={t("cull.inspector.collapse")}
+        onClick={onClose}><PanelRightClose size={16} aria-hidden="true" /></button></div>
     <section className="cull-pane">
       {d ? <>
-        <div className="cull-verdict">
-          <span className={`cull-tile ${d.status}`} aria-hidden="true">{d.status === "reject" ? <Minus size={18} /> : <Check size={18} />}</span>
-          <div><h3>{t(`cull.verdict.${badge}`)}</h3>
-            <div className="cull-sub">{d.group !== null ? t("cull.inspector.set", { n: formatNumber(setNo ?? d.group) }) : t("cull.inspector.noSet")}
-              {d.highlight && d.status === "keep" && ` · ${t("cull.verdict.highlight")}`}{d.applied && ` · ${t("cull.inspector.applied")}`}</div></div>
-        </div>
+        <Verdict d={d} setNo={setNo} />
         <p className="cull-reason">{t(`cull.reason.${reasonOf(d)}`)}</p>
         <h4 className="cull-group">{t("cull.inspector.why")} <span className="cull-count">{formatNumber(d.factors.length)}</span></h4>
         <ul className="cull-factors">
@@ -77,23 +121,9 @@ export function CullSide({ image, outline, onOutline, onChanges }: {
             </li>;
           })}
         </ul>
-        {d.softSpot && <button type="button" role="switch" aria-checked={outline} className="cull-switch"
-          onClick={() => onOutline(!outline)}>{t("cull.inspector.showSoft")}<span className="cull-track" aria-hidden="true" /></button>}
-        {problem && <p role="alert" className="cull-note warn">{problem}</p>}
+        {d.softSpot && <SoftSwitch outline={outline} onOutline={onOutline} />}
         <p className="cull-note cull-keys">{t("cull.inspector.keys")}</p>
       </> : <p className="cull-note">{t("cull.inspector.noDecision")}</p>}
     </section>
-    <div className="cull-foot">
-      {/* three buttons of one size, all there whatever the photo's state */}
-      <div className="cull-override" role="group" aria-label={t("cull.inspector.override")}>
-        <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "keep"} disabled={!d || busy || d.status === "keep"}
-                title={t("cull.inspector.keepHint")} onClick={() => void decide("keep", null)}>{t("cull.inspector.keep")}</button>
-        <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "reject"} disabled={!d || busy || d.status === "reject"}
-                title={t("cull.inspector.rejectHint")} onClick={() => void decide("reject", null)}>{t("cull.inspector.reject")}</button>
-        <button type="button" className="cull-btn" aria-pressed={!!d && d.best} disabled={!d || busy || d.best || d.group === null}
-                title={d && d.group === null ? t("cull.inspector.bestNone") : t("cull.inspector.bestHint")}
-                onClick={() => void decide("keep", true)}>{t("cull.inspector.best")}</button>
-      </div>
-    </div>
   </aside>;
 }

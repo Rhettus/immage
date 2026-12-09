@@ -5,12 +5,12 @@ import { easeZoom, ZOOM_EASE } from "./zoom";
 import { loadReadAhead } from "./Preferences";
 import { BanIcon, StarIcon } from "./icons";
 import { commands, type CullChange } from "./commands";
-import { CullOverlay, CullSide, overrideDecision } from "./CullInspector";
+import { CullDecide, CullOverlay, CullSide, CullStrip, overrideDecision } from "./CullInspector";
 import type { LightboxScope } from "./cullModel";
 import { reviewTakes } from "./useCullKeys";
 import { cullState, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
 import { LightboxCompare } from "./LightboxCompare";
-import { compareView, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
+import { compareView, INSPECTOR_OPEN_KEY, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
 import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
 import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
 import type { CullDecision } from "./commands";
@@ -92,6 +92,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const reviewing = useReviewing();
   const decision = useDecision(current?.path ?? "", current?.version);
   const [outline, setOutline] = useState(false);
+  // the inspector's column is folded to one line over the photo until it is opened; the choice is kept
+  const [inspectorOpen, setInspectorOpenState] = useState(() => { try { return settings.get(INSPECTOR_OPEN_KEY) === "1"; } catch { return false; } });
+  const setInspectorOpen = (on: boolean) => { setInspectorOpenState(on); try { settings.set(INSPECTOR_OPEN_KEY, on ? "1" : "0"); } catch { /* not kept */ } };
   // Compare: the set's best beside the suggested reject, or a blur reject beside the nearest kept frame
   const decisions = useDecisions();
   const [lbView, setLbViewState] = useState<LightboxView>(() => { try { return parseLightboxView(settings.get(LIGHTBOX_VIEW_KEY)); } catch { return "compare"; } });
@@ -390,7 +393,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       else animation.current = null;
     };
     animation.current.frame = requestAnimationFrame(step);
-  }, [zoom, detail, paintSize, fitted.width, fitted.height, photo]);
+  }, [zoom, detail, paintSize, fitted.width, fitted.height, photo, reviewing, inspectorOpen]);
   useLayoutEffect(() => {
     if (!current || video || compareOn) {
       setDetail(false); setBusy(false); setError("");
@@ -597,6 +600,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
               title={t("library.culling.close")} onClick={() => setPhoto(null)}><X size={16} aria-hidden="true" /></button>
           </div>
         </div>
+        {reviewing && !inspectorOpen && (subject ?? current) && <CullStrip image={subject ?? current} outline={outline} onOutline={setOutline}
+          onOpen={() => setInspectorOpen(true)} />}
         {compareOn && cv ? <LightboxCompare view={cv} current={current} subject={subject ?? null} decisions={decisions} thumbnail={thumbnail} prepare={prepare}
             outline={outline} setNumber={leftSet} canPrev={walk?.prev != null} busy={false} problem="" note={lbNote}
             onOpen={id => { setPhoto(id); }}
@@ -674,11 +679,14 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
               aria-pressed={isPicked(current)} onClick={() => onTogglePick(current)}><Flag size={16} aria-hidden="true" /></button>}
           </div>}
           {!video && !remotePhoto && zoomBar}
-          <span className="culling-status" role="status">{busy ? t("library.culling.loading") : ""}</span>
+          <div className="culling-bar-end">
+            {reviewing && <CullDecide image={current} onChanges={onCullChanges} />}
+            <span className="culling-status" role="status">{busy ? t("library.culling.loading") : ""}</span>
+          </div>
         </div></>}
         {error && <div role="alert">{error}<button onClick={() => setRetry(n => n + 1)}>{t("library.culling.retry")}</button></div>}
       </div>
-      {reviewing && <CullSide image={current} outline={outline} onOutline={setOutline} onChanges={onCullChanges} />}
+      {reviewing && inspectorOpen && <CullSide image={subject ?? current} outline={outline} onOutline={setOutline} onClose={() => setInspectorOpen(false)} />}
       </div>
     </div>}
     {!!targets.length && <div className="modal-backdrop" data-grid-keywords-dialog role="dialog"

@@ -1379,10 +1379,12 @@ rejects included, folded or not), the count reads "Set 7 · 3/5", **]** and
 again and **B** makes best (the keywords stay on the tag icon). A rating from
 1 to 5 also keeps a photo the cull had rejected.
 
-Open a photo in the culling preview (**F**) to see a panel beside it: the
-verdict, why, and an **Outline the softest area** switch that draws the
-softest part over the photo. **Keep**, **Reject** and **Make best** overrule
-the plan for that photo; Make best needs a photo in a set. While a review is shown,
+Open a photo in the culling preview (**F**) to see one line above it: the
+verdict, its reason, and an **Outline the softest area** switch that draws the
+softest part over the photo. **Why** opens a panel beside the photo with every
+reason in full; its fold button returns it to one line, and the preview
+remembers which you chose. **Keep**, **Reject** and **Make best** in the bottom
+bar overrule the plan for that photo; Make best needs a photo in a set. While a review is shown,
 K and X do the same as Keep and Reject (X toggles), and X does so instead of
 setting the photo's Reject flag; **P** still sets the photo's Pick flag.
 

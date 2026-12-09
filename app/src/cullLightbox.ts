@@ -25,6 +25,8 @@ export function paneSize(bitmap: { width: number; height: number }, known: Size 
   return { w: Math.round(bw * scale), h: Math.round(bh * scale) };
 }
 export const LIGHTBOX_VIEW_KEY = "immage.cull.lightboxView";
+// whether the lightbox's Auto Cull inspector is opened beside the photo ("1") or folded to one line over it
+export const INSPECTOR_OPEN_KEY = "immage.cull.inspectorOpen";
 // Compare unless Single was chosen
 export const parseLightboxView = (raw: string | null | undefined): LightboxView => raw === "single" ? "single" : "compare";
 
