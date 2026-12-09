@@ -47,7 +47,8 @@ async function openExport(t) {
   await until(() => present(t, dialog), 'the export dialog');
   if (!await t.driver.observe(s => document.querySelector(s)?.classList.contains('open'), `${dialog} [data-export-section="destination"]`))
     await click(t, `${dialog} [data-export-section="destination"] > .export-section-head`);
-  await until(() => present(t, field), 'the subfolder field');
+  // the pattern field appears only once a subfolder mode is chosen in the Folder list
+  await until(() => present(t, mode), 'the Folder list');
   // all shown photos: the last scope button
   await click(t, `${dialog} .modal-foot .scope button:last-child`);
 }
@@ -104,6 +105,7 @@ export async function exportSubfolders(t) {
 
   // a part with no value is dropped: no photo has a camera model, so {camera} leaves no folder
   await openExport(t);
+  await until(() => present(t, field), 'the remembered subfolder mode shows the pattern field');
   assert.equal(await t.driver.observe(s => document.querySelector(s)?.value, field), '{year}/{month}/{day}', 'the pattern was remembered');
   await typePattern(t, '{year}/{camera}/{month}');
   await until(async () => /\d{4}\/\d\d\s*$/.test(await note(t)), 'the example drops the empty camera part');
