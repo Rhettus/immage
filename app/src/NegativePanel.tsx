@@ -43,11 +43,13 @@ const TONE_IDS = ["highlights", "shadows", "neg_whites"];
 const PRESENCE_IDS = ["contrast", "neg_dehaze", "saturation", "vibrance"];
 
 export function NegativePanel({ photo, raw, values, disabled, converted, picking, busy, hasArea, note, renderControl,
-                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls, embedded, rollCount, onCalibrateRoll }: {
+                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls, embedded, rollCount, rollBorder, onCalibrateRoll }: {
   fineColorChanged: boolean; onCrop: () => void; onWbAuto: () => void; onWbPick: () => void; wbPicking: boolean; cropping: boolean; footer: React.ReactNode;
   rollControls?: React.ReactNode;
   // photos selected in the filmstrip, and the roll calibration over them (rollAuto.ts)
-  rollCount: number; onCalibrateRoll: () => void;
+  // rollBorder: the film border was picked on the open photo since it opened,
+  // which Calibrate roll reads on every frame
+  rollCount: number; rollBorder: boolean; onCalibrateRoll: () => void;
   embedded?: boolean;
   photo: object | null; raw: boolean; values: Record<string, number>; disabled: boolean; converted: boolean;
   picking: NegPick | null; busy: boolean; hasArea: boolean; note: string | null;
@@ -56,6 +58,12 @@ export function NegativePanel({ photo, raw, values, disabled, converted, picking
   onResetColor: () => void;
 }) {
   const [stepOpen, setStepOpen] = useStepOpen("negative");
+  // Calibrate roll stays in view, greyed until the open photo's border is
+  // picked and other frames are selected; hover or a click says which is missing
+  const rollMissing = !converted || !rollBorder ? t("app.negative.calibrateRollNeedsBorder")
+    : rollCount < 2 ? t("app.negative.calibrateRollNeedsFrames") : null;
+  const [rollTip, setRollTip] = useState(false);
+  useEffect(() => { if (!rollMissing) setRollTip(false); }, [rollMissing]);
   const [profiles, setProfiles] = useState<ColorProfiles | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   useEffect(() => {
@@ -136,14 +144,18 @@ export function NegativePanel({ photo, raw, values, disabled, converted, picking
             {pickButton("area", t("fields.negative.pickPhotoArea"), t("fields.negative.pickAreaHint"))}
             {hasArea && <span className="note-plain">{t("fields.negative.set")}</span>}
           </div>
-          {converted && rollCount > 1 && <div className="neg-step">
+          <div className="neg-step">
             <button className="btn small" disabled={disabled || busy || !!picking}
-                    title={t("app.negative.calibrateRollHint")} onClick={onCalibrateRoll}>
-              <Film size={13} strokeWidth={1.8} />{t("app.negative.calibrateRoll", { n: rollCount })}
+                    aria-disabled={rollMissing ? true : undefined}
+                    title={rollMissing ?? t("app.negative.calibrateRollHint")}
+                    onClick={() => { if (rollMissing) setRollTip(true); else onCalibrateRoll(); }}>
+              <Film size={13} strokeWidth={1.8} />
+              {rollMissing ? t("app.negative.calibrateRollIdle") : t("app.negative.calibrateRoll", { n: rollCount })}
             </button>
-          </div>}
+          </div>
           <div className="note-plain">
             {picking ? PICK_HINTS[picking]
+              : rollTip && rollMissing ? rollMissing
               : note ?? (converted ? t("fields.negative.pickingFrame") : t("fields.negative.startBorder"))}
           </div>
         </>

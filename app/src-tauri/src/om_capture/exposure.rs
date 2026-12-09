@@ -9,6 +9,10 @@ pub(crate) enum OmExposureProperty {
     Iso,
     WhiteBalance,
     HighRes,
+    ExposureComp,
+    FocusMode,
+    DriveMode,
+    Metering,
 }
 
 impl OmExposureProperty {
@@ -19,6 +23,10 @@ impl OmExposureProperty {
             Self::Iso => 2,
             Self::WhiteBalance => 3,
             Self::HighRes => 4,
+            Self::ExposureComp => 5,
+            Self::FocusMode => 6,
+            Self::DriveMode => 7,
+            Self::Metering => 8,
         }
     }
 
@@ -31,6 +39,11 @@ impl OmExposureProperty {
             Self::Iso => (0x500f, 4),
             Self::WhiteBalance => (0xd01e, 4),
             Self::HighRes => (0xd1b9, 4),
+            // Signed two's-complement u16 thousandths of EV (e.g. 65236 = -0.3 EV).
+            Self::ExposureComp => (0xd008, 4),
+            Self::FocusMode => (0xd003, 4),
+            Self::DriveMode => (0xd009, 4),
+            Self::Metering => (0xd004, 4),
         }
     }
 }
@@ -48,6 +61,10 @@ pub(crate) struct OmExposure {
     iso: Option<OmExposureValue>,
     white_balance: Option<OmExposureValue>,
     high_res: Option<OmExposureValue>,
+    exposure_comp: Option<OmExposureValue>,
+    focus_mode: Option<OmExposureValue>,
+    drive_mode: Option<OmExposureValue>,
+    metering: Option<OmExposureValue>,
     mode: Option<u32>,
     confirmed: bool,
 }
@@ -111,7 +128,7 @@ pub(crate) struct OmExposureChange {
 
 #[derive(Default)]
 pub(super) struct ExposureCache {
-    choices: [Option<Vec<u32>>; 5],
+    choices: [Option<Vec<u32>>; 9],
 }
 
 pub(super) fn run_on_camera(
@@ -150,13 +167,25 @@ pub(super) fn run_on_camera(
     let iso = read_setting(camera, OmExposureProperty::Iso);
     let white_balance = read_setting(camera, OmExposureProperty::WhiteBalance);
     let high_res = read_setting(camera, OmExposureProperty::HighRes);
+    let exposure_comp = read_setting(camera, OmExposureProperty::ExposureComp);
+    let focus_mode = read_setting(camera, OmExposureProperty::FocusMode);
+    let drive_mode = read_setting(camera, OmExposureProperty::DriveMode);
+    let metering = read_setting(camera, OmExposureProperty::Metering);
     let mode = descriptor(camera, 0x500e, 4).map(|value| value.current);
     if let Some(cache) = cache {
-        cache.choices[0] = shutter.as_ref().map(|s| s.choices.clone());
-        cache.choices[1] = aperture.as_ref().map(|s| s.choices.clone());
-        cache.choices[2] = iso.as_ref().map(|s| s.choices.clone());
-        cache.choices[3] = white_balance.as_ref().map(|s| s.choices.clone());
-        cache.choices[4] = high_res.as_ref().map(|s| s.choices.clone());
+        for (property, setting) in [
+            (OmExposureProperty::Shutter, &shutter),
+            (OmExposureProperty::Aperture, &aperture),
+            (OmExposureProperty::Iso, &iso),
+            (OmExposureProperty::WhiteBalance, &white_balance),
+            (OmExposureProperty::HighRes, &high_res),
+            (OmExposureProperty::ExposureComp, &exposure_comp),
+            (OmExposureProperty::FocusMode, &focus_mode),
+            (OmExposureProperty::DriveMode, &drive_mode),
+            (OmExposureProperty::Metering, &metering),
+        ] {
+            cache.choices[property.index()] = setting.as_ref().map(|s| s.choices.clone());
+        }
     }
     if let Some(change) = change {
         let current = match change.property {
@@ -165,6 +194,10 @@ pub(super) fn run_on_camera(
             OmExposureProperty::Iso => &iso,
             OmExposureProperty::WhiteBalance => &white_balance,
             OmExposureProperty::HighRes => &high_res,
+            OmExposureProperty::ExposureComp => &exposure_comp,
+            OmExposureProperty::FocusMode => &focus_mode,
+            OmExposureProperty::DriveMode => &drive_mode,
+            OmExposureProperty::Metering => &metering,
         };
         confirmed &= current
             .as_ref()
@@ -176,6 +209,10 @@ pub(super) fn run_on_camera(
         iso,
         white_balance,
         high_res,
+        exposure_comp,
+        focus_mode,
+        drive_mode,
+        metering,
         mode,
         confirmed,
     }
@@ -261,5 +298,49 @@ mod tests {
             .choices
             .is_empty());
         assert!(parse_descriptor(&iso, 0x5007, 4).is_none());
+    }
+
+    fn u16_enum_descriptor(code: u16, datatype: u16, current: u16, choices: &[u16]) -> Vec<u8> {
+        let mut data = Vec::with_capacity(12 + choices.len() * 2);
+        data.extend(code.to_le_bytes());
+        data.extend(datatype.to_le_bytes());
+        data.push(1);
+        data.extend(0u16.to_le_bytes());
+        data.extend(current.to_le_bytes());
+        data.push(2);
+        data.extend((choices.len() as u16).to_le_bytes());
+        for &choice in choices {
+            data.extend(choice.to_le_bytes());
+        }
+        data
+    }
+
+    #[test]
+    fn exposure_comp_parses_twos_complement_thousandths_of_ev() {
+        let (code, datatype) = OmExposureProperty::ExposureComp.descriptor();
+        assert_eq!((code, datatype), (0xd008, 4));
+        let data = u16_enum_descriptor(code, datatype, 65236, &[60536, 65236, 0, 300, 5000]);
+        let parsed = parse_descriptor(&data, code, datatype).unwrap();
+        assert_eq!(parsed.current, 65236);
+        assert_eq!(parsed.choices, [0, 300, 5000, 60536, 65236]);
+    }
+
+    #[test]
+    fn focus_drive_and_metering_descriptors_parse_enum_choices() {
+        for (property, expected_code, current, choices) in [
+            (OmExposureProperty::FocusMode, 0xd003, 2u16, &[1u16, 2, 3, 4, 5][..]),
+            (OmExposureProperty::DriveMode, 0xd009, 1u16, &[1u16, 2, 3, 4][..]),
+            (OmExposureProperty::Metering, 0xd004, 5u16, &[1u16, 2, 3, 4, 5][..]),
+        ] {
+            let (code, datatype) = property.descriptor();
+            assert_eq!((code, datatype), (expected_code, 4));
+            let data = u16_enum_descriptor(code, datatype, current, choices);
+            let parsed = parse_descriptor(&data, code, datatype).unwrap();
+            assert_eq!(parsed.current, u32::from(current));
+            assert_eq!(
+                parsed.choices,
+                choices.iter().map(|&c| u32::from(c)).collect::<Vec<_>>()
+            );
+        }
     }
 }

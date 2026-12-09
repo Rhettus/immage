@@ -6283,9 +6283,11 @@ export default function App() {
   // the film border box last picked on the open photo, which Calibrate roll
   // reads on every frame; cleared with the photo area
   const negBorderRef = useRef<[number, number, number, number] | null>(null);
+  // whether that box is set, for the button's greyed state and its hint
+  const [negBorderSet, setNegBorderSet] = useState(false);
   const setNegArea = (box: [number, number, number, number] | null) => {
     negAreaRef.current = box; setNegAreaState(box);
-    if (!box) negBorderRef.current = null;
+    if (!box) { negBorderRef.current = null; setNegBorderSet(false); }
   };
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
@@ -6424,7 +6426,7 @@ export default function App() {
     const s = session.current;
     setNegPick(null);
     if (!s) return;
-    if (kind === "border" && !calibration && !captureArea) negBorderRef.current = box;
+    if (kind === "border" && !calibration && !captureArea) { negBorderRef.current = box; setNegBorderSet(true); }
     if (kind === "area") { setNegArea(box); setNegNote(null); }
     const converting = kind === "border" && (s.values.neg_on !== 1 || !!calibration || !!captureArea);
     if (calibration && !converting) return;
@@ -8835,7 +8837,7 @@ export default function App() {
     }),
   });
   const negativePanelEl = (
-        <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
+        <NegativePanel rollCount={selection.size} rollBorder={negBorderSet} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                        onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
                        rollControls={rollSession && (rollSession.calibration || currentCalibration) && <>
                          {rollSession.calibration && <p className="note-plain">{t("app.shooting.calibrationReference", {

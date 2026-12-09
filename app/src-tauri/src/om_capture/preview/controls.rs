@@ -20,6 +20,8 @@ pub(crate) enum PreviewControl {
     Focus { x: f64, y: f64 },
     Magnify { x: f64, y: f64 },
     Fit,
+    AfOn,
+    MfDrive { far: bool, step: u8 },
 }
 
 impl PreviewControl {
@@ -28,7 +30,8 @@ impl PreviewControl {
             Self::Focus { x, y } | Self::Magnify { x, y } => {
                 (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y)
             }
-            Self::Fit => true,
+            Self::Fit | Self::AfOn => true,
+            Self::MfDrive { step, .. } => (1..=3).contains(step),
         }
     }
 }
@@ -89,6 +92,18 @@ pub(super) fn magnify_point(x: f64, y: f64) -> u32 {
     x | (y << 16)
 }
 
+/// Maps manual focus drive direction and step (1..=3) to OM PTP 0x9487 arguments.
+pub(super) fn mf_drive_params(far: bool, step: u8) -> Option<(u32, u32)> {
+    let direction = if far { 2 } else { 1 };
+    let step_size = match step {
+        1 => 0x03,
+        2 => 0x0e,
+        3 => 0x3c,
+        _ => return None,
+    };
+    Some((direction, step_size))
+}
+
 pub(super) type ControlResult = Result<Option<PreviewFocusFrame>, &'static str>;
 
 #[derive(Default)]
@@ -129,6 +144,8 @@ pub(super) fn run(
             Ok(Ok(None))
         }
         PreviewControl::Focus { x, y } => focus(camera, x, y, *magnified, cache),
+        PreviewControl::AfOn => autofocus(camera, *magnified, None),
+        PreviewControl::MfDrive { far, step } => mf_drive(camera, far, step),
         _ => Ok(Ok(None)),
     }
 }
@@ -176,6 +193,14 @@ fn focus(
         target = Some(frame);
     }
 
+    autofocus(camera, magnified, target)
+}
+
+fn autofocus(
+    camera: &mut Camera,
+    magnified: bool,
+    target: Option<PreviewFocusFrame>,
+) -> io::Result<ControlResult> {
     // Drain notifications already received so an earlier AF result cannot
     // satisfy this press. Bound the drain by the same command deadline.
     while !STOP.load(Ordering::Acquire) && Instant::now() < camera.commands.deadline {
@@ -199,6 +224,16 @@ fn focus(
             Err("focus")
         }
     })
+}
+
+fn mf_drive(camera: &mut Camera, far: bool, step: u8) -> io::Result<ControlResult> {
+    let Some((direction, step_size)) = mf_drive_params(far, step) else {
+        return Ok(Err("mf_drive"));
+    };
+    if camera.operation(0x9487, &[direction, step_size], io::sink(), 0)? != OK {
+        return Ok(Err("mf_drive"));
+    }
+    Ok(Ok(None))
 }
 
 struct AutofocusPress<'a>(Option<&'a mut Camera>);
@@ -280,5 +315,28 @@ mod tests {
     fn magnification_uses_preview_pixels_and_packs_x_first() {
         assert_eq!(magnify_point(0.5, 0.5), 0x0180_0200);
         assert_eq!(magnify_point(1.0, 1.0), 0x02ff_03ff);
+    }
+
+    #[test]
+    fn preview_control_validates_af_on_and_mf_drive_steps() {
+        assert!(PreviewControl::AfOn.valid());
+        for step in 1..=3 {
+            assert!(PreviewControl::MfDrive { far: false, step }.valid());
+            assert!(PreviewControl::MfDrive { far: true, step }.valid());
+        }
+        assert!(!PreviewControl::MfDrive { far: false, step: 0 }.valid());
+        assert!(!PreviewControl::MfDrive { far: true, step: 4 }.valid());
+    }
+
+    #[test]
+    fn mf_drive_params_maps_direction_and_step_size() {
+        assert_eq!(mf_drive_params(false, 1), Some((1, 0x03)));
+        assert_eq!(mf_drive_params(false, 2), Some((1, 0x0e)));
+        assert_eq!(mf_drive_params(false, 3), Some((1, 0x3c)));
+        assert_eq!(mf_drive_params(true, 1), Some((2, 0x03)));
+        assert_eq!(mf_drive_params(true, 2), Some((2, 0x0e)));
+        assert_eq!(mf_drive_params(true, 3), Some((2, 0x3c)));
+        assert_eq!(mf_drive_params(false, 0), None);
+        assert_eq!(mf_drive_params(true, 4), None);
     }
 }

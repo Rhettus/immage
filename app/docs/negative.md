@@ -324,8 +324,10 @@ a camera under the same light. To use it:
 6. **Select the roll's frames** in the filmstrip or the grid. The open photo
    is one of them.
 7. **Press Calibrate roll (N photos)**, with N the number of selected photos.
-   The button appears in the Border & Photo Area step once the open photo is
-   converted and more than one photo is selected. The activity bar shows the
+   The button is in the Border & Photo Area step. It stays greyed until you
+   have picked the film border on the open photo and selected more than one
+   photo; hover over it, or click it, to see which of the two is still
+   missing. The activity bar shows the
    progress: "Measuring frame 3 of 24", then "Balancing
    color, frame 24 of 24", then "Applying to frame 9 of 24". Wait for it to
    finish, or press **Stop**, which puts every photo back as it was.

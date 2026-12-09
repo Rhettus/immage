@@ -13,6 +13,15 @@ import { Check, Crop, LocateFixed, X, ZoomIn, ZoomOut } from "lucide-react";
 import { ShutterButton } from "./ShutterButton";
 import type { PreviewControl, PreviewFocusFrame, PreviewStatus } from "./bindings";
 
+const mfButtons = [
+  { far: false, step: 3, label: "app.tethering.mfNearLarge" },
+  { far: false, step: 2, label: "app.tethering.mfNearMedium" },
+  { far: false, step: 1, label: "app.tethering.mfNearSmall" },
+  { far: true, step: 1, label: "app.tethering.mfFarSmall" },
+  { far: true, step: 2, label: "app.tethering.mfFarMedium" },
+  { far: true, step: 3, label: "app.tethering.mfFarLarge" },
+] as const;
+
 const messages: Record<string, string> = {
   starting: "app.library.omPreviewStarting",
   stopping: "app.library.omPreviewStopping",
@@ -314,7 +323,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     if (previewId === null || status !== "live" || controlPending.current || cameraAction.current) return;
     controlPending.current = true;
     setControlling(true);
-    setControlStatus(control.kind === "focus" ? "app.tethering.focusing" : "");
+    setControlStatus(control.kind === "focus" || control.kind === "af_on" ? "app.tethering.focusing" : "");
     if (control.kind === "focus") {
       if (!magnified && control.x !== null && control.y !== null) {
         focusPoint.current = { x: control.x, y: control.y };
@@ -327,15 +336,25 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
       if (control.kind === "focus") {
         setFocusFrame(result);
         setControlStatus("app.tethering.focusConfirmed");
-      } else {
+      } else if (control.kind === "af_on") {
+        setControlStatus("app.tethering.focusConfirmed");
+      } else if (control.kind === "magnify" || control.kind === "fit") {
         setMagnified(control.kind === "magnify");
         setFocusFrame(null);
         setEditingCrop(false);
       }
     } catch (error) {
       if (!mounted.current || session.current !== previewId || String(error) === "stopped") return;
-      setControlStatus(control.kind !== "focus" ? "app.tethering.magnifyFailed"
-        : String(error) === "target" ? "app.tethering.focusTargetUnavailable" : "app.tethering.focusFailed");
+      if (control.kind === "focus") {
+        setControlStatus(String(error) === "target"
+          ? "app.tethering.focusTargetUnavailable" : "app.tethering.focusFailed");
+      } else if (control.kind === "af_on") {
+        setControlStatus("app.tethering.focusFailed");
+      } else if (control.kind === "mf_drive") {
+        setControlStatus("app.tethering.mfDriveFailed");
+      } else {
+        setControlStatus("app.tethering.magnifyFailed");
+      }
     } finally {
       controlPending.current = false;
       if (mounted.current) setControlling(false);
@@ -420,7 +439,21 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
           onClick={() => void start(false)}>
           {t("app.library.omPreviewStart")}
         </button>}
+      {image && <div className="om-mf-bar" role="group" aria-label={t("app.tethering.mfDriveGroup")}>
+        {mfButtons.map(({ far, step, label }) => {
+          const text = t(label);
+          return <button key={`${far ? "f" : "n"}-${step}`} type="button" className="btn om-mf-btn"
+            aria-label={text} title={text} disabled={!canControl}
+            onClick={() => void controlPreview({ kind: "mf_drive", far, step })}>
+            <MfChevrons far={far} step={step} />
+          </button>;
+        })}
+      </div>}
       <div className="om-shutter-pill">
+        <button type="button" className="btn om-half-shutter" disabled={!image || !canControl}
+          onClick={() => void controlPreview({ kind: "af_on" })}>
+          {t("app.tethering.halfPress")}
+        </button>
         <ShutterButton disabled={busy || controlling || needsRecovery || action !== null || preparingCapture}
           capturing={capturing || action === "capture"} onClick={() => void capture()} />
       </div>
@@ -511,4 +544,15 @@ function CropX() {
   return <span className="om-crop-x" aria-hidden="true">
     <Crop size={16} strokeWidth={1.8} /><X size={10} strokeWidth={2.4} />
   </span>;
+}
+
+function MfChevrons({ far, step }: { far: boolean; step: 1 | 2 | 3 }) {
+  const start = 10 - step * 2;
+  return <svg viewBox="0 0 20 16" width="20" height="14" fill="none" stroke="currentColor" strokeWidth="1.8"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {Array.from({ length: step }, (_, index) => {
+      const x = start + index * 4;
+      return <path key={index} d={far ? `M${x + 0.5} 4L${x + 3.5} 8l-3 4` : `M${x + 3.5} 4L${x + 0.5} 8l3 4`} />;
+    })}
+  </svg>;
 }

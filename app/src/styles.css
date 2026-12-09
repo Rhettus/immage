@@ -1104,10 +1104,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
   color: var(--text);
   cursor: pointer;
 }
-.btn:hover:not(:disabled) { background: var(--hover); }
+.btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--hover); }
 .btn.primary { background: var(--accent); color: var(--on-accent, #111); font-weight: 600; }
 .btn.primary:hover:not(:disabled) { background: var(--ui-accent-e6e6e6, #e6e6e6); }
-.btn:disabled { opacity: 0.45; cursor: default; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 
 /* a newer release (UpdateBanner.tsx): over Preferences too, since a check
    asked for there shows its result here */
@@ -3582,8 +3582,21 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* tethering: camera grid and shutter footer */
 .om-exposure { display: grid; gap: 8px; min-inline-size: 0; }
-.om-exposure-header { display: flex; align-items: center; gap: 10px; }
+.om-exposure-header { display: flex; align-items: center; gap: 8px; }
 .om-exposure-header strong { flex: 1; min-inline-size: 0; }
+.om-ev-bar { display: flex; align-items: center; gap: 4px; flex: 1; min-inline-size: 0; }
+.om-ev-step {
+  flex: none; inline-size: 24px; block-size: 28px;
+  border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--inset);
+}
+.om-ev-track { display: grid; gap: 2px; flex: 1; min-inline-size: 0; }
+.om-ev-track input[type="range"] { inline-size: 100%; margin: 0; }
+.om-ev-scale {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 4px;
+  color: var(--text-2); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; line-height: 1.1;
+}
+.om-ev-current { color: var(--text); font-weight: 600; }
+.om-ev-bar:has(input:disabled) .om-ev-scale { opacity: .45; }
 .om-exposure-mode {
   display: grid; place-items: center; flex: none; box-sizing: border-box; inline-size: 44px; block-size: 44px;
   border-radius: 10px; background: #e8e8e8; color: #111; font-size: 22px; font-weight: 700; line-height: 1;
@@ -3620,11 +3633,21 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-crop-x > svg:last-child { position: absolute; inset-block-end: -3px; inset-inline-end: -4px; background: var(--card); border-radius: 50%; }
 .tethering-footer { flex-direction: column; align-items: stretch; gap: 8px; }
 .tethering-footer .om-preview-toggle { flex: none; inline-size: 100%; }
+.om-mf-bar { display: flex; align-items: center; gap: 3px; min-inline-size: 0; }
+.om-mf-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex: 1; min-inline-size: 0;
+  block-size: 28px; padding-block: 0; padding-inline: 2px;
+}
+.om-mf-btn:nth-child(3) { margin-inline-end: 4px; }
 .om-shutter-pill {
   display: flex; align-items: center; justify-content: flex-end; gap: 8px; box-sizing: border-box;
   block-size: 64px; padding-inline: 8px; border: 1px solid var(--border); border-radius: 32px;
 }
-.om-shutter-pill .om-take-photo { flex: 1; inline-size: auto; inline-size: auto; block-size: 48px; border-radius: 24px; }
+.om-shutter-pill .om-half-shutter {
+  flex: 0 1 auto; min-inline-size: 92px; block-size: 48px; padding-block: 0; padding-inline: 14px;
+  border-radius: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.om-shutter-pill .om-take-photo { flex: 1; inline-size: auto; block-size: 48px; border-radius: 24px; }
 
 /* tethering: session and film scan */
 .capture-watch { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--inset); border-radius: var(--radius-ctl); }

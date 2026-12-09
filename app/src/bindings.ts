@@ -1498,6 +1498,10 @@ export type OmExposure = {
 	iso: OmExposureValue | null,
 	white_balance: OmExposureValue | null,
 	high_res: OmExposureValue | null,
+	exposure_comp: OmExposureValue | null,
+	focus_mode: OmExposureValue | null,
+	drive_mode: OmExposureValue | null,
+	metering: OmExposureValue | null,
 	mode: number | null,
 	confirmed: boolean,
 };
@@ -1507,7 +1511,7 @@ export type OmExposureChange = {
 	value: number,
 };
 
-export type OmExposureProperty = "Shutter" | "Aperture" | "Iso" | "WhiteBalance" | "HighRes";
+export type OmExposureProperty = "Shutter" | "Aperture" | "Iso" | "WhiteBalance" | "HighRes" | "ExposureComp" | "FocusMode" | "DriveMode" | "Metering";
 
 export type OmExposureValue = {
 	current: number,
@@ -1758,7 +1762,7 @@ export type PresetsReply = {
 	presets: DtPreset[],
 };
 
-export type PreviewControl = { kind: "focus"; x: number | null; y: number | null } | { kind: "magnify"; x: number | null; y: number | null } | { kind: "fit" };
+export type PreviewControl = { kind: "focus"; x: number | null; y: number | null } | { kind: "magnify"; x: number | null; y: number | null } | { kind: "fit" } | { kind: "af_on" } | { kind: "mf_drive"; far: boolean; step: number };
 
 export type PreviewFocusFrame = {
 	x: number | null,

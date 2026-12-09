@@ -23,12 +23,17 @@ The **Tethering** panel has these parts, from top to bottom:
 - **Film scan** appears under **Session** when **Film scanning** is on. It has
   the same steps as the [Negative panel](negative.md), plus the roll calibration
   controls.
-- **Camera** shows the exposure mode as a large letter badge (M, A, S, or P).
-  Shutter speed, aperture, ISO, white balance, and High Res are a grid of tiles
-  with icons. Click a tile to choose a value. The live view controls are grouped
-  under **Live view**.
+- **Camera** shows the exposure mode as a large letter badge (M, A, S, or P)
+  with an exposure compensation bar (`-5` to `+5` EV with `-`/`+` step buttons)
+  beside it in the header. Shutter speed, aperture, ISO, white balance, High
+  Res, AF mode (`S-AF`, `C-AF`, `MF`, etc.), Drive mode (Single, Silent,
+  Sequential, Self-timer, etc.), and Metering (`ESP`, Center, Spot, etc.) are a
+  grid of tiles with icons. Click a tile to choose a value. The live view
+  controls are grouped under **Live view**.
 - At the bottom, **Start live view** (or **Stop live view**), with a large
-  shutter button below it.
+  shutter button below it. During live view, manual focus drive step buttons
+  (`Near` / `Far` small, medium, and large steps) and a **Half / AF-On** button
+  appear beside the shutter button in the live-view shutter footer.
 
 The cards follow the workspace’s panel focus setting. Hold Alt (Option on Mac)
 when opening a card to reverse the usual focus behavior.
@@ -65,14 +70,17 @@ is set up. Start with a writable folder on a local drive.
 2. Set the camera to single-shot drive, RAW or RAW+JPEG, and a shutter speed
    of one second or faster.
 3. With capture watch on and the pairing available, Immage automatically reads
-   the camera’s exposure mode, shutter speed, aperture, ISO, white balance, and
-   High Res Shot into the **Camera** card. Use the **White balance** tile to
-   select a mode offered by the camera. The aperture tile shows the f-number
-   reported by the camera. The camera determines which values can be changed in
-   its current mode. Immage reads the settings again after a change. Use **Read
-   camera exposure** after changing settings on the camera. During live view,
-   reading or changing a camera setting keeps the live-view session open and
-   holds the last frame visible until the camera replies.
+   the camera’s exposure mode, exposure compensation, shutter speed, aperture,
+   ISO, white balance, High Res Shot, AF mode, drive mode, and metering into the
+   **Camera** card. Use the `-` / `+` step buttons on the exposure compensation
+   bar (`-5` to `+5` EV) beside the exposure mode badge to adjust compensation,
+   and click any tile (such as **White balance**, **AF mode**, **Drive mode**, or
+   **Metering**) to select a value offered by the camera. The aperture tile
+   shows the f-number reported by the camera. The camera determines which values
+   can be changed in its current mode. Immage reads the settings again after a
+   change. Use **Read camera exposure** after changing settings on the camera.
+   During live view, reading or changing a camera setting keeps the live-view
+   session open and holds the last frame visible until the camera replies.
 4. Click the large shutter button at the bottom of the **Tethering** panel and
    keep Immage open until the result appears. If live view is running, Immage
    shoots within the active live-view session, keeps the last frame visible
@@ -139,11 +147,14 @@ guide affects subsequent shots.
 
 Click a subject in the full live view to select the nearest available autofocus
 point and focus without taking a photo. The rectangle shows the selected point
-after the camera confirms focus. Select the zoom icon (**Magnify live view**)
-to inspect the last point you clicked, or the frame center if you have not
-selected a point. While magnified, use **Focus at center** to focus on that area
-or **Fit live view** to return to the full frame. **Review last capture** in the
-same group reopens the most recent capture after review was dismissed.
+after the camera confirms focus. Select **Half / AF-On** beside the shutter
+button in the live-view footer to run autofocus without taking a photo, or use
+the manual focus drive step buttons (`Near` / `Far` in small, medium, and large
+steps) to adjust lens focus manually. Select the zoom icon (**Magnify live
+view**) to inspect the last point you clicked, or the frame center if you have
+not selected a point. While magnified, use **Focus at center** to focus on that
+area or **Fit live view** to return to the full frame. **Review last capture**
+in the same group reopens the most recent capture after review was dismissed.
 
 Select **Stop live view** to end the feed and restore the camera settings.
 Changing the watched folder or closing the Tethering panel also ends live view.
