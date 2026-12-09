@@ -32,7 +32,7 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
     const known = entry.width > 0 && entry.height > 0 ? { w: entry.width, h: entry.height } : null;
     const draw = (b: ImageBitmap, isFull: boolean) => {
       cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0);
-      onSize(paneSize(b, known, isFull));
+      onSize({ ...paneSize(b, known, isFull), bw: b.width });
     };
     // paint at once from the grid's thumbnail (the shown size is the photo's, so a small bitmap is only blurrier);
     // zooming in keeps what is drawn until the full photo arrives
@@ -58,9 +58,12 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
 }
 
 // the scale that fits a photo of `s` pixels in `el`, as a zoom (1 is 100%)
+// Fit, as a zoom of the photo's full size; never past the drawn bitmap's own pixels (a preview is not upscaled)
 export const fitIn = (el: HTMLElement | null, s: Size | null) => {
   const dpr = window.devicePixelRatio || 1;
-  return el && s ? Math.min(el.clientWidth / Math.max(1, s.w / dpr), el.clientHeight / Math.max(1, s.h / dpr)) : 1;
+  if (!el || !s) return 1;
+  const fit = Math.min(el.clientWidth / Math.max(1, s.w / dpr), el.clientHeight / Math.max(1, s.h / dpr));
+  return Math.min(fit, (s.bw ?? s.w) / Math.max(1, s.w));
 };
 
 const STRIP_PX = 192;
@@ -105,7 +108,7 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
   const panned = useRef(false);
   useEffect(() => { setSize(null); }, [entry?.imgid]);
   const state = usePane(entry, box, canvas, zoom !== null, thumbnail, prepare,
-    (s) => setSize((o) => (o && o.w === s.w && o.h === s.h ? o : s)));
+    (s) => setSize((o) => (o && o.w === s.w && o.h === s.h && o.bw === s.bw ? o : s)));
   // the shown size, then the scroll that keeps the anchor (or the centre) where it was
   useLayoutEffect(() => {
     const el = box.current, cv = canvas.current;

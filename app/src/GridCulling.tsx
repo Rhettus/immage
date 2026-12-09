@@ -15,7 +15,7 @@ import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits
 import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
 import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
-import { PAN_SLOP, cullingKey, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
+import { PAN_SLOP, cullingKey, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
 import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
@@ -137,7 +137,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     if (!box || !current) return 1;
     const dpr = window.devicePixelRatio || 1;
     const s = fullSize();
-    return Math.min(box.clientWidth / Math.max(1, s.w / dpr), box.clientHeight / Math.max(1, s.h / dpr));
+    // never past the drawn bitmap's own pixels: a preview smaller than the frame is not upscaled
+    return Math.min(box.clientWidth / Math.max(1, s.w / dpr), box.clientHeight / Math.max(1, s.h / dpr), paintSize.width / Math.max(1, s.w));
   };
   useLayoutEffect(() => {
     zoomShow.current(zoom ?? fitScale(), zoom === null);
@@ -360,7 +361,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const targetHeight = detailed ? oriented.h / devicePixelRatio * zoom! : paintSize.height;
   const box = viewport.current;
   const factor = detailed ? 1 : box
-    ? Math.min(box.clientWidth / Math.max(1, targetWidth), box.clientHeight / Math.max(1, targetHeight)) : 1;
+    ? fitNoUpscale(box.clientWidth, box.clientHeight, targetWidth, targetHeight, devicePixelRatio) : 1;
   targetSize.current = { width: Math.max(1, targetWidth * factor), height: Math.max(1, targetHeight * factor) };
   zooming.current = detailed;
   useEffect(() => {
@@ -369,8 +370,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const s = fullSize();
     const w = detailed ? s.w / devicePixelRatio * zoom! : paintSize.width;
     const h = detailed ? s.h / devicePixelRatio * zoom! : paintSize.height;
-    const scale = detailed ? 1 : Math.min(viewportBox.clientWidth / Math.max(1, w),
-      viewportBox.clientHeight / Math.max(1, h));
+    const scale = detailed ? 1 : fitNoUpscale(viewportBox.clientWidth, viewportBox.clientHeight, w, h, devicePixelRatio);
     targetSize.current = { width: Math.max(1, w * scale), height: Math.max(1, h * scale) };
     if (animation.current) return;
     const rect = image.getBoundingClientRect();
@@ -421,7 +421,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const draw = (bitmap: ImageBitmap) => {
       if (!stale && canvas.current) {
         if (!detailed && viewport.current && canvas.current) {
-          const scale = Math.min(viewport.current.clientWidth / bitmap.width, viewport.current.clientHeight / bitmap.height);
+          const scale = fitNoUpscale(viewport.current.clientWidth, viewport.current.clientHeight, bitmap.width, bitmap.height, devicePixelRatio);
           canvas.current.style.width = bitmap.width * scale + "px";
           canvas.current.style.height = bitmap.height * scale + "px";
         }
@@ -435,7 +435,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const small = thumbnail(current.imgid);
     if (!detailed && small && canvas.current) {
       if (!detailed && viewport.current && canvas.current) {
-        const scale = Math.min(viewport.current.clientWidth / small.width, viewport.current.clientHeight / small.height);
+        const scale = fitNoUpscale(viewport.current.clientWidth, viewport.current.clientHeight, small.width, small.height, devicePixelRatio);
         canvas.current.style.width = small.width * scale + "px";
         canvas.current.style.height = small.height * scale + "px";
       }

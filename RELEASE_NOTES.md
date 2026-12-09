@@ -38,7 +38,8 @@ Improvements
 - **Slow slider drag:** Optionally right-click and drag a slider to fine-tune
   it.
 - **Culling preview:** The preview fills more of the window, and a zoomed
-  photo pans with a plain drag; a click still zooms.
+  photo pans with a plain drag; a click still zooms. Fit no longer enlarges a
+  preview smaller than the window, so it stays sharp.
 
 Performance
 

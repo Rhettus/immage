@@ -45,7 +45,13 @@ function Frame({ photo, focused, index, view, onFocus, onPan, onZoom, onDecide }
         bitmap = await fetchCachedThumb(photo, size, source, false, edited) ?? await fetchThumb(photo.imgid, size, photo, false, true, source, false, edited);
         if (stale) { bitmap.close(); return; }
         const c = canvas.current;
-        if (c) { c.width = bitmap.width; c.height = bitmap.height; c.getContext("2d")?.drawImage(bitmap, 0, 0); }
+        if (c) {
+          c.width = bitmap.width; c.height = bitmap.height; c.getContext("2d")?.drawImage(bitmap, 0, 0);
+          // a canvas shows one bitmap pixel per CSS pixel, so on a HiDPI screen a small picture would be upscaled:
+          // it fits the frame, but never past its own pixels
+          const dpr = window.devicePixelRatio || 1;
+          c.style.maxWidth = `min(100%, ${bitmap.width / dpr}px)`; c.style.maxHeight = `min(100%, ${bitmap.height / dpr}px)`;
+        }
       } catch { if (!stale) setFailed(true); }
     })();
     return () => { stale = true; bitmap?.close(); };

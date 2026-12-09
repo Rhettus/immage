@@ -1509,8 +1509,10 @@ star again to clear), or click a swatch to toggle that color label. Rating
 clears rejection, as it does elsewhere in the app. Purple is available by click.
 
 Fit uses the largest compatible embedded camera preview for unedited RAWs.
-It scales it down to fit the lightbox and can use it even if it is smaller
-than the viewport. For unedited JPEGs, Fit decodes the main image at a size
+It scales it down to fit the lightbox. Fit never enlarges a picture past its
+own pixels: a camera preview or photo smaller than the lightbox is shown at its
+own size, centered, and the grid thumbnail shown while the preview loads is
+shown small too. The same holds in Compare and Compare set. For unedited JPEGs, Fit decodes the main image at a size
 suitable for the lightbox and applies its orientation. If the camera preview
 is unavailable or a JPEG needs color management, Fit uses the render path.
 Edited photos show previews made with their edits by default. An uncached

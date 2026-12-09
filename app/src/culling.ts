@@ -39,6 +39,12 @@ export function fitLightbox(windowWidth: number, windowHeight: number) {
   };
 }
 
+// The Fit scale of a picture of w x h bitmap pixels in a box of CSS pixels: as large as fits, but never larger than
+// the picture's own pixels (one bitmap pixel to at most one screen pixel). A small preview is centered, not upscaled
+export function fitNoUpscale(boxWidth: number, boxHeight: number, w: number, h: number, dpr: number): number {
+  return Math.min(boxWidth / Math.max(1, w), boxHeight / Math.max(1, h), 1 / Math.max(1e-6, dpr));
+}
+
 // how far, in CSS pixels, a press on a zoomed lightbox photo moves before it is a pan rather than a click
 export const PAN_SLOP = 4;
 

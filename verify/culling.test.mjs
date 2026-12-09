@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cullingKey, pickCullingTarget, fallbackPhoto, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue } from '../app/src/culling.ts';
+import { cullingKey, pickCullingTarget, fallbackPhoto, fitLightbox, fitNoUpscale, keywordTargets, previewNeighbors, PreviewQueue } from '../app/src/culling.ts';
 
 test('keyword selection wins over hover, including filtered-out selections', () => {
   const images = [{imgid: 1}, {imgid: 2}, {imgid: 3}];
@@ -97,17 +97,21 @@ test('Z toggles Fit and 100% on the displayed photo', () => {
 test('first paint borrows the exact virtual-copy thumbnail without closing it', () => {
   const begin = component.indexOf('    const small = thumbnail(current.imgid);');
   const end = component.indexOf('    const cameraPreviewFor = (entry:', begin);
-  const paint = new Function('thumbnail', 'current', 'detailed', 'canvas', 'setPaintSize', 'viewport', component.slice(begin, end));
+  const paint = new Function('thumbnail', 'current', 'detailed', 'canvas', 'setPaintSize', 'viewport', 'fitNoUpscale', 'devicePixelRatio', component.slice(begin, end));
   const calls = [];
   const bitmaps = new Map([[1, {width: 240, height: 160}], [2, {width: 160, height: 240}]]);
   const canvas = {current: {width: 0, height: 0, style: {}, getContext: () => ({drawImage: b => calls.push(b)})}};
-  paint(id => bitmaps.get(id), {imgid: 2}, false, canvas, () => {}, {current:{clientWidth:800,clientHeight:600}}, () => {});
+  paint(id => bitmaps.get(id), {imgid: 2}, false, canvas, () => {}, {current:{clientWidth:800,clientHeight:600}}, fitNoUpscale, 1);
   assert.deepEqual(calls, [bitmaps.get(2)]);
   assert.equal(canvas.current.height, 240);
-  assert.equal(canvas.current.style.height, "600px");
-  assert.equal(canvas.current.style.width, "400px");
+  // the thumbnail is shown at its own size, not stretched to the frame
+  assert.equal(canvas.current.style.height, "240px");
+  assert.equal(canvas.current.style.width, "160px");
+  // on a 2x screen, at half its pixel size in CSS pixels
+  paint(id => bitmaps.get(id), {imgid: 2}, false, canvas, () => {}, {current:{clientWidth:800,clientHeight:600}}, fitNoUpscale, 2);
+  assert.equal(canvas.current.style.height, "120px");
   paint(id => bitmaps.get(id), {imgid: 1}, true, canvas, () => {}, {current:null});
-  assert.equal(calls.length, 1, 'detail loading keeps the existing frame');
+  assert.equal(calls.length, 2, 'detail loading keeps the existing frame');
 });
 
 test('lightbox keeps a fixed 90% viewport frame across photos and zoom modes', () => {
@@ -117,6 +121,16 @@ test('lightbox keeps a fixed 90% viewport frame across photos and zoom modes', (
     assert.deepEqual(fitLightbox(1600, 900), frame, `${w}x${h} photo keeps the same frame`);
   }
   assert.deepEqual(fitLightbox(400, 300), {width:360, height:268}, 'a 16 px margin at least');
+});
+
+test('Fit never upscales: a preview smaller than the frame keeps its own pixels', () => {
+  // a large preview shrinks to fit
+  assert.equal(fitNoUpscale(1000, 500, 4000, 2000, 2), .25);
+  // a small one stays at one bitmap pixel per screen pixel (CSS scale 1/dpr), centered
+  assert.equal(fitNoUpscale(2000, 1000, 800, 400, 2), .5);
+  assert.equal(fitNoUpscale(2000, 1000, 800, 400, 1), 1);
+  // exactly the frame's size is not scaled
+  assert.equal(fitNoUpscale(1000, 500, 2000, 1000, 2), .5);
 });
 
 const sessionSource = readFileSync(new URL('../app/src/session.ts', import.meta.url), 'utf8');

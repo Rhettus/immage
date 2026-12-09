@@ -7,7 +7,8 @@ import type { CullDecision } from "./commands";
 import { decisionKey, exifSeconds } from "./cullModel";
 
 export type Pic = { imgid: number; path: string; version?: number; exif?: { datetime?: string; file_datetime?: string } };
-export type Size = { w: number; h: number };
+// `bw`: the width of the bitmap actually drawn, when it is smaller than `w` (a preview of a larger photo)
+export type Size = { w: number; h: number; bw?: number };
 export type LightboxView = "single" | "compare";
 
 // The photo's pixel size in the drawn bitmap's orientation and crop. Library dimensions
