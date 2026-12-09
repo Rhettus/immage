@@ -16,6 +16,7 @@ import { negativeProfileMemory } from './specs/negative-profile-memory.mjs';
 import { negativeSteps } from './specs/negative-steps.mjs';
 import { negativeRoll } from './specs/negative-roll.mjs';
 import { agxPresets } from './specs/agx-presets.mjs';
+import { resetAllProfile } from './specs/reset-all-profile.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { photoMarks } from './specs/photo-marks.mjs';
 import { startup, exposure, splash } from './specs/smoke.mjs';
@@ -176,6 +177,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'morfphoto-mirror': morfphotoMirror,
   'detail-group': detailGroup,
   'agx-presets': agxPresets,
+  'reset-all-profile': resetAllProfile,
   'color-profiles': colorProfiles,
   'mask-fold': maskFold,
   'mask-hidden-edit': maskHiddenEdit,

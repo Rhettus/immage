@@ -291,6 +291,8 @@ export const cases = {
     verification:'Linux ARM64, system WebKitGTK 2.54.2, Wayland DPR 2, maximized 1276x660 viewport, sample JPEG. Base run 2026-11-08T23-06-46.100Z_3890fc3_2fe8198f passed. Explicit default-replacement selection/cancel/persistence, Startup and Exposure also passed at maximized 1596x840 in run 2026-11-08T23-16-29.185Z_3c1857f_6d3f975a.',
     fixture:'RAW',
     limitation:'Run separately with a RAW fixture and a seeded synthetic AgX v8 preset. The profile menu omits AgX on JPEGs. Native file chooser remains manual; file decoding is covered by verify/agx-presets.py.'},
+  'reset-all-profile': {scope:'Reset all returns the photo\'s Profile to its default and the picture to the original, and Undo brings the chosen Profile back',commits:['44bf9faa'],fixture:'RAW',liveValidated:false,
+    limitation:'Written, not yet run live. Needs a RAW fixture: the Profile menu omits AgX on JPEGs.'},
   'lens-pick':{scope:'Lens Corrections > Lens: Auto shows the matched lens, the search box filters (12-32 keeps the 12-32mm lenses), choosing a fisheye changes the picture and Auto restores it',liveValidated:true,
     verification:'Linux, system WebKitGTK 2.54.2, Wayland, Panasonic raw P1030105.RW2; pass, run 2026-11-07T23-31-28.418Z_809a4a5_435ce7b1 (after fixing a clipped menu and a search box that was not focused).',
     limitation:'Needs a raw fixture from a camera in the lensfun database.'},
