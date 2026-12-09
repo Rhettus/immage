@@ -696,7 +696,7 @@ choice here (see [darktable modules](darktable.md)). Existing mask adjustments k
 unused tools and new masks take these choices.
 
 A third **Advanced modules** section configures hidden modules, per-module **Pin** buttons to keep modules always visible in Advanced mode, and **Workspace presets** (built-in All modules and Essentials plus named custom presets: Save as, Update, Rename, Delete). A photo that uses a hidden module still shows its card. See
-[Advanced mode](advanced-mode.md#hiding-modules).
+[Advanced mode](advanced-mode.md#hiding-pinning-and-workspace-presets).
 
 The Advanced modules section also has the **3D LUT folder**: where the LUT 3D
 card's file button opens and the only place it takes files from. A photo
