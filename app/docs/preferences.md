@@ -145,6 +145,9 @@ starts with default settings. To start with defaults on purpose, see
   only scrolls them and an edit can't change by accident.
 - **Scroll amount**: appears when scrolling adjusts sliders; sets how far each
   wheel click moves a slider as a percentage of its range.
+- **Right-click slow drag**: off by default; when on, holding the right mouse
+  button and dragging a slider moves it at a tenth of normal speed for fine
+  adjustments, as in darktable. Shift-drag always works as well.
 - **Open generated photos**: automatically opens HDR merges, panoramas, AI
   denoise results, positive exports and the first plugin result for editing.
 - **Generated positive format**: losslessly compressed DNG (16-bit float,
@@ -481,9 +484,9 @@ scale**; zoomed-in frames still use the full webview resolution.
   waiting for the decode. Up to three are decoded at once. Each holds its
   raw in memory, about 50 MB for a 24-megapixel photo. One by default.
   Reading ahead pauses while an export runs and while the computer is
-  short of memory. In the grid's F lightbox, the same count prepares
-  screen-sized previews one at a time in the last navigation direction.
-  Off disables speculative preview loading; 100% detail remains on demand.
+  short of memory. The grid's F lightbox reads further ahead on its own:
+  at least three screen-sized previews (more if this count is higher) and
+  twelve more into the preview cache; see Culling in the Library guide.
 - **Read ahead both ways**: as many photos behind the open one too, for
   stepping back, including previews in the grid lightbox. Off by default.
 - **Library workers**: how many library thumbnails, metadata tasks and
@@ -618,8 +621,10 @@ photo's starting point: they don't mark it as edited.
   data from: the **Lensfun database** (the default) or the **Embedded
   metadata** in the raw file. It is set after the preset, so it wins over a
   method the preset holds. If Lensfun has no lens for the photo, darktable's
-  own choice stays. It only applies when the photo's lens corrections are on,
-  and photos already edited keep their method.
+  own choice stays; if **Embedded metadata** is chosen for a raw without
+  embedded correction data, Immage falls back to **Lensfun database**. It only
+  applies when the photo's lens corrections are on, and photos already edited
+  keep their method.
 - **Exposure compensation** and **Amount**: brightens or darkens every new
   raw by an amount in EV, for a camera whose raws come out too dark or too
   light; +1 is common. Exposure in Basic still starts at 0 and adds to it,
@@ -690,11 +695,8 @@ beside each tool's name in the panels; its **Set as default** writes the
 choice here (see [darktable modules](darktable.md)). Existing mask adjustments keep their modules;
 unused tools and new masks take these choices.
 
-A third **Advanced modules** section chooses which darktable modules Advanced
-editing mode offers in Add module, the module search and the tone mapper switch,
-with a switch per module, a filter, Show all and Hide all per group, and
-**Essentials only**. A photo that uses a hidden module still shows its card. See
-[Advanced mode](advanced-mode.md#hiding-modules).
+A third **Advanced modules** section configures hidden modules, per-module **Pin** buttons to keep modules always visible in Advanced mode, and **Workspace presets** (built-in All modules and Essentials plus named custom presets: Save as, Update, Rename, Delete). A photo that uses a hidden module still shows its card. See
+[Advanced mode](advanced-mode.md#hiding-pinning-and-workspace-presets).
 
 The Advanced modules section also has the **3D LUT folder**: where the LUT 3D
 card's file button opens and the only place it takes files from. A photo
@@ -729,6 +731,35 @@ Opening the original still requires the share. Use **Rescan library now** to
 start a full scan on the NAS and expand **NAS activity** for catalog counts and
 scan progress. The Immage Accelerator credit appears at the bottom of this tab. See
 [Immage Accelerator](immage-accelerator.md) for setup and fallback behavior.
+
+## Tethering
+
+**Experimental tethering** is off by default. Enable it to show the camera
+icon on the right rail. Turning off experimental tethering keeps any saved
+pairing available for later. Create and resume shooting sessions from the
+Tethering panel on the right rail.
+[Tethering guide](tethering.md)
+
+The **OM SYSTEM** card configures the connection and Wi-Fi pairing for the OM-1
+Mark II:
+
+- **Connection:** Choose **Wi-Fi** (supported on all platforms) or **USB**
+  (currently supported on macOS). With **USB** selected on macOS, connect the
+  camera over USB with **USB Mode** set to **PC Remote** (**PC Remote
+  (RAW/Control)** / Tether); no Wi-Fi pairing is needed.
+- **Pair over USB (macOS):** When setting up Wi-Fi, connect the camera over USB
+  in **PC Remote (RAW/Control)** mode to check its four Wi-Fi pairing slots
+  without needing OM Capture. Pick a computer name (up to 15 bytes) and pair
+  into an empty slot, or replace or clear an existing slot with confirmation.
+  Pairing writes a generated identity to the camera and fills in the paired
+  computer name and PTP/IP GUID automatically; unplug USB, switch the camera to
+  Wi-Fi PC Connection, select that slot, enter the camera’s local IPv4 address,
+  and click **Save pairing** (or **Use for this session**).
+- **Manual entry (Linux, Windows, or existing pairings):** For Wi-Fi, enter the
+  camera’s local IPv4 address, paired computer name, and PTP/IP GUID here.
+  **Save pairing** stores them in the system keychain, **Use for this session**
+  applies the entered values until Immage quits, and **Forget pairing** clears
+  the saved and active values.
 
 ## Immich
 

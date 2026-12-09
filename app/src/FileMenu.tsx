@@ -50,8 +50,10 @@ export function useMenuClose(onClose: () => void) {
 // Delete, for rejected photos only; for Immich results, the photo or the
 // whole search in Immich's web app. any click elsewhere, a scroll or Escape
 // closes it
-export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
+export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
                     onRemoveCopies, onMergeHdr, onMergePano, onDenoise, denoiseBusy, onDelete, onEditIn, onSetUpPlugins, onShowInLibrary, onClose }: {
+  // an Auto Cull under review: the verdict of the photos, each entry only when it would change something
+  cull?: { keep?: () => void; reject?: () => void; best?: () => void; undo?: () => void; remove?: () => void; move?: () => void; pickUp?: () => void } | null;
   onSimilar?: () => void;
   onKeywords?: () => void;
   onRename?: () => void;
@@ -95,6 +97,17 @@ export function FileMenu({ onSimilar, onKeywords, onMoveTo, onRename, rate, capt
   const flip = left + 230 + 230 > window.innerWidth;
   return (
     <div ref={ref} className={`context-menu${flip ? " flip" : ""}`} style={{ left, top }}>
+      {cull && (cull.keep || cull.reject || cull.best || cull.undo || cull.move) && <>
+        {cull.keep && <button onClick={() => { onClose(); cull.keep!(); }}>{t("cull.menu.keep")}</button>}
+        {cull.reject && <button onClick={() => { onClose(); cull.reject!(); }}>{t("cull.menu.reject")}</button>}
+        {cull.best && <button onClick={() => { onClose(); cull.best!(); }}>{t("cull.menu.best")}</button>}
+        {cull.undo && <button onClick={() => { onClose(); cull.undo!(); }}>{t("cull.menu.undo")}</button>}
+        {(cull.remove || cull.move || cull.pickUp) && <div className="menu-sep" />}
+        {cull.remove && <button onClick={() => { onClose(); cull.remove!(); }}>{t("cull.menu.remove")}</button>}
+        {cull.move && <button onClick={() => { onClose(); cull.move!(); }}>{t("cull.menu.moveTo")}</button>}
+        {cull.pickUp && <button onClick={() => { onClose(); cull.pickUp!(); }}>{t("cull.menu.pickUp")}</button>}
+        <div className="menu-sep" />
+      </>}
       {onSimilar && <button onClick={() => { onClose(); onSimilar(); }}>{t("library.menu.similar")}</button>}
       {(rate || onKeywords) && <>
         {rate && <>

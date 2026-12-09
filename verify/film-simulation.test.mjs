@@ -10,10 +10,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire, registerHooks } from "node:module";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withNodeLocales } from "./vite-locales.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(new URL("../app/package.json", import.meta.url));
@@ -23,7 +24,7 @@ registerHooks({
   load(url, ctx, next) {
     if (!url.startsWith("file:") || !/\.tsx?$/.test(url)) return next(url, ctx);
     const path = fileURLToPath(url);
-    return { format: "module", source: transformSync(path, readFileSync(path, "utf8"), { jsx: { runtime: "automatic" } }).code,
+    return { format: "module", source: transformSync(path, withNodeLocales(url, readFileSync(path, "utf8")), { jsx: { runtime: "automatic" } }).code,
              shortCircuit: true };
   },
   resolve(spec, ctx, next) {
@@ -45,9 +46,12 @@ globalThis.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()),
 globalThis.cancelAnimationFrame = clearTimeout;
 const { Session } = await import("../app/src/session.ts");
 const { SF_CHOICES } = await import("../app/src/manifest.ts");
-const { filmChanges, presetValues, SF_PRESETS, stockHash } = await import("../app/src/spektrafilm.ts");
+const { filmChanges, filmPackValues, presetValues, SF_PACK_FIELDS, SF_PRESETS, stockHash } = await import("../app/src/spektrafilm.ts");
+const { makeClip } = await import("../app/src/CopySettings.tsx");
+const { applyClip } = await import("../app/src/batchPaste.ts");
 const { startEngine, stopEngine, request, requestTagged, invoke } = await import("./shim.mjs");
 
+const binary = process.env.IMMAGE_FILM_ENGINE ?? join(root, "build/bin/darktable-engine");
 const view = () => ({ width: 128, height: 128 });
 const differs = (a, b) => {
   let sum = 0;
@@ -73,7 +77,7 @@ async function ensurePack() {
 
 test("film simulation: stocks, on and back, and Export to Library", { timeout: 600000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "immage-film-"));
-  startEngine(join(root, "build/bin/darktable-engine"), join(dir, "runtime"));
+  startEngine(binary, join(dir, "runtime"));
   try {
     const stocks = await ensurePack();
     if (!stocks) { t.skip("no spektrafilm data pack, and it could not be downloaded"); return; }
@@ -165,6 +169,113 @@ test("film simulation: stocks, on and back, and Export to Library", { timeout: 6
     await request({ cmd: "open", path: out });
     const pos = (await request({ cmd: "get", modules: { spektrafilm: [], agx: [], sigmoid: [] } })).modules;
     assert.ok(!pos.spektrafilm.enabled && !pos.agx.enabled && !pos.sigmoid.enabled, "the positive starts neutral");
+  } finally {
+    await stopEngine();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const installedPack = process.env.IMMAGE_FILM_PACK;
+test("film copy, preset and missing-pack fallback preserve native pack identity", {
+  skip: installedPack ? false : "set IMMAGE_FILM_PACK to an installed data pack",
+  timeout: 60000,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "immage-film-identity-"));
+  const data = join(dir, "data");
+  const packA = join(data, "darktable", "spektrafilm");
+  const idA = 0xa1234567, idB = 0xfedc3210;
+  const packB = join(packA, "packs", idB.toString(16));
+  const install = (dest, identity) => {
+    mkdirSync(dest, { recursive: true });
+    for (const name of ["pack.json", "profiles", "spectra_lut.f32"]) cpSync(join(installedPack, name), join(dest, name), { recursive: true });
+    const manifest = join(dest, "pack.json");
+    const pack = JSON.parse(readFileSync(manifest, "utf8"));
+    writeFileSync(manifest, JSON.stringify({ ...pack, pack_hash: identity.toString(16) }));
+  };
+  const photo = (name) => {
+    const path = join(dir, `${name}.pfm`);
+    const w = 96, h = 64;
+    const pixels = Buffer.alloc(w * h * 12);
+    for (let i = 0; i < w * h * 3; i++) pixels.writeFloatLE(0.2, i * 4);
+    writeFileSync(path, Buffer.concat([Buffer.from(`PF\n${w} ${h}\n-1.0\n`), pixels]));
+    return path;
+  };
+  const start = () => startEngine(binary, join(dir, "runtime"), null, { env: { XDG_DATA_HOME: data } });
+  const open = async (path) => {
+    const s = await Session.open(path, null, view, () => {}, () => {}, true);
+    await s.settled();
+    s.endBaseline();
+    return s;
+  };
+  const native = async () => (await request({ cmd: "get", modules: { spektrafilm: SF_PACK_FIELDS } })).modules.spektrafilm.params;
+  const stocks = async () => request({ cmd: "spektra_stocks" });
+  const clip = (s) => makeClip(new Set(["film"]), s.values, undefined, []);
+  const set = (s, values, explicit = false) => s.setMany(Object.entries(values), false, undefined, explicit);
+  try {
+    install(packA, idA);
+    install(packB, idB);
+    const removedProfile = "kodak_portra_400";
+    rmSync(join(packB, "profiles", `${removedProfile}.json`));
+    start();
+
+    let s = await open(photo("converted"));
+    set(s, { sf_on: 1 });
+    await s.settled();
+    await s.refreshFilmPackIdentity();
+    const identityA = await native();
+    assert.equal(identityA.pack_hash, idA, "ordinary conversion binds the default pack");
+    assert.equal(clip(s).values.sf_pack_hash, idA);
+    const identityB = { ...identityA, pack_hash: idB, upsampling_hash: identityA.lut_hash };
+    set(s, filmPackValues(identityB), true);
+    await s.settled();
+    assert.equal((await stocks()).pack.dir, packB);
+    assert.equal((await stocks()).stocks.some((stock) => stock.stock === removedProfile), false);
+    set(s, { sf_exposure_ev: 0.5, sf_film_hash: stockHash("kodak_gold_200") });
+    await s.settled();
+    assert.deepEqual(await native(), identityB, "stock and slider edits keep all identity fields");
+    const fromB = clip(s);
+    assert.equal(fromB.values.sf_upsampling_hash, identityB.upsampling_hash);
+    await s.close();
+
+    const target = photo("target");
+    s = await open(target);
+    applyClip(s, fromB);
+    await s.settled();
+    assert.deepEqual(await native(), identityB);
+    assert.equal((await stocks()).pack.dir, packB, "copy uses the source pack");
+    await s.close();
+
+    s = await open(target);
+    assert.equal(s.values.sf_pack_hash, idB, "reopening preserves the pack in the editor");
+    const preset = SF_PRESETS.find((item) => item.name === "film|portrait");
+    set(s, Object.fromEntries(presetValues(preset)), true);
+    await s.settled();
+    const unbound = { lut_hash: 0, pack_hash: 0, upsampling_hash: 0 };
+    assert.deepEqual(await native(), unbound, "a shipped preset resets pack and table identity");
+    assert.equal((await stocks()).pack.dir, packA, "a shipped preset uses the default pack");
+    const legacy = clip(s);
+    await s.close();
+
+    s = await open(photo("legacy-target"));
+    applyClip(s, legacy);
+    await s.settled();
+    assert.deepEqual(await native(), unbound, "copying an unbound edit does not stamp the destination");
+    await s.close();
+
+    const fallback = photo("fallback");
+    s = await open(fallback);
+    applyClip(s, fromB);
+    await s.settled();
+    await s.close();
+    await stopEngine();
+    renameSync(packB, join(dir, "missing-pack"));
+    start();
+    s = await open(fallback);
+    assert.equal((await stocks()).pack.dir, packA, "missing original uses available substitute");
+    set(s, { sf_exposure_ev: 0.8 });
+    await s.settled();
+    assert.deepEqual(await native(), identityB, "fallback does not replace recorded identity");
+    await s.close();
   } finally {
     await stopEngine();
     rmSync(dir, { recursive: true, force: true });

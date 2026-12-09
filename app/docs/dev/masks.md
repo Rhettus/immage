@@ -250,7 +250,12 @@ Two modules stay where darktable normally runs them, ahead of the anchor:
 - **denoise (profiled)**, because its noise profile describes the camera's
   data at that point and not the data after exposure and color calibration
 - **haze removal**, because after the anchor its ambient light estimate goes
-  negative and a positive strength has nothing to remove
+  negative and a positive strength has nothing to remove. On a converted
+  negative that position is the film, before negadoctor inverts it, so while
+  negadoctor is on the masks' haze removal instances run after the anchor,
+  on the print, where the estimate holds. `masks_place_haze` (masks.c) moves
+  them across from `session_changed` and on open, in pipe order, and back
+  after the base instance when the conversion is turned off
 
 Modules that already run after the anchor, such as local contrast, stay
 where they are.

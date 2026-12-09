@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import { commands } from "./commands";
+import type { CustomHslColor } from "./bindings";
 import type { Session } from "./session";
 import { agxRuns, controlById, isColorBalanceProfile, profileSelection, TM_AGX, type Values } from "./manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "./autoTone";
@@ -8,17 +9,23 @@ import { DEFAULT_TRANSITION, parseZones } from "./zones";
 
 export type PasteDefaults = {
   profile: number; compensation: number; auto: boolean; lensMethod?: number;
-  preset: { values: Values; rawOnly?: boolean; nonRaw?: boolean } | null;
+  preset: { values: Values; customHsl?: CustomHslColor[]; rawOnly?: boolean; nonRaw?: boolean } | null;
 };
 // Controls that only apply to a scene-referred tone mapper (AgX/Sigmoid)
 const TM_ONLY_IDS = new Set(["tm_mode", "agx_black", "agx_white", "whites_brilliance"]);
 
 // Strip tone-mapper-only controls and AgX profiles when targeting a display-referred
-// (already tone-mapped) photo so presets and paste never enable a tone mapper on LDR files.
-export function filterValuesForPhoto(values: Values, toneMappable: boolean): Values {
-  if (toneMappable) return values;
-  return Object.fromEntries(Object.entries(values).filter(([id, v]) =>
-    !TM_ONLY_IDS.has(id) && (id !== "profile" || v === 0 || isColorBalanceProfile(v))));
+// (already tone-mapped) photo so presets and paste never enable a tone mapper on LDR files,
+// and fall back from Embedded metadata to Lensfun when the photo has no embedded data.
+export function filterValuesForPhoto(values: Values, toneMappable: boolean, lensEmbedded = true): Values {
+  if (toneMappable && (lensEmbedded || values.lens_method !== 0)) return values;
+  const out: Values = {};
+  for (const [id, v] of Object.entries(values)) {
+    if (!toneMappable && (TM_ONLY_IDS.has(id) || (id === "profile" && v !== 0 && !isColorBalanceProfile(v))))
+      continue;
+    out[id] = id === "lens_method" && v === 0 && !lensEmbedded ? 1 : v;
+  }
+  return out;
 }
 
 // the new-photos preset is a raw's starting point. a JPEG, TIFF or other
@@ -38,13 +45,16 @@ export function newPhotoPresetValues(values: Values, raw: boolean, nonRaw: boole
 
 // Preferences' lens correction method for a new raw whose lens corrections
 // are on, written so the engine renders it. Lensfun is left to darktable's
-// default when the database has no lens for the photo. null: nothing to set
+// default when the database has no lens for the photo, and Embedded metadata
+// falls back to Lensfun when the raw carries no embedded correction data.
+// null: nothing to set
 export function newPhotoLensMethod(s: Session, method: number | undefined): number | null {
   if (method === undefined) return null;
   if (!s.raw || s.values.lens_profile !== 1) return null;
+  // a raw without embedded data renders Lensfun by default; only override if a
+  // preset forced another method
+  if (!s.lensEmbedded) return s.values.lens_method === 1 ? null : 1;
   if (method === 1 && !s.lensfunKnown) return null;
-  // a raw without embedded data already renders Lensfun: no step to add
-  if (method === 1 && !s.lensEmbedded) return null;
   return method;
 }
 
@@ -66,6 +76,10 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
     Object.assign(values, profileSelection(defaults.profile, s.toneMappable));
   if (Object.keys(values).length) {
     s.setMany(Object.entries(values));
+    await s.settled();
+  }
+  if (defaults.preset?.customHsl?.length && (s.raw || !defaults.preset.rawOnly) && (s.raw || defaults.preset.nonRaw)) {
+    s.setCustomHsl(structuredClone(defaults.preset.customHsl), null);
     await s.settled();
   }
   const lens = newPhotoLensMethod(s, defaults.lensMethod);

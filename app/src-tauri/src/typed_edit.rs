@@ -30,6 +30,30 @@ pub struct MaskInfo {
     // the combined masks this one is a member of
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_in: Option<Vec<String>>,
+    // custom picked HSL color adjustments attached to this mask
+    #[serde(rename = "customHsl", default)]
+    pub custom_hsl: Vec<CustomHslColor>,
+}
+
+// one custom-picked HSL color adjustment (global or attached to a mask)
+#[derive(Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomHslColor {
+    pub id: i64,
+    pub ucs_hue: Number,
+    pub fulcrum: Number,
+    pub hue: Number,
+    pub saturation: Number,
+    pub lightness: Number,
+    pub uniformity: Number,
+    pub hidden: bool,
+    pub range: Value,
+}
+
+// `hsl_custom`'s reply
+#[derive(Serialize, Deserialize, Type)]
+pub struct HslCustomReply {
+    pub colors: Vec<CustomHslColor>,
 }
 
 #[derive(Serialize, Deserialize, Type)]
@@ -202,6 +226,7 @@ pub struct CheckerReply {
     pub centers: Option<Vec<Number>>,
     pub report: Option<Vec<Number>>,
     pub fields: Option<BTreeMap<String, Number>>,
+    pub normalization_unavailable: Option<String>,
 }
 
 // `colormapping_acquire`: the clusters found. mean and var are a, b pairs
@@ -381,6 +406,8 @@ pub struct FilmPack {
 pub struct FilmStocks {
     pub pack: Option<FilmPack>,
     pub stocks: Vec<FilmStock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shipped_presets: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Type, Clone, Copy)]
@@ -401,6 +428,8 @@ pub struct FilmFetch {
     pub progress: Number,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available_version: Option<String>,
 }
 
 // `module_schema`'s reply: what darktable's introspection says of a module

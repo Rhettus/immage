@@ -41,7 +41,19 @@ if (typeof document !== "undefined") {
 }
 export const t = createTranslator(language, catalogs);
 // Use these for localized display only; protocol values, paths and saved numbers stay unchanged.
-export const formatNumber = (value: number, options?: Intl.NumberFormatOptions) =>
-  new Intl.NumberFormat(language, options).format(value);
-export const formatDate = (value: Date | number, options?: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(language, options).format(value);
+// the formatters are kept: building an Intl formatter costs far more than using one, and the review's headers
+// format a number or a date for every band on every render
+const numberFormats = new Map<string, Intl.NumberFormat>();
+export const formatNumber = (value: number, options?: Intl.NumberFormatOptions) => {
+  const key = options ? JSON.stringify(options) : "";
+  let f = numberFormats.get(key);
+  if (!f) numberFormats.set(key, f = new Intl.NumberFormat(language, options));
+  return f.format(value);
+};
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+export const formatDate = (value: Date | number, options?: Intl.DateTimeFormatOptions) => {
+  const key = options ? JSON.stringify(options) : "";
+  let f = dateFormats.get(key);
+  if (!f) dateFormats.set(key, f = new Intl.DateTimeFormat(language, options));
+  return f.format(value);
+};

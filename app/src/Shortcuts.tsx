@@ -74,6 +74,7 @@ const GROUPS: ShortcutGroup[] = [
 ["Double-click", t("dialogs.shortcuts.adjustments.entry2")],
 ["Double-click", t("dialogs.shortcuts.adjustments.entry3")],
 ["⇧-drag", t("dialogs.shortcuts.adjustments.entry4")],
+["Right-drag", t("dialogs.shortcuts.adjustments.rightdrag")],
 ["Scroll", t("dialogs.shortcuts.adjustments.entry5")],
 ["⌥-click", t("dialogs.shortcuts.adjustments.entry6")],
     ],
@@ -175,7 +176,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const filtered = useMemo(() => filterShortcutGroups(GROUPS, query), [query]);
 
   return (
-    <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-backdrop shortcuts-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal shortcuts" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
         <div className="modal-head"><h2 id="shortcuts-title">{t("dialogs.shortcuts.title")}</h2></div>
         <div className="shortcuts-search">

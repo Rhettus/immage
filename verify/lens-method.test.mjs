@@ -96,3 +96,39 @@ test('the New Photos lens method defaults to Lensfun until one is chosen', async
   assert.equal(D.loadNewPhotosLensMethod(), D.LENS_METHOD_LENSFUN);
   assert.ok(settings);
 });
+
+const { filterValuesForPhoto, newPhotoLensMethod } = await import('../app/src/pasteDefaults.ts');
+const fakeSession = (overrides = {}) => ({
+  raw: true,
+  lensEmbedded: false,
+  lensfunKnown: true,
+  values: { lens_profile: 1, lens_method: 1 },
+  ...overrides,
+});
+
+test('newPhotoLensMethod falls back to Lensfun when Embedded is preferred for a raw without embedded data', () => {
+  // already renders Lensfun: no step to add
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: false }), 0), null);
+  // a preset forced Embedded onto a raw without embedded data: switch back to Lensfun
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: false, values: { lens_profile: 1, lens_method: 0 } }), 0), 1);
+  // same when Lensfun is preferred and a preset forced Embedded
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: false, values: { lens_profile: 1, lens_method: 0 } }), 1), 1);
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: false }), 1), null);
+});
+
+test('newPhotoLensMethod respects Embedded and Lensfun choices when the raw has embedded data', () => {
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: true, lensfunKnown: true }), 0), 0);
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: true, lensfunKnown: false }), 0), 0);
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: true, lensfunKnown: true }), 1), 1);
+  // Lensfun preferred but database has no profile: leave darktable on embedded
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: true, lensfunKnown: false }), 1), null);
+  // non-raw or lens corrections off: do nothing
+  assert.equal(newPhotoLensMethod(fakeSession({ raw: false, lensEmbedded: true }), 0), null);
+  assert.equal(newPhotoLensMethod(fakeSession({ lensEmbedded: true, values: { lens_profile: 0, lens_method: 1 } }), 0), null);
+});
+
+test('filterValuesForPhoto falls back from Embedded to Lensfun when the target has no embedded data', () => {
+  assert.deepEqual(filterValuesForPhoto({ lens_profile: 1, lens_method: 0 }, true, false), { lens_profile: 1, lens_method: 1 });
+  assert.deepEqual(filterValuesForPhoto({ lens_profile: 1, lens_method: 0 }, true, true), { lens_profile: 1, lens_method: 0 });
+  assert.deepEqual(filterValuesForPhoto({ lens_profile: 1, lens_method: 2 }, true, false), { lens_profile: 1, lens_method: 2 });
+});

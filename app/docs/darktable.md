@@ -7,9 +7,9 @@ can then be edited with darktable’s modules.
 ## Compatibility
 
 **If you already edit in a stable darktable, try Immage on test images
-first.** Immage is built from darktable's development branch (5.7 at
-present), not from a stable release, so its modules can be newer than
-yours. Once Immage saves an edit, the photo's XMP sidecar may hold module
+first.** Immage 0.50.0 uses darktable development revision `b06f8befde`,
+from the 5.7 development cycle leading to darktable 5.8. Its modules can
+be newer than yours. Once Immage saves an edit, the photo's XMP sidecar may hold module
 versions that a stable darktable cannot read: it then warns of a version
 mismatch and leaves those modules out, or resets them to their defaults,
 so the photo looks different there. Masks are saved in the format of
@@ -117,7 +117,7 @@ the window, and scroll if the available height is too small for all options.
 | **Heal and Clone** | retouch (`retouch`) |
 | **HDR Merge** | darktable's HDR merge (lighttable's "create HDR"), with its auto-alignment, into a float DNG |
 | **Panorama Merge** | no darktable module: OpenCV stitches RAW and non-RAW photos rendered by darktable into a float DNG |
-| **Negative** | input color profile (`colorin`) for Input Profile and Working Profile; negadoctor (`negadoctor`); a converted negative switches off color calibration, exposure, the tone equalizer, haze removal and the tone mapper, and runs Contrast and Saturation on color balance rgb, Highlights and Shadows on shadows and highlights |
+| **Negative** | input color profile (`colorin`) for Input Profile and Working Profile; negadoctor (`negadoctor`); a converted negative switches off color calibration, exposure, the tone equalizer, haze removal and the tone mapper, and runs Contrast and Saturation on color balance rgb, Highlights and Shadows on shadows and highlights; the Adjust step's Temp and Tint, Dehaze and Whites are color calibration, haze removal and color balance rgb instances after negadoctor, and a mask's Dehaze moves after negadoctor too |
 | **Film Simulation** | spektrafilm (`spektrafilm`), with its film and paper data downloaded into darktable's data folder; it switches off the tone mapper (AgX, sigmoid, filmic, base curve) and runs Contrast and Saturation on color balance rgb, Blacks on exposure |
 | **Looks** | darktable styles, applied as extra module instances |
 | **Export** borders | framing (`borders`), added at export only |

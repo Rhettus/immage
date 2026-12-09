@@ -352,7 +352,7 @@ fn scan(dir: &Path) -> Vec<Entry> {
 // read. asked of that disk alone: sysinfo's list of disks asks every
 // network share too, and one whose server has gone away never answers
 #[cfg(unix)]
-fn free_space(dir: &Path) -> Option<u64> {
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -361,7 +361,7 @@ fn free_space(dir: &Path) -> Option<u64> {
 }
 
 #[cfg(windows)]
-fn free_space(dir: &Path) -> Option<u64> {
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
     use windows::core::HSTRING;
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let mut free = 0u64;
@@ -371,7 +371,7 @@ fn free_space(dir: &Path) -> Option<u64> {
 
 // darktable's sidecar for a version of a photo: IMG_1.CR3.xmp, and for
 // version 2 IMG_1_02.CR3.xmp (dt_image_path_append_version_no_db())
-fn sidecar(photo: &Path, version: i64) -> PathBuf {
+pub(crate) fn sidecar(photo: &Path, version: i64) -> PathBuf {
     let mut s = photo.as_os_str().to_os_string();
     if version > 0 {
         let name = photo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -404,7 +404,7 @@ fn stamps_now(photo: &Path, version: i64) -> Option<(String, String)> {
 fn named(photo: &Path, version: i64, size: u32, (file, side): (String, String)) -> String {
     let mut h = Sha256::new();
     h.update(photo.to_string_lossy().as_bytes());
-    h.update(format!("\0{version}\0{file}\0{side}\0{size}"));
+    h.update(format!("\0{version}\0{file}\0{side}\0{size}\0srgb"));
     format!("{}.jpg", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
@@ -677,7 +677,7 @@ pub fn refresh(listed: &Mutex<Listed>, photo: &Path, version: i64, size: u32) ->
 pub fn known_name(photo: &Path, version: i64, size: u32) -> String {
     let mut h = Sha256::new();
     h.update(photo.to_string_lossy().as_bytes());
-    h.update(format!("\0{version}\0{size}"));
+    h.update(format!("\0{version}\0{size}\0srgb"));
     format!("{}.last", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 

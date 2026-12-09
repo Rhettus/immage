@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { type ClipShow, DEFAULT_SCOPE, HARMONIES, HARMONY_WIDTHS, type Histogram, type ScopeMode, type ScopeSettings, type VecSpace, clipColor, drawScope } from "./histogram";
+import { type ClipMode, type ClipShow, DEFAULT_SCOPE, HARMONIES, HARMONY_WIDTHS, type Histogram, type ScopeMode, type ScopeSettings, type VecSpace, clipColor, drawScope } from "./histogram";
 import { type Control, controlById } from "./manifest";
 import { type Exif } from "./library";
 import { Snapshot } from "./uiUpdates";
@@ -11,8 +11,9 @@ import { useDismiss } from "./MasksPanel";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useThemes } from "./themes";
 import { settings } from "./settings";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SecondaryClickGuard } from "./secondaryClick";
 
 // Lightroom's histogram regions, left to right, and how far a drag across
 // the whole histogram moves each
@@ -60,6 +61,23 @@ export function HistogramView({ histograms, values, disabled, exif, neutral, onC
   }, []);
   useEffect(() => { if (ref.current) perf.time("pixels.scopeDraw", () => drawScope(ref.current!, h, scope)); }, [h, scope, size, themeRevision]);
   const tones = scope.mode === "histogram";
+  const [clipMenu, setClipMenu] = useState<"low" | "high" | null>(null);
+  const clipControls = useRef<HTMLDivElement>(null);
+  const clipTrigger = useRef<HTMLButtonElement>(null);
+  const clipClickGuard = useRef(new SecondaryClickGuard());
+  const clipMenuOpen = tones && !disabled && clipMenu !== null;
+  useDismiss(clipMenuOpen, () => setClipMenu(null), clipControls, false);
+  const openClipMenu = (end: "low" | "high", trigger: HTMLButtonElement) => {
+    clipTrigger.current = trigger;
+    setClipMenu(end);
+  };
+  const closeClipMenu = () => {
+    setClipMenu(null);
+    clipTrigger.current?.focus();
+  };
+  useEffect(() => {
+    if (!tones || disabled) setClipMenu(null);
+  }, [tones, disabled]);
   const turning = (scope.mode === "vectorscope" || scope.mode === "split")
     && scope.space === "ryb" && scope.harmony > 0;
   const [zone, setZone] = useState<number | null>(null);
@@ -140,18 +158,65 @@ export function HistogramView({ histograms, values, disabled, exif, neutral, onC
             ? <span className="hist-label">{c.label} <b>{c.format(values[z.id] ?? 0)}</b></span>
             : exif && exposureLine(exif).map((t) => <span key={t}>{t}</span>)}
       </div>
-      {tones && (["low", "high"] as const).map((end) => {
-        // lit in the color of the channels clipping there, as Lightroom's
-        const color = clipColor(h, end);
-        const share = end === "low" ? h?.shadowsClipped : h?.highlightsClipped;
-        return (
-          <button key={end} className={`clip clip-${end}${clip[end] ? " on" : ""}`} disabled={disabled}
-                  style={color ? { "--clip": color } as React.CSSProperties : undefined}
-                  title={t("fields.scope.clippingHint", { stats: h ? t("fields.scope.clippingStats", { percent: ((share ?? 0) * 100).toFixed(2), color: t(end === "low" ? "fields.scope.black" : "fields.scope.white") }) : "", action: t(clip[end] ? "fields.scope.hide" : "fields.scope.show"), what: t(end === "low" ? "fields.scope.shadows" : "fields.scope.highlights") })}
-                  onClick={() => onClip(end)}
-                  onPointerEnter={() => onClipPeek(end)} onPointerLeave={() => onClipPeek(null)} />
-        );
-      })}
+      {tones && <div ref={clipControls}>
+        {(["low", "high"] as const).map((end) => {
+          const color = clipColor(h, end, scope.clipMode);
+          const share = scope.clipMode === "luminance"
+            ? (end === "low" ? h?.luminanceShadowsClipped : h?.luminanceHighlightsClipped)
+            : (end === "low" ? h?.shadowsClipped : h?.highlightsClipped);
+          const hint = t("fields.scope.clippingHint", {
+            stats: share === undefined ? "" : t("fields.scope.clippingStats", {
+              percent: formatNumber(share * 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+              color: t(end === "low" ? "fields.scope.black" : "fields.scope.white"),
+            }),
+            action: t(clip[end] ? "fields.scope.hide" : "fields.scope.show"),
+            what: t(end === "low" ? "fields.scope.shadows" : "fields.scope.highlights"),
+          });
+          return (
+            <button key={end} className={`clip clip-${end}${clip[end] ? " on" : ""}`} disabled={disabled}
+                    style={color ? { "--clip": color } as React.CSSProperties : undefined}
+                    title={hint} aria-label={hint} aria-pressed={clip[end]}
+                    aria-expanded={clipMenuOpen && clipMenu === end}
+                    onPointerDown={(event) => { clipClickGuard.current.pointerDown(event.button); }}
+                    onClick={(event) => {
+                      if (clipClickGuard.current.click(event.detail)) return;
+                      setClipMenu(null);
+                      onClip(end);
+                    }}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      clipClickGuard.current.contextMenu(event.button);
+                      openClipMenu(end, event.currentTarget);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.code === "Enter" || event.code === "Space") clipClickGuard.current.pointerDown(0);
+                      if (event.code !== "ContextMenu" && !(event.shiftKey && event.code === "F10")) return;
+                      event.preventDefault();
+                      openClipMenu(end, event.currentTarget);
+                    }}
+                    onPointerEnter={() => onClipPeek(end)} onPointerLeave={() => onClipPeek(null)} />
+          );
+        })}
+        {clipMenuOpen && (
+          <div className={`tile-menu clip-menu clip-menu-${clipMenu}`} role="group"
+               aria-label={t("fields.scope.clippingMode")}
+               onKeyDown={(event) => {
+                 if (event.key !== "Escape") return;
+                 event.stopPropagation();
+                 closeClipMenu();
+               }}>
+            {(["rgb", "luminance"] satisfies ClipMode[]).map((mode) => (
+              <button key={mode} aria-pressed={mode === scope.clipMode} autoFocus={mode === scope.clipMode}
+                      onClick={() => {
+                        setScope({ clipMode: mode });
+                        closeClipMenu();
+                      }}>
+                {t(mode === "rgb" ? "fields.scope.clippingRgb" : "fields.scope.clippingLuminance")}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>}
     </div>
   );
 }

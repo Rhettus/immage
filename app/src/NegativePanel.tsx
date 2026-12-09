@@ -9,12 +9,14 @@
 // ones after the border locked until it is picked. Export to Library and
 // turning the conversion off are its last step, `footer` (PositiveFooter.tsx)
 import { useEffect, useState } from "react";
-import { Pipette } from "lucide-react";
+import { Crop, Film, Pipette, WandSparkles } from "lucide-react";
 import { GuidedSteps, useStepOpen, type Step } from "./GuidedSteps";
 import { FILM_BW } from "./negadoctor";
 import { colorProfiles, type ColorProfiles } from "./session";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { choiceShows, controlById } from "./manifest";
+import { nameDefaultProfile, negativeProfiles } from "./negProfiles";
 
 export type NegPick = "border" | "area" | "dmax" | "offset" | "black" | "exposure" | "shadows" | "highlights";
 
@@ -33,16 +35,33 @@ export function negAdvancedIds(values: Record<string, number>): string[] {
           ...["r", "g", "b"].map((c) => `neg_wbh_${c}`)];
 }
 
-export function NegativePanel({ photo, values, disabled, converted, picking, busy, hasArea, note, renderControl,
-                                onPick, onResetColor, fineColorChanged, footer }: {
-  fineColorChanged: boolean; footer: React.ReactNode;
-  photo: object | null; values: Record<string, number>; disabled: boolean; converted: boolean;
+// Basic's own controls, shared with it: Contrast, Saturation, Vibrance and
+// Highlights/Shadows already run after negadoctor (NEG_CHOICES); Whites and
+// Dehaze are the Negative's own (neg_whites, neg_dehaze), as Basic's Whites
+// has no tone mapper to drive and its Dehaze works on the film
+const TONE_IDS = ["highlights", "shadows", "neg_whites"];
+const PRESENCE_IDS = ["contrast", "neg_dehaze", "saturation", "vibrance"];
+
+export function NegativePanel({ photo, raw, values, disabled, converted, picking, busy, hasArea, note, renderControl,
+                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls, embedded, rollCount, onCalibrateRoll }: {
+  fineColorChanged: boolean; onCrop: () => void; onWbAuto: () => void; onWbPick: () => void; wbPicking: boolean; cropping: boolean; footer: React.ReactNode;
+  rollControls?: React.ReactNode;
+  // photos selected in the filmstrip, and the roll calibration over them (rollAuto.ts)
+  rollCount: number; onCalibrateRoll: () => void;
+  embedded?: boolean;
+  photo: object | null; raw: boolean; values: Record<string, number>; disabled: boolean; converted: boolean;
   picking: NegPick | null; busy: boolean; hasArea: boolean; note: string | null;
   renderControl: (id: string, options?: [string, number][]) => React.ReactNode;
   onPick: (kind: NegPick | null) => void;
   onResetColor: () => void;
 }) {
   const [stepOpen, setStepOpen] = useStepOpen("negative");
+  // Calibrate roll stays in view, greyed until the open photo is converted
+  // and other frames are selected; hover or a click says which is missing
+  const rollMissing = !converted ? t("app.negative.calibrateRollNeedsBorder")
+    : rollCount < 2 ? t("app.negative.calibrateRollNeedsFrames") : null;
+  const [rollTip, setRollTip] = useState(false);
+  useEffect(() => { if (!rollMissing) setRollTip(false); }, [rollMissing]);
   const [profiles, setProfiles] = useState<ColorProfiles | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   useEffect(() => {
@@ -53,9 +72,13 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
       .catch((e) => { if (live) setProfileError(String(e)); });
     return () => { live = false; };
   }, [photo, values.neg_input_profile, values.neg_working_profile]);
+  // the menus list the profiles that suit negadoctor (negProfiles.ts); the
+  // photo's own choice stays listed even when hidden
   const profileOptions = (role: "input" | "working") => {
-    const options = (profiles?.[role] ?? []).map(([name, id]) => [fieldText(name), id] as [string, number]);
     const value = values[`neg_${role}_profile`];
+    const all = (profiles?.[role] ?? []).map(([name, id]) => [fieldText(name), id] as [string, number]);
+    const named = nameDefaultProfile(all, profiles?.[`${role}_default`], (profile) => t("fields.module.defaultProfile", { profile }));
+    const options = negativeProfiles(role, named, raw, value);
     return value !== undefined && !options.some(([, id]) => id === value)
       ? [...options, [t("fields.negative.currentProfile"), value] as [string, number]] : options;
   };
@@ -80,7 +103,19 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
   const color = values.neg_film !== FILM_BW;
   const locked = !converted;
   const lockNote = t("fields.negative.pickBorderFirst");
+  const cropped = (values.crop_l ?? 0) > 0 || (values.crop_t ?? 0) > 0 || (values.crop_r ?? 1) < 1 || (values.crop_b ?? 1) < 1;
+  const angle = values.tf_rotate ?? 0;
+  const cropSummary = [cropped ? t("fields.negative.cropped") : t("fields.negative.notCropped"),
+    ...(angle !== 0 ? [`${formatNumber(angle, { maximumFractionDigits: 1, signDisplay: "exceptZero" })}°`] : [])].join(" · ");
   const signed = (v: number, d: number) => `${v > 0 ? "+" : ""}${v.toFixed(d)}`;
+  // a Basic control whose module the photo's choice moved elsewhere (the
+  // contrast equalizer, the saturation curve) would do nothing here
+  const shows = (id: string) => choiceShows(id, values);
+  const adjustSummary = [
+    ...((values.neg_temp ?? 0) !== 0 || (values.neg_tint ?? 0) !== 0 ? [t("fields.negative.whiteBalance")] : []),
+    ...[...TONE_IDS, ...PRESENCE_IDS].filter((id) => shows(id) && (values[id] ?? 0) !== 0)
+      .map((id) => fieldText(controlById.get(id)?.label ?? id)),
+  ].join(", ");
   const steps: Step[] = [
     { id: "profiles", title: t("fields.negative.profiles"),
       summary: `${profileOptions("input").find(([, v]) => v === values.neg_input_profile)?.[0] ?? t("fields.negative.input")} → `
@@ -107,10 +142,32 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
             {pickButton("area", t("fields.negative.pickPhotoArea"), t("fields.negative.pickAreaHint"))}
             {hasArea && <span className="note-plain">{t("fields.negative.set")}</span>}
           </div>
+          <div className="neg-step">
+            <button className="btn small" disabled={disabled || busy || !!picking}
+                    aria-disabled={rollMissing ? true : undefined}
+                    title={rollMissing ?? t("app.negative.calibrateRollHint")}
+                    onClick={() => { if (rollMissing) setRollTip(true); else onCalibrateRoll(); }}>
+              <Film size={13} strokeWidth={1.8} />
+              {rollMissing ? t("app.negative.calibrateRollIdle") : t("app.negative.calibrateRoll", { n: rollCount })}
+            </button>
+          </div>
           <div className="note-plain">
             {picking ? PICK_HINTS[picking]
+              : rollTip && rollMissing ? rollMissing
               : note ?? (converted ? t("fields.negative.pickingFrame") : t("fields.negative.startBorder"))}
           </div>
+        </>
+      ) },
+    { id: "crop", title: t("fields.negative.cropStraighten"), locked, lockNote, summary: cropSummary,
+      content: (
+        <>
+          <div className="neg-step">
+            <button className={`btn small${cropping ? " on" : ""}`} disabled={disabled || busy || !!picking}
+                    title={t("fields.negative.cropHint")} onClick={onCrop}>
+              <Crop size={13} strokeWidth={1.8} />{t("fields.negative.openCrop")}
+            </button>
+          </div>
+          <div className="note-plain">{t("fields.negative.cropHint")}</div>
         </>
       ) },
     { id: "base", title: t("fields.negative.filmBase"), locked, lockNote,
@@ -143,23 +200,45 @@ export function NegativePanel({ photo, values, disabled, converted, picking, bus
           {renderControl("neg_gloss")}
         </>
       ) },
+    // post-conversion tools that need no tone mapper, each in a sub-section
+    { id: "adjust", title: t("fields.negative.adjust"), locked, lockNote,
+      summary: adjustSummary || t("fields.negative.adjustAsConverted"),
+      content: (
+        <div className="section-body">
+          <div className="neg-sub">{t("fields.negative.whiteBalance")}</div>
+          {renderControl("neg_temp")}
+          {renderControl("neg_tint")}
+          <div className="neg-step">
+            <button className="btn small" disabled={off || !converted} title={t("fields.negative.wbAutoHint")}
+                    onClick={onWbAuto}><WandSparkles size={13} strokeWidth={1.8} />{t("fields.negative.wbAuto")}</button>
+            <button className={`tool${wbPicking ? " on" : ""}`} disabled={off || !converted}
+                    title={t("fields.negative.wbPickHint")} onClick={onWbPick}>
+              <Pipette size={14} strokeWidth={1.8} /></button>
+          </div>
+          <div className="neg-sub">{t("fields.negative.tone")}</div>
+          {TONE_IDS.filter(shows).map((id) => renderControl(id))}
+          <div className="neg-sub">{fieldText("Presence")}</div>
+          {PRESENCE_IDS.filter(shows).map((id) => renderControl(id))}
+        </div>
+      ) },
     { id: "finecolor", title: t("fields.negative.fineColor"), hidden: !converted, locked, lockNote,
-      summary: `${t("fields.negative.borderColor")}, ${t("fields.negative.shadowTint")}, ${t("fields.negative.whiteBalance")}${fineColorChanged ? ` · ${t("fields.negative.changed")}` : ""}`,
+      summary: `${t("fields.negative.borderColor")}, ${t("fields.negative.shadowTint")}, ${t("fields.negative.highlightsWhiteBalance")}${fineColorChanged ? ` · ${t("fields.negative.changed")}` : ""}`,
       content: (
         <div className="section-body">
           <div className="neg-sub">{t("fields.negative.borderColor")}</div>
           {(color ? ["r", "g", "b"] : ["r"]).map((c) => renderControl(`neg_dmin_${c}`))}
           {color && <div className="neg-sub">{t("fields.negative.shadowTint")}</div>}
           {color && ["r", "g", "b"].map((c) => renderControl(`neg_wbl_${c}`))}
-          <div className="neg-sub">{t("fields.negative.whiteBalance")}</div>
+          <div className="neg-sub">{t("fields.negative.highlightsWhiteBalance")}</div>
           {["r", "g", "b"].map((c) => renderControl(`neg_wbh_${c}`))}
         </div>
       ) },
     { id: "export", title: t("fields.negative.exportPositive"), locked, lockNote, summary: t("fields.negative.exportSummary"), content: footer },
   ];
   return (
-    <div className="panel negative">
-      <div className="panel-title"><span>{t("fields.negative.title")}</span></div>
+    <div className={`panel negative${embedded ? " embedded" : ""}`}>
+      {!embedded && <div className="panel-title"><span>{t("fields.negative.title")}</span></div>}
+      {rollControls && <div className="neg-roll">{rollControls}</div>}
       <GuidedSteps steps={steps} open={stepOpen} onOpen={setStepOpen} />
     </div>
   );

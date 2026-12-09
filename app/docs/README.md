@@ -48,6 +48,8 @@ is also on the [Immage website](https://immage.photo/guide/).
   filtering, virtual copies, metadata and keywords
 - [Import](import.md): copying photos off a card, verified, without
   duplicates
+- [Tethering (Experimental)](tethering.md): shooting from a tethered digital
+  camera with live view, capture review, shooting sessions, and folder watch
 - [Immage Accelerator (Experimental)](immage-accelerator.md): browse and filter photos on a
   mapped network share using the NAS index.
 - [Immich](immich.md): connecting your server, searching it, exporting to
@@ -66,7 +68,7 @@ is also on the [Immage website](https://immage.photo/guide/).
 - [Film Simulation](film-simulation.md): a photo rendered as a film stock,
   printed on a paper or scanned, from darktable's spektrafilm
 - [Film negatives](negative.md): converting a photo of a film negative,
-  color or black and white, and a whole roll from one frame
+  color or black and white, and calibrating a whole color roll at once
 - [HDR Merge](library.md#hdr-merge) and
   [Panorama Merge](library.md#panorama-merge): bracketed or overlapping
   raws into one new DNG

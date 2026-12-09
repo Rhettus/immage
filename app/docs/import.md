@@ -1,11 +1,11 @@
 # Import
 
-The importer copies photos off a card or a folder into your library,
+The importer copies photos from a card, camera or folder into your library,
 verifies every copy, and marks the photos you already have, on disk or in
 Immich. When it is done, the new photos open in Immage.
 
 **If you've used another editor:** it is an import dialog that copies.
-The card is never written to, nothing is ever overwritten, and every copy
+The source is never written to, nothing is ever overwritten, and every copy
 is checked byte for byte before it counts.
 
 Open it with **Import** at the top of the rail, or ⇧⌘I (triggering **Import**
@@ -18,13 +18,20 @@ the current card or folder so newly added photos and thumbnails appear.
 
 ## 1. Choose a source
 
-- Click a card to import its DCIM folder, or click one folder in its
-  tree. A card opens with its camera folders (such as `100OMSYS`) showing;
-  **▸** opens or closes a folder.
-- **Choose folder…** imports from any folder.
-- **Include subfolders**, **Skip _Rejected folders** and **Include videos**
-  narrow what is shown. If you cull in FastRawViewer first, pick its
-  `_Selected` folder.
+- Click a card to import its DCIM folder, or click one folder in its tree.
+  Cards open with their folder tree expanded (such as `DCIM` and `100OMSYS`),
+  and Import starts on the first card's `DCIM` folder automatically so your
+  photos appear right away; **▸** opens or closes a folder.
+- On Linux, connect and turn on a supported USB camera. Immage mounts
+  GVfs/gPhoto2 cameras automatically and shows both GVfs/gPhoto2 cameras and
+  USB mass-storage cameras (such as Panasonic Lumix) with their readable camera
+  name and a camera icon instead of a raw device path like `/dev/sdb1`, complete
+  with card space (used/total) when reported. Select the camera to browse its
+  photos, or click **▸** to browse individual folders.
+- **Choose folder…** imports from any accessible folder.
+- **Include subfolders** (on by default), **Skip _Rejected folders** and
+  **Include videos** narrow what is shown. If you cull in FastRawViewer first,
+  pick its `_Selected` folder.
 
 When **Include videos** is on, the importer copies videos into the destination
 folder. Play and cull the copied clips in the Library grid after import.
@@ -47,6 +54,15 @@ Immich set up, ones already on the server are marked **In Immich**.
   pressing Space, does the same to the whole group.
 - ⌘A highlights every photo shown; ⌘D, Esc or a click on empty space
   clears the highlight.
+- To skip photos you imported another way, highlight them and right-click a
+  highlighted tile, then choose **Mark as imported**. Marked photos are
+  unchecked and appear under **Duplicates** on later scans. Immage records
+  lightweight file metadata (file name, size, capture metadata, and
+  modification time) locally without reading or hashing full files over USB,
+  so marking large batches finishes immediately without timing out or
+  re-reading files. Existing hash-based marks continue to work. Choose
+  **Clear imported mark** to restore normal duplicate checking. A mark applies
+  to both files in a RAW+JPEG pair.
 - Filter to **All**, **New** or **Duplicates**, or hide duplicates.
 - Sort by capture time, file name or folder.
 
@@ -60,9 +76,25 @@ Immich set up, ones already on the server are marked **In Immich**.
   import directly to it.
 - The folder template sorts photos into dated folders. The default makes
   `2026/October`. Tokens include `{YYYY}`, `{MMMM}`, `{MM}`, `{DD}`,
-  `{camera}` and `{original}`; a `/` makes a subfolder.
-- A file name template can rename the files; a raw and its JPEG get the
-  same name.
+  `{make}`, `{camera}`, `{lens}`, `{focal_length}`, `{aperture}`, `{speed}`,
+  and `{original}`; a `/` makes a subfolder.
+- A file name template can rename the files. A RAW and its JPEG get the
+  same name. Type `{` in either template field to see tokens along with a
+  short description beside each suggestion (including format examples for
+  `{datecaptured}` and `{timecaptured}`). Keep typing to filter the
+  suggestions, use the arrow keys to move through them, and press Enter or Tab
+  to insert one.
+- You can use the Export names `{filename}`, `{year}`, `{month}`, `{day}`,
+  `{datecaptured}`, `{timecaptured}`, EXIF tokens (`{lens}`, `{focal_length}`,
+  `{aperture}`, `{speed}`), and trailing-digit tokens `{999}` and `{9999}`
+  (which keep the last 3 or 4 digits from the original filename, e.g.,
+  `IMG_1234.CR2` gives `1234` or `234`, so `{datecaptured:YYMMDD}_{9999}`
+  produces `261205_1234`). All of these appear in `{` autocomplete. The
+  capture date defaults to `YYYY-MM-DD` and the capture time to `HHmmss`. Set
+  a format inside a token with a pattern like `{datecaptured:YYYYMMDD}`. For
+  numbering, `{seq}` starts at `0001` for each batch in capture order, while
+  `{counter}` keeps a continuous sequence across imports from `0001` to `9999`
+  before wrapping back to `0001`.
 - **Paranoid verification** (on by default) reads the card a second time
   to check it.
 
@@ -80,7 +112,7 @@ photo, in its folder. The destination joins your **Folders** list.
 
 ## Duplicates
 
-A photo counts as already imported only when its contents match exactly.
+Automatic local duplicate detection confirms an exact content match.
 The importer looks up names and sizes in its local catalog. On larger
 cards it groups ready photos into batches. On cards with 20 photos or
 fewer it checks each photo as soon as it is ready. Capture time can

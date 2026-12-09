@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <queue>
 #include <random>
 #include <vector>
 
@@ -133,12 +134,222 @@ static Mat _log8(const Mat &lin)
   return out;
 }
 
-static Mat _encode(const Mat &lin, const double vmax)
+// Log-encode a warped frame for OpenCV's MultiBandBlender, and extrapolate
+// kept pixels (wm > 0) into discarded ones (wm == 0) from the nearest valid
+// boundary block so rejected borders (e.g. a black film holder or bright light
+// table) cannot bleed across the seam in the blender's coarse Laplacian bands.
+static Mat _encode(const Mat &lin, const Mat &wm, const double vmax)
 {
+  const double scale = _BLEND_CODE_MAX / std::log(1.0 + _A * vmax);
   Mat t = min(max(lin, 0.0), vmax) * _A + 1.0, l, out;
   log(t, l);
-  l.convertTo(out, CV_16S, _BLEND_CODE_MAX / std::log(1.0 + _A * vmax));
+  t.release();
+  l *= scale;
+
+  const Mat kept_mask = wm != 0;
+  const int kept = countNonZero(kept_mask);
+  if(kept > 0 && (size_t)kept < kept_mask.total() && l.cols >= 4 && l.rows >= 4)
+  {
+    l.setTo(Scalar::all(0.0), kept_mask == 0);
+    const Size small(std::max(1, l.cols / 4), std::max(1, l.rows / 4));
+    Mat w0, ls, ws;
+    kept_mask.convertTo(w0, CV_32F, 1.0 / 255.0);
+    resize(l, ls, small, 0, 0, INTER_AREA);
+    resize(w0, ws, small, 0, 0, INTER_AREA);
+    w0.release();
+
+    Mat src(small, CV_8U, Scalar(255));
+    int nvalid = 0;
+    for(const float thresh : { 0.5f, 0.0f })
+    {
+      nvalid = 0;
+      for(int y = 0; y < small.height; y++)
+      {
+        const float *wr = ws.ptr<float>(y);
+        uchar *sr = src.ptr<uchar>(y);
+        for(int x = 0; x < small.width; x++)
+          if(wr[x] > thresh)
+          {
+            sr[x] = 0;
+            nvalid++;
+          }
+      }
+      if(nvalid > 0) break;
+    }
+    if(nvalid > 0 && nvalid < small.area())
+    {
+      Mat dist, labels;
+      distanceTransform(src, dist, labels, DIST_L2, DIST_MASK_PRECISE, DIST_LABEL_PIXEL);
+      int max_label = 0;
+      for(int y = 0; y < small.height; y++)
+      {
+        const int *lr = labels.ptr<int>(y);
+        for(int x = 0; x < small.width; x++) max_label = std::max(max_label, lr[x]);
+      }
+      std::vector<Vec3f> palette(max_label + 1, Vec3f(0.0f, 0.0f, 0.0f));
+      for(int y = 0; y < small.height; y++)
+      {
+        const uchar *sr = src.ptr<uchar>(y);
+        const int *lr = labels.ptr<int>(y);
+        const float *wr = ws.ptr<float>(y);
+        Vec3f *ir = ls.ptr<Vec3f>(y);
+        for(int x = 0; x < small.width; x++)
+          if(sr[x] == 0)
+          {
+            ir[x] *= (1.0f / wr[x]);
+            const int id = lr[x];
+            if(id >= 0 && id <= max_label) palette[id] = ir[x];
+          }
+      }
+      for(int y = 0; y < small.height; y++)
+      {
+        const uchar *sr = src.ptr<uchar>(y);
+        const int *lr = labels.ptr<int>(y);
+        Vec3f *ir = ls.ptr<Vec3f>(y);
+        for(int x = 0; x < small.width; x++)
+          if(sr[x] != 0)
+          {
+            const int id = lr[x];
+            if(id >= 0 && id <= max_label) ir[x] = palette[id];
+          }
+      }
+      Mat up;
+      resize(ls, up, l.size(), 0, 0, INTER_LINEAR);
+      up.copyTo(l, wm == 0);
+    }
+  }
+  l.convertTo(out, CV_16S);
   return out;
+}
+
+// Trim single-frame borders (such as a dark film holder or bright backlight
+// edge) from each frame's seam mask before GraphCutSeamFinder runs. Otherwise
+// COST_COLOR_GRAD is attracted to the sharp border cliff and places the seam
+// directly on the border's soft penumbra. Only pixels covered by another frame
+// are trimmed, so overall panorama coverage is never reduced.
+static void _trim_border_mismatches(const std::vector<UMat> &warped8, const std::vector<Point> &scorners,
+                                    std::vector<UMat> &masks)
+{
+  const int m = (int)warped8.size();
+  std::vector<Mat> img(m), msk(m), trim(m);
+  for(int i = 0; i < m; i++)
+  {
+    img[i] = warped8[i].getMat(ACCESS_READ);
+    msk[i] = masks[i].getMat(ACCESS_READ).clone();
+    trim[i] = Mat::zeros(msk[i].size(), CV_8U);
+  }
+  const int thresh = 28;
+  for(int i = 0; i < m; i++)
+  {
+    const Rect ri(scorners[i], msk[i].size());
+    const int radius = std::max(4, std::min(msk[i].cols, msk[i].rows) / 40);
+    const Mat kernel = getStructuringElement(MORPH_ELLIPSE, Size(2 * radius + 1, 2 * radius + 1));
+    for(int j = 0; j < m; j++)
+    {
+      if(i == j) continue;
+      const Rect rj(scorners[j], msk[j].size());
+      const Rect o = ri & rj;
+      if(o.empty()) continue;
+      Mat diff = Mat::zeros(o.size(), CV_8U);
+      Mat visited = Mat::zeros(o.size(), CV_8U);
+      std::queue<Point> q;
+      const int dx[4] = { -1, 1, 0, 0 }, dy[4] = { 0, 0, -1, 1 };
+      for(int y = 0; y < o.height; y++)
+      {
+        const int ay = o.y + y - scorners[i].y, by = o.y + y - scorners[j].y;
+        const uchar *mi = msk[i].ptr<uchar>(ay), *mj = msk[j].ptr<uchar>(by);
+        const Vec3b *ui = img[i].ptr<Vec3b>(ay), *uj = img[j].ptr<Vec3b>(by);
+        uchar *dr = diff.ptr<uchar>(y);
+        for(int x = 0; x < o.width; x++)
+        {
+          const int ax = o.x + x - scorners[i].x, bx = o.x + x - scorners[j].x;
+          if(!mi[ax] || !mj[bx]) continue;
+          const int d = std::max({ std::abs((int)ui[ax][0] - (int)uj[bx][0]),
+                                   std::abs((int)ui[ax][1] - (int)uj[bx][1]),
+                                   std::abs((int)ui[ax][2] - (int)uj[bx][2]) });
+          if(d <= thresh) continue;
+          dr[x] = 255;
+          // Seed only where frame i's mask ends while frame j continues.
+          bool on_edge = false;
+          for(int k = 0; k < 4 && !on_edge; k++)
+          {
+            const int nax = ax + dx[k], nay = ay + dy[k];
+            const int nbx = bx + dx[k], nby = by + dy[k];
+            const bool i_in = nax >= 0 && nax < msk[i].cols && nay >= 0 && nay < msk[i].rows
+                              && msk[i].at<uchar>(nay, nax) != 0;
+            const bool j_in = nbx >= 0 && nbx < msk[j].cols && nby >= 0 && nby < msk[j].rows
+                              && msk[j].at<uchar>(nby, nbx) != 0;
+            if(!i_in && j_in) on_edge = true;
+          }
+          if(on_edge)
+          {
+            visited.at<uchar>(y, x) = 255;
+            q.emplace(x, y);
+          }
+        }
+      }
+      if(q.empty()) continue;
+      while(!q.empty())
+      {
+        const Point p = q.front();
+        q.pop();
+        for(int k = 0; k < 4; k++)
+        {
+          const int nx = p.x + dx[k], ny = p.y + dy[k];
+          if(nx < 0 || nx >= o.width || ny < 0 || ny >= o.height) continue;
+          if(visited.at<uchar>(ny, nx) || !diff.at<uchar>(ny, nx)) continue;
+          visited.at<uchar>(ny, nx) = 255;
+          q.emplace(nx, ny);
+        }
+      }
+      Mat expanded;
+      dilate(visited, expanded, kernel);
+      for(int y = 0; y < o.height; y++)
+      {
+        const int ay = o.y + y - scorners[i].y, by = o.y + y - scorners[j].y;
+        const uchar *er = expanded.ptr<uchar>(y);
+        const uchar *mj = msk[j].ptr<uchar>(by);
+        uchar *tr = trim[i].ptr<uchar>(ay);
+        for(int x = 0; x < o.width; x++)
+        {
+          const int ax = o.x + x - scorners[i].x, bx = o.x + x - scorners[j].x;
+          if(er[x] && mj[bx]) tr[ax] = 255;
+        }
+      }
+    }
+  }
+  // Apply trims only where another frame still covers the pixel and the frame
+  // retains enough area.
+  for(int i = 0; i < m; i++)
+  {
+    const int orig = countNonZero(msk[i]);
+    if(orig == 0 || countNonZero(trim[i]) == 0) continue;
+    Mat next = msk[i].clone();
+    for(int y = 0; y < next.rows; y++)
+    {
+      const uchar *tr = trim[i].ptr<uchar>(y);
+      uchar *nr = next.ptr<uchar>(y);
+      for(int x = 0; x < next.cols; x++)
+      {
+        if(!tr[x] || !nr[x]) continue;
+        const int cx = scorners[i].x + x, cy = scorners[i].y + y;
+        bool covered = false;
+        for(int j = 0; j < m && !covered; j++)
+        {
+          if(i == j) continue;
+          const int bx = cx - scorners[j].x, by = cy - scorners[j].y;
+          if(bx >= 0 && bx < msk[j].cols && by >= 0 && by < msk[j].rows && msk[j].at<uchar>(by, bx))
+            covered = true;
+        }
+        if(covered) nr[x] = 0;
+      }
+    }
+    if(countNonZero(next) >= orig / 5)
+    {
+      msk[i] = next;
+      next.copyTo(masks[i]);
+    }
+  }
 }
 
 // how far the cameras look, across and up, in radians: each one's view
@@ -744,6 +955,7 @@ static float *_stitch(pano_t *p, pano_projection_t projection, const gboolean cr
       for(int i = 0; i < m; i++) ph.e[i] = Vec3d::all(-std::log(std::max(1e-6, gains[i].at<double>(0, 0))));
       warp_seams();
     }
+    _trim_border_mismatches(warped8, scorners, masks);
     for(int i = 0; i < m; i++) warped8[i].convertTo(warpedf[i], CV_32F);
     GraphCutSeamFinder(GraphCutSeamFinderBase::COST_COLOR_GRAD).find(warpedf, scorners, masks);
     warped8.clear();
@@ -769,7 +981,7 @@ static float *_stitch(pano_t *p, pano_projection_t projection, const gboolean cr
       dilate(masks[i], dilated, Mat());
       resize(dilated, seam, wm.size(), 0, 0, INTER_LINEAR_EXACT);
       wm = seam & wm;
-      blender.feed(_encode(wf, vmax), wm, corners[i]);
+      blender.feed(_encode(wf, wm, vmax), wm, corners[i]);
     }
     _step(step, data, "blending", m, m);
     Mat code, covered;

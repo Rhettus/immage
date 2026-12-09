@@ -802,6 +802,59 @@ impl SearchCache {
     ) -> Result<Option<(i64, Vec<u8>)>, String> {
         self.db.lock().map_err(|_|"search cache lock poisoned")?.query_row("SELECT v.asset_id,n.embedding FROM variants v JOIN analyses n ON n.subject=?2 AND n.analysis_version=?3 AND n.model_version=?4 AND ((?2='edited' AND n.variant_id=v.id) OR (?2='original' AND n.asset_id=v.asset_id)) WHERE v.id=?1",params![variant,subject,version,model],|row| Ok((row.get(0)?,row.get(1)?))).optional().map_err(|e|e.to_string())
     }
+    /// The CLIP embedding Smart search already computed for a photo, for a reader (Auto Cull)
+    /// that would otherwise compute its own from the same 1024 px preview. Only a vector that
+    /// still describes the file as it is now comes back; anything else is None and the reader
+    /// computes it:
+    /// - the asset must be known by `path` with `original_now` (the file's current stamp) as
+    ///   its stored fingerprint, so a replaced or touched file gives nothing;
+    /// - the stored `original` analysis is the picture without edits and fits every copy of the
+    ///   photo, so it is taken first;
+    /// - an `edited` analysis shows the photo with its edits, so it stands for the unedited
+    ///   picture only when `unedited` and the copy's stored edit
+    ///   fingerprint is `edited_now` (the stamp of the file, sidecar and sidecar data). The caller
+    ///   decides `unedited` (cull_cmds.rs `copy_is_unedited`: no edits, and a picture the edits
+    ///   could not have changed); an edited copy's vector must never stand for the original's;
+    /// - the analysis and model versions are the ones Smart search searches with, and the vector
+    ///   must pass the same dimension, finiteness and unit-length checks (`local_search::decode`).
+    pub fn reusable_embedding(
+        &self,
+        path: &str,
+        copy_key: &str,
+        original_now: &str,
+        edited_now: &str,
+        unedited: bool,
+    ) -> Result<Option<Vec<f32>>, String> {
+        let (analysis, model) = (crate::local_search::ANALYSIS_VERSION, crate::local_search::MODEL_VERSION);
+        let (original, edited) = {
+            let db = self.db.lock().map_err(|_| "search cache lock poisoned")?;
+            let original: Option<Vec<u8>> = db
+                .query_row(
+                    "SELECT n.embedding FROM assets a JOIN analyses n ON n.asset_id=a.id AND n.subject='original'
+                     AND n.analysis_version=?2 AND n.model_version=?3 WHERE a.path=?1 AND a.original_fingerprint=?4",
+                    params![path, analysis, model, original_now],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            let edited: Option<Vec<u8>> = if original.is_none() && unedited {
+                db.query_row(
+                    "SELECT n.embedding FROM assets a JOIN variants v ON v.asset_id=a.id AND v.copy_key=?5
+                     AND v.edited_fingerprint=?6 JOIN analyses n ON n.variant_id=v.id AND n.subject='edited'
+                     AND n.analysis_version=?2 AND n.model_version=?3 WHERE a.path=?1 AND a.original_fingerprint=?4",
+                    params![path, analysis, model, original_now, copy_key, edited_now],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+            } else {
+                None
+            };
+            (original, edited)
+        };
+        // an unusable stored vector is a miss, not an error: the reader computes its own
+        Ok(original.or(edited).and_then(|bytes| crate::local_search::decode(&bytes).ok()))
+    }
     pub fn finish_analysis_metadata(&self, row: &PendingAnalysis, edited: &str, metadata: &str,
         capture: (Option<i64>,Option<&str>,Option<i32>)) -> Result<bool,String> {
         let (ns,raw,offset)=capture;
@@ -1645,5 +1698,69 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
         let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
+    }
+
+    fn unit(axis: usize) -> Vec<f32> {
+        let mut v = vec![0.0f32; 512];
+        v[axis] = 1.0;
+        v
+    }
+    fn bytes(v: &[f32]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+    fn store(cache: &SearchCache, variant: i64, subject: &str, fingerprint: &str, model: &str, v: &[f32]) {
+        assert!(cache
+            .put_analysis(variant, subject, fingerprint, crate::local_search::ANALYSIS_VERSION, model, &bytes(v))
+            .unwrap());
+    }
+
+    #[test]
+    fn reusable_embedding_hit_miss_and_stale_fingerprint() {
+        let cache = cache();
+        let model = crate::local_search::MODEL_VERSION;
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), None, "unknown photo");
+        let v = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", None, None, None).unwrap();
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), None, "no analysis yet");
+        store(&cache, v.id, "original", "raw", model, &unit(3));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", false).unwrap(), Some(unit(3)));
+        // the file changed since: the stored vector describes another picture
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw-newer", "edit", false).unwrap(), None);
+        assert_eq!(cache.reusable_embedding("/p/other.jpg", "", "raw", "edit", false).unwrap(), None);
+    }
+
+    #[test]
+    fn reusable_embedding_needs_the_pinned_model_and_a_unit_vector() {
+        let cache = cache();
+        let v = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", None, None, None).unwrap();
+        store(&cache, v.id, "original", "raw", "some-other-revision", &unit(1));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), None, "wrong model");
+        let b = cache.upsert_variant("/p/b.jpg", "", "raw", "edit", None, None, None).unwrap();
+        let mut odd = unit(1);
+        odd[0] = 0.5; // not unit length
+        store(&cache, b.id, "original", "raw", crate::local_search::MODEL_VERSION, &odd);
+        assert_eq!(cache.reusable_embedding("/p/b.jpg", "", "raw", "edit", true).unwrap(), None, "not normalized");
+    }
+
+    #[test]
+    fn reusable_embedding_edited_rule() {
+        let cache = cache();
+        let model = crate::local_search::MODEL_VERSION;
+        let copy = cache.upsert_variant("/p/a.jpg", "", "raw", "edit", None, None, None).unwrap();
+        let virtual_copy = cache.upsert_variant("/p/a.jpg", "version:2", "raw", "edit-v2", None, None, None).unwrap();
+        store(&cache, copy.id, "edited", "edit", model, &unit(5));
+        store(&cache, virtual_copy.id, "edited", "edit-v2", model, &unit(6));
+        // an unedited photo (no sidecar) may use its edited analysis
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), Some(unit(5)));
+        // a photo with a sidecar never does, whatever the sidecar holds
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", false).unwrap(), None);
+        // the edit fingerprint must still be the stored one
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit-changed", true).unwrap(), None);
+        // each copy reads its own edited analysis only
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "version:2", "raw", "edit-v2", true).unwrap(), Some(unit(6)));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "version:3", "raw", "edit-v2", true).unwrap(), None);
+        // an original analysis serves every copy and wins over an edited one
+        store(&cache, copy.id, "original", "raw", model, &unit(9));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "version:2", "raw", "edit-v2", false).unwrap(), Some(unit(9)));
+        assert_eq!(cache.reusable_embedding("/p/a.jpg", "", "raw", "edit", true).unwrap(), Some(unit(9)));
     }
 }

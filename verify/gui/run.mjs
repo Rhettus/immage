@@ -193,7 +193,7 @@ try {
   await memoryPreflight('before-setup');
   if (!process.env.WAYLAND_DISPLAY && !process.env.DISPLAY) throw Error('A visible desktop is required.');
   const config = JSON.parse(await readFile(resolve(root, configFile), 'utf8'));
-  const allowed = ['binary', 'engine', 'tauriDriver', 'nativeDriver', 'fixture', 'binaryRevision'];
+  const allowed = ['binary', 'engine', 'tauriDriver', 'nativeDriver', 'fixture', 'binaryRevision', 'negativeRoll'];
   for (const key of Object.keys(config)) if (!allowed.includes(key)) throw Error(`Unsupported configuration key: ${key}`);
   for (const key of ['binary', 'engine', 'tauriDriver', 'nativeDriver', 'fixture'])
     if (typeof config[key] !== 'string' || !config[key]) throw Error(`Missing configuration path: ${key}`);
@@ -286,6 +286,28 @@ try {
     for (const stem of ['ecp-a', 'ecp-b', 'ecp-c']) await copyFile(join(corpus, source), join(fixtures, stem + ext));
     copiedFixture = join(fixtures, 'ecp-a' + ext);
     report.editedCullingPreviewFixture = { source, copies: ['ecp-a' + ext, 'ecp-b' + ext, 'ecp-c' + ext] };
+  }
+  // negative-roll: five camera RAWs of one color negative roll, from the folder
+  // local.json names under negativeRoll, spread across its sorted list and
+  // copied WITHOUT sidecars; the originals are never opened. roll-1 launches.
+  if (selectedCases.includes('negative-roll')) {
+    if (selectedCases.some(n => !['startup', 'negative-roll'].includes(n)))
+      throw Error('negative-roll launches with its own RAW copies and must run alone (after startup)');
+    if (typeof config.negativeRoll !== 'string' || !config.negativeRoll)
+      throw new Blocked('negative-roll needs "negativeRoll" in local.json: an absolute folder of camera-scanned color negative RAWs');
+    const roll = resolve(root, config.negativeRoll);
+    const names = (await readdir(roll).catch(() => [])).filter(n => /\.(orf|arw|cr2|cr3|nef|rw2|raf|dng)$/i.test(n)).sort();
+    if (names.length < 5) throw new Blocked(`negative-roll needs at least 5 RAW files in negativeRoll (${roll}); found ${names.length}`);
+    const picked = [0, 1, 2, 3, 4].map(i => names[Math.round(i * (names.length - 1) / 4)]);
+    const copies = [];
+    for (const [i, source] of picked.entries()) {
+      const copy = `roll-${i + 1}${extname(source).toLowerCase()}`;
+      await copyFile(join(roll, source), join(fixtures, copy));
+      copies.push(copy);
+    }
+    await rm(copiedFixture, { force: true });
+    copiedFixture = join(fixtures, copies[0]);
+    report.negativeRollFixture = { sources: picked, copies };
   }
   if (selectedCases.includes('advanced-presets')) {
     await copyFile(join(root, 'verify/gui/support/exposure.dtpreset'), join(fixtures, 'exposure.dtpreset'));
@@ -420,6 +442,38 @@ try {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
     report.cullingFixtures = 3;
+  }
+  // auto-cull: sharp copies and two blurred copies (ffmpeg's gblur) so a run has something to reject as blurry.
+  // Every run also groups look-alikes, and a photo in a set is rejected as a duplicate, never as blurry
+  // (cull_plan.rs), so each blurred copy is also turned (flipped, inverted) until it looks like no other photo
+  if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')) {
+    const { SHARP, SOFT } = await import('./specs/auto-cull.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));
+    try {
+      const unlike = ['vflip', 'negate'];
+      for (const [i, name] of SOFT.entries()) execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture,
+        '-vf', `gblur=sigma=12,${unlike[i % unlike.length]}`, '-frames:v', '1', '-q:v', '3', join(fixtures, name + '.jpg')], { stdio: 'pipe', timeout: 60000 });
+    } catch (e) {
+      throw new Blocked(`auto-cull needs ffmpeg to blur the fixture (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
+    }
+    report.autoCullFixtures = { sharp: SHARP.length, soft: SOFT.length };
+    // auto-cull-apply: two RAW+JPEG pairs, as a camera writes them (PAIRS.ORF with a .JPG of the same name). Both
+    // are copies of one corpus RAW, so they form a set and one pair is a duplicate reject: Apply flags both its files
+    if (selectedCases.includes('auto-cull-apply')) {
+      const { PAIRS } = await import('./specs/auto-cull-apply.mjs');
+      const corpus = join(root, 'benchmarking/corpus');
+      const names = await readdir(corpus).catch(() => []);
+      const raw = names.includes('P6060404.ORF') ? 'P6060404.ORF' : names.find(n => /\.(orf|arw|cr2|rw2)$/i.test(n));
+      if (!raw) throw new Blocked('auto-cull-apply needs a RAW (*.ORF, *.ARW, *.CR2 or *.RW2) in the local benchmarking/corpus/ for its RAW+JPEG pairs');
+      const ext = raw.match(/\.[^.]+$/)[0].toUpperCase();
+      for (const stem of PAIRS) {
+        await copyFile(join(corpus, raw), join(fixtures, stem + ext));
+        execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture, '-frames:v', '1', '-q:v', '3',
+          join(fixtures, stem + '.JPG')], { stdio: 'pipe', timeout: 60000 });
+      }
+      report.autoCullApplyPairs = { raw, pairs: PAIRS.map(s => [s + ext, s + '.JPG']) };
+    }
   }
   if (selectedCases.includes('library-video')) {
     const { videoFixtureName } = await import('./specs/library-video.mjs');
@@ -563,21 +617,35 @@ try {
     journal.checkpoint(report);
     await startPrivateKeychain(profile, out);
   }
-  // morfphoto-prefs saves its API key as the field is left: the same private
-  // keychain, so the key never replaces the user's own Accelerator key
-  if (selectedCases.includes('morfphoto-prefs') && !mirrorRun.address) await startPrivateKeychain(profile, out);
+  if (selectedCases.includes('tethering-preferences')) {
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }));
+  }
+  // These cases save credentials into the test profile's private keychain.
+  if (['morfphoto-prefs', 'tethering-preferences'].some(name => selectedCases.includes(name)) && !mirrorRun.address)
+    await startPrivateKeychain(profile, out);
   if (selectedCases.includes('rename-photos')) {
     const { renameFixtures } = await import('./specs/rename-photos.mjs');
     report.renameFixtures = await renameFixtures(fixtures, copiedFixture);
   }
   // the guide's Library grid shot needs a folder of photos: copies of the fixture
-  if (selectedCases.includes('site-shots') && process.env.SITE_SHOTS?.split(',').map(s => s.trim()).includes('library-grid')) {
+  const siteSteps = process.env.SITE_SHOTS?.split(',').map(s => s.trim());
+  if (selectedCases.includes('site-shots') && (!siteSteps || siteSteps.includes('library-grid'))) {
     const stem = basename(copiedFixture).replace(/\.[^.]+$/, ''), ext = basename(copiedFixture).slice(stem.length);
     const m = stem.match(/^(.*?)(\d+)$/);
     report.gridFixtures = [];
     for (let i = 1; i <= 5; i++) {
       const name = m ? `${m[1]}${String(Number(m[2]) + i).padStart(m[2].length, '0')}${ext}` : `${stem}-${i}${ext}`;
       await copyFile(copiedFixture, join(fixtures, name)); report.gridFixtures.push(name);
+    }
+  }
+  // the Auto Cull shot culls a burst: SITE_BURST is a folder whose raws are
+  // copied in beside the fixture (sidecars are left behind)
+  if (selectedCases.includes('site-shots') && process.env.SITE_BURST && (!siteSteps || siteSteps.includes('auto-cull'))) {
+    report.burstFixtures = [];
+    for (const name of (await readdir(process.env.SITE_BURST)).filter(n => !/\.xmp$/i.test(n)).sort()) {
+      await copyFile(join(process.env.SITE_BURST, name), join(fixtures, name)); report.burstFixtures.push(name);
     }
   }
   // the demo's merge segment needs several photos in the folder: DEMO_PHOTOS
@@ -664,6 +732,16 @@ try {
     });
     await writeFile(settings, JSON.stringify({ ...JSON.parse(existing), 'immage.tour.done': '1' }, null, 2));
   }
+  if (selectedCases.includes('metadata-labels')) {
+    if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('The metadata-labels case requires a JPEG fixture.');
+    execFileSync('exiftool', ['-overwrite_original', '-FocalLength=25',
+      '-FocalLengthIn35mmFormat=50', copiedFixture], { stdio: 'pipe' });
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({
+      'immage.language': 'fr', 'immage.tour.done': '1',
+    }));
+  }
   const port = await freePort(); let nativePort = await freePort(); while (nativePort === port) nativePort = await freePort();
   const env = { ...process.env,
     XDG_DATA_HOME: join(profile, 'data'), XDG_CONFIG_HOME: join(profile, 'config'),
@@ -705,7 +783,8 @@ try {
   console.log(`Visible app launched; evidence: ${out}`);
   report.status = 'running';
   const prepareViewport = async () => {
-    if (!expectedViewport || report.viewportPrepared) return;
+    const nativeGate = process.env.IMMAGE_GUI_NATIVE_GATE;
+    if ((!expectedViewport && !nativeGate) || report.viewportPrepared) return;
     // External authorized preparation may size only this test app. The runner
     // itself only observes and enforces the requested logical viewport.
     report.preparingViewport = true; journal.checkpoint(report);
@@ -716,14 +795,14 @@ try {
         report.viewportPreparation = actual; journal.checkpoint(report);
       }
       let nativeWindowPreparation = null;
-      if (process.env.IMMAGE_GUI_NATIVE_GATE) {
-        try { nativeWindowPreparation = JSON.parse(await readFile(process.env.IMMAGE_GUI_NATIVE_GATE, 'utf8')); }
+      if (nativeGate) {
+        try { nativeWindowPreparation = JSON.parse(await readFile(nativeGate, 'utf8')); }
         catch { return false; }
         report.nativeWindowPreparation = nativeWindowPreparation;
       }
-      return actual.width === expectedViewport.width && actual.height === expectedViewport.height
-        && (!process.env.IMMAGE_GUI_NATIVE_GATE || !!nativeWindowPreparation);
-    }, `prepared viewport ${expectedViewport.width}x${expectedViewport.height}`, 30000); }
+      return (!expectedViewport || (actual.width === expectedViewport.width && actual.height === expectedViewport.height))
+        && (!nativeGate || !!nativeWindowPreparation);
+    }, expectedViewport ? `prepared viewport ${expectedViewport.width}x${expectedViewport.height}` : 'prepared native window', 30000); }
     catch (error) {
       // Retain app-only evidence if the known main URL/handle still match,
       // even when the viewer disappears during external sizing preparation.
@@ -824,7 +903,7 @@ try {
       thumbnailCacheEntry: async (path, version) => {
         if (!path.startsWith(fixtures + '/')) throw Error('Thumbnail probe must use a disposable fixture');
         const cache = join(profile, 'cache', 'app.immage', 'thumbs');
-        const key = hash(Buffer.from([path, version, 240].join('\0')));
+        const key = hash(Buffer.from([path, version, 240, 'srgb'].join('\0'))); // cache.rs known_name
         const name = await readFile(join(cache, key + '.last'), 'utf8').catch(() => '');
         if (!/^[a-f0-9]{64}\.jpg$/.test(name)) return null;
         return stat(join(cache, name)).then(({ ino }) => ino, () => null);

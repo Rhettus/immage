@@ -6,12 +6,18 @@ import { type ImageEntry, type Known, LABEL_COLORS, ThumbLoader, fetchThumb, isP
 import { type StackBadge } from "./stacking";
 import { ThumbnailMarks } from "./PhotoMarkControls";
 import { summarizeMarks, type PhotoMark } from "./photoMarks";
+import { starMeta } from "./starRating";
 import { CullingIcon, SlidersIcon } from "./icons";
+import { anchorAt, arrowTarget, badgeOf, nextSet, reasonOf, scrollFor, spotOf, type RowAnchor } from "./cullModel";
+import { GRID_GAP, GroupBands, useGroupedGrid, type Arranged } from "./CullGroups";
+import { useDecision, useHeld, useOpenSet, useSetNumber, useWaiting } from "./cullStore";
+import { useCullKeys } from "./useCullKeys";
+import { frameGuard } from "./loopGuard";
 import { baseName } from "./paths";
 import { captureDate, known, shutter } from "./MetadataPanel";
 import { isRemote } from "./immich";
 import { settings, type LibraryLayoutMode } from "./settings";
-import { findRowAtY } from "./justifiedLayout";
+import { findRowAtY, type JustifiedLayout } from "./justifiedLayout";
 import { justifiedDestination, justifiedWindow, useJustifiedFilmstrip, type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { SecondaryClickGuard } from "./secondaryClick";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -27,7 +33,7 @@ export const pairedRaws = (files: string[]) => new Set(files.filter((p) => isPri
 // each with the file's name and type above its thumbnail, and its reject
 // flag and stars below, shown on hover or once it has a rating
 export function Filmstrip({ images, stackBadges, pending, empty, current, loader, height, grid, gridSize = 200, onGridZoom, selection, candidate, onPick, onDouble,
-                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation, currentKey = null }: {
+                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation, currentKey = null, arranged = null }: {
   // photos, and those known from the folder's last read (library.ts)
   images: (ImageEntry | Known)[]; current: number | null; loader: ThumbLoader; height: number;
   // the open photo's knownKey(), for its cell while that is still a known
@@ -55,10 +61,15 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   revealThumb?: number;
   libraryLayout?: LibraryLayoutMode;
   navigation?: React.RefObject<LibraryNavigation | null>;
+  // an Auto Cull reviewed by set: the grid draws these rows (bands and photo lines) in fixed columns
+  // instead of its own layout, whatever the Library's layout is. `images` is then the photos on screen, in order
+  arranged?: Arranged | null;
   source?: FolderSource | null;           // the morfPhoto folder's drive: photos on it offline get a red dot
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const [hoveredVideo, setHoveredVideo] = useState<number | null>(null);
+  // By set: a rectangle dragged over the empty space between photos selects the photos it touches (Ctrl or Cmd adds)
+  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hoverVideo = (id: number | null, tile?: HTMLDivElement) => {
     clearTimeout(hoverTimer.current);
@@ -90,9 +101,16 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // the cells in view and a few lines either side are drawn, the rest stand
   // as two spacers (filmWindow.ts). `more`'s cell after the last is one of them
   const count = images.length + pending.length + (more ? 1 : 0);
-  const { layout: justified, indices } = useJustifiedFilmstrip(
-    grid && libraryLayout === "justified", strip, images, pending, !!more, loader, gridSize,
+  const hook = useJustifiedFilmstrip(
+    grid && libraryLayout === "justified" && !arranged, strip, images, pending, !!more, loader, gridSize,
   );
+  // By set feeds the same windowing, scrolling and arrow-key code a justified layout
+  // has, with rows of different heights (cullModel.ts groupedGeometry); the fixed grid's cannot hold bands
+  const blocks = arranged ? arranged.blocks : null;
+  const group = useGroupedGrid(blocks, strip, gridColumn, cellSize);
+  const justified = (arranged ? group.geo : hook.layout) as JustifiedLayout | null;
+  const indices = arranged ? group.indices : hook.indices;
+  const fixedGrid = libraryLayout === "grid" && !arranged;
   const padding = (root: HTMLElement) => parseFloat(getComputedStyle(root).paddingTop) || 0;
   const geometry = (root: HTMLElement) => {
     const css = getComputedStyle(root);
@@ -132,7 +150,12 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const image = images[index];
     return image ? ("imgid" in image ? image.imgid : knownKey(image)) : pending[index - images.length];
   };
+  // By set: the first row in view, named by its first photo or its band, kept as the rows change
+  const rowAnchor = useRef<RowAnchor | null>(null);
+  const previousRows = useRef(group.geo);
+  const [bandRows, setBandRows] = useState<[number, number]>([0, 0]);
   const rememberView = (root: HTMLElement) => {
+    if (arranged) { reflowAnchor.current = null; return; }
     if (!grid || !count) { reflowAnchor.current = null; return; }
     const top = root.scrollTop;
     const pad = padding(root);
@@ -169,11 +192,29 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       ? justifiedWindow(justified, root.scrollTop - padding(root), root.clientHeight)
       : filmWindow(geometry(root), count, scrollPos(root), viewLength(root), grid ? 3 : 12);
     rememberView(root);
+    if (arranged && group.geo) {
+      rowAnchor.current = anchorAt(group.geo, root.scrollTop - padding(root));
+      const first = Math.max(0, findRowAtY(group.geo, root.scrollTop - padding(root)) - 3);
+      const last = Math.min(group.geo.rows.length - 1, findRowAtY(group.geo, root.scrollTop - padding(root) + root.clientHeight) + 3);
+      setBandRows((b) => (b[0] === first && b[1] === last ? b : [first, last]));
+    }
     setWin((w) => (w.first === next.first && w.last === next.last && w.before === next.before && w.after === next.after
       ? w : next));
   };
-  const previousLayout = useRef(justified);
+  // rows came or went above the first one in view (a fold, an override, a new width): keep that row where it was
   useLayoutEffect(() => {
+    const root = strip.current, old = previousRows.current;
+    previousRows.current = group.geo;
+    if (!arranged || !root || !group.geo || !old || old === group.geo || !rowAnchor.current) return;
+    const to = scrollFor(group.geo, rowAnchor.current, old);
+    if (to !== null) scrollTo(root, to + padding(root));
+  }, [group.geo]);
+  const previousLayout = useRef(justified);
+  // however the deps come to change, this effect measures at most a few times a frame: a loop here would end the page
+  const layoutGuard = useRef<ReturnType<typeof frameGuard> | null>(null);
+  layoutGuard.current ??= frameGuard(8, () => measure.current());
+  useLayoutEffect(() => {
+    if (!layoutGuard.current!.allow()) return;
     const old = previousLayout.current;
     previousLayout.current = justified;
     const root = strip.current;
@@ -196,11 +237,56 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     measure.current();
   }, [count, images, grid, gridSize, height, justified]);
 
+  // By set: a new row layout (a saved plan arriving over photos already on screen, a fold, a merge) changes which rows are
+  // in view without a scroll, a resize or a new photo list, so nothing else measures it: the band window stayed on the old rows
+  // and the grid drew nothing until the next scroll. Guarded like the effect above.
+  const geoGuard = useRef<ReturnType<typeof frameGuard> | null>(null);
+  geoGuard.current ??= frameGuard(8, () => measure.current());
+  useLayoutEffect(() => {
+    if (arranged && group.geo && geoGuard.current!.allow()) measure.current();
+  }, [group.geo]);
+
   // Refresh the switch anchor when selection changes without scrolling.
   useLayoutEffect(() => { if (strip.current) rememberView(strip.current); }, [current, selection]);
 
+  // By set: a band the keyboard moved to is scrolled into view and focused once it is drawn
+  const focusBand = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const key = focusBand.current, root = strip.current;
+    if (!key || !root) return;
+    const el = root.querySelector<HTMLElement>(`[data-band="${CSS.escape(key)}"]`);
+    if (el) { focusBand.current = null; el.focus({ preventScroll: true }); }
+  }, [bandRows, group.geo]);
+  // the arrow keys and Home, End and the pages over the arrangement (cullModel.ts arrowTarget): a photo
+  // is selected by the caller; a band takes the focus
+  const arrowFrom = (root: HTMLElement, from: { row: number; col: number } | null, code: string): number | null => {
+    const geo = group.geo;
+    if (!geo || !indices) return null;
+    const stepRows = Math.max(1, Math.floor(root.clientHeight / (cellSize + GRID_GAP)));
+    const to = arrowTarget(geo.rows, from, code, stepRows);
+    if (!to) return null;
+    const row = geo.rows[to.row];
+    if (row.kind === "photos") {
+      const id = row.ids[to.col];
+      reveal(root, indices.get(id)!, false);
+      return id;
+    }
+    const top = padding(root) + geo.rowTops[to.row];
+    if (top < root.scrollTop || top + row.h > root.scrollTop + root.clientHeight) { scrollTo(root, top - 8); measure.current(); }
+    focusBand.current = row.key;
+    setBandRows((b) => [b[0], b[1]]);
+    return null;
+  };
   useLayoutEffect(() => {
     if (!navigation || !justified || !indices) return;
+    if (arranged) {
+      navigation.current = { move: (id, code) => {
+        const root = strip.current, geo = group.geo;
+        if (!root || !geo) return null;
+        return arrowFrom(root, id === null ? null : spotOf(geo.rows, id), code);
+      } };
+      return () => { navigation.current = null; };
+    }
     navigation.current = { move: (id, code) => {
       const root = strip.current;
       if (!root) return null;
@@ -209,7 +295,119 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       return next;
     } };
     return () => { navigation.current = null; };
-  }, [navigation, justified, indices, images]);
+  }, [navigation, justified, indices, images, !!arranged]);
+  // from a band: leave it by a key (its handler in CullGroups.tsx), to the nearest photo or the next band
+  const leaveBand = (code: string, row: number) => {
+    const root = strip.current;
+    if (!root) return;
+    const id = arrowFrom(root, { row, col: 0 }, code);
+    if (id !== null) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      arranged?.onFocusPhoto(id);
+    }
+  };
+  // ] and [ jump to the next and previous set, with Shift to the next and previous section; C compares the set
+  // of the open photo; typing in a field or a dialog is never taken
+  // the review's own keys (cullKeys.ts) while the arrangement is by set
+  useCullKeys(!!arranged);
+  // the review asked to scroll a set's header, or a photo, into view (a set opened or confirmed from the keyboard,
+  // an edit that moved the cursor). The handler is kept current in a ref: it reads this render's geometry
+  const onReveal = useRef((_: Event) => {});
+  onReveal.current = (e) => {
+    const root = strip.current, geo = group.geo;
+    const { set, imgid } = (e as CustomEvent<{ set?: number; imgid?: number }>).detail ?? {};
+    if (!root || !geo) return;
+    if (imgid !== undefined) { const at = indices?.get(imgid); if (at !== undefined) reveal(root, at, false); return; }
+    if (set === undefined) return;
+    const row = geo.rows.findIndex((r) => r.kind === "header" && r.id === "set" && r.set === set);
+    if (row < 0) return;
+    // the open set at the top, with the set before it still in view when the viewport has room for both
+    const top = geo.rowTops[row];
+    const before = row > 0 ? geo.rowTops[row - 1] : top;
+    const room = root.clientHeight - (geo.rowHeights[row] + 480 + 12);
+    scrollTo(root, padding(root) + (top - before < room * 0.4 ? before : top) - 4);
+    measure.current();
+  };
+  useEffect(() => {
+    if (!arranged) return;
+    const on = (e: Event) => onReveal.current(e);
+    window.addEventListener("cull-reveal", on);
+    return () => window.removeEventListener("cull-reveal", on);
+  }, [!!arranged]);
+  const startMarquee = (e: React.PointerEvent<HTMLDivElement>) => {
+    const root = strip.current, geo = group.geo;
+    if (!arranged || !root || !geo || e.button !== 0 || e.pointerType === "touch") return;
+    // only the empty space starts one: not a photo, a band, the viewer, a button or the scrollbar
+    if ((e.target as Element).closest(".thumb, button, a, select, input, .cg-band, .cg-join, .cg-label")) return;
+    const box = root.getBoundingClientRect();
+    if (e.clientX > box.left + root.clientWidth) return;
+    const pad = padding(root);
+    const at = (ev: { clientX: number; clientY: number }) => ({ x: ev.clientX - box.left + root.scrollLeft, y: ev.clientY - box.top + root.scrollTop });
+    const from = at(e), additive = e.ctrlKey || e.metaKey;
+    let live = false;
+    const move = (ev: PointerEvent) => {
+      const to = at(ev);
+      if (!live && Math.hypot(to.x - from.x, to.y - from.y) < 6) return;
+      live = true;
+      const r = { x0: Math.min(from.x, to.x), y0: Math.min(from.y, to.y), x1: Math.max(from.x, to.x), y1: Math.max(from.y, to.y) };
+      setMarquee(r);
+      const hit: number[] = [];
+      for (let i = 0; i < geo.ids.length; i++) {
+        const x = pad + geo.x[i], y = pad + geo.y[i];
+        if (x < r.x1 && x + geo.photoWidth[i] > r.x0 && y < r.y1 && y + geo.photoHeight[i] > r.y0) hit.push(geo.ids[i]);
+      }
+      arranged.onSelect(hit, additive);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      setMarquee(null);
+      if (live) {
+        // the release's click is not a deselect
+        const swallow = (c: MouseEvent) => { c.stopPropagation(); c.preventDefault(); };
+        window.addEventListener("click", swallow, { capture: true, once: true });
+        window.setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      }
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+  };
+  const sets = useRef({ arranged, geo: group.geo, selection, current, indices });
+  sets.current = { arranged, geo: group.geo, selection, current, indices };
+  useEffect(() => {
+    if (!arranged) return;
+    const onKey = (e: KeyboardEvent) => {
+      const { arranged: a, geo, selection: picked, current: open, indices: at } = sets.current;
+      const root = strip.current;
+      const t = e.target as HTMLElement | null;
+      if (!a || !geo || !root || !at || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (document.querySelector(".modal-backdrop")) return;
+      const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-band]");
+      const mine = [...picked].find((id) => at.has(id)) ?? (open !== null && at.has(open) ? open : null);
+      if (e.code === "KeyC" && !e.shiftKey && mine !== null) { e.preventDefault(); a.onCompareOf(mine); return; }
+      if (e.code !== "BracketRight" && e.code !== "BracketLeft") return;
+      e.preventDefault();
+      const dir = e.code === "BracketRight" ? 1 : -1;
+      const bandAt = focused ? geo.rows.findIndex((r) => r.kind !== "photos" && r.key === focused.dataset.band) : -1;
+      let from = bandAt >= 0 ? bandAt : mine !== null ? (spotOf(geo.rows, mine)?.row ?? -1) : -1;
+      // [ from a set's first photo goes to the set before it: the header it would otherwise find is its own
+      if (dir < 0 && bandAt < 0 && mine !== null && from >= 0) {
+        const own = (() => { for (let k = from; k >= 0; k--) { const r = geo.rows[k]; if (r.kind === "header" && r.id === "set") return k; if (r.kind === "header") return -1; } return -1; })();
+        const first = own < 0 ? -1 : geo.rows.findIndex((r, k) => k > own && r.kind === "photos" && r.ids.length > 0);
+        if (first === from && spotOf(geo.rows, mine)?.col === 0) from = own;
+      }
+      const next = nextSet(geo.rows, from < 0 && dir > 0 ? -1 : from < 0 ? geo.rows.length : from, dir, e.shiftKey);
+      if (!next) return;
+      scrollTo(root, padding(root) + geo.rowTops[next.header] - 4);
+      measure.current();
+      const row = next.photo ? geo.rows[next.photo.row] : null;
+      if (row && row.kind === "photos") { (document.activeElement as HTMLElement | null)?.blur(); a.onFocusPhoto(row.ids[next.photo!.col]); }
+      else { focusBand.current = geo.rows[next.header].key; setBandRows((b) => [b[0], b[1]]); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [!!arranged]);
   useEffect(() => {
     const root = strip.current;
     if (!root) return;
@@ -254,7 +452,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const index = activeIndex();
     if (!root || index < 0) return;
     reveal(root, index, false);
-  }, [current, grid]);
+  }, [current, grid, !!arranged, !!group.geo]);
   // explicit jump ("Show in Library"): center the active thumbnail inside the
   // strip even if its numeric imgid did not change across folder reload
   const lastReveal = useRef(0);
@@ -301,12 +499,12 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       if (!(e.ctrlKey || e.metaKey) || !zoom.current) return;
       e.preventDefault();
       const delta = Math.max(-50, Math.min(50, e.deltaY));
-      if (libraryLayout === "grid") takeAnchor(e.clientX, e.clientY);
+      if (fixedGrid) takeAnchor(e.clientX, e.clientY);
       zoom.current(Math.exp(-delta * 0.006));
     };
     const scroll = () => {
       const a = anchor.current;
-      if (libraryLayout === "grid" && (!a || Math.abs(root.scrollTop - a.set) > 1)) takeAnchor();
+      if (fixedGrid && (!a || Math.abs(root.scrollTop - a.set) > 1)) takeAnchor();
     };
     takeAnchor();
     root.addEventListener("wheel", wheel, { passive: false });
@@ -315,7 +513,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       root.removeEventListener("wheel", wheel);
       root.removeEventListener("scroll", scroll);
     };
-  }, [grid, libraryLayout]);
+  }, [grid, libraryLayout, !!arranged]);
   // the anchor is a grid size change's alone: back from the editor, the grid
   // shows the open photo (the reveal above), not the cell anchored on the
   // last visit, which arrows in the editor may have left far behind
@@ -325,14 +523,14 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const entering = grid !== anchorGrid.current;
     anchorGrid.current = grid;
     if (entering) anchor.current = null;
-    if (!root || !grid || entering || libraryLayout === "justified") return;
+    if (!root || !grid || entering || !fixedGrid) return;
     if (!anchor.current) takeAnchor();
     const a = anchor.current;
     if (!a) return;
     root.scrollTop = cellStart(geometry(root), a.index) - a.offset;
     a.set = root.scrollTop;
     measure.current();
-  }, [gridSize, grid]);
+  }, [gridSize, grid, fixedGrid]);
   // thumbnails scrolled into view jump the loader's queue
   useEffect(() => {
     const root = strip.current;
@@ -350,7 +548,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       hidden.forEach((id) => visible.delete(id));
       loader.show(ids, true);
       loader.show(hidden, false);
-      if (justified) {
+      if (justified && !arranged) {
         for (const entry of entries) {
           const index = Number((entry.target as HTMLElement).dataset.justifiedIndex);
           const imgid = id(entry);
@@ -377,6 +575,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   openKnown.current = onOpenKnown;
   // an empty grid still covers the photo, and says why it is empty
   if (!images.length && !pending.length) {
+    if (arranged) return <div className="filmstrip grid empty" onContextMenu={onBackMenu}>
+      <div className="grid-empty">{empty}{arranged.onShowAll && <> <button type="button" className="cg-showall" onClick={arranged.onShowAll}>{t("cull.group.showAll")}</button></>}</div></div>;
     return grid ? <div className="filmstrip grid empty" onContextMenu={onBackMenu}><div className="grid-empty">{empty}</div></div>
       : null;
   }
@@ -391,15 +591,22 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     : cell;
   const first = Math.min(win.first, count);
   const last = Math.min(win.last, count);
+  // By set draws no ghosts or "more" cell, and nothing until the grid's width is known
+  const drawn = arranged ? (justified ? images.slice(first, Math.min(last, images.length)) : []) : images.slice(first, last);
   return (
-    <div className={`filmstrip${grid ? " grid" : ""}${justified ? " justified" : ""}`} ref={strip}
+    <div className={`filmstrip${grid ? " grid" : ""}${justified && !arranged ? " justified" : ""}${arranged ? " arranged" : ""}`} ref={strip}
+         {...(arranged ? { role: "region", "aria-label": t("cull.group.region") } : {})}
          style={grid ? { "--grid-column": `${gridColumn}px` } as React.CSSProperties : { height }}
          onContextMenu={onBackMenu}
+         onPointerDown={arranged ? startMarquee : undefined}
          onScrollCapture={() => hoverVideo(null)}
          onWheel={(e) => { if (strip.current && !grid) strip.current.scrollLeft += e.deltaY + e.deltaX; }}>
       {justified && <div aria-hidden="true" style={{ height: justified.contentHeight }} />}
+      {arranged && group.geo && <GroupBands geo={group.geo} range={bandRows} on={arranged} selected={selection} go={leaveBand} />}
+      {arranged && <div className="sr-only" role="status" aria-live="polite">{arranged.announce}</div>}
+      {marquee && <div className="cg-marquee" aria-hidden="true" style={{ left: marquee.x0, top: marquee.y0, width: marquee.x1 - marquee.x0, height: marquee.y1 - marquee.y0 }} />}
       {!justified && win.before > 0 && <div className="film-spacer" style={grid ? { height: win.before } : { width: win.before }} />}
-      {images.slice(first, last).map((i, offset) => !("imgid" in i)
+      {drawn.map((i, offset) => !("imgid" in i)
         ? <KnownCell key={`k${knownKey(i)}`} entry={i} loader={loader} cell={tile(first + offset)} open={openKnown} doubleOpens={grid}
                      offline={isOffline(i.path, source)} />
         : (
@@ -409,7 +616,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
           return (
             <FilmCell key={i.imgid} entry={i} loader={loader} cell={tile(first + offset)} on={on}
                       hoverPreview={grid && hoveredVideo === i.imgid}
-                      justifiedIndex={justified ? first + offset : undefined}
+                      justifiedIndex={justified && !arranged ? first + offset : undefined} arranged={!!arranged}
                       stack={stack} types={types} grid={grid} compactMarks={(justified?.photoWidth[first + offset] ?? gridColumn) < 176}
                       markPartners={grid ? markPartners.get(i.imgid) : undefined}
                       active={i.imgid === current} selected={selection.size > 1 && selection.has(i.imgid)}
@@ -418,9 +625,9 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
           );
         })()
       ))}
-      {pending.slice(Math.max(0, first - images.length), Math.max(0, last - images.length))
+      {!arranged && pending.slice(Math.max(0, first - images.length), Math.max(0, last - images.length))
         .map((p, offset) => <GhostCell key={p} path={p} cell={tile(Math.max(first, images.length) + offset)} />)}
-      {more && last === count && <div ref={end} className="thumb ghost more" style={tile(count - 1)} />}
+      {!arranged && more && last === count && <div ref={end} className="thumb ghost more" style={tile(count - 1)} />}
       {!justified && win.after > 0 && <div className="film-spacer" style={grid ? { height: win.after } : { width: win.after }} />}
     </div>
   );
@@ -438,24 +645,38 @@ function OfflineDot() {
 export type CellHandlers = Pick<Parameters<typeof Filmstrip>[0], "onPick" | "onDouble" | "onMenu" | "onMeta" | "onMark" | "onPress" | "onToggleStack"> & { hoverVideo?: (id: number | null, tile?: HTMLDivElement) => void };
 
 // one photo's filmstrip cell
-export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, stack, types, active, selected, candidate, doubleOpens, grid, compactMarks, markPartners, hoverPreview = false, offline = false, justifiedIndex }: {
+export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, stack, types, active, selected, candidate, doubleOpens, grid, compactMarks, markPartners, hoverPreview = false, offline = false, justifiedIndex, arranged = false }: {
   entry: ImageEntry; loader: ThumbLoader; cell: React.CSSProperties; on: React.RefObject<CellHandlers>;
   stack?: StackBadge; types: string; active: boolean; selected: boolean; candidate: boolean; doubleOpens: boolean;
   grid?: boolean; compactMarks?: boolean; markPartners?: ImageEntry[];
   offline?: boolean; hoverPreview?: boolean; justifiedIndex?: number;
+  // drawn in a set's section (By set): the section names the set, so the badge does not, and a reject is dimmed
+  arranged?: boolean;
 }) {
   const video = isVideo(i);
   const readOnly = isRemote(i) && !video;
   const gridMarks = grid && !readOnly;
   const footerPress = useRef(false);
   const clickGuard = useRef(new SecondaryClickGuard());
+  // an Auto Cull under review: the verdict, in the tile's name and as a badge
+  const cull = useDecision(i.path, i.version);
+  const setNo = useSetNumber(cull?.group);
+  const badge = cull && badgeOf(cull);
+  const label = cull && badge ? `${i.filename}, ${t("cull.thumb.label", { verdict: t(`cull.verdict.${badge}`), reason: t(`cull.reason.${reasonOf(cull)}`) })}` : i.filename;
+  const held = useHeld(i.imgid);
+  // a photo of a run still measuring that is not measured yet: a quiet placeholder, no thumbnail asked for
+  const waiting = useWaiting(i.imgid);
+  const openSet = useOpenSet();
+  const yours = arranged && !!cull?.edited;
+  const base = arranged && cull && badge === "best" && cull.group !== null ? `${t("cull.group.bestOf", { n: setNo })}, ${label}` : label;
+  const name = `${base}${yours ? `, ${t("cull.edit.changedByYou")}` : ""}${arranged && held ? `, ${t("cull.tray.held")}` : ""}`;
   return (
     <div className={`thumb${active ? " active" : ""}${i.rejected ? " rejected" : ""}`
                     + `${i.rating || i.rejected ? " rated" : ""}${selected ? " selected" : ""}`
-                    + `${candidate ? " candidate" : ""}`
+                    + `${candidate ? " candidate" : ""}${arranged && badge === "best" ? " cull-best" : ""}${arranged && badge === "reject" ? " cull-dim" : ""}${arranged && held ? " held" : ""}${waiting ? " cg-waiting" : ""}${selected ? " multi" : ""}${arranged && openSet && cull?.group === openSet ? ` ring-${badge === "best" ? "best" : badge}` : ""}`
                     + `${stack ? (stack.expanded ? ` stack-expanded stack-${stack.position}` : " stack-collapsed") : ""}`}
          style={cell}
-         title={i.filename} data-imgid={i.imgid} data-justified-index={justifiedIndex} data-media-kind={video ? "video" : undefined}
+         title={name} data-imgid={i.imgid} data-drop-set={arranged && cull ? (cull.group ?? "single") : undefined} data-justified-index={justifiedIndex} data-media-kind={video ? "video" : undefined}
          onPointerEnter={grid && video && !offline ? (e) => {
            if (e.pointerType === "mouse" && !e.buttons) on.current?.hoverVideo?.(i.imgid, e.currentTarget);
          } : undefined}
@@ -498,6 +719,10 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
           <ThumbCanvas loader={loader} imgid={i.imgid} />
         </VideoThumb> : <ThumbCanvas loader={loader} imgid={i.imgid} dogEar={!!i.copy} />}
         {offline && <OfflineDot />}
+        {cull && badge && <span className={`cull-badge ${badge}`} aria-hidden="true">
+          <span>{{ best: "★", keep: "✓", reject: "✕" }[badge]}</span>
+          <span className="cull-word"> {t(`cull.badge.${badge}`)}{!arranged && cull.group !== null && ` · ${t("cull.badge.set", { n: setNo })}`}</span></span>}
+        {yours && <span className="cg-you" aria-hidden="true" title={t("cull.edit.yoursTitle")}>{t("cull.edit.yours")}</span>}
       </div>
       {/* rated without opening the photo, as Lightroom's filmstrip does;
           an Immich result shows Immich's rating, set only once opened */}
@@ -512,7 +737,7 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
             <button key={n} className={!i.rejected && i.rating >= n ? "on" : ""}
                     title={readOnly ? t("library.filmstrip.immichRating") : t("library.filmstrip.stars", { count: n })}
                     disabled={readOnly}
-                    onClick={() => on.current!.onMeta(i, { rating: i.rating === n ? 0 : n, rejected: false })}>★</button>
+                    onClick={() => on.current!.onMeta(i, starMeta(i, n))}>★</button>
           ))}
         </span>
         <span className="labels">

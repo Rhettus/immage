@@ -21,6 +21,17 @@ export async function colorProfiles(t) {
   const workOptions = (await t.driver.observe(inspect, working)).options;
   assert(workOptions.some(o => o.label === 'Immage test working'), 'working ICC loaded');
   assert(!workOptions.some(o => o.label === 'Immage test scanner'), 'input-only ICC excluded from working menu');
+  // the menus list only profiles that suit film scans (negProfiles.ts): the
+  // synthetic negative is not a raw, so no camera matrices; Default for Photo
+  // names the profile it resolves to; ICC files stay
+  const labels = o => o.map(x => x.label);
+  assert(!labels(inputOptions.filter(o => o.value !== '0')).some(l => /matrix|\bLab\b|XYZ|infrared|\bPQ\b|\bHLG\b/i.test(l)),
+    `Input menu hides matrices, Lab, XYZ, infrared and HDR (${labels(inputOptions)})`);
+  assert(!labels(workOptions.filter(o => o.value !== '0')).some(l => /sRGB|Adobe|matrix|\bLab\b|XYZ|infrared|\bPQ\b|\bHLG\b/i.test(l)),
+    `Working menu lists only linear and ICC profiles (${labels(workOptions)})`);
+  for (const [name, options] of [['Input', inputOptions], ['Working', workOptions]])
+    assert(/^Default for Photo \(.+\)$/.test(options.find(o => o.value === '0')?.label ?? ''), `${name} Default for Photo names its profile`);
+  assert(await t.driver.observe(() => /linear Rec2020/.test(document.querySelector('.negative .step.open')?.textContent ?? '')), 'Profiles hint suggests linear Rec2020');
   const defaults = await values();
   assert(defaults[0] > 0 && defaults[1] > 0);
   await choose(t, input, 3); // Adobe RGB

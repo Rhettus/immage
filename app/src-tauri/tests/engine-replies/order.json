@@ -63,7 +63,7 @@
      "label": "",
      "lo": 0,
      "locked": "pipe",
-     "name": "",
+     "name": "raw black/white point",
      "op": "rawprepare",
      "owner": null,
      "priority": 0
@@ -75,7 +75,7 @@
      "label": "",
      "lo": 1,
      "locked": "pipe",
-     "name": "",
+     "name": "invert",
      "op": "invert",
      "owner": null,
      "priority": 0
@@ -87,7 +87,7 @@
      "label": "",
      "lo": 2,
      "locked": null,
-     "name": "",
+     "name": "white balance",
      "op": "temperature",
      "owner": null,
      "priority": 0

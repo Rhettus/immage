@@ -18,7 +18,9 @@ import { perf, type Trace } from "./perf";
 import { FRAME_HEAD, renderFrame } from "./sharedFrames";
 import { isDetailControl } from "./detailPreview";
 import { advancedCopies, pasteTarget, type AdvancedCopy } from "./advancedEdits";
+import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
+import type { CustomHslColor } from "./bindings";
 import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type OrderEntry, type OrderModule, type Value } from "./commands";
 
 // one Advanced card's instance: its darktable fields as the client has them
@@ -50,6 +52,8 @@ export const instanceKey = (h: { op: string; priority?: number | null }) => `${h
 // Existing Texture/Sharpening masks can own tagged instances of the same op.
 const maskOpKey = (i: Pick<Instance, "op" | "name" | "mask">) =>
   i.op + (i.mask && i.name.startsWith(`${i.mask}#`) ? i.name.slice(i.mask.length) : "");
+// custom HSL colors sent switched off but kept, so they come back as they were
+const mutedColors = (colors: CustomHslColor[]) => colors.map((c) => ({ ...c, hidden: true }));
 export const mapOpOf = (h: HistoryItem) => h.label ? `${h.op}#${h.label}` : h.op;
 type ModuleInfo = GetReply["modules"][string];
 
@@ -158,6 +162,21 @@ export class Session {
   get lensEmbedded() { return this.info.lens?.defaults.method === 0; }
   // Lensfun's database has a lens for the photo
   get lensfunKnown() { return !!this.info.lens?.defaults.lens_lensfun; }
+  // the crop the photo starts with: crop's own defaults, which carry a raw's
+  // camera aspect crop (an Olympus ORF opens 0, 0.1256, 1, 0.8744), not 0/0/1/1
+  startingCrop(): { l: number; t: number; r: number; b: number } {
+    const d = this.info.crop?.defaults;
+    return { l: d?.cx ?? 0, t: d?.cy ?? 0, r: d?.cw ?? 1, b: d?.ch ?? 1 };
+  }
+  // a crop is still the one the photo opened with (default: the current one):
+  // a camera crop shows the whole film strip, sprocket holes and rebate
+  // included, so it is uncropped
+  uncropped(rect?: { l: number; t: number; r: number; b: number }): boolean {
+    const c = this.startingCrop(), v = this.values;
+    const r = rect ?? { l: v.crop_l ?? 0, t: v.crop_t ?? 0, r: v.crop_r ?? 1, b: v.crop_b ?? 1 };
+    return Math.abs(r.l - c.l) < 1e-3 && Math.abs(r.t - c.t) < 1e-3
+      && Math.abs(r.r - c.r) < 1e-3 && Math.abs(r.b - c.b) < 1e-3;
+  }
   private ctx: ImageContext = { sensorWidth: 1, sensorHeight: 1, orientation: 0, camera: 0 };
   private dirty = new Set<string>();
   // ops sent since the last full frame: a drag of Grain or Sharpening still
@@ -373,6 +392,10 @@ export class Session {
   private fillDirty = new Set<number>();
   // whether the engine has them on: the Before view takes them off
   private spotsOn = true;
+  // custom HSL colors (global and per-mask) and pending engine syncs
+  customHsl: CustomHslColor[] = [];
+  private customHslDirty = new Set<string>();
+  private customHslBwDirty: boolean | null = null;
   // masks and spots are kept in the shown frame, which a turn, a crop or a
   // lens or perspective correction changes; they are read back from the
   // engine once it has the new one
@@ -463,7 +486,9 @@ export class Session {
     for (const conv of CONVERSIONS) {
       if (!s.info[conv.op]?.enabled) continue;
       // the first instance's entry carries darktable's preset label, if any
-      const used = new Set(s.history.flatMap((h) => [mapOpOf(h), h.op]));
+      // an instance of the app's own (the negative's Dehaze) is not the photo's
+      // module of that op: its entry must not read the photo's own as held on
+      const used = new Set(s.history.flatMap((h) => h.label === "negative" ? [] : [mapOpOf(h), h.op]));
       for (const op of conv.off) if (s.info[op] && used.has(op)) s.info[op] = { ...s.info[op], enabled: true };
     }
     for (const m of modules) {
@@ -472,7 +497,9 @@ export class Session {
       // On LDR (already tone-mapped) photos, do not read agx/sigmoid into
       // tm_mode or Basic sliders: legacy <=0.47.1 XMPs stay untouched and
       // Simple controls map to non-tone-mapper modules (TM_NONE).
-      const current = info.enabled && !s.skipToneMapper(m.op)
+      // a gated module (Negative's white balance) is off while its conversion
+      // is, with its settings: read them all the same
+      const current = (info.enabled || m.gate) && !s.skipToneMapper(m.op)
         ? m.read(info.params, info.defaults, s.ctx, s.values) : {};
       for (const id of m.controls) {
         const c = controlById.get(id)!;
@@ -488,6 +515,7 @@ export class Session {
     if (!s.pipeless) await s.loadMasks();
     s.chooseModules();
     if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null)));
+    if (!s.pipeless) s.customHsl = (await traced("hsl_custom", () => commands.hslCustom(null, null, null))).colors;
     await s.refreshWb();
     s.requestRender();
     return s;
@@ -593,6 +621,7 @@ export class Session {
     const was = choice?.options.find((o) => o.value === this.values[id]);
     if (was && !was.controls.length) this.sharedHolder[id] = was.value;
     this.values[id] = v;
+    if (id === "bw_mode" && this.customHsl.length > 0 && !this.customHslDirty.has("")) this.customHslBwDirty = v === 1;
     if (id === "tm_mode" && v === TM_NONE) this.syncNoTmChoices();
     if (id === "orient") this.orient(v);
     this.conversionChanged(id);
@@ -643,6 +672,13 @@ export class Session {
         || maps.some((m) => choiceOn(m, this.values) && (m.enabled ? m.enabled(this.values)
           : m.controls.some((cid) => this.values[cid] !== this.neutral[cid])));
       if (!converting || onNow) this.dirty.add(op);
+    }
+    // a module the flag switches on (Negative's white balance) is written
+    // again only when it has settings to switch, not to make an instance
+    for (const m of modules) {
+      if (m.gate === id && !this.foreign.has(m)
+          && m.controls.some((cid) => this.values[cid] !== this.neutral[cid]))
+        this.dirty.add(m.op);
     }
   }
 
@@ -746,8 +782,12 @@ export class Session {
   get idle() {
     return !this.busy && !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
       && !this.fitView && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
-      && !this.spotsPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
+      && !this.spotsPending && !this.customHslPending && !this.reshapeDue && !this.baselineEnd && !this.baseInFlight
       && !this.modulePending.length && !this.resetModulesPending;
+  }
+
+  private get customHslPending() {
+    return this.customHslDirty.size > 0 || this.customHslBwDirty !== null;
   }
 
   // not while crop is bypassed or the Before view is up: the one changes
@@ -883,7 +923,13 @@ export class Session {
                ...(disabledModules.length ? { disabledModules: [...new Set(disabledModules)] } : {}),
                ...(enabledModules.length ? { enabledModules: [...new Set(enabledModules)] } : {}),
                ...(Object.keys(moduleStates).length ? { moduleStates } : {}),
-               moduleEdits: Object.fromEntries(this.dirtySimple.get(r.name) ?? []) };
+               moduleEdits: Object.fromEntries(this.dirtySimple.get(r.name) ?? []),
+               // while a mask is hidden or the Before view shows, the engine holds
+               // its colors off: the page keeps which of them the user hid. a photo
+               // opened with the mask hidden reads every color off, from the mask
+               customHsl: this.customHslDirty.has(r.name) || existing?.hidden || (existing && this.before)
+                 ? (existing?.customHsl ?? [])
+                 : hidden ? (r.customHsl ?? []).map((c) => ({ ...c, hidden: false })) : (r.customHsl ?? []) };
     });
   }
 
@@ -963,6 +1009,7 @@ export class Session {
     // stay off and it never had
     this.markLocal(name, [...new Set([...(this.maskOps.get(name) ?? []), ...localMaps.map((l) => l.op),
       ...(this.mask(name)?.extra ?? [])])]);
+    if (this.mask(name)?.customHsl?.length) this.customHslDirty.add(name);
   }
 
   // Add one allowlisted darktable module instance to this mask. The mask
@@ -1025,6 +1072,7 @@ export class Session {
       this.maskStatesSource.set(to, name);
       this.dirtyShapes.add(to);
       this.markLocal(to, [...(this.maskOps.get(name) ?? [])]);
+      if (m.customHsl?.length) this.customHslDirty.add(to);
       return;
     }
     const { shapes: all, invert, opacity, refine } = structuredClone(m);
@@ -1047,8 +1095,9 @@ export class Session {
     if (!m) return;
     const keep = Object.fromEntries(MASK_MODULE_CHOICES.map((c) => [c.control, m.values[c.control]]));
     this.masks = this.masks.map((x) => (x.name === name ? { ...x, values: { ...neutralLocal(), ...keep },
-      disabledModules: [...(this.maskOps.get(name) ?? [])], enabledModules: [] } : x));
+      disabledModules: [...(this.maskOps.get(name) ?? [])], enabledModules: [], customHsl: [] } : x));
     this.maskResetPending.add(name);
+    if (m.customHsl?.length) this.customHslDirty.add(name);
     this.markLocal(name, [...(this.maskOps.get(name) ?? [])]);
   }
 
@@ -1103,6 +1152,7 @@ export class Session {
     move(this.maskStatesPending);
     move(this.maskStatesSource);
     if (this.maskResetPending.delete(name)) this.maskResetPending.add(to);
+    if (this.customHslDirty.delete(name)) this.customHslDirty.add(to);
     if (this.lifted === name) this.lifted = to;
     if (this.dirtyShapes.delete(name)) this.dirtyShapes.add(to);
     if (this.sentMasks.delete(name)) {
@@ -1123,6 +1173,7 @@ export class Session {
     this.maskStatesPending.delete(name);
     this.maskStatesSource.delete(name);
     this.maskResetPending.delete(name);
+    this.customHslDirty.delete(name);
     if (this.lifted === name) this.lifted = null;
     // one the engine never had needs no word to it
     if (this.sentMasks.has(name)) this.deletedMasks.push(name);
@@ -1331,6 +1382,8 @@ export class Session {
     if (this.look && this.lookPath) this.wantLook = keep ? null : this.lookPath;
     for (const [name, ops] of this.maskOps) this.dirtyLocal.set(name, new Set(ops));
     for (const m of modules) if (!this.skipToneMapper(m.op)) this.dirty.add(m.op);
+    if (this.customHsl.length) this.customHslDirty.add("");
+    for (const m of this.masks) if (m.customHsl?.length) this.customHslDirty.add(m.name);
     this.needRender = true;
     void this.pump();
   }
@@ -1343,6 +1396,9 @@ export class Session {
     this.peeked = ids;
     for (const id of [...(was ?? []), ...(ids ?? [])])
       for (const m of mapsWith(id)) if (!this.skipToneMapper(m.op)) this.dirty.add(m.op);
+    if ((was?.has("custom_hsl") ?? false) !== (ids?.has("custom_hsl") ?? false) && this.customHsl.length > 0) {
+      this.customHslDirty.add("");
+    }
     this.needRender = true;
     void this.pump();
   }
@@ -1358,11 +1414,25 @@ export class Session {
 
   // edits not yet rendered
   get pending() {
-    return this.dirty.size > 0 || this.needRender;
+    return this.dirty.size > 0 || this.needRender || this.customHslPending;
+  }
+
+  setCustomHsl(colors: CustomHslColor[], mask?: string | null, coalesce = false) {
+    const key = mask ?? "";
+    if (mask) {
+      this.masks = this.masks.map((m) => (m.name === mask ? { ...m, customHsl: colors } : m));
+      this.edited = true;
+    } else {
+      this.customHsl = colors;
+    }
+    this.customHslDirty.add(key);
+    if (!mask) this.customHslBwDirty = null;
+    this.needRender = true;
+    this.submitEdits(coalesce);
   }
 
   // several controls at once, as one round of edits (a point curve drag)
-  setMany(entries: [string, number][], coalesce = false, rewritten?: Set<string>) {
+  setMany(entries: [string, number][], coalesce = false, rewritten?: Set<string>, explicitFilmPack = false) {
     const nextTm = entries.find(([id]) => id === "tm_mode")?.[1] ?? this.values.tm_mode;
     entries = [...new Map(entries)].filter(([id, v]) => {
       if (!mapOf.has(id) || this.values[id] === v) return false;
@@ -1371,12 +1441,17 @@ export class Session {
       return true;
     });
     if (!entries.length) return;
+    if (explicitFilmPack) {
+      this.filmPackExplicit = true;
+      this.dirty.add("spektrafilm");
+    }
     perf.input(entries.map(([id]) => id));
     this.activeDetailControl = null;
     this.onDetailControl?.(null);
     for (const [id, v] of entries) {
       if (!mapOf.has(id)) continue;
       this.values[id] = v;
+      if (id === "bw_mode" && this.customHsl.length > 0 && !this.customHslDirty.has("")) this.customHslBwDirty = v === 1;
       if (id === "tm_mode" && v === TM_NONE) this.syncNoTmChoices();
       if (id === "orient") this.orient(v);
       this.conversionChanged(id);
@@ -1724,6 +1799,11 @@ export class Session {
     }
     this.instances = r.instances;
     if (a.mask) this.maskCardsStale = true;
+    // a deleted instance Simple's sliders drive ("op#name": B&W's Color
+    // calibration, Sharpening's diffuse): its tool reads as off again, or
+    // turning it back on would send values Simple thinks it already has
+    const named = a.action === "delete" && !a.mask ? this.instancesDeleted.get(`${a.op}#${a.priority}`) : undefined;
+    if (named && boundFields()[`${a.op}#${named}`]) await this.reread(`${a.op}#${named}`);
     await this.loadNewCards();
     if (a.action === "new" || a.action === "duplicate") this.lastAdded = `${a.op}#${r.priority}`;
   }
@@ -1812,7 +1892,7 @@ export class Session {
       // chooseModules avoids at open
       if (!choiceOn(m, this.values)) continue;
       this.foreign.delete(m);
-      const current = info.enabled ? m.read(info.params, info.defaults, this.ctx, this.values) : {};
+      const current = info.enabled || m.gate ? m.read(info.params, info.defaults, this.ctx, this.values) : {};
       for (const id of m.controls) {
         if (info.enabled && current[id] === undefined) this.foreign.add(m);
         this.values[id] = this.snap(id, current[id] ?? this.neutral[id], this.neutral[id]);
@@ -1824,6 +1904,27 @@ export class Session {
       this.values.tm_mode = agxOn ? TM_AGX : sigOn ? TM_SIGMOID : TM_NONE;
       if (this.values.tm_mode === TM_NONE) this.syncNoTmChoices();
     }
+  }
+
+  private filmPackExplicit = false;
+  private filmPackMayHaveChanged = false;
+
+  // Darktable binds an unbound edit when a stock or slider changes.
+  // Copy and preset replacement need the engine's current identity for the
+  // clip or the undo snapshot, even if Simple did not write that identity.
+  async refreshFilmPackIdentity() {
+    if (!this.filmPackMayHaveChanged && !this.dirty.has("spektrafilm")) return;
+    await this.settled();
+    if (this.dead || this.viewing) return;
+    const old = SF_PACK_FIELDS.map((field) => this.values[sfId(field)]);
+    const reply = await traced("get_params", () => commands.getParams({ spektrafilm: [...SF_PACK_FIELDS] }));
+    if (this.dead || this.viewing || this.dirty.has("spektrafilm")
+        || SF_PACK_FIELDS.some((field, index) => this.values[sfId(field)] !== old[index])) return;
+    const params = reply.modules.spektrafilm.params;
+    const current = this.info.spektrafilm;
+    this.info.spektrafilm = { ...current, params: { ...current.params, ...params } };
+    Object.assign(this.values, filmPackValues(params));
+    this.filmPackMayHaveChanged = false;
   }
 
   // every map that shares the module contributes its fields to one edit
@@ -1850,6 +1951,10 @@ export class Session {
     }
     const enabled = this.bypassed.has(op) || conversionsOn(values).some((c) => c.off.has(op)) ? false
       : keepOn ? info.enabled || on : on;
+    // An ordinary stock or slider edit leaves darktable's binding intact.
+    // A preset, paste or undo that changes it writes the whole triplet.
+    if (op === "spektrafilm" && SF_PACK_FIELDS.every((field) => params[field] === info.params[field]))
+      for (const field of SF_PACK_FIELDS) delete params[field];
     // "op#name" is the instance of op so named, made on first use
     const [real, instance] = op.split("#");
     return { op: real, params, enabled, ...(instance ? { instance } : {}), ...(after ? { after } : {}),
@@ -1859,6 +1964,20 @@ export class Session {
   private mappedEdit(op: string) {
     const edit = this.moduleEdit(op);
     if (op === "colorbalancergb" && !this.viewing) this.rememberColorBalance(edit);
+    if (op === "spektrafilm" && !this.viewing) {
+      const current = this.info.spektrafilm;
+      if (this.filmPackExplicit) {
+        for (const field of SF_PACK_FIELDS) edit.params[field] = this.values[sfId(field)];
+        this.filmPackExplicit = false;
+      }
+      if ("lut_hash" in edit.params) {
+        const pack = Object.fromEntries(SF_PACK_FIELDS.map((field) => [field, edit.params[field]]));
+        this.info.spektrafilm = { ...current, params: { ...current.params, ...pack } };
+        this.filmPackMayHaveChanged = false;
+      } else if (edit.enabled && !current.params.lut_hash) {
+        this.filmPackMayHaveChanged = true;
+      }
+    }
     return edit;
   }
 
@@ -2205,7 +2324,7 @@ export class Session {
     try {
       while (this.dirty.size || this.needRender || this.needThumb || this.needCopy || this.needWarm || this.needLoupe
              || this.fitView || this.wantLook !== undefined
-             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending
+             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending || this.customHslPending
              || this.reshapeDue || this.baselineEnd || this.modulePending.length || this.resetModulesPending
              || this.advancedDirty.size || this.advancedStale.size || this.instancesStale || this.maskCardsStale
              || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
@@ -2306,6 +2425,33 @@ export class Session {
           try { sent = await this.sendMasks(); } finally { perf.finish(task); }
           this.changed();
           if (sent && !this.before) this.markUnsaved();
+          this.needRender = true;
+          continue;
+        }
+        if (this.customHslPending) {
+          const dirtyKeys = [...this.customHslDirty];
+          this.customHslDirty.clear();
+          const bwMode = this.customHslBwDirty;
+          this.customHslBwDirty = null;
+          for (const key of dirtyKeys) {
+            if (key === "") {
+              const muted = this.peeked?.has("custom_hsl") || (!!this.before && !this.before("custom_hsl"));
+              const colors = muted ? mutedColors(this.customHsl) : this.customHsl;
+              const bw = this.values.bw_mode === 1;
+              await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, colors, bw));
+            } else {
+              const mask = this.mask(key);
+              if (!mask) continue;
+              // a hidden mask, and the Before view, keep the colors but send them off
+              const colors = mask.hidden || this.before ? mutedColors(mask.customHsl ?? []) : (mask.customHsl ?? []);
+              await this.pumpTyped("hsl_custom", () => commands.hslCustom(key, colors, null));
+            }
+          }
+          if (bwMode !== null && !dirtyKeys.includes("")) {
+            await this.pumpTyped("hsl_custom", () => commands.hslCustom(null, null, bwMode));
+          }
+          this.changed();
+          if (!this.before && !this.peeked) this.markUnsaved();
           this.needRender = true;
           continue;
         }

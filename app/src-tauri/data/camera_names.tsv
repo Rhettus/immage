@@ -14,6 +14,7 @@ Canon	Canon EOS 250D	Canon	EOS 250D
 Canon	Canon EOS 3000D	Canon	EOS 4000D
 Canon	Canon EOS 300D DIGITAL	Canon	EOS 300D
 Canon	Canon EOS 30D	Canon	EOS 30D
+Canon	Canon EOS 350D	Canon	EOS 350D
 Canon	Canon EOS 350D DIGITAL	Canon	EOS 350D
 Canon	Canon EOS 350D Digital	Canon	EOS 350D
 Canon	Canon EOS 4000D	Canon	EOS 4000D
@@ -321,6 +322,8 @@ FUJIFILM	XF1	Fujifilm	XF1
 FUJIFILM	XF10	Fujifilm	XF10
 FUJIFILM	XQ1	Fujifilm	XQ1
 FUJIFILM	XQ2	Fujifilm	XQ2
+HASSELBLAD	Lunar	Hasselblad	Lunar
+HASSELBLAD	Stellar	Hasselblad	Stellar
 Hasselblad	CFV 100C/907X	Hasselblad	X2D 100C
 Hasselblad	CFV 100C/Electronic Shutter	Hasselblad	X2D 100C
 Hasselblad	CFV II 50C/907X	Hasselblad	X1D II 50C
@@ -662,6 +665,7 @@ PENTAX Corporation	PENTAX K110D	Pentax	K110D
 PENTAX Corporation	PENTAX K200D	Pentax	K200D
 PENTAX Corporation	PENTAX K20D	Pentax	K20D
 PENTAX RICOH IMAGING	PENTAX MX-1	Pentax	MX-1
+Panasonic	DC-FZ45	Panasonic	DC-FZ82
 Panasonic	DC-FZ80	Panasonic	DC-FZ82
 Panasonic	DC-FZ80D	Panasonic	DC-FZ82
 Panasonic	DC-FZ82D	Panasonic	DC-FZ82
@@ -931,6 +935,7 @@ SONY	ZV-E1	Sony	ZV-E1
 SONY	ZV-E10	Sony	ZV-E10
 SONY	ZV-E10M2	Sony	ZV-E10M2
 Sigma	Sigma BF	Sigma	BF
+Sigma	Sigma FP2	Sigma	FP2
 Sinar AG	Sinarback eVolution 75, Sinar p3 / f3	Sinar	eVolution 75
 Sinar Photography AG	Sinar Hy6/ Sinarback eXact	Sinar	Hy6
 Sjcam	Sjcam SJ6 LEGEND	Sjcam	SJ6 LEGEND

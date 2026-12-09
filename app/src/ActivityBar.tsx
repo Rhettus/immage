@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Job, dismissJob, stopJob } from "./background";
-import { t } from "./i18n";
+import type { CaptureProgress } from "./commands";
+import { formatNumber, t } from "./i18n";
+import type { Snapshot } from "./uiUpdates";
 
 // how long a message stays up with no action, then how long it takes to fade
 const NOTICE_MS = 15000;
@@ -55,13 +57,34 @@ export const keepPointer = {
 };
 
 // the activity line's progress bar
-export function ActivityBar({ what, done, total }: { what: string; done: number; total: number }) {
+export function ActivityBar({ what, done, total, label, indeterminate = false, onStop }: {
+  what: string; done: number; total: number; label?: string; indeterminate?: boolean; onStop?: () => void;
+}) {
   return (
     <div className="activity" {...keepPointer}>
-      <span>{total ? t("library.activity.progress", { what, done: done.toLocaleString(), total: total.toLocaleString() }) : t("library.activity.reading")}</span>
-      <div className="bar"><div style={{ width: `${total ? (100 * done) / total : 0}%` }} /></div>
+      <span>{label ?? (total ? t("library.activity.progress", { what, done: done.toLocaleString(), total: total.toLocaleString() }) : t("library.activity.reading"))}</span>
+      <div className={`bar${indeterminate ? " indeterminate" : ""}`} role="progressbar"
+        aria-label={what} aria-valuemax={total || undefined} aria-valuenow={total ? done : undefined}
+        aria-valuetext={total ? label : undefined}>
+        <div style={{ width: indeterminate ? undefined : `${total ? (100 * done) / total : 0}%` }} />
+      </div>
+      {onStop && <button className="activity-stop" onClick={onStop}>{t("library.activity.stop")}</button>}
     </div>
   );
+}
+
+export function CameraCaptureActivity({ updates }: { updates: Snapshot<CaptureProgress | null> }) {
+  const progress = useSyncExternalStore(updates.subscribe, updates.get);
+  if (progress?.stage === "transferring") {
+    const label = t(progress.file === "raw" ? "app.library.omTransferRaw"
+      : progress.file === "preview" ? "app.library.omTransferPreview" : "app.library.omTransferReference");
+    const mb = (bytes: number) => formatNumber(bytes / 1_000_000, { maximumFractionDigits: 1 });
+    return <ActivityBar what={label} done={progress.received} total={progress.total}
+      label={t("app.library.omTransferProgress", { label, done: mb(progress.received), total: mb(progress.total) })} />;
+  }
+  const label = t(progress?.stage === "saving" ? "app.library.omSavingCapture"
+    : progress?.stage === "waitingForCamera" ? "app.library.omWaitingCapture" : "app.library.omTakingPhoto");
+  return <ActivityBar what={label} label={label} done={0} total={0} indeterminate />;
 }
 
 // a background export or merge (background.ts): its progress and Stop, then

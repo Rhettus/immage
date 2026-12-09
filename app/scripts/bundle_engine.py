@@ -60,14 +60,21 @@ def is_elf(path):
     with open(path, "rb") as f:
         return f.read(4) == b"\x7fELF"
 
-def needed(path):
+def needed(path, prefer_local=False):
     # the libraries the file links against itself (its DT_NEEDED), with where
     # the loader finds each now: (soname, path), the path None when it is not
     # found. ldd also lists what those load in turn, which is left out: what a
     # SYSTEM_LIBS library needs comes from the host along with it, since the
     # loader searches that library's paths, not ours
     direct = run("patchelf", "--print-needed", path).split()
-    out = subprocess.run(["ldd", path], capture_output=True, text=True).stdout
+    # prefer_local: collect the libraries the build linked, build_linux_deps.sh's
+    # in /usr/local/lib. on ARM64 Ubuntu the loader searches the system's own
+    # folder first (aarch64-linux-gnu.conf sorts before libc.conf), so ldd
+    # alone found the runner's older libheif 1.12, which lacks heif_init, and
+    # the bundled engine could not start. the final check leaves it off:
+    # LD_LIBRARY_PATH outranks the bundle's RUNPATH
+    env = os.environ | {"LD_LIBRARY_PATH": "/usr/local/lib"} if prefer_local else None
+    out = subprocess.run(["ldd", path], capture_output=True, text=True, env=env).stdout
     found = {}
     for line in out.splitlines():
         m = re.match(r"\s*(\S+) => (?:not found|(\S+) \(0x)", line)
@@ -110,7 +117,7 @@ if LINUX:
     copied = {}
     queue = list(ours)
     while queue:
-        for name, path in needed(queue.pop()):
+        for name, path in needed(queue.pop(), prefer_local=True):
             if path is None or SYSTEM_LIBS.fullmatch(name) or path.startswith(dst + "/") or name in copied:
                 continue
             target = os.path.join(deps_dir, name)

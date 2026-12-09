@@ -87,6 +87,18 @@ export class AppDriver {
       { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
     await this.command('DELETE', '/actions');
   }
+  // a right-button drag (the sliders' slow drag); the same caveat as rightClick
+  async rightDrag(from, to) {
+    await this.guard();
+    this.log({ action: 'right-drag', from, to });
+    const moves = Array.from({ length: 8 }, (_, i) => ({ type: 'pointerMove', duration: 80, origin: 'viewport',
+      x: Math.round(from.x + (to.x - from.x) * (i + 1) / 8), y: Math.round(from.y + (to.y - from.y) * (i + 1) / 8) }));
+    try {
+      await this.command('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+        { type: 'pointerMove', duration: 120, origin: 'viewport', x: Math.round(from.x), y: Math.round(from.y) },
+        { type: 'pointerDown', button: 2 }, ...moves, { type: 'pointerUp', button: 2 }] }] });
+    } finally { await this.command('DELETE', '/actions'); }
+  }
   async move(x, y) {
     await this.guard();
     this.log({ action: 'move', x, y });
@@ -118,6 +130,25 @@ export class AppDriver {
       { type: 'pointerUp', button: 0 },
     ];
     await this.command('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }] });
+  }
+  // a drag with a key held from before the press until after the release, as Space + drag pans a zoomed photo
+  async keyDrag(key, from, to) {
+    await this.guard();
+    this.log({ action: 'key-drag', key, from, to });
+    const steps = 6;
+    try {
+      await this.command('POST', '/actions', { actions: [
+        { type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: key }, { type: 'pause', duration: 120 },
+          ...Array.from({ length: steps + 2 }, () => ({ type: 'pause', duration: 0 })), { type: 'keyUp', value: key }] },
+        { type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+          { type: 'pause', duration: 0 },
+          { type: 'pointerMove', duration: 120, origin: 'viewport', x: Math.round(from.x), y: Math.round(from.y) },
+          { type: 'pointerDown', button: 0 },
+          ...Array.from({ length: steps }, (_, i) => ({ type: 'pointerMove', duration: 60, origin: 'viewport',
+            x: Math.round(from.x + (to.x - from.x) * (i + 1) / steps), y: Math.round(from.y + (to.y - from.y) * (i + 1) / steps) })),
+          { type: 'pointerUp', button: 0 }] },
+      ] });
+    } finally { await this.command('DELETE', '/actions'); }
   }
   // a drag left held at `to`, for reading the frames shown mid-drag;
   // release() lets go. both act only through this session's pointer source
@@ -204,6 +235,16 @@ export class AppDriver {
     const id = element['element-6066-11e4-a52e-4f735466cecf'];
     const png = await this.command('GET', `/element/${id}/screenshot`);
     await writeFile(path, Buffer.from(png, 'base64'));
+  }
+  async enterPrivateText(selector, text) {
+    await this.guard();
+    const element = await this.command('POST', '/element', { using: 'css selector', value: selector });
+    const id = element['element-6066-11e4-a52e-4f735466cecf'];
+    try {
+      await this.command('POST', `/element/${id}/value`, { text });
+    } catch {
+      throw Error(`Could not enter private text into ${selector}`);
+    }
   }
   async keys(...keys) {
     await this.guard();

@@ -20,17 +20,28 @@ and Linux. **All builds are alpha; bugs are expected.**
 
 - **Edit** with familiar tone, color, detail and lens tools, or switch to
   [Advanced mode](app/docs/advanced-mode.md) for darktable's own modules.
+  Check black and white points with [RGB or luminance clipping warnings](app/docs/workspace.md#histogram-and-scopes).
 - **Make local adjustments** with brushes, gradients, range masks and
   [AI selections](app/docs/masks.md), and [heal, clone and fill](app/docs/heal.md).
-- **Go further** with [film simulation](app/docs/film-simulation.md), negative
+- **Go further** with [film simulation](app/docs/film-simulation.md) and its
+  downloadable film and paper data packs, negative
   conversion, HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
 - **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
   label, pick, keyword, rename, move and [find](app/docs/library.md#find)
-  photos and videos, with optional Smart search.
+  photos and videos, with optional Smart search. Import supports autocomplete
+  for folder and file name templates and manual marks for photos you already
+  imported. Manual marks reuse current file hashes when available. On Linux,
+  supported USB cameras appear automatically as import sources through GVfs. The
+  [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
+  you edit photo details.
+- **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull): it measures the
+  photos in the grid, groups look-alikes, and proposes keepers and rejects to
+  review, change by hand (mark sets reviewed, move frames, merge or split sets,
+  with undo and redo), and apply or undo.
 - **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.
-- **Share your work**: [export](app/docs/export.md), [print](app/docs/print.md)
+- **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
 - **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
   copy-and-paste settings across many photos.
@@ -43,8 +54,8 @@ fixed workflow, and Advanced mode adds darktable’s own modules; photographers
 who need every pipeline control can continue editing in a compatible version of
 darktable.
 
-**Using darktable already?** Try Immage on copies first. Immage uses a
-development version of darktable, and stable releases may not read its newer
+**Using darktable already?** Try Immage on copies first. Immage 0.50.0 uses
+darktable development revision `b06f8befde`, and stable releases may not read its newer
 module or mask formats. See [darktable compatibility](app/docs/darktable.md).
 Immage-specific sidecar conventions are documented in the
 [developer XMP inventory](app/docs/dev/xmp-conventions.md).
@@ -77,7 +88,8 @@ system WebKitGTK dependencies when the system webview is selected.
 
 ## Learn more
 
-- [User guide](app/docs/README.md): getting started, editing tools, the Library and settings.
+- [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
+- [Experimental tethering](app/docs/tethering.md) with live-view autofocus and magnification, High Res RAW capture with transfer progress, clipping overlays, editable crops from live view, camera white balance, and automatic Negative conversion using a saved session calibration.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Design system](design-system/index.html): offline component examples and theme previews.

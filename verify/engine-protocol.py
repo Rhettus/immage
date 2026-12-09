@@ -55,8 +55,8 @@ ROOT = background.ROOT
 COMMANDS = sorted('''
 agx_auto agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
-checker_analyze colormapping_acquire combine copy data_backup export export_hold export_release folder fonts forget forget_folder get
-hdr_merge history history_discard import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
+checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_hold export_release folder fonts forget forget_folder get
+hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 presets print print_profile_add print_profiles printer printers quit range_map
@@ -249,7 +249,7 @@ def photo_edits(img):
           label='set exposure priority and instance'),
         R('get', modules={'exposure@7': ['exposure']}, label='get exposure priority unknown'),
         R('get', modules={'exposure@0': ['exposure']}, label='get exposure priority 0'),
-        R('color_profiles'), R('lenses'), R('wb_presets'), R('lut_files', folder='{tmp}/luts'), R('lut_folder', folder=''), R('thumb_threads', threads=2), R('watermarks'),
+        R('color_profiles'), R('dtdata_sweep'), R('lenses'), R('wb_presets'), R('lut_files', folder='{tmp}/luts'), R('lut_folder', folder=''), R('thumb_threads', threads=2), R('watermarks'),
         R('render', '{out}/r.ppm', width=64, height=48, out='{out}/r.ppm', label='render ppm'),
         R('render', '{out}/r.rgba', width=64, height=48, rgba='{out}/r.rgba', label='render rgba'),
         R('render', '{out}/r.ppm', width=32, height=24, scale=1.0, x=8, y=8, out='{out}/r.ppm',
@@ -312,6 +312,18 @@ def photo_edits(img):
           label='spot_source circle'),
         R('sample', label='sample default'),
         R('sample', x=0.25, y=0.75, box=[0.2, 0.2, 0.4, 0.4], label='sample box'),
+        R('hsl_custom', label='hsl_custom read empty'),
+        R('hsl_custom', colors=[{'id': 1, 'ucsHue': 0.5, 'fulcrum': 0.1845, 'hue': 10.0,
+                                 'saturation': 20.0, 'lightness': -5.0, 'uniformity': 15.0,
+                                 'hidden': False,
+                                 'range': {'type': 'color', 'hue': 0.5, 'width': 0.05, 'feather': 0.04, 'chroma': 0.01}},
+                                {'id': 2, 'ucsHue': 0.2, 'fulcrum': 0.1845, 'hue': 0.0,
+                                 'saturation': 0.0, 'lightness': 0.0, 'uniformity': 0.0,
+                                 'hidden': False, 'range': None}],
+          label='hsl_custom set global'),
+        R('hsl_custom', bwMode=True, label='hsl_custom bwMode on'),
+        R('hsl_custom', bwMode=False, label='hsl_custom bwMode off'),
+        R('hsl_custom', colors=[], label='hsl_custom clear global'),
         R('checker_analyze', chart=6, layout=True, label='checker_analyze unknown chart'),
         R('checker_analyze', box=[0.5] * 8, label='checker_analyze invalid box'),
         R('colormapping_acquire', which='source', n=3, label='colormapping_acquire source'),

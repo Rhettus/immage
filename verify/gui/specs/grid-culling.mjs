@@ -48,8 +48,19 @@ export async function gridCulling(t) {
   }, 'preview pixels drawn', 60000);
   const fixedFrame = state.bounds;
   const viewport = await t.driver.observe(() => ({ width: innerWidth, height: innerHeight }));
-  assert(state.bounds.width <= viewport.width * .8 + 2 && state.bounds.height <= viewport.height * .8 + 2,
-    `preview frame stays within 80% of the window (${JSON.stringify(state.bounds)})`);
+  assert(state.bounds.width <= viewport.width * .9 + 2 && state.bounds.height <= viewport.height * .9 + 2,
+    `preview frame stays within 90% of the window (${JSON.stringify(state.bounds)})`);
+  assert(state.bounds.width >= viewport.width * .9 - 2 || state.bounds.height >= viewport.height * .9 - 2,
+    `preview frame fills 90% of the window (${JSON.stringify(state.bounds)})`);
+  // Fit never upscales: one bitmap pixel to at most one screen pixel, whatever is drawn (placeholder or preview)
+  const upscale = await t.driver.observe(() => {
+    const c = document.querySelector('.modal-backdrop[aria-label="Culling preview"] canvas');
+    const r = c?.getBoundingClientRect();
+    return r && { css: [r.width, r.height], pixels: [c.width, c.height], dpr: devicePixelRatio };
+  });
+  t.measure({ name: 'culling-fit-scale', ...upscale });
+  assert(upscale && upscale.css[0] * upscale.dpr <= upscale.pixels[0] + 2 && upscale.css[1] * upscale.dpr <= upscale.pixels[1] + 2,
+    `Fit does not upscale the preview (${JSON.stringify(upscale)})`);
   await t.evidence('culling-fit');
   await t.driver.keys('k');
   const keywordDialog = '[data-grid-keywords-dialog]';
@@ -169,11 +180,18 @@ export async function gridCulling(t) {
     const lightbox = await t.driver.observe(inspect);
     const from = { x: lightbox.bounds.x + lightbox.bounds.width / 2,
       y: lightbox.bounds.y + lightbox.bounds.height - 80 };
-    await t.driver.spaceDrag(from, { x: from.x - 80, y: from.y - 45 });
+    // a plain drag pans, and does not count as the click that would zoom back to Fit
+    await t.driver.drag(from, { x: from.x - 80, y: from.y - 45 });
     const afterPan = await t.driver.observe(inspect);
     assert(afterPan.scroll.left !== zoomed.viewport.left || afterPan.scroll.top !== zoomed.viewport.top,
-      'Space-drag pans the zoomed preview');
-    pan = { exercised: true, before: zoomed.viewport, after: afterPan.scroll };
+      'a plain drag pans the zoomed preview');
+    assert.equal((await t.driver.observe(zoomState, 0, 0))?.label, '100%', 'the drag leaves the zoom at 100%');
+    // Space + drag still pans too
+    await t.driver.spaceDrag({ x: from.x - 80, y: from.y - 45 }, from);
+    const afterSpace = await t.driver.observe(inspect);
+    assert(afterSpace.scroll.left !== afterPan.scroll.left || afterSpace.scroll.top !== afterPan.scroll.top,
+      'Space + drag still pans the zoomed preview');
+    pan = { exercised: true, before: zoomed.viewport, after: afterPan.scroll, space: afterSpace.scroll };
   }
   t.measure({ name: 'culling-pan', ...pan });
   await t.driver.point(slider.labelX, slider.labelY, 2);
@@ -448,7 +466,7 @@ export async function gridCullingControls(t) {
   // select the second photo, then open Culling without changing the selection
   await t.driver.point(cells[1].x, cells[1].y);
   await until(() => t.driver.observe(id => document.querySelector(`.filmstrip.grid .thumb[data-imgid="${id}"]`)?.classList.contains('active'), cells[1].id), 'second photo selected');
-  await click(t, 'button[data-tour="culling"]');
+  await click(t, '.library-right-panels .culling-card .panel-title-toggle[aria-expanded="false"]');
   await until(() => t.driver.observe(() => document.querySelector('.right .culling-card .panel-title-toggle')?.textContent === 'Culling'), 'Culling panel opens');
   const button = await t.driver.observe(() => {
     const b = document.querySelector('.culling-action:not(:disabled)'), r = b.getBoundingClientRect();
@@ -566,7 +584,7 @@ export async function gridCullingPriority(t) {
   await until(() => t.driver.observe(() => !document.querySelector('.modal-backdrop[aria-label="Culling preview"]')), 'preview closes with Escape');
   // the Culling panel action, on the selected photo
   await t.driver.point(cells[3].x, cells[3].y);
-  await click(t, 'button[data-tour="culling"]');
+  await click(t, '.library-right-panels .culling-card .panel-title-toggle[aria-expanded="false"]');
   await until(() => t.driver.observe(() => document.querySelector('.right .culling-card .panel-title-toggle')?.textContent === 'Culling'), 'Culling panel');
   await timeDrawn('open with the Culling panel', () => click(t, '.right .culling-action:not(:disabled)'), cells[3].title);
   await timeDrawn('next photo again', () => t.driver.keys(''), null);

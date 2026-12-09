@@ -179,6 +179,9 @@ impl ModuleEdit {
 pub struct ColorProfiles {
     pub input: Vec<(String, i64)>,
     pub working: Vec<(String, i64)>,
+    // the menu id "Default for Photo" resolves to
+    pub input_default: i64,
+    pub working_default: i64,
 }
 
 #[derive(Serialize, Deserialize, Type)]
@@ -208,6 +211,8 @@ pub struct SampleReply {
     pub jz: Number,
     pub chroma: Number,
     pub hue: Number,
+    #[serde(rename = "ucsHue", default)]
+    pub ucs_hue: f64,
     pub channels: BTreeMap<String, ChannelStats>,
     // only at negadoctor's input
     #[serde(default, skip_serializing_if = "Option::is_none")]

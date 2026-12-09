@@ -42,6 +42,9 @@ export function usePhotoDrag(): PhotoDrag | null {
 const SLOP = 6;
 
 export type DragStart = {
+  // photos dragged in a cull's By-set review drop on a set: a header, its tiles or its rejects (`data-drop-set`),
+  // else on a folder as ever; `zone` is called with the zone's value
+  zone?: (value: string) => void;
   folder?: { path: string; name: string };
   count: () => number;          // asked when the drag begins: the photos it takes
   from: () => string[];
@@ -67,7 +70,14 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
   let copy = e.altKey;
   const rowAt = (x: number, y: number) =>
     document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-folder-path]") ?? null;
+  // a set of the review under the pointer: "set:" and its value, so it never reads as a folder
+  const zoneAt = (x: number, y: number) => {
+    const value = start.zone ? document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-set]")?.dataset.dropSet : undefined;
+    return value ? `set:${value}` : null;
+  };
   const target = (x: number, y: number) => {
+    const zone = zoneAt(x, y);
+    if (zone) return zone;
     const row = rowAt(x, y);
     const path = row?.dataset.folderPath;
     if (!row || !path || row.dataset.folderRefuse) return null;
@@ -99,7 +109,18 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     set({ count, folder: start.folder?.path ?? null, over: null, rest: null, copy, from: start.from() });
     return true;
   };
+  // a drag over the review's grid scrolls it when the pointer is near its top or bottom edge, so a set far from the photo can be reached
+  let scroll: number | null = null, edge = 0;
+  const autoscroll = (y: number) => {
+    const box = start.zone ? document.querySelector<HTMLElement>(".filmstrip.arranged") : null;
+    if (!box) return;
+    const r = box.getBoundingClientRect();
+    edge = y < r.top + 70 ? -Math.min(30, (r.top + 70 - y) / 2) : y > r.bottom - 70 ? Math.min(30, (y - (r.bottom - 70)) / 2) : 0;
+    if (edge && scroll === null) scroll = window.setInterval(() => { box.scrollTop += edge; }, 30);
+    if (!edge && scroll !== null) { clearInterval(scroll); scroll = null; }
+  };
   const place = (ev: PointerEvent) => {
+    autoscroll(ev.clientY);
     copy = ev.altKey;
     ghost!.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
     ghost!.classList.toggle("copy", copy);
@@ -115,6 +136,7 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("keyup", key, true);
     window.removeEventListener("blur", cancel);
+    if (scroll !== null) { clearInterval(scroll); scroll = null; }
     ghost?.remove();
     document.body.classList.remove("dragging-photos");
     if (ghost) {
@@ -154,7 +176,8 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     const over = ghost ? target(ev.clientX, ev.clientY) : null;
     const alt = ev.altKey;
     end();
-    if (over) start.drop(over, alt);
+    if (over?.startsWith("set:") && start.zone) start.zone(over.slice(4));
+    else if (over) start.drop(over, alt);
   };
   const cancel = () => end();
   const key = (ev: KeyboardEvent) => {

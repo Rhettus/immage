@@ -17,7 +17,8 @@ function closeVideo(element: HTMLVideoElement, url: string | undefined) {
 }
 
 // Cleanup also releases a native stream whose URL arrives after the view closes.
-function bindVideo(element: HTMLVideoElement, imgid: number | null, assetId: string | null, onError: (error: unknown) => void) {
+function bindVideo(element: HTMLVideoElement, imgid: number | null, assetId: string | null,
+  onError: (error: unknown) => void, muted = true) {
   let url: string | undefined;
   let disposed = false;
   void commands.videoOpen(imgid, assetId).then((source) => {
@@ -26,7 +27,7 @@ function bindVideo(element: HTMLVideoElement, imgid: number | null, assetId: str
       return;
     }
     url = source;
-    element.muted = true;
+    element.muted = muted;
     element.src = source;
   }).catch((error) => { if (!disposed) onError(error); });
   return () => {
@@ -72,9 +73,13 @@ function runPosterQueue() {
 function queuePoster(imgid: number, show: (image: HTMLCanvasElement) => void) {
   let cancel: (() => void) | undefined;
   const start = (done: () => void) => {
+    // Not muted: WebKitGTK suspends a muted video outside the viewport, and a
+    // suspended player paints nothing (MediaPlayerPrivateGStreamer::
+    // managePlayerSuspend and paint), so Linux tiles stayed blank. This
+    // element is never played; volume 0 keeps it silent all the same.
     const video = document.createElement("video");
     video.preload = "auto";
-    video.muted = true;
+    video.volume = 0;
     video.playsInline = true;
     let dispose: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,7 +112,7 @@ function queuePoster(imgid: number, show: (image: HTMLCanvasElement) => void) {
       }
     };
     video.onerror = stop;
-    dispose = bindVideo(video, imgid, null, stop);
+    dispose = bindVideo(video, imgid, null, stop, false);
     timer = setTimeout(stop, 8000);
   };
   posterJobs.add(start);

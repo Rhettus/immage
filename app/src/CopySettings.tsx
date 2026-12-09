@@ -4,8 +4,9 @@
 // Lightroom's Copy Settings: which parts of an edit to copy, by panel and
 // section, kept between uses; Paste and Previous apply the same parts
 import { useEffect, useState } from "react";
-import { NEG_CHOICES, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
+import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, type Values } from "./manifest";
 import { isPixel, type Mask, type Shape } from "./masks";
+import type { CustomHslColor } from "./bindings";
 
 // the entry stays behind (`pixels: null` marks where one was, so the paste
 // keeps the feather, the blur its owner chose for the stored mask)
@@ -57,6 +58,7 @@ export type Clip = {
   autoWB?: boolean;
   look?: { name: string | null; path: string | null; amount: number };
   masks?: Mask[];
+  customHsl?: CustomHslColor[];
   advanced?: AdvancedCopy[];
 };
 
@@ -74,12 +76,29 @@ const saveCopyGroups = (on: Set<string>) => {
 
 // the chosen parts of an edit
 export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], masks: Mask[],
-                         advanced?: AdvancedCopy[]): Clip => {
+                         advanced?: AdvancedCopy[], customHsl?: CustomHslColor[]): Clip => {
   const clip: Clip = { values: {} };
   for (const g of COPY_GROUPS) {
     if (!on.has(g.id)) continue;
     if (g.id === WHITE_BALANCE && on.has(AUTO_WB_ON_PASTE)) clip.autoWB = true;
     else for (const id of g.ids) if (id in values) clip.values[id] = values[id];
+  }
+  // a converted negative's Temp and Tint are measured on each photo too, once
+  // it is pasted (batchPaste.ts), so they are not copied
+  if (on.has(AUTO_WB_ON_PASTE) && on.has("negative") && values.neg_on === 1) {
+    clip.autoWB = true;
+    delete clip.values.neg_temp;
+    delete clip.values.neg_tint;
+  }
+  // a converted negative's routed controls (NEG_ROUTED) are its own: copy those, not the
+  // Basic values beneath, which are not shown and mean something else
+  if (values.neg_on === 1) {
+    for (const [id, neg] of Object.entries(NEG_ROUTED)) {
+      if (!(id in clip.values)) continue;
+      delete clip.values[id];
+      if (neg in values) clip.values[neg] = values[neg];
+    }
+    if ("whites_brilliance" in clip.values) delete clip.values.whites_brilliance;
   }
   if (on.has(PROFILE) && "tm_mode" in values) {
     clip.values.tm_mode = values.tm_mode;
@@ -89,6 +108,7 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
       }
     }
   }
+  if (on.has("hsl")) clip.customHsl = structuredClone(customHsl ?? []);
   if (on.has("look")) clip.look = look;
   // a pixel or raster mask belongs to this photo's sidecar: it stays here. so
   // does an AI object's stored mask: only its recipe and coarse outline travel,
@@ -105,7 +125,8 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
     const next = new Set(old);
     if (next.has(id)) {
       next.delete(id);
-      if (id === WHITE_BALANCE) next.delete(AUTO_WB_ON_PASTE);
+      if ((id === WHITE_BALANCE && !next.has("negative")) || (id === "negative" && !next.has(WHITE_BALANCE)))
+        next.delete(AUTO_WB_ON_PASTE);
     } else next.add(id);
     return next;
   });
@@ -140,7 +161,7 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
                 <input type="checkbox" data-copy-group={g.id} checked={on.has(g.id)} onChange={() => toggle(g.id)} />
                 {fieldText(g.label)}
               </label>
-              {g.id === WHITE_BALANCE && on.has(g.id) && (
+              {((g.id === WHITE_BALANCE && on.has(g.id)) || (g.id === "negative" && on.has(g.id) && !on.has(WHITE_BALANCE))) && (
                 <label className="row check copy-auto-wb">
                   <input type="checkbox" checked={on.has(AUTO_WB_ON_PASTE)} onChange={() => toggle(AUTO_WB_ON_PASTE)} />
                   {t("fields.copy.autoWhiteBalance")}

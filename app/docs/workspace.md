@@ -149,7 +149,13 @@ The histogram sits at the top of the right panel.
   **Whites**. Double-click a region to reset it.
 - The triangles in its top corners light up when shadows or highlights
   clip. Hover one to see the clipped areas on the photo; click to keep
-  them showing. J shows both.
+  them showing. J toggles both. Right-click either triangle to change how
+  both warnings are calculated. **RGB channels**, the default, flags a
+  pixel when any channel reaches black or white. **Luminance only** flags
+  pixels whose brightness rounds to black or white in the preview. Use this
+  mode to set black and white points without warnings on colors that still
+  have detail in their overall brightness. The mode applies to the triangles,
+  their pixel counts and the overlay, and is remembered across sessions.
 - Under it, a line gives the shot's ISO, focal length, aperture and
   shutter speed.
 - The scope button in its corner switches to **Waveform**, **RGB Parade**,

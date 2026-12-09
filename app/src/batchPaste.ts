@@ -2,12 +2,13 @@
 // Copyright (C) 2026 the Immage authors
 import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
-import { CONVERSIONS, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules } from "./manifest";
+import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules } from "./manifest";
 import { filterValuesForPhoto } from "./pasteDefaults";
 import { withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
 import { commands, type PasteUpdate } from "./commands";
-import { anchored, cameraUsedAutoWB, neutralize, whitePatch, wbConverged, WB_REFINEMENTS } from "./wb";
+import { SF_PACK_FIELDS, sfId } from "./spektrafilm";
+import { anchored, cameraUsedAutoWB, neutralize, neutralizeNegative, whitePatch, wbConverged, NEGATIVE_WB_REFINEMENTS, WB_REFINEMENTS } from "./wb";
 
 export type PasteTarget = { imgid: number; path: string };
 export type { PasteUpdate } from "./commands";
@@ -44,6 +45,7 @@ export function replaceMasks(s: Session, target: Mask[]) {
       if ((c?.values[id] ?? 0) !== (t.values[id] ?? 0)) s.setLocal(t.name, id, t.values[id] ?? 0);
     s.setMaskModuleFlags(t.name, t.disabledModules ?? [], t.enabledModules ?? []);
     if (t.moduleStates) s.setMaskStates(t.name, t.moduleStates, t.moduleEdits);
+    if (!same(c?.customHsl ?? [], t.customHsl ?? [])) s.setCustomHsl(structuredClone(t.customHsl ?? []), t.name);
   }
 }
 
@@ -54,12 +56,13 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   s.endBaseline();
   // a negative's conversion or a film simulation, pasted onto a photo
   // without it, turns off the modules it replaces that no slider covers
-  const values = filterValuesForPhoto(c.values, s.toneMappable);
+  const values = routeForNegative(filterValuesForPhoto(c.values, s.toneMappable, s.lensEmbedded), s.values.neg_on === 1);
   const converts = CONVERSIONS.filter((v) => values[v.flag] === 1 && s.values[v.flag] !== 1);
   if (values.tm_mode === TM_AGX || values.tm_mode === TM_SIGMOID) {
     s.disableOtherToneMappers({ op: values.tm_mode === TM_AGX ? "agx" : "sigmoid", priority: 0 });
   }
-  s.setMany(Object.entries(values));
+  s.setMany(Object.entries(values), false, undefined,
+    SF_PACK_FIELDS.every((field) => sfId(field) in values));
   if (converts.length) {
     const done = new Set<string>();
     for (const h of s.history) {
@@ -73,6 +76,9 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (c.look) {
     if (c.look.name !== s.look || reapplyLook && c.look.name !== null) s.setLook(c.look.path, c.look.name);
     if (c.look.amount !== s.lookAmount) s.setLookAmount(c.look.amount);
+  }
+  if (c.customHsl !== undefined && JSON.stringify(c.customHsl) !== JSON.stringify(s.customHsl)) {
+    s.setCustomHsl(structuredClone(c.customHsl), null);
   }
   if (c.masks) replaceMasks(s, c.masks);
 }
@@ -137,12 +143,29 @@ async function estimatePasteWB(s: Session) {
   }
 }
 
+// A converted negative's Auto, measured on the pasted, cropped result: its
+// frame holds the sprocket holes and film border, bare light that Auto would
+// balance to, until it is cropped. An uncropped photo is left alone.
+async function estimatePasteNegativeWB(s: Session): Promise<{ neg_temp: number; neg_tint: number } | null | "uncropped"> {
+  if (s.uncropped()) return "uncropped";
+  let current = { temp: s.values.neg_temp, tint: s.values.neg_tint };
+  for (let round = 0; ; round++) {
+    const frame = await s.preview(640, round ? { neg_temp: current.temp, neg_tint: current.tint } : {});
+    const rgb = whitePatch(frame.pixels, frame.width, frame.height);
+    const next = rgb && neutralizeNegative(current, rgb);
+    if (!next) return round ? { neg_temp: current.temp, neg_tint: current.tint } : null;
+    if (Math.abs(next.temp - current.temp) <= 1 && Math.abs(next.tint - current.tint) <= 1 || round >= NEGATIVE_WB_REFINEMENTS)
+      return round ? { neg_temp: current.temp, neg_tint: current.tint } : null;
+    current = next;
+  }
+}
+
 export async function restorePaste(token: number, action: "undo" | "redo" | "abort") {
   const r = await commands.pasteBatch(action, token, null);
   return r.updates ?? [];
 }
 
-async function rollbackBatch(token: number, e: unknown, saved: (update: PasteUpdate) => void) {
+export async function rollbackBatch(token: number, e: unknown, saved: (update: PasteUpdate) => void) {
   try {
     const updates = await restorePaste(token, "abort");
     updates.forEach(saved);
@@ -163,14 +186,14 @@ async function rollbackBatch(token: number, e: unknown, saved: (update: PasteUpd
 // holds the record of an earlier decode; "any" the maps whose defaults read
 // nothing the decode provides, which the library's record alone serves.
 // verify/batch-paste.test.mjs compares the saved edits of both opens.
-const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#bw", "colorin", "demosaic",
+const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#bw", "channelmixerrgb#negative", "colorin", "demosaic",
   "hotpixels", "cacorrectrgb", "denoiseprofile", "highlights", "rawprepare", "vignette", "negadoctor",
   "crop", "ashift", "lens", "flip"]);
 // a control a raw-record map shares (B&W's bw_mode, with HSL's colorequal)
 const RAW_RECORD_CONTROLS = new Set(modules.filter(m => RAW_RECORD.has(m.op)).flatMap(m => m.controls));
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
-  if (c.masks || c.advanced?.length || c.autoWB) return null;
+  if (c.masks || c.customHsl?.length || c.advanced?.length || c.autoWB) return null;
   if (CONVERSIONS.some(v => c.values[v.flag] === 1)) return null;
   const ids = Object.keys(c.values);
   return ids.every(id => !RAW_RECORD_CONTROLS.has(id) && !RAW_RECORD.has(mapOf.get(id)?.op ?? "")) ? "any" : "decoded";
@@ -193,6 +216,8 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
   const c = structuredClone(clip);
   validateAiPaste(c);
   const editOnly = editOnlyMode(c);
+  // photos Auto white balance left alone because they are uncropped negatives
+  let unbalanced = 0;
   const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
   try {
@@ -207,10 +232,19 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
           if (failure) throw Error(failure);
           await commands.pasteBatch("rebase", token, [s.imgid]);
         }
-        const wb = c.autoWB ? await estimatePasteWB(s) : null;
+        // a negative is measured after the paste, on its converted and cropped
+        // frame; a positive is measured ahead of it
+        const negative = (c.values.neg_on ?? s.values.neg_on) === 1;
+        const wb = c.autoWB && !negative ? await estimatePasteWB(s) : null;
         applyClip(s, { ...c, values: wb ? { ...c.values, ...wb } : c.values, masks: undefined }, true);
         await s.settled();
         if (failure) throw Error(failure);
+        if (c.autoWB && negative && s.values.neg_on === 1) {
+          const nwb = await estimatePasteNegativeWB(s);
+          if (nwb === "uncropped") unbalanced++;
+          else if (nwb) { s.setMany(Object.entries(nwb)); await s.settled(); }
+          if (failure) throw Error(failure);
+        }
         const calculated = await recalculateAiMasks(c).catch(e => { throw Error(`${target.path}: ${e}`); });
         if (calculated.masks) replaceMasks(s, calculated.masks);
         if (c.advanced) {
@@ -230,7 +264,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);
-    return { token, error: null as string | null, recovery: false };
+    return { token, error: null as string | null, recovery: false, unbalanced };
   } catch (e) {
     return rollbackBatch(token, e, saved);
   }

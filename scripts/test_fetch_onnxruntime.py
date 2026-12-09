@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("fetch_onnxruntime.py").resolve()
-GITHUB = 'set(_ORT_URL "https://github.com/microsoft/onnxruntime/releases/download/v1/x")\n'
+NUGET = 'set(_ORT_URL "https://api.nuget.org/v3-flatcontainer/${_ORT_NUGET_ID}/${_ORT_VER}/${_ORT_PACKAGE}")\n'
 
 
 def pinned_version():
@@ -35,7 +35,7 @@ class FetchOnnxRuntime(unittest.TestCase):
         self.dir = Path(temp.name)
         self.build = self.dir / "build"
         self.module = self.dir / "FindONNXRuntime.cmake"
-        self.module.write_text(f'set(ONNXRUNTIME_VERSION "{VERSION}" CACHE STRING "")\n{GITHUB}')
+        self.module.write_text(f'set(ONNXRUNTIME_VERSION "{VERSION}" CACHE STRING "")\n{NUGET}')
         self.nupkg = self.dir / "ort.nupkg"
         with zipfile.ZipFile(self.nupkg, "w") as z:
             z.writestr("LICENSE", "license")
@@ -92,15 +92,16 @@ class FetchOnnxRuntime(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_other_version_stops_the_build(self):
-        self.module.write_text(f'set(ONNXRUNTIME_VERSION "0.0.1" CACHE STRING "")\n{GITHUB}')
+        self.module.write_text(f'set(ONNXRUNTIME_VERSION "0.0.1" CACHE STRING "")\n{NUGET}')
         r = self.run_script()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("0.0.1", r.stderr)
 
-    def test_steps_aside_when_darktable_changes_source(self):
-        self.module.write_text('set(ONNXRUNTIME_VERSION "0.0.1" CACHE STRING "")\n')
+    def test_unknown_version_stops_the_build(self):
+        self.module.write_text(NUGET)
         r = self.run_script()
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unknown version", r.stderr)
         self.assertFalse((self.build / "_deps").exists())
 
     def test_unsupported_platform_stops_the_build(self):

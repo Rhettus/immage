@@ -16,6 +16,7 @@
      13
     ]
    ],
+   "input_default": 2,
    "ms": 0.0,
    "ok": true,
    "working": [
@@ -31,7 +32,8 @@
      "Adobe RGB (compatible)",
      3
     ]
-   ]
+   ],
+   "working_default": 5
   }
  }
 ]

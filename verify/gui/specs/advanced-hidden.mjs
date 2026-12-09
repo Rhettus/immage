@@ -2,20 +2,24 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool } from '../support/controls.mjs';
+import { click, openTool, reveal } from '../support/controls.mjs';
 import { Blocked, panel, textButton } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
-import { waitSetting } from '../support/settings.mjs';
+import { readSetting, waitSetting } from '../support/settings.mjs';
 
 const MODE = 'immage.editMode';
 const HIDDEN = 'immage.hiddenModules';
+const PINNED = 'immage.pinnedModules';
+const PRESETS = 'immage.advancedModulePresets';
 const BOX = '.advanced-search input';
 const FOLD = 'button.module-prefs-fold[aria-controls="module-prefs-advanced"]';
 const ESCAPE = '';
 
 const list = v => { try { const l = JSON.parse(v ?? '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
 const hiddenNow = (t, ok, label) => waitSetting(t, HIDDEN, v => ok(list(v)), label).then(list);
+const pinnedNow = (t, ok, label) => waitSetting(t, PINNED, v => ok(list(v)), label).then(list);
+const presetsNow = (t, ok, label) => waitSetting(t, PRESETS, v => ok(list(v)), label).then(list);
 
 // Preferences > Modules with the Advanced modules fold open and the filter empty
 async function openModules(t) {
@@ -71,6 +75,28 @@ async function showEverything(t) {
   for (const group of groups)
     await click(t, `#module-prefs-advanced section.pref-card:nth-of-type(${group}) .module-prefs-bulk button:first-child`);
   await hiddenNow(t, list => list.length === 0, 'module visibility restored');
+}
+
+const FOCUS = 'immage.focusMode';
+const ALT = '';
+const cardTitle = (group, key) => `[data-panel-id="${group}"] [data-module="${key}"] .module-card-title`;
+// each card's fold, read from its own Collapse once the slides have ended
+async function cardsOpen(t, group, want, label) {
+  await until(async () => {
+    const now = await t.driver.observe((g, keys) => {
+      if (document.getAnimations().some(a => a.playState === 'running' && a.effect?.target?.closest?.('.collapse'))) return null;
+      return Object.fromEntries(keys.map(k => [k, document.querySelector(`[data-panel-id="${g}"] [data-module="${k}"] > .collapse`)?.classList.contains('open') ?? null]));
+    }, group, Object.keys(want));
+    return now && Object.entries(want).every(([k, v]) => now[k] === v) ? now : false;
+  }, label).catch(async e => {
+    t.measure({ name: 'card-folds', label, want });
+    throw e;
+  });
+}
+async function addModule(t, group, op) {
+  await click(t, `[data-panel-id="${group}"] .add-module-button`);
+  await until(() => t.driver.observe(o => !!document.querySelector(`.context-menu [data-add-module="${o}"]`), op), `${group} Add module lists ${op}`);
+  await click(t, `.context-menu [data-add-module="${op}"]`);
 }
 
 export async function advancedHidden(t) {
@@ -148,6 +174,95 @@ export async function advancedHidden(t) {
     await hiddenNow(t, l => !l.includes('detail:lowpass') && l.includes('effects:bloom'), 'Detail shown, Effects still hidden');
     assert((await hits(t, 'lowpass')).some(h => h.op === 'lowpass'), 'lowpass is found again after Show all');
     assert(!(await hits(t, 'bloom')).some(h => h.op === 'bloom'), 'bloom stays hidden: Show all acts on one group');
+
+    // 5. Pin Local contrast in Basic, save as a custom preset, switch to All modules, then restore the custom preset
+    await openModules(t);
+    await filter(t, 'local contrast');
+    await click(t, '#module-prefs-advanced [data-pref-label="Local contrast"] button.module-pref-pin');
+    await closePrefs(t);
+    await pinnedNow(t, l => l.includes('basic:bilat'), 'basic:bilat pinned');
+    await panel(t, 'basic');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-panel-id="basic"] [data-module="bilat#0"]')), 'pinned Local contrast card shown in Basic');
+    await t.evidence('advanced-pinned-card');
+
+    // Save current layout (Detail shown, Effects hidden, Local contrast pinned) as "My Layout"
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('.advanced-preset-menu')), 'preset menu open');
+    await click(t, '[data-advanced-preset-action="save"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('.advanced-preset-save input')), 'preset name input');
+    await t.driver.keys(...'My Layout');
+    await click(t, '.advanced-preset-save button.primary');
+    const savedPresets = await presetsNow(t, l => l.some(p => p.name === 'My Layout'), 'My Layout preset saved');
+    const saved = savedPresets.find(p => p.name === 'My Layout');
+    assert(saved && saved.pinned.includes('basic:bilat') && saved.hidden.includes('effects:bloom'), `saved preset holds pinned + hidden: ${JSON.stringify(saved)}`);
+
+    // Switch to All modules: pinned card disappears and hidden modules return
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-advanced-preset="all"]')), 'All modules option');
+    await click(t, '[data-advanced-preset="all"]');
+    await hiddenNow(t, l => l.length === 0, 'All modules clears hidden');
+    await pinnedNow(t, l => l.length === 0, 'All modules clears pinned');
+    await until(() => t.driver.observe(() => !document.querySelector('[data-panel-id="basic"] [data-module="bilat#0"]')), 'unpinned Local contrast card gone under All modules');
+
+    // Switch back to My Layout: pinned card and hidden modules come back immediately
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(id => !!document.querySelector(`[data-advanced-preset="${id}"]`), saved.id), 'My Layout preset listed');
+    await click(t, `[data-advanced-preset="${saved.id}"]`);
+    await pinnedNow(t, l => l.includes('basic:bilat'), 'My Layout restores pinned');
+    await hiddenNow(t, l => l.includes('effects:bloom'), 'My Layout restores hidden');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-panel-id="basic"] [data-module="bilat#0"]')), 'pinned Local contrast card restored by preset');
+    await t.evidence('advanced-preset-restored');
+
+    // Delete the custom preset and restore All modules
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-advanced-preset-action="delete"]')), 'Delete preset action');
+    await click(t, '[data-advanced-preset-action="delete"]');
+    await presetsNow(t, l => !l.some(p => p.id === saved.id), 'My Layout preset deleted');
+    await click(t, '[data-action="advanced-presets"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-advanced-preset="all"]')), 'All modules option for cleanup');
+    await click(t, '[data-advanced-preset="all"]');
+    await hiddenNow(t, l => l.length === 0, 'hidden cleared');
+    await pinnedNow(t, l => l.length === 0, 'pinned cleared');
+
+    // 6. cards follow Focus mode (on in a fresh profile): one opens at a time,
+    // Alt-click opens one beside the others, and a group shown again keeps them
+    if (await readSetting(t, FOCUS) === '0') throw new Blocked('Focus mode is off in this profile');
+    await panel(t, 'basic');
+    const exposure = await t.driver.observe(() => document.querySelector('[data-panel-id="basic"] [data-module^="exposure#"]')?.getAttribute('data-module'));
+    assert(exposure, 'Basic shows the Exposure card added above');
+    await addModule(t, 'basic', 'bilat');
+    await cardsOpen(t, 'basic', { [exposure]: false, 'bilat#0': true }, 'an added card opens alone');
+    await click(t, cardTitle('basic', exposure));
+    await cardsOpen(t, 'basic', { [exposure]: true, 'bilat#0': false }, 'opening a card folds the other');
+    const local = await reveal(t, cardTitle('basic', 'bilat#0'));
+    await t.driver.pointWithModifier(local.x, local.y, ALT);
+    await cardsOpen(t, 'basic', { [exposure]: true, 'bilat#0': true }, 'Alt-click opens a card beside the other');
+    await click(t, cardTitle('basic', exposure));
+    await cardsOpen(t, 'basic', { [exposure]: false, 'bilat#0': true }, 'a click folds an open card');
+    await t.evidence('advanced-card-focus');
+    await click(t, '[data-panel-id="basic"] > .panel-title');
+    await until(() => t.driver.observe(() => !document.querySelector('[data-panel-id="basic"] > .collapse.open')), 'Basic folded');
+    await panel(t, 'basic');
+    await cardsOpen(t, 'basic', { [exposure]: false, 'bilat#0': true }, 'Basic shown again keeps its cards as left');
+
+    // 7. B&W's Color calibration card, deleted, can be added back
+    await panel(t, 'bw');
+    const calibration = '[data-panel-id="bw"] [data-module^="channelmixerrgb#"]';
+    await addModule(t, 'bw', 'channelmixerrgb');
+    const bwKey = await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('data-module') ?? false, calibration), 'B&W Color calibration card added');
+    // on a JPEG the B&W instance is the module's first, which is never
+    // deletable; a RAW's first does white balance, so B&W gets its own
+    if (bwKey.endsWith('#0')) {
+      t.measure({ name: 'bw-readd', skipped: `B&W uses ${bwKey}, the first instance, on this fixture: run with a RAW fixture` });
+      return;
+    }
+    await click(t, `${calibration} .instance-menu .module-card-menu`);
+    await until(() => t.driver.observe(() => !!document.querySelector('.context-menu [data-instance-action="delete"]:not(:disabled)')), 'Delete in the instances menu');
+    await click(t, '.context-menu [data-instance-action="delete"]');
+    await until(() => t.driver.observe(s => !document.querySelector(s), calibration), 'B&W Color calibration card deleted');
+    await addModule(t, 'bw', 'channelmixerrgb');
+    await until(() => t.driver.observe(s => !!document.querySelector(s), calibration), 'B&W Color calibration card added back after a delete');
+    await t.evidence('advanced-bw-readded');
   } finally {
     try {
       // leave nothing hidden, as the profile started

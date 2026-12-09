@@ -3,7 +3,7 @@
 
 use serde_json::{json, Number, Value};
 use std::path::Path;
-use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, FilmFetch, FilmStocks, Instance, InstanceReply, InstancesReply, LensMenu, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
+use crate::typed_edit::{AgxPresetsReply, AgxProfile, CombineMember, CustomHslColor, FilmFetch, FilmStocks, HslCustomReply, Instance, InstanceReply, InstancesReply, LensMenu, OrderEntry, OrderInfoReply, OrderReply, ModuleSchema, WbPresets, LutFiles, Watermarks, ColormappingClusters, CheckerReply, LookReply, MapView, MaskInfo, MasksReply, NewSpot, PresetsReply, Spot, SpotSource, SpotsFillReply, SpotsReply, FillSettings, UprightReply};
 use crate::typed_export::LookInfo;
 use tauri::{ipc::Response, AppHandle, State};
 use crate::AppState;
@@ -236,13 +236,23 @@ pub(crate) async fn colormapping_acquire(state: State<'_, AppState>, which: Stri
 
 // how much range components select over a width x height grid of the shown
 // image: u32 width and height, then one byte per point
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn range_map(state: State<'_, AppState>, ranges: Vec<Value>, width: u32, height: u32, retouch_input: Option<bool>, layer: Option<u32>) -> Result<bindings::Frame, String> {
+pub(crate) async fn range_map(state: State<'_, AppState>, ranges: Vec<Value>, width: u32, height: u32,
+                               retouch_input: Option<bool>, layer: Option<u32>,
+                               stage: Option<String>, mask: Option<String>) -> Result<bindings::Frame, String> {
+    let mut req = json!({ "cmd": "range_map", "ranges": ranges, "width": width, "height": height,
+                          "retouchInput": retouch_input.unwrap_or(false), "layer": layer.unwrap_or(0),
+                          "out": state.range_path });
+    if let Some(s) = stage {
+        req["stage"] = json!(s);
+    }
+    if let Some(m) = mask {
+        req["mask"] = json!(m);
+    }
     let mut engine = state.engine("range_map");
-    engine.request(json!({ "cmd": "range_map", "ranges": ranges, "width": width, "height": height,
-                           "retouchInput": retouch_input.unwrap_or(false), "layer": layer.unwrap_or(0),
-                           "out": state.range_path }))?;
+    engine.request(req)?;
     // read while the engine is still ours, so no other request overwrites it
     let map = frame_output::FrameOutput::read(&state.range_path).map_err(|e| format!("range map: {e}"))?;
     drop(engine);
@@ -360,6 +370,27 @@ pub(crate) async fn spots_fill(state: State<'_, AppState>, layer: Option<u32>, b
     }
     let reply = state.request("spots_fill", req)?;
     serde_json::from_value::<SpotsFillReply>(reply).map(|r| r.fill).map_err(|e| format!("spots_fill: unexpected reply: {e}"))
+}
+
+// custom-picked HSL color adjustments, globally (`mask` none) or attached to a
+// mask: replaces them when `colors` is given, toggles global custom HSL with
+// `bw_mode`, and returns the resulting list
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn hsl_custom(state: State<'_, AppState>, mask: Option<String>,
+                               colors: Option<Vec<CustomHslColor>>, bw_mode: Option<bool>) -> Result<HslCustomReply, String> {
+    let mut req = json!({ "cmd": "hsl_custom" });
+    if let Some(m) = mask {
+        req["mask"] = json!(m);
+    }
+    if let Some(c) = colors {
+        req["colors"] = json!(c);
+    }
+    if let Some(bw) = bw_mode {
+        req["bwMode"] = json!(bw);
+    }
+    let reply = state.request("hsl_custom", req)?;
+    serde_json::from_value::<HslCustomReply>(reply).map_err(|e| format!("hsl_custom: unexpected reply: {e}"))
 }
 
 // the spots off for the Before view, and back on

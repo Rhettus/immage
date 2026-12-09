@@ -3,21 +3,82 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
-## Unreleased
+## 0.50.0
 
 Improvements
 
-- **Design system:** Preview the editor, Library, Preferences, tour, and
-  dialog layouts with interactive examples in Dark, Light, and Darktable Grey.
-  Try the seven-step Film Negative workflow and choose any of the eight
-  Preferences themes with the arrow keys. Explore the updated folder tree,
-  mask menu, connection panes, and Advanced module stack. The Folders, Masks,
-  History, and Preferences examples match the spacing and controls of the
-  current app. Preferences shows the native select chevrons and an inactive
-  Reset button until an advanced preview setting changes. The Cleanup list
-  describes proposed changes separately. The Theme picker fits on phones,
-  the folder action follows selection, and Preferences includes the native
-  New Photos and About panes.
+- **Auto Cull:** One click finds blurry photos and groups look-alikes into
+  sets, suggesting which to keep. Review set by set, compare frames side by
+  side, change any decision, then apply. Nothing is moved or deleted.
+  Thanks to @ssarangi (#115).
+- **Tethered shooting (experimental, OM-1 Mark II):** Shoot from Immage over
+  Wi-Fi, or USB on macOS, with live view, camera settings and focus control.
+  New photos appear in the Library as you take them.
+- **Negative conversion:** New guided steps crop and level the frame and
+  adjust color and tone, and Calibrate roll converts a whole roll
+  consistently in one go.
+- **Film scanning with a camera:** Tethered captures open straight into the
+  negative steps, and a saved roll calibration applies to each new frame.
+- **Shooting sessions:** Save a shoot's folder, file naming and crop guide,
+  and pick it up again later.
+- **Custom HSL colors:** Pick any colors from the photo and adjust each one
+  on its own. Thanks to @J-GMann (#113) and @fourdogslong (#114) for their
+  reports.
+- **Import:** Memory cards and USB cameras show their photos straight away,
+  and folder and file names can use more details from the photo. Requested
+  by @cjoliprsf (#109).
+- **Export destinations:** Save exports beside the originals or in a chosen
+  folder, with an optional subfolder.
+- **Advanced mode layouts:** Save and switch between sets of module cards,
+  and pin the ones you always want. Requested by @J-GMann (#112).
+- **Advanced mode cards** follow Focus mode: they start folded, one opens
+  at a time, and each stays as you left it when you come back to its group.
+- **Clipping warnings:** Switch between color channel and brightness-only
+  warnings with a right-click on the histogram.
+- **Batch progress:** Paste Settings, Reset and similar batch actions show
+  their progress at the bottom left instead of blocking the window.
+- **Film Simulation:** Check for and install newer film and paper data.
+- **Slow slider drag:** Optionally right-click and drag a slider to fine-tune
+  it. Requested by @cjoliprsf (#117).
+- **Culling preview:** The preview fills more of the window, and a zoomed
+  photo pans with a plain drag; a click still zooms. Fit no longer enlarges a
+  preview smaller than the window, so it stays sharp. Zooming eases in and
+  out like the editor's, with the same 100% and 50% stops, and **?** lists
+  the keyboard shortcuts.
+
+Performance
+
+- Marking many photos as imported finishes at once, without rereading the
+  files.
+- The culling preview prepares the next photos further ahead, into the next
+  set during an Auto Cull review, so sharp previews appear without waiting.
+
+Bug fixes
+
+- Immage no longer crashes when zooming or editing a photo with Lens
+  Corrections and a masked module such as Sharpen.
+- The Linux ARM64 AppImage starts again.
+- AI Denoise no longer brightens some RAW photos, and GPU rendering is more
+  stable.
+- Edited photos' thumbnails and previews now match the editor's colors.
+- Lens correction falls back to the lens database when a RAW has no
+  built-in correction data.
+- Panorama Merge no longer leaves a halo along seams of frames with dark or
+  bright borders.
+- Picking a negative's film border no longer turns the conversion green when
+  it catches a sprocket hole.
+- A mask's Dehaze on a converted negative now works on the positive picture.
+- Removing a reject flag restores the photo's earlier stars. Thanks to
+  @ssarangi (#115).
+- **Reset all** in Adjustments also resets the Profile.
+- Right-clicking a slider no longer opens a Reload menu.
+- Videos in the Library show a still frame on Linux.
+- Long labels in Metadata and mask tabs wrap instead of overlapping.
+- The option to show exported files names your file manager.
+- The right rail no longer has a duplicate Culling button.
+- In Advanced mode, deleting B&W's Color calibration or Detail's Diffuse or
+  sharpen card no longer stops you from adding it back.
+- Drop-down menus in Preferences match the rest of the app.
 
 ## 0.49.1
 

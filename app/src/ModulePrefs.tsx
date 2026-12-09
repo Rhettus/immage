@@ -5,7 +5,8 @@
 // README's table lists them. a tool with more than one gets a menu, set by
 // Default (darktable's AgX workflow's module for each, but contrast & texture
 // for Clarity and Texture) or by hand under Custom
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Pin } from "lucide-react";
 import { MASK_MODULE_CHOICES, moduleTools, type ModuleChoice } from "./manifest";
 import { loadModuleChoice, loadModuleMode, storeModuleChoice, storeModuleMode, type ModuleMode } from "./moduleChoice";
 import { Chevron, Collapse } from "./Collapse";
@@ -13,7 +14,25 @@ import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { LAYOUTS, groupLayouts } from "./advancedLayout";
-import { essentialsHidden, hiddenKey, loadHiddenModules, storeHiddenModules } from "./hiddenModules";
+import {
+  type AdvancedModulePreset,
+  BUILTIN_PRESET_ALL,
+  BUILTIN_PRESET_ESSENTIALS,
+  applyAdvancedPreset,
+  deleteAdvancedPreset,
+  hiddenKey,
+  isPresetModified,
+  loadActiveAdvancedPresetId,
+  loadAdvancedPresets,
+  loadHiddenModules,
+  loadPinnedModules,
+  renameAdvancedPreset,
+  saveAdvancedPreset,
+  storeHiddenModules,
+  subscribeModuleVisibility,
+  togglePinnedModule,
+  updateAdvancedPreset,
+} from "./hiddenModules";
 import { panels } from "./manifest";
 import { loadLutFolder, storeLutFolder } from "./lutFolder";
 import { commands } from "./commands";
@@ -23,8 +42,33 @@ const TOOLS = moduleTools().filter((group) => group.panel !== "Masks");
 const ADVANCED_GROUPS = [...panels.filter((p) => !p.hidden).map((p) => ({ id: p.id, title: p.advancedTitle ?? p.title })),
                          { id: "technical", title: t("modules.technical") }];
 
-export function ModulePrefs({ focusMode }: { focusMode: boolean }) {
-  const [open, setOpen] = useState(() => new Set(focusMode ? ["global"] : ["global", "masks"]));
+export type ModulePrefsFold = "global" | "masks" | "advanced";
+
+const CUSTOM_PRESET_VALUE = "__custom__";
+
+function initialOpenFolds(focusMode: boolean, initialFold?: ModulePrefsFold): Set<string> {
+  if (focusMode) return new Set([initialFold ?? "global"]);
+  return new Set(initialFold ? ["global", "masks", initialFold] : ["global", "masks"]);
+}
+
+function presetLabel(preset: AdvancedModulePreset): string {
+  if (preset.id === BUILTIN_PRESET_ALL) return t("modules.presets.all");
+  if (preset.id === BUILTIN_PRESET_ESSENTIALS) return t("modules.presets.essentials");
+  return preset.name;
+}
+
+export function ModulePrefs({ focusMode, initialFold }: { focusMode: boolean; initialFold?: ModulePrefsFold }) {
+  const [open, setOpen] = useState(() => initialOpenFolds(focusMode, initialFold));
+  useEffect(() => {
+    if (!initialFold) return;
+    setOpen((old) => {
+      if (focusMode) return old.size === 1 && old.has(initialFold) ? old : new Set([initialFold]);
+      if (old.has(initialFold)) return old;
+      const next = new Set(old);
+      next.add(initialFold);
+      return next;
+    });
+  }, [initialFold]);
   const toggle = (id: string, alt: boolean) => setOpen((old) => {
     const solo = focusMode ? !alt && !old.has(id) : alt;
     if (solo) return new Set(old.has(id) && old.size === 1 ? [] : [id]);
@@ -36,12 +80,52 @@ export function ModulePrefs({ focusMode }: { focusMode: boolean }) {
   const masksOpen = open.has("masks");
   const advancedOpen = open.has("advanced");
   const [hidden, setHidden] = useState(() => new Set(loadHiddenModules()));
+  const [pinned, setPinned] = useState(() => new Set(loadPinnedModules()));
+  const [presets, setPresets] = useState(() => loadAdvancedPresets(LAYOUTS));
+  const [activePresetId, setActivePresetId] = useState(() => loadActiveAdvancedPresetId());
+  const [presetForm, setPresetForm] = useState<null | { mode: "save" } | { mode: "rename"; id: string }>(null);
+  const [presetName, setPresetName] = useState("");
   const [find, setFind] = useState("");
-  const setHiddenKeys = (keys: Iterable<string>) => { const next = new Set(keys); setHidden(next); storeHiddenModules(next); };
+  useEffect(() => {
+    const sync = () => {
+      setHidden(new Set(loadHiddenModules()));
+      setPinned(new Set(loadPinnedModules()));
+      setPresets(loadAdvancedPresets(LAYOUTS));
+      setActivePresetId(loadActiveAdvancedPresetId());
+    };
+    sync();
+    return subscribeModuleVisibility(sync);
+  }, []);
+  const setHiddenKeys = (keys: Iterable<string>) => {
+    storeHiddenModules(keys);
+  };
   const setGroup = (group: string, hide: boolean) => {
     const next = new Set(hidden);
     for (const l of groupLayouts(group)) { const k = hiddenKey(group, l.op); if (hide) next.add(k); else next.delete(k); }
     setHiddenKeys(next);
+  };
+  const activePreset = activePresetId ? presets.find((p) => p.id === activePresetId) ?? null : null;
+  const activeModified = activePreset ? isPresetModified(activePreset, hidden, pinned) : false;
+  const fallbackPreset = !activePreset ? presets.find((p) => !isPresetModified(p, hidden, pinned)) ?? null : null;
+  const currentPreset = activePreset ? (activeModified ? null : activePreset) : fallbackPreset;
+  const selectValue = currentPreset ? currentPreset.id : CUSTOM_PRESET_VALUE;
+  const activeUserPreset = activePreset && !activePreset.builtin ? activePreset : null;
+  const userPresets = presets.filter((p) => !p.builtin);
+  const openSaveForm = () => { setPresetName(""); setPresetForm({ mode: "save" }); };
+  const openRenameForm = () => {
+    if (!activeUserPreset) return;
+    setPresetName(activeUserPreset.name);
+    setPresetForm({ mode: "rename", id: activeUserPreset.id });
+  };
+  const cancelPresetForm = () => { setPresetForm(null); setPresetName(""); };
+  const submitPresetForm = () => {
+    if (!presetForm) return;
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    if (presetForm.mode === "save") saveAdvancedPreset(trimmed, hidden, pinned);
+    else renameAdvancedPreset(presetForm.id, trimmed);
+    setPresetForm(null);
+    setPresetName("");
   };
   const needle = find.trim().toLowerCase();
   const [lutFolder, setLutFolder] = useState(loadLutFolder);
@@ -137,10 +221,70 @@ export function ModulePrefs({ focusMode }: { focusMode: boolean }) {
               </div>
             </PrefRow>
           </PrefCard>
+          <PrefCard title={t("modules.presets.card")}>
+            <PrefRow id="AdvancedPreset" label={t("modules.presets.row")} summary={t("modules.presets.summary")}>
+              <div className="module-prefs-preset-controls">
+                <select className="field" aria-label={t("modules.presets.row")} value={selectValue}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === CUSTOM_PRESET_VALUE) return;
+                          setPresetForm(null);
+                          applyAdvancedPreset(val, LAYOUTS);
+                        }}>
+                  {selectValue === CUSTOM_PRESET_VALUE && (
+                    <option value={CUSTOM_PRESET_VALUE}>
+                      {activePreset ? t("modules.presets.modified", { name: presetLabel(activePreset) }) : t("modules.presets.custom")}
+                    </option>
+                  )}
+                  <option value={BUILTIN_PRESET_ALL}>{t("modules.presets.all")}</option>
+                  <option value={BUILTIN_PRESET_ESSENTIALS}>{t("modules.presets.essentials")}</option>
+                  {userPresets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                <div className="module-prefs-preset-actions">
+                  <button type="button" className="btn small" onClick={openSaveForm}>{t("modules.presets.save")}</button>
+                  {activeUserPreset && activeModified && (
+                    <button type="button" className="btn small"
+                            onClick={() => updateAdvancedPreset(activeUserPreset.id, hidden, pinned)}>
+                      {t("modules.presets.update")}
+                    </button>
+                  )}
+                  {activeUserPreset && (
+                    <button type="button" className="btn small" onClick={openRenameForm}>
+                      {t("modules.presets.rename")}
+                    </button>
+                  )}
+                  {activeUserPreset && (
+                    <button type="button" className="btn small"
+                            onClick={() => { setPresetForm(null); deleteAdvancedPreset(activeUserPreset.id); }}>
+                      {t("modules.presets.delete")}
+                    </button>
+                  )}
+                </div>
+                {presetForm && (
+                  <div className="module-prefs-preset-form">
+                    <input type="text" className="field" autoFocus value={presetName}
+                           placeholder={t("modules.presets.namePlaceholder")}
+                           aria-label={t("modules.presets.namePlaceholder")}
+                           onChange={(e) => setPresetName(e.target.value)}
+                           onKeyDown={(e) => {
+                             if (e.key === "Enter") { e.preventDefault(); submitPresetForm(); }
+                             else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelPresetForm(); }
+                           }} />
+                    <button type="button" className="btn small" disabled={!presetName.trim()} onClick={submitPresetForm}>
+                      {t("modules.presets.confirmSave")}
+                    </button>
+                    <button type="button" className="btn small" onClick={cancelPresetForm}>
+                      {t("modules.presets.cancel")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </PrefRow>
+          </PrefCard>
           <div className="module-prefs-tools">
             <input type="search" className="field" placeholder={t("modules.filter")} aria-label={t("modules.filter")} spellCheck={false}
                    value={find} onChange={(e) => setFind(e.target.value)} />
-            <button className="btn small" onClick={() => setHiddenKeys(essentialsHidden(LAYOUTS))}
+            <button className="btn small" onClick={() => { setPresetForm(null); applyAdvancedPreset(BUILTIN_PRESET_ESSENTIALS, LAYOUTS); }}
                     title={t("modules.essentials.title")}>{t("modules.essentials")}</button>
           </div>
           {ADVANCED_GROUPS.map(({ id, title }) => {
@@ -154,12 +298,33 @@ export function ModulePrefs({ focusMode }: { focusMode: boolean }) {
                     <button className="btn small" onClick={() => setGroup(id, true)}>{t("modules.hideall")}</button>
                   </div>
                 </PrefRow>
-                {rows.map((l) => (
-                  <PrefRow key={l.op} label={l.title}>
-                    <PrefSwitch checked={!hidden.has(hiddenKey(id, l.op))}
-                                onChange={(on) => { const next = new Set(hidden); if (on) next.delete(hiddenKey(id, l.op)); else next.add(hiddenKey(id, l.op)); setHiddenKeys(next); }} />
-                  </PrefRow>
-                ))}
+                {rows.map((l) => {
+                  const k = hiddenKey(id, l.op);
+                  const isRowPinned = pinned.has(k);
+                  return (
+                    <PrefRow key={l.op} label={l.title}>
+                      <div className="module-pref-controls">
+                        {!l.instance && (
+                          <button type="button"
+                                  className={`module-pref-pin${isRowPinned ? " active" : ""}`}
+                                  aria-pressed={isRowPinned}
+                                  aria-label={isRowPinned ? t("modules.unpin") : t("modules.pin")}
+                                  title={isRowPinned ? t("modules.unpin") : t("modules.pin")}
+                                  onClick={() => togglePinnedModule(id, l.op)}>
+                            <Pin size={13} strokeWidth={1.8} />
+                          </button>
+                        )}
+                        <PrefSwitch checked={!hidden.has(k)}
+                                    onChange={(on) => {
+                                      const next = new Set(hidden);
+                                      if (on) next.delete(k);
+                                      else next.add(k);
+                                      setHiddenKeys(next);
+                                    }} />
+                      </div>
+                    </PrefRow>
+                  );
+                })}
               </PrefCard>
             );
           })}

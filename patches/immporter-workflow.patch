@@ -1,0 +1,2683 @@
+diff --git i/src-tauri/plugin/build.rs w/src-tauri/plugin/build.rs
+index d58eb4b..38582b6 100644
+--- i/src-tauri/plugin/build.rs
++++ w/src-tauri/plugin/build.rs
+@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
+     "close_source",
+     "set_visible",
+     "get_settings",
++    "set_manual_imported",
+     "save_settings",
+     "set_dedupe_config",
+     "rebuild_dest_index",
+diff --git i/src-tauri/plugin/permissions/default.toml w/src-tauri/plugin/permissions/default.toml
+index a542d56..e328d2b 100644
+--- i/src-tauri/plugin/permissions/default.toml
++++ w/src-tauri/plugin/permissions/default.toml
+@@ -15,6 +15,7 @@ permissions = [
+   "allow-close-source",
+   "allow-set-visible",
+   "allow-get-settings",
++  "allow-set-manual-imported",
+   "allow-save-settings",
+   "allow-set-dedupe-config",
+   "allow-rebuild-dest-index",
+diff --git i/src-tauri/plugin/src/catalog.rs w/src-tauri/plugin/src/catalog.rs
+index 9000fe0..878f3a1 100644
+--- i/src-tauri/plugin/src/catalog.rs
++++ w/src-tauri/plugin/src/catalog.rs
+@@ -37,8 +37,49 @@ pub(crate) struct MatchKey<'a> {
+     pub planned: Option<String>,
+ }
+ 
++#[derive(Debug, Clone)]
++pub(crate) struct ManualMetaRow {
++    pub capture: Option<NaiveDateTime>,
++    pub serial: Option<String>,
++    pub image_number: Option<u32>,
++    pub mtime: i64,
++}
++
++impl ManualMetaRow {
++    pub fn matches(&self, meta: &PhotoMeta, mtime: i64) -> bool {
++        fn compatible<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool {
++            match (a, b) {
++                (Some(a), Some(b)) => a == b,
++                _ => true,
++            }
++        }
++        if meta.capture.is_some() && self.capture.is_some() {
++            let other = PhotoMeta {
++                capture: self.capture,
++                serial: self.serial.clone(),
++                image_number: self.image_number,
++                ..Default::default()
++            };
++            meta.same_shot(&other)
++        } else {
++            self.mtime == mtime
++                && compatible(&meta.serial, &self.serial)
++                && compatible(&meta.image_number, &self.image_number)
++        }
++    }
++}
++
++pub(crate) struct ManualFileKey<'a> {
++    pub orig_name: &'a str,
++    pub size: u64,
++    pub meta: &'a PhotoMeta,
++    pub mtime: i64,
++}
++
+ pub(crate) struct LocalMatches {
+     pub imported: Vec<(ImportedRow, Option<DestRow>)>,
++    pub manual_hashes: Vec<String>,
++    pub manual_files: Vec<ManualMetaRow>,
+     pub same_name: Vec<DestRow>,
+     pub planned: Option<DestRow>,
+ }
+@@ -69,6 +110,23 @@ CREATE INDEX IF NOT EXISTS imported_name_size ON imported(orig_name, size);
+ CREATE INDEX IF NOT EXISTS imported_hash ON imported(blake3);
+ CREATE UNIQUE INDEX IF NOT EXISTS imported_unique ON imported(blake3, dest_path);
+ 
++CREATE TABLE IF NOT EXISTS manual_imports (
++    size INTEGER NOT NULL,
++    hash TEXT NOT NULL,
++    PRIMARY KEY (size, hash)
++);
++
++CREATE TABLE IF NOT EXISTS manual_import_files (
++    orig_name TEXT NOT NULL,
++    size INTEGER NOT NULL,
++    capture_ts TEXT NOT NULL DEFAULT '',
++    camera_serial TEXT NOT NULL DEFAULT '',
++    image_number INTEGER NOT NULL DEFAULT -1,
++    mtime INTEGER NOT NULL DEFAULT 0,
++    PRIMARY KEY (orig_name, size, capture_ts, camera_serial, image_number, mtime)
++);
++CREATE INDEX IF NOT EXISTS manual_import_files_name_size ON manual_import_files(orig_name, size);
++
+ CREATE TABLE IF NOT EXISTS dest_files (
+     path TEXT PRIMARY KEY,
+     root TEXT NOT NULL,
+@@ -141,6 +199,24 @@ impl Catalog {
+         Ok(())
+     }
+ 
++    pub fn next_counter(&self) -> rusqlite::Result<u32> {
++        let raw: Option<String> = self
++            .conn
++            .lock()
++            .query_row("SELECT value FROM settings WHERE key = 'import_counter'", [], |r| r.get(0))
++            .optional()?;
++        Ok(raw
++            .and_then(|s| s.trim().parse::<u32>().ok())
++            .filter(|&n| n >= 1)
++            .map(|n| ((n - 1) % 9999) + 1)
++            .unwrap_or(1))
++    }
++
++    pub fn set_next_counter(&self, next: u32) -> rusqlite::Result<()> {
++        let normalized = if next == 0 { 1 } else { ((next - 1) % 9999) + 1 };
++        self.set_setting("import_counter", &normalized.to_string())
++    }
++
+     // ---- imported -------------------------------------------------------
+ 
+     pub fn imported_by_name_size(&self, name: &str, size: u64) -> Vec<ImportedRow> {
+@@ -256,6 +332,85 @@ impl Catalog {
+         stmt.query_row([path], Self::dest_row).optional().ok().flatten()
+     }
+ 
++    fn parse_manual_meta_row(r: &rusqlite::Row, start: usize) -> rusqlite::Result<ManualMetaRow> {
++        let capture_ts: String = r.get(start)?;
++        let serial: String = r.get(start + 1)?;
++        let image_number: i64 = r.get(start + 2)?;
++        let mtime: i64 = r.get(start + 3)?;
++        Ok(ManualMetaRow {
++            capture: (!capture_ts.is_empty())
++                .then(|| NaiveDateTime::parse_from_str(&capture_ts, "%Y-%m-%d %H:%M:%S").ok())
++                .flatten(),
++            serial: (!serial.is_empty()).then_some(serial),
++            image_number: (image_number >= 0).then(|| u32::try_from(image_number).ok()).flatten(),
++            mtime,
++        })
++    }
++
++    pub(crate) fn set_manual_import_files(&self, files: &[ManualFileKey<'_>], marked: bool) -> rusqlite::Result<()> {
++        if files.is_empty() {
++            return Ok(());
++        }
++        let mut conn = self.conn.lock();
++        let transaction = conn.transaction()?;
++        if marked {
++            let mut stmt = transaction.prepare_cached(
++                "INSERT OR IGNORE INTO manual_import_files (orig_name, size, capture_ts, camera_serial, image_number, mtime)
++                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
++            )?;
++            for file in files {
++                let capture_ts = ts(&file.meta.capture).unwrap_or_default();
++                let serial = file.meta.serial.as_deref().unwrap_or("");
++                let image_number = file.meta.image_number.map(|n| n as i64).unwrap_or(-1);
++                stmt.execute(params![
++                    file.orig_name,
++                    file.size as i64,
++                    capture_ts,
++                    serial,
++                    image_number,
++                    file.mtime,
++                ])?;
++            }
++        } else {
++            let mut select = transaction.prepare_cached(
++                "SELECT rowid, capture_ts, camera_serial, image_number, mtime
++                 FROM manual_import_files WHERE orig_name = ?1 AND size = ?2",
++            )?;
++            let mut delete = transaction.prepare_cached("DELETE FROM manual_import_files WHERE rowid = ?1")?;
++            for file in files {
++                let rowids: Vec<i64> = select
++                    .query_map(params![file.orig_name, file.size as i64], |r| {
++                        Ok((r.get::<_, i64>(0)?, Self::parse_manual_meta_row(r, 1)?))
++                    })?
++                    .filter_map(Result::ok)
++                    .filter(|(_, row)| row.matches(file.meta, file.mtime))
++                    .map(|(rowid, _)| rowid)
++                    .collect();
++                for rowid in rowids {
++                    delete.execute([rowid])?;
++                }
++            }
++        }
++        transaction.commit()
++    }
++
++    pub(crate) fn set_manual_imports(&self, files: &[(u64, String)], marked: bool) -> rusqlite::Result<()> {
++        let mut conn = self.conn.lock();
++        let transaction = conn.transaction()?;
++        let sql = if marked {
++            "INSERT OR IGNORE INTO manual_imports (size, hash) VALUES (?1, ?2)"
++        } else {
++            "DELETE FROM manual_imports WHERE size = ?1 AND hash = ?2"
++        };
++        {
++            let mut statement = transaction.prepare(sql)?;
++            for (size, hash) in files {
++                statement.execute(params![*size as i64, hash])?;
++            }
++        }
++        transaction.commit()
++    }
++
+     /// Group indexed lookups under one short connection lease. Output stays
+     /// positional, including misses and repeated names on the card.
+     pub(crate) fn local_matches(&self, root: Option<&str>, keys: &[MatchKey<'_>]) -> Vec<LocalMatches> {
+@@ -270,7 +425,22 @@ impl Catalog {
+                 })
+                 .collect();
+             let planned = key.planned.as_deref().and_then(|path| Self::dest_by_path_on(&conn, path));
+-            LocalMatches { imported, same_name, planned }
++            let manual_hashes = conn.prepare_cached("SELECT hash FROM manual_imports WHERE size = ?1")
++                .and_then(|mut stmt| stmt.query_map([key.size as i64], |row| row.get(0))?.collect())
++                .unwrap_or_default();
++            let manual_files = conn
++                .prepare_cached(
++                    "SELECT capture_ts, camera_serial, image_number, mtime
++                     FROM manual_import_files WHERE orig_name = ?1 AND size = ?2",
++                )
++                .and_then(|mut stmt| {
++                    stmt.query_map(params![key.name, key.size as i64], |row| {
++                        Self::parse_manual_meta_row(row, 0)
++                    })?
++                    .collect()
++                })
++                .unwrap_or_default();
++            LocalMatches { imported, manual_hashes, manual_files, same_name, planned }
+         }).collect()
+     }
+ 
+@@ -425,4 +595,55 @@ mod tests {
+         c.item_update(a, "done", None, Some("h"), None);
+         assert_eq!(c.interrupted_items(), vec![(b, "/lib/.b.importing".to_string())]);
+     }
++
++    #[test]
++    fn manual_import_files_roundtrip_and_pre_exif_clear() {
++        let c = Catalog::open_in_memory().unwrap();
++        let empty = PhotoMeta::default();
++        let exif = PhotoMeta {
++            capture: parse_exif_datetime("2026:10:05 10:00:00"),
++            serial: Some("SER123".into()),
++            image_number: Some(42),
++            ..Default::default()
++        };
++        c.set_manual_import_files(
++            &[ManualFileKey { orig_name: "P1.ORF", size: 123, meta: &empty, mtime: 1000 }],
++            true,
++        )
++        .unwrap();
++        let matches = c.local_matches(None, &[MatchKey { name: "P1.ORF", size: 123, planned: None }]);
++        assert_eq!(matches[0].manual_files.len(), 1);
++        assert!(matches[0].manual_files[0].matches(&exif, 1000));
++        assert!(!matches[0].manual_files[0].matches(&exif, 2000));
++
++        // Clearing once EXIF is available still clears the pre-EXIF mark.
++        c.set_manual_import_files(
++            &[ManualFileKey { orig_name: "P1.ORF", size: 123, meta: &exif, mtime: 1000 }],
++            false,
++        )
++        .unwrap();
++        let matches = c.local_matches(None, &[MatchKey { name: "P1.ORF", size: 123, planned: None }]);
++        assert!(matches[0].manual_files.is_empty());
++    }
++
++    #[test]
++    fn import_counter_persists_and_normalizes() {
++        let c = Catalog::open_in_memory().unwrap();
++        assert_eq!(c.next_counter().unwrap(), 1);
++
++        c.set_next_counter(42).unwrap();
++        assert_eq!(c.next_counter().unwrap(), 42);
++
++        c.set_next_counter(9999).unwrap();
++        assert_eq!(c.next_counter().unwrap(), 9999);
++
++        c.set_next_counter(10000).unwrap();
++        assert_eq!(c.next_counter().unwrap(), 1);
++
++        c.set_next_counter(0).unwrap();
++        assert_eq!(c.next_counter().unwrap(), 1);
++
++        c.set_setting("import_counter", "not-a-number").unwrap();
++        assert_eq!(c.next_counter().unwrap(), 1);
++    }
+ }
+diff --git i/src-tauri/plugin/src/dedupe.rs w/src-tauri/plugin/src/dedupe.rs
+index 1c0e423..ad87b14 100644
+--- i/src-tauri/plugin/src/dedupe.rs
++++ w/src-tauri/plugin/src/dedupe.rs
+@@ -16,7 +16,7 @@ use std::time::{Duration, UNIX_EPOCH};
+ 
+ use parking_lot::RwLock;
+ 
+-use crate::catalog::{Catalog, DestRow, LocalMatches, MatchKey, NewImported};
++use crate::catalog::{Catalog, DestRow, LocalMatches, ManualMetaRow, MatchKey, NewImported};
+ use crate::immich::{self, ImmichSettings};
+ use crate::metadata::{self, PhotoMeta};
+ use crate::readonly;
+@@ -36,6 +36,16 @@ pub struct DedupeCfg {
+ pub enum Candidate {
+     Catalog { hash: String, dest_path: String },
+     Dest(DestRow),
++    Manual(String),
++}
++
++enum FileCandidates {
++    Manual,
++    Verify(Vec<Candidate>),
++}
++
++fn manual_meta_matches(f: &SourceFile, meta: &PhotoMeta, row: &ManualMetaRow) -> bool {
++    row.matches(meta, f.mtime)
+ }
+ 
+ pub struct VerifyJob {
+@@ -150,6 +160,11 @@ impl Deduper {
+                 model: metas[0].model.as_deref(),
+                 original: &item.files[0].stem,
+                 seq: 1,
++                counter: 1,
++                lens: metas[0].lens.as_deref(),
++                focal_length: metas[0].focal_length.as_deref(),
++                aperture: metas[0].aperture.as_deref(),
++                shutter_speed: metas[0].shutter_speed.as_deref(),
+             }));
+             keys.extend(item.files.iter().map(|file| MatchKey {
+                 name: &file.name,
+@@ -173,7 +188,7 @@ impl Deduper {
+         }
+     }
+ 
+-    fn publish_candidates(&self, s: &Arc<Session>, idx: usize, eval_gen: u64, all_cands: Vec<Vec<Candidate>>) {
++    fn publish_candidates(&self, s: &Arc<Session>, idx: usize, eval_gen: u64, all_cands: Vec<FileCandidates>) {
+         let mut jobs = Vec::new();
+         let mut immich_jobs = Vec::new();
+         let new_status = self.new_status(s);
+@@ -182,18 +197,24 @@ impl Deduper {
+             if st.eval_gen != eval_gen {
+                 return; // a newer evaluation is running
+             }
+-            for (fi, cands) in all_cands.into_iter().enumerate() {
++            for (fi, entry) in all_cands.into_iter().enumerate() {
+                 let fs = &mut st.files[fi];
+                 fs.existing = None;
+                 fs.immich = None;
+-                if cands.is_empty() {
+-                    fs.status = Some(new_status);
+-                    if new_status == FileStatus::CheckingImmich {
+-                        immich_jobs.push(ImmichJob { item: idx, file: fi, eval_gen });
++                match entry {
++                    FileCandidates::Manual => {
++                        fs.status = Some(FileStatus::ManuallyImported);
++                    }
++                    FileCandidates::Verify(cands) if cands.is_empty() => {
++                        fs.status = Some(new_status);
++                        if new_status == FileStatus::CheckingImmich {
++                            immich_jobs.push(ImmichJob { item: idx, file: fi, eval_gen });
++                        }
++                    }
++                    FileCandidates::Verify(cands) => {
++                        fs.status = Some(FileStatus::Checking);
++                        jobs.push(VerifyJob { item: idx, file: fi, eval_gen, cands });
+                     }
+-                } else {
+-                    fs.status = Some(FileStatus::Checking);
+-                    jobs.push(VerifyJob { item: idx, file: fi, eval_gen, cands });
+                 }
+             }
+         }
+@@ -206,8 +227,11 @@ impl Deduper {
+         s.mark_dirty(idx as u32);
+     }
+ 
+-    fn candidates(f: &SourceFile, meta: &PhotoMeta, matches: LocalMatches) -> Vec<Candidate> {
+-        let mut cands = Vec::new();
++    fn candidates(f: &SourceFile, meta: &PhotoMeta, matches: LocalMatches) -> FileCandidates {
++        if matches.manual_files.iter().any(|row| manual_meta_matches(f, meta, row)) {
++            return FileCandidates::Manual;
++        }
++        let mut cands: Vec<_> = matches.manual_hashes.into_iter().map(Candidate::Manual).collect();
+         let mut rows = matches.same_name;
+         for (row, dest) in matches.imported {
+             let other = PhotoMeta {
+@@ -234,7 +258,7 @@ impl Deduper {
+                 cands.push(Candidate::Dest(row));
+             }
+         }
+-        cands
++        FileCandidates::Verify(cands)
+     }
+ 
+     pub fn evaluate_all(&self, s: &Arc<Session>) {
+@@ -284,6 +308,7 @@ impl Deduper {
+             Some(h) => h,
+             None => {
+                 let check_immich = self.immich.read().is_some();
++                let stamp = f.hash_stamp();
+                 let hash = if check_immich {
+                     readonly::hash_file_both(&f.path, false).map(|(h, sha1, n)| (h, Some(sha1), n))
+                 } else {
+@@ -291,8 +316,10 @@ impl Deduper {
+                 };
+                 match hash {
+                     Ok((h, sha1, n)) if n == f.size => {
++                        let stamp = stamp.filter(|&before| f.hash_stamp() == Some(before));
+                         let mut st = s.state[job.item].lock();
+                         st.files[job.file].hash = Some(h.clone());
++                        st.files[job.file].hash_stamp = stamp;
+                         if sha1.is_some() {
+                             st.files[job.file].sha1 = sha1;
+                         }
+@@ -306,9 +333,14 @@ impl Deduper {
+                 }
+             }
+         };
++        if job.cands.iter().any(|candidate| matches!(candidate, Candidate::Manual(hash) if hash == &src_hash)) {
++            self.set(s, &job, FileStatus::ManuallyImported, None);
++            return;
++        }
+         let mut result = (FileStatus::New, None);
+         for c in &job.cands {
+             match c {
++                Candidate::Manual(_) => {}
+                 Candidate::Dest(row) => {
+                     // A current hash settles the comparison without opening the library file.
+                     // On a cache miss, cheap EXIF rejection can avoid hashing a different shot.
+@@ -382,6 +414,11 @@ impl Deduper {
+             model: meta.model.as_deref(),
+             original: &it.files[0].stem,
+             seq: 1,
++            counter: 1,
++            lens: meta.lens.as_deref(),
++            focal_length: meta.focal_length.as_deref(),
++            aperture: meta.aperture.as_deref(),
++            shutter_speed: meta.shutter_speed.as_deref(),
+         };
+         let rel = template::plan(&cfg.folder_tpl, &cfg.name_tpl, &ctx, &it.files[file].ext);
+         Some(rel.to_string_lossy().replace('\\', "/"))
+@@ -507,12 +544,15 @@ impl Deduper {
+                 if let Some(h) = s.state[j.item].lock().files[j.file].sha1.clone() {
+                     return Some(h);
+                 }
++                let stamp = f.hash_stamp();
+                 let (b3, sha1, n) = readonly::hash_file_both(&f.path, false).ok()?;
+                 if n != f.size {
+                     return None;
+                 }
++                let stamp = stamp.filter(|&before| f.hash_stamp() == Some(before));
+                 let mut st = s.state[j.item].lock();
+                 st.files[j.file].hash = Some(b3);
++                st.files[j.file].hash_stamp = stamp;
+                 st.files[j.file].sha1 = Some(sha1.clone());
+                 Some(sha1)
+             };
+@@ -584,6 +624,83 @@ mod tests {
+         panic!("did not settle");
+     }
+ 
++    #[test]
++    fn manual_marks_match_contents_after_rename_and_can_be_cleared() {
++        let dir = tempfile::tempdir().unwrap();
++        let db = dir.path().join("catalog.sqlite");
++        let card = dir.path().join("card");
++        std::fs::create_dir(&card).unwrap();
++        let files = [(4, blake3::hash(b"shot").to_hex().to_string())];
++        Catalog::open(&db).unwrap().set_manual_imports(&files, true).unwrap();
++        std::fs::write(card.join("A-renamed.ORF"), b"shot").unwrap();
++        std::fs::write(card.join("B-different.ORF"), b"shOt").unwrap();
++
++        let catalog = Arc::new(Catalog::open(&db).unwrap());
++        let deduper = Arc::new(Deduper::new(catalog.clone(), DedupeCfg::default()));
++        let session = Session::new(
++            "card".into(), card.clone(), scan::pair(scan::walk(&card, "card")),
++            Arc::new(|_, _| {}),
++        );
++        deduper.start_verifier(&session);
++        let thumbs = Arc::new(ThumbCache::new(dir.path().join("thumbs")).unwrap());
++        let worker = deduper.clone();
++        scan::start_workers(&session, thumbs, Arc::new(move |s, ids| worker.evaluate_items(s, ids)));
++        let statuses = settle(&session);
++        for (item, status) in session.items.iter().zip(statuses) {
++            assert_eq!(status, if item.files[0].name == "A-renamed.ORF" {
++                FileStatus::ManuallyImported
++            } else {
++                FileStatus::New
++            });
++        }
++        catalog.set_manual_imports(&files, false).unwrap();
++        deduper.evaluate_all(&session);
++        assert_eq!(settle(&session), vec![FileStatus::New; 2]);
++        session.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
++    }
++
++    #[test]
++    fn manual_marks_match_without_hashing_source_files() {
++        let dir = tempfile::tempdir().unwrap();
++        let card = dir.path().join("card");
++        std::fs::create_dir(&card).unwrap();
++        std::fs::write(card.join("P1.ORF"), b"shot").unwrap();
++
++        let groups = scan::pair(scan::walk(&card, "card"));
++        let file = &groups[0][0];
++        let mark = crate::catalog::ManualFileKey {
++            orig_name: &file.name,
++            size: file.size,
++            meta: &PhotoMeta::default(),
++            mtime: file.mtime,
++        };
++
++        let catalog = Arc::new(Catalog::open_in_memory().unwrap());
++        catalog.set_manual_import_files(&[mark], true).unwrap();
++
++        let deduper = Arc::new(Deduper::new(catalog.clone(), DedupeCfg::default()));
++        let session = Session::new("card".into(), card, groups, Arc::new(|_, _| {}));
++        deduper.start_verifier(&session);
++        let thumbs = Arc::new(ThumbCache::new(dir.path().join("thumbs")).unwrap());
++        let worker = deduper.clone();
++        scan::start_workers(&session, thumbs, Arc::new(move |s, ids| worker.evaluate_items(s, ids)));
++
++        assert_eq!(settle(&session), vec![FileStatus::ManuallyImported]);
++        assert!(session.state[0].lock().files[0].hash.is_none());
++
++        let file = &session.items[0].files[0];
++        let meta = session.state[0].lock().files[0].meta.clone().unwrap_or_default();
++        catalog
++            .set_manual_import_files(
++                &[crate::catalog::ManualFileKey { orig_name: &file.name, size: file.size, meta: &meta, mtime: file.mtime }],
++                false,
++            )
++            .unwrap();
++        deduper.evaluate_all(&session);
++        assert_eq!(settle(&session), vec![FileStatus::New]);
++        session.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
++    }
++
+     /// Files already in the destination are recognised with an empty catalog,
+     /// and only when their content really matches.
+     #[test]
+diff --git i/src-tauri/plugin/src/import.rs w/src-tauri/plugin/src/import.rs
+index 6c2fc3d..ec8d0bb 100644
+--- i/src-tauri/plugin/src/import.rs
++++ w/src-tauri/plugin/src/import.rs
+@@ -396,10 +396,12 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+         }
+     };
+ 
+-    // Order by capture date so {seq} counts in shooting order.
++    // Order by capture date so {seq} and {counter} count in shooting order.
+     let mut ids: Vec<u32> = opts.item_ids.iter().copied().filter(|&i| (i as usize) < s.items.len()).collect();
+     ids.sort_by_key(|&i| (s.item_date(i), i));
+ 
++    let start_counter = catalog.next_counter().unwrap_or(1);
++
+     struct Planned {
+         item: u32,
+         file: usize,
+@@ -422,16 +424,26 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+             }
+             continue;
+         };
++        let seq = n as u32 + 1;
+         let ctx = template::Ctx {
+             date,
+             make: primary_meta.make.as_deref(),
+             model: primary_meta.model.as_deref(),
+             original: &item.files[0].stem,
+-            seq: n as u32 + 1,
++            seq,
++            counter: template::advance_counter(start_counter, seq - 1),
++            lens: primary_meta.lens.as_deref(),
++            focal_length: primary_meta.focal_length.as_deref(),
++            aperture: primary_meta.aperture.as_deref(),
++            shutter_speed: primary_meta.shutter_speed.as_deref(),
+         };
+         for (fi, f) in item.files.iter().enumerate() {
+             let fs = &st.files[fi];
+-            let skip = (fs.status == Some(FileStatus::InDestination)).then(|| "Already in destination".to_string());
++            let skip = match fs.status {
++                Some(FileStatus::InDestination) => Some("Already in destination".to_string()),
++                Some(FileStatus::ManuallyImported) => Some("Marked as imported".to_string()),
++                _ => None,
++            };
+             work.push(Planned {
+                 item: id,
+                 file: fi,
+@@ -449,6 +461,7 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+     let files_done = AtomicU64::new(0);
+     let next = AtomicU64::new(0);
+     let summary = Mutex::new(Summary::default());
++    let imported_items = Mutex::new(std::collections::HashSet::<u32>::new());
+     let last_emit = Mutex::new(Instant::now());
+ 
+     let emit_progress = |force: bool, current: &str| {
+@@ -496,7 +509,10 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+                 {
+                     let mut sm = summary.lock();
+                     match &outcome {
+-                        Outcome::Imported { .. } => sm.imported += 1,
++                        Outcome::Imported { .. } => {
++                            sm.imported += 1;
++                            imported_items.lock().insert(w.item);
++                        }
+                         Outcome::AlreadyPresent { .. } => sm.already_present += 1,
+                         Outcome::Skipped { .. } => sm.skipped += 1,
+                         Outcome::Failed { .. } => {
+@@ -524,6 +540,14 @@ pub fn run(catalog: Arc<Catalog>, s: Arc<Session>, opts: ImportOpts, cancel: Arc
+         session_id,
+         if sm.cancelled { "cancelled" } else if sm.failed > 0 { "failed" } else { "done" },
+     );
++    let imported_items = imported_items.into_inner().len() as u32;
++    if imported_items > 0
++        && (template::uses_counter(&opts.folder_tpl) || template::uses_counter(&opts.name_tpl))
++    {
++        if let Err(e) = catalog.set_next_counter(template::advance_counter(start_counter, imported_items)) {
++            eprintln!("Failed to persist import counter: {e}");
++        }
++    }
+     sm
+ }
+ 
+@@ -675,4 +699,100 @@ mod tests {
+         assert!(other.exists());
+         assert!(c.interrupted_items().is_empty());
+     }
++
++    #[test]
++    fn persistent_counter_across_imports_and_wraparound() {
++        use crate::metadata::parse_exif_datetime;
++        use crate::scan::Session;
++
++        let d = tempfile::tempdir().unwrap();
++        let (card, lib) = (d.path().join("card"), d.path().join("lib"));
++        fs::create_dir_all(&card).unwrap();
++        fs::create_dir_all(&lib).unwrap();
++        let c = Arc::new(Catalog::open_in_memory().unwrap());
++
++        let make_session = |files: Vec<(&str, &[u8], &str)>| {
++            let groups: Vec<Vec<SourceFile>> = files
++                .iter()
++                .map(|(name, bytes, _)| vec![source(&card, name, bytes)])
++                .collect();
++            let s = Session::new("card".into(), card.clone(), groups, Arc::new(|_, _| {}));
++            for (idx, (_, _, ts)) in files.iter().enumerate() {
++                let mut st = s.state[idx].lock();
++                st.files[0].meta = Some(PhotoMeta {
++                    capture: parse_exif_datetime(ts),
++                    ..Default::default()
++                });
++                st.meta_done = true;
++            }
++            s
++        };
++
++        // First import: 0001 and 0002.
++        let s1 = make_session(vec![
++            ("A.ORF", b"photo-a", "2026:10:05 10:00:01"),
++            ("B.ORF", b"photo-b", "2026:10:05 10:00:02"),
++        ]);
++        let sum1 = run(
++            c.clone(),
++            s1,
++            ImportOpts {
++                dest_root: lib.to_string_lossy().into(),
++                folder_tpl: String::new(),
++                name_tpl: "shot_{counter}".into(),
++                item_ids: vec![0, 1],
++                paranoid: false,
++            },
++            Arc::new(AtomicBool::new(false)),
++        );
++        assert_eq!(sum1.imported, 2);
++        assert!(lib.join("shot_0001.ORF").exists());
++        assert!(lib.join("shot_0002.ORF").exists());
++        assert_eq!(c.next_counter().unwrap(), 3);
++
++        // Second import: continues at 0003 and 0004.
++        let s2 = make_session(vec![
++            ("C.ORF", b"photo-c", "2026:10:05 10:00:03"),
++            ("D.ORF", b"photo-d", "2026:10:05 10:00:04"),
++        ]);
++        let sum2 = run(
++            c.clone(),
++            s2,
++            ImportOpts {
++                dest_root: lib.to_string_lossy().into(),
++                folder_tpl: String::new(),
++                name_tpl: "shot_{counter}".into(),
++                item_ids: vec![0, 1],
++                paranoid: false,
++            },
++            Arc::new(AtomicBool::new(false)),
++        );
++        assert_eq!(sum2.imported, 2);
++        assert!(lib.join("shot_0003.ORF").exists());
++        assert!(lib.join("shot_0004.ORF").exists());
++        assert_eq!(c.next_counter().unwrap(), 5);
++
++        // Wraparound from 9999 -> 0001 on the second photo.
++        c.set_next_counter(9999).unwrap();
++        let s3 = make_session(vec![
++            ("E.ORF", b"photo-e", "2026:10:05 10:00:05"),
++            ("F.ORF", b"photo-f", "2026:10:05 10:00:06"),
++        ]);
++        let sum3 = run(
++            c.clone(),
++            s3,
++            ImportOpts {
++                dest_root: lib.to_string_lossy().into(),
++                folder_tpl: String::new(),
++                name_tpl: "shot_{counter}".into(),
++                item_ids: vec![0, 1],
++                paranoid: false,
++            },
++            Arc::new(AtomicBool::new(false)),
++        );
++        assert_eq!(sum3.imported, 2);
++        assert!(lib.join("shot_9999.ORF").exists());
++        assert!(lib.join("shot_0001.ORF").exists());
++        assert_eq!(c.next_counter().unwrap(), 2);
++    }
+ }
+diff --git i/src-tauri/plugin/src/lib.rs w/src-tauri/plugin/src/lib.rs
+index 37f2d15..95b415e 100644
+--- i/src-tauri/plugin/src/lib.rs
++++ w/src-tauri/plugin/src/lib.rs
+@@ -41,6 +41,10 @@ pub struct AppState {
+     /// Set once the volume watcher runs: it starts with the first listing,
+     /// so an app embedding the importer does not poll until it is opened.
+     watching: AtomicBool,
++    #[allow(dead_code)]
++    source_answering: Option<fn(&Path) -> bool>,
++    #[cfg(target_os = "linux")]
++    start_camera_monitor: Option<fn()>,
+ }
+ 
+ /// How an app embeds the importer.
+@@ -53,6 +57,11 @@ pub struct Config {
+     /// The keychain service an older version of the app kept the Immich key
+     /// under (its identifier before a rename): the key moves across once.
+     pub keychain_from: Option<String>,
++    /// A host drive availability check for manual import history updates.
++    pub source_answering: Option<fn(&Path) -> bool>,
++    /// Start the host camera monitor on the main thread when Import opens.
++    #[cfg(target_os = "linux")]
++    pub start_camera_monitor: Option<fn()>,
+ }
+ 
+ impl AppState {
+@@ -81,11 +90,16 @@ fn dev_autoload_source() -> Option<String> {
+ }
+ 
+ #[tauri::command]
+-fn list_volumes(app: AppHandle, state: State<'_, AppState>) -> Vec<volumes::Volume> {
++async fn list_volumes(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<volumes::Volume>, String> {
++    let volumes = tauri::async_runtime::spawn_blocking(volumes::list).await.map_err(|e| e.to_string())?;
+     if !state.watching.swap(true, Ordering::SeqCst) {
+-        spawn_volume_watcher(app);
++        #[cfg(target_os = "linux")]
++        if let Some(start) = state.start_camera_monitor {
++            app.run_on_main_thread(start).map_err(|err| err.to_string())?;
++        }
++        spawn_volume_watcher(app, volumes.clone());
+     }
+-    volumes::list()
++    Ok(volumes)
+ }
+ 
+ #[tauri::command]
+@@ -117,7 +131,7 @@ async fn scan_source(
+     } else {
+         (
+             vec![picked.clone()],
+-            scan::WalkOpts { recursive: include_subfolders.unwrap_or(false), skip_rejected, include_videos },
++            scan::WalkOpts { recursive: include_subfolders.unwrap_or(true), skip_rejected, include_videos },
+         )
+     };
+     let root = roots[0].clone();
+@@ -162,6 +176,65 @@ fn set_visible(state: State<'_, AppState>, gen: u64, start: usize, end: usize) {
+     }
+ }
+ 
++#[tauri::command]
++async fn set_manual_imported(
++    state: State<'_, AppState>, gen: u64, ids: Vec<u32>, marked: bool,
++) -> Result<(), String> {
++    let session = state.current().filter(|session| session.gen == gen).ok_or("Source changed")?;
++    let catalog = state.catalog.clone();
++    let dedupe = state.dedupe.clone();
++    tauri::async_runtime::spawn_blocking(move || {
++        let mut collected = Vec::new();
++        let mut cached_hashes = Vec::new();
++        let mut sizes = std::collections::HashSet::new();
++        for id in ids {
++            if session.is_cancelled() {
++                return Err("Source changed".to_string());
++            }
++            let idx = id as usize;
++            let item = session.items.get(idx).ok_or("Invalid photo selection")?;
++            let item_state = session.state[idx].lock();
++            for (file_idx, file) in item.files.iter().enumerate() {
++                let file_state = &item_state.files[file_idx];
++                let meta = file_state.meta.clone().unwrap_or_default();
++                if let Some(hash) = file_state.hash.clone() {
++                    cached_hashes.push((file.size, hash));
++                }
++                collected.push((idx, file_idx, meta));
++                sizes.insert(file.size);
++            }
++        }
++        if session.is_cancelled() {
++            return Err("Source changed".to_string());
++        }
++        let meta_keys: Vec<catalog::ManualFileKey<'_>> = collected
++            .iter()
++            .map(|(idx, file_idx, meta)| {
++                let file = &session.items[*idx].files[*file_idx];
++                catalog::ManualFileKey {
++                    orig_name: &file.name,
++                    size: file.size,
++                    meta,
++                    mtime: file.mtime,
++                }
++            })
++            .collect();
++        catalog.set_manual_import_files(&meta_keys, marked).map_err(|err| err.to_string())?;
++        if !marked && !cached_hashes.is_empty() {
++            catalog.set_manual_imports(&cached_hashes, false).map_err(|err| err.to_string())?;
++        }
++        let affected: Vec<_> = session.items.iter().enumerate()
++            .filter(|(_, item)| item.files.iter().any(|file| sizes.contains(&file.size)))
++            .map(|(idx, _)| idx)
++            .collect();
++        for batch in affected.chunks(scan::MATCH_BATCH) {
++            dedupe.evaluate_items(&session, batch);
++        }
++        session.flush();
++        Ok(())
++    }).await.map_err(|err| err.to_string())?
++}
++
+ #[tauri::command]
+ fn get_settings(state: State<'_, AppState>) -> Option<serde_json::Value> {
+     state.catalog.get_setting("ui").and_then(|s| serde_json::from_str(&s).ok())
+@@ -311,7 +384,23 @@ fn example_path(state: State<'_, AppState>, folder_tpl: String, name_tpl: String
+     let (date, meta, stem, ext) = picked.unwrap_or_else(|| {
+         (chrono::Local::now().naive_local(), Default::default(), "P1010001".into(), "ORF".into())
+     });
+-    let ctx = template::Ctx { date, make: meta.make.as_deref(), model: meta.model.as_deref(), original: &stem, seq: 1 };
++    let counter = state.catalog.next_counter().unwrap_or(1);
++    let lens = if from_item { meta.lens.as_deref() } else { Some("M.Zuiko 12-40mm F2.8") };
++    let focal_length = if from_item { meta.focal_length.as_deref() } else { Some("50mm") };
++    let aperture = if from_item { meta.aperture.as_deref() } else { Some("f2.8") };
++    let shutter_speed = if from_item { meta.shutter_speed.as_deref() } else { Some("1-250s") };
++    let ctx = template::Ctx {
++        date,
++        make: meta.make.as_deref(),
++        model: meta.model.as_deref(),
++        original: &stem,
++        seq: 1,
++        counter,
++        lens,
++        focal_length,
++        aperture,
++        shutter_speed,
++    };
+     Example { path: template::plan(&folder_tpl, &name_tpl, &ctx, &ext).to_string_lossy().to_string(), from_item }
+ }
+ 
+@@ -576,9 +665,8 @@ fn cancel_import(state: State<'_, AppState>) {
+     }
+ }
+ 
+-fn spawn_volume_watcher(app: AppHandle) {
++fn spawn_volume_watcher(app: AppHandle, mut last: Vec<volumes::Volume>) {
+     std::thread::spawn(move || {
+-        let mut last = volumes::list();
+         loop {
+             std::thread::sleep(Duration::from_secs(2));
+             let now = volumes::list();
+@@ -665,6 +753,9 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
+                 dest_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+                 import_cancel: Mutex::new(None),
+                 watching: AtomicBool::new(false),
++                source_answering: config.source_answering,
++                #[cfg(target_os = "linux")]
++                start_camera_monitor: config.start_camera_monitor,
+             });
+             Ok(())
+         })
+@@ -681,6 +772,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
+             close_source,
+             set_visible,
+             get_settings,
++            set_manual_imported,
+             save_settings,
+             set_dedupe_config,
+             rebuild_dest_index,
+diff --git i/src-tauri/plugin/src/metadata.rs w/src-tauri/plugin/src/metadata.rs
+index e958da0..c9a1b43 100644
+--- i/src-tauri/plugin/src/metadata.rs
++++ w/src-tauri/plugin/src/metadata.rs
+@@ -71,6 +71,10 @@ pub struct PhotoMeta {
+     pub serial: Option<String>,
+     pub image_number: Option<u32>,
+     pub orientation: Option<u16>,
++    pub lens: Option<String>,
++    pub focal_length: Option<String>,
++    pub aperture: Option<String>,
++    pub shutter_speed: Option<String>,
+     /// Videos only.
+     pub duration_secs: Option<f64>,
+     pub width: Option<u32>,
+@@ -109,6 +113,48 @@ fn non_empty(s: &str) -> Option<String> {
+     (!t.is_empty()).then(|| t.to_string())
+ }
+ 
++/// Format focal length as filename-safe string (e.g. `50mm`, `24.5mm`).
++pub fn format_focal_length(mm: f64) -> Option<String> {
++    if !(mm > 0.0 && mm.is_finite()) {
++        return None;
++    }
++    if (mm - mm.round()).abs() < 0.05 {
++        Some(format!("{:.0}mm", mm.round()))
++    } else {
++        Some(format!("{mm:.1}mm"))
++    }
++}
++
++/// Format aperture as filename-safe string (e.g. `f8`, `f2.8`).
++pub fn format_aperture(fnum: f64) -> Option<String> {
++    if !(fnum > 0.0 && fnum.is_finite()) {
++        return None;
++    }
++    let s = format!("{fnum:.1}");
++    let s = s.strip_suffix(".0").unwrap_or(&s);
++    Some(format!("f{s}"))
++}
++
++/// Format shutter speed as filename-safe string (e.g. `1-250s`, `2s`, `1.5s`).
++pub fn format_shutter_speed(num: u32, den: u32) -> Option<String> {
++    if num == 0 || den == 0 {
++        return None;
++    }
++    if num < den {
++        let denom = (den as f64 / num as f64).round().max(1.0) as u32;
++        Some(format!("1-{denom}s"))
++    } else {
++        let secs = num as f64 / den as f64;
++        if (secs - secs.round()).abs() < 0.05 {
++            Some(format!("{}s", secs.round() as u32))
++        } else {
++            let s = format!("{secs:.1}");
++            let s = s.strip_suffix(".0").unwrap_or(&s);
++            Some(format!("{s}s"))
++        }
++    }
++}
++
+ /// Read metadata from a buffer holding (a prefix of) the file.
+ pub fn read_meta(buf: &[u8], kind: Kind) -> PhotoMeta {
+     let mut meta = PhotoMeta::default();
+@@ -117,15 +163,24 @@ pub fn read_meta(buf: &[u8], kind: Kind) -> PhotoMeta {
+             meta = m;
+         }
+     }
+-    if meta.capture.is_none() {
++    if meta.capture.is_none()
++        || meta.lens.is_none()
++        || meta.focal_length.is_none()
++        || meta.aperture.is_none()
++        || meta.shutter_speed.is_none()
++    {
+         if let Some(m) = read_kamadak(buf) {
+-            // Keep any identity fields rawler already found.
+-            meta.capture = m.capture;
++            // Keep any fields rawler already found.
++            meta.capture = meta.capture.or(m.capture);
+             meta.make = meta.make.or(m.make);
+             meta.model = meta.model.or(m.model);
+             meta.serial = meta.serial.or(m.serial);
+             meta.image_number = meta.image_number.or(m.image_number);
+             meta.orientation = meta.orientation.or(m.orientation);
++            meta.lens = meta.lens.or(m.lens);
++            meta.focal_length = meta.focal_length.or(m.focal_length);
++            meta.aperture = meta.aperture.or(m.aperture);
++            meta.shutter_speed = meta.shutter_speed.or(m.shutter_speed);
+         }
+     }
+     meta
+@@ -151,6 +206,18 @@ fn read_rawler(buf: &[u8]) -> Option<PhotoMeta> {
+             serial: e.serial_number.as_deref().and_then(non_empty),
+             image_number: e.image_number,
+             orientation: e.orientation,
++            lens: e.lens_model.as_deref().and_then(non_empty),
++            focal_length: e
++                .focal_length
++                .filter(|r| r.d > 0)
++                .and_then(|r| format_focal_length(r.n as f64 / r.d as f64)),
++            aperture: e
++                .fnumber
++                .filter(|r| r.d > 0)
++                .and_then(|r| format_aperture(r.n as f64 / r.d as f64)),
++            shutter_speed: e
++                .exposure_time
++                .and_then(|r| format_shutter_speed(r.n, r.d)),
+             ..Default::default()
+         })
+     }))
+@@ -173,6 +240,12 @@ fn read_kamadak(buf: &[u8]) -> Option<PhotoMeta> {
+         }
+     };
+     let uint = |tag: Tag| ex.get_field(tag, In::PRIMARY).and_then(|f| f.value.get_uint(0));
++    let rational = |tag: Tag| -> Option<(u32, u32)> {
++        match &ex.get_field(tag, In::PRIMARY)?.value {
++            Value::Rational(v) => v.first().map(|r| (r.num, r.denom)),
++            _ => None,
++        }
++    };
+     Some(PhotoMeta {
+         capture: string(Tag::DateTimeOriginal)
+             .or_else(|| string(Tag::DateTimeDigitized))
+@@ -183,6 +256,14 @@ fn read_kamadak(buf: &[u8]) -> Option<PhotoMeta> {
+         serial: string(Tag::BodySerialNumber),
+         image_number: ex.get_field(Tag(exif::Context::Tiff, 0x9211), In::PRIMARY).and_then(|f| f.value.get_uint(0)),
+         orientation: uint(Tag::Orientation).map(|v| v as u16),
++        lens: string(Tag::LensModel),
++        focal_length: rational(Tag::FocalLength)
++            .filter(|&(_, d)| d > 0)
++            .and_then(|(n, d)| format_focal_length(n as f64 / d as f64)),
++        aperture: rational(Tag::FNumber)
++            .filter(|&(_, d)| d > 0)
++            .and_then(|(n, d)| format_aperture(n as f64 / d as f64)),
++        shutter_speed: rational(Tag::ExposureTime).and_then(|(n, d)| format_shutter_speed(n, d)),
+         ..Default::default()
+     })
+ }
+@@ -241,4 +322,29 @@ mod tests {
+         assert_eq!(kind_for_ext("thm"), Some(Kind::Sidecar));
+         assert_eq!(kind_for_ext("xmp"), None);
+     }
++
++    #[test]
++    fn formats_exif_fields() {
++        assert_eq!(format_focal_length(50.0).as_deref(), Some("50mm"));
++        assert_eq!(format_focal_length(50.02).as_deref(), Some("50mm"));
++        assert_eq!(format_focal_length(24.5).as_deref(), Some("24.5mm"));
++        assert_eq!(format_focal_length(0.0), None);
++        assert_eq!(format_focal_length(-10.0), None);
++        assert_eq!(format_focal_length(f64::NAN), None);
++
++        assert_eq!(format_aperture(8.0).as_deref(), Some("f8"));
++        assert_eq!(format_aperture(2.8).as_deref(), Some("f2.8"));
++        assert_eq!(format_aperture(1.4).as_deref(), Some("f1.4"));
++        assert_eq!(format_aperture(0.0), None);
++        assert_eq!(format_aperture(f64::INFINITY), None);
++
++        assert_eq!(format_shutter_speed(1, 250).as_deref(), Some("1-250s"));
++        assert_eq!(format_shutter_speed(10, 2500).as_deref(), Some("1-250s"));
++        assert_eq!(format_shutter_speed(2, 1).as_deref(), Some("2s"));
++        assert_eq!(format_shutter_speed(1, 1).as_deref(), Some("1s"));
++        assert_eq!(format_shutter_speed(5, 2).as_deref(), Some("2.5s"));
++        assert_eq!(format_shutter_speed(20, 10).as_deref(), Some("2s"));
++        assert_eq!(format_shutter_speed(0, 250), None);
++        assert_eq!(format_shutter_speed(1, 0), None);
++    }
+ }
+diff --git i/src-tauri/plugin/src/scan.rs w/src-tauri/plugin/src/scan.rs
+index f65c99a..918e667 100644
+--- i/src-tauri/plugin/src/scan.rs
++++ w/src-tauri/plugin/src/scan.rs
+@@ -41,6 +41,16 @@ pub struct SourceFile {
+     pub key: String,
+ }
+ 
++impl SourceFile {
++    pub fn hash_stamp(&self) -> Option<SystemTime> {
++        let metadata = self.path.metadata().ok()?;
++        if metadata.len() != self.size {
++            return None;
++        }
++        metadata.modified().ok()
++    }
++}
++
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+ #[serde(rename_all = "snake_case")]
+ pub enum FileStatus {
+@@ -61,6 +71,7 @@ pub enum FileStatus {
+     InImmich,
+     /// Verified (by hash) as already present in the destination folder.
+     InDestination,
++    ManuallyImported,
+ }
+ 
+ #[derive(Debug, Clone, Default)]
+@@ -68,6 +79,8 @@ pub struct FileState {
+     pub meta: Option<PhotoMeta>,
+     /// BLAKE3 (hex) of the source, once it has been read in full.
+     pub hash: Option<String>,
++    /// Modification time verified before and after hashing, if available.
++    pub hash_stamp: Option<SystemTime>,
+     /// SHA-1 (base64) of the source, for Immich.
+     pub sha1: Option<String>,
+     pub immich: Option<ImmichMatch>,
+diff --git i/src-tauri/plugin/src/template.rs w/src-tauri/plugin/src/template.rs
+index 40e2e85..5c81c3e 100644
+--- i/src-tauri/plugin/src/template.rs
++++ w/src-tauri/plugin/src/template.rs
+@@ -1,7 +1,8 @@
+ //! Folder and file-name templates, e.g. `{YYYY}/{MMMM}` → `2026/October`.
+ //!
+ //! Tokens: {YYYY} {YY} {MM} {M} {MMMM} {MMM} {DD} {D} {HH} {mm} {ss}
+-//!         {make} {camera} {original} {seq}
++//!         {make} {camera} {lens} {focal_length} {aperture} {speed}
++//!         {original} {999} {9999} {seq} {counter}
+ 
+ use std::path::PathBuf;
+ 
+@@ -14,34 +15,94 @@ pub struct Ctx<'a> {
+     /// Original file name without extension.
+     pub original: &'a str,
+     pub seq: u32,
++    pub counter: u32,
++    pub lens: Option<&'a str>,
++    pub focal_length: Option<&'a str>,
++    pub aperture: Option<&'a str>,
++    pub shutter_speed: Option<&'a str>,
+ }
+ 
+ pub const TOKENS: &[&str] = &[
+-    "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "camera", "original", "seq",
++    "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "camera", "lens", "focal_length",
++    "aperture", "speed", "original", "999", "9999", "seq", "counter", "filename", "year", "month", "day",
++    "datecaptured", "timecaptured",
+ ];
+ 
++fn trailing_digits(stem: &str, count: usize) -> String {
++    let bytes = stem.as_bytes();
++    let Some(end) = bytes.iter().rposition(|b| b.is_ascii_digit()) else {
++        return String::new();
++    };
++    let start = bytes[..=end]
++        .iter()
++        .rposition(|b| !b.is_ascii_digit())
++        .map_or(0, |i| i + 1);
++    let run = &stem[start..=end];
++    let keep = run.len().min(count);
++    run[run.len() - keep..].to_string()
++}
++
+ fn token(name: &str, c: &Ctx) -> Option<String> {
+     let d = &c.date;
++    let (key, pattern) = name.split_once(':').unwrap_or((name, ""));
++    if matches!(key, "datecaptured" | "timecaptured") {
++        let mut rest = if pattern.is_empty() {
++            if key == "datecaptured" { "YYYY-MM-DD" } else { "HHmmss" }
++        } else {
++            pattern
++        };
++        let mut result = String::new();
++        while !rest.is_empty() {
++            if let Some(part) = ["YYYY", "YY", "MM", "DD", "HH", "mm", "ss"]
++                .into_iter().find(|part| rest.starts_with(part))
++            {
++                result.push_str(&token(part, c).unwrap_or_default());
++                rest = &rest[part.len()..];
++            } else {
++                let ch = rest.chars().next()?;
++                result.push(ch);
++                rest = &rest[ch.len_utf8()..];
++            }
++        }
++        return Some(result);
++    }
+     Some(match name {
+-        "YYYY" => format!("{:04}", d.year()),
++        "YYYY" | "year" => format!("{:04}", d.year()),
+         "YY" => format!("{:02}", d.year() % 100),
+         "MMMM" => d.format("%B").to_string(),
+         "MMM" => d.format("%b").to_string(),
+-        "MM" => format!("{:02}", d.month()),
++        "MM" | "month" => format!("{:02}", d.month()),
+         "M" => d.month().to_string(),
+-        "DD" => format!("{:02}", d.day()),
++        "DD" | "day" => format!("{:02}", d.day()),
+         "D" => d.day().to_string(),
+         "HH" => format!("{:02}", d.hour()),
+         "mm" => format!("{:02}", d.minute()),
+         "ss" => format!("{:02}", d.second()),
+         "make" => c.make.unwrap_or("Unknown").to_string(),
+         "camera" => c.model.unwrap_or("Unknown").to_string(),
+-        "original" => c.original.to_string(),
++        "original" | "filename" => c.original.to_string(),
++        "999" => trailing_digits(c.original, 3),
++        "9999" => trailing_digits(c.original, 4),
+         "seq" => format!("{:04}", c.seq),
++        "counter" => format!("{:04}", c.counter),
++        "lens" => c.lens.unwrap_or("").to_string(),
++        "focal_length" => c.focal_length.unwrap_or("").to_string(),
++        "aperture" => c.aperture.unwrap_or("").to_string(),
++        "speed" => c.shutter_speed.unwrap_or("").to_string(),
+         _ => return None,
+     })
+ }
+ 
++pub fn uses_counter(tpl: &str) -> bool {
++    tpl.contains("{counter}")
++}
++
++/// Advance the persistent 1..=9999 counter by `count`, wrapping `9999 -> 1`.
++pub fn advance_counter(start: u32, count: u32) -> u32 {
++    let base = if start == 0 { 1 } else { ((start - 1) % 9999) + 1 };
++    ((base - 1 + (count % 9999)) % 9999) + 1
++}
++
+ /// Expand tokens. Unknown `{tokens}` are kept literally so typos are visible.
+ pub fn expand(tpl: &str, c: &Ctx) -> String {
+     let mut out = String::with_capacity(tpl.len() + 16);
+@@ -138,9 +199,23 @@ mod tests {
+             model: Some("OM-1 Mark II"),
+             original: "P8200112",
+             seq: 7,
++            counter: 42,
++            lens: Some("M.Zuiko 12-40mm F2.8"),
++            focal_length: Some("50mm"),
++            aperture: Some("f2.8"),
++            shutter_speed: Some("1-250s"),
+         }
+     }
+ 
++    #[test]
++    fn export_token_aliases_work_with_legacy_import_formats() {
++        let c = ctx();
++        assert_eq!(expand("{year}/{month}/{day}", &c), "2026/10/05");
++        assert_eq!(expand("{filename}_{seq}", &c), "P8200112_0007");
++        assert_eq!(expand("{datecaptured}_{timecaptured}", &c), "2026-10-05_070809");
++        assert_eq!(expand("{datecaptured:YY.MM.DD}_{timecaptured:HH-mm}", &c), "26.10.05_07-08");
++    }
++
+     #[test]
+     fn year_month_name() {
+         assert_eq!(folder("{YYYY}/{MMMM}", &ctx()), PathBuf::from("2026/October"));
+@@ -170,4 +245,51 @@ mod tests {
+         assert_eq!(sanitize_component("a:b*c?. "), "a-b-c-");
+         assert_eq!(file_stem("..", &ctx()), "P8200112");
+     }
++
++    #[test]
++    fn trailing_original_digit_tokens() {
++        let mut c = ctx();
++        assert_eq!(expand("{999}", &c), "112");
++        assert_eq!(expand("{9999}", &c), "0112");
++        assert_eq!(expand("{datecaptured:YYMMDD}_{9999}", &c), "261005_0112");
++
++        c.original = "IMG_1234";
++        assert_eq!(expand("{999}", &c), "234");
++        assert_eq!(expand("{9999}", &c), "1234");
++
++        c.original = "IMG_42";
++        assert_eq!(expand("{999}", &c), "42");
++        assert_eq!(expand("{9999}", &c), "42");
++
++        c.original = "nodigits";
++        assert_eq!(expand("{999}", &c), "");
++        assert_eq!(expand("{9999}", &c), "");
++    }
++
++    #[test]
++    fn extra_exif_and_counter_tokens() {
++        let mut c = ctx();
++        assert_eq!(
++            expand("{counter}_{lens}_{focal_length}_{aperture}_{speed}", &c),
++            "0042_M.Zuiko 12-40mm F2.8_50mm_f2.8_1-250s"
++        );
++        c.lens = None;
++        c.focal_length = None;
++        c.aperture = None;
++        c.shutter_speed = None;
++        assert_eq!(expand("{lens}{focal_length}{aperture}{speed}", &c), "");
++
++        assert!(uses_counter("{YYYY}_{counter}"));
++        assert!(!uses_counter("{YYYY}_{seq}"));
++    }
++
++    #[test]
++    fn counter_advances_and_wraps() {
++        assert_eq!(advance_counter(1, 0), 1);
++        assert_eq!(advance_counter(1, 50), 51);
++        assert_eq!(advance_counter(9998, 2), 1);
++        assert_eq!(advance_counter(9999, 1), 1);
++        assert_eq!(advance_counter(9999, 2), 2);
++        assert_eq!(advance_counter(0, 1), 2);
++    }
+ }
+diff --git i/src-tauri/plugin/src/volumes.rs w/src-tauri/plugin/src/volumes.rs
+index c0325be..ec29483 100644
+--- i/src-tauri/plugin/src/volumes.rs
++++ w/src-tauri/plugin/src/volumes.rs
+@@ -1,7 +1,15 @@
+ //! Mounted volumes that could hold camera media.
+ 
++#[cfg(target_os = "linux")]
++use std::collections::{HashMap, HashSet};
+ use std::path::Path;
++#[cfg(target_os = "linux")]
++use std::path::PathBuf;
++#[cfg(target_os = "linux")]
++use std::sync::LazyLock;
+ 
++#[cfg(target_os = "linux")]
++use parking_lot::Mutex;
+ use serde::Serialize;
+ use sysinfo::Disks;
+ 
+@@ -16,6 +24,8 @@ pub struct Volume {
+     pub file_system: String,
+     /// The volume has a DCIM folder (camera card).
+     pub has_dcim: bool,
++    /// The volume is a camera (gphoto2/MTP or USB mass-storage camera).
++    pub is_camera: bool,
+ }
+ 
+ fn is_candidate(mount: &Path) -> bool {
+@@ -40,6 +50,351 @@ fn is_candidate(mount: &Path) -> bool {
+     }
+ }
+ 
++#[cfg(target_os = "linux")]
++static CAMERA_SPACE: LazyLock<Mutex<HashMap<PathBuf, (u64, u64)>>> = LazyLock::new(Default::default);
++
++#[cfg(target_os = "linux")]
++fn hex_val(b: u8) -> Option<u8> {
++    match b {
++        b'0'..=b'9' => Some(b - b'0'),
++        b'a'..=b'f' => Some(b - b'a' + 10),
++        b'A'..=b'F' => Some(b - b'A' + 10),
++        _ => None,
++    }
++}
++
++#[cfg(target_os = "linux")]
++fn humanize_gvfs_host(host: &str) -> String {
++    // GVfs percent-escapes the punctuation in a USB address.
++    if let Some(usb) = host.strip_prefix("%5Busb%3A").and_then(|u| u.strip_suffix("%5D")) {
++        return usb.replace("%2C", ",");
++    }
++    let raw = host.as_bytes();
++    let mut decoded = Vec::with_capacity(raw.len());
++    let mut i = 0;
++    while i < raw.len() {
++        if raw[i] == b'%' && i + 2 < raw.len() {
++            if let (Some(hi), Some(lo)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2])) {
++                decoded.push((hi << 4) | lo);
++                i += 3;
++                continue;
++            }
++        }
++        decoded.push(raw[i]);
++        i += 1;
++    }
++    String::from_utf8_lossy(&decoded)
++        .replace('_', " ")
++        .split_whitespace()
++        .collect::<Vec<_>>()
++        .join(" ")
++}
++
++#[cfg(target_os = "linux")]
++fn statvfs_space(path: &Path) -> (u64, u64) {
++    use std::os::unix::ffi::OsStrExt;
++    let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
++        return (0, 0);
++    };
++    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
++    let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut s) };
++    if rc != 0 {
++        return (0, 0);
++    }
++    let frsize = if s.f_frsize > 0 { s.f_frsize as u64 } else { s.f_bsize as u64 };
++    let total = (s.f_blocks as u64).saturating_mul(frsize);
++    let available = (s.f_bavail as u64).saturating_mul(frsize).min(total);
++    (total, available)
++}
++
++#[cfg(target_os = "linux")]
++fn camera_space(mount: &Path) -> (u64, u64) {
++    if let Some(space) = { CAMERA_SPACE.lock().get(mount).copied() } {
++        return space;
++    }
++    // Never hold CAMERA_SPACE across statvfs or directory I/O.
++    let mut space = statvfs_space(mount);
++    if space.0 == 0 {
++        if let Ok(entries) = std::fs::read_dir(mount) {
++            let mut total = 0u64;
++            let mut available = 0u64;
++            for entry in entries.flatten() {
++                if entry.file_name().to_str().is_some_and(|n| n.starts_with("store_"))
++                    && entry.file_type().is_ok_and(|t| t.is_dir())
++                {
++                    let (t, a) = statvfs_space(&entry.path());
++                    if t > 0 {
++                        total = total.saturating_add(t);
++                        available = available.saturating_add(a);
++                    }
++                }
++            }
++            space = (total, available.min(total));
++        }
++    }
++    CAMERA_SPACE.lock().insert(mount.to_path_buf(), space);
++    space
++}
++
++#[cfg(target_os = "linux")]
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct UsbDeviceInfo {
++    manufacturer: Option<String>,
++    product: Option<String>,
++    id_vendor: Option<String>,
++}
++
++#[cfg(target_os = "linux")]
++impl UsbDeviceInfo {
++    fn is_camera(&self, has_dcim: bool) -> bool {
++        let mfg = self.manufacturer.as_deref().unwrap_or("");
++        let prod = self.product.as_deref().unwrap_or("");
++        let combined = format!("{mfg} {prod}").to_ascii_lowercase();
++        if combined.trim().is_empty() {
++            return false;
++        }
++        if ["card reader", "sd reader", "reader", "hub", "flash"]
++            .iter()
++            .any(|excl| combined.contains(excl))
++        {
++            return false;
++        }
++        const CAMERA_KEYWORDS: &[&str] = &[
++            "panasonic",
++            "lumix",
++            "canon",
++            "nikon",
++            "sony",
++            "olympus",
++            "om digital",
++            "fujifilm",
++            "fuji",
++            "leica",
++            "ricoh",
++            "pentax",
++            "sigma",
++            "hasselblad",
++            "kodak",
++            "gopro",
++            "dji",
++            "insta360",
++        ];
++        if CAMERA_KEYWORDS.iter().any(|kw| combined.contains(kw)) {
++            return true;
++        }
++        has_dcim
++            && ["camera", "dsc", "dmc-", "dc-"]
++                .iter()
++                .any(|kw| combined.contains(kw))
++    }
++
++    fn display_name(&self) -> Option<String> {
++        let mfg = self.manufacturer.as_deref().filter(|s| !is_generic_usb_string(s));
++        let prod = self.product.as_deref().filter(|s| !is_generic_usb_string(s));
++        match (mfg, prod) {
++            (Some(m), Some(p)) => {
++                let short_m = strip_corp_suffix(m);
++                if starts_with_word_ci(p, m) || (!short_m.is_empty() && starts_with_word_ci(p, short_m)) {
++                    Some(p.to_owned())
++                } else {
++                    Some(format!("{m} {p}"))
++                }
++            }
++            (Some(m), None) => Some(m.to_owned()),
++            (None, Some(p)) => Some(p.to_owned()),
++            (None, None) => None,
++        }
++    }
++}
++
++#[cfg(target_os = "linux")]
++fn is_generic_usb_string(s: &str) -> bool {
++    matches!(
++        s.to_ascii_lowercase().as_str(),
++        "" | "generic"
++            | "usb"
++            | "usb device"
++            | "usb mass storage"
++            | "mass storage"
++            | "mass storage device"
++            | "card reader"
++            | "usb card reader"
++            | "sd card reader"
++            | "mass storage card reader"
++            | "usb flash disk"
++            | "usb flash drive"
++            | "flash disk"
++            | "flash drive"
++            | "storage"
++            | "unknown"
++            | "standard"
++            | "scsi disk"
++    )
++}
++
++#[cfg(target_os = "linux")]
++fn strip_corp_suffix(s: &str) -> &str {
++    let lower = s.to_ascii_lowercase();
++    for suffix in [
++        " co., ltd.",
++        " co.,ltd.",
++        " co. ltd.",
++        " corporation",
++        " corp.",
++        " corp",
++        " inc.",
++        " inc",
++        " ltd.",
++        " ltd",
++        " gmbh",
++    ] {
++        if lower.ends_with(suffix) {
++            return s[..s.len() - suffix.len()].trim_end();
++        }
++    }
++    s
++}
++
++#[cfg(target_os = "linux")]
++fn starts_with_word_ci(haystack: &str, prefix: &str) -> bool {
++    let h = haystack.to_ascii_lowercase();
++    let p = prefix.to_ascii_lowercase();
++    if p.is_empty() || !h.starts_with(&p) {
++        return false;
++    }
++    h[p.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric())
++}
++
++#[cfg(target_os = "linux")]
++fn read_sysfs_string(path: &Path) -> Option<String> {
++    let raw = std::fs::read_to_string(path).ok()?;
++    let cleaned = raw
++        .replace('\0', "")
++        .split_whitespace()
++        .collect::<Vec<_>>()
++        .join(" ");
++    if cleaned.is_empty() {
++        None
++    } else {
++        Some(cleaned)
++    }
++}
++
++#[cfg(target_os = "linux")]
++fn block_dev_name(dev_path: &str) -> Option<String> {
++    let rest = dev_path.strip_prefix("/dev/")?;
++    if rest.is_empty() {
++        return None;
++    }
++    let resolved = std::fs::canonicalize(dev_path).ok();
++    let path = resolved.as_deref().unwrap_or_else(|| Path::new(dev_path));
++    path.file_name().map(|n| n.to_string_lossy().into_owned())
++}
++
++#[cfg(target_os = "linux")]
++fn usb_device_for_dev(dev_path: &str, sys_root: &Path) -> Option<UsbDeviceInfo> {
++    let dev_name = block_dev_name(dev_path)?;
++    let block_path = sys_root.join("class/block").join(dev_name);
++    let resolved = std::fs::canonicalize(&block_path).ok()?;
++    let sys_canon = std::fs::canonicalize(sys_root).unwrap_or_else(|_| sys_root.to_path_buf());
++
++    let mut cur: Option<&Path> = Some(resolved.as_path());
++    for _ in 0..12 {
++        let dir = cur?;
++        if dir == sys_canon || !dir.starts_with(&sys_canon) {
++            break;
++        }
++        let id_vendor_path = dir.join("idVendor");
++        let mfg_path = dir.join("manufacturer");
++        let prod_path = dir.join("product");
++        if id_vendor_path.is_file() || mfg_path.is_file() || prod_path.is_file() {
++            let id_vendor = read_sysfs_string(&id_vendor_path);
++            if id_vendor.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("1d6b")) {
++                // Linux Foundation USB root hub, not a peripheral device.
++                return None;
++            }
++            return Some(UsbDeviceInfo {
++                manufacturer: read_sysfs_string(&mfg_path),
++                product: read_sysfs_string(&prod_path),
++                id_vendor,
++            });
++        }
++        cur = dir.parent();
++    }
++    None
++}
++
++#[cfg(target_os = "linux")]
++fn resolve_linux_volume_name(raw_name: &str, mp: &Path, has_dcim: bool, sys_root: &Path) -> (String, bool) {
++    if raw_name.is_empty() || raw_name.starts_with("/dev/") {
++        let usb = if raw_name.starts_with("/dev/") {
++            usb_device_for_dev(raw_name, sys_root)
++        } else {
++            None
++        };
++        let is_camera = usb.as_ref().is_some_and(|info| info.is_camera(has_dcim));
++        let usb_name = usb.as_ref().and_then(UsbDeviceInfo::display_name);
++        if is_camera {
++            if let Some(name) = usb_name {
++                return (name, true);
++            }
++        }
++        let mount_basename = mp
++            .file_name()
++            .map(|n| n.to_string_lossy().into_owned())
++            .filter(|s| !s.is_empty());
++        let name = mount_basename.or(usb_name).unwrap_or_else(|| {
++            if raw_name.is_empty() {
++                mp.to_string_lossy().into_owned()
++            } else {
++                raw_name.to_owned()
++            }
++        });
++        (name, false)
++    } else {
++        (raw_name.to_owned(), false)
++    }
++}
++
++#[cfg(target_os = "linux")]
++fn gvfs_cameras(gvfs: &Path) -> impl Iterator<Item = Volume> {
++    let entries: Vec<(String, String, PathBuf)> = std::fs::read_dir(gvfs)
++        .into_iter()
++        .flatten()
++        .flatten()
++        .filter_map(|entry| {
++            let basename = entry.file_name();
++            let host = basename.to_str()?.strip_prefix("gphoto2:host=")?;
++            if host.is_empty() || !entry.file_type().ok()?.is_dir() {
++                return None;
++            }
++            let path = entry.path();
++            let mount_point = path.to_str()?.to_owned();
++            let name = humanize_gvfs_host(host);
++            Some((name, mount_point, path))
++        })
++        .collect();
++    let active: HashSet<&Path> = entries.iter().map(|(_, _, p)| p.as_path()).collect();
++    CAMERA_SPACE.lock().retain(|k, _| active.contains(k.as_path()));
++    entries
++        .into_iter()
++        .map(|(name, mount_point, path)| {
++            let (total, available) = camera_space(&path);
++            Volume {
++                name,
++                mount_point,
++                total,
++                available,
++                removable: true,
++                file_system: "gphoto2".into(),
++                has_dcim: false,
++                is_camera: true,
++            }
++        })
++        .collect::<Vec<_>>()
++        .into_iter()
++}
++
+ pub fn list() -> Vec<Volume> {
+     let disks = Disks::new_with_refreshed_list();
+     let mut out: Vec<Volume> = disks
+@@ -48,11 +403,20 @@ pub fn list() -> Vec<Volume> {
+         .filter(|d| is_candidate(d.mount_point()))
+         .map(|d| {
+             let mp = d.mount_point();
+-            let name = d.name().to_string_lossy().to_string();
+-            let name = if name.is_empty() {
+-                mp.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| mp.to_string_lossy().to_string())
+-            } else {
+-                name
++            let has_dcim = mp.join("DCIM").is_dir();
++            let raw_name = d.name().to_string_lossy();
++            #[cfg(target_os = "linux")]
++            let (name, is_camera) = resolve_linux_volume_name(&raw_name, mp, has_dcim, Path::new("/sys"));
++            #[cfg(not(target_os = "linux"))]
++            let (name, is_camera) = {
++                let name = if raw_name.is_empty() {
++                    mp.file_name()
++                        .map(|n| n.to_string_lossy().to_string())
++                        .unwrap_or_else(|| mp.to_string_lossy().to_string())
++                } else {
++                    raw_name.into_owned()
++                };
++                (name, false)
+             };
+             Volume {
+                 name,
+@@ -61,10 +425,15 @@ pub fn list() -> Vec<Volume> {
+                 available: d.available_space(),
+                 removable: d.is_removable(),
+                 file_system: d.file_system().to_string_lossy().to_string(),
+-                has_dcim: mp.join("DCIM").is_dir(),
++                has_dcim,
++                is_camera,
+             }
+         })
+         .collect();
++    #[cfg(target_os = "linux")]
++    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|p| Path::new(p).is_absolute()) {
++        out.extend(gvfs_cameras(&Path::new(&runtime).join("gvfs")));
++    }
+     // Camera cards first, then removable, then by name.
+     out.sort_by(|a, b| {
+         (!a.has_dcim, !a.removable, a.name.to_lowercase()).cmp(&(!b.has_dcim, !b.removable, b.name.to_lowercase()))
+@@ -72,3 +441,231 @@ pub fn list() -> Vec<Volume> {
+     out.dedup_by(|a, b| a.mount_point == b.mount_point);
+     out
+ }
++
++#[cfg(test)]
++#[cfg(target_os = "linux")]
++mod tests {
++    use super::*;
++    use crate::{grants::Grants, scan};
++    use std::{fs, os::unix::fs::symlink, path::PathBuf};
++
++    #[test]
++    fn gvfs_camera_mounts_are_readable_sources_with_flat_or_nested_dcim() {
++        let runtime = tempfile::tempdir().unwrap();
++        let gvfs = runtime.path().join("gvfs");
++        assert_eq!(gvfs_cameras(&gvfs).count(), 0);
++
++        let flat = gvfs.join("gphoto2:host=%5Busb%3A001%2C003%5D");
++        let nested = gvfs.join("gphoto2:host=another-camera");
++        let flat_dcim = flat.join("DCIM");
++        let nested_dcim = nested.join("store_00010001/DCIM");
++        let network = gvfs.join("smb-share:server=nas,share=photos");
++        for folder in [&flat_dcim, &nested_dcim, &network, &gvfs.join("gphoto2:host=")] {
++            fs::create_dir_all(folder).unwrap();
++        }
++        fs::write(gvfs.join("gphoto2:host=file"), "").unwrap();
++        symlink(&network, gvfs.join("gphoto2:host=alias")).unwrap();
++        symlink(&network, flat.join("outside")).unwrap();
++
++        let cameras: Vec<_> = gvfs_cameras(&gvfs).collect();
++        assert!(cameras.iter().all(|v| v.is_camera));
++        let mut mounts: Vec<_> = cameras.into_iter().map(|v| PathBuf::from(v.mount_point)).collect();
++        mounts.sort();
++        assert_eq!(mounts, [flat.clone(), nested.clone()]);
++
++        let grants = Grants::default();
++        for (mount, dcim) in [(&flat, &flat_dcim), (&nested, &nested_dcim)] {
++            let picked = grants.check_source(mount, &mounts).unwrap();
++            assert_eq!(picked, *mount);
++            assert!(grants.check_source(dcim, &mounts).is_ok());
++
++            let photo = dcim.join("IMG_1234.CR2");
++            fs::write(&photo, "").unwrap();
++            let paths: Vec<_> = scan::card_roots(&picked, false)
++                .iter()
++                .flat_map(|root| scan::walk_with(root, "camera", scan::WalkOpts::default()))
++                .map(|file| file.path)
++                .collect();
++            assert_eq!(paths, [photo]);
++        }
++        assert!(grants.check_source(&network, &mounts).is_err());
++        assert!(grants.check_source(&flat.join("outside"), &mounts).is_err());
++        fs::remove_dir_all(&flat).unwrap();
++        assert_eq!(gvfs_cameras(&gvfs).count(), 1);
++    }
++
++    #[test]
++    fn humanizes_gvfs_host_names() {
++        assert_eq!(humanize_gvfs_host("%5Busb%3A001%2C003%5D"), "001,003");
++        assert_eq!(
++            humanize_gvfs_host("Canon_Inc._Canon_Digital_Camera"),
++            "Canon Inc. Canon Digital Camera"
++        );
++        assert_eq!(
++            humanize_gvfs_host("Sony%20Corporation%20ILCE-7M4%20"),
++            "Sony Corporation ILCE-7M4"
++        );
++        assert_eq!(
++            humanize_gvfs_host("OM_Digital_Solutions__OM-1%20Mark%20II"),
++            "OM Digital Solutions OM-1 Mark II"
++        );
++    }
++
++    fn write_mock_usb_block(
++        sys_root: &Path,
++        dev_name: &str,
++        id_vendor: Option<&str>,
++        manufacturer: Option<&str>,
++        product: Option<&str>,
++    ) {
++        let usb_root = sys_root.join("devices/pci0000:00/0000:00:14.0/usb1");
++        let usb_dev = usb_root.join("1-2");
++        let block_dir = usb_dev.join("1-2:1.0/host4/target4:0:0/4:0:0:0/block/sdb").join(dev_name);
++        fs::create_dir_all(&block_dir).unwrap();
++        // Decoy Linux USB root hub higher in the hierarchy to ensure we stop at the device node.
++        fs::write(usb_root.join("idVendor"), "1d6b\n").unwrap();
++        fs::write(usb_root.join("manufacturer"), "Linux xhci-hcd\n").unwrap();
++        fs::write(usb_root.join("product"), "xHCI Host Controller\n").unwrap();
++
++        if let Some(v) = id_vendor {
++            fs::write(usb_dev.join("idVendor"), format!("{v}\n")).unwrap();
++        }
++        if let Some(m) = manufacturer {
++            fs::write(usb_dev.join("manufacturer"), format!("{m}\n")).unwrap();
++        }
++        if let Some(p) = product {
++            fs::write(usb_dev.join("product"), format!("{p}\n")).unwrap();
++        }
++
++        let class_block = sys_root.join("class/block");
++        fs::create_dir_all(&class_block).unwrap();
++        symlink(&block_dir, class_block.join(dev_name)).unwrap();
++    }
++
++    #[test]
++    fn usb_camera_sysfs_detection_returns_readable_name_and_marks_camera() {
++        let sys = tempfile::tempdir().unwrap();
++        write_mock_usb_block(sys.path(), "sdb1", Some("04da"), Some("Panasonic  "), Some("LUMIX   DC-S5\n"));
++
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdb1",
++            Path::new("/run/media/user/LUMIX"),
++            true,
++            sys.path(),
++        );
++        assert_eq!(name, "Panasonic LUMIX DC-S5");
++        assert!(is_camera);
++
++        // Deduplicates manufacturer if product already starts with it (even with Inc. suffix).
++        let sys2 = tempfile::tempdir().unwrap();
++        write_mock_usb_block(
++            sys2.path(),
++            "sdc1",
++            Some("04a9"),
++            Some("Canon Inc."),
++            Some("Canon Digital Camera"),
++        );
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdc1",
++            Path::new("/media/user/CANON_DC"),
++            true,
++            sys2.path(),
++        );
++        assert_eq!(name, "Canon Digital Camera");
++        assert!(is_camera);
++
++        // Model prefix like DMC- requires has_dcim when manufacturer is generic.
++        let sys3 = tempfile::tempdir().unwrap();
++        write_mock_usb_block(sys3.path(), "sdd1", Some("04da"), Some("Generic"), Some("DMC-GX85"));
++        let (name_dcim, is_cam_dcim) = resolve_linux_volume_name(
++            "/dev/sdd1",
++            Path::new("/media/user/CARD"),
++            true,
++            sys3.path(),
++        );
++        assert_eq!(name_dcim, "DMC-GX85");
++        assert!(is_cam_dcim);
++
++        let (name_no_dcim, is_cam_no_dcim) = resolve_linux_volume_name(
++            "/dev/sdd1",
++            Path::new("/media/user/CARD"),
++            false,
++            sys3.path(),
++        );
++        assert_eq!(name_no_dcim, "CARD");
++        assert!(!is_cam_no_dcim);
++    }
++
++    #[test]
++    fn generic_usb_card_reader_is_not_camera_and_falls_back_to_mount_basename() {
++        let sys = tempfile::tempdir().unwrap();
++        write_mock_usb_block(
++            sys.path(),
++            "sdb1",
++            Some("0bda"),
++            Some("Generic"),
++            Some("Mass Storage Card Reader"),
++        );
++
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdb1",
++            Path::new("/run/media/user/EOS_DIGITAL"),
++            true,
++            sys.path(),
++        );
++        assert_eq!(name, "EOS_DIGITAL");
++        assert!(!is_camera);
++
++        // Named card reader also stays is_camera == false and uses mount basename first.
++        let sys2 = tempfile::tempdir().unwrap();
++        write_mock_usb_block(
++            sys2.path(),
++            "sdc1",
++            Some("0781"),
++            Some("SanDisk"),
++            Some("ImageMate PRO Reader"),
++        );
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdc1",
++            Path::new("/run/media/user/SD_CARD"),
++            true,
++            sys2.path(),
++        );
++        assert_eq!(name, "SD_CARD");
++        assert!(!is_camera);
++    }
++
++    #[test]
++    fn dev_path_without_sysfs_usb_info_falls_back_to_mount_basename() {
++        let sys = tempfile::tempdir().unwrap();
++        let (name, is_camera) = resolve_linux_volume_name(
++            "/dev/sdb1",
++            Path::new("/run/media/user/PHOTOS"),
++            true,
++            sys.path(),
++        );
++        assert_eq!(name, "PHOTOS");
++        assert!(!is_camera);
++
++        // If mount point has no basename (e.g. "/"), falls back to raw /dev path.
++        let (name, is_camera) = resolve_linux_volume_name("/dev/sdb1", Path::new("/"), false, sys.path());
++        assert_eq!(name, "/dev/sdb1");
++        assert!(!is_camera);
++    }
++
++    #[test]
++    fn volume_serializes_is_camera_as_camel_case() {
++        let v = Volume {
++            name: "Panasonic LUMIX DC-S5".into(),
++            mount_point: "/run/media/user/LUMIX".into(),
++            total: 100,
++            available: 50,
++            removable: true,
++            file_system: "exfat".into(),
++            has_dcim: true,
++            is_camera: true,
++        };
++        let json = serde_json::to_string(&v).unwrap();
++        assert!(json.contains("\"isCamera\":true"));
++    }
++}
+diff --git i/src/App.tsx w/src/App.tsx
+index 3ffdc9f..e8ef24b 100644
+--- i/src/App.tsx
++++ w/src/App.tsx
+@@ -25,8 +25,8 @@ export function Shell() {
+         const wasVolume = src !== null && s().volumes.some((x) => isOnVolume(src, x.mountPoint));
+         useStore.setState((st) => ({ volumes: v, refreshSeq: st.refreshSeq + 1 }));
+         // The card was ejected (source is the card or a folder on it): drop the
+-        // grid, unless an import is reporting on it.
+-        if (src && wasVolume && !v.some((x) => isOnVolume(src, x.mountPoint)) && !s().importing) {
++        // grid, unless an import or manual mark update is running on it.
++        if (src && wasVolume && !v.some((x) => isOnVolume(src, x.mountPoint)) && !s().importing && !s().updatingMarks) {
+           useStore.setState({
+             source: null,
+             sourceRoot: null,
+@@ -51,7 +51,7 @@ export function Shell() {
+     ];
+     return () => {
+       subs.forEach((p) => p.then((un) => un()));
+-      if (!useStore.getState().importing) api.closeSource();
++      if (!useStore.getState().importing && !useStore.getState().updatingMarks) api.closeSource();
+     };
+   }, []);
+ 
+diff --git i/src/api.ts w/src/api.ts
+index 92b6d13..380cb93 100644
+--- i/src/api.ts
++++ w/src/api.ts
+@@ -13,7 +13,8 @@ export type FileStatus =
+   | "deleted"
+   | "duplicate"
+   | "in_immich"
+-  | "in_destination";
++  | "in_destination"
++  | "manually_imported";
+ 
+ export interface ImmichMatch {
+   assetId: string;
+@@ -58,6 +59,7 @@ export interface Volume {
+   removable: boolean;
+   fileSystem: string;
+   hasDcim: boolean;
++  isCamera?: boolean;
+ }
+ 
+ export type MediaKind = "raw" | "jpeg" | "other" | "video" | "sidecar";
+@@ -177,7 +179,7 @@ export const defaultSettings: Settings = {
+   paranoid: true,
+   tileSize: 180,
+   hideDuplicates: false,
+-  includeSubfolders: false,
++  includeSubfolders: true,
+   skipRejected: true,
+   includeVideos: true,
+   sortBy: "capture",
+@@ -200,6 +202,8 @@ export const api = {
+   listFolders: (path: string) => invoke<FolderEntry[]>("list_folders", { path }),
+   closeSource: () => invoke<void>("close_source"),
+   setVisible: (gen: number, start: number, end: number) => invoke<void>("set_visible", { gen, start, end }),
++  setManualImported: (gen: number, ids: number[], marked: boolean) =>
++    invoke<void>("set_manual_imported", { gen, ids, marked }),
+   getSettings: () => invoke<Partial<Settings> | null>("get_settings"),
+   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+   setDedupeConfig: (destRoot: string | null, folderTpl: string, nameTpl: string) =>
+diff --git i/src/components/OptionsPanel.tsx w/src/components/OptionsPanel.tsx
+index c414396..392c22d 100644
+--- i/src/components/OptionsPanel.tsx
++++ w/src/components/OptionsPanel.tsx
+@@ -1,7 +1,9 @@
+-import { useEffect, useMemo, useState } from "react";
++import { useContext, useEffect, useMemo, useState } from "react";
+ import { Cloud, CloudOff, Database, FolderInput, Loader2, RefreshCw, Settings } from "lucide-react";
+ import { api, formatBytes } from "../api";
+ import { useStore } from "../store";
++import { TokenPattern } from "./TokenPattern";
++import { ImportLabelsContext } from "../importLabels";
+ import { Section, Toggle } from "./ui";
+ 
+ const FOLDER_PRESETS = [
+@@ -19,9 +21,13 @@ const NAME_PRESETS = [
+   { label: "Date_Sequence", value: "{YYYY}-{MM}-{DD}_{seq}" },
+ ];
+ 
+-const TOKENS = "{YYYY} {YY} {MMMM} {MMM} {MM} {DD} {HH} {mm} {ss} {camera} {make} {original} {seq}";
++const TOKENS = ["filename", "datecaptured", "timecaptured", "year", "month", "day",
++  "camera", "lens", "focal_length", "aperture", "speed", "seq", "counter",
++  "YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "HH", "mm", "ss", "make", "original", "999", "9999"];
+ 
+ export default function OptionsPanel() {
++  const labels = useContext(ImportLabelsContext);
++  const updatingMarks = useStore((s) => s.updatingMarks);
+   const settings = useStore((s) => s.settings);
+   const update = useStore((s) => s.updateSettings);
+   const selected = useStore((s) => s.selected);
+@@ -65,7 +71,7 @@ export default function OptionsPanel() {
+     for (const id of selected) if (items[id]?.status === "pending") n++;
+     return n;
+   }, [selected, items]);
+-  const canImport = !!settings.destRoot && selected.size > 0 && !importing && pendingSelected === 0;
++  const canImport = !!settings.destRoot && selected.size > 0 && !importing && !updatingMarks && pendingSelected === 0;
+   const sep = example.includes("\\") ? "\\" : "/";
+ 
+   return (
+@@ -113,7 +119,7 @@ export default function OptionsPanel() {
+             ))}
+             <option value="__custom">Custom…</option>
+           </select>
+-          <TemplateInput value={settings.folderTpl} onChange={(v) => update({ folderTpl: v })} placeholder="{YYYY}/{MMMM}" />
++          <TemplateInput value={settings.folderTpl} onChange={(v) => update({ folderTpl: v })} placeholder="{YYYY}/{MMMM}" label={labels.folder} suggestionsLabel={labels.suggestions} />
+         </Section>
+ 
+         <Section title="File naming">
+@@ -129,8 +135,7 @@ export default function OptionsPanel() {
+             ))}
+             <option value="__custom">Custom…</option>
+           </select>
+-          <TemplateInput value={settings.nameTpl} onChange={(v) => update({ nameTpl: v })} placeholder="{original}" />
+-          <p className="text-[11px] leading-relaxed text-text-secondary">{TOKENS}</p>
++          <TemplateInput value={settings.nameTpl} onChange={(v) => update({ nameTpl: v })} placeholder="{original}" label={labels.filename} suggestionsLabel={labels.suggestions} />
+         </Section>
+ 
+         <div className="rounded-md bg-surface px-3 py-2.5">
+@@ -258,15 +263,17 @@ function DestStatus() {
+ }
+ 
+ 
+-function TemplateInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
++function TemplateInput(props: Pick<React.ComponentProps<typeof TokenPattern>,
++  "value" | "onChange" | "placeholder" | "label" | "suggestionsLabel">) {
++  const labels = useContext(ImportLabelsContext);
+   return (
+-    <input
+-      value={value}
+-      placeholder={placeholder}
+-      spellCheck={false}
+-      onChange={(e) => onChange(e.target.value)}
+-      className="w-full rounded-md border border-border-color bg-bg-primary px-2 py-1.5 font-mono text-[12px] outline-none focus:border-text-secondary"
+-    />
++    <TokenPattern {...props} tokens={TOKENS} tokenNames={labels.tokenNames}
++      wrapperClass="relative"
++      inputClass="w-full rounded-md border border-border-color bg-bg-primary px-2 py-1.5 font-mono text-[12px]"
++      listClass="absolute z-20 max-h-56 w-full overflow-auto rounded-md border border-border-color bg-surface p-1 shadow-lg"
++      optionClass="flex cursor-pointer items-baseline justify-between gap-2 rounded px-2 py-1 text-xs hover:bg-card-active aria-selected:bg-card-active"
++      codeClass="shrink-0"
++      descriptionClass="truncate text-[11px] text-text-secondary" />
+   );
+ }
+ 
+diff --git i/src/components/PhotoGrid.tsx w/src/components/PhotoGrid.tsx
+index f376ee3..d448b3e 100644
+--- i/src/components/PhotoGrid.tsx
++++ w/src/components/PhotoGrid.tsx
+@@ -1,14 +1,17 @@
+-import { useEffect, useMemo, useRef, useState } from "react";
++import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+ import { useVirtualizer } from "@tanstack/react-virtual";
+ import { ArrowDown, ArrowUp, CheckSquare, ChevronRight, Eye, EyeOff, Images, Loader2, Square } from "lucide-react";
+ import { api, formatBytes, ItemView, SortBy, Volume } from "../api";
+ import { Filter, useStore } from "../store";
++import { ImportLabelsContext } from "../importLabels";
+ import PhotoTile from "./PhotoTile";
+ 
+ const GAP = 8;
+ const LABEL_H = 34;
+ 
+ export default function PhotoGrid() {
++  const labels = useContext(ImportLabelsContext);
++  const updatingMarks = useStore((s) => s.updatingMarks);
+   const items = useStore((s) => s.items);
+   const gen = useStore((s) => s.gen);
+   const source = useStore((s) => s.source);
+@@ -28,8 +31,15 @@ export default function PhotoGrid() {
+   const toggleHighlighted = useStore((s) => s.toggleHighlighted);
+ 
+   const scrollRef = useRef<HTMLDivElement>(null);
++  const [menu, setMenu] = useState<{ x: number; y: number; gen: number; ids: number[] } | null>(null);
++  const [markError, setMarkError] = useState(false);
++  const menuRef = useRef<HTMLDivElement>(null);
+   const [width, setWidth] = useState(800);
+ 
++  useEffect(() => {
++    setMarkError(false);
++  }, [gen, source]);
++
+   useEffect(() => {
+     const el = scrollRef.current;
+     if (!el) return;
+@@ -50,19 +60,68 @@ export default function PhotoGrid() {
+     // Still-checking photos stay visible until they are known to be duplicates.
+     else
+       v = items.filter(
+-        (i) => i.status !== "duplicate" && i.status !== "in_immich" && i.status !== "in_destination" && i.status !== "deleted",
++        (i) => i.status !== "manually_imported" && i.status !== "duplicate" && i.status !== "in_immich" && i.status !== "in_destination" && i.status !== "deleted",
+       );
+     return sortItems(v, sortBy, sortDesc);
+   }, [items, filter, hideDuplicates, sortBy, sortDesc]);
+   const visibleIds = useMemo(() => visible.map((i) => i.id), [visible]);
+ 
++  const openMarkMenu = useCallback((event: MouseEvent<HTMLDivElement>, item: ItemView) => {
++    event.preventDefault();
++    const state = useStore.getState();
++    if (state.importing || state.updatingMarks || state.scanning) return;
++    const ids = state.highlighted.has(item.id)
++      ? visibleIds.filter((id) => state.highlighted.has(id))
++      : [item.id];
++    if (!state.highlighted.has(item.id)) state.highlight(item.id, "single", visibleIds);
++    setMenu({ x: event.clientX, y: event.clientY, gen: state.gen, ids });
++  }, [visibleIds]);
++
++  useEffect(() => {
++    if (!menu) return;
++    const element = menuRef.current;
++    if (element) {
++      element.style.left = `${Math.max(0, Math.min(menu.x, window.innerWidth - element.offsetWidth))}px`;
++      element.style.top = `${Math.max(0, Math.min(menu.y, window.innerHeight - element.offsetHeight))}px`;
++      element.querySelector("button")?.focus();
++    }
++    const dismiss = (event: PointerEvent) => {
++      if (!element?.contains(event.target as Node)) setMenu(null);
++    };
++    window.addEventListener("pointerdown", dismiss);
++    return () => window.removeEventListener("pointerdown", dismiss);
++  }, [menu]);
++
++  const updateMarks = async (marked: boolean) => {
++    if (!menu || menu.gen !== gen) return;
++    const ids = menu.ids.filter((id) => items[id]?.files.some((file) => (file.status === "manually_imported") !== marked));
++    setMenu(null);
++    setMarkError(false);
++    useStore.setState({ updatingMarks: true });
++    try {
++      await api.setManualImported(gen, ids, marked);
++      if (marked && useStore.getState().gen === gen) {
++        useStore.setState((state) => {
++          const selected = new Set(state.selected);
++          for (const id of ids) selected.delete(id);
++          return { selected };
++        });
++      }
++    } catch (err) {
++      console.error("Failed to update imported marks:", err);
++      if (useStore.getState().gen === gen) setMarkError(true);
++    } finally {
++      useStore.setState({ updatingMarks: false });
++    }
++  };
++
+   const counts = useMemo(() => {
+     let fresh = 0;
+     let dupes = 0;
+     let checking = 0;
+     for (const i of items) {
+       if (i.status === "new") fresh++;
+-      else if (i.status === "duplicate" || i.status === "in_destination" || i.status === "in_immich" || i.status === "deleted") dupes++;
++      else if (i.status === "manually_imported" || i.status === "duplicate" || i.status === "in_destination" || i.status === "in_immich" || i.status === "deleted") dupes++;
+       else checking++;
+     }
+     return { fresh, dupes, checking };
+@@ -219,6 +278,23 @@ export default function PhotoGrid() {
+         />
+       </header>
+ 
++      {updatingMarks && <p role="status" className="px-4 py-1 text-xs">{labels.saving}</p>}
++      {markError && <p role="alert" className="px-4 py-1 text-xs text-danger">{labels.error}</p>}
++      {menu?.gen === gen && (
++        <div ref={menuRef} className="fixed z-50 flex flex-col rounded-md border border-border-color bg-surface p-1 text-xs shadow-lg"
++          onKeyDown={(e) => {
++            if (e.code === "Escape") {
++              e.stopPropagation();
++              setMenu(null);
++            }
++          }}
++          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(null); }}>
++          {menu.ids.some((id) => items[id]?.files.some((file) => file.status !== "manually_imported")) &&
++            <button className="rounded px-3 py-2 text-start hover:bg-card-active" onClick={() => void updateMarks(true)}>{labels.mark}</button>}
++          {menu.ids.some((id) => items[id]?.files.some((file) => file.status === "manually_imported")) &&
++            <button className="rounded px-3 py-2 text-start hover:bg-card-active" onClick={() => void updateMarks(false)}>{labels.clear}</button>}
++        </div>
++      )}
+       {source && <Breadcrumb source={source} volumes={volumes} count={visible.length} />}
+       <div
+         ref={scrollRef}
+@@ -246,7 +322,7 @@ export default function PhotoGrid() {
+                 style={{ top: row.start + pad, left: pad, gap: GAP, height: cell + LABEL_H }}
+               >
+                 {visible.slice(row.index * cols, row.index * cols + cols).map((item) => (
+-                  <PhotoTile key={`${gen}-${item.id}`} item={item} size={cell} visibleIds={visibleIds} />
++                  <PhotoTile key={`${gen}-${item.id}`} item={item} size={cell} visibleIds={visibleIds} onContextMenu={openMarkMenu} />
+                 ))}
+               </div>
+             ))}
+diff --git i/src/components/PhotoTile.tsx w/src/components/PhotoTile.tsx
+index 540a6e9..ebf452f 100644
+--- i/src/components/PhotoTile.tsx
++++ w/src/components/PhotoTile.tsx
+@@ -1,13 +1,15 @@
+-import { memo } from "react";
++import { memo, useContext, type MouseEvent } from "react";
+ import { openUrl } from "@tauri-apps/plugin-opener";
+ import { AlertTriangle, Check, CircleAlert, Clock, Cloud, Copy, Film, ImageOff, Loader2, Play, Trash2 } from "lucide-react";
+ import { formatClipLength, ItemView, resolutionLabel, thumbUrl } from "../api";
++import { ImportLabelsContext } from "../importLabels";
+ import { selectable, useStore } from "../store";
+ 
+ interface Props {
+   item: ItemView;
+   size: number;
+   visibleIds: number[];
++  onContextMenu: (event: MouseEvent<HTMLDivElement>, item: ItemView) => void;
+ }
+ 
+ /** Padding of the highlighted cell around the photo; the negative margin keeps the grid layout unchanged. */
+@@ -19,7 +21,8 @@ function formatCapture(iso: string | null) {
+   return d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+ }
+ 
+-function PhotoTile({ item, size, visibleIds }: Props) {
++function PhotoTile({ item, size, visibleIds, onContextMenu }: Props) {
++  const labels = useContext(ImportLabelsContext);
+   const isSelected = useStore((s) => s.selected.has(item.id));
+   const isHighlighted = useStore((s) => s.highlighted.has(item.id));
+   const policy = useStore((s) => s.settings);
+@@ -29,6 +32,7 @@ function PhotoTile({ item, size, visibleIds }: Props) {
+   const immichUrl = useStore((s) => s.immich?.url);
+   const canSelect = selectable(item, policy);
+   const dimmed =
++    item.status === "manually_imported" ||
+     item.status === "in_destination" ||
+     item.status === "checking" ||
+     item.status === "checking_immich" ||
+@@ -68,6 +72,7 @@ function PhotoTile({ item, size, visibleIds }: Props) {
+       }`}
+       style={{ width: size + HL_PAD * 2, margin: -HL_PAD, padding: HL_PAD }}
+       data-tile
++      onContextMenu={(e) => onContextMenu(e, item)}
+       title={title}
+       onClick={(e) =>
+         highlight(item.id, e.shiftKey ? "range" : e.metaKey || e.ctrlKey ? "add" : "single", visibleIds)
+@@ -117,6 +122,7 @@ function PhotoTile({ item, size, visibleIds }: Props) {
+         )}
+ 
+         <div className="absolute right-2 top-2 flex gap-1">
++          {item.status === "manually_imported" && <Badge icon={<Check size={11} />} text={labels.marked} />}
+           {item.status === "in_destination" && <Badge icon={<Copy size={11} />} text="In library" />}
+           {item.status === "duplicate" && <Badge icon={<Copy size={11} />} text="Imported" />}
+           {item.status === "deleted" && <Badge icon={<Trash2 size={11} />} text="Deleted" />}
+diff --git i/src/components/TokenPattern.tsx w/src/components/TokenPattern.tsx
+new file mode 100644
+index 0000000..d17340a
+--- /dev/null
++++ w/src/components/TokenPattern.tsx
+@@ -0,0 +1,101 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 the Immage authors
++
++import { useId, useLayoutEffect, useRef, useState } from "react";
++
++export function TokenPattern({ value, onChange, label, suggestionsLabel, tokenNames, tokens, inputClass, listClass, wrapperClass, optionClass, codeClass, descriptionClass, placeholder }: {
++  value: string;
++  onChange: (value: string) => void;
++  label: string;
++  suggestionsLabel: string;
++  tokenNames: Record<string, string>;
++  tokens: readonly string[];
++  inputClass: string;
++  listClass: string;
++  wrapperClass: string;
++  optionClass?: string;
++  codeClass?: string;
++  descriptionClass?: string;
++  placeholder?: string;
++}) {
++  const id = useId();
++  const input = useRef<HTMLInputElement>(null);
++  const activeOption = useRef<HTMLLIElement>(null);
++  const nextCaret = useRef<number | null>(null);
++  const [completion, setCompletion] = useState<{ caret: number; index: number } | null>(null);
++  const caret = completion?.caret ?? 0;
++  const fragment = completion && /\{(\w*)$/.exec(value.slice(0, caret));
++  const prefix = fragment?.[1] ?? "";
++  const matches = fragment
++    ? tokens.filter((token) => token.toLowerCase().startsWith(prefix.toLowerCase()))
++      .sort((a, b) => Number(b.startsWith(prefix)) - Number(a.startsWith(prefix)))
++    : [];
++  const active = matches[completion?.index ?? 0];
++
++  useLayoutEffect(() => {
++    if (nextCaret.current === null) return;
++    input.current?.setSelectionRange(nextCaret.current, nextCaret.current);
++    nextCaret.current = null;
++  });
++  useLayoutEffect(() => {
++    activeOption.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
++  }, [active]);
++
++  const insert = (token: string) => {
++    if (!fragment) return;
++    const suffix = value.slice(caret);
++    const formatted = /^\w*(?=:[^}]+\})/.exec(suffix);
++    const closed = /^\w*\}/.exec(suffix);
++    const replacement = formatted ? `{${token}` : `{${token}}`;
++    nextCaret.current = fragment.index + replacement.length;
++    setCompletion(null);
++    onChange(value.slice(0, fragment.index) + replacement + suffix.slice((formatted ?? closed)?.[0].length ?? 0));
++  };
++
++  return (
++    <div className={wrapperClass}>
++      <input ref={input} className={inputClass} value={value} placeholder={placeholder} spellCheck={false} autoComplete="off"
++             role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={!!active}
++             aria-controls={active ? id : undefined} aria-activedescendant={active ? `${id}-${active}` : undefined}
++             onChange={(e) => {
++               const { value, selectionStart, selectionEnd } = e.currentTarget;
++               setCompletion(selectionStart !== null && selectionStart === selectionEnd
++                 ? { caret: selectionStart, index: 0 } : null);
++               onChange(value);
++             }}
++             onSelect={(e) => {
++               const { selectionStart, selectionEnd } = e.currentTarget;
++               setCompletion((current) => current?.caret === selectionStart && selectionStart === selectionEnd ? current : null);
++             }}
++             onBlur={() => setCompletion(null)}
++             onKeyDown={(e) => {
++               if (!active || !completion || e.nativeEvent.isComposing) return;
++               if (e.code === "ArrowDown" || e.code === "ArrowUp") {
++                 const step = e.code === "ArrowDown" ? 1 : -1;
++                 setCompletion({ caret, index: (completion.index + step + matches.length) % matches.length });
++               } else if (e.code === "Escape") {
++                 setCompletion(null);
++               } else if (e.code === "Enter" || e.code === "NumpadEnter" || (e.code === "Tab" && !e.shiftKey)) {
++                 insert(active);
++               } else {
++                 return;
++               }
++               e.preventDefault();
++               e.stopPropagation();
++             }} />
++      {active && (
++        <ul id={id} className={listClass} role="listbox" aria-label={suggestionsLabel}>
++          {matches.map((token) => (
++            <li key={token} id={`${id}-${token}`} ref={token === active ? activeOption : undefined}
++                className={optionClass} role="option" aria-selected={token === active}
++                title={tokenNames[token]}
++                onMouseDown={(e) => e.preventDefault()} onClick={() => insert(token)}>
++              <code className={codeClass}>{`{${token}}`}</code>
++              <span className={descriptionClass}>{tokenNames[token]}</span>
++            </li>
++          ))}
++        </ul>
++      )}
++    </div>
++  );
++}
+diff --git i/src/components/VolumeList.tsx w/src/components/VolumeList.tsx
+index 2397879..2691501 100644
+--- i/src/components/VolumeList.tsx
++++ w/src/components/VolumeList.tsx
+@@ -1,6 +1,7 @@
+-import { useEffect, useState } from "react";
+-import { CardSim, ChevronRight, Folder, FolderOpen, HardDrive } from "lucide-react";
++import { useContext, useEffect, useState } from "react";
++import { Camera, CardSim, ChevronRight, Folder, FolderOpen, HardDrive } from "lucide-react";
+ import { api, FolderEntry, formatBytes, Volume } from "../api";
++import { ImportLabelsContext } from "../importLabels";
+ import { useStore } from "../store";
+ 
+ export default function VolumeList() {
+@@ -8,6 +9,8 @@ export default function VolumeList() {
+   const source = useStore((s) => s.source);
+   const openSource = useStore((s) => s.openSource);
+   const importing = useStore((s) => s.importing);
++  const updatingMarks = useStore((s) => s.updatingMarks);
++  const busy = importing || updatingMarks;
+   const includeSubfolders = useStore((s) => s.settings.includeSubfolders);
+   const skipRejected = useStore((s) => s.settings.skipRejected);
+   const includeVideos = useStore((s) => s.settings.includeVideos);
+@@ -30,7 +33,7 @@ export default function VolumeList() {
+           <p className="px-2 py-3 text-text-secondary">Insert an SD card or connect a camera.</p>
+         )}
+         {volumes.map((v) => (
+-          <VolumeNode key={v.mountPoint} volume={v} disabled={importing} />
++          <VolumeNode key={v.mountPoint} volume={v} disabled={busy} />
+         ))}
+         {source && !onAnyVolume && (
+           <div className="flex items-start gap-3 rounded-md bg-card-active px-3 py-2.5">
+@@ -44,26 +47,26 @@ export default function VolumeList() {
+           label="Include subfolders"
+           title="When a folder is picked, also show photos in the folders inside it. Picking a whole card always includes everything."
+           checked={includeSubfolders}
+-          disabled={importing}
++          disabled={busy}
+           onChange={(v) => update({ includeSubfolders: v })}
+         />
+         <Check
+           label="Include videos"
+           title="Show and import video clips (MOV, MP4, MTS, AVI), including Sony's PRIVATE/M4ROOT folder."
+           checked={includeVideos}
+-          disabled={importing}
++          disabled={busy}
+           onChange={(v) => update({ includeVideos: v })}
+         />
+         <Check
+           label="Skip _Rejected folders"
+           title="Leave out FastRawViewer's _Rejected folders. Picking _Rejected itself still shows its photos."
+           checked={skipRejected}
+-          disabled={importing}
++          disabled={busy}
+           onChange={(v) => update({ skipRejected: v })}
+         />
+         <button
+           onClick={chooseFolder}
+-          disabled={importing}
++          disabled={busy}
+           className="flex w-full items-center justify-center gap-2 rounded-md border border-border-color bg-surface px-3 py-2 text-text-secondary transition-colors hover:bg-card-active hover:text-text-primary disabled:opacity-50"
+         >
+           <FolderOpen size={15} /> Choose folder…
+@@ -76,11 +79,19 @@ export default function VolumeList() {
+ function VolumeNode({ volume: v, disabled }: { volume: Volume; disabled: boolean }) {
+   const source = useStore((s) => s.source);
+   const openSource = useStore((s) => s.openSource);
+-  // A card opens with its folders showing (see AutoOpen).
+-  const [expanded, setExpanded] = useState(v.hasDcim || v.removable);
++  const labels = useContext(ImportLabelsContext);
++  const isGphoto2 = v.fileSystem === "gphoto2";
++  const isCamera = Boolean(v.isCamera) || isGphoto2;
++  const isCard = v.hasDcim || v.removable;
++  // Keep card trees expanded; wait for the user to expand slow gPhoto2 PTP cameras.
++  const [expanded, setExpanded] = useState(isCard && !isGphoto2);
+   const active = v.mountPoint === source;
+-  const Icon = v.hasDcim || v.removable ? CardSim : HardDrive;
+-  const used = v.total > 0 ? 1 - v.available / v.total : 0;
++  const Icon = isCamera ? Camera : isCard ? CardSim : HardDrive;
++  const used = v.total > 0 ? Math.max(0, Math.min(1, 1 - v.available / v.total)) : 0;
++  const isUsbAddr = /^\d+,\d+$/.test(v.name);
++  const hasCameraName = isCamera && v.name.length > 0 && !isUsbAddr;
++  const title = isCamera ? (hasCameraName ? v.name : labels.usbCamera) : v.name;
++  const cameraSubtitle = hasCameraName ? labels.usbCamera : v.name;
+ 
+   return (
+     <div>
+@@ -93,14 +104,22 @@ function VolumeNode({ volume: v, disabled }: { volume: Volume; disabled: boolean
+         <button className="flex min-w-0 flex-1 items-start gap-2.5 text-left" onClick={() => openSource(v.mountPoint)}>
+           <Icon size={18} className={`mt-0.5 shrink-0 ${active ? "text-accent" : "text-text-secondary"}`} />
+           <div className="min-w-0 flex-1">
+-            <div className="truncate font-medium">{v.name}</div>
+-            <div className="mt-0.5 text-[11px] text-text-secondary">
+-              {formatBytes(v.total - v.available)} of {formatBytes(v.total)}
+-              {v.hasDcim && " · DCIM"}
+-            </div>
+-            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-bg-primary">
+-              <div className="h-full rounded-full bg-text-secondary/60" style={{ width: `${used * 100}%` }} />
+-            </div>
++            <div className="truncate font-medium" title={isCamera ? title : undefined}>{title}</div>
++            {v.total > 0 || !isCamera ? (
++              <>
++                <div className="mt-0.5 text-[11px] text-text-secondary">
++                  {formatBytes(v.total - v.available)} of {formatBytes(v.total)}
++                  {v.hasDcim && " · DCIM"}
++                </div>
++                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-bg-primary">
++                  <div className="h-full rounded-full bg-text-secondary/60" style={{ width: `${used * 100}%` }} />
++                </div>
++              </>
++            ) : (
++              cameraSubtitle && (
++                <div className="truncate text-[11px] text-text-secondary" title={cameraSubtitle}>{cameraSubtitle}</div>
++              )
++            )}
+           </div>
+         </button>
+       </div>
+diff --git i/src/embed.tsx w/src/embed.tsx
+index f83f98f..f02e007 100644
+--- i/src/embed.tsx
++++ w/src/embed.tsx
+@@ -5,6 +5,7 @@ import { useEffect } from "react";
+ import { Shell } from "./App";
+ import SettingsDialog from "./components/SettingsDialog";
+ import { useStore } from "./store";
++import { defaultImportLabels, ImportLabelsContext, type ImportLabels } from "./importLabels";
+ import type { Summary } from "./api";
+ import "./embed.css";
+ 
+@@ -18,8 +19,9 @@ export type ImportResult = {
+   files: string[];
+ };
+ 
+-export function ImmporterView({ onOpenSettings, onImportDone, onShowImported }: {
++export function ImmporterView({ onOpenSettings, onImportDone, onShowImported, labels }: {
+   /** Open the host's settings instead of the importer's own dialog. */
++  labels?: ImportLabels;
+   onOpenSettings?: () => void;
+   onImportDone?: (r: ImportResult) => void;
+   /** Adds "Show in <host>" to the import summary. */
+@@ -44,7 +46,9 @@ export function ImmporterView({ onOpenSettings, onImportDone, onShowImported }:
+   );
+   return (
+     <div className="immporter">
+-      <Shell />
++      <ImportLabelsContext.Provider value={labels ?? defaultImportLabels}>
++        <Shell />
++      </ImportLabelsContext.Provider>
+       {!onOpenSettings && <SettingsDialog />}
+     </div>
+   );
+@@ -56,8 +60,8 @@ export const reloadImmich = () => useStore.getState().loadImmich();
+ /** Refresh mounted volumes, folder tree and rescan the current source. */
+ export const refreshImporter = () => useStore.getState().refreshSource();
+ 
+-/** Whether an import is running, for a host that must not close the view. */
+-export const useImporting = () => useStore((s) => s.importing);
++/** Whether an import or mark update is running, for a host that must not close the view. */
++export const useImporting = () => useStore((s) => s.importing || s.updatingMarks);
+ 
+ export { api } from "./api";
+ export type { ImmichSettings, ImmichSettingsView, ImmichTestResult } from "./api";
+diff --git i/src/importLabels.ts w/src/importLabels.ts
+new file mode 100644
+index 0000000..06b690f
+--- /dev/null
++++ w/src/importLabels.ts
+@@ -0,0 +1,46 @@
++import { createContext } from "react";
++
++export const defaultImportLabels = {
++  usbCamera: "USB camera",
++  mark: "Mark as imported",
++  clear: "Clear imported mark",
++  marked: "Marked as imported",
++  saving: "Updating imported marks…",
++  error: "Could not update imported marks.",
++  folder: "Folder template",
++  filename: "File name template",
++  suggestions: "Template tokens",
++  tokenNames: {
++    filename: "Original filename",
++    original: "Original filename",
++    999: "Last 3 digits of original filename",
++    9999: "Last 4 digits of original filename",
++    datecaptured: "Capture date (e.g. {datecaptured:YYMMDD})",
++    timecaptured: "Capture time (e.g. {timecaptured:HHmmss})",
++    seq: "Batch sequence starting at 0001",
++    counter: "Continuous sequence (0001–9999 across imports)",
++    year: "4-digit year",
++    month: "2-digit month",
++    day: "2-digit day",
++    YYYY: "4-digit year",
++    YY: "2-digit year",
++    MMMM: "Full month name",
++    MMM: "Short month name",
++    MM: "2-digit month",
++    M: "Month number",
++    DD: "2-digit day",
++    D: "Day of month",
++    HH: "Hour (00–23)",
++    mm: "Minute (00–59)",
++    ss: "Second (00–59)",
++    make: "Camera make",
++    camera: "Camera model",
++    lens: "Lens model",
++    focal_length: "Focal length (e.g. 50mm)",
++    aperture: "Aperture (e.g. f2.8)",
++    speed: "Shutter speed (e.g. 1-250s)",
++  } as Record<string, string>,
++};
++
++export type ImportLabels = typeof defaultImportLabels;
++export const ImportLabelsContext = createContext(defaultImportLabels);
+diff --git i/src/store.ts w/src/store.ts
+index 64be65b..f24aabc 100644
+--- i/src/store.ts
++++ w/src/store.ts
+@@ -40,6 +40,7 @@ interface State {
+   grantedDests: string[];
+   destIndex: DestIndexEvent | null;
+   importing: boolean;
++  updatingMarks: boolean;
+   progress: ImportProgress | null;
+   outcomes: Map<number, { outcome: ItemOutcome; error?: string }>;
+   summary: Summary | null;
+@@ -92,6 +93,7 @@ export type ImportPolicy = Pick<Settings, "importDuplicates" | "importDeleted">;
+ /** May this status be imported at all under the policy? (in_destination never.) */
+ function allowed(status: ItemView["status"], p: ImportPolicy): boolean {
+   switch (status) {
++    case "manually_imported":
+     case "in_destination":
+       return false;
+     case "duplicate":
+@@ -161,6 +163,7 @@ export const useStore = create<State>((set, get) => ({
+   grantedDests: [],
+   destIndex: null,
+   importing: false,
++  updatingMarks: false,
+   progress: null,
+   outcomes: new Map(),
+   summary: null,
+@@ -215,7 +218,18 @@ export const useStore = create<State>((set, get) => ({
+     const v = await api.listVolumes();
+     set((st) => ({ volumes: v, refreshSeq: st.refreshSeq + 1 }));
+     const s = get();
+-    if (!srcBefore || s.source !== srcBefore || s.importing) return;
++    if (!srcBefore) {
++      if (!s.source && !s.importing) {
++        const card = v.find((x) => x.hasDcim && x.fileSystem !== "gphoto2");
++        if (card) {
++          const sep = card.mountPoint.includes("\\") ? "\\" : "/";
++          const base = card.mountPoint.replace(/[\\/]+$/, "");
++          await get().openSource(`${base}${sep}DCIM`);
++        }
++      }
++      return;
++    }
++    if (s.source !== srcBefore || s.importing) return;
+     const wasVolume = prevVolumes.some((x) => isOnVolume(srcBefore, x.mountPoint));
+     const matchedVol = v
+       .filter((x) => isOnVolume(srcBefore, x.mountPoint))
+@@ -385,7 +399,7 @@ export const useStore = create<State>((set, get) => ({
+   startImport: async (ids) => {
+     const s = get();
+     const { destRoot, folderTpl, nameTpl, paranoid } = s.settings;
+-    if (!destRoot) return;
++    if (!destRoot || s.updatingMarks) return;
+     const itemIds = ids ?? [...s.selected].sort((a, b) => a - b);
+     if (itemIds.length === 0) return;
+     const outcomes = new Map(s.outcomes);

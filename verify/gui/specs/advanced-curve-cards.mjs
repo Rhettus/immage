@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
 import { click } from '../support/controls.mjs';
 import { settledPhoto } from './smoke.mjs';
+import * as read from '../support/observations.mjs';
 import { inAdvanced, openCard, turnOn, meanError, undoRedo, count, exists, pick, pointAt, dragAt, type, readout } from '../support/cards.mjs';
 
 // the wavelet curve editor's knots, as their heights in the graph's own units
@@ -41,7 +42,15 @@ export async function bandsCase(t, card, op, name, minError) {
   await until(async () => close(await knots(t, svg), up, 2), 'the all curve again');
   await undoRedo(t, 'undo');
   await until(async () => close(await knots(t, svg), flat, 2), `${name}: undo returns the knots`);
-  const back = await settledPhoto(t, p => meanError(p, base) < 1);
+  let back;
+  try { back = await settledPhoto(t, p => meanError(p, base) < 1); }
+  catch (e) {
+    // record how far the frame stayed from the baseline and from the edit
+    const now = await t.driver.observe(read.photo);
+    t.measure({ name: `${name}-undo-photo`, now, baseline: base, edited,
+                errorToBaseline: meanError(now, base), errorToEdited: meanError(now, edited) });
+    throw e;
+  }
   assert(meanError(back, base) < 1, `undo of the ${name} curve: photo mean pixel error ${meanError(back, base)} exceeds 1/255`);
   await undoRedo(t, 'redo');
   await until(async () => close(await knots(t, svg), up, 2), `${name}: redo moves the knots again`);
@@ -78,7 +87,15 @@ export async function advancedCurveCards(t) {
     await t.evidence('levels-white');
     await undoRedo(t, 'undo');
     await until(async () => Math.abs((await handles(t, area))[2] - flat[2]) < 1, 'undo returns the white handle');
-    const back = await settledPhoto(t, p => meanError(p, base) < 1);
+    let back;
+  try { back = await settledPhoto(t, p => meanError(p, base) < 1); }
+  catch (e) {
+    // record how far the frame stayed from the baseline and from the edit
+    const now = await t.driver.observe(read.photo);
+    t.measure({ name: `${name}-undo-photo`, now, baseline: base, edited,
+                errorToBaseline: meanError(now, base), errorToEdited: meanError(now, edited) });
+    throw e;
+  }
     assert(meanError(back, base) < 1, `undo of the levels: photo mean pixel error ${meanError(back, base)} exceeds 1/255`);
     await undoRedo(t, 'redo');
     await until(async () => (await handles(t, area))[2] < flat[2] - 20, 'redo moves the white handle in again');

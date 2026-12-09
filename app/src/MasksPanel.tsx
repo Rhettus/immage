@@ -1,4 +1,5 @@
 import { ContrastEqualizer } from "./ContrastEqualizer";
+import { CustomHslSection, type CustomHslPanelProps } from "./CustomHslSection";
 import { SaturationCurve } from "./SaturationCurve";
 import { detailRows, isAdvancedControl } from "./DetailControls";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
@@ -128,7 +129,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                              onInvert, onOpacity, onRefine, onHidden, onDuplicate, onResetAdjustments, onDelete, onRename, onPeek, onRangeHover,
                              onBrush, onOverlay, onLocal, onLocalMany, onRange, onDepth, onFeather, onAi, aiBusy, focusMode,
                              picked, pickShow, pickSet, onParametric, onPickShow, onPickSet, onPickTab, fresh, mono, photo,
-                             onHslShown, presenceLoupe, advancedMode = false, session, sessionRevision = 0, onAdvancedEdit, onAdvancedEdits, photos }: {
+                             onHslShown, presenceLoupe, advancedMode = false, session, sessionRevision = 0, onAdvancedEdit, onAdvancedEdits, photos, customHsl }: {
   fold?: { open: boolean; n: number };
   onAnyOpen?: (open: boolean) => void;
   masks: Mask[]; selected: string | null; shape: number;
@@ -181,6 +182,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   onAdvancedEdit?: AdvancedEdit;
   onAdvancedEdits?: () => void;
   photos?: ImageEntry[];
+  customHsl?: Omit<CustomHslPanelProps, "colors">;
 }) {
   // a mask's overlay shows once the pointer has rested on its name a
   // moment, so sweeping across the list does not flash each one; leaving
@@ -296,6 +298,11 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   const hslShown = !!m && !mono && open.has("HSL");
   useEffect(() => { onHslShown(hslShown); }, [hslShown]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onHslShown(false), []);             // eslint-disable-line react-hooks/exhaustive-deps
+  const hslCustomTab = hslShown && hslTab === HSL_TABS.length;
+  const customHslTabRef = useRef(customHsl?.onTabActive);
+  customHslTabRef.current = customHsl?.onTabActive;
+  useEffect(() => { customHslTabRef.current?.(hslCustomTab); }, [hslCustomTab]);
+  useEffect(() => () => customHslTabRef.current?.(false), []);
   const probe = useProbe(hslShown);
   const weights = probe ? bandWeights(probe.rgb) : null;
   const glowOf = (id: string) => {
@@ -350,14 +357,34 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
     .filter((id) => isAdvancedControl(id) && choiceShows(id, { ...photo, ...m.values })) : [];
   const groupBody = (title: string, ids: string[]) => {
     if (title === "HSL") {
+      const customActive = hslTab === HSL_TABS.length;
+      const customColors = m?.customHsl ?? [];
       const key = (["hue", "sat", "lum"] as const)[hslTab];
       return <>
         <div className="segmented tabs">
           {HSL_TABS.map((label, i) => (
             <button key={label} className={i === hslTab ? "active" : ""} onClick={() => setHslTab(i)}>{fieldText(label)}</button>
           ))}
+          <button className={customActive ? "active" : ""} onClick={() => setHslTab(HSL_TABS.length)}>
+            {t("fields.customHsl.tab")}
+            {customColors.length > 0 && <span className="custom-hsl-badge">{customColors.length}</span>}
+          </button>
         </div>
-        {ids.filter((id) => id.startsWith(`l_hsl_${key}_`)).map(slider)}
+        {customActive && customHsl ? (
+          <CustomHslSection
+            colors={customColors}
+            activeIndex={customHsl.activeIndex}
+            disabled={disabled}
+            picking={customHsl.picking}
+            rangePreviewPinned={customHsl.rangePreviewPinned}
+            onSelectIndex={customHsl.onSelectIndex}
+            onChange={customHsl.onChange}
+            onPick={customHsl.onPick}
+            onPreviewToggle={customHsl.onPreviewToggle}
+            onRangeHover={customHsl.onRangeHover}
+            renderSlider={(c, v, onChange) => renderSlider(c, v, onChange)}
+          />
+        ) : ids.filter((id) => id.startsWith(`l_hsl_${key}_`)).map(slider)}
       </>;
     }
     if (title === "Color Grading")
@@ -650,7 +677,7 @@ const eyeIcon = (open: boolean) => svg(<>
 const maskHasAdjustments = (m: Mask) => {
   const neutral = neutralLocal();
   const choices = new Set(MASK_MODULE_CHOICES.map((c) => c.control));
-  return !!m.extra?.length || Object.entries(neutral).some(([id, v]) => !choices.has(id) && (m.values[id] ?? v) !== v);
+  return !!m.extra?.length || !!m.customHsl?.length || Object.entries(neutral).some(([id, v]) => !choices.has(id) && (m.values[id] ?? v) !== v);
 };
 
 // a mask row's "…": what else can be done with it

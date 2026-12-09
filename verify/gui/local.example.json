@@ -4,5 +4,6 @@
   "engine": "build/bin/darktable-engine",
   "tauriDriver": "/absolute/path/to/tauri-driver",
   "nativeDriver": "/absolute/path/to/WebKitWebDriver",
-  "fixture": "app/sample/stairs-to-mountain.jpg"
+  "fixture": "app/sample/stairs-to-mountain.jpg",
+  "negativeRoll": "/absolute/path/to/folder-of-color-negative-scan-RAWs"
 }

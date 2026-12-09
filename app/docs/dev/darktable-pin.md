@@ -47,6 +47,15 @@ check the result.
   `data.db.lock`; the patch also accepts `darktable-engine.exe`, so a
   second Immage's engine finds the lock held, as it does on Linux and
   macOS, instead of taking it over and sharing the first one's database.
+  Distorting a details or raster mask through the geometric modules
+  (`dt_dev_distort_detail_mask`, `dt_dev_get_raster_mask`) checks with
+  `_mask_input_fits` that each module's `processed_roi_in` fits the
+  buffer the previous one wrote, and gives up the mask for that render
+  otherwise. Upstream sets those rois only when a module processes, so
+  after a pipe cache hit they can be an older render's, and Lens
+  Corrections' `_distort_mask_md` then read past the buffer and crashed.
+  The check changes nothing when the rois fit. Drop it once upstream
+  keeps the rois current.
   [scripts/patch_darktable.sh](../../../scripts/patch_darktable.sh) applies
   it once (`scripts/build.sh` calls it), and `.gitmodules` sets
   `ignore = dirty`, so the patched submodule does not show as changed.

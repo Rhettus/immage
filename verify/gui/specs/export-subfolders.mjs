@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Export's "Inside a new folder" name takes file-name tokens per photo
+// Export's "Subfolder in a chosen folder" name takes file-name tokens per photo
 // (ExportDialog.tsx, exportTokens.ts folderPath, export_cmds.rs item_dir):
 // {year}/{month}/{day} nests a folder per capture date, and a part with no value
 // (a missing camera model) is dropped. Everything stays inside this run's fixture
@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Blocked } from '../support/scenario.mjs';
+import { Blocked, choose } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
 import { until } from '../support/webdriver.mjs';
 import { datedJpeg } from './move-options.mjs';
@@ -17,8 +17,8 @@ const DATED = { 'dated-a.jpg': '2021:03:14 09:26:53', 'dated-b.jpg': '2022:11:05
 const FOLDERS = { 'dated-a.jpg': '2021/03/14', 'dated-b.jpg': '2022/11/05' };
 const ctrl = '';
 const dialog = '.modal.export';
-const toggle = `${dialog} [data-export-section="destination"] label.row.check input[type=checkbox]`;
-const field = `${dialog} [data-export-section="destination"] label.row.check input.field`;
+const mode = `${dialog} [data-export-section="destination"] select[data-export-field="folderMode"]`;
+const field = `${dialog} [data-export-section="destination"] label.row input.field`;
 const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
 
 // laid out by run.mjs before launch: two JPEGs with known capture dates beside the
@@ -47,7 +47,8 @@ async function openExport(t) {
   await until(() => present(t, dialog), 'the export dialog');
   if (!await t.driver.observe(s => document.querySelector(s)?.classList.contains('open'), `${dialog} [data-export-section="destination"]`))
     await click(t, `${dialog} [data-export-section="destination"] > .export-section-head`);
-  await until(() => present(t, field), 'the subfolder field');
+  // the pattern field appears only once a subfolder mode is chosen in the Folder list
+  await until(() => present(t, mode), 'the Folder list');
   // all shown photos: the last scope button
   await click(t, `${dialog} .modal-foot .scope button:last-child`);
 }
@@ -82,9 +83,8 @@ export async function exportSubfolders(t) {
   assert.equal(dated.length, 2, 'two dated photos');
 
   await openExport(t);
-  const box = await reveal(t, toggle);
-  if (!box.checked) await click(t, toggle);
-  await until(() => t.driver.observe(s => document.querySelector(s)?.checked === true, toggle), 'Inside a new folder ticked');
+  // the Folder list's "Subfolder in a chosen folder" keeps the seeded destination
+  await choose(t, mode, 'customSubfolder');
   await typePattern(t, '{year}/{month}/{day}');
   // the example line names the first listed photo's folder
   const first = FOLDERS[names[0]] ?? /\d{4}\/\d\d\/\d\d\s*$/;
@@ -105,6 +105,7 @@ export async function exportSubfolders(t) {
 
   // a part with no value is dropped: no photo has a camera model, so {camera} leaves no folder
   await openExport(t);
+  await until(() => present(t, field), 'the remembered subfolder mode shows the pattern field');
   assert.equal(await t.driver.observe(s => document.querySelector(s)?.value, field), '{year}/{month}/{day}', 'the pattern was remembered');
   await typePattern(t, '{year}/{camera}/{month}');
   await until(async () => /\d{4}\/\d\d\s*$/.test(await note(t)), 'the example drops the empty camera part');

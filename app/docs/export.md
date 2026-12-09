@@ -37,18 +37,27 @@ things. Each section folds to a one-line summary.
 
 **Save to**: **Folder** or **Immich album**.
 
-For a folder:
+For a folder, choose a destination from the **Folder** dropdown:
 
-- **Choose a folder…**
-- **Inside a new folder**: puts the files in a subfolder, **Export** by
-  default. The name can use the tokens of a custom file name (see
-  [File Name](#file-name)), filled in from each photo, and each `/` starts a
-  folder inside the one before: `{year}/{month}/{day}` puts a photo taken on
-  18 November 2026 in `2026/11/18`, and photos from different days go into
-  their own folders in one export. `{datecaptured}` follows the chosen date
-  style. A part whose tokens are all empty, such as `{day}` on a photo with
-  no capture date, is left out, so that photo goes one level up. When the
-  name has tokens, the first photo's folder is shown under it.
+- **Same folder as original** saves each export beside its original photo.
+- **Subfolder beside original** creates a subfolder beside each original.
+- **Chosen folder** saves all exports to the folder selected in **Path**.
+- **Subfolder in a chosen folder** creates subfolders under the folder
+  selected in **Path**.
+
+Saved presets keep their folder and subfolder settings. A preset saved with
+an original-folder option uses the location of each photo at export time.
+
+For either subfolder option, the default name is **Export**. The name can
+use the tokens of a custom file name (see
+[File Name](#file-name)), filled in from each photo, and each `/` starts a
+folder inside the one before: `{year}/{month}/{day}` puts a photo taken on
+18 November 2026 in `2026/11/18`, and photos from different days go into
+their own folders in one export. `{datecaptured}` follows the chosen date
+style. A part whose tokens are all empty, such as `{day}` on a photo with
+no capture date, is left out, so that photo goes one level up. When the
+name has tokens, the first photo's folder is shown under it.
+
 - **If a file exists**: **Ask me**, **Add a number**, **Replace it** or
   **Skip it**. **Ask me** offers **Use Unique Name**, **Overwrite**, **Skip**
   or **Cancel**, and can apply your answer to every clash. An existing file
@@ -58,8 +67,11 @@ For a folder:
   before anything is written. **Replace it** and **Skip it** apply to files
   that were there before the export: when two photos in one export get the
   same name, such as a raw and its JPEG or a virtual copy, the second gets
-  a number so every photo has its own file.
-- **Show in Finder when done**.
+  a number so every photo has its own file. If an export beside the originals
+  would replace a source photo in the batch, Immage adds a number to the
+  export filename to preserve the original.
+- **Show in Finder when done** opens the export location after export. The
+  checkbox says **Explorer** on Windows and **File Manager** on Linux.
 
 For Immich, choose an album, or **New album…**. A photo Immich already has
 goes into the album without a second copy. See [Immich](immich.md).

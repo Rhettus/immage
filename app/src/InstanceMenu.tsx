@@ -9,11 +9,12 @@ import { MoreHorizontal } from "lucide-react";
 import { menuKeys, useCardMenu } from "./cardMenu";
 import { t } from "./i18n";
 
-export type InstanceChoice = "new" | "duplicate" | "rename" | "up" | "down" | "delete" | "remove" | "reset";
+export type InstanceChoice = "new" | "duplicate" | "rename" | "up" | "down" | "delete" | "remove" | "reset" | "pin";
 
-export function InstanceMenu({ name, oneInstance, first, canUp, canDown, maskOwned = false, onPick }: {
+export function InstanceMenu({ name, oneInstance, first, canUp, canDown, maskOwned = false, pinned, onPick }: {
   name: string; oneInstance: boolean; first: boolean; canUp: boolean; canDown: boolean;
   maskOwned?: boolean;
+  pinned?: boolean;
   onPick: (c: InstanceChoice) => void;
 }) {
   const { at, close, toggle, box, menu } = useCardMenu();
@@ -46,6 +47,7 @@ export function InstanceMenu({ name, oneInstance, first, canUp, canDown, maskOwn
             {item("up", t("fields.instance.moveUp"), canUp ? undefined : t("fields.instance.first"))}
             {item("down", t("fields.instance.moveDown"), canDown ? undefined : t("fields.instance.last"))}
             <div className="menu-sep" />
+            {pinned !== undefined && item("pin", pinned ? t("fields.instance.unpin") : t("fields.instance.pin"))}
             {item("delete", t("fields.instance.delete"), first ? t("fields.instance.cannotDeleteFirst") : undefined)}
           </>}
         </div>, document.body)}

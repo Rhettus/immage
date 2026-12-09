@@ -128,3 +128,18 @@ test('View menu availability follows the grid, editor, and crop states', () => {
   const crop = M.disabledViewActions(false, true, false, true, false);
   for (const id of ['grid', 'before-after', 'compare', 'zoom-in', 'zoom-out']) assert.ok(crop.has(id), id);
 });
+
+test('Photo > Auto Cull follows the grid, the listed local photos and a cull already running', () => {
+  const photo = M.MENUS.find(m => m.items.some(i => i.id === 'reject'));
+  const at = photo.items.findIndex(i => i.id === 'auto-cull');
+  assert.ok(at > 0, 'Auto Cull is in the same menu as Reject');
+  assert.equal(photo.items[at - 1].kind, 'separator');
+  assert.equal(photo.items[at].shortcut, undefined, 'no shortcut');
+  assert.ok(!M.disabledViewActions(true, true, true, false, false).has('auto-cull'));
+  assert.ok(M.disabledViewActions(false, true, true, false, false).has('auto-cull'), 'not in the editor');
+  assert.ok(M.disabledViewActions(true, true, false, false, false).has('auto-cull'), 'no photos');
+  const remoteOnly = { photos: false, running: false };
+  assert.ok(M.disabledViewActions(true, true, true, false, false, remoteOnly).has('auto-cull'), 'Immich results are not on this computer');
+  assert.ok(!M.disabledViewActions(true, true, true, false, false, remoteOnly).has('culling-preview'));
+  assert.ok(M.disabledViewActions(true, true, true, false, false, { photos: true, running: true }).has('auto-cull'), 'one cull at a time');
+});
