@@ -1333,7 +1333,8 @@ You can change:
 
 - **Keep, reject or make best.** **K** (keep), **X** (reject, or keep again if it is
   rejected) and **B** on the frame, or on the selection (the right-click menu and
-  the buttons do the same). These change Auto Cull's suggestion, not the photo's
+  the buttons do the same). On a selection, **X** rejects every photo in it, or
+  keeps them all again when every one is already rejected. These change Auto Cull's suggestion, not the photo's
   Pick or Reject flag.
   Making a frame best turns the old best into a keeper. Rejecting the best
   promotes the sharpest remaining keeper and says so; if no keeper is left, the
@@ -1544,17 +1545,20 @@ edits and ratings are unaffected.
 The existing grid thumbnail appears immediately at Fit size while a larger preview loads,
 so sharper pixels do not make the photo grow. Nearby screen previews stay in memory
 while the lightbox is open and appear immediately when revisited.
-Screen-sized previews are prepared one at a time in the background using
-Preferences’ **Read ahead** count, in the last arrow-navigation direction.
+Screen-sized previews are prepared one at a time in the background, in the last
+arrow-navigation direction: the next three photos (or Preferences’ **Read ahead**
+count, if larger) are kept ready in memory, and the twelve after them are rendered
+into the preview cache, so they load quickly when you reach them. Reviewing an
+Auto Cull by set, this continues into the next set's photos once the current set
+runs out. Compare reads ahead the same way, at the size of its panes.
 If the next photo in that direction is edited, read-ahead starts as soon as
 the current Fit preview is ready. Otherwise it waits briefly for navigation
 to settle.
 Moving to a photo while its matching Fit preview is loading uses the same
 request. A photo with an active editor session can load separately so culling
 can prepare its current edits.
-Enable **Read ahead both ways** to prepare the same count in the opposite direction.
-Setting Read ahead to zero disables both directions;
-native detail loads only when requested. Cached previews are reused until the
+Enable **Read ahead both ways** to also keep the photos behind ready (the Read
+ahead count, at least one). Native detail loads only when requested. Cached previews are reused until the
 photo or its sidecars change. This prepares previews, not decoded RAWs for the editor.
 More read-ahead can increase disk and rendering work; an already running native
 preview must finish before another uncached preview can load. Fit scales the image

@@ -1588,6 +1588,8 @@ pub(crate) struct PreviewKinds {
     prefer_source: Option<bool>,
     camera_preview: Option<bool>,
     edited_preview: Option<bool>,
+    // only into the disk cache: the reply is the size alone, no pixels (culling's read-ahead)
+    cache_only: Option<bool>,
 }
 
 // the lighttable thumbnail of an image: little-endian u32 width and height,
@@ -1600,7 +1602,8 @@ pub(crate) struct PreviewKinds {
 pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>, imgid: i64, size: u32,
                path: Option<String>, version: Option<i64>, proof: Option<bool>,
                foreground: Option<bool>, preview: Option<PreviewKinds>, background: Option<bool>) -> Result<bindings::Frame, String> {
-    let PreviewKinds { prefer_source, camera_preview, edited_preview } = preview.unwrap_or_default();
+    let PreviewKinds { prefer_source, camera_preview, edited_preview, cache_only } = preview.unwrap_or_default();
+    let cache_only = cache_only.unwrap_or(false);
     // named before the render: a sidecar written during it makes the next
     // look a miss, never a stale hit. a proofed one is not the photo's
     // thumbnail, and is not kept
@@ -1669,10 +1672,10 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
         *a = 255;
     }
     let ThumbReply { width, height } = serde_json::from_value(reply).map_err(|e| format!("thumb: unexpected reply: {e}"))?;
-    let mut out = Vec::with_capacity(8 + pixels.len());
+    let mut out = Vec::with_capacity(8 + if cache_only { 0 } else { pixels.len() });
     out.extend_from_slice(&width.to_le_bytes());
     out.extend_from_slice(&height.to_le_bytes());
-    out.extend_from_slice(&pixels);
+    if !cache_only { out.extend_from_slice(&pixels); }
     // encoded and written after the reply, which need not wait for it
     if let Some((photo, name)) = name.filter(|_| !stale) {
         let thumbs = caches.thumbs.clone();

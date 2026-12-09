@@ -58,21 +58,23 @@ export function wheelZoom(from: number, deltaY: number, ctrlKey: boolean, fitSca
   return to <= fitScale * 1.001 ? null : to;
 }
 
-// Match editor read-ahead: nearest first in the last navigation direction,
-// then the same count behind when enabled. The caller supplies visible order.
-export function previewNeighbors<T extends { imgid: number; remote?: unknown }>(
-  images: T[], current: number, direction: 1 | -1, count: number, both: boolean,
-): T[] {
+// Culling reads further ahead than the editor. Going on from the photo in the direction of travel (and then into
+// `after`, the next set's photos when the walk is one set's), the nearest `memory` photos are decoded and held, and
+// the `disk` after them are only rendered into the disk cache; `behind` more the other way are held too. Nearest
+// first, no photo twice, none from a server. The caller supplies visible order and leaves out videos.
+export function cullingReadAhead<T extends { imgid: number; remote?: unknown }>(
+  images: T[], current: number, direction: 1 | -1, after: readonly T[], o: { memory: number; behind: number; disk: number },
+): { memory: T[]; disk: T[] } {
   const at = images.findIndex(i => i.imgid === current);
-  if (at < 0) return [];
-  const result: T[] = [];
-  for (const dir of both ? [direction, -direction] : [direction]) {
-    for (let step = 1; step <= count; step++) {
-      const image = images[at + dir * step];
-      if (image && !image.remote) result.push(image);
-    }
-  }
-  return result;
+  if (at < 0) return { memory: [], disk: [] };
+  const seen = new Set([current]);
+  const take = (i: T | undefined): i is T => !!i && !i.remote && !seen.has(i.imgid) && !!seen.add(i.imgid);
+  const ahead: T[] = [];
+  for (let n = at + direction; n >= 0 && n < images.length; n += direction) ahead.push(images[n]);
+  const forward = [...ahead, ...after].filter(take).slice(0, o.memory + o.disk);
+  const back: T[] = [];
+  for (let step = 1; step <= o.behind; step++) { const i = images[at - direction * step]; if (take(i)) back.push(i); }
+  return { memory: [...forward.slice(0, o.memory), ...back], disk: forward.slice(o.memory) };
 }
 
 // The photo the lightbox moves to when the current one leaves the list: the

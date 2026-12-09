@@ -1777,6 +1777,7 @@ export type PreviewKinds = {
 	preferSource?: boolean | null,
 	cameraPreview?: boolean | null,
 	editedPreview?: boolean | null,
+	cacheOnly?: boolean | null,
 };
 
 export type PreviewStatus = {

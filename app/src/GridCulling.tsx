@@ -9,14 +9,14 @@ import { CullDecide, CullOverlay, CullSide, CullStrip, overrideDecision } from "
 import type { LightboxScope } from "./cullModel";
 import { reviewTakes } from "./useCullKeys";
 import { cullState, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
-import { LightboxCompare } from "./LightboxCompare";
+import { comparePreviewSize, LightboxCompare } from "./LightboxCompare";
 import { compareView, INSPECTOR_OPEN_KEY, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
 import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
 import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
 import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
-import { PAN_SLOP, cullingKey, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
-import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, type ImageEntry } from "./library";
+import { PAN_SLOP, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
+import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
 import { formatNumber, t } from "./i18n";
@@ -25,6 +25,11 @@ import { settings } from "./settings";
 import { fetchImmichThumb, isRemote } from "./immich";
 import { CullingVideo, videoIdentity } from "./VideoMedia";
 import { starMeta } from "./starRating";
+
+// Culling reads further ahead than the editor's Read ahead setting: at least this many photos decoded and held,
+// and this many more rendered into the disk cache (culling.ts, cullingReadAhead)
+const CULL_MEMORY_AHEAD = 3;
+const CULL_DISK_AHEAD = 12;
 
 export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, scope = null }: {
   images: ImageEntry[]; allImages: ImageEntry[]; selection: Set<number>; anchor: number | null;
@@ -354,6 +359,38 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     if (state) cancelAnimationFrame(state.frame);
     animation.current = null;
   }, [photo]);
+  // the decoded previews read-ahead holds: eviction passes over these
+  const keep = useRef(new Set<string>());
+  // the disk-cache entries read-ahead has made sure of in this lightbox, so a step back does not ask again
+  const warmed = useRef(new Set<string>());
+  const photoId = (e: ImageEntry) => JSON.stringify([e.imgid, e.path, e.version, e.edited, revisionOf?.(e.imgid) ?? 0]);
+  // what comes after the photo: the rest of the walk in the direction of travel, then the next set's photos
+  const aheadOf = (entry: ImageEntry) => {
+    const { count, both } = loadReadAhead();
+    const w = walkRef.current;
+    const nextSet = w ? (direction.current > 0 ? w.next : w.prev) : null;
+    const after = nextSet != null && scope ? scope(nextSet)?.list ?? [] : [];
+    return cullingReadAhead(images.filter(i => !isVideo(i)), entry.imgid, direction.current, after.filter(i => !isVideo(i)),
+      { memory: Math.max(count, CULL_MEMORY_AHEAD), behind: both ? Math.max(count, 1) : 0, disk: CULL_DISK_AHEAD });
+  };
+  // read-ahead's far half: previews rendered into the disk cache at background priority, never decoded here
+  const warmAhead = (list: ImageEntry[], size: number, compare: boolean) => {
+    for (const entry of list) {
+      if (entry.imgid === activeEditorId || refreshPending?.(entry.imgid)) continue;
+      const kind = fileKind(entry.filename);
+      // the same cache entry the lightbox (or Compare's panes) will look for
+      const cameraPreview = !compare && cameraPreviews && entry.edited && kind === "RAW";
+      const preferSource = !entry.edited && (kind === "RAW" || kind === "JPEG");
+      const editedPreview = entry.edited && !cameraPreview;
+      const id = JSON.stringify([photoId(entry), size, compare, cameraPreview]);
+      if (warmed.current.has(id)) continue;
+      void queue.current.enqueue(async () => {
+        await warmThumb(entry, size, preferSource, cameraPreview, editedPreview);
+        if (warmed.current.size > 4000) warmed.current.clear();
+        warmed.current.add(id);
+      }).catch(() => {});
+    }
+  };
   // Retarget the active animation when better pixels arrive; do not restart it
   // from the current rectangle. That restart made previews visibly bounce.
   const oriented = fullSize();
@@ -401,18 +438,25 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       pendingPreviews.current.clear();
       for (const bitmap of previews.current.values()) bitmap.close();
       previews.current.clear();
-      return;
+      if (!current) warmed.current.clear();
+      // Compare draws its own panes from the disk cache: read ahead into it at their size
+      const paneSize = comparePreviewSize();
+      if (!current || video || remotePhoto || !(paneSize > 0)) return;
+      const plan = aheadOf(current);
+      const later = setTimeout(() => warmAhead([...plan.memory, ...plan.disk], paneSize, true), 400);
+      return () => { clearTimeout(later); queue.current.replace(); };
     }
     let stale = false;
     const epoch = previewEpoch.current;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const q = queue.current;
     q.replace();
-    setDetail(false); setBusy(true); setError("");
-    if (!detailed && canvas.current) canvas.current.getContext("2d")?.clearRect(0, 0, canvas.current.width, canvas.current.height);
     const box = viewport.current;
     const size = detailed ? 0 : Math.ceil(Math.max(box?.clientWidth ?? window.innerWidth * .86,
       box?.clientHeight ?? window.innerHeight * .86) * devicePixelRatio);
+    setDetail(false); setBusy(true); setError("");
+    if (!detailed && canvas.current) canvas.current.getContext("2d")?.clearRect(0, 0, canvas.current.width, canvas.current.height);
+    keep.current = new Set();
 
     // what render-ahead uses after an edit, so it matches what culling asks for
     if (!detailed && size > 0) {
@@ -479,8 +523,10 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         // filled this key. Retire its bitmap before taking ownership.
         previews.current.get(id)?.close();
         previews.current.set(id, bitmap);
-        while (previews.current.size > 8) {
-          const oldest = previews.current.keys().next().value!;
+        // the oldest go first, but never the photo shown or one read ahead for it
+        while (previews.current.size > Math.max(8, keep.current.size + 2)) {
+          const keys = [...previews.current.keys()];
+          const oldest = keys.find(k => !keep.current.has(k)) ?? keys[0];
           previews.current.get(oldest)!.close(); previews.current.delete(oldest);
         }
         return bitmap;
@@ -492,6 +538,21 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       } finally {
         if (pending.get(id) === request) pending.delete(id);
       }
+    };
+    // the next photos (and sets) decoded and held, and more rendered into the disk cache, once the shown one is ready
+    const ahead = () => {
+      const plan = aheadOf(current);
+      keep.current = new Set([key(current, size), ...plan.memory.map(n => key(n, size))]);
+      if (!plan.memory.length && !plan.disk.length) return;
+      const next = images[images.indexOf(current) + direction.current];
+      // Give the next edited photo the full viewing time to render, once
+      // the current Fit preview is ready. Keep the timer cancellable.
+      timer = setTimeout(() => {
+        for (const neighbor of plan.memory) {
+          void q.enqueue(async () => { await load(neighbor, size); }).catch(() => {});
+        }
+        warmAhead(plan.disk, size, false);
+      }, next?.edited ? 0 : 180);
     };
     const show = async () => {
       if (remotePhoto) {
@@ -514,17 +575,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       if (stale) return;
       setDetail(detailed); setBusy(false);
       if (detailed) return;
-      const { count, both } = loadReadAhead();
-      const neighbors = previewNeighbors(images, current.imgid, direction.current, count, both).filter(i => !isVideo(i));
-      if (!neighbors.length) return;
-      const next = images[images.indexOf(current) + direction.current];
-      // Give the next edited photo the full viewing time to render, once
-      // the current Fit preview is ready. Keep the timer cancellable.
-      timer = setTimeout(() => {
-        for (const neighbor of neighbors) {
-          void q.enqueue(async () => { await load(neighbor, size); }).catch(() => {});
-        }
-      }, next?.edited ? 0 : 180);
+      ahead();
     };
     void show().catch(e => { if (!stale) { setError(String(e)); setBusy(false); } });
     return () => { stale = true; clearTimeout(timer); q.replace(); };

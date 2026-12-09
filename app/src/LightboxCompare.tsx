@@ -21,6 +21,10 @@ export type ZoomAnchor = { ix: number; iy: number; sx: number; sy: number } | nu
 
 // a photo's preview drawn on `canvas`: the pane's size at Fit, full resolution zoomed in. `onSize` gets the
 // photo's pixel size in the bitmap's orientation (scaled to the library's long edge for previews, exact at full res)
+// the size the panes last asked for a Fit preview at, in device pixels: culling reads ahead into the disk cache at it
+let paneAsk = 0;
+export const comparePreviewSize = () => paneAsk;
+
 function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement | null>, canvas: React.RefObject<HTMLCanvasElement | null>,
                  full: boolean, thumbnail: (id: number) => ImageBitmap | undefined, prepare: (id: number) => Promise<void>,
                  onSize: (s: Size) => void) {
@@ -34,6 +38,8 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
       cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0);
       onSize({ ...paneSize(b, known, isFull), bw: b.width });
     };
+    const size = full ? 0 : Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1));
+    if (!full) paneAsk = size;
     // paint at once from the grid's thumbnail (the shown size is the photo's, so a small bitmap is only blurrier);
     // zooming in keeps what is drawn until the full photo arrives
     const small = thumbnail(entry.imgid);
@@ -41,7 +47,6 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
       if (small && small.width > 0 && small.height > 0) draw(small, false); else cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
     }
     setState("loading");
-    const size = full ? 0 : Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1));
     void (async () => {
       try {
         const kind = fileKind(entry.filename);

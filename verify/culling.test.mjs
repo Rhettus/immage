@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cullingKey, pickCullingTarget, fallbackPhoto, fitLightbox, fitNoUpscale, keywordTargets, previewNeighbors, PreviewQueue } from '../app/src/culling.ts';
+import { cullingKey, pickCullingTarget, fallbackPhoto, fitLightbox, fitNoUpscale, keywordTargets, cullingReadAhead, PreviewQueue } from '../app/src/culling.ts';
 
 test('keyword selection wins over hover, including filtered-out selections', () => {
   const images = [{imgid: 1}, {imgid: 2}, {imgid: 3}];
@@ -153,19 +153,20 @@ test('pending edits are flushed and saved before their processed preview', async
   assert.equal(owner.unsaved, false);
 });
 
-test('preview read-ahead honors count, direction, behind toggle and boundaries', () => {
+test('culling read-ahead: nearest first in the direction of travel, then the next set, then behind', () => {
   const images = Array.from({length:7}, (_, i) => ({imgid:i+1}));
-  const ids = (at, dir, count, both) => previewNeighbors(images, at, dir, count, both).map(i => i.imgid);
-  for (const both of [false,true]) assert.deepEqual(ids(4,1,0,both), []);
-  for (let count=1; count<=3; count++) {
-    assert.deepEqual(ids(4,1,count,false), [5,6,7].slice(0,count));
-    assert.deepEqual(ids(4,-1,count,false), [3,2,1].slice(0,count));
-    assert.deepEqual(ids(4,-1,count,true), [...[3,2,1].slice(0,count), ...[5,6,7].slice(0,count)]);
-  }
-  assert.deepEqual(ids(1,-1,3,true), [2,3,4]);
-  assert.deepEqual(ids(7,1,3,false), []);
-  assert.deepEqual(ids(99,1,3,true), []);
-  assert.deepEqual(previewNeighbors([{imgid:1},{imgid:2,remote:{}}],1,1,3,true), []);
+  const ids = (at, dir, o, after = []) => {
+    const r = cullingReadAhead(images, at, dir, after, o);
+    return { memory: r.memory.map(i => i.imgid), disk: r.disk.map(i => i.imgid) };
+  };
+  assert.deepEqual(ids(4, 1, {memory:2, behind:0, disk:2}), { memory:[5,6], disk:[7] });
+  assert.deepEqual(ids(4, -1, {memory:1, behind:1, disk:5}), { memory:[3,5], disk:[2,1] });
+  assert.deepEqual(ids(4, 1, {memory:0, behind:0, disk:0}), { memory:[], disk:[] });
+  // the walk is one set: the next set's photos follow its end, none twice, none from a server
+  const next = [{imgid:20}, {imgid:6}, {imgid:21, remote:{}}, {imgid:22}];
+  assert.deepEqual(ids(5, 1, {memory:3, behind:1, disk:9}, next), { memory:[6,7,20,4], disk:[22] });
+  assert.deepEqual(ids(99, 1, {memory:3, behind:1, disk:9}, next), { memory:[], disk:[] });
+  assert.deepEqual(cullingReadAhead([{imgid:1},{imgid:2,remote:{}}], 1, 1, [], {memory:3, behind:3, disk:3}), { memory:[], disk:[] });
 });
 
 test('lightbox rating, color and rejection keys match the regular photo shortcuts', () => {
@@ -244,7 +245,7 @@ const loaderStart = component.indexOf('    const cameraPreviewFor = (entry:');
 const loaderEnd = component.indexOf('    const show = async', loaderStart);
 const loaderSource = transformSync('loader.ts', component.slice(loaderStart, loaderEnd)).code;
 const makeLoader = env => new Function('env', `with(env) { ${loaderSource}; return load; }`)({
-  activeEditorId: undefined, pendingPreviews: {current: new Map()}, cameraFit: false,
+  activeEditorId: undefined, pendingPreviews: {current: new Map()}, cameraFit: false, keep: {current: new Set()},
   revisionOf: undefined, refreshPending: undefined,
   fileKind: filename => filename?.endsWith('.ORF') ? 'RAW' : 'JPEG', ...env,
 });
@@ -315,8 +316,14 @@ test('preview memory cache reuses pixels, bounds ownership and separates virtual
   for (let imgid=2;imgid<=10;imgid++) await load({imgid,path:'raw',version:0},800);
   assert.equal(env.previews.current.size,8);
   assert.equal(closes,2);
+  // the photo shown and those read ahead for it are never the ones evicted
+  const held = [...env.previews.current.keys()][0];
+  const keepEnv = {...env, keep:{current:new Set([held])}};
+  await makeLoader(keepEnv)({imgid:11,path:'raw',version:0},800);
+  assert.ok(env.previews.current.has(held));
+  assert.equal(env.previews.current.size,8);
   await load({imgid:10,path:'raw',version:1},800);
-  assert.equal(reads,11,'changed version needs fresh pixels');
+  assert.equal(reads,12,'changed version needs fresh pixels');
   const before=env.previews.current.size;
   const detail=await load({imgid:10,path:'raw',version:1},0);
   assert.equal(env.previews.current.size,before,'native detail is not retained');
@@ -359,7 +366,7 @@ test('closing lightbox disposes late preview results instead of retaining them',
 });
 
 test('cached foreground draws immediately even while native speculative work is busy', async () => {
-  const start=component.indexOf('    const show = async');
+  const start=component.indexOf('    const ahead = () =>');
   const end=component.indexOf('    void show().catch', start);
   const source=transformSync('show.ts',component.slice(start,end)).code;
   const pixels={}; const calls=[];
@@ -369,7 +376,7 @@ test('cached foreground draws immediately even while native speculative work is 
     previews:{current:new Map([['second',pixels]])},stale:false,detailed:false,
     q:{enqueue(){throw Error('cached foreground must bypass native queue');}},
     draw:b=>calls.push(b),setDetail(){},setBusy(){},
-    loadReadAhead:()=>({count:1,both:false}),previewNeighbors,
+    kept:false,keep:{current:new Set()},warmAhead(){},aheadOf:()=>({memory:[next],disk:[]}),
     setTimeout:(_run,delay)=>{calls.push(delay); return 123;},timer:undefined};
   await new Function('env',`with(env) { ${source}; return show(); }`)(env);
   assert.deepEqual(calls,[pixels,0]);

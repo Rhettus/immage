@@ -218,6 +218,14 @@ export async function fetchCachedThumb(entry: ImageEntry, size: number, preferSo
   return buf.byteLength ? createImageBitmap(new Blob([buf], { type: "image/jpeg" })) : null;
 }
 
+// puts a preview in the disk cache without bringing its pixels to the page: nothing when one is there, else a
+// render at background priority, which waits behind every thumbnail someone is looking at (culling's read-ahead)
+export async function warmThumb(entry: ImageEntry, size: number, preferSource: boolean, cameraPreview: boolean, editedPreview: boolean): Promise<void> {
+  const hit = await commands.thumbCached(entry.path, entry.version ?? 0, size, preferSource, cameraPreview, editedPreview);
+  if (hit.byteLength) return;
+  await commands.thumb(entry.imgid, size, entry.path, entry.version ?? 0, false, false, { preferSource, cameraPreview, editedPreview, cacheOnly: true }, true);
+}
+
 // an unedited original in a morfPhoto folder: the server's thumbnail is
 // the one to show, and asking for it reads nothing on the share, where the
 // disk cache's check (fetchCachedThumb) looks at the file and the engine

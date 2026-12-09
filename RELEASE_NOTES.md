@@ -48,6 +48,8 @@ Performance
 
 - Marking many photos as imported finishes at once, without rereading the
   files.
+- The culling preview prepares the next photos further ahead, into the next
+  set during an Auto Cull review, so sharp previews appear without waiting.
 
 Bug fixes
 
