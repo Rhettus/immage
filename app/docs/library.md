@@ -1391,8 +1391,8 @@ setting the photo's Reject flag; **P** still sets the photo's Pick flag.
 lightbox and that choice is remembered. On a photo of a set, Compare shows two
 panes with one zoom and one scroll position, zoomed as in the plain lightbox:
 **Z** or a click switches between Fit and 100% (a click keeps the point under the
-pointer), the wheel and the zoom bar zoom both panes, and holding **Space** while
-dragging pans them together. The zoom stays as you move between photos, so the
+pointer), the wheel and the zoom bar zoom both panes, and dragging pans them
+together. The zoom stays as you move between photos, so the
 same detail is compared. On the
 left the set's best, tagged "Best of set", on the right the photo you are on,
 tagged "Suggested reject - 2 of 4" or "Keep". On the best itself, the right pane
@@ -1519,8 +1519,8 @@ photo or press **Z** to toggle Fit and **100%** detail. The centered bottom zoom
 works like the editor’s. Fit is in the middle, with smaller sizes to the left
 and up to **400%** to the right. Double-click the zoom control to toggle Fit
 and **100%**.
-Hold **Space** and drag to pan while zoomed; releasing a Space-drag does not
-toggle zoom. Embedded detail is limited to the camera preview's native
+Drag to pan while zoomed (holding **Space** works too); a drag does not toggle
+zoom, only a click without moving does. Embedded detail is limited to the camera preview's native
 resolution. Double-click opens the displayed photo in the editor.
 
 The tag icon opens **Keywords** (also available with **K**), and the sliders

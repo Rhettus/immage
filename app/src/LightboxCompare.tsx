@@ -8,7 +8,7 @@
 // else a render at the pane's size) and, zoomed in, the photo at full resolution.
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { wheelZoom } from "./culling";
+import { PAN_SLOP, wheelZoom } from "./culling";
 import type { CullDecision } from "./commands";
 import { badgeOf, decisionKey } from "./cullModel";
 import { paneSize, type CompareView, type Size } from "./cullLightbox";
@@ -147,7 +147,7 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
   return <figure className="lbc-pane">
     <figcaption className={`lbc-tag ${tone}`}>{tag}</figcaption>
     <div className="lbc-view" ref={(el) => { box.current = el; register(el, () => sizeRef.current); }} onScroll={(e) => onScroll(e.currentTarget)}
-         style={{ cursor: zoomed && space.held ? (panning ? "grabbing" : "grab") : zoomed ? "zoom-out" : "zoom-in" }}
+         style={{ cursor: zoomed ? (panning ? "grabbing" : "grab") : "zoom-in" }}
          onClick={(e) => {
            if (panned.current || space.current.current) { panned.current = false; return; }
            if (e.detail !== 1 || !sizeRef.current) return;
@@ -155,11 +155,17 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
          }}
          onPointerDown={(e) => {
            panned.current = false;
-           if (!zoomed || !space.current.current || e.button !== 0) return;
-           panned.current = true; setPanning(true);
+           // a drag pans the zoomed photo; a press that hardly moves stays a click, which zooms
+           if (!zoomed || e.button !== 0) return;
            const el = e.currentTarget; el.setPointerCapture(e.pointerId);
            const x = e.clientX, y = e.clientY, left = el.scrollLeft, top = el.scrollTop;
-           const move = (ev: PointerEvent) => { el.scrollLeft = left + x - ev.clientX; el.scrollTop = top + y - ev.clientY; };
+           const move = (ev: PointerEvent) => {
+             if (!panned.current) {
+               if (!space.current.current && Math.hypot(ev.clientX - x, ev.clientY - y) < PAN_SLOP) return;
+               panned.current = true; setPanning(true);
+             }
+             el.scrollLeft = left + x - ev.clientX; el.scrollTop = top + y - ev.clientY;
+           };
            const end = () => { setPanning(false); el.removeEventListener("pointermove", move); el.removeEventListener("lostpointercapture", end); };
            el.addEventListener("pointermove", move); el.addEventListener("lostpointercapture", end);
          }}>

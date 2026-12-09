@@ -15,7 +15,7 @@ import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits
 import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
 import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
-import { cullingKey, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
+import { PAN_SLOP, cullingKey, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
 import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
@@ -610,7 +610,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         {video ? <div ref={viewport} className="culling-video-viewport">
           <CullingVideo key={current.imgid} entry={current} suspended={targets.length > 0} />
         </div> : <div ref={viewport} style={{ flex: 1, overflow: "auto", minHeight: 0,
-          cursor: remotePhoto ? "default" : detailed && spaceHeld ? (panning ? "grabbing" : "grab") : detailed ? "zoom-out" : "zoom-in" }}
+          cursor: remotePhoto ? "default" : detailed ? (panning ? "grabbing" : "grab") : "zoom-in" }}
           onClick={e => {
             if (remotePhoto) return;
             if (panClick.current || space.current) { panClick.current = false; return; }
@@ -628,11 +628,17 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           onDoubleClick={() => { if (!panClick.current && !space.current) onEdit(current); }}
           onPointerDown={e => {
             panClick.current = false;
-            if (!detailed || !space.current || e.button !== 0) return;
-            panClick.current = true; setPanning(true);
+            // a drag pans the zoomed photo; a press that hardly moves stays a click, which zooms
+            if (!detailed || e.button !== 0) return;
             const el = e.currentTarget; el.setPointerCapture(e.pointerId);
             const x = e.clientX, y = e.clientY, left = el.scrollLeft, top = el.scrollTop;
-            const move = (event: PointerEvent) => { el.scrollLeft = left + x - event.clientX; el.scrollTop = top + y - event.clientY; };
+            const move = (event: PointerEvent) => {
+              if (!panClick.current) {
+                if (!space.current && Math.hypot(event.clientX - x, event.clientY - y) < PAN_SLOP) return;
+                panClick.current = true; setPanning(true);
+              }
+              el.scrollLeft = left + x - event.clientX; el.scrollTop = top + y - event.clientY;
+            };
             const end = () => { setPanning(false); el.removeEventListener("pointermove", move); el.removeEventListener("lostpointercapture", end); };
             el.addEventListener("pointermove", move); el.addEventListener("lostpointercapture", end);
           }}>

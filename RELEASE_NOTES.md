@@ -37,7 +37,8 @@ Improvements
 - **Film Simulation:** Check for and install newer film and paper data.
 - **Slow slider drag:** Optionally right-click and drag a slider to fine-tune
   it.
-- **Culling preview:** The preview fills more of the window.
+- **Culling preview:** The preview fills more of the window, and a zoomed
+  photo pans with a plain drag; a click still zooms.
 
 Performance
 

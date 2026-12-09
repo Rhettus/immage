@@ -39,6 +39,9 @@ export function fitLightbox(windowWidth: number, windowHeight: number) {
   };
 }
 
+// how far, in CSS pixels, a press on a zoomed lightbox photo moves before it is a pan rather than a click
+export const PAN_SLOP = 4;
+
 // Keep the lightbox's relative zoom multiplier in step with the editor. Null
 // means the wheel returned to Fit; 1 is 100% and 4 is the maximum detail.
 export function wheelZoom(from: number, deltaY: number, ctrlKey: boolean, fitScale: number): number | null {
