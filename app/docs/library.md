@@ -1072,6 +1072,9 @@ Auto Cull measures the photos in the grid and proposes which to keep and
 which to reject. It changes nothing until you apply the result, and you can
 undo it.
 
+![Auto Cull's result on a burst, arranged by set, with the Culling card open](images/auto-cull.png)
+<!-- screenshot: Auto Cull run on a burst, the grid arranged by set with keep and reject badges, the Culling card open -->
+
 **Start it.** Open **Culling** above Find. Its **Blur detection**,
 **Duplicate detection**, and **Highlights** options are shown right in the card;
 there is no dialog. **Photo > Auto Cull…** opens the Culling card. You can also
