@@ -87,10 +87,11 @@ export async function negativeRoll(t) {
   await openNegative(t);
   await until(() => t.driver.observe(() => !!document.querySelector('.negative .step')), 'negative steps');
 
-  // the film border strip, in the uncropped frame
+  // the film's outer edge, outside the sprocket holes, in the uncropped frame:
+  // the strip between the holes and the picture is too thin to miss their edges
   await openStep(t, '.negative', 'border');
   await textButton(t, '.negative', 'Pick Film Border');
-  const frame = await dragBox(t, [.35, .176, .65, .184]);
+  const frame = await dragBox(t, [.40, .075, .60, .095]);
   await until(() => t.driver.observe(converted), 'negative converted', 120000);
   await settledPhoto(t, p => p.hash !== baseline.hash);
   await t.evidence('border-picked');
