@@ -14,7 +14,7 @@ registerHooks({
     return next(spec, ctx);
   },
 });
-const { compareView, nearestKept, rejectStep, parseLightboxView } = await import('../app/src/cullLightbox.ts');
+const { compareView, nearestKept, paneSize, rejectStep, parseLightboxView } = await import('../app/src/cullLightbox.ts');
 const { decisionKey } = await import('../app/src/cullModel.ts');
 
 const d = (path, o = {}) => ({ path, version: 0, status: 'keep', group: null, best: false, reason: 'unique', ...o });
@@ -76,4 +76,19 @@ test('a single keeper or a photo without a decision has no Compare view', () => 
 
 test('the remembered view defaults to Single', () => {
   assert.deepEqual([parseLightboxView(null), parseLightboxView('single'), parseLightboxView('x')], ['compare', 'single', 'compare']);
+});
+
+test('paneSize keeps portrait and cropped bitmap aspect ratios even when library dimensions are unrotated landscape', () => {
+  // Portrait photo whose library entry reports unrotated 6000x4000 sensor dimensions
+  assert.deepEqual(paneSize({ width: 400, height: 600 }, { w: 6000, h: 4000 }, false), { w: 4000, h: 6000 });
+  // Landscape photo matches directly
+  assert.deepEqual(paneSize({ width: 600, height: 400 }, { w: 6000, h: 4000 }, false), { w: 6000, h: 4000 });
+  // Full-resolution bitmap is always trusted directly (portrait or cropped)
+  assert.deepEqual(paneSize({ width: 4000, height: 6000 }, { w: 6000, h: 4000 }, true), { w: 4000, h: 6000 });
+  assert.deepEqual(paneSize({ width: 2400, height: 2400 }, { w: 6000, h: 4000 }, true), { w: 2400, h: 2400 });
+  // Cropped preview preserves the bitmap's exact aspect ratio
+  assert.deepEqual(paneSize({ width: 500, height: 500 }, { w: 6000, h: 4000 }, false), { w: 6000, h: 6000 });
+  // Unknown or smaller library dimensions fall back to the bitmap
+  assert.deepEqual(paneSize({ width: 400, height: 600 }, null, false), { w: 400, h: 600 });
+  assert.deepEqual(paneSize({ width: 600, height: 800 }, { w: 800, h: 600 }, false), { w: 600, h: 800 });
 });

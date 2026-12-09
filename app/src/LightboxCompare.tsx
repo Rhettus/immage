@@ -11,17 +11,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { wheelZoom } from "./culling";
 import type { CullDecision } from "./commands";
 import { badgeOf, decisionKey } from "./cullModel";
-import type { CompareView } from "./cullLightbox";
+import { paneSize, type CompareView, type Size } from "./cullLightbox";
 import { CullOverlay } from "./CullInspector";
 import { fetchCachedThumb, fetchThumb, fileKind, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 
-type Size = { w: number; h: number };
 // where a zoom change keeps still: a point of the photo (fractions) under a point of the pane (px); null keeps the centre
 export type ZoomAnchor = { ix: number; iy: number; sx: number; sy: number } | null;
 
 // a photo's preview drawn on `canvas`: the pane's size at Fit, full resolution zoomed in. `onSize` gets the
-// photo's own pixel size (the library's, else the full-resolution bitmap's, else the preview's)
+// photo's pixel size in the bitmap's orientation (scaled to the library's long edge for previews, exact at full res)
 function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement | null>, canvas: React.RefObject<HTMLCanvasElement | null>,
                  full: boolean, thumbnail: (id: number) => ImageBitmap | undefined, prepare: (id: number) => Promise<void>,
                  onSize: (s: Size) => void) {
@@ -31,15 +30,15 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
     if (!entry || !el || !cv) { setState("idle"); return; }
     let stale = false;
     const known = entry.width > 0 && entry.height > 0 ? { w: entry.width, h: entry.height } : null;
-    const draw = (b: ImageBitmap) => {
+    const draw = (b: ImageBitmap, isFull: boolean) => {
       cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0);
-      onSize(known ?? { w: b.width, h: b.height });
+      onSize(paneSize(b, known, isFull));
     };
     // paint at once from the grid's thumbnail (the shown size is the photo's, so a small bitmap is only blurrier);
     // zooming in keeps what is drawn until the full photo arrives
     const small = thumbnail(entry.imgid);
     if (!full) {
-      if (small && small.width > 0 && small.height > 0) draw(small); else cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
+      if (small && small.width > 0 && small.height > 0) draw(small, false); else cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
     }
     setState("loading");
     const size = full ? 0 : Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1));
@@ -50,7 +49,7 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
         const bitmap = (await fetchCachedThumb(entry, size, preferSource, false, !full && entry.edited))
           ?? (await prepare(entry.imgid), await fetchThumb(entry.imgid, size, entry, false, true, preferSource, false, !full && entry.edited));
         if (stale) { bitmap.close(); return; }
-        draw(bitmap); bitmap.close(); setState("idle");
+        draw(bitmap, full); bitmap.close(); setState("idle");
       } catch { if (!stale) setState("failed"); }
     })();
     return () => { stale = true; };

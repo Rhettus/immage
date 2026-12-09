@@ -7,7 +7,23 @@ import type { CullDecision } from "./commands";
 import { decisionKey, exifSeconds } from "./cullModel";
 
 export type Pic = { imgid: number; path: string; version?: number; exif?: { datetime?: string; file_datetime?: string } };
+export type Size = { w: number; h: number };
 export type LightboxView = "single" | "compare";
+
+// The photo's pixel size in the drawn bitmap's orientation and crop. Library dimensions
+// (`entry.width`/`entry.height`) can be unrotated sensor dimensions (e.g. 6000x4000 for a
+// portrait photo) or pre-crop dimensions, while the bitmap is already oriented and cropped.
+// At full resolution the bitmap's own size is exact; for a smaller preview, scale the
+// bitmap's aspect ratio to the library's long edge so Fit and zoom % reflect full pixels
+// without stretching the canvas.
+export function paneSize(bitmap: { width: number; height: number }, known: Size | null, full: boolean): Size {
+  const bw = bitmap.width, bh = bitmap.height;
+  if (full || !known || known.w <= 0 || known.h <= 0 || bw <= 0 || bh <= 0) return { w: bw, h: bh };
+  const longEdge = Math.max(known.w, known.h), bLong = Math.max(bw, bh);
+  if (bLong >= longEdge) return { w: bw, h: bh };
+  const scale = longEdge / bLong;
+  return { w: Math.round(bw * scale), h: Math.round(bh * scale) };
+}
 export const LIGHTBOX_VIEW_KEY = "immage.cull.lightboxView";
 // Compare unless Single was chosen
 export const parseLightboxView = (raw: string | null | undefined): LightboxView => raw === "single" ? "single" : "compare";

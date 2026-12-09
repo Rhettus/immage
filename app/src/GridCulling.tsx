@@ -9,7 +9,7 @@ import { CullOverlay, CullSide, overrideDecision } from "./CullInspector";
 import type { LightboxScope } from "./cullModel";
 import { cullState, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
 import { LightboxCompare } from "./LightboxCompare";
-import { compareView, LIGHTBOX_VIEW_KEY, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
+import { compareView, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
 import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
 import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
 import type { CullDecision } from "./commands";
@@ -123,14 +123,17 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const fitted = fitLightbox(windowSize.width, windowSize.height);
   const zoomShow = useRef<(scale: number, isFit: boolean) => void>(() => {});
   const compareFit = useRef<() => number>(() => 1);
+  const fullSize = () => {
+    const known = current && current.width > 0 && current.height > 0 ? { w: current.width, h: current.height } : null;
+    return paneSize(paintSize, known, detail);
+  };
   const fitScale = () => {
     if (compareOn) return compareFit.current();
     const box = viewport.current;
     if (!box || !current) return 1;
     const dpr = window.devicePixelRatio || 1;
-    const width = (detail ? paintSize.width : current.width || paintSize.width) / dpr;
-    const height = (detail ? paintSize.height : current.height || paintSize.height) / dpr;
-    return Math.min(box.clientWidth / Math.max(1, width), box.clientHeight / Math.max(1, height));
+    const s = fullSize();
+    return Math.min(box.clientWidth / Math.max(1, s.w / dpr), box.clientHeight / Math.max(1, s.h / dpr));
   };
   useLayoutEffect(() => {
     zoomShow.current(zoom ?? fitScale(), zoom === null);
@@ -345,8 +348,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   }, [photo]);
   // Retarget the active animation when better pixels arrive; do not restart it
   // from the current rectangle. That restart made previews visibly bounce.
-  const targetWidth = detailed ? (detail ? paintSize.width : current?.width || paintSize.width) / devicePixelRatio * zoom! : paintSize.width;
-  const targetHeight = detailed ? (detail ? paintSize.height : current?.height || paintSize.height) / devicePixelRatio * zoom! : paintSize.height;
+  const oriented = fullSize();
+  const targetWidth = detailed ? oriented.w / devicePixelRatio * zoom! : paintSize.width;
+  const targetHeight = detailed ? oriented.h / devicePixelRatio * zoom! : paintSize.height;
   const box = viewport.current;
   const factor = detailed ? 1 : box
     ? Math.min(box.clientWidth / Math.max(1, targetWidth), box.clientHeight / Math.max(1, targetHeight)) : 1;
@@ -355,8 +359,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   useEffect(() => {
     const image = canvas.current, viewportBox = viewport.current;
     if (!image || !viewportBox || !current) return;
-    const w = detailed ? (detail ? paintSize.width : current.width || paintSize.width) / devicePixelRatio * zoom! : paintSize.width;
-    const h = detailed ? (detail ? paintSize.height : current.height || paintSize.height) / devicePixelRatio * zoom! : paintSize.height;
+    const s = fullSize();
+    const w = detailed ? s.w / devicePixelRatio * zoom! : paintSize.width;
+    const h = detailed ? s.h / devicePixelRatio * zoom! : paintSize.height;
     const scale = detailed ? 1 : Math.min(viewportBox.clientWidth / Math.max(1, w),
       viewportBox.clientHeight / Math.max(1, h));
     targetSize.current = { width: Math.max(1, w * scale), height: Math.max(1, h * scale) };
