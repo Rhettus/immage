@@ -2,9 +2,9 @@
 // Copyright (C) 2026 the Immage authors
 
 // Auto Cull's options, drawn inside the Culling card (CullingPanel.tsx) as the bodies of its
-// Blur detection and Duplicate detection sections. Every field is always here and a field
-// that does not apply is disabled, so a section never changes size. Run starts the analysis
-// (App.tsx runCullFor), which goes on in the activity line (background.ts runCull).
+// Blur detection and Duplicate detection sections, with the run summary shown when both are
+// folded. The card's one Run starts the analysis (App.tsx runCullFor), which goes on in the
+// activity line (background.ts runCull).
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { CullDefaults, CullAsk } from "./cullModel";
@@ -12,12 +12,8 @@ import { BLUR_NAMES, clipExtra, clipHintKey, DEFAULT_SETTINGS, effectiveTier, TI
 import { formatNumber, t } from "./i18n";
 
 export type OptionsProps = {
-  idp: string;                         // the section's id prefix, so the two sections' ids differ
+  idp: string;                         // the section's id prefix, so ids differ
   v: CullDefaults; set: (p: Partial<CullDefaults>) => void;
-  ask: CullAsk | null;                 // the scope, as last read (null: not read yet)
-  include: boolean; onInclude: (on: boolean) => void;   // the other section's Include box
-  carry: boolean; keepMine: boolean; onKeepMine: (on: boolean) => void;
-  canRun: boolean; why?: string; onRun: () => void;
 };
 
 // the "?" after an option's label: its longer explanation, on hover and on keyboard focus. The text is also
@@ -69,7 +65,7 @@ const Labeled = ({ children, help }: { children: ReactNode; help?: ReactNode }) 
   <span className="cull-label-line">{children}{help}</span>;
 
 // how many photos, in what; the RAW+JPEG pairs counted as one are in a tip
-function ScopeLine({ idp, ask }: { idp: string; ask: CullAsk | null }) {
+export function ScopeLine({ idp, ask }: { idp: string; ask: CullAsk | null }) {
   if (!ask) return <p className="cull-scope">{"\u00a0"}</p>;
   const n = ask.items.length;
   const text = t(ask.selected ? "cull.options.scopeSelection" : "cull.options.scopeFolder", { n, count: formatNumber(n), name: ask.label });
@@ -77,43 +73,30 @@ function ScopeLine({ idp, ask }: { idp: string; ask: CullAsk | null }) {
     {ask.pairs > 0 && <CullHelp id={`${idp}-pairs-hint`} label={text}>{t("cull.dialog.pairs", { count: formatNumber(ask.pairs), n: ask.pairs })}</CullHelp>}</p>;
 }
 
-const Highlights = ({ idp, v, set }: Pick<OptionsProps, "idp" | "v" | "set">) =>
+export const Highlights = ({ idp, v, set }: OptionsProps) =>
   <Slider id={`${idp}-highlights`} label={t("cull.dialog.highlights")} min={0} max={100} value={v.highlightPercent}
-          shown={`${v.highlightPercent}%`} help={t("cull.dialog.highlightsHelp")} low={t("cull.dialog.highlightsLow")} high={t("cull.dialog.highlightsHigh")}
+          shown={`${v.highlightPercent}%`} help={t("cull.dialog.highlightsHelp")}
           onChange={(n) => set({ highlightPercent: n })} onReset={() => set({ highlightPercent: DEFAULT_SETTINGS.highlightPercent })} />;
 
-function Foot({ idp, ask, includeLabel, include, onInclude, carry, keepMine, onKeepMine, canRun, why, onRun }: OptionsProps & { includeLabel: string }) {
-  return <>
-    <label className="cull-check"><input type="checkbox" checked={include} onChange={(e) => onInclude(e.target.checked)} />
-      <span><span className="cull-check-name">{includeLabel}</span></span></label>
-    {carry && <label className="cull-check"><input type="checkbox" checked={keepMine} onChange={(e) => onKeepMine(e.target.checked)} />
-      <span><Labeled help={<CullHelp id={`${idp}-carry-hint`} label={t("cull.carry.option")}>{t("cull.carry.optionHint")}</CullHelp>}>
-        <span className="cull-check-name">{t("cull.carry.option")}</span></Labeled></span></label>}
-    <button type="button" className="btn primary cull-go" disabled={!canRun || !ask || ask.items.length === 0}
-            title={canRun ? undefined : why} onClick={onRun}>{t("cull.dialog.run")}</button>
-  </>;
-}
-
-export function BlurOptions(p: OptionsProps) {
-  const { idp, v, set, ask } = p;
+export function BlurOptions({ idp, v, set }: OptionsProps) {
   return <div className="cull-options">
-    <ScopeLine idp={idp} ask={ask} />
     <StepSlider id={`${idp}-blur`} label={t("cull.options.strictness")} prefix="cull.blur" names={BLUR_NAMES}
                 step={stepIndex(v.blurStep)} onChange={(i) => set({ blurStep: stepValue(i) })}
                 onReset={() => set({ blurStep: DEFAULT_SETTINGS.blurStep })} />
-    <Highlights idp={idp} v={v} set={set} />
-    <Foot {...p} includeLabel={t("cull.options.includeDuplicates")} />
   </div>;
 }
 
 export function DuplicateOptions(p: OptionsProps & {
-  clipReady: boolean; clipMissing: number | null; onSetUpClip: () => void;
-  min: string; max: string; onMin: (s: string) => void; onMax: (s: string) => void;
+  ask: CullAsk | null; clipReady: boolean; clipMissing: number | null; onSetUpClip: () => void;
 }) {
-  const { idp, v, set, ask, clipReady, clipMissing, onSetUpClip, min, max, onMin, onMax } = p;
+  const { idp, v, set, ask, clipReady, clipMissing, onSetUpClip } = p;
   const count = ask?.items.length ?? 0;
   const tier = effectiveTier(v.similarityMode, clipReady);
   const extra = clipExtra(clipMissing ?? count);
+  // one tip for the three ways, each under its name
+  const hints = TIERS.map((k) => <span key={k} className="cull-help-line"><b>{t(`cull.tier.${k}`)}</b>{" "}
+    {t(k === "clip" ? clipHintKey(clipMissing) : `cull.tier.${k}Hint`,
+      { time: t(`cull.tier.time.${extra.unit}`, { n: extra.n }), n: formatNumber(count), missing: formatNumber(clipMissing ?? count) })}</span>);
   // arrows move through the list; a blocked option takes focus (so its reason is reachable) but is not chosen
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
@@ -127,26 +110,21 @@ export function DuplicateOptions(p: OptionsProps & {
     if (next.getAttribute("aria-disabled") !== "true") next.click();
   };
   return <div className="cull-options">
-    <ScopeLine idp={idp} ask={ask} />
-    <div className="cull-field" role="radiogroup" aria-labelledby={`${idp}-tier-label`} onKeyDown={keys}>
-      <span id={`${idp}-tier-label`} className="cull-label">{t("cull.dialog.tier")}</span>
-      {TIERS.map((k) => {
-        const blocked = k === "clip" && !clipReady;
-        const hint = t(k === "clip" ? clipHintKey(clipMissing) : `cull.tier.${k}Hint`,
-          { time: t(`cull.tier.time.${extra.unit}`, { n: extra.n }), n: formatNumber(count), missing: formatNumber(clipMissing ?? count) });
-        return <div key={k} className={`cull-radio${blocked ? " blocked" : ""}`}>
-          <button type="button" role="radio" aria-checked={tier === k} aria-disabled={blocked ? true : undefined}
-                  aria-describedby={`${idp}-tier-${k}-hint`} tabIndex={tier === k ? 0 : -1}
-                  className={tier === k ? "on" : ""} onClick={() => { if (!blocked) set({ similarityMode: k }); }}>
-            <i aria-hidden="true" /><span><span className="cull-check-name">{t(`cull.tier.${k}`)}</span></span>
-          </button>
-          <CullHelp id={`${idp}-tier-${k}-hint`} label={t(`cull.tier.${k}`)}>{hint}</CullHelp>
-          {blocked && <>
-            <button type="button" className="btn small cull-radio-setup" onClick={onSetUpClip}>{t("cull.tier.setUp")}</button>
-            <span className="cull-tip" role="tooltip">{t("cull.tier.needModel")}</span>
-          </>}
-        </div>;
-      })}
+    <div className="cull-field">
+      <Labeled help={<CullHelp id={`${idp}-tier-hint`} label={t("cull.dialog.tier")}>{hints}</CullHelp>}>
+        <span id={`${idp}-tier-label`} className="cull-label">{t("cull.dialog.tier")}</span></Labeled>
+      <div className="segmented cull-tier" role="radiogroup" aria-labelledby={`${idp}-tier-label`} onKeyDown={keys}>
+        {TIERS.map((k) => {
+          const blocked = k === "clip" && !clipReady;
+          return <button key={k} type="button" role="radio" data-tier={k} aria-checked={tier === k} aria-disabled={blocked ? true : undefined}
+                         aria-describedby={blocked ? `${idp}-tier-need` : undefined} tabIndex={tier === k ? 0 : -1}
+                         className={`${tier === k ? "active" : ""}${blocked ? " blocked" : ""}`}
+                         onClick={() => { if (!blocked) set({ similarityMode: k }); }}>{t(`cull.tier.${k}`)}</button>;
+        })}
+      </div>
+      {!clipReady && <p id={`${idp}-tier-need`} className="cull-note cull-tier-need">
+        <span>{t("cull.tier.needModel")}</span>
+        <button type="button" className="btn small cull-radio-setup" onClick={onSetUpClip}>{t("cull.tier.setUp")}</button></p>}
     </div>
     <div className="cull-field">
       <Labeled help={<CullHelp id={`${idp}-ratio-hint`} label={t("cull.dialog.ratio")}>{t(`cull.ratio.${v.duplicateRatio}Hint`)}</CullHelp>}>
@@ -159,28 +137,36 @@ export function DuplicateOptions(p: OptionsProps & {
     <StepSlider id={`${idp}-similarity`} label={t("cull.dialog.similarity")} prefix="cull.similarity" names={SIMILARITY_DISPLAY_NAMES}
                 step={flipStep(stepIndex(v.lookAlikeStep))} onChange={(i) => set({ lookAlikeStep: stepValue(flipStep(i)) })}
                 onReset={() => set({ lookAlikeStep: DEFAULT_SETTINGS.lookAlikeStep })} />
-    <div className="cull-field">
-      <Labeled help={<CullHelp id={`${idp}-rules-hint`} label={t("cull.dialog.rules")}>{t("cull.dialog.rulesHint")}</CullHelp>}>
-        <span className="cull-label">{t("cull.dialog.rules")}</span></Labeled>
-      <div className="cg-limit-row">
-        <label>{t("cull.limits.atLeast")}<input type="number" min={1} inputMode="numeric" value={min} placeholder={t("cull.limits.any")} onChange={(e) => onMin(e.target.value)} /></label>
-        <label>{t("cull.limits.atMost")}<input type="number" min={1} inputMode="numeric" value={max} placeholder={t("cull.limits.any")} onChange={(e) => onMax(e.target.value)} /></label>
-      </div>
-    </div>
-    <Highlights idp={idp} v={v} set={set} />
-    <Foot {...p} includeLabel={t("cull.options.includeBlur")} />
   </div>;
 }
 
-// a labelled slider with its value beside the label and what each end means under
-// it. Arrows step by one, Page Up and Down by more, Home and End go to the ends
+// what one run will do, shown while both sections are folded
+export function RunSummary({ v, ask, clipReady, carry }: { v: CullDefaults; ask: CullAsk | null; clipReady: boolean; carry: boolean }) {
+  const n = ask?.items.length ?? 0;
+  const heading = ask ? t(ask.selected ? "cull.summary.selection" : "cull.summary.folder", { n, count: formatNumber(n), name: ask.label }) : "\u00a0";
+  const tier = effectiveTier(v.similarityMode, clipReady);
+  const rows: [string, string][] = [
+    [t("cull.summary.blurry"), t("cull.summary.blurryValue", { strictness: t(`cull.blur.${BLUR_NAMES[stepIndex(v.blurStep)]}`) })],
+    [t("cull.summary.lookAlikes"), t("cull.summary.lookAlikesValue", { tier: t(`cull.tier.${tier}`),
+      similarity: t(`cull.similarity.${SIMILARITY_DISPLAY_NAMES[flipStep(stepIndex(v.lookAlikeStep))]}`), ratio: t(`cull.ratio.${v.duplicateRatio}`) })],
+    [t("cull.summary.highlights"), t("cull.summary.highlightsValue", { n: formatNumber(v.highlightPercent) })],
+  ];
+  if (carry) rows.push([t("cull.summary.edits"), t("cull.summary.editsValue")]);
+  return <div className="cull-runsum">
+    <p className="cull-runsum-head cull-label-line">{heading}
+      {ask && ask.pairs > 0 && <CullHelp id="cull-runsum-pairs-hint" label={heading}>{t("cull.dialog.pairs", { count: formatNumber(ask.pairs), n: ask.pairs })}</CullHelp>}</p>
+    <dl>{rows.map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{val}</dd></div>)}</dl>
+  </div>;
+}
+
+// a labelled slider with its value beside the label. Arrows step by one, Page Up and Down by more, Home and End go to the ends
 // (native range keys); a double-click puts the default back. A disabled one keeps
 // its place, so nothing in the card moves.
-export function Slider({ id, label, min, max, value, shown, text, low, high, help, disabled, onChange, onReset }: {
+export function Slider({ id, label, min, max, value, shown, text, help, disabled, onChange, onReset }: {
   id: string; label: string; min: number; max: number; value: number;
   shown: string;              // the readout
   text?: string;              // the value as a screen reader says it, when it is not the position
-  low: string; high: string; disabled?: boolean;
+  disabled?: boolean;
   help?: string;              // the longer text, in a tip disabled?: boolean;
   onChange: (n: number) => void; onReset: () => void;
 }) {
@@ -193,7 +179,6 @@ export function Slider({ id, label, min, max, value, shown, text, low, high, hel
     <input id={id} type="range" min={min} max={max} step={1} value={value} disabled={disabled}
            aria-valuetext={text ?? shown} aria-describedby={help ? `${id}-hint` : undefined}
            onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => { if (!disabled) onReset(); }} />
-    <div className="cull-slider-ends" aria-hidden="true"><span>{low}</span><span>{high}</span></div>
   </div>;
 }
 

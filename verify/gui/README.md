@@ -724,22 +724,22 @@ behavior; the GUI DNG case verifies the visible fallback thumbnail only.
 detection are disclosure section heads (`[data-cull-preset]`, not
 `.culling-action` rows) and the card header has a Reset button, disabled at start.
 `auto-cull` drives the Auto Cull UI in that card. The runner copies the fixture to
-`cull-sharp-01..03` and blurs it with ffmpeg (`gblur=sigma=12`) into
+`cull-sharp-01..03` and blurs it with ffmpeg (`gblur=sigma=12`, one copy flipped and one inverted so neither joins a set of look-alikes) into
 `cull-soft-01..02.jpg` (blocked when ffmpeg cannot read the fixture; use a JPEG,
 PNG or TIFF fixture then). The case turns Focus mode on and checks that the two
 sections follow it (Alt-click keeps both) and stay inside the card unclipped; that
-Very accurate is `aria-disabled` but focusable, its tooltip stays inside the window
-on hover and keyboard focus, and clicking it does not select it (the isolated
-profile has no CLIP model). It runs Blur detection alone and requires the blurred
-copies to be suggested rejects, opens one in the lightbox's Compare view (soft
+Very accurate is `aria-disabled` but focusable, the line under the tier control names
+the missing model with a Set up button, and clicking it does not select it (the isolated
+profile has no CLIP model). It uses the card's one Run (blur and duplicates together)
+and requires the blurred copies to be suggested rejects, opens one in the lightbox's Compare view (soft
 reject with the softest-area outline beside the nearest kept frame, both panes
 drawn), and checks that X and P change only the cull decision and never the
 library reject flag. Reset must ask first (changes exist), Escape cancels, and
-confirming clears the plan, the badges and the options. A Fast duplicate run
+confirming clears the plan, the badges and the options. A second Fast run
 must group the sharp copies into one set; Compare shows the best beside a
 suggested reject, B makes the opened photo best and Ctrl+Enter marks the set
 reviewed; a final Reset clears again. Detection waits up to 180 s per run.
-Not yet run live: `notes/gui-run-workspace.sh verify/gui/local.json culling-panel,auto-cull`.
+Passed live with culling-panel in run 2026-12-09T04-27-57.484Z_e4e80db9_156cd49f.
 
 `edited-culling-preview` checks the render-ahead of an edited RAW's culling
 preview. The feature is RAW-only, so the runner ignores the configured fixture

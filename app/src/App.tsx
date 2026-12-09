@@ -78,7 +78,7 @@ import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, 
 import { CullCard } from "./CullCard";
 import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type CullPreset, type Row } from "./cullModel";
 import { clearedSessions, cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
-import { carryOver, setLimitsAll, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
+import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
@@ -8459,7 +8459,7 @@ export default function App() {
     // the review card opens and the other two fold, as Focus mode folds a neighbor; each can be reopened
     setCullCardExpanded(true); setCullingExpanded(false); setFindPanelExpanded(false);
   };
-  const runCullFor = async (settings: CullSettings, keepMine: boolean, rules: { min: number | null; max: number | null } | null) => {
+  const runCullFor = async (settings: CullSettings, keepMine: boolean) => {
     // the selection may have changed since the options were shown
     const ask = await cullScope(pinnedFolder());
     if (!ask) { setCullAsk(null); return; }
@@ -8471,9 +8471,8 @@ export default function App() {
     void runCull(t("cull.job.title"), scopeOf(ask.label, ask.items, ask.key), settings, t("cull.stage.grouping"),
       (plan) => {
         showPlan(plan);
-        // the carried changes first, then the rules chosen before the run, for every set, as one change
-        const carried = keepMine && ask.carryFrom !== null ? carryOver(ask.carryFrom, plan.session.id) : Promise.resolve();
-        if (rules) void carried.then(() => setLimitsAll(rules.min, rules.max));
+        // the carried changes, when the folder's last cull had some
+        if (keepMine && ask.carryFrom !== null) void carryOver(ask.carryFrom, plan.session.id);
         showCullingRef.current();
         return { text: t("cull.job.done", { total: formatNumber(plan.session.totalCount), reject: formatNumber(plan.session.rejectCount) }), ok: true };
       }, t("cull.job.failed"), t("cull.job.stopped"));
@@ -8760,7 +8759,7 @@ export default function App() {
           ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); }, request: cullRequest,
           watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
-          onRun: (st, keep, rules) => { void runCullFor(st, keep, rules); },
+          onRun: (st, keep) => { void runCullFor(st, keep); },
         }} />
       {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={(alt) => toggleLibraryPanel("cullCard", alt)} onChanges={applyCullChanges}
         onClose={() => {

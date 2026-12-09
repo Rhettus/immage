@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeKey, runView, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
-  sectionSettings, DEFAULT_SETTINGS, canReset, optionsChanged, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
+  runSettings, DEFAULT_SETTINGS, canReset, optionsChanged, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
   setAll, arrowTarget, nextSet, spotOf, lightboxScopes, lightboxOrder, compareFrames, compareColumns, headerDetail, anchorAt, scrollFor, BAND_HEIGHT } from '../app/src/cullModel.ts';
@@ -136,15 +136,11 @@ test('stored defaults keep only valid values', () => {
   assert.deepEqual(parseDefaults(JSON.stringify({ rejectBlurry: false })).groupLookAlikes, true);
 });
 
-test('each section runs its own look, and the other only when included', () => {
+test('one run always rejects blurry photos and groups look-alikes', () => {
   const v = parseDefaults(null);
-  const blur = sectionSettings(v, 'blur', false), dup = sectionSettings(v, 'duplicates', false);
-  assert.deepEqual([blur.rejectBlurry, blur.groupLookAlikes], [true, false]);
-  assert.deepEqual([dup.rejectBlurry, dup.groupLookAlikes], [false, true]);
-  assert.deepEqual([sectionSettings(v, 'blur', true).groupLookAlikes, sectionSettings(v, 'duplicates', true).rejectBlurry], [true, true]);
+  const s = runSettings({ ...v, rejectBlurry: false, groupLookAlikes: false });
+  assert.deepEqual([s.rejectBlurry, s.groupLookAlikes, s.duplicateRatio], [true, true, 'moderate']);
   // the planner gets exactly its own settings, with no faces fields
-  const s = dup;
-  assert.deepEqual([s.rejectBlurry, s.groupLookAlikes, s.duplicateRatio], [false, true, 'moderate']);
   assert.deepEqual(Object.keys(s).sort(), ['blurStep', 'duplicateRatio', 'groupLookAlikes', 'highlightPercent', 'lookAlikeStep',
     'rejectBlurry', 'shootType', 'similarityMode']);
 });
@@ -723,12 +719,9 @@ test('the folded-rejects tile is a cell: it takes the next free slot, or a line 
 });
 
 test('Reset needs something to clear and no run going', () => {
-  const inc = { blur: false, duplicates: false };
-  assert.equal(optionsChanged(DEFAULT_SETTINGS, inc, '', ''), false);
-  assert.equal(optionsChanged({ ...DEFAULT_SETTINGS, shootType: 'wildlife' }, inc, '', ''), false);
-  assert.equal(optionsChanged({ ...DEFAULT_SETTINGS, blurStep: 1 }, inc, '', ''), true);
-  assert.equal(optionsChanged(DEFAULT_SETTINGS, { ...inc, blur: true }, '', ''), true);
-  assert.equal(optionsChanged(DEFAULT_SETTINGS, inc, ' ', '2'), true);
+  assert.equal(optionsChanged(DEFAULT_SETTINGS), false);
+  assert.equal(optionsChanged({ ...DEFAULT_SETTINGS, shootType: 'wildlife' }), false);
+  assert.equal(optionsChanged({ ...DEFAULT_SETTINGS, blurStep: 1 }), true);
   assert.equal(canReset(false, null, null, false), false);
   assert.equal(canReset(false, {}, null, false), true);
   assert.equal(canReset(false, null, { kind: 'done' }, false), true);

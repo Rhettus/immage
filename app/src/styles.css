@@ -3269,7 +3269,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   margin: 0 10px 6px; background: var(--inset); border-radius: var(--radius-ctl);
 }
 /* Keep the original card and slider contrast in the default Dark theme. */
-:root:is(:not([data-theme]), [data-theme="dark"]) :is(.adjust .subcard, .module-card) {
+:root:is(:not([data-theme]), [data-theme="dark"]) :is(.adjust .subcard, .module-card, .culling-card .cull-subcard) {
   --track: #3a3a3a; --inset: #303030;
 }
 .module-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; }
@@ -3680,12 +3680,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-note { margin: 0 0 2px; color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; }
 .cull-label { color: var(--text); font-size: var(--cull-fs); font-weight: 600; }
 .cull-hint { color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; }
-.cull-check { display: flex; align-items: flex-start; gap: 12px; min-height: 36px; padding: 6px 0; cursor: pointer; }
-.cull-check input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; }
-.cull-check > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.cull-check-name { color: var(--text); font-size: var(--cull-fs); font-weight: 600; }
-.cull-check-hint { color: var(--text-2); font-size: var(--fs-body); line-height: 1.5; }
-.cull-check:has(input:disabled) { cursor: default; }
 .cull-field { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 0; padding: 0; border: 0; min-inline-size: 0; }
 .cull-field .field, .cull-field select { width: 100%; flex: none; height: 36px; font-size: var(--cull-fs); }
 .cull-field .segmented:disabled, .cull-field .segmented button:disabled, .cull-field .field:disabled, .cull-field select:disabled { opacity: 0.4; }
@@ -3700,33 +3694,39 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-slider-value.cull-stack > span { text-align: right; }
 .cull-ticks { display: flex; justify-content: space-between; padding: 0 7px; margin-top: -4px; }
 .cull-ticks i { width: 1px; height: 6px; background: var(--text-3); }
-.cull-slider-ends { display: flex; justify-content: space-between; gap: 12px; color: var(--text-2); font-size: var(--fs-small); }
-.cull-slider:has(input:disabled) .cull-slider-head, .cull-slider:has(input:disabled) .cull-slider-ends, .cull-slider:has(input:disabled) .cull-ticks { opacity: 0.4; }
+.cull-slider:has(input:disabled) .cull-slider-head, .cull-slider:has(input:disabled) .cull-ticks { opacity: 0.4; }
 /* the options inside the Culling card: the Export dialog's section heads, the dialog's field styles at card width */
 .culling-card { --cull-fs: 14px; }
 .culling-card .export-section { margin: 0 14px; }
+/* each option section is a sub-card, like Advanced mode's module cards */
+.culling-card .cull-subcard { margin: 0 14px 8px; border-bottom: 0; background: var(--inset); border-radius: var(--radius-ctl); }
+.cull-subcard .export-section-head { padding: 8px 10px; }
+.cull-subcard .export-section-body { padding: 0 10px 12px; }
+.culling-panel > .cull-scope { margin: 0 14px 8px; }
+.cull-highlights { margin: 0 14px; }
+.cull-highlights .cull-field { margin-top: 8px; }
+.cull-help-line { display: block; }
+.cull-help-line + .cull-help-line { margin-top: 6px; }
+.cull-tier { align-self: stretch; padding: 4px; }
+.cull-tier button { flex: 1 1 0; min-height: 32px; padding: 0 6px; font-size: var(--fs-body); }
+.cull-tier button.blocked { opacity: 0.5; cursor: default; }
+.cull-tier button.blocked:hover { background: none; }
+.cull-tier-need { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.cull-runsum { margin: 12px 14px 0; padding: 10px; background: var(--inset); border-radius: var(--radius-ctl); }
+.cull-runsum-head { margin: 0 0 6px; color: var(--text); font-size: var(--cull-fs); font-weight: 600; }
+.cull-runsum dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: var(--fs-body); }
+.cull-runsum dl > div { display: contents; }
+.cull-runsum dt { color: var(--text-2); }
+.cull-runsum dd { margin: 0; min-width: 0; color: var(--text); }
 .cull-options { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
 .cull-options .cull-scope { margin: 0; color: var(--text); font-size: var(--cull-fs); }
 .cull-options .cull-field { margin-top: 14px; }
 .cull-ratio button { min-height: 32px; padding: 0 8px; font-size: var(--fs-body); }
-.cull-go { align-self: stretch; height: 36px; margin-top: 12px; padding-block: 0; font-size: var(--cull-fs); }
-.cull-radio { position: relative; display: flex; align-items: flex-start; gap: 8px; }
-.cull-radio > button[role="radio"] { flex: 1 1 auto; display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 6px 4px; border: 0; border-radius: var(--radius-ctl); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.cull-radio > button[role="radio"] > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.cull-radio > button[role="radio"] > i { flex: none; width: 14px; height: 14px; margin-top: 3px; border: 2px solid var(--text-3); border-radius: 50%; }
-.cull-radio > button[role="radio"].on > i { border-color: var(--accent); background: radial-gradient(var(--accent) 0 40%, transparent 45%); }
-.cull-radio > button[role="radio"]:hover { background: var(--hover); }
-.cull-radio > button[role="radio"]:focus-visible { outline: 2px solid var(--focus, #bfc2c4); outline-offset: 1px; }
-.cull-radio.blocked > button[role="radio"] { opacity: 0.55; cursor: default; }
-.cull-radio.blocked > button[role="radio"]:hover { background: none; }
-.cull-radio-setup { flex: none; margin-top: 6px; }
+.cull-go { display: block; inline-size: calc(100% - 28px); height: 36px; margin: 12px 14px 0; padding-block: 0; font-size: var(--cull-fs); }
+.cull-radio-setup { flex: none; }
 .cull-label-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cull-help { margin-block: 0; }
-.cull-radio > .cull-help { margin-top: 8px; }
-.cull-check .cull-label-line { align-items: center; }
 .pref-help-tip.cull-help-tip { max-width: min(260px, calc(100vw - 16px)); }
-.cull-tip { display: none; position: absolute; z-index: 10; inset-block-start: 100%; inset-inline: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel, #1c1c1e); color: var(--text); font-size: var(--fs-small); pointer-events: none; }
-.cull-radio.blocked:hover .cull-tip, .cull-radio.blocked:focus-within .cull-tip { display: block; }
 @media (max-width: 420px) {
   .cull-dialog .modal-head { padding: 18px 16px 12px; }
   .cull-dialog .modal-body { padding: 0 16px 8px; }

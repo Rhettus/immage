@@ -91,14 +91,13 @@ export function parseDefaults(raw: string | null | undefined): CullDefaults {
   return out;
 }
 
-// where Auto Cull is opened from: a section of the Culling card (one thing to look for) or the
-// menu and a folder's menu (both, with each section's Include box ticked)
+// where Auto Cull is opened from: which sections of the Culling card open (a run always looks for both)
 export type CullPreset = "blur" | "duplicates" | "both";
-// the two option sections of the Culling card; the one run looks for its own thing, and for the other when
-// its Include box is ticked
+// the two option sections of the Culling card (their fold state)
 export type CullSection = "blur" | "duplicates";
-export const sectionSettings = (v: CullDefaults, section: CullSection, include: boolean, clipReady = false): CullSettings =>
-  toSettings({ ...v, rejectBlurry: section === "blur" || include, groupLookAlikes: section === "duplicates" || include }, clipReady);
+// what one run sends: it always rejects blurry photos and groups look-alikes
+export const runSettings = (v: CullDefaults, clipReady = false): CullSettings =>
+  toSettings({ ...v, rejectBlurry: true, groupLookAlikes: true }, clipReady);
 
 // the photos a run would look at, as the card shows and sends them
 export type CullAsk = {
@@ -355,9 +354,8 @@ export function statusOf(running: boolean, plan: CullPlan | null): CardStatus {
 }
 
 // whether the panel's options differ from the defaults (Shoot type is not shown, so it is not compared)
-export const optionsChanged = (v: CullDefaults, include: Record<string, boolean>, min: string, max: string): boolean =>
-  (Object.keys(DEFAULT_SETTINGS) as (keyof CullDefaults)[]).some((k) => k !== "shootType" && v[k] !== DEFAULT_SETTINGS[k])
-  || Object.values(include).some(Boolean) || min.trim() !== "" || max.trim() !== "";
+export const optionsChanged = (v: CullDefaults): boolean =>
+  (Object.keys(DEFAULT_SETTINGS) as (keyof CullDefaults)[]).some((k) => k !== "shootType" && v[k] !== DEFAULT_SETTINGS[k]);
 
 // Reset in the Culling card: something to clear (a plan, the run's note or changed options), and no run going
 export const canReset = (running: boolean, plan: unknown, notice: unknown, changed: boolean): boolean =>

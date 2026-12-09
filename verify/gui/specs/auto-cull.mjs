@@ -13,8 +13,7 @@ const RUN_MS = 180000;
 
 const head = id => `.culling-card [data-cull-preset="${id}"]`;
 const section = id => `.culling-card [data-cull-section="${id}"]`;
-const go = id => `${section(id)} .cull-go`;
-const includeBox = id => `${section(id)} .cull-check`;
+const go = () => '.culling-card .cull-go';   // the card's one Run, for blur and duplicates together
 const resetButton = '.culling-card .head-tools .find-clear';
 
 // a grid tile by its photo's file name (the tile's title begins with it), with its cull verdict and set
@@ -81,18 +80,13 @@ async function altClick(t, selector) {
   const c = await reveal(t, selector);
   await t.driver.pointWithModifier(c.x, c.y, '');
 }
-async function setInclude(t, id, on) {
-  await until(() => t.driver.observe(s => !!document.querySelector(s), includeBox(id)), `${id} Include box`);
-  if (await t.driver.observe(s => document.querySelector(s + ' input').checked, includeBox(id)) !== on) await click(t, includeBox(id));
-  await until(() => t.driver.observe(s => document.querySelector(s + ' input').checked, includeBox(id)).then(v => v === on && 'ok'), `${id} Include is ${on ? 'ticked' : 'unticked'}`);
-}
 const badges = t => t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .cull-badge').length);
 const failed = t => t.driver.observe(() => !!document.querySelector('.cull-pill .failed, .cull-finish.failed, .cull-run-note.warn'));
 
 // runs one section and waits until every named photo has a verdict and the progress line is gone
 async function run(t, id, label) {
-  await until(async () => !(await t.driver.observe(inspect, go(id)))?.disabled, `${label}: Run is enabled`, 30000);
-  await click(t, go(id));
+  await until(async () => !(await t.driver.observe(inspect, go()))?.disabled, `${label}: Run is enabled`, 30000);
+  await click(t, go());
   // while it runs, the bottom-left activity line is its only progress: no second card or block, no hidden job line
   let extra = null;
   const ended = await until(async () => {
@@ -207,7 +201,7 @@ export async function autoCull(t) {
   const strict = '#cull-blur-blur';
   await until(() => t.driver.observe(s => !!document.querySelector(s), strict), 'Blur strictness slider appears inside the card');
   assert((await t.driver.observe(inspect, strict)).visible, 'Blur strictness slider is visible');
-  assert(await t.driver.observe(s => !!document.querySelector(s), go('blur')), 'Blur has a Run button');
+  assert(await t.driver.observe(s => !!document.querySelector(s), go()), 'Blur has a Run button');
   const defaultStrictness = await t.driver.observe(s => document.querySelector(s).value, strict);
   await assertInside(t, 'blur', 'Blur alone');
   await t.evidence('auto-cull-b-blur');
@@ -227,40 +221,30 @@ export async function autoCull(t) {
   await click(t, head('blur')); // Focus mode: leaves Duplicate alone
   await expectOpen(t, 'blur', false, 'closed again');
   const radios = `${section('duplicates')} button[role="radio"]`;
-  const fastRadio = `${section('duplicates')} button[aria-describedby="cull-duplicates-tier-hash-hint"]`;
-  const blocked = `${section('duplicates')} .cull-radio.blocked button[role="radio"]`;
-  await until(() => t.driver.observe(s => !!document.querySelector(s), blocked), 'Very accurate radio is shown blocked (CLIP is not installed)');
-  const info = await t.driver.observe(s => { const b = document.querySelector(s);
+  const fastRadio = `${section('duplicates')} button[data-tier="hash"]`;
+  const blocked = `${section('duplicates')} button[role="radio"].blocked`;
+  await until(() => t.driver.observe(s => !!document.querySelector(s), blocked), 'Very accurate is shown blocked (CLIP is not installed)');
+  const info = await t.driver.observe(s => { const b = document.querySelector(s), need = document.querySelector('.culling-card .cull-tier-need');
     return { disabledAttr: b.disabled, aria: b.getAttribute('aria-disabled'), checked: b.getAttribute('aria-checked'),
-      described: !!document.getElementById(b.getAttribute('aria-describedby')), setUp: !!b.parentElement.querySelector('.cull-radio-setup') }; }, blocked);
+      described: !!document.getElementById(b.getAttribute('aria-describedby')), setUp: !!need?.querySelector('.cull-radio-setup'), need: need?.textContent ?? '' }; }, blocked);
   assert.equal(info.aria, 'true', 'Very accurate is aria-disabled');
   assert(!info.disabledAttr, 'Very accurate stays focusable (not a disabled button)');
   assert.equal(info.checked, 'false', 'Very accurate is not selected');
-  assert(info.setUp, 'a Set up button sits beside Very accurate');
-  const tipCss = () => t.driver.observe(s => { const tip = document.querySelector(s).parentElement.querySelector('.cull-tip');
-    const r = tip.getBoundingClientRect();
-    return { display: getComputedStyle(tip).display, text: tip.textContent, inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, rect: [r.left, r.top, r.right, r.bottom] }; }, blocked);
-  assert.equal((await tipCss()).display, 'none', 'the tooltip is hidden until hover or focus');
-  const radio = await reveal(t, blocked);
-  await t.driver.move(radio.x, radio.y);
-  const tip = await until(async () => { const x = await tipCss(); return x.display !== 'none' && x; }, 'hovering Very accurate shows its tooltip');
-  assert(tip.inWindow, `the tooltip is inside the window ${JSON.stringify(tip.rect)}`);
-  assert(/Smart search|AI model/.test(tip.text), `the tooltip says what is needed: ${tip.text}`);
-  await t.evidence('auto-cull-c-tooltip');
+  assert(info.setUp, 'a Set up button sits under the tier control');
+  assert(/Smart search|CLIP/.test(info.need), `the line under it says what is needed: ${info.need}`);
+  await t.evidence('auto-cull-c-need-model');
   await click(t, blocked);
   assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked'), blocked), 'false', 'clicking Very accurate does not select it');
   assert.equal(await t.driver.observe(s => document.querySelectorAll(s + '[aria-checked="true"]').length, radios), 1, 'exactly one tier stays selected');
-  // keyboard: arrows move focus onto it without choosing it, and focus shows the tooltip
+  // keyboard: arrows move focus onto it without choosing it
   await click(t, fastRadio);
   await t.driver.keys(DOWN, DOWN);
   await until(() => t.driver.observe(s => document.activeElement === document.querySelector(s), blocked), 'arrow keys move focus to Very accurate');
   assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked'), blocked), 'false', 'focus does not select Very accurate');
-  await until(async () => (await tipCss()).display !== 'none', 'keyboard focus shows the tooltip');
 
-  // d. a blur-only run
+  // d. a run (it checks blur and duplicates together)
   await click(t, head('blur'));
   await expectOpen(t, 'blur', true, 'Blur reopened for the run');
-  await setInclude(t, 'blur', false);
   await run(t, 'blur', 'Blur run');
   await t.evidence('auto-cull-d-blur-result');
   for (const n of SOFT) assert.equal((await tile(t, n)).badge, 'reject', `${n} (blurred) is a suggested reject`);
@@ -306,7 +290,6 @@ export async function autoCull(t) {
   // g. Reset with changes: confirm, cancel with Escape, confirm
   await openCulling(t);
   await expectOpen(t, 'blur', true, 'Blur still open before Reset');
-  await setInclude(t, 'blur', true);
   await click(t, strict);
   await t.driver.keys(HOME);
   assert.notEqual(await t.driver.observe(s => document.querySelector(s).value, strict), defaultStrictness, 'strictness was moved off its default');
@@ -314,16 +297,14 @@ export async function autoCull(t) {
   await reset(t, { expectConfirm: true, cancelFirst: true, label: 'Reset 1' });
   await openCulling(t);
   assert.equal(await t.driver.observe(s => document.querySelector(s).value, strict), defaultStrictness, 'Reset puts Strictness back to its default');
-  assert.equal(await t.driver.observe(s => document.querySelector(s + ' input').checked, includeBox('blur')), false, 'Reset unticks Include duplicate detection');
   await t.evidence('auto-cull-g-reset');
 
   // h. a duplicate run: the sharp copies form one set
   await click(t, head('duplicates'));
   await expectOpen(t, 'duplicates', true, 'Duplicate opened for the run');
-  const fast = `${section('duplicates')} button[aria-describedby="cull-duplicates-tier-hash-hint"]`;
+  const fast = `${section('duplicates')} button[data-tier="hash"]`;
   await click(t, fast);
   await until(() => t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked') === 'true', fast), 'Fast is selected');
-  await setInclude(t, 'duplicates', false);
   await run(t, 'duplicates', 'Duplicate run');
   await t.evidence('auto-cull-h-duplicates-result');
   const dups = await allTiles(t);
@@ -426,7 +407,6 @@ export async function autoCull(t) {
   await click(t, head('blur'));
   await expectOpen(t, 'blur', true, 'Blur opened to check its options');
   assert.equal(await t.driver.observe(s => document.querySelector(s).value, strict), defaultStrictness, 'options are at their defaults');
-  assert.equal(await t.driver.observe(s => document.querySelector(s + ' input').checked, includeBox('blur')), false, 'Include is unticked');
   await t.evidence('auto-cull-i-reset');
   t.measure({ name: 'auto-cull', sharp: SHARP.length, soft: SOFT.length, setSize: members.length });
 }

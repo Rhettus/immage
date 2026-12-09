@@ -1078,36 +1078,38 @@ card; there is no dialog. They follow Focus mode as the Export dialog's
 sections do: with Focus mode on, opening one closes the other and Alt-click
 opens one without closing the other; with it off they open and close
 independently and Alt-click leaves only the one you clicked open. The card
-remembers which are open. **Photo > Auto Cull…** opens the card with both
-sections open and both **Include** boxes ticked. You can also right-click a
+remembers which are open, and with both folded the card shows a short summary
+of what **Run Auto Cull** will do. **Photo > Auto Cull…** opens the card with both
+sections open. You can also right-click a
 folder in **Folders** and choose **Auto Cull…**: it opens that folder, if it
 is not already on show, and culls all of its photos whatever is selected; the
-sections name the folder. **Run** and the menu items are unavailable
+sections name the folder. **Run Auto Cull** and the menu items are unavailable
 until the grid lists photos on this computer (Immich results are skipped), and
-while a cull is running. Each section counts what it will cull: the selected
+while a cull is running. The card counts what it will cull: the selected
 photos when two or more are selected, otherwise every listed photo.
 A RAW and its JPEG, HEIF or ORI file (same folder, same name apart from
 upper or lower case) count as one photo, whether or not **Stack RAW+JPEG
 pairs as one photo** is on and whether or not the stack is expanded: the RAW
 is measured, the decision, Apply and Undo cover both files, and the options, the
 progress, the Show list and the lightbox count the pair once. When pairs are
-in the scope the section's top line (for example "9 photos in Fixtures") has a **?** that says how many. A selected JPEG stands for its RAW, and
+in the scope the card's count line (for example "9 photos in Fixtures") has a **?** that says how many. A selected JPEG stands for its RAW, and
 a RAW's JPEG follows its decision even when it is not selected. Two RAW files
 with the same name (such as .ARW and .RAF), virtual copies and Immich photos
 are not paired.
 
-**Set it up.** **Blur detection** has a **Strictness** slider, **Highlights**
-and an **Include duplicate detection** box. **Duplicate detection** has **How
-to find look-alikes**, **Duplicates to reject**, **How alike photos must be**,
-optional **Keep at least / at most** limits for every set, **Highlights** (one
-setting, shown in both sections) and an **Include blur detection** box. **Run**
-at the foot of a section starts a cull that looks for that section's thing and,
-when its Include box is ticked, for the other too. While it runs, the section
-you ran shows the progress in the place of its options. The options are
+**Set it up.** One **Run Auto Cull** button at the foot of the card always
+checks for both blurry photos and look-alikes. **Blur detection** has a
+**Strictness** slider. **Duplicate detection** has **Find look-alikes**
+(**Fast**, **Accurate** or **Very accurate**), **Duplicates to reject** and a
+**How alike** slider. **Highlights** sits below the two sections. With both
+sections folded, a summary under Highlights says how many photos the run will
+check and the blur strictness, look-alike settings and highlight share it will
+use, and, when the folder's last cull had changes of yours, that they are kept.
+While it runs, the progress shows in the activity line at the bottom left. The options are
 remembered between runs. The options carry no explanatory text of their own: each
 has a **?** after its name, and hovering it or moving the keyboard focus to it
-shows a short explanation (Escape closes it). **Fast**, **Accurate** and **Very
-accurate** each have one too.
+shows a short explanation (Escape closes it). **Find look-alikes** has one
+**?** that explains all three ways.
 
 - **Duplicates to reject**: how many frames of a set of look-alikes
   stay. The best frame of a set always stays. **More** keeps only that frame.
@@ -1118,7 +1120,7 @@ accurate** each have one too.
   tried best score first, so a burst of near-identical frames keeps one. Each
   rejected frame names the kept frame it looks most like, with how alike they
   are, in its **Why** list.
-- **How to find look-alikes**: how photos are compared. Every way works in two
+- **Find look-alikes**: how photos are compared. Every way works in two
   steps. First each pair of photos is judged on the pictures alone, never on
   the clock: how alike their overall colors, their rough shapes and their color
   mix are, and, with **Very accurate**, whether an AI model (the CLIP model of
@@ -1140,14 +1142,13 @@ accurate** each have one too.
   photos, so when Smart search has been through your photos it adds nothing to
   the wait; it only analyses the photos Smart search has not (the **?** beside the option says
   which case applies, and gives a time estimate for the others; later runs
-  reuse the result). It is shown grayed out until the model is installed: hover it or focus it
-  and a tip says it needs the Smart search (CLIP) model, and a **Set up**
+  reuse the result). It is shown grayed out until the model is installed: a line under the choice
+  says it needs the Smart search (CLIP) model, and a **Set up**
   button beside it opens Preferences > General > Smart search (CLIP), A run that cannot use the model still runs as **Accurate** and the review card says so. Photos with no capture time (no EXIF
   date, such as a resized copy or an export, or a camera clock that was never
   set or gives every photo the same second) are matched by how they look, with
   each other and with photos that have a time. The file's modified time is not
-  used, even though it is the only date such a file has. The choice is grayed out
-  when look-alikes are not being grouped.
+  used, even though it is the only date such a file has.
 - **Highlights**: the share of the kept photos to mark as highlights, from
   none (0%) to all (100%).
 - **Strictness** (Blur detection): how soft a single photo may be before it is rejected as
@@ -1161,7 +1162,7 @@ accurate** each have one too.
   highlights. Seven named steps, from **Only the worst** through **Balanced** (the
   default) to **Very strict**; a sentence under the slider says what the
   chosen step does.
-- **How alike photos must be**: how much photos must resemble each
+- **How alike**: how much photos must resemble each
   other to form one set. Seven named steps, from **Loosely alike** at the
   left through **Similar** (the default) to **Nearly identical only** at the
   right, again with a sentence for the chosen step. Like the blur slider, moving
@@ -1178,14 +1179,13 @@ double-click restores the default step. Highlights is a slider in percent.
 A setting remembered from before that falls between two steps is shown at the
 nearest one.
 
-Duplicate detection also has optional **Rules for every set** (Keep at least, Keep at most):
-they are applied once the sets are found, as one change in the history you can
-undo, and can still be overridden for one set from More.
+Keep limits for every set are set after a run, from the review's **More** menu
+or its search (**Rules for every set**), as one change in the history you can undo.
 
-Press **Run** or Enter. Immage remembers your choices for the next cull.
+Press **Run Auto Cull**. Immage remembers your choices for the next cull.
 
 **Reset.** The reset icon in the Culling card's header clears the cull on show
-for the folder, the note about how the last run ended, and puts both sections'
+for the folder, the note about how the last run ended, and puts the
 options back to their defaults. A cull you have not applied is deleted, so it is
 not brought back when the folder reopens. If you have changes of your own in it,
 Immage asks first. Photos already applied keep their flags (use **Undo** in the
@@ -1456,7 +1456,7 @@ in the card's title ends the review and removes the badges. The latest cull of
 a folder comes back the next time you show that folder in the grid with the
 Culling card open, so an applied cull can still be undone later, with your
 changes, history and reviewed sets as you left them. **Running Auto Cull again** on a folder you
-changed: the section you run shows **Keep my changes** (on by default). Your decisions,
+changed: your changes always carry over: the run summary says so. Your decisions,
 merges and splits carry over where the same photos still belong together (a
 photo whose file changed since loses its own changes), the card says "Kept 8 of
 your 9 changes from the earlier cull", and one **Undo** removes them all. This works
