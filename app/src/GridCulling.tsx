@@ -7,6 +7,7 @@ import { BanIcon, StarIcon } from "./icons";
 import { commands, type CullChange } from "./commands";
 import { CullOverlay, CullSide, overrideDecision } from "./CullInspector";
 import type { LightboxScope } from "./cullModel";
+import { reviewTakes } from "./useCullKeys";
 import { cullState, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
 import { LightboxCompare } from "./LightboxCompare";
 import { compareView, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
@@ -232,7 +233,11 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       // the review's menus and dialogs open over the lightbox and take the keys while they are open
       if (document.querySelector(".cg-menu, .cull-dialog-backdrop")) return;
       // B, [ and ] and the set keys are Auto Cull's (its listener below): this table swallows keys it does not know, and runs first
-      if (reviewing && photo !== null && (letterOf(e) === "b" || e.key === "[" || e.key === "]" || reviewKey(e))) return;
+      // in the By-set grid K keeps (useCullKeys.ts), so it does not open keywords there
+      if (reviewing && photo === null && reviewTakes(e)) return;
+      // K keeps a photo the cull decided on, instead of opening its keywords
+      if (reviewing && photo !== null && (letterOf(e) === "b" || e.key === "[" || e.key === "]" || reviewKey(e)
+        || (letterOf(e) === "k" && !e.shiftKey && !!reviewDecision()))) return;
       const k = e.code === "KeyP"
         ? (e.shiftKey || e.repeat ? "" : "pick")
         : e.key.toLowerCase();
@@ -286,14 +291,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           if (d?.status === "reject" && action.value >= 1) decideCull(d, "keep");
         } break;
         case "label": if (!remotePhoto) onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); break;
-        // during a review P and X decide the cull's proposal (written on Apply, undoable in its history), not the
-        // library flag; P only keeps, it does not also toggle the pick keyword (a toggle would unpick on a second press)
-        case "togglePick": {
-          const d = reviewing ? reviewDecision() : undefined;
-          if (d) { if (d.status !== "keep") decideCull(d, "keep"); }
-          else if (!remotePhoto) onTogglePick(current!);
-          break;
-        }
+        case "togglePick": if (!remotePhoto) onTogglePick(current!); break;
+        // during a review X decides the cull's proposal (written on Apply, undoable in its history), not the library flag
         case "toggleReject": {
           const d = reviewing ? reviewDecision() : undefined;
           if (d) decideCull(d, d.status === "reject" ? "keep" : "reject");
@@ -305,8 +304,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   });
-  // Auto Cull: ] and [ move to the next and previous set, and B makes the open photo the best (P, X and the ratings
-  // decide it in the lightbox's own table above). Its own listener, so that table stays as it was
+  // Auto Cull: ] and [ move to the next and previous set, K keeps the open photo and B makes it the best (X and the
+  // ratings decide it in the lightbox's own table above). Its own listener, so that table stays as it was
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (document.querySelector(".cg-menu, .cull-dialog-backdrop")) return;
@@ -328,6 +327,11 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       const to = e.key === "]" ? w?.next : e.key === "[" ? w?.prev : undefined;
       if (to != null) { e.preventDefault(); e.stopImmediatePropagation(); direction.current = e.key === "]" ? 1 : -1; setPhoto(to); return; }
       const d = reviewDecision();
+      if (letterOf(e) === "k" && d && reviewing) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (d.status !== "keep") decideCull(d, "keep");
+        return;
+      }
       if (letterOf(e) !== "b" || !d || !reviewing) return;
       e.preventDefault(); e.stopImmediatePropagation();
       if (!(d.best && d.status === "keep" || d.group === null)) void overrideDecision(d, "keep", true, onCullChanges).catch((err) => setError(String(err)));

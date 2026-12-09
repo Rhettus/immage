@@ -81,7 +81,7 @@ test('a click opens the set; A, D, B and T decide the cursor frame; one history 
   assert.equal((await decision(page, id)).status, 'reject');
   assert.equal((await state(page)).hist, 1);
   assert.match((await state(page)).toast, /^Reject /);
-  await page.keyboard.press('p'); await settle(page);
+  await page.keyboard.press('k'); await settle(page);
   assert.equal((await decision(page, id)).status, 'keep');
   await page.keyboard.press('x'); await settle(page);
   assert.equal((await decision(page, id)).status, 'reject');

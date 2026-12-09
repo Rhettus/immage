@@ -101,7 +101,7 @@ test('Tab is never hijacked: not by the review keys, with any modifier, in any s
 test('typing in a field never triggers a review key, for every key of the table', () => {
   const base = { mac: false, focus: true, applying: false, sets: true, tray: 2, selected: 3, canUndo: true, canRedo: true };
   const events = [];
-  for (const key of ['p', 'x', 'b', 'e', 'v', 'n', 'u', 'U', ' ', 'Escape', '?', ']', '[', 'c']) events.push({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: key === 'U' || key === '?' });
+  for (const key of ['k', 'x', 'b', 'e', 'v', 'n', 'u', 'U', ' ', 'Escape', '?', ']', '[', 'c']) events.push({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: key === 'U' || key === '?' });
   for (const key of ['x', 'v', 'z', 'y', 'Enter']) events.push({ key, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false });
   events.push({ key: 'Z', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true }, { key: 'Enter', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true });
   for (const e of events) {
@@ -112,7 +112,7 @@ test('typing in a field never triggers a review key, for every key of the table'
 
 test('every key the table claims is in the cheat sheet, and the sheet claims nothing else', () => {
   const sheet = K.KEY_SHEET.flatMap(([, rows]) => rows.map(([k]) => k)).join(' ');
-  for (const k of ['P', 'X', 'B', 'E', 'V', 'N', 'U', 'Space', 'Esc', '⌘X', '⌘V', '⌘↩', '⇧⌘↩', '⌘Z', '⇧⌘Z', '?']) assert.ok(sheet.includes(k), k);
+  for (const k of ['K', 'X', 'B', 'E', 'V', 'N', 'U', 'Space', 'Esc', '⌘X', '⌘V', '⌘↩', '⇧⌘↩', '⌘Z', '⇧⌘Z', '?']) assert.ok(sheet.includes(k), k);
   const en = JSON.parse(readFileSync(new URL('../app/src/locales/en.json', import.meta.url), 'utf8'));
   for (const [group, rows] of K.KEY_SHEET) { assert.ok(group in en, group); for (const [, text] of rows) assert.ok(text in en, text); }
 });
@@ -120,22 +120,22 @@ test('every key the table claims is in the cheat sheet, and the sheet claims not
 test('letter keys work on a layout of non-Latin letters, by the physical key', () => {
   const ctx = { mac: false, focus: true, typing: false, applying: false, sets: true, tray: 0, selected: 0, canUndo: true, canRedo: true };
   const press = (key, code, o = {}) => K.cullKey({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o }, ctx);
-  // Russian: з = KeyP, ч = KeyX, и = KeyB, у = KeyE, т = KeyN, г = KeyU, м = KeyV, с = KeyC
-  assert.deepEqual([['з', 'KeyP'], ['ч', 'KeyX'], ['и', 'KeyB'], ['у', 'KeyE'], ['м', 'KeyV']].map(([k, c]) => press(k, c)),
+  // Russian: л = KeyK, ч = KeyX, и = KeyB, у = KeyE, т = KeyN, г = KeyU, м = KeyV, с = KeyC
+  assert.deepEqual([['л', 'KeyK'], ['ч', 'KeyX'], ['и', 'KeyB'], ['у', 'KeyE'], ['м', 'KeyV']].map(([k, c]) => press(k, c)),
     ['keep', 'flip', 'best', 'remove', 'moveMenu']);
   assert.equal(press('т', 'KeyN'), 'split');
   assert.equal(press('г', 'KeyU'), 'mergeNext');
   assert.equal(press('я', 'KeyZ', { ctrlKey: true }), 'undoEdit', 'a chord too');
-  assert.equal(K.compareKey({ key: 'з', code: 'KeyP', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }), 'keep');
-  // a Latin letter is the letter typed, whatever key it is on (Dvorak's P is the R key); symbols are as typed
-  assert.equal(press('p', 'KeyR'), 'keep');
-  assert.equal(press('r', 'KeyP'), null);
+  assert.equal(K.compareKey({ key: 'л', code: 'KeyK', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }), 'keep');
+  // a Latin letter is the letter typed, whatever key it is on (Dvorak's K is the V key); symbols are as typed
+  assert.equal(press('k', 'KeyV'), 'keep');
+  assert.equal(press('r', 'KeyK'), null);
   // the retired keys are not the review's any more
-  for (const k of ['a', 'd', 't', 'y']) assert.equal(press(k, 'Key' + k.toUpperCase()), null, k);
+  for (const k of ['a', 'd', 't', 'y', 'p']) assert.equal(press(k, 'Key' + k.toUpperCase()), null, k);
   assert.equal(press('?', 'Slash', { shiftKey: true }), 'cheatSheet');
   assert.equal(press('ф', 'Digit1'), null, 'a local letter on a non-letter key is not ours');
   // negative control: reading only `key`, as before, finds nothing on that layout
-  assert.equal('з'.toLowerCase() in { p: 1, x: 1 }, false);
+  assert.equal('л'.toLowerCase() in { k: 1, x: 1 }, false);
 });
 
 test('C is the review\'s own key: App.tsx would take it for the editor\'s compare before the grid saw it', () => {
@@ -149,8 +149,8 @@ test('the lightbox runs the set keys on its photo: N V E U Shift+U, / and Ctrl+K
     ['split', 'moveMenu', 'remove', 'mergeNext', 'mergePrev', 'more']);
   assert.equal(k('k', { ctrlKey: true }), 'more');
   assert.equal(k('k', { metaKey: true }), 'more');
-  // P, X, B and the arrows stay the lightbox's own; a repeat, Alt or Shift+N run nothing
-  assert.deepEqual([k('p'), k('x'), k('b'), k('ArrowLeft'), k('n', { repeat: true }), k('n', { altKey: true }), k('N', { shiftKey: true })],
+  // K, X, B and the arrows stay the lightbox's own; a repeat, Alt or Shift+N run nothing
+  assert.deepEqual([k('k'), k('x'), k('b'), k('ArrowLeft'), k('n', { repeat: true }), k('n', { altKey: true }), k('N', { shiftKey: true })],
     [null, null, null, null, null, null, null]);
   // a Russian layout: the physical key says which letter it is
   assert.equal(k('т', { code: 'KeyN' }), 'split');

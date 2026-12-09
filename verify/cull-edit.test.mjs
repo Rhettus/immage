@@ -279,7 +279,7 @@ const ctx = (o = {}) => ({ mac: false, focus: true, typing: false, applying: fal
 const ck = (e, c) => K.cullKey(e, ctx(c));
 
 test('cullKey: every row of the key table', () => {
-  assert.equal(ck(ev('p')), 'keep');
+  assert.equal(ck(ev('k')), 'keep');
   assert.equal(ck(ev('x')), 'flip');
   assert.equal(ck(ev('b')), 'best');
   assert.equal(ck(ev('e')), 'remove');
@@ -323,23 +323,23 @@ test('cullKey: Ctrl+Z falls through to the app when the review history does not 
 });
 
 test('cullKey: Tab, plain Enter and the app\'s own letters are never taken', () => {
-  for (const key of ['Tab', 'Enter', 'Delete', 'Backspace', 'a', 'd', 't', 'f', 'k', 'y', 'i', 'l', 'g', 'w', 'o', 'h', 's', 'j', 'm', 'r', 'q', 'z', '\\', ...'0123456789'.split(''), 'ArrowLeft', 'ArrowUp', 'Home', 'PageDown']) {
+  for (const key of ['Tab', 'Enter', 'Delete', 'Backspace', 'a', 'd', 't', 'f', 'p', 'y', 'i', 'l', 'g', 'w', 'o', 'h', 's', 'j', 'm', 'r', 'q', 'z', '\\', ...'0123456789'.split(''), 'ArrowLeft', 'ArrowUp', 'Home', 'PageDown']) {
     assert.equal(ck(ev(key)), null, `plain ${key}`);
   }
   assert.equal(ck(ev('Tab', { shiftKey: true })), null);
-  for (const key of ['p', 'x', 'b', 'e', 'n', 'u', 'v', ' ', 'Enter', 'z']) {
+  for (const key of ['k', 'x', 'b', 'e', 'n', 'u', 'v', ' ', 'Enter', 'z']) {
     assert.equal(ck(ev(key, { altKey: true })), null, `Alt+${key}`);
     assert.equal(ck(ev(key, { altKey: true, ctrlKey: true })), null, `Ctrl+Alt+${key}`);
   }
   // Shift with a letter that has no shifted meaning is the app's (Shift+J, Shift+M, Shift+H)
-  for (const key of ['P', 'X', 'B', 'E', 'N', 'V', 'J', 'M', 'H', 'S']) assert.equal(ck(ev(key, { shiftKey: true })), null, `Shift+${key}`);
+  for (const key of ['K', 'X', 'B', 'E', 'N', 'V', 'J', 'M', 'H', 'S']) assert.equal(ck(ev(key, { shiftKey: true })), null, `Shift+${key}`);
   assert.equal(ck(ev('x', { ctrlKey: true, shiftKey: true })), null);
   assert.equal(ck(ev('c', { ctrlKey: true })), null);
   assert.equal(ck(ev('a', { ctrlKey: true })), null, 'select all stays the app\'s');
 });
 
 test('cullKey: nothing while typing, in a dialog, applying, outside the area or with no sets', () => {
-  for (const key of ['p', 'x', 'b', ' ', 'n', 'u', 'Escape', '?']) {
+  for (const key of ['k', 'x', 'b', ' ', 'n', 'u', 'Escape', '?']) {
     assert.equal(ck(ev(key), { typing: true }), null, `typing ${key}`);
     assert.equal(ck(ev(key), { applying: true }), null, `applying ${key}`);
     assert.equal(ck(ev(key), { focus: false }), null, `outside ${key}`);
@@ -351,13 +351,13 @@ test('cullKey: nothing while typing, in a dialog, applying, outside the area or 
   assert.equal(ck(ev('Escape'), { selected: 1, tray: 0 }), null);
 });
 
-test('Compare\'s keys: P keeps, X toggles reject and keep, B makes best; the rest are its own', () => {
+test('Compare\'s keys: K keeps, X toggles reject and keep, B makes best; the rest are its own', () => {
   const c = (key, o) => K.compareKey(ev(key, o));
-  assert.deepEqual(['p', 'P'].map((k) => c(k)), ['keep', 'keep']);
+  assert.deepEqual(['k', 'K'].map((k) => c(k)), ['keep', 'keep']);
   assert.deepEqual(['x', 'X'].map((k) => c(k)), ['toggle', 'toggle']);
   assert.equal(c('b'), 'best');
-  for (const key of ['1', '8', '0', 'Escape', 'ArrowLeft', 'y', 'n', 'a', 'd', ' ']) assert.equal(c(key), null);
-  assert.equal(c('p', { ctrlKey: true }), null);
+  for (const key of ['1', '8', '0', 'Escape', 'ArrowLeft', 'y', 'n', 'a', 'd', 'p', ' ']) assert.equal(c(key), null);
+  assert.equal(c('k', { ctrlKey: true }), null);
   assert.equal(c('x', { metaKey: true }), null);
   assert.equal(c('x', { altKey: true }), null);
 });

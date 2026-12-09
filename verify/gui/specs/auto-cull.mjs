@@ -241,7 +241,7 @@ export async function autoCull(t) {
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane').length), 2, 'two panes');
   await t.evidence('auto-cull-e-compare-blur');
 
-  // f. X toggles the cull's decision, P keeps; the library flag is untouched
+  // f. X toggles the cull's decision, K keeps; the library flag is untouched
   const verdict = () => tile(t, soft).then(x => x.badge);
   await t.driver.keys('x');
   await until(async () => (await verdict()) === 'keep', 'X turns the soft reject into a keep (cull decision)');
@@ -251,11 +251,11 @@ export async function autoCull(t) {
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'Compare returns for the reject');
   assert.equal(await t.driver.observe(() => document.querySelector('.lbc-actions button[aria-pressed="true"]')?.textContent), 'Reject',
     'the Reject button shows pressed again');
-  await t.driver.keys('p');
-  await until(async () => (await verdict()) === 'keep', 'P keeps the photo (cull decision)');
-  await t.evidence('auto-cull-f-p-keep');
+  await t.driver.keys('k');
+  await until(async () => (await verdict()) === 'keep', 'K keeps the photo (cull decision)');
+  await t.evidence('auto-cull-f-k-keep');
   await closeLightbox(t, 'Blur review');
-  assert((await allTiles(t)).every(x => !x.rejectedFlag), 'X and P changed only the cull decision: no photo is rejected in the library');
+  assert((await allTiles(t)).every(x => !x.rejectedFlag), 'X and K changed only the cull decision: no photo is rejected in the library');
 
   // g. Reset with changes: confirm, cancel with Escape, confirm
   await openCulling(t);

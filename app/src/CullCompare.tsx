@@ -160,7 +160,7 @@ export function CullCompare({ group, photos, onChanges, onClose }: {
         const to = Math.max(0, Math.min(frames.length - 1, (here < 0 ? 0 : here + by)));
         if (frames[to]) setFocus(frames[to].imgid);
       } else if (here >= 0 && compareKey(e)) {
-        // P keeps, X toggles reject and keep, B makes best
+        // K keeps, X toggles reject and keep, B makes best
         const what = compareKey(e);
         e.preventDefault();
         const rejected = cullState().decisions.get(decisionKey(frames[here].path, frames[here].version))?.status === "reject";

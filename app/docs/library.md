@@ -1282,7 +1282,7 @@ set's header and a rejects line, which Space or Enter opens or folds (Left
 folds and Right opens); Home and End go to the first and last photo. **]** and
 **[** go to the next and previous set (its Best frame), and **Shift+]** and
 **Shift+[** to the next and previous section. Shift-click ranges follow what
-you see, and skip folded rejects. The letter keys (P, X, B, E, N, U, V, C) work
+you see, and skip folded rejects. The letter keys (K, X, B, E, N, U, V, C) work
 on keyboards whose letters are not Latin, such as Russian or Greek, by the
 physical key. An edit made while another is still being saved waits its turn.
 
@@ -1291,7 +1291,7 @@ photos selected) opens all the frames of the set side by side: two to four in a
 row, five to eight in two rows, and for a larger set the first eight (Best
 first) with **Show all**. The wheel zooms every frame together, dragging pans
 them together and **0** fits them. Click a frame or press **1** to **8** to pick
-it, the arrow keys to move, then **P** keeps it, **X** rejects it (or keeps it again) and **B**
+it, the arrow keys to move, then **K** keeps it, **X** rejects it (or keeps it again) and **B**
 makes it the best of its set (also the buttons under each frame); the grid under
 the dialog follows. Each decision is one change of yours that Undo takes back,
 and a frame you changed carries the blue **You** tag. **Esc** closes it and returns to the set's button.
@@ -1327,7 +1327,7 @@ change, Pick up, Confirm, Back to review, Undo, Redo and the list of keys.
 
 You can change:
 
-- **Keep, reject or make best.** **P** (keep), **X** (reject, or keep again if it is
+- **Keep, reject or make best.** **K** (keep), **X** (reject, or keep again if it is
   rejected) and **B** on the frame, or on the selection (the right-click menu and
   the buttons do the same). These change Auto Cull's suggestion, not the photo's
   Pick or Reject flag.
@@ -1375,16 +1375,16 @@ By set, **Remove from set**, **Move to a set...** and **Pick up**. The photo
 moves to where its new verdict puts it, and the selection goes to the next photo
 in its row. In the culling preview of a set, the arrows stay inside the set (its
 rejects included, folded or not), the count reads "Set 7 · 3/5", **]** and
-**[** go to the next and previous set, **P** keeps, **X** rejects or keeps
-again and **B** makes best (K is keywords there, as in the grid). A rating from
+**[** go to the next and previous set, **K** keeps, **X** rejects or keeps
+again and **B** makes best (the keywords stay on the tag icon). A rating from
 1 to 5 also keeps a photo the cull had rejected.
 
 Open a photo in the culling preview (**F**) to see a panel beside it: the
 verdict, why, and an **Outline the softest area** switch that draws the
 softest part over the photo. **Keep**, **Reject** and **Make best** overrule
 the plan for that photo; Make best needs a photo in a set. While a review is shown,
-P and X do the same as Keep and Reject (X toggles) instead of setting the photo's
-Pick and Reject flags.
+K and X do the same as Keep and Reject (X toggles), and X does so instead of
+setting the photo's Reject flag; **P** still sets the photo's Pick flag.
 
 **Compare in the lightbox.** While a review is shown, the lightbox's toolbar has a
 **Single | Compare** switch. Compare is shown first; choose Single for the plain
@@ -1401,7 +1401,7 @@ crispness, and under the panes a strip of the set's frames with Best, Keep and
 Reject badges; click a frame to put it on the right. **Left** and **Right** step
 through the set's suggested rejects, not every photo, and **[** and **]** move
 between sets. The buttons below act on the right-hand photo: **Reject** (X, a
-toggle), **Pick** (P keeps it), **Make best** (B), **Previous set** (**[**) and
+toggle), **Pick** (K keeps it), **Make best** (B), **Previous set** (**[**) and
 **Reviewed, next set** (**Ctrl+Enter**, **Cmd+Enter** on a Mac), which marks the
 set reviewed and opens the next one still to review, and **More** (**/** or
 **Ctrl+K**) with every other change for that photo. A right-click on a frame of

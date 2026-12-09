@@ -41,7 +41,7 @@ export function actions(cursor: CullDecision | undefined, anchor?: { x: number; 
     ({ id, label, words: `${label} ${words}`.toLowerCase(), run, key: o.key, off: !!o.off || !!s.applying });
   const at = () => anchor ?? { x: 120, y: 120 };
   return [
-    a("keep", t("cull.menu.keep"), "accept yes", () => void decide(ids, "keep"), { key: "P", off: none }),
+    a("keep", t("cull.menu.keep"), "accept yes", () => void decide(ids, "keep"), { key: "K", off: none }),
     a("reject", t("cull.menu.reject"), "discard no delete", () => void decide(ids, "reject"), { off: none }),
     a("best", t("cull.menu.makeBest"), "star pick", () => d && void makeBest(d.id), { key: "B", off: none || !d?.group || (d.best && d.status === "keep") }),
     a("flip", t("cull.viewer.flip"), "toggle swap", () => void flip(ids), { key: "X", off: none }),

@@ -34,9 +34,28 @@ const typing = (e: KeyboardEvent): boolean => {
   return fieldKeeps(t, e.key) || !!t?.isContentEditable || !!t?.closest?.("select, [role='menu']") || !!document.querySelector(MODAL);
 };
 
+// whether the review takes this key now: another capture listener (the culling grid's K for keywords) yields to it
+let active = 0;
+export function reviewTakes(e: KeyboardEvent): boolean {
+  if (!active) return false;
+  const s = cullState();
+  if (!s.plan) return false;
+  const k = cullKey(e, contextOf(e));
+  return !!k && OWN.has(k);
+}
+const contextOf = (e: KeyboardEvent) => {
+  const s = cullState();
+  return {
+    mac: IS_MAC, focus: inArea(), typing: typing(e), applying: s.applying !== null,
+    sets: !!s.plan && s.plan.sets.length > 0 && viewFor(s.view, s.plan) === "set",
+    tray: s.tray.length, selected: s.sel.size, canUndo: canUndoEdit(s.history), canRedo: canRedoEdit(s.history),
+  };
+};
+
 export function useCullKeys(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
+    ++active;
     // a hook that was off (another view, no plan) has no memory of where the keyboard was: start in the area, as the page loads
     armed = true;
     const press = (e: PointerEvent) => {
@@ -54,11 +73,7 @@ export function useCullKeys(enabled: boolean) {
     const on = (e: KeyboardEvent) => {
       const s = cullState();
       if (!s.plan) return;
-      const ctx = {
-        mac: IS_MAC, focus: inArea(), typing: typing(e), applying: s.applying !== null,
-        sets: s.plan.sets.length > 0 && viewFor(s.view, s.plan) === "set",
-        tray: s.tray.length, selected: s.sel.size, canUndo: canUndoEdit(s.history), canRedo: canRedoEdit(s.history),
-      };
+      const ctx = contextOf(e);
       // Left, Right, Home and End stay inside the open set
       const b = reviewBridge();
       if (ctx.focus && !ctx.typing && ctx.sets && !ctx.applying && s.open !== null && b && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) {
@@ -81,6 +96,6 @@ export function useCullKeys(enabled: boolean) {
     window.addEventListener("pointerdown", press, true);
     window.addEventListener("focusin", focus, true);
     window.addEventListener("keydown", on, true);
-    return () => { window.removeEventListener("pointerdown", press, true); window.removeEventListener("focusin", focus, true); window.removeEventListener("keydown", on, true); };
+    return () => { --active; window.removeEventListener("pointerdown", press, true); window.removeEventListener("focusin", focus, true); window.removeEventListener("keydown", on, true); };
   }, [enabled]);
 }
