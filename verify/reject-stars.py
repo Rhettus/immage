@@ -9,6 +9,9 @@ In a temporary folder, no GUI:
   - un-rejecting with `rejected: false` alone restores the same stars
   - un-rejecting with an explicit rating writes that rating
   - a photo with no stars rejects and un-rejects to no stars
+  - Auto Cull's Apply write (`rejected` with the photo's own `labels`, as
+    cull_cmds.rs EngineLibrary::write sends it) leaves the photo rejected in a
+    folder read, in its XMP sidecar and after the engine restarts
 
     python3 -I verify/reject-stars.py [--engine build/bin/darktable-engine]"""
 import argparse
@@ -27,6 +30,23 @@ def check(cond, text):
     print(('PASS ' if cond else 'FAIL ') + text)
     if not cond:
         failures.append(text)
+
+
+def folder(e, work):
+    return {Path(i['path']).name: i for i in e.call({'cmd': 'folder', 'path': str(work)})['images']}
+
+
+def apply_write(e, work, photos):
+    """Auto Cull's Apply: read each photo, then write the reject with its labels unchanged (cull_cmds.rs)."""
+    for p in photos:
+        imgid = folder(e, work)[p.name]['imgid']
+        e.call({'cmd': 'meta_set', 'imgid': imgid, 'rating': 0, 'rejected': False, 'labels': 0})
+        before = e.call({'cmd': 'meta', 'imgid': imgid})['image']
+        e.call({'cmd': 'meta_set', 'imgid': imgid, 'rejected': True, 'labels': before.get('labels', 0)})
+    listed = folder(e, work)
+    check(all(listed[p.name]['rejected'] for p in photos), f'a folder read has every Apply reject (got {dict((k, v["rejected"]) for k, v in listed.items())})')
+    sidecar = (work / photos[0].name).with_name(photos[0].name + '.xmp')
+    check(sidecar.exists() and 'xmp:Rating="-1"' in sidecar.read_text(), 'the XMP sidecar records the Apply reject')
 
 
 def main():
@@ -71,6 +91,15 @@ def main():
             check(image(plain)['rejected'] is True and image(plain)['rating'] == 0, 'a photo without stars rejects with 0 stars')
             set_meta(plain, rejected=False)
             check(image(plain)['rejected'] is False and image(plain)['rating'] == 0, 'and un-rejects to 0 stars')
+            apply_write(e, work, photos)
+        finally:
+            e.close()
+        # a fresh engine on the same library: the flag is in the database, not only the image cache
+        e = background.Engine(Path(args.engine), work)
+        try:
+            listed = folder(e, work)
+            check(all(listed[p.name]['rejected'] for p in photos),
+                  f'after a restart a folder read still has every Apply reject (got {dict((k, v["rejected"]) for k, v in listed.items())})')
         finally:
             e.close()
     finally:
