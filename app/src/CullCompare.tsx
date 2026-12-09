@@ -88,7 +88,7 @@ function Frame({ photo, focused, index, view, onFocus, onPan, onZoom, onDecide }
       <span className="cc-sharp">{d ? t("cull.compare.crispness", { n: formatNumber(Math.round(d.reading.crispness ?? 0)) }) : ""}</span>
       <div className="cc-buttons" role="group" aria-label={t("cull.inspector.override")}>
         <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "keep"} disabled={!d || d.status === "keep"} onClick={() => onDecide("keep", null)}
-                title={`${t("cull.inspector.keepHint")}`}>{t("cull.inspector.keep")} <kbd>P</kbd></button>
+                title={`${t("cull.inspector.keepHint")}`}>{t("cull.inspector.keep")} <kbd>K</kbd></button>
         <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "reject"} disabled={!d || d.status === "reject"} onClick={() => onDecide("reject", null)}
                 title={t("cull.inspector.rejectHint")}>{t("cull.inspector.reject")} <kbd>X</kbd></button>
         <button type="button" className="cull-btn" aria-pressed={!!d && d.best} disabled={!d || d.best || d.group === null} onClick={() => onDecide("keep", true)}

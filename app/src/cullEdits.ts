@@ -204,6 +204,10 @@ export function jumpEdit(cursor: number) {
 // Keep, Reject, Flip on the targets; the library's own Y, N and B of the lightbox and Compare come through here
 export const decide = (ids: number[], status: CullStatus) => ids.length ? runEdit({ type: "setStatus", decisionIds: ids, status }) : Promise.resolve(null);
 export const flip = (ids: number[]) => ids.length ? runEdit({ type: "flip", decisionIds: ids }) : Promise.resolve(null);
+// X: one photo flips between keep and reject; a selection is rejected as the bar's Reject does, or kept again
+// when every one of it is already rejected, so a mixed selection never ends up half and half
+export const flipOrReject = (ds: readonly CullDecision[]) => ds.length === 1 ? flip([ds[0].id])
+  : decide(ds.map((d) => d.id), ds.every((d) => d.status === "reject") ? "keep" : "reject");
 export const makeBest = (id: number) => runEdit({ type: "makeBest", decisionId: id });
 export const revert = (ids: number[]) => ids.length ? runEdit({ type: "revert", decisionIds: ids }) : Promise.resolve(null);
 // a photo's call from Compare, the lightbox and the grid's menu: a Best, or a status
@@ -329,7 +333,7 @@ export function runKey(key: CullKey): boolean {
     }
     case "keep": if (!ds.length) return false; void decide(ds.map((d) => d.id), "keep"); return true;
     case "reject": if (!ds.length) return false; void decide(ds.map((d) => d.id), "reject"); return true;
-    case "flip": if (!ds.length) return false; void flip(ds.map((d) => d.id)); return true;
+    case "flip": if (!ds.length) return false; void flipOrReject(ds); return true;
     case "best": { const d = cursor ?? ds[0]; if (!d) return false; void makeBest(d.id); return true; }
     case "remove": if (!ds.some((d) => d.group !== null)) return false; void removeFromSet(ds); return true;
     case "moveMenu": if (!ds.length) return false; cursorMenuAt("move"); return true;

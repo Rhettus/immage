@@ -44,8 +44,8 @@ export function ReviewOverlays() {
       <button type="button" className="cull-btn" onClick={putBackTray}>{t("cull.tray.putBack")} <kbd aria-hidden="true">Esc</kbd></button>
     </div> : many ? <div className="cg-bar cg-selbar" role="toolbar" aria-label={t("cull.sel.selected", { n: sel.size })}>
       <span className="cg-bar-label">{t("cull.sel.selected", { n: sel.size })}</span>
-      <button type="button" className="cull-btn" disabled={off} onClick={() => void decide(ds.map((d) => d.id), "keep")}><Check size={14} aria-hidden="true" />{t("cull.menu.keep")} <kbd aria-hidden="true">A</kbd></button>
-      <button type="button" className="cull-btn" disabled={off} onClick={() => void decide(ds.map((d) => d.id), "reject")}><X size={14} aria-hidden="true" />{t("cull.menu.reject")} <kbd aria-hidden="true">D</kbd></button>
+      <button type="button" className="cull-btn" disabled={off} onClick={() => void decide(ds.map((d) => d.id), "keep")}><Check size={14} aria-hidden="true" />{t("cull.menu.keep")} <kbd aria-hidden="true">K</kbd></button>
+      <button type="button" className="cull-btn" disabled={off} onClick={() => void decide(ds.map((d) => d.id), "reject")}><X size={14} aria-hidden="true" />{t("cull.menu.reject")} <kbd aria-hidden="true">X</kbd></button>
       <button type="button" className="cull-btn" aria-haspopup="menu" disabled={off} onClick={() => cursorMenuAt("move")}><Move size={14} aria-hidden="true" />{t("cull.viewer.move")} <kbd aria-hidden="true">V</kbd></button>
       <button type="button" className="cull-btn" disabled={off} onClick={() => void newSetFrom(ds.map((d) => d.id))}>{t("cull.tray.newSet")} <kbd aria-hidden="true">N</kbd></button>
       <button type="button" className="cull-btn" disabled={off || !ds.some((d) => d.group !== null)} onClick={() => void removeFromSet(ds)}><Scissors size={14} aria-hidden="true" />{t("cull.menu.remove")} <kbd aria-hidden="true">E</kbd></button>
