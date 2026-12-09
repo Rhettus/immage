@@ -381,12 +381,13 @@ dt_iop_module_t *masks_named_instance(const char *op, const char *name, const gb
     dt_iop_module_t *m = l->data;
     if(!g_strcmp0(m->op, op) && m->multi_name_hand_edited && !g_strcmp0(m->multi_name, name))
     {
-      // Removing a mask card marks the instance for deletion on save. If the
-      // user adds that module again before saving, reuse the held module but
-      // clear its tombstone and start from image defaults; otherwise it stays
-      // absent from `instances` and its old parameters silently return.
+      // Removing a mask card, or deleting a named instance such as Simple's
+      // B&W, marks the instance for deletion on save. If the user adds that
+      // module again before saving, reuse the held module but clear its
+      // tombstone and start from image defaults; otherwise it stays absent
+      // from `instances` and its old parameters silently return.
       GList *gone = g_list_find(_s.deleted, m);
-      if(gone && !g_strcmp0(masks_instance_owner(m), "mask"))
+      if(gone)
       {
         _s.deleted = g_list_delete_link(_s.deleted, gone);
         memcpy(m->params, m->default_params, m->params_size);

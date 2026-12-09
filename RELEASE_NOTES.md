@@ -63,6 +63,8 @@ Bug fixes
 - Long labels in Metadata and mask tabs wrap instead of overlapping.
 - The option to show exported files names your file manager.
 - The right rail no longer has a duplicate Culling button.
+- In Advanced mode, deleting B&W's Color calibration or Detail's Diffuse or
+  sharpen card no longer stops you from adding it back.
 - Drop-down menus in Preferences match the rest of the app.
 
 ## 0.49.1

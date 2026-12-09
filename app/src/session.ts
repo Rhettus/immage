@@ -1799,6 +1799,11 @@ export class Session {
     }
     this.instances = r.instances;
     if (a.mask) this.maskCardsStale = true;
+    // a deleted instance Simple's sliders drive ("op#name": B&W's Color
+    // calibration, Sharpening's diffuse): its tool reads as off again, or
+    // turning it back on would send values Simple thinks it already has
+    const named = a.action === "delete" && !a.mask ? this.instancesDeleted.get(`${a.op}#${a.priority}`) : undefined;
+    if (named && boundFields()[`${a.op}#${named}`]) await this.reread(`${a.op}#${named}`);
     await this.loadNewCards();
     if (a.action === "new" || a.action === "duplicate") this.lastAdded = `${a.op}#${r.priority}`;
   }
