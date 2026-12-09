@@ -60,8 +60,14 @@ async function pickBorder(t) {
 
 export async function negativeSteps(t) {
   if (t.fixture.name !== 'negative') throw new Blocked('Use --fixture negative for conversion tests');
-  const baseline = await settledPhoto(t);
   await openNegative(t);
+  // an earlier case in the same launch can leave the photo converted: turn it off first
+  if (await t.driver.observe(converted)) {
+    await openStep(t, '.negative', 'export');
+    await textButton(t, '.positive-foot', 'Turn Off Conversion');
+    await until(async () => !(await t.driver.observe(converted)), 'conversion turned off', 15000);
+  }
+  const baseline = await settledPhoto(t);
 
   // the steps in order; Crop and Adjust are locked until the border is picked
   const listed = await order(t);
