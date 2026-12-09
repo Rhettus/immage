@@ -387,7 +387,8 @@ The status line says "Roll not calibrated: no frame gave a usable reading of
 its photo area. Check the photo area or the crop on this photo. Nothing was
 changed." The photo area is read at the same place on every frame, so it has
 to lie inside the picture on all of them: pick it, or crop, a little inside
-the picture on the open photo, then press **Calibrate roll** again.
+the picture on the open photo, then press **Calibrate roll** again. The
+message stays on the status line for a few seconds after the run.
 
 ### Copy and paste instead
 

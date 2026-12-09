@@ -73,8 +73,8 @@ Improvements
   scene dominated by one color does not throw off a single frame. The film
   border is picked once, on the open photo, and every frame gets its film
   base and profiles; each frame's photo area is measured. It shows progress
-  in the activity bar, Stop puts every photo back, and one Undo reverts the
-  whole roll. The button is always in the
+  in the activity bar, Stop puts every photo back, one Undo reverts the whole
+  roll, and the result stays on the status line. The button is always in the
   step, greyed until the open photo is converted and other frames are
   selected; hovering or clicking it says what is still needed. The user guide
   has a walkthrough.

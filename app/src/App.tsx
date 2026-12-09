@@ -390,6 +390,9 @@ export default function App() {
   // engine restarts, and just after, that goes to the console: the restart
   // has its own words (engineEvent)
   const quietUntil = useRef(0);
+  // a batch's result, set as its photo reopens, is kept a while: the reopened
+  // photo's first frames clear the status, which would wipe it unread
+  const keepStatusUntil = useRef(0);
   const setStatus = useCallback((s: React.SetStateAction<string>) => {
     if (typeof s === "string" && isEngineExit(s) && performance.now() < quietUntil.current) {
       console.warn(s);
@@ -3275,7 +3278,7 @@ export default function App() {
       scheduleBase(300);
     }
     if (!f.before) scheduleCopy(600);
-    setStatus("");
+    if (performance.now() >= keepStatusUntil.current) setStatus("");
   }, []);
   // timed for the performance overlay
   const drawFrame = useCallback((f: Frame) => {
@@ -6037,6 +6040,7 @@ export default function App() {
       pastingRef.current = false;
       setPasting(null);
       setHistoryRev(n => n + 1);
+      keepStatusUntil.current = performance.now() + 10000;
       setStatus(message);
     }
   };
