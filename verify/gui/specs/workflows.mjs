@@ -304,10 +304,16 @@ export async function film(t) {
   await openStep(t,'.panel.film','stock');
   await until(()=>t.driver.observe(s=>!!document.querySelector(s),`${tiles('stock')}.on`),'a film tile selected');
   // the preset sets the film too
-  await choose(t,'.panel.film [data-action="film-preset"]','film|portrait');
-  await until(()=>t.driver.observe(s=>!!document.querySelector(s),
-    `${tiles('stock')}.on[data-tile="film:${stockHash('kodak_portra_400')}"]`),'film|portrait selects the Kodak Portra 400 tile');
-  await settledPhoto(t,p=>p.hash!==on.hash); await t.evidence('preset');
+  // the menu is offered only when the default pack is a published darktable pack
+  // (docs/film-simulation.md); a hand-installed or unrecognized pack has none
+  const presetMenu=await t.driver.observe(()=>!!document.querySelector('.panel.film [data-action="film-preset"]'));
+  t.measure({name:'film-preset-menu',offered:presetMenu});
+  if(presetMenu){
+    await choose(t,'.panel.film [data-action="film-preset"]','film|portrait');
+    await until(()=>t.driver.observe(s=>!!document.querySelector(s),
+      `${tiles('stock')}.on[data-tile="film:${stockHash('kodak_portra_400')}"]`),'film|portrait selects the Kodak Portra 400 tile');
+    await settledPhoto(t,p=>p.hash!==on.hash); await t.evidence('preset');
+  }
   // another film, by its tile
   const other=await t.driver.observe(s=>document.querySelector(`${s}:not(.on)`)?.dataset.tile,tiles('stock'));
   assert(other,'another film tile');
