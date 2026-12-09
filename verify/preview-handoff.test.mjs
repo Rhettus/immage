@@ -28,7 +28,7 @@ function fixture() {
     ImageData:class {},paintClip(){},full:ref(null),sharpMeta:ref(null),placed:f=>f,
     setShownView(){},placeLayers(){calls.push(['place']);},updatePlacement(){calls.push(['placement']);},
     baseStale:ref(false),overviewHash:ref(null),autoPending:ref(false),tonePending:ref(null),wbTarget:ref(null),
-    scheduleCopy(){calls.push(['copy']);},setStatus(){calls.push(['status']);},
+    scheduleCopy(){calls.push(['copy']);},keepStatusUntil:ref(0),setStatus(){calls.push(['status']);},
   };
   const f={width:2,height:2,fullWidth:4,fullHeight:4,x:0,y:0,
     view:{width:2,height:2,scale:0.5},pixels:new Uint8ClampedArray(16),trace:{}};
