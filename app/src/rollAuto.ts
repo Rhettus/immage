@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// Calibrating a roll of camera-scanned negatives from the frames chosen: each
-// frame is measured under the same conversion and boxes, the roll's
-// negadoctor set and white balance are the medians (negRoll.ts), and every
-// frame gets that one set. Everything is inside one paste batch (the engine's
+// Calibrating a roll of camera-scanned negatives from the frames chosen: the
+// film base and the hand-set fields are the reference photo's, each frame's
+// photo area is measured under the same conversion and box, the rest of the
+// roll's negadoctor set and its white balance are the medians (negRoll.ts),
+// and every frame gets that one set. Everything is inside one paste batch (the engine's
 // token), so a cancel or an error puts every frame's history back, and one
 // undo does the same afterwards.
 //
@@ -16,8 +17,8 @@
 import { Session } from "./session";
 import { commands, type PasteUpdate } from "./commands";
 import { rollbackBatch, type PasteTarget } from "./batchPaste";
-import { PRESETS, toValues, type Stats } from "./negadoctor";
-import { areaMean, poolRoll, robustBorder, rollBalance, type FrameStats } from "./negRoll";
+import { toValues, type NegParams, type Stats } from "./negadoctor";
+import { areaMean, poolRoll, rollBalance } from "./negRoll";
 import { neutralizeNegative, NEGATIVE_WB_REFINEMENTS } from "./wb";
 
 export type Box = [number, number, number, number];
@@ -33,15 +34,16 @@ export type RollResult = {
   // frames still got the roll's set)
   kept: number;
   dropped: number;
-  // fewer usable frames than the roll needs: nothing was changed
+  // no frame gave a usable reading: nothing was changed
   tooFew: boolean;
 };
 
 export type RollOptions = {
-  film: number;
-  // both boxes are in the uncropped frame the pickers show: a frame's crop is
-  // bypassed while it is measured, as applyCaptureEdits does for a capture
-  border: Box;
+  // the reference photo's negadoctor set, its film base picked there; no
+  // other frame's border is read
+  reference: NegParams;
+  // in the uncropped frame the pickers show: a frame's crop is bypassed
+  // while it is measured, as applyCaptureEdits does for a capture
   area: Box;
   // the conversion exactly as the Negative panel does it for one photo
   convert: (s: Session) => Promise<void>;
@@ -78,28 +80,27 @@ export async function runRollCalibration(targets: PasteTarget[], opts: RollOptio
     if (failure) throw Error(failure);
     return out;
   };
-  const preset = PRESETS[opts.film];
   const sampleAt = async (box: Box): Promise<Stats> =>
     (await commands.sample((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box, "negadoctor", null, null)).picker!;
   try {
     // 1. measure
-    const stats: FrameStats[] = [];
+    const stats: Stats[] = [];
     for (const [n, target] of targets.entries()) {
       opts.progress("measure", n, targets.length);
       stats.push(await frame(target, true, async (s) => {
         await opts.convert(s);
         s.bypass("crop", true);
         await s.settled();
-        const out = { border: await robustBorder(sampleAt, opts.border), area: await sampleAt(opts.area) };
+        const out = await sampleAt(opts.area);
         s.bypass("crop", false);
         return out;
       }));
     }
     opts.progress("measure", targets.length, targets.length);
     // 2. pool
-    const pooled = poolRoll(preset, stats);
+    const pooled = poolRoll(opts.reference, stats);
     if (!pooled) {
-      const r = await rollbackBatch(token, "too few usable frames", opts.saved);
+      const r = await rollbackBatch(token, "no usable frames", opts.saved);
       return { token: r.token, recovery: r.recovery, error: r.recovery ? r.error : null, canceled: false,
         kept: 0, dropped: targets.length, tooFew: true };
     }

@@ -51,7 +51,9 @@ globalThis.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 0
 globalThis.cancelAnimationFrame = clearTimeout;
 const { Session } = await import('../app/src/session.ts');
 const { runRollCalibration } = await import('../app/src/rollAuto.ts');
-const { PRESETS, toValues } = await import('../app/src/negadoctor.ts');
+const { PRESETS, toValues, autoDmin } = await import('../app/src/negadoctor.ts');
+const { robustBorder } = await import('../app/src/negRoll.ts');
+const { commands } = await import('../app/src/commands.ts');
 const { NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED } = await import('../app/src/manifest.ts');
 const { startEngine, stopEngine, requestTagged } = await import('./shim.mjs');
 
@@ -123,13 +125,22 @@ test('roll calibration gives every frame one negadoctor set and balance, and a c
     lap(`imported ${targets.length} copies`);
     const first = await open(targets[0]);
     const crop = { l: first.values.crop_l, t: first.values.crop_t, r: first.values.crop_r, b: first.values.crop_b };
+    // the reference photo: its film border picked once, as the Negative
+    // panel's picker does; no other frame's border is read
+    await convert(first);
+    first.bypass('crop', true);
+    await first.settled();
+    const sampleAt = async (b) => (await commands.sample((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, b, 'negadoctor', null, null)).picker;
+    const reference = autoDmin(PRESETS[FILM_COLOR], await robustBorder(sampleAt, OUTER_EDGE));
+    first.bypass('crop', false);
+    await first.settled();
     await first.close();
     const BORDER = OUTER_EDGE, AREA = uncropped(SHOWN_AREA, crop);
     lap(`default crop ${JSON.stringify(crop)}, border ${JSON.stringify(BORDER)}, area ${JSON.stringify(AREA)}`);
     const phases = new Set(), calls = [];
     const saved = [];
     const result = await runRollCalibration(targets, {
-      film: FILM_COLOR, border: BORDER, area: AREA, convert, prepare: async () => {},
+      reference, area: AREA, convert, prepare: async () => {},
       progress: (phase, done, total) => { phases.add(phase); calls.push([phase, done, total]); },
       saved: u => saved.push(u), canceled: () => false,
     });
@@ -148,11 +159,13 @@ test('roll calibration gives every frame one negadoctor set and balance, and a c
       assert.deepEqual(snap.values, snaps[0].values, `frame ${k} has the roll's set and balance`);
     }
     assert.ok(snaps[0].values.neg_temp !== 0 || snaps[0].values.neg_tint !== 0, 'a balance was found');
+    ['r', 'g', 'b'].forEach((c, i) => assert.ok(Math.abs(snaps[0].values[`neg_dmin_${c}`] - reference.dmin[i]) < 1e-3,
+      `the roll's film base is the reference photo's (${c})`));
 
     // a cancel after the second progress call puts every frame back
     let n = 0, calls2 = 0;
     const canceled = await runRollCalibration(targets, {
-      film: FILM_COLOR, border: BORDER, area: AREA, convert, prepare: async () => {},
+      reference, area: AREA, convert, prepare: async () => {},
       progress: () => { n++; }, saved: () => {}, canceled: () => { calls2++; return n >= 2; },
     });
     lap(`run 2: ${JSON.stringify(canceled)}`);

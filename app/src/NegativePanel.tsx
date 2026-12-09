@@ -43,13 +43,11 @@ const TONE_IDS = ["highlights", "shadows", "neg_whites"];
 const PRESENCE_IDS = ["contrast", "neg_dehaze", "saturation", "vibrance"];
 
 export function NegativePanel({ photo, raw, values, disabled, converted, picking, busy, hasArea, note, renderControl,
-                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls, embedded, rollCount, rollBorder, onCalibrateRoll }: {
+                                onPick, onResetColor, onCrop, cropping, fineColorChanged, onWbAuto, onWbPick, wbPicking, footer, rollControls, embedded, rollCount, onCalibrateRoll }: {
   fineColorChanged: boolean; onCrop: () => void; onWbAuto: () => void; onWbPick: () => void; wbPicking: boolean; cropping: boolean; footer: React.ReactNode;
   rollControls?: React.ReactNode;
   // photos selected in the filmstrip, and the roll calibration over them (rollAuto.ts)
-  // rollBorder: the film border was picked on the open photo since it opened,
-  // which Calibrate roll reads on every frame
-  rollCount: number; rollBorder: boolean; onCalibrateRoll: () => void;
+  rollCount: number; onCalibrateRoll: () => void;
   embedded?: boolean;
   photo: object | null; raw: boolean; values: Record<string, number>; disabled: boolean; converted: boolean;
   picking: NegPick | null; busy: boolean; hasArea: boolean; note: string | null;
@@ -58,9 +56,9 @@ export function NegativePanel({ photo, raw, values, disabled, converted, picking
   onResetColor: () => void;
 }) {
   const [stepOpen, setStepOpen] = useStepOpen("negative");
-  // Calibrate roll stays in view, greyed until the open photo's border is
-  // picked and other frames are selected; hover or a click says which is missing
-  const rollMissing = !converted || !rollBorder ? t("app.negative.calibrateRollNeedsBorder")
+  // Calibrate roll stays in view, greyed until the open photo is converted
+  // and other frames are selected; hover or a click says which is missing
+  const rollMissing = !converted ? t("app.negative.calibrateRollNeedsBorder")
     : rollCount < 2 ? t("app.negative.calibrateRollNeedsFrames") : null;
   const [rollTip, setRollTip] = useState(false);
   useEffect(() => { if (!rollMissing) setRollTip(false); }, [rollMissing]);

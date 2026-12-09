@@ -70,11 +70,14 @@ Improvements
 - **Negative roll calibration:** Calibrate roll in the Border & Photo Area
   step converts every selected frame of a camera-scanned color negative roll
   with one conversion and one white balance, measured across the roll, so a
-  scene dominated by one color does not throw off a single frame. It shows
-  progress in the activity bar, Stop puts every photo back, and one Undo
-  reverts the whole roll. The button is always in the step, greyed until the
-  film border is picked and other frames are selected; hovering or clicking
-  it says what is still needed. The user guide has a walkthrough.
+  scene dominated by one color does not throw off a single frame. The film
+  border is picked once, on the open photo, and every frame gets its film
+  base and profiles; each frame's photo area is measured. It shows progress
+  in the activity bar, Stop puts every photo back, and one Undo reverts the
+  whole roll. The button is always in the
+  step, greyed until the open photo is converted and other frames are
+  selected; hovering or clicking it says what is still needed. The user guide
+  has a walkthrough.
 - **Negative profiles:** Converting a camera raw negative now uses linear
   Rec2020 as both input and working profile until you choose others in the
   Profiles step; with a camera matrix input, camera scans could keep a color

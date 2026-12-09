@@ -170,10 +170,11 @@ as Working Profile, and for camera raw scans as Input Profile too: there a
 camera matrix leaves color film with a green or magenta cast that Temp and
 Tint cannot fully correct. A JPEG or TIFF scan keeps its own input profile.
 Immage remembers the last profile you chose in each menu. When Pick Film
-Border or Calibrate roll converts a photo whose profile is still its default,
-that profile is set first, as part of the same undo step, so a roll scanned with one setup
+Border converts a photo whose profile is still its default, that profile is
+set first, as part of the same undo step, so a roll scanned with one setup
 needs its profiles chosen only once. A photo with a profile already set
-keeps it, as does any photo you only open or view in Negative. Choosing
+keeps it, as does any photo you only open or view in Negative. Calibrate roll
+gives every frame the open photo's two profiles, whatever they had. Choosing
 **Default for Photo** is remembered too, and stops the earlier choice being
 applied. A remembered profile that is no longer installed, or that the menu does
 not list, is skipped.
@@ -303,8 +304,10 @@ has a film simulation asks first, then turns the simulation off.
 
 **Calibrate roll** converts every selected frame of a roll with one
 conversion and one white balance, measured across the whole roll, rather
-than balancing each frame on its own. It suits color negatives scanned with
-a camera under the same light. To use it:
+than balancing each frame on its own. The film border is picked once, on the
+open photo, and used for every frame; each frame's photo area is measured.
+It suits color negatives scanned with a camera under the same light. To use
+it:
 
 1. **Before scanning**, make every frame match: the same light source,
    exposure, white balance and holder position. Include some unexposed
@@ -314,26 +317,30 @@ a camera under the same light. To use it:
    darkest or the most colorful one.
 3. **Profiles**: choose the **Input Profile** and **Working Profile** (see
    [Color management](#color-management)). For a camera raw scan, keep the
-   default linear Rec2020 in both.
+   default linear Rec2020 in both. Every frame gets the open photo's two
+   profiles, whatever it had before.
 4. **Film Type**, in the Border & Photo Area step: choose **Color**.
-5. **Pick Film Border**: drag a box along the film's outer edge, outside the
-   sprocket holes, clear of the edge printing. Then either crop the frame to the
+5. **Pick Film Border**: drag a box on unexposed film, best along the film's
+   outer edge, outside the sprocket holes, clear of the edge printing. The
+   border is read on this photo only, and its film base, with anything you
+   then set by hand in the Negative steps, is used for the whole roll. Then
+   either crop the frame to the
    picture in **Crop & Straighten**, or click **Pick Photo Area** and drag
    a box a little inside the picture. If the open photo is cropped, its crop
    is used as the photo area.
 6. **Select the roll's frames** in the filmstrip or the grid. The open photo
    is one of them.
 7. **Press Calibrate roll (N photos)**, with N the number of selected photos.
-   The button is in the Border & Photo Area step. It stays greyed until you
-   have picked the film border on the open photo and selected more than one
-   photo; hover over it, or click it, to see which of the two is still
-   missing. The activity bar shows the
+   The button is in the Border & Photo Area step. It stays greyed until the
+   open photo is converted and more than one photo is selected; hover over
+   it, or click it, to see which of the two is still missing. The activity
+   bar shows the
    progress: "Measuring frame 3 of 24", then "Balancing
    color, frame 24 of 24", then "Applying to frame 9 of 24". Wait for it to
    finish, or press **Stop**, which puts every photo back as it was.
 8. **Check the frames.** The status line reports how many frames were
    calibrated. One Undo puts every photo back as it was before the
-   calibration. A frame whose border reading is far off the rest is left out
+   calibration. A frame whose photo area gives no usable reading is left out
    of the measurement, and the status line counts it, but it still gets the
    roll's settings, so look at it too.
 9. **If the whole roll needs a different look**, such as warmer or more
@@ -347,8 +354,8 @@ a camera under the same light. To use it:
     Positive step.
 
 If the status line asks you to pick the film border on the open photo before
-calibrating the roll, pick it there first: the border has to be picked
-after opening that photo, as the roll is measured with the same box.
+calibrating the roll, convert that photo first: the roll takes its film base
+from it.
 
 ### Why the whole roll at once
 
@@ -358,7 +365,10 @@ takes the scene's own color for a cast and removes it, so the wall turns gray
 and the grass magenta. One
 balance for the whole roll is not fooled that way, as long as the roll was
 scanned under the same light. The roll's values come from the middle values
-of the frames, so a few unusual frames do not pull them off. It works best
+of the frames' photo areas, so a few unusual frames do not pull them off.
+The film base is the open photo's alone: frames sit differently in a camera
+scan, so a border box on one frame can land on the gap or the picture of the
+next. It works best
 when the selected frames show varied scenes: if most of them share one color,
 such as a roll of foliage, the roll's balance leans against it too, so check
 Temp and Tint in **Adjust** afterwards and paste a correction as in step 9.
@@ -371,16 +381,13 @@ a one-off frame that does not belong with the roll. Select only that group
 and press **Calibrate roll**, or convert the single frame as described in
 [Converting a negative](#converting-a-negative).
 
-### If it says too few frames
+### If the roll is not calibrated
 
-The status line says "Roll not calibrated: fewer than three frames gave usable
-readings. Check the film border pick, or select more frames. Nothing was
-changed." Calibrating needs at least three frames with a usable border
-reading. The usual causes are a border box that missed the unexposed border,
-so it caught the edge printing or the black frame gap, a box that caught the
-sprocket holes, and too few frames selected. Pick the film border again on the
-open photo, along the outer edge outside the sprocket holes, then select more
-frames and press **Calibrate roll** again.
+The status line says "Roll not calibrated: no frame gave a usable reading of
+its photo area. Check the photo area or the crop on this photo. Nothing was
+changed." The photo area is read at the same place on every frame, so it has
+to lie inside the picture on all of them: pick it, or crop, a little inside
+the picture on the open photo, then press **Calibrate roll** again.
 
 ### Copy and paste instead
 

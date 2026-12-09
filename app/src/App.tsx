@@ -5967,24 +5967,28 @@ export default function App() {
     }
   };
   // Auto-calibrate the selected photos as one roll (rollAuto.ts): one negadoctor
-  // set and one balance for all, from the open photo's border and photo area.
-  // A batch like a paste, with a Stop that restores every photo
+  // set and one balance for all: the open photo's film base and hand-set
+  // fields, the rest from each frame's photo area. A batch like a paste, with
+  // a Stop that restores every photo
   const calibrateRoll = async () => {
     const active = currentRef.current, open = session.current;
     if (!open || !active || croppingRef.current || pastingRef.current || aiBusy) return;
-    const border = negBorderRef.current;
-    if (open.values.neg_on !== 1 || !border) { setStatus(t("app.status.rollNeedsBorder")); return; }
+    if (open.values.neg_on !== 1) { setStatus(t("app.status.rollNeedsBorder")); return; }
     const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
     const picked = pasteTargets(imagesRef.current, selectionRef.current, entry, (i) => !localPhoto(i)).targets;
     // the open photo is always one of them
     const targets = picked.some(i => i.imgid === active.imgid) ? picked
       : [...picked, ...imagesRef.current.filter(i => isOpen(i, active) && localPhoto(i))];
     if (targets.length < 2) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
-    // both boxes are in the uncropped frame; a crop on the open photo is the
+    // the box is in the uncropped frame; a crop on the open photo is the
     // photo area, as it is for the panel's own conversion
     const v = open.values, film = v.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
     const area: [number, number, number, number] = !open.uncropped()
       ? [v.crop_l, v.crop_t, v.crop_r, v.crop_b] : negAreaRef.current ?? NEG_AREA;
+    // every frame takes the open photo's profiles, whatever it had: the roll
+    // is one conversion, measured as the photo it was set up on
+    const profiles = (["neg_input_profile", "neg_working_profile"] as const)
+      .map((id): [string, number] => [id, v[id]]);
     const defaults = newPhotoDefaults();
     const before = snapshot(open, `Calibrate roll on ${targets.length} photos`);
     pastingRef.current = true;
@@ -5999,10 +6003,10 @@ export default function App() {
     try {
       await pauseForPaste();
       const result = await runRollCalibration(targets, {
-        film, border, area,
+        reference: fromValues(v), area,
         convert: async (s) => {
-          const profiles = await negRemembered(s);
-          s.setMany(negConversionEntries(s, profiles, toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
+          s.setMany(negConversionEntries(s, profiles.filter(([id, p]) => s.values[id] !== p),
+                                         toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
           offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
         },
         prepare: s => preparePastePhoto(s, defaults),
@@ -6280,14 +6284,8 @@ export default function App() {
   negPickRef.current = negPick;
   const [negArea, setNegAreaState] = useState<[number, number, number, number] | null>(null);
   const negAreaRef = useRef<[number, number, number, number] | null>(null);
-  // the film border box last picked on the open photo, which Calibrate roll
-  // reads on every frame; cleared with the photo area
-  const negBorderRef = useRef<[number, number, number, number] | null>(null);
-  // whether that box is set, for the button's greyed state and its hint
-  const [negBorderSet, setNegBorderSet] = useState(false);
   const setNegArea = (box: [number, number, number, number] | null) => {
     negAreaRef.current = box; setNegAreaState(box);
-    if (!box) { negBorderRef.current = null; setNegBorderSet(false); }
   };
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
@@ -6426,7 +6424,6 @@ export default function App() {
     const s = session.current;
     setNegPick(null);
     if (!s) return;
-    if (kind === "border" && !calibration && !captureArea) { negBorderRef.current = box; setNegBorderSet(true); }
     if (kind === "area") { setNegArea(box); setNegNote(null); }
     const converting = kind === "border" && (s.values.neg_on !== 1 || !!calibration || !!captureArea);
     if (calibration && !converting) return;
@@ -8837,7 +8834,7 @@ export default function App() {
     }),
   });
   const negativePanelEl = (
-        <NegativePanel rollCount={selection.size} rollBorder={negBorderSet} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
+        <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                        onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
                        rollControls={rollSession && (rollSession.calibration || currentCalibration) && <>
                          {rollSession.calibration && <p className="note-plain">{t("app.shooting.calibrationReference", {
