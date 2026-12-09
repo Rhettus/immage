@@ -1492,7 +1492,7 @@ previews** is on.
 Opening culling or another folder cancels what is still waiting.
 
 Press **F** over a photo to show a floating preview over the dimmed library,
-in a fixed frame covering 80% of the window width and height, without opening it in the
+in a fixed frame covering 90% of the window width and height, without opening it in the
 editor. The frame and toolbar stay in place as you browse, zoom, and wait for
 more preview detail. Click the dimmed area to close it. Otherwise the first
 selected visible photo is used. Subtle triangle buttons outside the preview and the left and right
