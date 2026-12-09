@@ -45,7 +45,9 @@ ordinary files, see [Converting a color negative roll](#converting-a-color-negat
 
 - **Photograph the whole frame, with some of the border.** The unexposed
   film around the picture (the orange or clear edge, not the black
-  frame gap) is what the conversion measures first.
+  frame gap) is what the conversion measures first. On a camera scan of
+  35 mm film, the widest unexposed film is the outer edge of the strip,
+  outside the sprocket holes; the holes show bare light.
 - **Keep the light even and the negative clean.** Dust and scratches
   read as the darkest or brightest parts of the film and throw the
   automatic values off.
@@ -214,10 +216,14 @@ install the same named files on the destination computer.
 
 1. **Film Type**, in the Border & Photo Area step. Choose Color or Black &
    White. Black & White also sets Basic's Treatment to Black & White.
-2. **Pick Film Border**, in the same step. Click it, then drag a box over
-   the unexposed film border, clear of any pre-exposed edge or printed
-   numbers. This converts the photo. Its border color shows in the swatch
-   beside the button.
+2. **Pick Film Border**, in the same step. Click it, then drag a box along
+   the film's outer edge, outside the sprocket holes and clear of the holes,
+   any pre-exposed edge and printed numbers. The strip between the holes and
+   the picture is very thin, and a box there easily catches the bright edge
+   of a hole, which tints the whole conversion green. Immage reads the box in
+   slices and ignores the few that catch something much brighter, but a box
+   on clean film edge is still best. This converts the photo. Its border color
+   shows in the swatch beside the button.
 3. **Pick Photo Area**, in the same step. Drag a box over the picture inside
    the border, clear of dust. White Point, Black Point, Blacks and Exposure
    are set from it. Until you pick one, the conversion reads the whole frame
@@ -308,8 +314,8 @@ a camera under the same light. To use it:
    [Color management](#color-management)). Linear Rec2020, the default
    Working Profile, is a good start.
 4. **Film Type**, in the Border & Photo Area step: choose **Color**.
-5. **Pick Film Border**: drag a box a little inside the unexposed border
-   strip, clear of the edge printing. Then either crop the frame to the
+5. **Pick Film Border**: drag a box along the film's outer edge, outside the
+   sprocket holes, clear of the edge printing. Then either crop the frame to the
    picture in **Crop & Straighten**, or click **Pick Photo Area** and drag
    a box a little inside the picture. If the open photo is cropped, its crop
    is used as the photo area.
@@ -367,9 +373,10 @@ The status line says "Roll not calibrated: fewer than three frames gave usable
 readings. Check the film border pick, or select more frames. Nothing was
 changed." Calibrating needs at least three frames with a usable border
 reading. The usual causes are a border box that missed the unexposed border,
-so it caught the edge printing or the black frame gap, and too few frames
-selected. Pick the film border again on the open photo, a little further
-inside the strip, then select more frames and press **Calibrate roll** again.
+so it caught the edge printing or the black frame gap, a box that caught the
+sprocket holes, and too few frames selected. Pick the film border again on the
+open photo, along the outer edge outside the sprocket holes, then select more
+frames and press **Calibrate roll** again.
 
 ### Copy and paste instead
 

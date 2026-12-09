@@ -17,7 +17,7 @@ import { Session } from "./session";
 import { commands, type PasteUpdate } from "./commands";
 import { rollbackBatch, type PasteTarget } from "./batchPaste";
 import { PRESETS, toValues, type Stats } from "./negadoctor";
-import { areaMean, poolRoll, rollBalance, type FrameStats } from "./negRoll";
+import { areaMean, poolRoll, robustBorder, rollBalance, type FrameStats } from "./negRoll";
 import { neutralizeNegative, NEGATIVE_WB_REFINEMENTS } from "./wb";
 
 export type Box = [number, number, number, number];
@@ -90,7 +90,7 @@ export async function runRollCalibration(targets: PasteTarget[], opts: RollOptio
         await opts.convert(s);
         s.bypass("crop", true);
         await s.settled();
-        const out = { border: await sampleAt(opts.border), area: await sampleAt(opts.area) };
+        const out = { border: await robustBorder(sampleAt, opts.border), area: await sampleAt(opts.area) };
         s.bypass("crop", false);
         return out;
       }));

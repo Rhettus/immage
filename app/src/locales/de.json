@@ -4982,7 +4982,7 @@
   "fields.film.darkroomSummary": "Entwicklung, Kuppler, Abzug, Scanner…",
   "fields.film.changed": "geändert",
   "fields.film.reading": "Filmdaten werden gelesen…",
-  "fields.negative.pick.border": "ein Rechteck über den unbelichteten Filmrand ziehen, abseits von Staub und vorbelichteten Rändern",
+  "fields.negative.pick.border": "ein Rechteck am äußeren Filmrand entlang ziehen, außerhalb der Perforationslöcher: unbelichteter Film, abseits von Löchern, Staub und Randaufdruck",
   "fields.negative.pick.area": "ein Rechteck über das Foto ziehen, innerhalb des Rands, abseits von Staub und Kratzern",
   "fields.negative.pick.dmax": "über den hellsten Teil der Szene oder das ganze Foto ziehen",
   "fields.negative.pick.offset": "über den Filmrand oder das ganze Foto ziehen",

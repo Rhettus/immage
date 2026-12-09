@@ -4984,7 +4984,7 @@
   "fields.film.darkroomSummary": "Développement, coupleurs, tirage, scanner…",
   "fields.film.changed": "modifié",
   "fields.film.reading": "Lecture des données du film…",
-  "fields.negative.pick.border": "faites glisser un rectangle sur la bordure non exposée du film, sans poussière ni marge pré-exposée",
+  "fields.negative.pick.border": "faites glisser un rectangle le long du bord extérieur du film, en dehors des perforations : film non exposé, sans perforations, poussière ni inscriptions de bord",
   "fields.negative.pick.area": "faites glisser un rectangle sur la photo, à l’intérieur de la bordure, sans poussière ni rayures",
   "fields.negative.pick.dmax": "faites glisser sur la zone la plus claire de la scène ou sur toute la photo",
   "fields.negative.pick.offset": "faites glisser sur la bordure du film ou sur toute la photo",

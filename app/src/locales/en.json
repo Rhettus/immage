@@ -4984,7 +4984,7 @@
   "fields.film.darkroomSummary": "Development, couplers, print, scanner…",
   "fields.film.changed": "changed",
   "fields.film.reading": "Reading the film data…",
-  "fields.negative.pick.border": "drag a box over the unexposed film border, clear of dust and of any pre-exposed edge",
+  "fields.negative.pick.border": "drag a box along the film's outer edge, outside the sprocket holes: unexposed film, clear of the holes, dust and edge printing",
   "fields.negative.pick.area": "drag a box over the photo, inside the border, clear of dust and scratches",
   "fields.negative.pick.dmax": "drag over the brightest part of the scene, or the whole photo",
   "fields.negative.pick.offset": "drag over the film border, or the whole photo",

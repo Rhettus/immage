@@ -36,6 +36,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
 import { NegativePanel, negAdvancedIds, type NegPick } from "./NegativePanel";
@@ -6464,7 +6465,7 @@ export default function App() {
       if (fullCalibration) return;
       let p = fromValues(s.values);
       if (kind === "border") {
-        p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await negSample(box));
+        p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await robustBorder((b) => negSample(b), box));
         if (session.current !== s) return;
         p = autoArea(p, await negSample(captureArea ?? negAreaRef.current ?? NEG_AREA));
       } else if (kind === "area") p = autoArea(p, await negSample(box));

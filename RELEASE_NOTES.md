@@ -133,6 +133,10 @@ Bug fixes
 - The option to show exported files names your system's file manager.
 - The right rail no longer has a second Culling button; open Culling Preview
   from the Library grid.
+- **Negative film border:** Pick Film Border reads its box in slices and
+  ignores the ones that catch a sprocket hole's bright edge, which could
+  tint a whole conversion green; the hint now suggests the film's outer
+  edge.
 
 ## 0.49.1
 

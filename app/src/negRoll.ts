@@ -23,6 +23,30 @@ export function median(xs: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
+export const BORDER_SLICES = 8;
+
+// the film border read in slices, each channel's median over them: a slice
+// touching a sprocket hole reads bare light, and the median outvotes it
+export async function robustBorder(
+  sample: (box: [number, number, number, number]) => Promise<Stats>,
+  box: [number, number, number, number],
+  slices = BORDER_SLICES,
+): Promise<Stats> {
+  const [x0, y0, x1, y1] = box;
+  const wide = x1 - x0 >= y1 - y0;
+  const len = wide ? x1 - x0 : y1 - y0;
+  const n = Math.max(1, Math.floor(slices));
+  if (n === 1 || !(len > 0)) return sample(box);
+  const got: Stats[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (wide ? x0 : y0) + (len * i) / n, b = (wide ? x0 : y0) + (len * (i + 1)) / n;
+    got.push(await sample(wide ? [a, y0, b, y1] : [x0, a, x1, b]));
+  }
+  const pick = (k: "min" | "mean" | "max"): RGB =>
+    [0, 1, 2].map((c) => median(got.map((g) => g[k][c]))) as unknown as RGB;
+  return { min: pick("min"), mean: pick("mean"), max: pick("max") };
+}
+
 // the set the pickers would give this frame on its own
 export function frameParams(preset: NegParams, s: FrameStats): NegParams {
   return autoArea(autoDmin(preset, s.border), s.area);

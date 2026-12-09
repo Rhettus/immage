@@ -14,7 +14,7 @@ registerHooks({
     return next(spec, ctx);
   },
 });
-const { median, frameParams, poolRoll, areaMean, rollBalance, DMIN_OUTLIER } = await import('../app/src/negRoll.ts');
+const { median, frameParams, poolRoll, areaMean, rollBalance, DMIN_OUTLIER, robustBorder, BORDER_SLICES } = await import('../app/src/negRoll.ts');
 const { PRESETS, FILM_COLOR } = await import('../app/src/negadoctor.ts');
 
 const preset = PRESETS[FILM_COLOR];
@@ -100,4 +100,41 @@ test('rollBalance is the per-field median', () => {
   assert.equal(rollBalance([]), null);
   assert.deepEqual(rollBalance([{ temp: 10, tint: 1 }, { temp: 30, tint: 5 }, { temp: 20, tint: 9 }]), { temp: 20, tint: 5 });
   assert.deepEqual(rollBalance([{ temp: 10, tint: 0 }, { temp: 20, tint: 4 }]), { temp: 15, tint: 2 });
+});
+
+const stat = (v) => ({ min: v.map((x) => x / 2), mean: v, max: v.map((x) => x * 2) });
+const BASE = [0.455, 0.165, 0.082], LIGHT = [1.4, 0.5, 0.25];
+
+test('robustBorder: slices touching sprocket holes are outvoted by the median', async () => {
+  assert.equal(BORDER_SLICES, 8);
+  let i = 0;
+  const got = await robustBorder(async () => stat(i++ === 2 || i === 6 ? LIGHT : BASE), [0.4, 0.075, 0.6, 0.095]);
+  assert.deepEqual(got.mean, BASE);
+  assert.deepEqual(got.min, BASE.map((x) => x / 2));
+  assert.deepEqual(got.max, BASE.map((x) => x * 2));
+});
+
+test('robustBorder: slices follow the longer side', async () => {
+  const seen = [];
+  const rec = async (b) => { seen.push(b); return stat(BASE); };
+  await robustBorder(rec, [0.4, 0.1, 0.6, 0.2], 4);
+  assert.equal(seen.length, 4);
+  seen.forEach((b, k) => {
+    assert.ok(Math.abs(b[0] - (0.4 + 0.05 * k)) < 1e-12 && Math.abs(b[2] - (0.45 + 0.05 * k)) < 1e-12);
+    assert.equal(b[1], 0.1); assert.equal(b[3], 0.2);
+  });
+  seen.length = 0;
+  await robustBorder(rec, [0.1, 0.2, 0.2, 0.6], 4);
+  assert.equal(seen.length, 4);
+  seen.forEach((b, k) => {
+    assert.ok(Math.abs(b[1] - (0.2 + 0.1 * k)) < 1e-12 && Math.abs(b[3] - (0.3 + 0.1 * k)) < 1e-12);
+    assert.equal(b[0], 0.1); assert.equal(b[2], 0.2);
+  });
+});
+
+test('robustBorder: one slice is the sample itself', async () => {
+  const box = [0.1, 0.2, 0.3, 0.4], seen = [];
+  const got = await robustBorder(async (b) => { seen.push(b); return stat(BASE); }, box, 1);
+  assert.deepEqual(seen, [box]);
+  assert.deepEqual(got, stat(BASE));
 });

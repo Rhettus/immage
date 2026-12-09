@@ -61,7 +61,9 @@ const LIN_REC2020 = 5;
 // which carries a default 16:9 crop (crop_t 0.1256, crop_b 0.8744 on this roll).
 // runRollCalibration takes boxes in the uncropped frame the pickers show and
 // bypasses the crop while it measures, so the test maps these into it
-const SHOWN_BORDER = [0.35, 0.068, 0.65, 0.078];
+// the film's outer edge, outside the sprocket holes, is clean base; given in the
+// uncropped frame, not mapped through the crop
+const OUTER_EDGE = [0.40, 0.075, 0.60, 0.095];
 const SHOWN_AREA = [0.22, 0.14, 0.78, 0.88];
 const uncropped = (b, c) => [c.l + b[0] * (c.r - c.l), c.t + b[1] * (c.b - c.t), c.l + b[2] * (c.r - c.l), c.t + b[3] * (c.b - c.t)];
 const view = () => ({ width: 64, height: 64 });
@@ -122,7 +124,7 @@ test('roll calibration gives every frame one negadoctor set and balance, and a c
     const first = await open(targets[0]);
     const crop = { l: first.values.crop_l, t: first.values.crop_t, r: first.values.crop_r, b: first.values.crop_b };
     await first.close();
-    const BORDER = uncropped(SHOWN_BORDER, crop), AREA = uncropped(SHOWN_AREA, crop);
+    const BORDER = OUTER_EDGE, AREA = uncropped(SHOWN_AREA, crop);
     lap(`default crop ${JSON.stringify(crop)}, border ${JSON.stringify(BORDER)}, area ${JSON.stringify(AREA)}`);
     const phases = new Set(), calls = [];
     const saved = [];

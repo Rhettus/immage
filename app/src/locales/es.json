@@ -4982,7 +4982,7 @@
   "fields.film.darkroomSummary": "Revelado, copulantes, impresión, escáner…",
   "fields.film.changed": "cambiado",
   "fields.film.reading": "Leyendo los datos de película…",
-  "fields.negative.pick.border": "arrastra un recuadro sobre el borde de película sin exponer, lejos de polvo y de cualquier borde preexpuesto",
+  "fields.negative.pick.border": "arrastra un recuadro a lo largo del borde exterior de la película, fuera de las perforaciones: película sin exponer, lejos de perforaciones, polvo y textos del borde",
   "fields.negative.pick.area": "arrastra un recuadro sobre la foto, dentro del borde, lejos de polvo y arañazos",
   "fields.negative.pick.dmax": "arrastra sobre la parte más brillante de la escena, o sobre toda la foto",
   "fields.negative.pick.offset": "arrastra sobre el borde de película, o sobre toda la foto",
