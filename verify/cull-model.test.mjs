@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeKey, runView, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
-  runSettings, DEFAULT_SETTINGS, canReset, optionsChanged, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
+  runSettings, DEFAULT_SETTINGS, canReset, optionsChanged, showRowsFor, rowOn, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
   setAll, arrowTarget, nextSet, spotOf, lightboxScopes, lightboxOrder, compareFrames, compareColumns, headerDetail, anchorAt, scrollFor, BAND_HEIGHT } from '../app/src/cullModel.ts';
@@ -733,4 +733,15 @@ test('Reset confirms only for the user\'s changes', () => {
   assert.equal(changesToLose(null), 0);
   assert.equal(changesToLose({}), 0);
   assert.equal(changesToLose({ editCount: 2, reviewedCount: 3 }), 5);
+});
+
+test('the review card lists Sets to review only in a set review, without the look-alike sets row', () => {
+  const both = { rejectBlurry: true, groupLookAlikes: true };
+  assert.deepEqual(showRowsFor(both, true), ['all', 'todo', 'keep', 'highlights', 'rejected', 'blurry', 'duplicateOf']);
+  assert.deepEqual(showRowsFor(both, false), ['all', 'keep', 'highlights', 'rejected', 'blurry', 'duplicateOf']);
+  assert.deepEqual(showRowsFor({ rejectBlurry: false, groupLookAlikes: false }, true), ['all', 'todo', 'keep', 'highlights', 'rejected']);
+  assert.equal(rowOn('all', 'todo', true), 'todo');
+  assert.equal(rowOn('all', 'todo', false), 'all');
+  assert.equal(rowOn('keep', 'todo', true), 'keep');
+  assert.equal(rowOn('all', 'all', true), 'all');
 });

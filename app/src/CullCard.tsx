@@ -2,25 +2,25 @@
 // Copyright (C) 2026 the Immage authors
 
 // The review of an Auto Cull: its own card between Culling and Find in the
-// Library column. One Show list filters the grid (App applies reviewOrder), a
-// closed "Mark highlights" row holds the rating and color Apply gives the
-// highlights, and a footer that never scrolls has the status line and Apply and
-// Undo. The photos carry a badge (Filmstrip.tsx) and the lightbox an inspector
+// Library column. One Show list filters the grid (App applies reviewOrder; its
+// Sets to review row filters the sets), and a footer that never scrolls has a
+// closed "Mark highlights" row (the rating and color Apply gives the
+// highlights), the status line and Apply and Unapply. The photos carry a badge (Filmstrip.tsx) and the lightbox an inspector
 // (CullInspector.tsx). Nothing here changes size as the state does: the list,
 // the summary, the status line (two lines) and both buttons are always laid
 // out, and only text, count digits and disabled or selected states change.
-import { X } from "lucide-react";
+import { Clock, Redo2, Undo2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Chevron } from "./Collapse";
 import { commands, type CullApplyResult, type CullChange } from "./commands";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
-import { applyView, canApply, canRedoEdit, canUndoEdit, chipCounts, chipsFor, groupingNote, hasSets, nextChip, reviewChips, reviewProgress, SUB_CHIPS, undoEntry, viewFor,
-  type ApplyProgress, type CullChip, type CullView, type ReviewShow } from "./cullModel";
+import { applyView, canApply, canRedoEdit, canUndoEdit, chipCounts, groupingNote, hasSets, nextChip, reviewProgress, rowOn, showRowsFor, SUB_CHIPS, undoEntry, viewFor,
+  type ApplyProgress, type CullChip, type CullView, type ShowRow } from "./cullModel";
 import { errorText } from "./cullError";
 import { runCullApply } from "./background";
 import { jumpEdit, labelText, redoEdit, undoEdit } from "./cullEdits";
 import { ApplyDialog } from "./CullEditDialogs";
-import { openDialog, setCull, setShow, setView, updatePlan, useCull } from "./cullStore";
+import { setCull, setShow, setView, updatePlan, useCull } from "./cullStore";
 import { LABEL_COLORS } from "./library";
 import { formatNumber, t } from "./i18n";
 
@@ -57,6 +57,7 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
   const [rating, setRating] = useState(() => loadCullDefaults().highlightRating);
   const [label, setLabel] = useState(() => loadCullDefaults().highlightLabel);
   const [options, setOptions] = useState(false);
+  const [hist, setHist] = useState(false);
   const optionsId = useId();
   const list = useRef<HTMLDivElement>(null);
   // the "Undone" or result text lasts until the filter or the options change
@@ -64,7 +65,6 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
   if (!plan) return null;
   const session = plan.session;
   const counts = chipCounts(plan.decisions);
-  const shown = chipsFor(session.settings);
   const applied = session.state === "applied";
   const grouped = session.settings.groupLookAlikes !== false;
   const how = groupingNote(session);
@@ -102,27 +102,31 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
   const progress = reviewProgress(plan.sets);
   const review = sets && plan.sets.length > 0;
   const asks = review && (history.cursor > 0 || progress.done < progress.total);
-  const pick = (c: CullChip) => { if (c !== chip) setCull({ chip: c }); };
-  const pickShow = (c: ReviewShow) => setShow(c);
-  const chipsKeys = (e: React.KeyboardEvent) => {
-    const order = ["all", "todo", "done"] as const;
-    const at = order.indexOf(show);
-    const by = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    const to = e.key === "Home" ? 0 : e.key === "End" ? 2 : by ? Math.min(2, Math.max(0, at + by)) : -1;
-    if (to < 0) return;
-    e.preventDefault();
-    pickShow(order[to]);
-    e.currentTarget.querySelector<HTMLElement>(`[data-show="${order[to]}"]`)?.focus();
+  // the row Sets to review shows the unreviewed sets; every other row shows all of them
+  const pick = (c: ShowRow) => {
+    if (c === "todo") { setCull({ chip: "all" }); setShow("todo"); return; }
+    if (show !== "all") setShow("all");
+    if (c !== chip) setCull({ chip: c });
   };
+  const reviewing = review && arranged === "set";
+  const shown = showRowsFor(session.settings, reviewing);
+  const rowCounts = { ...counts, todo: progress.total - progress.done } as Record<ShowRow, number>;
+  const on = rowOn(chip, show, reviewing);
   const busyNow = busy || !!applying;
   // a radiogroup with one tab stop: arrows, Home and End select the next row with photos
   const keys = (e: React.KeyboardEvent) => {
     if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
-    const to = nextChip(shown, counts, chip, e.key);
+    const to = nextChip(shown, rowCounts, on, e.key);
     pick(to);
     list.current?.querySelector<HTMLElement>(`[data-chip="${to}"]`)?.focus();
   };
+  const photos = t("cull.panel.photos", { n: session.totalCount, count: formatNumber(session.totalCount) });
+  const setsText = t("cull.panel.sets", { n: session.groupCount, count: formatNumber(session.groupCount) });
+  const summary = !grouped || !how ? photos
+    : how.fellBack ? t("cull.panel.lineFallback", { photos, sets: setsText, used: t(`cull.tier.${how.used}`), asked: t(`cull.tier.${how.requested}`) })
+    : t("cull.panel.line", { photos, sets: setsText, mode: t(`cull.tier.${how.used}`) });
+  const undoText = canUndoEdit(history) ? t("cull.edit.undoWhat", { what: labelText(undoEntry(history)!.label) }) : t("cull.edit.undo");
   const optionsSummary = !rating && !label ? t("cull.panel.optionsOff")
     : [rating ? t("library.culling.stars", { count: rating }) : "", label ? t(LABEL_KEYS[Math.log2(label)]) : ""].filter(Boolean).join(" · ");
   // the status line is never empty
@@ -142,15 +146,11 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
     </div>
     {expanded && <>
     <div className="cull-body" aria-busy={busy || !!run}>
-      <p className="cull-summary">{t(grouped ? "cull.panel.summary" : "cull.panel.summaryNoSets", { total: formatNumber(session.totalCount), groups: formatNumber(session.groupCount) })}</p>
-      {how && <p className={`cull-summary cull-how${how.fellBack ? " warn" : ""}`}>
-        {how.fellBack ? t("cull.panel.groupedFallback", { asked: t(`cull.tier.${how.requested}`), used: t(`cull.tier.${how.used}`) })
-          : t("cull.panel.groupedBy", { mode: t(`cull.tier.${how.used}`) })}
-        {how.untimed > 0 && <> {t("cull.panel.groupedUntimed", { n: formatNumber(how.untimed) })}</>}</p>}
+      <p className={`cull-summary${how?.fellBack ? " warn" : ""}`}>{summary}</p>
+      {how && how.untimed > 0 && <p className="cull-summary">{t("cull.panel.groupedUntimed", { n: formatNumber(how.untimed) })}</p>}
       {session.failed.length > 0 && <p className="cull-summary warn">{t("cull.panel.failedPhotos", { n: formatNumber(session.failed.length) })}</p>}
       {/* the arrangement: a fixed-height row, disabled with a note when the plan has no sets to group */}
-      <h2 className="group-label" id={`${optionsId}-view`}>{t("cull.view.label")}</h2>
-      <div className="cull-view segmented" role="radiogroup" aria-labelledby={`${optionsId}-view`} onKeyDown={(e) => {
+      <div className="cull-view segmented" role="radiogroup" aria-label={t("cull.view.label")} onKeyDown={(e) => {
         if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) || !sets) return;
         e.preventDefault();
         const to: CullView = e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "Home" ? "folder" : "set";
@@ -161,33 +161,51 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
           aria-disabled={!sets ? true : undefined} tabIndex={arranged === v ? 0 : -1} className={arranged === v ? "active" : ""}
           onClick={() => { if (sets && v !== view) setView(v); }}>{t(`cull.view.${v}`)}</button>)}
       </div>
-      <p className="cull-summary cull-view-note">{!sets ? t(grouped ? "cull.view.noSets" : "cull.view.notGrouped") : ""}</p>
-      {review && arranged === "set" && <>
-        <h2 className="group-label" id={`${optionsId}-review`}>{t("cull.review.block")}</h2>
-        <p className="cull-progress-text" id={`${optionsId}-progress`}>{t("cull.review.progress", { done: formatNumber(progress.done), n: progress.total })}</p>
+      {!sets && <p className="cull-summary cull-view-note">{t(grouped ? "cull.view.noSets" : "cull.view.notGrouped")}</p>}
+      {reviewing && <div className="cull-review-row">
         <div className="cull-progress" role="progressbar" aria-labelledby={`${optionsId}-progress`} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
           <div style={{ width: `${progress.total ? (100 * progress.done) / progress.total : 0}%` }} /></div>
-        <div className="cull-chips" role="radiogroup" aria-label={t("cull.review.show")} onKeyDown={chipsKeys}>
-          {reviewChips(progress).map((c) => <button key={c.id} type="button" role="radio" data-show={c.id} aria-checked={show === c.id} tabIndex={show === c.id ? 0 : -1}
-            className={`cull-chip${show === c.id ? " on" : ""}`} onClick={() => pickShow(c.id)}>
-            <span>{t(`cull.review.${c.id}`)}</span><b>{formatNumber(c.n)}</b></button>)}
-        </div>
-      </>}
+        <span className="cull-progress-text" id={`${optionsId}-progress`}>{t("cull.review.progress", { done: formatNumber(progress.done), n: progress.total })}</span>
+      </div>}
       <h2 className="group-label" id={`${optionsId}-show`}>{t("cull.panel.show")}</h2>
       <div className="cull-list" ref={list} role="radiogroup" aria-labelledby={`${optionsId}-show`} onKeyDown={keys}>
         {shown.map((c) => {
-          const n = counts[c], on = chip === c, empty = c !== "all" && n === 0;
+          const n = rowCounts[c], isOn = on === c, empty = c !== "all" && n === 0;
           const name = t(`cull.chip.${c}`);
-          return <button key={c} type="button" role="radio" data-chip={c} aria-checked={on} aria-disabled={empty && !on ? true : undefined}
-            tabIndex={on ? 0 : -1} title={name}
-            className={`cull-row${SUB_CHIPS.includes(c) ? " sub" : ""}${on ? " on" : ""}${empty ? " empty" : ""}`}
-            onClick={() => { if (!empty || on) pick(c); }}>
+          return <button key={c} type="button" role="radio" data-chip={c} aria-checked={isOn} aria-disabled={empty && !isOn ? true : undefined}
+            tabIndex={isOn ? 0 : -1} title={name}
+            className={`cull-row${SUB_CHIPS.includes(c as CullChip) ? " sub" : ""}${isOn ? " on" : ""}${empty ? " empty" : ""}`}
+            onClick={() => { if (!empty || isOn) pick(c); }}>
             <span className={`cull-mark ${c}`} aria-hidden="true">{c === "highlights" ? "★" : ""}</span>
             <span className="cull-name">{name}</span>
             <span className="cull-count">{formatNumber(n)}</span>
           </button>;
         })}
       </div>
+      {review && <>
+        <div className="cull-yours" role="group" aria-label={t("cull.edit.title")}>
+          <span className="cull-yours-count">{t("cull.edit.count", { n: history.cursor })}</span>
+          <button type="button" className="tool" disabled={busyNow || !canUndoEdit(history)} onClick={() => void undoEdit()} aria-label={undoText} title={undoText}><Undo2 size={16} aria-hidden="true" /></button>
+          <button type="button" className="tool" disabled={busyNow || !canRedoEdit(history)} onClick={() => void redoEdit()} aria-label={t("cull.edit.redo")} title={t("cull.edit.redo")}><Redo2 size={16} aria-hidden="true" /></button>
+          <button type="button" className={`tool cull-hist-toggle${hist ? " on" : ""}`} aria-pressed={hist} aria-controls={`${optionsId}-hist`} onClick={() => setHist(!hist)}
+                  aria-label={t("cull.edit.history")} title={t("cull.edit.history")}><Clock size={16} aria-hidden="true" /></button>
+        </div>
+        {hist && <div className="cull-hist" id={`${optionsId}-hist`}>
+          <ol className="cull-hist-list" aria-label={t("cull.edit.history")}>
+            <li><button type="button" aria-current={history.cursor === 0 ? "step" : undefined} className={history.cursor === 0 ? "now" : ""}
+                        disabled={busyNow} onClick={() => void jumpEdit(0)}><span>{t("cull.edit.historyStart")}</span>{history.cursor === 0 && <i>{t("cull.edit.historyNow")}</i>}</button></li>
+            {history.entries.map((e, k) => <li key={e.seq} className={k >= history.cursor ? "future" : ""}>
+              <button type="button" aria-current={history.cursor === k + 1 ? "step" : undefined} className={history.cursor === k + 1 ? "now" : ""}
+                      disabled={busyNow} onClick={() => void jumpEdit(k + 1)}>
+                <span>{labelText(e.label)}</span>{history.cursor === k + 1 && <i>{t("cull.edit.historyNow")}</i>}</button></li>)}
+          </ol>
+          {history.entries.length >= 500 && <p className="cull-summary">{t("cull.edit.capNote")}</p>}
+        </div>}
+      </>}
+      {note?.skipped && note.skipped.length > 0 && <details className="cull-skipped"><summary>{t("cull.panel.skipped", { n: formatNumber(note.skipped.length) })}</summary>
+        <ul className="cull-reasons">{note.skipped.map((s, i) => <li key={i}>{s}</li>)}</ul></details>}
+    </div>
+    <div className="cull-card-foot">
       <div className="cull-opts">
         <button type="button" className="cull-row cull-opts-toggle" aria-expanded={options} aria-controls={optionsId}
           onClick={() => setOptions(!options)}>
@@ -212,34 +230,6 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
           </div>
         </div>}
       </div>
-      {review && <>
-        <h2 className="group-label" id={`${optionsId}-yours`}>{t("cull.edit.title")}</h2>
-        <p className="cull-summary cull-yours" title={t("cull.edit.differ", { n: plan.session.editedCount ?? 0 })}>
-          {t("cull.edit.count", { n: history.cursor })} · {t("cull.edit.differ", { n: plan.session.editedCount ?? 0 })}</p>
-        <div className="cull-undo-row">
-          <button type="button" className="btn" disabled={busyNow || !canUndoEdit(history)} onClick={() => void undoEdit()}
-                  title={canUndoEdit(history) ? t("cull.edit.undoWhat", { what: labelText(undoEntry(history)!.label) }) : t("cull.edit.undo")}>
-            <span>{canUndoEdit(history) ? t("cull.edit.undoWhat", { what: labelText(undoEntry(history)!.label) }) : t("cull.edit.undo")}</span></button>
-          <button type="button" className="btn" disabled={busyNow || !canRedoEdit(history)} onClick={() => void redoEdit()}><span>{t("cull.edit.redo")}</span></button>
-        </div>
-        <button type="button" className="cull-rules" disabled={busyNow} onClick={() => openDialog({ kind: "limits", set: null })}>{t("cull.menu.rulesAll")}</button>
-        <details className="cull-hist">
-          <summary>{t("cull.edit.history")}</summary>
-          <ol className="cull-hist-list" aria-label={t("cull.edit.history")}>
-            <li><button type="button" aria-current={history.cursor === 0 ? "step" : undefined} className={history.cursor === 0 ? "now" : ""}
-                        disabled={busyNow} onClick={() => void jumpEdit(0)}><span>{t("cull.edit.historyStart")}</span>{history.cursor === 0 && <i>{t("cull.edit.historyNow")}</i>}</button></li>
-            {history.entries.map((e, k) => <li key={e.seq} className={k >= history.cursor ? "future" : ""}>
-              <button type="button" aria-current={history.cursor === k + 1 ? "step" : undefined} className={history.cursor === k + 1 ? "now" : ""}
-                      disabled={busyNow} onClick={() => void jumpEdit(k + 1)}>
-                <span>{labelText(e.label)}</span>{history.cursor === k + 1 && <i>{t("cull.edit.historyNow")}</i>}</button></li>)}
-          </ol>
-          {history.entries.length >= 500 && <p className="cull-summary">{t("cull.edit.capNote")}</p>}
-        </details>
-      </>}
-      {note?.skipped && note.skipped.length > 0 && <details className="cull-skipped"><summary>{t("cull.panel.skipped", { n: formatNumber(note.skipped.length) })}</summary>
-        <ul className="cull-reasons">{note.skipped.map((s, i) => <li key={i}>{s}</li>)}</ul></details>}
-    </div>
-    <div className="cull-card-foot">
       <p className={`cull-result${note?.kind === "error" && !run ? " warn" : ""}`} role="status" aria-live="polite">
         {run ? <><span aria-hidden="true">{status}</span><span className="sr-only">{run.name}</span></> : status}</p>
       <div className="cull-apply-bar" role="progressbar" aria-label={t("cull.review.title")}
@@ -249,7 +239,7 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
       <div className="cull-actions">
         <button type="button" className="btn primary" disabled={busy || !canApply(session.rejectCount, rating, label, applied)}
           onClick={() => (asks ? setConfirm(true) : void apply())}>{t(applied ? "cull.panel.appliedBtn" : "cull.panel.apply")}</button>
-        <button type="button" className="btn" disabled={busy || !applied} onClick={() => void undo()}>{t("cull.panel.undo")}</button>
+        <button type="button" className="btn" disabled={busy || !applied} onClick={() => void undo()}>{t("cull.panel.unapply")}</button>
       </div>
     </div>
     </>}

@@ -288,7 +288,7 @@ test('Ctrl+Enter confirms and goes to the next set to review; Ctrl+Shift+Enter t
   assert.equal((await state(page)).reviewed, 0);
   // the To review chip leaves reviewed sets out and the open set stays in the list
   await page.keyboard.press('Control+Enter'); await settle(page);
-  await page.getByRole('radio', { name: /To review/ }).click(); await settle(page);
+  await page.getByRole('radio', { name: /Sets to review/ }).click(); await settle(page);
   assert.ok((await page.locator('.cg-set').count()) > 0);
   assert.notEqual((await state(page)).open, null);
   assert.equal(await page.locator(`.cg-set[data-drop-set="${first}"]`).count(), 0, 'the reviewed set is left out');
@@ -378,14 +378,14 @@ test('the history list jumps, the card shows the counts, Undo and Redo buttons s
   await page.keyboard.press('d'); await settle(page);
   await page.keyboard.press('a'); await settle(page);
   assert.match(await page.locator('.cull-yours').innerText(), /^2 changes by you/);
-  await page.locator('.cull-hist summary').click();
+  await page.locator('.cull-hist-toggle').click();
   assert.equal(await page.locator('.cull-hist-list button').count(), 3);
   await page.locator('.cull-hist-list button').nth(0).click(); await settle(page);
   assert.equal((await state(page)).hist, 0);
   assert.equal(await page.locator('.cull-hist-list button[aria-current="step"]').count(), 1);
   await page.getByRole('button', { name: 'Redo' }).click(); await settle(page);
   assert.equal((await state(page)).hist, 1);
-  assert.match(await page.locator('.cull-undo-row .btn').first().innerText(), /^Undo: /);
+  assert.equal(await page.getByRole('button', { name: /^Undo: / }).count(), 1);
   await page.close();
 });
 
@@ -434,14 +434,14 @@ test('a rectangle dragged over the empty space selects the photos it touches, in
 test('keys work when a press leaves the focus on a control outside the grid', { skip }, async () => {
   const page = await load();
   await page.evaluate(() => document.addEventListener('mousedown', (e) => e.preventDefault(), true));
-  await page.locator('.cull-chip').first().focus();
-  assert.equal(await page.evaluate(() => document.activeElement?.className.includes('cull-chip')), true);
+  await page.locator('.cull-row').first().focus();
+  assert.equal(await page.evaluate(() => document.activeElement?.className.includes('cull-row')), true);
   await tile(page, 1).click(); await settle(page);
   const id = (await state(page)).cursor;
   await page.keyboard.press('d'); await settle(page);
   assert.equal((await decision(page, id)).status, 'reject', 'D after a click on a tile');
   // the frame's own menu, then a key
-  await page.locator('.cull-chip').first().focus();
+  await page.locator('.cull-row').first().focus();
   await tile(page, 1).click({ button: 'right' });
   await page.getByRole('menuitem', { name: /^Keep/ }).first().click(); await settle(page);
   assert.equal((await decision(page, id)).status, 'keep');

@@ -22,7 +22,9 @@ Improvements
   progress line at the bottom left, and a run
   that ends while Immage is in the background shows a notification. The
   card's Reset icon clears the cull on show and puts the options back.
-- **Auto Cull review:** Review the result set by set: keep, reject or make
+- **Auto Cull review:** The Culling review card shows one summary line (photos, sets and how they were found), a progress bar for
+  sets reviewed, a Show list with a Sets to review row, a single row for your changes with Undo, Redo and
+  History buttons, and Mark highlights above Apply and Unapply. Review the result set by set: keep, reject or make
   best, compare a set's frames side by side, move frames between sets, merge or
   split sets, and undo or redo any change, all from the keyboard as well, with
   the usual P and X keys and B for best. A click on a set's name or a

@@ -205,9 +205,19 @@ export function chipsFor(s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes
     && ((c !== "duplicateOf" && c !== "duplicates") || s.groupLookAlikes !== false));
 }
 
+// the rows the review card's Show list draws: the plan's rows without the look-alike sets row, and, while
+// reviewing by set, "Sets to review" after All (it filters the sets, not the photos)
+export type ShowRow = CullChip | "todo";
+export function showRowsFor(s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes">, review: boolean): ShowRow[] {
+  const rows: ShowRow[] = chipsFor(s).filter((c) => c !== "duplicates");
+  return review ? ["all", "todo", ...rows.slice(1)] : rows;
+}
+// the row that is on: Sets to review while only unreviewed sets are shown, else the chip
+export const rowOn = (chip: CullChip, show: ReviewShow, review: boolean): ShowRow => review && show === "todo" && chip === "all" ? "todo" : chip;
+
 // the row an arrow key, Home or End moves to: the next one with photos in it
 // (All is always usable), staying at the end of the list
-export function nextChip(shown: CullChip[], counts: Record<CullChip, number>, from: CullChip, key: string): CullChip {
+export function nextChip<T extends string>(shown: T[], counts: Record<T, number>, from: T, key: string): T {
   const usable = shown.filter((c) => c === "all" || counts[c] > 0);
   const at = usable.indexOf(from);
   if (key === "Home") return usable[0] ?? from;

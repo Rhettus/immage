@@ -1188,7 +1188,7 @@ Press **Run Auto Cull**. Immage remembers your choices for the next cull.
 for the folder, the note about how the last run ended, and puts the
 options back to their defaults. A cull you have not applied is deleted, so it is
 not brought back when the folder reopens. If you have changes of your own in it,
-Immage asks first. Photos already applied keep their flags (use **Undo** in the
+Immage asks first. Photos already applied keep their flags (use **Unapply** in the
 review first to take them off), and an applied cull is only cleared from the
 panel: it is not shown again until you restart Immage. The icon is dimmed while a
 cull runs and when there is nothing to clear.
@@ -1217,7 +1217,7 @@ running again is faster.
 
 **When it ends.** The result stays until you dismiss it (**×**), open the
 review, start another cull or close the review: "Auto Cull finished: 125 to
-keep, 125 to reject" with **Review** (opens the Auto Cull card), in the grid's
+keep, 125 to reject" with **Review** (opens the Culling review card), in the grid's
 progress line and in the Culling card's note. A stopped or failed run says so there too
 (a failure in red), with only the dismiss. If Immage is not the focused window
 when the run ends, the taskbar entry flashes (the dock icon bounces once on
@@ -1237,23 +1237,21 @@ right-click item are dimmed with the tip "A cull is already running"; choosing
 Auto Cull from a row then opens the Culling card instead. The grid and editor stay
 usable.
 
-**Review.** When it finishes, an **Auto Cull** card opens between Culling
+**Review.** When it finishes, a **Culling review** card opens between Culling
 and Find (Culling and Find fold; reopen either from its title), and the
-Culling card's Auto Cull heading shows how many photos are to review. The
-card says how many photos were measured and how look-alikes were found
+Culling card's Auto Cull heading shows how many photos are to review. One line
+at the top of the card says "248 photos . 31 sets . found with Accurate"
 (and, if they were, how many photos had no capture time, or that **Very
-accurate** could not use the AI model and **Accurate** ran instead),
-and under **Show** one list filters
-the grid: **All photos**, **Keep** (with **Highlights** under it), **Reject**
-(with **Blurry** and **Duplicate of a better frame** under it) and **In sets
-of look-alikes**. Each row has its count; a row with no photos cannot be
+accurate** was not available and **Accurate** ran instead), and under **Show** one list filters
+the grid: **All**, **Sets to review** (only while reviewing by set), **Keep** (with **Highlights** under it), **Reject**
+(with **Blurry** and **Duplicates** under it). Each row has its count; a row with no photos cannot be
 chosen, and the rows for something you did not look for are not shown. Click a
 row, or use the arrow keys, Home and End, and the grid shows those photos with
 each set kept together and its best frame first; Find's filters keep working
 with them. Each reviewed photo carries a badge: green **Keep**, red **Reject**
 or amber **Best**, with its set number.
 
-**Arrange: By set or Folder order.** Under the card's summary, **Arrange**
+**By set or Folder order.** Under the card's summary, a switch
 chooses how the grid lays the photos out. **By set** is the default after a
 cull and your choice is remembered; **Folder order** is the grid as it always
 was (a set together, its best frame first, in the order of the folder), and
@@ -1310,9 +1308,9 @@ and a frame you changed carries the blue **You** tag. **Esc** closes it and retu
 its time and one quiet line of counts ("3 photos, 1 best, 2 rejected"), then its
 frames, with the rejects folded behind the dashed tile. A **hollow dot** is a
 set you have not reviewed; click it (or press **Ctrl+Enter**, Cmd+Enter on a
-Mac) and it fills green. The Auto Cull card shows **Review**: "3 of 55 sets
-reviewed" with a progress bar and the chips **All sets**, **To review** and
-**Reviewed**, which narrow the grid to those sets (beside the Show list). Any
+Mac) and it fills green. Under the switch the card shows a progress bar and
+"3 of 55 sets reviewed", and its **Sets to review** row narrows the grid to the
+sets you have not reviewed yet. Any
 change that alters what is in a set, or which frame is its best, takes the mark
 off again; deciding a frame inside the set does not.
 
@@ -1367,10 +1365,10 @@ You can change:
 
 Frames you changed carry a blue **You** tag, a set shows "2 edited" and tags
 for a merge or split you made, **Large set** from ten photos, and its limits.
-Every change shows a message with **Undo**. The **Your changes** block of the
-card counts them ("3 changes by you . 5 photos differ from Auto Cull"), has **Undo** and **Redo**
-(**Ctrl+Z** and **Ctrl+Shift+Z** while the grid has the keyboard; elsewhere they are
-the editor's) and a **History** list: click an entry to go back or forward
+Every change shows a message with **Undo**. The card's row of your changes
+counts them ("3 changes by you") and has **Undo**, **Redo** and **History**
+buttons (**Ctrl+Z** and **Ctrl+Shift+Z** while the grid has the keyboard; elsewhere they are
+the editor's); History opens a list: click an entry to go back or forward
 to that point. The history keeps the last 500 changes and survives closing the
 folder. **?** lists the keys.
 
@@ -1424,7 +1422,7 @@ frame nearest to it by capture time on the right, tagged "Nearest kept frame";
 the strip holds the blur rejects, and the arrows step through them. Compare
 needs a photo with a decision; a photo kept on its own shows the plain lightbox.
 
-**Apply and Undo.** The footer of the card stays in view while the list
+**Apply and Unapply.** The footer of the card stays in view while the list
 scrolls. Its status line says what Apply will do, then what it did. When you
 changed something, or sets are still to review, **Apply** first opens a summary: "This
 flags 150 to keep and 185 to reject. Includes 12 changes by you", with your
@@ -1434,13 +1432,14 @@ writes the decisions as they stand after your changes; sets, merges and splits
 are only a way to review and are never written to your photos. Afterwards the
 status line says "Applied: 23 rejected. Includes 12 changes by you. You can undo
 this." You can still change decisions of an applied cull: each one is written
-to the photo's library entry at once, and Undo of the cull does not touch your
+to the photo's library entry at once, and Unapplying the cull does not touch your
 list of changes. Open
-**Mark highlights** (its row shows the current choice) to give the highlights
+**Mark highlights** (the row above the status line shows the current choice,
+such as "4 stars . Purple" or "Off") to give the highlights
 a rating and a color label. **Apply** flags the rejects as rejected in the
 library (nothing is moved or deleted; a rejected photo keeps its stars and
 color labels, so un-rejecting it later brings them back) and gives highlights
-at least that rating and the label; the button then reads Applied. **Undo** puts every photo
+at least that rating and the label; the button then reads Applied. **Unapply** puts every photo
 back as it was; a photo you changed since is left alone and listed. While
 either runs, the status line counts the photos ("Getting photos ready... 120
 of 242", then "Applying... 120 of 242", or "Undoing... ..."), adds the time
@@ -1474,7 +1473,7 @@ Click a card title or its chevron to expand or collapse it. Choose
 **Culling Preview** or press **F** to open the single-photo lightbox.
 Expanding the Culling card keeps the grid and current photo selection active.
 With **Focus mode** on, expanding one card collapses the others, including
-the Auto Cull review card between Culling and Find. Alt-click a card title to
+the Culling review card between Culling and Find. Alt-click a card title to
 keep the others expanded. With Focus mode off, cards open and close on their
 own, and Alt-click leaves only the clicked one open. [Auto Cull](#auto-cull) is below.
 

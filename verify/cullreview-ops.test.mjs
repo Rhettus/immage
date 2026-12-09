@@ -191,7 +191,7 @@ test('Undo, redo and the history list: keys, the card and More', { skip }, async
   await page.locator('[role=menuitem]', { hasText: /^Undo/ }).filter({ hasNotText: 'my change' }).click(); await settle(page);
   assert.equal((await state(page)).hist, 1);
   await more(page, 'Redo', 'button'); assert.equal((await state(page)).hist, 2);
-  await page.locator('.cull-hist summary').click();
+  await page.locator('.cull-hist-toggle').click();
   await page.locator('.cull-hist-list button').nth(0).click(); await settle(page);
   assert.equal((await state(page)).hist, 0);
   await page.close();
@@ -217,9 +217,9 @@ test('More is searchable by plain words and opens with / and Ctrl+K', { skip }, 
   await page.close();
 });
 
-test('Rules for every set: one dialog, one history entry, from the card and from More', { skip }, async () => {
+test('Rules for every set: one dialog, one history entry, from the search and from More', { skip }, async () => {
   const { page } = await fresh();
-  await page.getByRole('button', { name: 'Rules for every set...' }).click();
+  await more(page, 'Rules for every set', 'search');
   await page.waitForSelector('.cg-dialog input');
   await page.locator('.cg-dialog input').nth(1).fill('1');
   await page.getByRole('button', { name: 'Apply', exact: true }).last().click(); await settle(page);
