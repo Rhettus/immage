@@ -34,14 +34,34 @@ typedef NS_ENUM(NSInteger, ImmageOmUsbStep) {
     ImmageOmUsbStepVerifyClear,
 };
 
+static BOOL is_om_camera(ICDevice *device) {
+    if (![device isKindOfClass:[ICCameraDevice class]]) {
+        return NO;
+    }
+    ICCameraDevice *camera = (ICCameraDevice *)device;
+    int vid = camera.usbVendorID;
+    return vid == 0x33a2 || vid == 0x07b4;
+}
+
+@class ImmageOmUsbSession;
+
+// Persistent process-wide browser on the main queue.
+// Creating and stopping a fresh ICDeviceBrowser per call misses already-attached
+// USB cameras on subsequent operations in macOS ImageCaptureCore.
+@interface ImmageOmUsbBrowser : NSObject <ICDeviceBrowserDelegate>
+@property (nonatomic, strong) ICDeviceBrowser *browser;
+@property (nonatomic, assign) BOOL started;
+@property (nonatomic, strong, nullable) ICCameraDevice *attachedCamera;
+@property (nonatomic, weak, nullable) ImmageOmUsbSession *waitingSession;
+@end
+
 // All mutable state on ImmageOmUsbSession is accessed exclusively on the main queue.
 // The calling spawn_blocking thread waits on doneSem and reads outputs only after
 // cleanup has completed on the main queue.
-@interface ImmageOmUsbSession : NSObject <ICDeviceBrowserDelegate, ICDeviceDelegate>
+@interface ImmageOmUsbSession : NSObject <ICDeviceDelegate>
 
 @property (nonatomic, assign) ImmageOmUsbOp op;
 @property (nonatomic, assign) ImmageOmUsbStep step;
-@property (nonatomic, strong, nullable) ICDeviceBrowser *browser;
 @property (nonatomic, strong, nullable) ICCameraDevice *activeCamera;
 @property (nonatomic, assign) BOOL opening;
 @property (nonatomic, assign) BOOL sessionOpen;
@@ -64,6 +84,87 @@ typedef NS_ENUM(NSInteger, ImmageOmUsbStep) {
 @property (nonatomic, assign) uint8_t *readbackBuf;
 @property (nonatomic, assign) size_t readbackCap;
 @property (nonatomic, assign) size_t *readbackLen;
+
+- (void)attachCameraOnMain:(ICCameraDevice *)camera;
+
+@end
+
+@implementation ImmageOmUsbBrowser
+
++ (instancetype)shared {
+    static ImmageOmUsbBrowser *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[ImmageOmUsbBrowser alloc] init];
+    });
+    return instance;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self != nil) {
+        _browser = [[ICDeviceBrowser alloc] init];
+        _browser.delegate = self;
+        _browser.browsedDeviceTypeMask = (ICDeviceTypeMask)((NSUInteger)ICDeviceTypeMaskCamera | (NSUInteger)ICDeviceLocationTypeMaskLocal);
+    }
+    return self;
+}
+
+- (void)ensureStartedOnMain {
+    if (!self.started) {
+        self.started = YES;
+        [self.browser start];
+    }
+}
+
+- (nullable ICCameraDevice *)findAttachedCameraOnMain {
+    for (ICDevice *device in self.browser.devices) {
+        if (is_om_camera(device)) {
+            ICCameraDevice *camera = (ICCameraDevice *)device;
+            self.attachedCamera = camera;
+            return camera;
+        }
+    }
+    self.attachedCamera = nil;
+    return nil;
+}
+
+- (void)deviceBrowser:(ICDeviceBrowser *)browser didAddDevice:(ICDevice *)device moreComing:(BOOL)moreComing {
+    (void)browser;
+    (void)moreComing;
+    dispatch_block_t handle = ^{
+        if (!is_om_camera(device)) {
+            return;
+        }
+        ICCameraDevice *camera = (ICCameraDevice *)device;
+        self.attachedCamera = camera;
+        ImmageOmUsbSession *session = self.waitingSession;
+        if (session != nil && !session.finished && !session.opening) {
+            self.waitingSession = nil;
+            [session attachCameraOnMain:camera];
+        }
+    };
+    if ([NSThread isMainThread]) {
+        handle();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), handle);
+    }
+}
+
+- (void)deviceBrowser:(ICDeviceBrowser *)browser didRemoveDevice:(ICDevice *)device moreGoing:(BOOL)moreGoing {
+    (void)browser;
+    (void)moreGoing;
+    dispatch_block_t handle = ^{
+        if (device == self.attachedCamera) {
+            self.attachedCamera = nil;
+        }
+    };
+    if ([NSThread isMainThread]) {
+        handle();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), handle);
+    }
+}
 
 @end
 
@@ -90,13 +191,11 @@ typedef NS_ENUM(NSInteger, ImmageOmUsbStep) {
     }
 }
 
-- (void)stopBrowserAndDetach {
-    if (self.browser != nil) {
-        [self.browser stop];
-        self.browser.delegate = nil;
-        self.browser = nil;
+- (void)detachCameraOnMain {
+    if ([ImmageOmUsbBrowser shared].waitingSession == self) {
+        [ImmageOmUsbBrowser shared].waitingSession = nil;
     }
-    if (self.activeCamera != nil) {
+    if (self.activeCamera != nil && self.activeCamera.delegate == self) {
         self.activeCamera.delegate = nil;
     }
 }
@@ -107,7 +206,7 @@ typedef NS_ENUM(NSInteger, ImmageOmUsbStep) {
     }
     self.finished = YES;
     self.result = rc;
-    [self stopBrowserAndDetach];
+    [self detachCameraOnMain];
     dispatch_semaphore_signal(self.doneSem);
 }
 
@@ -120,6 +219,47 @@ typedef NS_ENUM(NSInteger, ImmageOmUsbStep) {
         [self.activeCamera requestCloseSession];
     } else {
         [self finishOnMainWithResult:rc];
+    }
+}
+
+- (void)startOperationOnMain {
+    switch (self.op) {
+        case ImmageOmUsbOpReadAll:
+            self.currentReadSlot = 0;
+            self.step = ImmageOmUsbStepReadSlot;
+            [self sendPtpOnMainOpcode:kOmPtpGetConnectPcInfo param1:0 outData:nil];
+            break;
+        case ImmageOmUsbOpWrite:
+            self.step = ImmageOmUsbStepWriteSlot;
+            [self sendPtpOnMainOpcode:kOmPtpSetConnectPcInfo param1:self.targetSlot outData:self.writePayload];
+            break;
+        case ImmageOmUsbOpClear:
+            self.step = ImmageOmUsbStepClearSlot;
+            [self sendPtpOnMainOpcode:kOmPtpClearConnectPcInfo param1:self.targetSlot outData:nil];
+            break;
+    }
+}
+
+- (void)attachCameraOnMain:(ICCameraDevice *)camera {
+    if (self.finished || self.opening) {
+        return;
+    }
+    self.opening = YES;
+    self.activeCamera = camera;
+    if (self.op == ImmageOmUsbOpReadAll && self.nameBuf != NULL && self.nameCap > 0) {
+        const char *utf8 = (camera.name ?: @"").UTF8String;
+        if (utf8 != NULL) {
+            strlcpy(self.nameBuf, utf8, self.nameCap);
+        } else {
+            self.nameBuf[0] = '\0';
+        }
+    }
+    camera.delegate = self;
+    if (camera.hasOpenSession) {
+        self.sessionOpen = YES;
+        [self startOperationOnMain];
+    } else {
+        [camera requestOpenSession];
     }
 }
 
@@ -158,45 +298,11 @@ typedef NS_ENUM(NSInteger, ImmageOmUsbStep) {
                       contextInfo:NULL];
 }
 
-- (void)deviceBrowser:(ICDeviceBrowser *)browser didAddDevice:(ICDevice *)device moreComing:(BOOL)moreComing {
-    (void)browser;
-    (void)moreComing;
-    [self runOnMain:^{
-        if (self.finished || self.opening) {
-            return;
-        }
-        if (![device isKindOfClass:[ICCameraDevice class]]) {
-            return;
-        }
-        ICCameraDevice *camera = (ICCameraDevice *)device;
-        int vid = camera.usbVendorID;
-        if (vid != 0x33a2 && vid != 0x07b4) {
-            return;
-        }
-
-        self.opening = YES;
-        self.activeCamera = camera;
-        if (self.op == ImmageOmUsbOpReadAll && self.nameBuf != NULL && self.nameCap > 0) {
-            const char *utf8 = (camera.name ?: @"").UTF8String;
-            if (utf8 != NULL) {
-                strlcpy(self.nameBuf, utf8, self.nameCap);
-            } else {
-                self.nameBuf[0] = '\0';
-            }
-        }
-        camera.delegate = self;
-        [camera requestOpenSession];
-    }];
-}
-
-- (void)deviceBrowser:(ICDeviceBrowser *)browser didRemoveDevice:(ICDevice *)device moreGoing:(BOOL)moreGoing {
-    (void)browser;
-    (void)device;
-    (void)moreGoing;
-}
-
 - (void)didRemoveDevice:(ICDevice *)device {
     [self runOnMain:^{
+        if ([ImmageOmUsbBrowser shared].attachedCamera == device) {
+            [ImmageOmUsbBrowser shared].attachedCamera = nil;
+        }
         if (self.finished) {
             return;
         }
@@ -222,22 +328,7 @@ typedef NS_ENUM(NSInteger, ImmageOmUsbStep) {
 
         self.activeCamera = (ICCameraDevice *)device;
         self.sessionOpen = YES;
-
-        switch (self.op) {
-            case ImmageOmUsbOpReadAll:
-                self.currentReadSlot = 0;
-                self.step = ImmageOmUsbStepReadSlot;
-                [self sendPtpOnMainOpcode:kOmPtpGetConnectPcInfo param1:0 outData:nil];
-                break;
-            case ImmageOmUsbOpWrite:
-                self.step = ImmageOmUsbStepWriteSlot;
-                [self sendPtpOnMainOpcode:kOmPtpSetConnectPcInfo param1:self.targetSlot outData:self.writePayload];
-                break;
-            case ImmageOmUsbOpClear:
-                self.step = ImmageOmUsbStepClearSlot;
-                [self sendPtpOnMainOpcode:kOmPtpClearConnectPcInfo param1:self.targetSlot outData:nil];
-                break;
-        }
+        [self startOperationOnMain];
     }];
 }
 
@@ -340,11 +431,14 @@ static int32_t run_usb_session(ImmageOmUsbSession *session, uint32_t timeout_ms)
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            ICDeviceBrowser *browser = [[ICDeviceBrowser alloc] init];
-            browser.delegate = session;
-            browser.browsedDeviceTypeMask = (ICDeviceTypeMask)((NSUInteger)ICDeviceTypeMaskCamera | (NSUInteger)ICDeviceLocationTypeMaskLocal);
-            session.browser = browser;
-            [browser start];
+            ImmageOmUsbBrowser *shared = [ImmageOmUsbBrowser shared];
+            [shared ensureStartedOnMain];
+            ICCameraDevice *camera = [shared findAttachedCameraOnMain];
+            if (camera != nil) {
+                [session attachCameraOnMain:camera];
+            } else {
+                shared.waitingSession = session;
+            }
         });
 
         dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeout_ms * (int64_t)NSEC_PER_MSEC);
@@ -358,8 +452,8 @@ static int32_t run_usb_session(ImmageOmUsbSession *session, uint32_t timeout_ms)
             return finalRc;
         }
 
-        // Timed out: stop browser, close any open session, and guarantee no callbacks
-        // write to caller buffers after we return.
+        // Timed out: close any open session and guarantee no callbacks write to
+        // caller buffers after we return.
         dispatch_sync(dispatch_get_main_queue(), ^{
             if (session.finished) {
                 finalRc = session.result;
@@ -369,7 +463,7 @@ static int32_t run_usb_session(ImmageOmUsbSession *session, uint32_t timeout_ms)
             if (session.sessionOpen && session.activeCamera != nil) {
                 [session.activeCamera requestCloseSession];
             }
-            [session stopBrowserAndDetach];
+            [session detachCameraOnMain];
             if (session.pendingResult >= 0) {
                 finalRc = session.pendingResult;
             } else {
