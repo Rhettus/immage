@@ -92,6 +92,7 @@ system WebKitGTK dependencies when the system webview is selected.
 - [Experimental tethering](app/docs/tethering.md) with live-view autofocus and magnification, High Res RAW capture with transfer progress, clipping overlays, editable crops from live view, camera white balance, and automatic Negative conversion using a saved session calibration.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
+- [Design system](design-system/index.html): offline component examples and theme previews.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.
 - [Credits and licenses](app/docs/credits.md): projects, AI models and map attribution.
 

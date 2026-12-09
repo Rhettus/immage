@@ -72,3 +72,20 @@ Opus review before it is pushed. One fix per commit; no checkpoint commits.
 Run `node --test verify/blocking-commands.test.mjs` before committing, once
 that check exists. When briefing an agent on Rust commands, `App.tsx` or
 `session.ts`, include this section in its brief.
+
+# UI consistency
+
+When adding or changing UI, consult the
+[design system inventory](design-system/inventory.md) for existing patterns and
+their source locations. Open the offline catalog at
+[design-system/index.html](design-system/index.html) to compare layouts,
+control states, and themes.
+
+Reuse the production app’s components, styles, and theme tokens where possible.
+Follow the production code when it differs from the catalog. Examples marked
+as proposed or illustrative are design ideas.
+
+When a UI change alters a documented pattern, update the affected catalog
+example and inventory entry in the same PR. Regenerate
+`design-system/index.html` with `python3 design-system/tools/build.py` after
+editing its definitions.
