@@ -87,7 +87,7 @@ import { CullCompare } from "./CullCompare";
 import type { Arranged } from "./CullGroups";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
-import { negativeProfiles } from "./negProfiles";
+import { NEG_DEFAULT_PROFILE, negativeProfiles } from "./negProfiles";
 import { anchored, neutralize, neutralizeNegative, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
 
 
@@ -6398,12 +6398,12 @@ export default function App() {
   // the photo is still on its default and the profile is still installed
   const negRemembered = async (s: Session): Promise<[string, number][]> => {
     const last = loadNegProfiles();
-    if (last.input === undefined && last.working === undefined) return [];
     const available = await colorProfiles().catch(() => null);
     if (!available) return [];
     return (["input", "working"] as const).flatMap((role): [string, number][] => {
-      const id = `neg_${role}_profile`, v = last[role];
-      return v !== undefined && v !== 0 && s.values[id] === s.neutral[id] && s.values[id] !== v
+      // a rendered scan already says its color space; only raw input defaults
+      const id = `neg_${role}_profile`, v = last[role] ?? (role === "working" || s.raw ? NEG_DEFAULT_PROFILE : 0);
+      return v !== 0 && s.values[id] === s.neutral[id] && s.values[id] !== v
         && negativeProfiles(role, available[role], s.raw).some(([, p]) => p === v) ? [[id, v]] : [];
     });
   };

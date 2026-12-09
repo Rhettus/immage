@@ -165,25 +165,27 @@ that is already on a profile the menu would hide still shows it, so opening
 a photo never changes its profile. **Advanced** editing mode's Input color
 profile card still lists every profile.
 
+Until you choose a profile in a menu, a conversion sets **linear Rec2020 RGB**
+as Working Profile, and for camera raw scans as Input Profile too: there a
+camera matrix leaves color film with a green or magenta cast that Temp and
+Tint cannot fully correct. A JPEG or TIFF scan keeps its own input profile.
 Immage remembers the last profile you chose in each menu. When Pick Film
-Border converts a photo whose profile is still its default, that profile is
-set first, as part of the same undo step, so a roll scanned with one setup
+Border or Calibrate roll converts a photo whose profile is still its default,
+that profile is set first, as part of the same undo step, so a roll scanned with one setup
 needs its profiles chosen only once. A photo with a profile already set
 keeps it, as does any photo you only open or view in Negative. Choosing
 **Default for Photo** is remembered too, and stops the earlier choice being
 applied. A remembered profile that is no longer installed, or that the menu does
 not list, is skipped.
 
-For camera scans with excessive saturation or color casts, try **linear Rec2020
-RGB in both menus**, then sample the film again and compare. The Profiles
-step shows this suggestion. On two Mission color negatives (camera raw scans)
-it gave the most natural color of every combination tried, while the sRGB,
-Adobe RGB, Rec709 and Display P3 working profiles crushed shadows. Users in the
+Linear Rec2020 in both menus is the default because, on camera raw scans of
+Mission color negatives, it gave the most natural color of every combination
+tried, while the sRGB, Adobe RGB, Rec709 and Display P3 working profiles
+crushed shadows. Users in the
 [Input color profile to use for negatives discussion](https://discuss.pixls.us/t/input-color-profile-to-use-for-negatives/20271)
 and its [comparison thread](https://discuss.pixls.us/t/negatives-and-color-profiles/20293)
-reported improvements from a linear Rec2020 input profile with some scanning
-lights, while others preferred a camera matrix. These are setup-dependent
-experiments, not a universal recommendation or a change to the defaults.
+found the same with some scanning lights, while others preferred a camera
+matrix: choose one in the Input Profile menu, and Immage uses it from then on.
 
 There is no single profile pair that suits every scanning setup. Changing
 either profile changes the RGB values measured by the film pickers: pick
@@ -311,8 +313,8 @@ a camera under the same light. To use it:
 2. **Import the roll** and open a typical, well-exposed frame, not the
    darkest or the most colorful one.
 3. **Profiles**: choose the **Input Profile** and **Working Profile** (see
-   [Color management](#color-management)). Linear Rec2020, the default
-   Working Profile, is a good start.
+   [Color management](#color-management)). For a camera raw scan, keep the
+   default linear Rec2020 in both.
 4. **Film Type**, in the Border & Photo Area step: choose **Color**.
 5. **Pick Film Border**: drag a box along the film's outer edge, outside the
    sprocket holes, clear of the edge printing. Then either crop the frame to the

@@ -4998,7 +4998,7 @@
   "fields.negative.input": "Entrée",
   "fields.negative.working": "Travail",
   "fields.negative.profilesUnavailable": "Profils indisponibles : {error}",
-  "fields.negative.profilesHint": "Choisissez les profils avant de sélectionner la bordure du film ; lors de la conversion, une photo conservant ses réglages par défaut reprend les derniers profils choisis. Après avoir changé un profil, sélectionnez à nouveau la bordure et la zone de la photo. Pour les numérisations de film couleur faites à l'appareil photo, essayez linear Rec2020 RGB dans les deux menus.",
+  "fields.negative.profilesHint": "Choisissez les profils avant de sélectionner la bordure du film. La conversion d'un raw d'appareil photo utilise linear Rec2020 RGB dans les deux menus tant que vous n'avez pas choisi d'autres profils ; une photo conservant ses réglages par défaut reprend alors les derniers profils choisis. Après avoir changé un profil, sélectionnez à nouveau la bordure et la zone de la photo.",
   "fields.negative.borderArea": "Bordure et zone de la photo",
   "fields.negative.color": "Couleur",
   "fields.negative.bw": "N&B",

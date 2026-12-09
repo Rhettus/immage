@@ -4998,7 +4998,7 @@
   "fields.negative.input": "Input",
   "fields.negative.working": "Working",
   "fields.negative.profilesUnavailable": "Profiles unavailable: {error}",
-  "fields.negative.profilesHint": "Choose profiles before picking the film border; a photo still on its defaults gets the profiles you chose last when it converts. After changing either profile, pick the border and photo area again. For camera scans of color film, try linear Rec2020 RGB in both menus.",
+  "fields.negative.profilesHint": "Choose profiles before picking the film border. A conversion of a camera raw uses linear Rec2020 RGB in both menus until you choose other profiles; a photo still on its defaults then gets the profiles you chose last. After changing either profile, pick the border and photo area again.",
   "fields.negative.borderArea": "Border & Photo Area",
   "fields.negative.color": "Color",
   "fields.negative.bw": "B&W",

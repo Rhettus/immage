@@ -66,6 +66,10 @@ Improvements
   scene dominated by one color does not throw off a single frame. It shows
   progress in the activity bar, Stop puts every photo back, and one Undo
   reverts the whole roll. The user guide has a walkthrough.
+- **Negative profiles:** Converting a camera raw negative now uses linear
+  Rec2020 as both input and working profile until you choose others in the
+  Profiles step; with a camera matrix input, camera scans could keep a color
+  cast that Temp and Tint could not reach.
 - **Custom HSL colors:** In HSL / Color and under Masks > HSL, the new Custom
   tab lets you pick any number of colors from the photo and adjust each one's
   Hue, Saturation, Lightness and Uniformity, with a range overlay to see what

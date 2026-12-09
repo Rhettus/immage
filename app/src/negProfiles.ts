@@ -17,6 +17,11 @@ const T = {
 } as const;
 
 export type ProfileRole = "input" | "working";
+
+// what a conversion sets when no profile was ever chosen in the menus:
+// linear Rec2020 as working profile, and as input profile for camera raws. A camera matrix as input leaves camera scans of
+// color negatives with a cast that Temp and Tint cannot reach
+export const NEG_DEFAULT_PROFILE = T.LIN_REC2020 + 1;
 export type ProfileOption = [string, number];
 
 // the darktable profile type of a menu id, or null for Default for Photo
