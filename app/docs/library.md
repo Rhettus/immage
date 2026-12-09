@@ -1399,7 +1399,7 @@ lightbox and that choice is remembered. On a photo of a set, Compare shows two
 panes with one zoom and one scroll position, zoomed as in the plain lightbox:
 **Z** or a click switches between Fit and 100% (a click keeps the point under the
 pointer), the wheel and the zoom bar zoom both panes, and dragging pans them
-together. The zoom stays as you move between photos, so the
+together. Zooming eases in and out as in the plain lightbox. The zoom stays as you move between photos, so the
 same detail is compared. On the
 left the set's best, tagged "Best of set", on the right the photo you are on,
 tagged "Suggested reject - 2 of 4" or "Keep". On the best itself, the right pane
@@ -1523,7 +1523,8 @@ is unavailable or a JPEG needs color management, Fit uses the render path.
 Edited photos show previews made with their edits by default. An uncached
 render can take time. Scroll over the photo to zoom smoothly toward **4:1**,
 anchored under the pointer; Ctrl-scroll or a trackpad pinch zooms faster. Wheel zoom stops at
-**100%** when crossing it and returns to Fit when zoomed out. Single-click the
+**100%** and **50%** when crossing them, as in the editor, and returns to Fit when zoomed out.
+Zooming back out to Fit keeps the sharp photo on screen and eases down to it. Single-click the
 photo or press **Z** to toggle Fit and **100%** detail. The centered bottom zoom slider
 works like the editor’s. Fit is in the middle, with smaller sizes to the left
 and up to **400%** to the right. Double-click the zoom control to toggle Fit

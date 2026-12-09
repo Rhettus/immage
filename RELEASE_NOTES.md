@@ -42,7 +42,8 @@ Improvements
   it. Requested by @cjoliprsf (#117).
 - **Culling preview:** The preview fills more of the window, and a zoomed
   photo pans with a plain drag; a click still zooms. Fit no longer enlarges a
-  preview smaller than the window, so it stays sharp.
+  preview smaller than the window, so it stays sharp. Zooming eases in and
+  out like the editor's, with the same 100% and 50% stops.
 
 Performance
 

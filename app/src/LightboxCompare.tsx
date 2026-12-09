@@ -9,6 +9,7 @@
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PAN_SLOP, wheelZoom } from "./culling";
+import { easeZoom } from "./zoom";
 import type { CullDecision } from "./commands";
 import { badgeOf, decisionKey } from "./cullModel";
 import { paneSize, type CompareView, type Size } from "./cullLightbox";
@@ -29,22 +30,29 @@ function usePane(entry: ImageEntry | null, box: React.RefObject<HTMLDivElement |
                  full: boolean, thumbnail: (id: number) => ImageBitmap | undefined, prepare: (id: number) => Promise<void>,
                  onSize: (s: Size) => void) {
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  // the photo the canvas holds and its long edge
+  const held = useRef<{ id: string; long: number } | null>(null);
   useEffect(() => {
     const el = box.current, cv = canvas.current;
-    if (!entry || !el || !cv) { setState("idle"); return; }
+    if (!entry || !el || !cv) { held.current = null; setState("idle"); return; }
     let stale = false;
+    const id = `${entry.imgid}:${entry.path}:${entry.version}:${entry.edited}`;
     const known = entry.width > 0 && entry.height > 0 ? { w: entry.width, h: entry.height } : null;
     const draw = (b: ImageBitmap, isFull: boolean) => {
       cv.width = b.width; cv.height = b.height; cv.getContext("2d")?.drawImage(b, 0, 0);
+      held.current = { id, long: Math.max(b.width, b.height) };
       onSize({ ...paneSize(b, known, isFull), bw: b.width });
     };
     const size = full ? 0 : Math.ceil(Math.max(el.clientWidth, el.clientHeight) * (window.devicePixelRatio || 1));
     if (!full) paneAsk = size;
+    // back to Fit: the full photo (or the Fit preview) already drawn stays, and the zoom eases out of it
+    if (!full && held.current?.id === id && held.current.long >= size) { setState("idle"); return; }
     // paint at once from the grid's thumbnail (the shown size is the photo's, so a small bitmap is only blurrier);
     // zooming in keeps what is drawn until the full photo arrives
     const small = thumbnail(entry.imgid);
     if (!full) {
-      if (small && small.width > 0 && small.height > 0) draw(small, false); else cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
+      if (small && small.width > 0 && small.height > 0) draw(small, false);
+      else { cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height); held.current = null; }
     }
     setState("loading");
     void (async () => {
@@ -114,7 +122,12 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
   useEffect(() => { setSize(null); }, [entry?.imgid]);
   const state = usePane(entry, box, canvas, zoom !== null, thumbnail, prepare,
     (s) => setSize((o) => (o && o.w === s.w && o.h === s.h && o.bw === s.bw ? o : s)));
-  // the shown size, then the scroll that keeps the anchor (or the centre) where it was
+  // the shown size, then the scroll that keeps the anchor (or the centre) where it was. A zoom eases there as the
+  // editor's does (zoom.ts), and so does a zoomed photo whose full-resolution size differs from the one foreseen;
+  // another photo, or a better preview at Fit, is shown at once
+  const ease = useRef<{ frame: number; w: number; h: number; a: { ix: number; iy: number; sx: number; sy: number } } | null>(null);
+  const goal = useRef({ w: 0, h: 0 });
+  const last = useRef<{ entry: number | null; zoom: number | null }>({ entry: null, zoom: null });
   useLayoutEffect(() => {
     const el = box.current, cv = canvas.current;
     if (!el || !cv || !size) return;
@@ -122,14 +135,39 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
     const before = cv.getBoundingClientRect(), view = el.getBoundingClientRect();
     const scale = zoom ?? fitIn(el, size);
     const w = (size.w / dpr) * scale, h = (size.h / dpr) * scale;
+    goal.current = { w, h };
     const a = anchor.current ?? (before.width && before.height ? {
       ix: Math.max(0, Math.min(1, (view.left + el.clientWidth / 2 - before.left) / before.width)),
       iy: Math.max(0, Math.min(1, (view.top + el.clientHeight / 2 - before.top) / before.height)),
       sx: el.clientWidth / 2, sy: el.clientHeight / 2,
     } : { ix: 0.5, iy: 0.5, sx: el.clientWidth / 2, sy: el.clientHeight / 2 });
-    cv.style.width = w + "px"; cv.style.height = h + "px";
-    el.scrollLeft = Math.max(0, w * a.ix - a.sx); el.scrollTop = Math.max(0, h * a.iy - a.sy);
+    const id = entry?.imgid ?? null;
+    const glide = last.current.entry === id && (last.current.zoom !== zoom || zoom !== null) && before.width > 0 && before.height > 0;
+    last.current = { entry: id, zoom };
+    const place = (pw: number, ph: number, pa: typeof a) => {
+      cv.style.width = pw + "px"; cv.style.height = ph + "px";
+      el.scrollLeft = Math.max(0, pw * pa.ix - pa.sx); el.scrollTop = Math.max(0, ph * pa.iy - pa.sy);
+    };
+    if (!glide) {
+      if (ease.current) cancelAnimationFrame(ease.current.frame);
+      ease.current = null;
+      place(w, h, a);
+      return;
+    }
+    // already easing: aim it at the new size; a new pointer position becomes the point kept still
+    if (ease.current) { if (anchor.current) ease.current.a = anchor.current; return; }
+    const run = { frame: 0, w: before.width, h: before.height, a };
+    ease.current = run;
+    const step = () => {
+      const g = goal.current;
+      run.w = easeZoom(run.w, g.w); run.h = easeZoom(run.h, g.h);
+      place(run.w, run.h, run.a);
+      if (run.w !== g.w || run.h !== g.h) run.frame = requestAnimationFrame(step);
+      else if (ease.current === run) ease.current = null;
+    };
+    run.frame = requestAnimationFrame(step);
   }, [zoom, size]);
+  useEffect(() => () => { if (ease.current) cancelAnimationFrame(ease.current.frame); }, []);
   // a point of the photo under the pointer, for a zoom that keeps it still
   const at = (e: { clientX: number; clientY: number }): ZoomAnchor => {
     const image = canvas.current?.getBoundingClientRect(), view = box.current!.getBoundingClientRect();

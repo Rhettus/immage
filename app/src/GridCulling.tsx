@@ -359,6 +359,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     if (state) cancelAnimationFrame(state.frame);
     animation.current = null;
   }, [photo]);
+  // the photo the canvas holds (its identity and long edge), whatever the size it was asked at
+  const shown = useRef<{ id: string; long: number } | null>(null);
   // the decoded previews read-ahead holds: eviction passes over these
   const keep = useRef(new Set<string>());
   // the disk-cache entries read-ahead has made sure of in this lightbox, so a step back does not ask again
@@ -438,6 +440,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       pendingPreviews.current.clear();
       for (const bitmap of previews.current.values()) bitmap.close();
       previews.current.clear();
+      shown.current = null;
       if (!current) warmed.current.clear();
       // Compare draws its own panes from the disk cache: read ahead into it at their size
       const paneSize = comparePreviewSize();
@@ -454,8 +457,13 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const box = viewport.current;
     const size = detailed ? 0 : Math.ceil(Math.max(box?.clientWidth ?? window.innerWidth * .86,
       box?.clientHeight ?? window.innerHeight * .86) * devicePixelRatio);
-    setDetail(false); setBusy(true); setError("");
-    if (!detailed && canvas.current) canvas.current.getContext("2d")?.clearRect(0, 0, canvas.current.width, canvas.current.height);
+    const id = photoId(current);
+    // back to Fit from a zoom: the canvas still holds this photo at full size (or its Fit preview, when the full
+    // one had not come), so it stays, and the zoom eases out of it; drawing the grid's small thumbnail first made
+    // the photo shrink to that and grow again
+    const kept = !detailed && shown.current?.id === id && shown.current.long >= size;
+    setDetail(false); setBusy(!kept); setError("");
+    if (!detailed && !kept && canvas.current) { canvas.current.getContext("2d")?.clearRect(0, 0, canvas.current.width, canvas.current.height); shown.current = null; }
     keep.current = new Set();
 
     // what render-ahead uses after an edit, so it matches what culling asks for
@@ -472,11 +480,12 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         setPaintSize({width: bitmap.width, height: bitmap.height});
         canvas.current.width = bitmap.width; canvas.current.height = bitmap.height;
         canvas.current.getContext("2d")?.drawImage(bitmap, 0, 0);
+        shown.current = { id, long: Math.max(bitmap.width, bitmap.height) };
       }
     };
     // Borrow the grid bitmap only for this synchronous draw; its loader owns it.
     // A virtual copy is looked up by imgid, never by the shared original path.
-    const small = thumbnail(current.imgid);
+    const small = kept ? undefined : thumbnail(current.imgid);
     if (!detailed && small && canvas.current) {
       if (!detailed && viewport.current && canvas.current) {
         const scale = fitNoUpscale(viewport.current.clientWidth, viewport.current.clientHeight, small.width, small.height, devicePixelRatio);
@@ -486,6 +495,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       setPaintSize({width: small.width, height: small.height});
       canvas.current.width = small.width; canvas.current.height = small.height;
       canvas.current.getContext("2d")?.drawImage(small, 0, 0);
+      shown.current = { id, long: Math.max(small.width, small.height) };
     }
     const cameraPreviewFor = (entry: ImageEntry, requested: number) =>
       cameraFit && requested > 0 && entry.edited && fileKind(entry.filename) === "RAW";
@@ -555,6 +565,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       }, next?.edited ? 0 : 180);
     };
     const show = async () => {
+      if (kept) { ahead(); return; }
       if (remotePhoto) {
         const bitmap = await fetchImmichThumb(current.imgid);
         if (!stale) { draw(bitmap); setBusy(false); }

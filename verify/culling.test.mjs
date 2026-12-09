@@ -95,9 +95,11 @@ test('Z toggles Fit and 100% on the displayed photo', () => {
 });
 
 test('first paint borrows the exact virtual-copy thumbnail without closing it', () => {
-  const begin = component.indexOf('    const small = thumbnail(current.imgid);');
+  const begin = component.indexOf('    const small = kept ? undefined : thumbnail(current.imgid);');
   const end = component.indexOf('    const cameraPreviewFor = (entry:', begin);
-  const paint = new Function('thumbnail', 'current', 'detailed', 'canvas', 'setPaintSize', 'viewport', 'fitNoUpscale', 'devicePixelRatio', component.slice(begin, end));
+  const body = new Function('thumbnail', 'current', 'detailed', 'canvas', 'setPaintSize', 'viewport', 'fitNoUpscale', 'devicePixelRatio', 'kept', 'shown', 'id', component.slice(begin, end));
+  const shown = {current: null};
+  const paint = (...a) => body(...a.concat(Array(8 - a.length).fill(undefined)), false, shown, 'photo');
   const calls = [];
   const bitmaps = new Map([[1, {width: 240, height: 160}], [2, {width: 160, height: 240}]]);
   const canvas = {current: {width: 0, height: 0, style: {}, getContext: () => ({drawImage: b => calls.push(b)})}};
@@ -112,6 +114,10 @@ test('first paint borrows the exact virtual-copy thumbnail without closing it', 
   assert.equal(canvas.current.style.height, "120px");
   paint(id => bitmaps.get(id), {imgid: 1}, true, canvas, () => {}, {current:null});
   assert.equal(calls.length, 2, 'detail loading keeps the existing frame');
+  assert.deepEqual(shown.current, {id:'photo', long:240}, 'the canvas knows which photo it holds');
+  // back to Fit over the photo already drawn: no small thumbnail in between
+  body(id => bitmaps.get(id), {imgid: 2}, false, canvas, () => {}, {current:{clientWidth:800,clientHeight:600}}, fitNoUpscale, 1, true, shown, 'photo');
+  assert.equal(calls.length, 2, 'a kept photo is not replaced by its thumbnail');
 });
 
 test('lightbox keeps a fixed 90% viewport frame across photos and zoom modes', () => {

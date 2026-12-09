@@ -53,8 +53,9 @@ export const PAN_SLOP = 4;
 export function wheelZoom(from: number, deltaY: number, ctrlKey: boolean, fitScale: number): number | null {
   const delta = Math.max(-50, Math.min(50, deltaY));
   let to = Math.min(4, from * Math.exp(-delta * (ctrlKey ? .006 : .0008)));
-  // Stop at native resolution so one detent cannot skip across 100%.
+  // Stop at native resolution so one detent cannot skip across 100%, and at 50%, as the editor does.
   if ((from < 1 && to > 1) || (from > 1 && to < 1)) to = 1;
+  if ((from < .5 && to > .5) || (from > .5 && to < .5)) to = .5;
   return to <= fitScale * 1.001 ? null : to;
 }
 
