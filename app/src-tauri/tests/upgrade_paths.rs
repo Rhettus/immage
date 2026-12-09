@@ -83,43 +83,46 @@ fn a_v0_40_0_snapshot_is_a_plain_array_of_images_that_is_kept_whole() {
 }
 
 #[test]
-fn the_v0_40_0_thumbnail_names_are_still_the_current_names() {
-    // known_name(): sha256 of "{path}\0{version}\0{size}" + ".last"
+fn the_srgb_thumbnail_names_are_stable() {
+    // known_name(): sha256 of "{path}\0{version}\0{size}\0srgb" + ".last"
+    // (the \0srgb suffix was added in 0.50.0 when thumbnails moved from Adobe RGB to sRGB)
     let photo = Path::new("/photos/2024/IMG_0001.CR3");
     assert_eq!(cache::known_name(photo, 0, 240),
+               "6ba2d3a13a0f49b7b4d8a3bd4455ed5377043d2dc64ee7cd522d4ab94736c5cf.last");
+    assert_ne!(cache::known_name(photo, 0, 240),
                "6e188f8a2fe1a248a4102dfd485672051bc3db0845ee5ec64214feda36c53e2e.last");
-    assert_eq!(cache::known_name(photo, 2, 240), format!("{}.last", hex("/photos/2024/IMG_0001.CR3\02\0240")));
+    assert_eq!(cache::known_name(photo, 2, 240), format!("{}.last", hex("/photos/2024/IMG_0001.CR3\02\0240\0srgb")));
 }
 
 #[test]
-fn a_thumbnail_cache_from_v0_40_0_is_found_and_read() {
+fn an_srgb_thumbnail_cache_is_found_and_read() {
     let dir = scratch("thumbs");
     let photos = dir.join("photos");
     std::fs::create_dir_all(&photos).unwrap();
     let photo = photos.join("IMG_0001.CR3");
     std::fs::write(&photo, b"raw bytes").unwrap();
-    // v0.40.0 named a thumbnail by the photo's path, version, its size and modified
-    // time in nanoseconds, its sidecar's stamp ("-" for none) and the thumbnail size
+    // 0.50.0+ names a thumbnail by the photo's path, version, its size and modified
+    // time in nanoseconds, its sidecar's stamp ("-" for none), the thumbnail size, and "srgb"
     let nanos = 1_700_000_000u128 * 1_000_000_000 + 123;
     std::fs::OpenOptions::new().write(true).open(&photo).unwrap()
         .set_modified(UNIX_EPOCH + Duration::new(1_700_000_000, 123)).unwrap();
-    let old_name = format!("{}.jpg", hex(&format!("{}\00\0{}:{}\0-\0240", photo.to_string_lossy(), 9, nanos)));
+    let srgb_name = format!("{}.jpg", hex(&format!("{}\00\0{}:{}\0-\0240\0srgb", photo.to_string_lossy(), 9, nanos)));
     let cache_dir = dir.join("thumbs");
     std::fs::create_dir_all(&cache_dir).unwrap();
     let thumbs = cache::DiskCache::new(cache_dir.clone(), 1 << 20, false);
     let jpeg = cache::encode_jpeg(&[200, 100, 50, 255].repeat(16 * 8), 16, 8).unwrap();
-    // the layout as the old version left it: the jpg, and the .last pointer to it
-    std::fs::write(cache_dir.join(&old_name), &jpeg).unwrap();
-    std::fs::write(cache_dir.join(cache::known_name(&photo, 0, 240)), old_name.as_bytes()).unwrap();
+    // the layout on disk: the jpg, and the .last pointer to it
+    std::fs::write(cache_dir.join(&srgb_name), &jpeg).unwrap();
+    std::fs::write(cache_dir.join(cache::known_name(&photo, 0, 240)), srgb_name.as_bytes()).unwrap();
 
     let listed = Mutex::new(cache::Listed::default());
-    assert_eq!(cache::refresh(&listed, &photo, 0, 240).as_deref(), Some(old_name.as_str()),
-               "a thumbnail name no longer matches the one the old cache holds");
-    assert_eq!(cache::listed_thumb_name(&listed, &photo, 0, 240).as_deref(), Some(old_name.as_str()));
-    assert_eq!(thumbs.read(&old_name).as_deref(), Some(&jpeg[..]));
+    assert_eq!(cache::refresh(&listed, &photo, 0, 240).as_deref(), Some(srgb_name.as_str()),
+               "a thumbnail name no longer matches the one the cache holds");
+    assert_eq!(cache::listed_thumb_name(&listed, &photo, 0, 240).as_deref(), Some(srgb_name.as_str()));
+    assert_eq!(thumbs.read(&srgb_name).as_deref(), Some(&jpeg[..]));
     assert_eq!(thumbs.read_known(&photo, 0, 240).as_deref(), Some(&jpeg[..]));
     // another size or version is another entry, not the old one
-    assert_ne!(cache::refresh(&listed, &photo, 0, 480).as_deref(), Some(old_name.as_str()));
+    assert_ne!(cache::refresh(&listed, &photo, 0, 480).as_deref(), Some(srgb_name.as_str()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
