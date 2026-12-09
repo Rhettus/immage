@@ -76,22 +76,22 @@ export async function cullingPanel(t) {
   assert(await t.driver.observe(() => !!document.querySelector('.library-right-panels .culling-card .culling-panel')
     && !!document.querySelector('.find-pop .find-head')), 'Alt-click expands Find alongside Culling in Focus mode');
 
-  // the Culling card: one Preview action, then Blur and Duplicate detection as disclosure section heads (not
-  // .culling-action rows) with their options inside the card, and a Reset button in the card header
+  // the Culling card: one Preview action, then Blur and Duplicate detection as always-visible
+  // option groups (not .culling-action rows or folded subcards), and a Reset button in the card header
   const rows = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-action')].map(b => ({
     text: b.textContent.trim(), disabled: b.disabled,
   })));
   assert.equal(rows.length, 1, 'the panel shows only the Culling Preview as an action row');
   assert.equal(rows[0].disabled, false, 'Culling Preview is enabled');
-  const heads = await t.driver.observe(() => [...document.querySelectorAll('.culling-card [data-cull-preset]')].map(b => ({
-    id: b.dataset.cullPreset, text: b.textContent.trim(), tag: b.tagName, expanded: b.getAttribute('aria-expanded'),
-    controls: b.getAttribute('aria-controls'), action: b.classList.contains('culling-action'), disabled: b.disabled,
-    section: !!b.closest('section.export-section[data-cull-section]'),
+  const groups = await t.driver.observe(() => [...document.querySelectorAll('.culling-card section.cull-section[data-cull-section]')].map(s => ({
+    id: s.dataset.cullSection, head: s.querySelector('.cull-section-head')?.textContent.trim() ?? '',
+    visible: s.getBoundingClientRect().height > 20,
   })));
-  assert.deepEqual(heads.map(h => h.id), ['blur', 'duplicates'], 'Blur and Duplicate detection are the two section heads');
-  assert.deepEqual(heads.map(h => h.text), ['Blur detection', 'Duplicate detection'], 'section heads are labelled');
-  assert(heads.every(h => h.tag === 'BUTTON' && !h.action && !h.disabled && h.section && (h.expanded === 'true' || h.expanded === 'false') && h.controls),
-    `section heads are enabled disclosure buttons, not action rows: ${JSON.stringify(heads)}`);
+  assert.deepEqual(groups.map(g => g.id), ['blur', 'duplicates'], 'Blur and Duplicate detection are the two option groups');
+  assert.deepEqual(groups.map(g => g.head), ['Blur detection', 'Duplicate detection'], 'option groups are labelled');
+  assert(groups.every(g => g.visible), `both option groups are visible together: ${JSON.stringify(groups)}`);
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.culling-card [data-cull-preset]').length), 0,
+    'no collapsible subcard disclosure buttons remain');
   const reset = await t.driver.observe(inspect, '.culling-card .head-tools .find-clear');
   assert(reset?.visible, 'the Culling card header has a Reset button');
   assert(reset.disabled, 'Reset is disabled before any culling');

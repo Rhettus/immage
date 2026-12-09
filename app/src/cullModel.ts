@@ -91,10 +91,8 @@ export function parseDefaults(raw: string | null | undefined): CullDefaults {
   return out;
 }
 
-// where Auto Cull is opened from: which sections of the Culling card open (a run always looks for both)
+// where Auto Cull is opened from (a run always looks for both)
 export type CullPreset = "blur" | "duplicates" | "both";
-// the two option sections of the Culling card (their fold state)
-export type CullSection = "blur" | "duplicates";
 // what one run sends: it always rejects blurry photos and groups look-alikes
 export const runSettings = (v: CullDefaults, clipReady = false): CullSettings =>
   toSettings({ ...v, rejectBlurry: true, groupLookAlikes: true }, clipReady);

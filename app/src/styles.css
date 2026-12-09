@@ -3269,7 +3269,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   margin: 0 10px 6px; background: var(--inset); border-radius: var(--radius-ctl);
 }
 /* Keep the original card and slider contrast in the default Dark theme. */
-:root:is(:not([data-theme]), [data-theme="dark"]) :is(.adjust .subcard, .module-card, .culling-card .cull-subcard) {
+:root:is(:not([data-theme]), [data-theme="dark"]) :is(.adjust .subcard, .module-card) {
   --track: #3a3a3a; --inset: #303030;
 }
 .module-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; }
@@ -3683,7 +3683,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-field { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 0; padding: 0; border: 0; min-inline-size: 0; }
 .cull-field .field, .cull-field select { width: 100%; flex: none; height: 36px; font-size: var(--cull-fs); }
 .cull-field .segmented:disabled, .cull-field .segmented button:disabled, .cull-field .field:disabled, .cull-field select:disabled { opacity: 0.4; }
-.cull-ratio { align-self: stretch; padding: 4px; }
 .cull-slider-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
 .cull-slider-value { min-width: 56px; text-align: right; color: var(--text); font-size: var(--cull-fs); font-weight: 600; font-variant-numeric: tabular-nums; }
 .cull-slider input[type="range"] { width: 100%; height: 24px; margin: 0; }
@@ -3695,33 +3694,35 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-ticks { display: flex; justify-content: space-between; padding: 0 7px; margin-top: -4px; }
 .cull-ticks i { width: 1px; height: 6px; background: var(--text-3); }
 .cull-slider:has(input:disabled) .cull-slider-head, .cull-slider:has(input:disabled) .cull-ticks { opacity: 0.4; }
-/* the options inside the Culling card: the Export dialog's section heads, the dialog's field styles at card width */
+/* the options inside the Culling card: flat groups directly on the card surface */
 .culling-card { --cull-fs: 14px; }
-.culling-card .export-section { margin: 0 14px; }
-/* each option section is a sub-card, like Advanced mode's module cards */
-.culling-card .cull-subcard { margin: 0 14px 8px; border-bottom: 0; background: var(--inset); border-radius: var(--radius-ctl); }
-.cull-subcard .export-section-head { padding: 8px 10px; }
-.cull-subcard .export-section-body { padding: 0 10px 12px; }
-.culling-panel > .cull-scope { margin: 0 14px 8px; }
-.cull-highlights { margin: 0 14px; }
-.cull-highlights .cull-field { margin-top: 8px; }
+.culling-panel > .cull-scope { margin: 0 14px 10px; }
+.cull-section { margin: 0 14px 12px; padding-top: 10px; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08)); }
+.cull-section-head { margin: 0 0 8px; color: var(--text-2); font-size: var(--fs-caption); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.cull-highlights { margin: 0 14px; padding-top: 10px; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08)); }
+.cull-highlights .cull-field { margin-top: 0; }
+.cull-carry { margin: 10px 14px 0; }
 .cull-help-line { display: block; }
 .cull-help-line + .cull-help-line { margin-top: 6px; }
-.cull-tier { align-self: stretch; padding: 4px; }
-.cull-tier button { flex: 1 1 0; min-height: 32px; padding: 0 6px; font-size: var(--fs-body); }
+.cull-tier, .cull-ratio {
+  align-self: stretch;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--border, #333);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+.cull-tier button.active, .cull-ratio button.active {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+.cull-tier button { flex: 1 1 auto; padding: 4px 6px; font-size: var(--fs-small); white-space: nowrap; }
 .cull-tier button.blocked { opacity: 0.5; cursor: default; }
 .cull-tier button.blocked:hover { background: none; }
 .cull-tier-need { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
-.cull-runsum { margin: 12px 14px 0; padding: 10px; background: var(--inset); border-radius: var(--radius-ctl); }
-.cull-runsum-head { margin: 0 0 6px; color: var(--text); font-size: var(--cull-fs); font-weight: 600; }
-.cull-runsum dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: var(--fs-body); }
-.cull-runsum dl > div { display: contents; }
-.cull-runsum dt { color: var(--text-2); }
-.cull-runsum dd { margin: 0; min-width: 0; color: var(--text); }
-.cull-options { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
+.cull-options { display: flex; flex-direction: column; gap: 4px; }
 .cull-options .cull-scope { margin: 0; color: var(--text); font-size: var(--cull-fs); }
-.cull-options .cull-field { margin-top: 14px; }
-.cull-ratio button { min-height: 32px; padding: 0 8px; font-size: var(--fs-body); }
+.cull-options .cull-field { margin-top: 10px; }
+.cull-options .cull-field:first-child { margin-top: 0; }
+.cull-ratio button { padding: 4px 8px; font-size: var(--fs-small); white-space: nowrap; }
 .cull-go { display: block; inline-size: calc(100% - 28px); height: 36px; margin: 12px 14px 0; padding-block: 0; font-size: var(--cull-fs); }
 .cull-radio-setup { flex: none; }
 .cull-label-line { display: flex; align-items: center; gap: 6px; min-width: 0; }

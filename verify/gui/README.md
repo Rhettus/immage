@@ -721,13 +721,13 @@ The headless DNG verifier covers all EXIF orientations and edited-photo
 behavior; the GUI DNG case verifies the visible fallback thumbnail only.
 
 `culling-panel` also checks the Culling card's layout: Blur and Duplicate
-detection are disclosure section heads (`[data-cull-preset]`, not
+detection are always-visible option groups (`[data-cull-section]`, not
 `.culling-action` rows) and the card header has a Reset button, disabled at start.
 `auto-cull` drives the Auto Cull UI in that card. The runner copies the fixture to
 `cull-sharp-01..03` and blurs it with ffmpeg (`gblur=sigma=12`, one copy flipped and one inverted so neither joins a set of look-alikes) into
 `cull-soft-01..02.jpg` (blocked when ffmpeg cannot read the fixture; use a JPEG,
-PNG or TIFF fixture then). The case turns Focus mode on and checks that the two
-sections follow it (Alt-click keeps both) and stay inside the card unclipped; that
+PNG or TIFF fixture then). The case checks that both option groups are visible
+together and stay inside the card unclipped; that
 Very accurate is `aria-disabled` but focusable, the line under the tier control names
 the missing model with a Set up button, and clicking it does not select it (the isolated
 profile has no CLIP model). It uses the card's one Run (blur and duplicates together)

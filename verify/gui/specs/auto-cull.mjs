@@ -11,7 +11,6 @@ export const SOFT = [1, 2].map(n => `cull-soft-0${n}`);
 const CTRL = '', ENTER = '', ESC = '', HOME = '', DOWN = '';
 const RUN_MS = 180000;
 
-const head = id => `.culling-card [data-cull-preset="${id}"]`;
 const section = id => `.culling-card [data-cull-section="${id}"]`;
 const go = () => '.culling-card .cull-go';   // the card's one Run, for blur and duplicates together
 const resetButton = '.culling-card .head-tools .find-clear';
@@ -51,17 +50,10 @@ async function openCulling(t) {
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-card .culling-panel')), 'Culling card is open');
   await settled(t);
 }
-const isOpen = (t, id) => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-expanded') === 'true', head(id));
-async function expectOpen(t, id, open, why) {
-  await until(() => t.driver.observe((h, b, o) => document.querySelector(h)?.getAttribute('aria-expanded') === String(o)
-    && (o ? !!document.querySelector(b) && document.querySelector(b).getBoundingClientRect().height > 20 : !document.querySelector(b)),
-  head(id), `#cull-${id}-body`, open), `${id} section is ${open ? 'open' : 'closed'}: ${why}`);
-  await settled(t);
-}
-// the section's body is inside the card horizontally and nothing in it is clipped sideways
+// the section is inside the card horizontally and nothing in it is clipped sideways
 async function assertInside(t, id, label) {
   const r = await t.driver.observe(i => {
-    const body = document.querySelector(`#cull-${i}-body`), card = document.querySelector('.culling-card');
+    const body = document.querySelector(`.culling-card [data-cull-section="${i}"]`), card = document.querySelector('.culling-card');
     const b = body.getBoundingClientRect(), c = card.getBoundingClientRect();
     // text kept for screen readers only is 1px wide on purpose
     const shown = e => !e.closest('.cull-live, .sr-only') && e.getBoundingClientRect().width > 1;
@@ -75,10 +67,6 @@ async function assertInside(t, id, label) {
   assert(r.inside, `${label}: ${id} body is inside the Culling card horizontally ${JSON.stringify(r)}`);
   assert(!r.clippedBody && r.scrolled.length === 0, `${label}: ${id} body is not clipped horizontally ${JSON.stringify(r)}`);
   assert.equal(r.spill.length, 0, `${label}: nothing in ${id} spills out of the card ${JSON.stringify(r)}`);
-}
-async function altClick(t, selector) {
-  const c = await reveal(t, selector);
-  await t.driver.pointWithModifier(c.x, c.y, '');
 }
 const badges = t => t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .cull-badge').length);
 const failed = t => t.driver.observe(() => !!document.querySelector('.cull-pill .failed, .cull-finish.failed, .cull-run-note.warn'));
@@ -193,33 +181,17 @@ export async function autoCull(t) {
   await openCulling(t);
   await t.evidence('auto-cull-a-card');
 
-  // b. sections follow Focus mode and stay inside the card
-  for (const id of ['blur', 'duplicates']) if (await isOpen(t, id)) { await click(t, head(id)); await expectOpen(t, id, false, 'start closed'); }
-  await click(t, head('blur'));
-  await expectOpen(t, 'blur', true, 'clicked');
-  await expectOpen(t, 'duplicates', false, 'Blur is open alone');
+  // b. both Blur and Duplicate options are visible together and stay inside the card
   const strict = '#cull-blur-blur';
   await until(() => t.driver.observe(s => !!document.querySelector(s), strict), 'Blur strictness slider appears inside the card');
   assert((await t.driver.observe(inspect, strict)).visible, 'Blur strictness slider is visible');
-  assert(await t.driver.observe(s => !!document.querySelector(s), go()), 'Blur has a Run button');
+  assert(await t.driver.observe(s => !!document.querySelector(s), go()), 'Auto Cull has a Run button');
   const defaultStrictness = await t.driver.observe(s => document.querySelector(s).value, strict);
-  await assertInside(t, 'blur', 'Blur alone');
-  await t.evidence('auto-cull-b-blur');
-  await click(t, head('duplicates'));
-  await expectOpen(t, 'duplicates', true, 'clicked');
-  await expectOpen(t, 'blur', false, 'Focus mode closes Blur when Duplicate opens');
-  await assertInside(t, 'duplicates', 'Duplicate alone');
-  await t.evidence('auto-cull-b-duplicates');
-  await altClick(t, head('blur'));
-  await expectOpen(t, 'blur', true, 'Alt-click opens Blur alongside');
-  await expectOpen(t, 'duplicates', true, 'Alt-click keeps Duplicate open');
-  await assertInside(t, 'blur', 'Both open');
-  await assertInside(t, 'duplicates', 'Both open');
+  await assertInside(t, 'blur', 'Both visible');
+  await assertInside(t, 'duplicates', 'Both visible');
   await t.evidence('auto-cull-b-both');
 
   // c. Very accurate is blocked without the CLIP model
-  await click(t, head('blur')); // Focus mode: leaves Duplicate alone
-  await expectOpen(t, 'blur', false, 'closed again');
   const radios = `${section('duplicates')} button[role="radio"]`;
   const fastRadio = `${section('duplicates')} button[data-tier="hash"]`;
   const blocked = `${section('duplicates')} button[role="radio"].blocked`;
@@ -243,8 +215,6 @@ export async function autoCull(t) {
   assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked'), blocked), 'false', 'focus does not select Very accurate');
 
   // d. a run (it checks blur and duplicates together)
-  await click(t, head('blur'));
-  await expectOpen(t, 'blur', true, 'Blur reopened for the run');
   await run(t, 'blur', 'Blur run');
   await t.evidence('auto-cull-d-blur-result');
   for (const n of SOFT) assert.equal((await tile(t, n)).badge, 'reject', `${n} (blurred) is a suggested reject`);
@@ -289,7 +259,6 @@ export async function autoCull(t) {
 
   // g. Reset with changes: confirm, cancel with Escape, confirm
   await openCulling(t);
-  await expectOpen(t, 'blur', true, 'Blur still open before Reset');
   await click(t, strict);
   await t.driver.keys(HOME);
   assert.notEqual(await t.driver.observe(s => document.querySelector(s).value, strict), defaultStrictness, 'strictness was moved off its default');
@@ -300,8 +269,6 @@ export async function autoCull(t) {
   await t.evidence('auto-cull-g-reset');
 
   // h. a duplicate run: the sharp copies form one set
-  await click(t, head('duplicates'));
-  await expectOpen(t, 'duplicates', true, 'Duplicate opened for the run');
   const fast = `${section('duplicates')} button[data-tier="hash"]`;
   await click(t, fast);
   await until(() => t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked') === 'true', fast), 'Fast is selected');
@@ -404,8 +371,6 @@ export async function autoCull(t) {
   // i. Reset again
   await reset(t, { expectConfirm: false, label: 'Reset 2' });
   await openCulling(t);
-  await click(t, head('blur'));
-  await expectOpen(t, 'blur', true, 'Blur opened to check its options');
   assert.equal(await t.driver.observe(s => document.querySelector(s).value, strict), defaultStrictness, 'options are at their defaults');
   await t.evidence('auto-cull-i-reset');
   t.measure({ name: 'auto-cull', sharp: SHARP.length, soft: SOFT.length, setSize: members.length });

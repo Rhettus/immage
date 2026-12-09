@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// Auto Cull's options, drawn inside the Culling card (CullingPanel.tsx) as the bodies of its
-// Blur detection and Duplicate detection sections, with the run summary shown when both are
-// folded. The card's one Run starts the analysis (App.tsx runCullFor), which goes on in the
-// activity line (background.ts runCull).
+// Auto Cull's options, drawn directly inside the Culling card (CullingPanel.tsx) under its
+// Blur detection and Duplicate detection headings. The card's one Run starts the analysis
+// (App.tsx runCullFor), which goes on in the activity line (background.ts runCull).
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { CullDefaults, CullAsk } from "./cullModel";
@@ -137,25 +136,6 @@ export function DuplicateOptions(p: OptionsProps & {
     <StepSlider id={`${idp}-similarity`} label={t("cull.dialog.similarity")} prefix="cull.similarity" names={SIMILARITY_DISPLAY_NAMES}
                 step={flipStep(stepIndex(v.lookAlikeStep))} onChange={(i) => set({ lookAlikeStep: stepValue(flipStep(i)) })}
                 onReset={() => set({ lookAlikeStep: DEFAULT_SETTINGS.lookAlikeStep })} />
-  </div>;
-}
-
-// what one run will do, shown while both sections are folded
-export function RunSummary({ v, ask, clipReady, carry }: { v: CullDefaults; ask: CullAsk | null; clipReady: boolean; carry: boolean }) {
-  const n = ask?.items.length ?? 0;
-  const heading = ask ? t(ask.selected ? "cull.summary.selection" : "cull.summary.folder", { n, count: formatNumber(n), name: ask.label }) : "\u00a0";
-  const tier = effectiveTier(v.similarityMode, clipReady);
-  const rows: [string, string][] = [
-    [t("cull.summary.blurry"), t("cull.summary.blurryValue", { strictness: t(`cull.blur.${BLUR_NAMES[stepIndex(v.blurStep)]}`) })],
-    [t("cull.summary.lookAlikes"), t("cull.summary.lookAlikesValue", { tier: t(`cull.tier.${tier}`),
-      similarity: t(`cull.similarity.${SIMILARITY_DISPLAY_NAMES[flipStep(stepIndex(v.lookAlikeStep))]}`), ratio: t(`cull.ratio.${v.duplicateRatio}`) })],
-    [t("cull.summary.highlights"), t("cull.summary.highlightsValue", { n: formatNumber(v.highlightPercent) })],
-  ];
-  if (carry) rows.push([t("cull.summary.edits"), t("cull.summary.editsValue")]);
-  return <div className="cull-runsum">
-    <p className="cull-runsum-head cull-label-line">{heading}
-      {ask && ask.pairs > 0 && <CullHelp id="cull-runsum-pairs-hint" label={heading}>{t("cull.dialog.pairs", { count: formatNumber(ask.pairs), n: ask.pairs })}</CullHelp>}</p>
-    <dl>{rows.map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{val}</dd></div>)}</dl>
   </div>;
 }
 

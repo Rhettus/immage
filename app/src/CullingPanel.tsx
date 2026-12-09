@@ -5,39 +5,25 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { commands } from "./commands";
 import { ResetIcon } from "./icons";
-import { Chevron, Collapse } from "./Collapse";
+import { Chevron } from "./Collapse";
 import type { CullSettings } from "./bindings";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
-import { BlurOptions, DuplicateOptions, Highlights, RunSummary, ScopeLine } from "./CullOptions";
-import { settings } from "./settings";
+import { BlurOptions, DuplicateOptions, Highlights, ScopeLine } from "./CullOptions";
 import { keepPointer } from "./ActivityBar";
 import { stopCull } from "./background";
-import { DEFAULT_SETTINGS, canReset, canReview, changesToLose, optionsChanged, runSettings, runView, statusOf, type CullAsk, type CullDefaults, type CullPreset, type CullProgress, type CullSection, type Finish } from "./cullModel";
+import { DEFAULT_SETTINGS, canReset, canReview, changesToLose, optionsChanged, runSettings, runView, statusOf, type CullAsk, type CullDefaults, type CullProgress, type Finish } from "./cullModel";
 import { clearedSessions, endFinish, setFillLive, setFillPaused, showPlan, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
 // `autoCull` is given only where the grid's photos are (the Library column);
-// without it the sections are there but Run cannot be used
+// without it the options are there but Run cannot be used
 export type AutoCullHooks = {
   enabled: boolean; onReview: () => void;
   ask: CullAsk | null;                       // the photos a run would look at, as App last read them
-  refresh: () => void;                       // read them again (a section opened, the selection changed)
+  refresh: () => void;                       // read them again (the panel opened, the selection changed)
   watch: string;                             // changes when the photos a run would look at may have
-  request: { n: number; preset: CullPreset } | null;   // the menu or a folder asked for Auto Cull: open the sections
   clipReady: boolean; clipMissing: number | null; onSetUpClip: () => void;
   onRun: (settings: CullSettings, keepMine: boolean) => void;
-};
-
-type Open = Record<CullSection, boolean>;
-const OPEN_KEY = "immage.cull.open";
-const loadOpen = (focus: boolean): Open => {
-  let o: Open = { blur: false, duplicates: false };
-  try {
-    const raw = JSON.parse(settings.get(OPEN_KEY) ?? "{}");
-    o = { blur: raw.blur === true, duplicates: raw.duplicates === true };
-  } catch { /* closed */ }
-  // one section at a time in Focus mode: the first that was open
-  return focus && o.blur && o.duplicates ? { blur: true, duplicates: false } : o;
 };
 
 // "Measuring photos... 120 of 250", and about how long is left
@@ -143,9 +129,9 @@ function ResetDialog({ name, n, applied, onConfirm, onClose }: { name: string; n
   </div>, document.body);
 }
 
-export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMode, autoCull }: {
+export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull }: {
   disabled: boolean; onPreview: () => void; expanded: boolean; onToggle: (alt: boolean) => void;
-  focusMode: boolean; autoCull?: AutoCullHooks;
+  autoCull?: AutoCullHooks;
 }) {
   const cull = useCull();
   const status = statusOf(cull.running, cull.plan);
@@ -156,33 +142,11 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
   const usable = !!autoCull?.enabled && !cull.running;
   const why = cull.running ? t("app.culling.runningHint") : !autoCull?.enabled ? t("app.culling.blurHint") : undefined;
 
-  // the sections follow Focus mode as the Export dialog's do: opening one closes the other, Alt keeps both
-  const [open, setOpen] = useState<Open>(() => loadOpen(focusMode));
-  const toggle = (id: CullSection, alt = false) => setOpen((o) => {
-    const other: CullSection = id === "blur" ? "duplicates" : "blur";
-    const solo = focusMode ? !alt && !o[id] : alt;
-    const n = solo ? { ...o, [id]: !o[id], [other]: false } as Open : { ...o, [id]: !o[id] };
-    try { settings.set(OPEN_KEY, JSON.stringify(n)); } catch { /* not kept */ }
-    return n;
-  });
   // the options are one set of values, the last used
   const [v, setV] = useState<CullDefaults>(loadCullDefaults);
   const set = (p: Partial<CullDefaults>) => setV((o) => ({ ...o, ...p }));
 
-  // Photo > Auto Cull and a folder's menu open the sections they name
-  const seen = useRef(autoCull?.request?.n ?? 0);
-  useEffect(() => {
-    const r = autoCull?.request;
-    if (!r || r.n === seen.current) return;
-    seen.current = r.n;
-    const both = r.preset === "both";
-    const n: Open = { blur: both || r.preset === "blur", duplicates: both || r.preset === "duplicates" };
-    setOpen(n);
-    try { settings.set(OPEN_KEY, JSON.stringify(n)); } catch { /* not kept */ }
-  }, [autoCull?.request]);
-  // the scope is read when the card opens (the run summary and the sections show it), and again when the photos it covers may have changed
-  const anyOpen = open.blur || open.duplicates;
-  const folded = !anyOpen;
+  // the scope is read when the card opens, and again when the photos it covers may have changed
   const refresh = autoCull?.refresh;
   useEffect(() => { if (expanded && !cull.running) refresh?.(); }, [expanded, autoCull?.watch, cull.running]);
 
@@ -211,20 +175,7 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
     if (session.state === "applied") clearedSessions.add(session.id);
     else void commands.cullDeleteSession(session.id).catch(() => false);
   };
-  const common = (id: CullSection) => ({ idp: `cull-${id}`, v, set });
-  const section = (id: CullSection, title: string, body: React.ReactNode) => {
-    return <section data-cull-section={id} className={`export-section cull-subcard${open[id] ? " open" : ""}`}>
-      <button type="button" className="export-section-head" data-cull-preset={id} aria-expanded={open[id]}
-        aria-controls={`cull-${id}-body`} onClick={(e) => toggle(id, e.altKey)}>
-        <Chevron open={open[id]} /><span className="title">{title}</span>
-      </button>
-      <Collapse open={open[id]}>
-        <div className="export-section-body" id={`cull-${id}-body`}>
-          {body}
-        </div>
-      </Collapse>
-    </section>;
-  };
+  const common = (id: string) => ({ idp: `cull-${id}`, v, set });
   return <section className={`culling-card panel${expanded ? " expanded" : ""}`}>
     <div className="panel-head"><button type="button" className="panel-title panel-title-toggle" aria-expanded={expanded}
       onClick={(e) => onToggle(e.altKey)}>{t("app.panel.culling")}<Chevron open={expanded} /></button>
@@ -244,12 +195,18 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, focusMod
     </button>
     {/* the slot is always here, so the heading is the same height with or without a status */}
     <h2 className="group-label">{t("app.culling.autoCull")}<span>{statusText}</span></h2>
-    {!folded && <ScopeLine idp="cull-scope" ask={autoCull?.ask ?? null} />}
-    {section("blur", t("app.culling.blur"), <BlurOptions {...common("blur")} />)}
-    {section("duplicates", t("app.culling.duplicates"), <DuplicateOptions {...common("duplicates")} ask={autoCull?.ask ?? null}
-      clipReady={autoCull?.clipReady ?? false} clipMissing={autoCull?.clipMissing ?? null} onSetUpClip={autoCull?.onSetUpClip ?? (() => {})} />)}
+    <ScopeLine idp="cull-scope" ask={autoCull?.ask ?? null} />
+    <section data-cull-section="blur" className="cull-section">
+      <h3 className="cull-section-head">{t("app.culling.blur")}</h3>
+      <BlurOptions {...common("blur")} />
+    </section>
+    <section data-cull-section="duplicates" className="cull-section">
+      <h3 className="cull-section-head">{t("app.culling.duplicates")}</h3>
+      <DuplicateOptions {...common("duplicates")} ask={autoCull?.ask ?? null}
+        clipReady={autoCull?.clipReady ?? false} clipMissing={autoCull?.clipMissing ?? null} onSetUpClip={autoCull?.onSetUpClip ?? (() => {})} />
+    </section>
     <div className="cull-highlights"><Highlights {...common("blur")} idp="cull" /></div>
-    {folded && <RunSummary v={v} ask={autoCull?.ask ?? null} clipReady={autoCull?.clipReady ?? false} carry={carry} />}
+    {carry && <p className="cull-note cull-carry">{t("cull.summary.editsValue")}</p>}
     <button type="button" className="btn primary cull-go" disabled={!usable || !autoCull?.ask || autoCull.ask.items.length === 0}
       title={usable ? undefined : why} onClick={run}>{t("cull.dialog.run")}</button>
     {/* how the last run ended; the two lines are reserved so it never moves the sections below */}

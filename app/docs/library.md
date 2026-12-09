@@ -1072,21 +1072,15 @@ Auto Cull measures the photos in the grid and proposes which to keep and
 which to reject. It changes nothing until you apply the result, and you can
 undo it.
 
-**Start it.** Open **Culling** above Find. Its **Blur detection** and
-**Duplicate detection** sections each fold open to their options right in the
-card; there is no dialog. They follow Focus mode as the Export dialog's
-sections do: with Focus mode on, opening one closes the other and Alt-click
-opens one without closing the other; with it off they open and close
-independently and Alt-click leaves only the one you clicked open. The card
-remembers which are open, and with both folded the card shows a short summary
-of what **Run Auto Cull** will do. **Photo > Auto Cull…** opens the card with both
-sections open. You can also right-click a
-folder in **Folders** and choose **Auto Cull…**: it opens that folder, if it
-is not already on show, and culls all of its photos whatever is selected; the
-sections name the folder. **Run Auto Cull** and the menu items are unavailable
-until the grid lists photos on this computer (Immich results are skipped), and
-while a cull is running. The card counts what it will cull: the selected
-photos when two or more are selected, otherwise every listed photo.
+**Start it.** Open **Culling** above Find. Its **Blur detection**,
+**Duplicate detection**, and **Highlights** options are shown right in the card;
+there is no dialog. **Photo > Auto Cull…** opens the Culling card. You can also
+right-click a folder in **Folders** and choose **Auto Cull…**: it opens that
+folder, if it is not already on show, and culls all of its photos whatever is
+selected; the count line names the folder. **Run Auto Cull** and the menu items
+are unavailable until the grid lists photos on this computer (Immich results are
+skipped), and while a cull is running. The card counts what it will cull: the
+selected photos when two or more are selected, otherwise every listed photo.
 A RAW and its JPEG, HEIF or ORI file (same folder, same name apart from
 upper or lower case) count as one photo, whether or not **Stack RAW+JPEG
 pairs as one photo** is on and whether or not the stack is expanded: the RAW
@@ -1101,11 +1095,9 @@ are not paired.
 checks for both blurry photos and look-alikes. **Blur detection** has a
 **Strictness** slider. **Duplicate detection** has **Find look-alikes**
 (**Fast**, **Accurate** or **Very accurate**), **Duplicates to reject** and a
-**How alike** slider. **Highlights** sits below the two sections. With both
-sections folded, a summary under Highlights says how many photos the run will
-check and the blur strictness, look-alike settings and highlight share it will
-use, and, when the folder's last cull had changes of yours, that they are kept.
-While it runs, the progress shows in the activity line at the bottom left. The options are
+**How alike** slider. **Highlights** sits below them. When the folder's last
+cull had changes of yours, a note above **Run Auto Cull** says that they are
+kept. While it runs, the progress shows in the activity line at the bottom left. The options are
 remembered between runs. The options carry no explanatory text of their own: each
 has a **?** after its name, and hovering it or moving the keyboard focus to it
 shows a short explanation (Escape closes it). **Find look-alikes** has one
@@ -1455,7 +1447,7 @@ in the card's title ends the review and removes the badges. The latest cull of
 a folder comes back the next time you show that folder in the grid with the
 Culling card open, so an applied cull can still be undone later, with your
 changes, history and reviewed sets as you left them. **Running Auto Cull again** on a folder you
-changed: your changes always carry over: the run summary says so. Your decisions,
+changed: your changes always carry over (a note above **Run Auto Cull** says so). Your decisions,
 merges and splits carry over where the same photos still belong together (a
 photo whose file changed since loses its own changes), the card says "Kept 8 of
 your 9 changes from the earlier cull", and one **Undo** removes them all. This works

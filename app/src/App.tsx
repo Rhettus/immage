@@ -76,7 +76,7 @@ import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullCard } from "./CullCard";
-import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type CullPreset, type Row } from "./cullModel";
+import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
 import { clearedSessions, cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
@@ -8420,10 +8420,9 @@ export default function App() {
     setCullAsk(ask);
     return ask;
   };
-  const [cullRequest, setCullRequest] = useState<{ n: number; preset: CullPreset } | null>(null);
   // `folder` (the folder tree's menu) scopes the cull to that whole folder: it is opened first when it is
   // not the one on show, as a click on it would
-  const openCullDialog = async (preset: CullPreset, folder?: string) => {
+  const openCullDialog = async (folder?: string) => {
     if (cullState().running) { showCullRun(); return; }
     if (folder) {
       setGrid(true);
@@ -8434,9 +8433,7 @@ export default function App() {
       }
     } else if (!gridRef.current) return;
     cullFolderPin.current = folder ?? null;
-    lastCullPreset.current = preset;
     showCullRun();
-    setCullRequest((r) => ({ n: (r?.n ?? 0) + 1, preset }));
     void refreshCullScope();
   };
   const refreshCullScopeRef = useRef(refreshCullScope);
@@ -8450,14 +8447,13 @@ export default function App() {
     commands.cullClipMissing(scopeOf(cullAsk.label, cullAsk.items, cullAsk.key).items).then((n) => { if (live) setCullMissing(n); }, () => {});
     return () => { live = false; };
   }, [cullAsk?.key, clipReady]);
-  const lastCullPreset = useRef<CullPreset>("both");
   const openCullDialogRef = useRef(openCullDialog);
   openCullDialogRef.current = openCullDialog;
   useEffect(() => {
     const open = (e: Event) => {
       if (document.querySelector(".modal-backdrop")) return;
-      const d = (e as CustomEvent<{ preset?: CullPreset; folder?: string }>).detail;
-      void openCullDialogRef.current(d?.preset ?? "both", d?.folder);
+      const d = (e as CustomEvent<{ folder?: string }>).detail;
+      void openCullDialogRef.current(d?.folder);
     };
     window.addEventListener("auto-cull-open", open);
     return () => window.removeEventListener("auto-cull-open", open);
@@ -8763,10 +8759,9 @@ export default function App() {
       <CullingPanel disabled={!hasCullingPhotos}
         onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))}
         expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)}
-        focusMode={focusMode}
         autoCull={{
           enabled: canCull, onReview: () => showCullingRef.current(),
-          ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); }, request: cullRequest,
+          ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); },
           watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
           onRun: (st, keep) => { void runCullFor(st, keep); },
@@ -8774,9 +8769,7 @@ export default function App() {
       {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={(alt) => toggleLibraryPanel("cullCard", alt)} onChanges={applyCullChanges}
         onClose={() => {
           showPlan(null);
-          // back to the row that started the run, if the Culling card shows it
-          const preset = lastCullPreset.current === "duplicates" ? "duplicates" : "blur";
-          window.setTimeout(() => document.querySelector<HTMLElement>(`.culling-card [data-cull-preset="${preset}"]`)?.focus(), 0);
+          window.setTimeout(() => document.querySelector<HTMLElement>(".culling-card .cull-go")?.focus(), 0);
         }} />}
       <FindPanel state={find} onChange={changeFindFromPanel} images={images} immichAvailable={!!immichBase}
                 smart={smartAvailable(clipReady, !!immichBase, remoteClip)}
