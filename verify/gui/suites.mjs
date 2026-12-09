@@ -400,8 +400,8 @@ export function resolveCases(name) {
   // These two cases seed their own launch state and deliberately validate the
   // initial grid/thumbnail before a full-resolution editor frame exists.
   const startupless = new Set(['startup-restore', 'dng-thumbnail']);
-  // launch with their own fixtures (RAW copies; the 9p scratch share and a private keychain): left out of 'all', and not mixed with other cases
-  const aloneCases = new Set(['capture-folder-watch', 'edited-culling-preview', 'negative-roll', 'morfphoto-mirror', 'tethering-preferences', 'shooting-sessions']);
+  // launch with their own fixtures or state (RAW copies; the 9p scratch share and a private keychain; the right-button cases, after which WebKitWebDriver loses later presses): left out of 'all', and not mixed with other cases
+  const aloneCases = new Set(['capture-folder-watch', 'edited-culling-preview', 'negative-roll', 'morfphoto-mirror', 'tethering-preferences', 'shooting-sessions', 'slider-right-click', 'slider-right-drag']);
   // a comma list runs several cases in one launch: startup,masks,heal
   if (name.includes(',')) {
     const names = name.split(',').map(s => s.trim()).filter(Boolean);
