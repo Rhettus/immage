@@ -154,7 +154,7 @@ typedef NS_ENUM(NSInteger, ImmageOmUsbStep) {
     [camera requestSendPTPCommand:cmd
                           outData:outData
               sendCommandDelegate:self
-                   didSendCommand:@selector(didSendPTPCommand:inData:response:error:contextInfo:)
+           didSendCommandSelector:@selector(didSendPTPCommand:inData:response:error:contextInfo:)
                       contextInfo:NULL];
 }
 
