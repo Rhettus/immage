@@ -2327,6 +2327,7 @@ dependencies = [
 name = "immage"
 version = "0.49.1"
 dependencies = [
+ "cc",
  "chrono",
  "dispatch2",
  "drag",

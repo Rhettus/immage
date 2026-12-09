@@ -757,6 +757,7 @@ pub(crate) async fn save_om_pairing(pairing: Option<OmPairing>) -> Result<(), St
 
 pub(crate) mod preview;
 pub(crate) mod exposure;
+pub(crate) mod usb_pair;
 
 const MAX_SEQUENCE: u32 = 999_999_999;
 const SEQUENCE_TOKEN: &str = "{seq}";

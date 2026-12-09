@@ -59,6 +59,10 @@ export const commands = {
 	captureCandidates: (path: string) => __TAURI_INVOKE<string[]>("capture_candidates", { path }),
 	loadOmPairing: () => __TAURI_INVOKE<OmPairing | null>("load_om_pairing"),
 	saveOmPairing: (pairing: OmPairing | null) => __TAURI_INVOKE<null>("save_om_pairing", { pairing }),
+	omUsbPairingSupported: () => __TAURI_INVOKE<boolean>("om_usb_pairing_supported"),
+	omUsbReadSlots: () => __TAURI_INVOKE<OmUsbCamera>("om_usb_read_slots"),
+	omUsbPairSlot: (slot: number, name: string) => __TAURI_INVOKE<OmUsbPairResult>("om_usb_pair_slot", { slot, name }),
+	omUsbClearSlot: (slot: number) => __TAURI_INVOKE<null>("om_usb_clear_slot", { slot }),
 	omExposure: (address: string, name: string, guid: string, change: OmExposureChange | null) => __TAURI_INVOKE<OmExposure>("om_exposure", { address, name, guid, change }),
 	takeOmPhoto: (folder: string, address: string, name: string, guid: string, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("take_om_photo", { folder, address, name, guid, naming, onProgress }),
 	omPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("om_preview_recovery_pending"),
@@ -1514,6 +1518,23 @@ export type OmPairing = {
 	address: string,
 	name: string,
 	guid: string,
+};
+
+export type OmUsbCamera = {
+	name: string,
+	slots: OmUsbSlot[],
+};
+
+export type OmUsbPairResult = {
+	slot: number,
+	name: string,
+	guid: string,
+};
+
+export type OmUsbSlot = {
+	slot: number,
+	name: string | null,
+	macCount: number,
 };
 
 export type OpenReply = {

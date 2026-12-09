@@ -8,7 +8,7 @@ paper. Open it with the film strip button on the right-hand rail.
 To convert a whole roll of camera-scanned color negatives with one set of
 values, see [Converting a color negative roll](#converting-a-color-negative-roll).
 
-When scanning film with [OM-1 Mark II Wi-Fi tethering](library.md#experimental-tethering),
+When scanning film with a tethered [digital camera](library.md#experimental-tethering),
 turn on **Film scanning** in the **Session** card to keep capture review open
 and make **Open in Negative** its primary action. Take a photo and choose that
 action in capture review. Immage stops live view and opens the captured RAW in
@@ -22,7 +22,7 @@ session.
 
 ### Reuse a reference conversion across a roll
 
-Start or resume a named Wi-Fi shooting session for the roll. Take a reference
+Start or resume a named tethered shooting session for the roll. Take a reference
 RAW with an unexposed film border, open it in the **Film scan** card from
 capture review, pick the border, and dial in the conversion (profiles, film type,
 Film Base, Color, Tone, Adjust, and Fine Color). In the **Film scan** card, select

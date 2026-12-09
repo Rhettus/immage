@@ -28,5 +28,15 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed={}", root.join(path).display());
     }
+    #[cfg(target_os = "macos")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/om_capture/macos_usb_pair.m");
+        cc::Build::new()
+            .file("src/om_capture/macos_usb_pair.m")
+            .flag("-fobjc-arc")
+            .compile("immage_om_usb_pair");
+        println!("cargo:rustc-link-lib=framework=ImageCaptureCore");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+    }
     tauri_build::build()
 }

@@ -2499,6 +2499,28 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .tethering-card .tethering-check { display: flex; align-items: center; gap: 8px; }
 .tethering-destination { color: var(--text-2); overflow-wrap: anywhere; }
 .tethering-pref-actions, .tethering-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.tethering-usb-slots {
+  display: grid; gap: 6px;
+  margin-block: 4px 10px; padding-block-start: 10px;
+  border-block-start: 1px solid var(--border, var(--hover, #2a2a2a));
+}
+.tethering-usb-camera { color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
+.tethering-usb-slot {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  padding-block: 6px; padding-inline: 10px;
+  background: var(--inset); border-radius: var(--radius-ctl);
+}
+.tethering-usb-slot-meta {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-inline-size: 0;
+  font-size: var(--fs-body);
+}
+.tethering-usb-slot-meta .empty { color: var(--text-3); }
+.tethering-usb-slot-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.tethering-usb-status { margin-block: 4px 10px; color: var(--text-2); font-size: var(--fs-small); }
+.tethering-usb-status.warn { color: #f5b041; }
+:is(.tethering-usb-slots, .tethering-usb-status) + .pref-row {
+  border-block-start: 1px solid var(--border, var(--hover, #2a2a2a));
+}
 .tethering-session-actions > summary { cursor: pointer; }
 .tethering-session-actions > .tethering-actions { margin-block-start: 8px; }
 .shooting-session-form fieldset { border: 0; padding: 0; margin: 0; }

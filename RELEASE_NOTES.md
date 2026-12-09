@@ -41,7 +41,10 @@ Improvements
   shadows and highlights. New photos arrive in the Library as they are taken,
   with their transfer shown at the bottom left, and can be reviewed full size,
   held on screen or opened in the editor. Live view stays connected while you
-  change settings and shoot.
+  change settings and shoot. On macOS, **Preferences → Tethering** includes
+  **Pair over USB** to read the camera's four pairing slots, pair into a free
+  slot (or replace or clear a slot with confirmation), and fill in the Wi-Fi
+  pairing details without needing OM Capture.
 - **Shooting sessions:** Save a session with its destination folder, file
   name pattern, next number and review time, resume it later or reuse it for
   a new shoot; numbered photos never overwrite existing files. A session

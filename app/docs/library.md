@@ -170,17 +170,27 @@ folders opened from the filesystem.
 The **Camera** card shows the direct controls once capture watch is on and
 pairing is set up. Start with a writable folder on a local drive.
 
-1. Put the camera in **Wi-Fi Connection → PC Connection** on the same local
-   network and close OM Capture. Use the camera's existing PC pairing.
+1. On macOS, you can pair directly over USB in **Preferences → Tethering**
+   without OM Capture, or use an existing PC pairing on any platform. When
+   ready to connect over Wi-Fi, put the camera in **Wi-Fi Connection → PC
+   Connection** on the same local network and close OM Capture.
 2. Set the camera to single-shot drive, RAW or RAW+JPEG, and a shutter speed
    of one second or faster.
-3. Open **Preferences → Tethering** to manage pairing. Enter the camera’s
-   local IPv4 address, the exact paired computer name, and the full 16-byte
-   PTP/IP GUID as 32 hexadecimal digits. **Save pairing** stores all three in the system
-   keychain for future app launches. **Use for this session** applies the
+3. Open **Preferences → Tethering** to manage pairing in the **OM SYSTEM**
+   card. On macOS, connect the camera over USB in **PC Remote (RAW/Control)**
+   mode and use **Pair over USB** to check the four Wi-Fi pairing slots, pick a
+   computer name (up to 15 bytes), and pair into an empty slot (or replace or
+   clear an existing slot with confirmation). Pairing writes a generated
+   identity to the camera and fills in the paired computer name and PTP/IP GUID
+   automatically; unplug USB, switch the camera to Wi-Fi PC Connection, select
+   that slot, and enter the camera’s local IPv4 address. On Linux and Windows
+   (or when using an existing PC pairing), enter the camera’s local IPv4
+   address, the exact paired computer name, and the full 16-byte PTP/IP GUID
+   as 32 hexadecimal digits manually. **Save pairing** stores all three in the
+   system keychain for future app launches. **Use for this session** applies the
    entered values until Immage quits and leaves any saved pairing intact.
-   **Forget pairing** clears the saved and active values. Immage uses an
-   existing PC pairing and asks for no separate password.
+   **Forget pairing** clears the saved and active values. Immage asks for no
+   separate password.
 4. With capture watch on and the pairing available, Immage
    automatically reads the camera’s exposure mode, shutter speed, aperture,
    ISO, white balance, and High Res Shot into the **Camera** card. Use the
