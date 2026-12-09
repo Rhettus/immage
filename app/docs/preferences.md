@@ -738,7 +738,7 @@ scan progress. The Immage Accelerator credit appears at the bottom of this tab. 
 icon on the right rail. Turning off experimental tethering keeps any saved
 pairing available for later. Create and resume shooting sessions from the
 Tethering panel on the right rail.
-[Tethering guide](library.md#experimental-tethering)
+[Tethering guide](tethering.md)
 
 The **OM SYSTEM** card manages Wi-Fi pairing for the OM-1 Mark II:
 

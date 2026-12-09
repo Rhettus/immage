@@ -48,6 +48,8 @@ is also on the [Immage website](https://immage.photo/guide/).
   filtering, virtual copies, metadata and keywords
 - [Import](import.md): copying photos off a card, verified, without
   duplicates
+- [Tethering (Experimental)](tethering.md): shooting from a tethered digital
+  camera with live view, capture review, shooting sessions, and folder watch
 - [Immage Accelerator (Experimental)](immage-accelerator.md): browse and filter photos on a
   mapped network share using the NAS index.
 - [Immich](immich.md): connecting your server, searching it, exporting to

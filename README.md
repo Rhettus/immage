@@ -89,7 +89,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
-- [Experimental tethering](app/docs/library.md#experimental-tethering) with live-view autofocus and magnification, High Res RAW capture with transfer progress, clipping overlays, editable crops from live view, camera white balance, and automatic Negative conversion using a saved session calibration.
+- [Experimental tethering](app/docs/tethering.md) with live-view autofocus and magnification, High Res RAW capture with transfer progress, clipping overlays, editable crops from live view, camera white balance, and automatic Negative conversion using a saved session calibration.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Developer docs](app/docs/dev/README.md): building, architecture and contributing to the code.

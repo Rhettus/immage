@@ -8,7 +8,7 @@ paper. Open it with the film strip button on the right-hand rail.
 To convert a whole roll of camera-scanned color negatives with one set of
 values, see [Converting a color negative roll](#converting-a-color-negative-roll).
 
-When scanning film with a tethered [digital camera](library.md#experimental-tethering),
+When scanning film with a tethered [digital camera](tethering.md),
 turn on **Film scanning** in the **Session** card to keep capture review open
 and make **Open in Negative** its primary action. Take a photo and choose that
 action in capture review. Immage stops live view and opens the captured RAW in

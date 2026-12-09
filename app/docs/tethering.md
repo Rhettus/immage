@@ -1,0 +1,200 @@
+# Tethering (Experimental)
+
+Shoot directly from a tethered digital camera into Immage with live view,
+exposure controls, capture review, and shooting sessions, or watch a local
+folder for RAW files delivered by another tethering application.
+
+Tethering is off by default. Under **Preferences → Tethering**, turn on
+**Experimental tethering** to show the camera icon on the right rail. Click
+the camera icon to open the **Tethering** panel. Turning the preference off
+hides the tool, turns off capture watch, and ends live view.
+
+Direct Wi-Fi capture and live view currently support the OM SYSTEM OM-1
+Mark II.
+
+## The Tethering panel
+
+The **Tethering** panel has these parts, from top to bottom:
+
+- **Session** shows the active session, its destination, and the next filename.
+  It also holds the **Capture watch** status row, the **Film scanning** switch,
+  and the **End session** button. **Session options** holds **Edit session** and
+  **Use as preset**.
+- **Film scan** appears under **Session** when **Film scanning** is on. It has
+  the same steps as the [Negative panel](negative.md), plus the roll calibration
+  controls.
+- **Camera** shows the exposure mode as a large letter badge (M, A, S, or P).
+  Shutter speed, aperture, ISO, white balance, and High Res are a grid of tiles
+  with icons. Click a tile to choose a value. The live view controls are grouped
+  under **Live view**.
+- At the bottom, **Start live view** (or **Stop live view**), with a large
+  shutter button below it.
+
+The cards follow the workspace’s panel focus setting. Hold Alt (Option on Mac)
+when opening a card to reverse the usual focus behavior.
+
+## Pairing a camera
+
+Open **Preferences → Tethering** to manage camera pairing under the **OM SYSTEM**
+card:
+
+- **Pair over USB (macOS):** Connect the OM-1 Mark II over USB in **PC Remote
+  (RAW/Control)** mode and click **Check USB camera** to read its four Wi-Fi
+  pairing slots without OM Capture. Pick a computer name (up to 15 bytes) and
+  pair into an empty slot, or replace or clear an existing slot with
+  confirmation. Pairing writes a generated identity to the camera and fills in
+  the paired computer name and PTP/IP GUID automatically. Unplug USB, switch the
+  camera to **Wi-Fi Connection → PC Connection**, select that slot on the
+  camera, and enter the camera’s local IPv4 address.
+- **Manual pairing (Linux, Windows, or existing pairings):** Enter the camera’s
+  local IPv4 address, the exact paired computer name, and the full 16-byte
+  PTP/IP GUID as 32 hexadecimal digits.
+
+**Save pairing** stores all three values in the system keychain for future app
+launches. **Use for this session** applies the entered values until Immage quits
+and leaves any saved pairing intact. **Forget pairing** clears the saved and
+active values. Immage asks for no separate password.
+
+## Taking a photo over Wi-Fi
+
+The **Camera** card shows direct controls once capture watch is on and pairing
+is set up. Start with a writable folder on a local drive.
+
+1. Put the camera in **Wi-Fi Connection → PC Connection** on the same local
+   network and close any other tethering application (such as OM Capture).
+2. Set the camera to single-shot drive, RAW or RAW+JPEG, and a shutter speed
+   of one second or faster.
+3. With capture watch on and the pairing available, Immage automatically reads
+   the camera’s exposure mode, shutter speed, aperture, ISO, white balance, and
+   High Res Shot into the **Camera** card. Use the **White balance** tile to
+   select a mode offered by the camera. The aperture tile shows the f-number
+   reported by the camera. The camera determines which values can be changed in
+   its current mode. Immage reads the settings again after a change. Use **Read
+   camera exposure** after changing settings on the camera. During live view,
+   reading or changing a camera setting keeps the live-view session open and
+   holds the last frame visible until the camera replies.
+4. Click the large shutter button at the bottom of the **Tethering** panel and
+   keep Immage open until the result appears. If live view is running, Immage
+   shoots within the active live-view session, keeps the last frame visible
+   during transfer, and resumes the feed right after capture.
+
+The activity bar at the lower left of the viewer shows when Immage is waiting
+for the camera, transferring a file, or saving the photo. Immage starts a direct
+download as soon as the camera announces the file. Capture errors stay visible
+in the Tethering panel. During transfer, it shows how much of the current file
+has arrived. A High Res Shot can transfer a camera preview and reference frame
+before the merged RAW.
+
+For a multi-shot RAW, choose **Tripod** or **Handheld** under **High Res Shot**,
+then press the shutter button and wait for the camera to finish merging and
+transferring the result. Immage saves the merged ORF from the camera’s direct
+transfer. Select **Off** under **High Res Shot** to return to single-shot
+capture.
+
+Immage saves the completed RAW under a unique filename in the original
+destination. Direct transfer targets the computer, so check the destination for
+your original RAW. Keep watching that folder to see the RAW enter the Library.
+The main photo area briefly shows a review of the new capture and then returns
+to live view or the active photo. Use **Capture review duration** to choose 3,
+5, or 10 seconds in the session settings or, when shooting without a saved
+session, in the **Session** card. During review, **Hold review** keeps the
+capture visible, **Resume timer** restarts the countdown, **Dismiss review**
+returns to the previous view, and **Open in editor** stops live view and opens
+the captured RAW for editing. For a film scan, choose **Open in Negative** to
+stop live view and open the RAW in the film scan card. Turn on **Film scanning**
+in the **Session** card to make **Open in Negative** the primary action and keep
+review open until you choose an action. The scan stays in the Tethering panel, so
+you do not switch to the Negative panel and back. If you switch folders during
+the shot, you can still return to the destination and open the saved RAW. If
+Immage reports an uncertain capture or an unconfirmed release, check the camera
+and destination folder before shooting again. Immage sends each shutter request
+once.
+
+The OM-1 Mark II Wi-Fi capture path was verified with firmware 1.00.
+
+## Live view, focus, and framing
+
+With the same pairing details and capture watch on, select **Start live view**
+at the bottom of the **Tethering** panel. The main photo area displays the
+camera feed and returns to the active photo when live view ends. The RGB
+histogram above the cards shows the camera’s JPEG preview. The left triangle
+shows shadow clipping and the right triangle shows highlight clipping. Press
+**J** to toggle both clipping overlays on the feed, or click a triangle to
+toggle its overlay individually. Shadows appear blue and highlights red. The
+overlay uses the editor’s current RGB or luminance clipping mode. In RGB mode,
+each triangle takes the color of the clipping channels. Hover over a triangle to
+see the percentage of sampled preview pixels clipped at that end. The captured
+RAW can have different headroom. The histogram holds its last reading when the
+feed pauses.
+
+The **Live view** group of the **Camera** card has icon buttons for magnifying
+and for the crop guide; hold the pointer over one to see its name. Select the
+crop icon (**Adjust crop guide**) to add a framing rectangle to live view. Drag
+inside the rectangle to move it, or drag an edge or corner to resize it. Select
+the check icon (**Done adjusting crop**) to leave the guide visible without the
+drag handles, or the crossed-out crop icon (**Clear crop guide**) to remove it.
+Immage uses the rectangle as an editable crop on new captures and saves the full
+RAW. A named session remembers its crop guide when you resume it. Changing the
+guide affects subsequent shots.
+
+Click a subject in the full live view to select the nearest available autofocus
+point and focus without taking a photo. The rectangle shows the selected point
+after the camera confirms focus. Select the zoom icon (**Magnify live view**)
+to inspect the last point you clicked, or the frame center if you have not
+selected a point. While magnified, use **Focus at center** to focus on that area
+or **Fit live view** to return to the full frame. **Review last capture** in the
+same group reopens the most recent capture after review was dismissed.
+
+Select **Stop live view** to end the feed and restore the camera settings.
+Changing the watched folder or closing the Tethering panel also ends live view.
+Immage automatically attempts to restore saved settings from an interrupted
+live-view session. If restoration fails, reconnect the paired camera and select
+**Start live view** to retry recovery and open the feed. If you no longer want
+Immage to restore the recorded values, select **Discard saved settings** and
+confirm. Immage clears the record only after checking that the original camera
+targets its card, with live view off and in its usual PC connection state.
+
+## Saving and resuming shooting sessions
+
+In the **Session** card, select **New session**, name the shoot, and choose a
+writable local **Destination**. Set the **Filename pattern**, **Next sequence**,
+and **Capture review duration**, then select **Save and resume**. Immage opens
+the destination and starts watching for captures. Pair the camera in
+**Preferences → Tethering** to take direct photos.
+
+Use one `{seq}` token in the pattern. Apart from the token, the pattern accepts
+letters A–Z, digits, spaces, hyphens, and underscores. Immage adds `.ORF`. A
+pattern of `Studio-{seq}` starting at 1 produces `Studio-0001.ORF`. Immage skips
+occupied filenames and advances the sequence after saving the RAW. Starting
+again with an earlier sequence also skips existing files.
+
+After restarting Immage, open **Tethering**, select the saved session, and
+choose **Resume session**. The **Session** card shows the active session and its
+next filename. Under **Session options**, **Edit session** changes the session's
+settings, and **Use as preset** copies the destination, pattern, and review
+duration into a new named session with its own sequence starting at 1. **End
+session** turns capture watch off and keeps the session available to resume. The
+pattern and sequence apply to captures taken directly in Immage. Files delivered
+by external tethering apps keep their original names.
+
+For film scanning, a named session can also save a
+[roll calibration](negative.md#reuse-a-reference-conversion-across-a-roll) with
+all Negative conversion settings from a reference RAW and apply them to later
+captures automatically or on demand.
+
+## Watching a folder for captures
+
+You can also use Immage to watch a folder for RAW files written by another
+tethering application (such as OM Capture).
+
+Open the destination folder in the Library, then select **Turn on** in the
+**Capture watch** row of the **Session** card. When the row reads **Capture
+watch on**, take a photo in your tethering app. New RAWs appear in the grid and
+filmstrip as their data finishes arriving. The watch uses the original files in
+the folder and keeps your current photo and selection.
+
+The watch checks the open folder only. Files already present when the watch
+starts, JPEGs, and subfolders are outside the watch. Select **Turn off**, switch
+folders, or open search results to stop watching. An import already in progress
+can finish in the catalog. This feature is available for folders opened from the
+filesystem.
