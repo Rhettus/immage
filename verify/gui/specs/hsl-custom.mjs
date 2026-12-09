@@ -195,7 +195,7 @@ async function pickColorOnPhoto(t, scope, { avoid = null, insideCenter = false }
 async function assertCustomControlsRendered(t, scope) {
   for (const id of ADJUST_IDS) {
     const c = await reveal(t, `${scope} ${rangeSelector(id)}`);
-    assert(c && c.visible, `${id} slider rendered`);
+    assert(c && c.hit, `${id} slider rendered`);
   }
   const eye = await reveal(t, `${scope} ${EYE_BTN}`);
   assert(eye && eye.visible && !eye.disabled, 'Range preview eye button rendered and enabled');
@@ -206,7 +206,7 @@ async function assertCustomControlsRendered(t, scope) {
   await reveal(t, `${scope} .seg.heal-mode button`, 'Custom');
   for (const id of RANGE_IDS) {
     const c = await reveal(t, `${scope} ${rangeSelector(id)}`);
-    assert(c && c.visible, `${id} range slider rendered`);
+    assert(c && c.hit, `${id} range slider rendered`);
   }
 }
 
