@@ -124,8 +124,8 @@ button { font: inherit; color: inherit; }
 .library-right-panels:has(.find-pop.expanded) > .culling-card.expanded { max-block-size: 50%; }
 .culling-card .culling-panel { min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 
-.culling-panel .group-label span { margin-inline-start: auto; color: var(--text-3); font-size: var(--fs-micro); font-weight: 500; letter-spacing: 0; text-transform: none; }
-.cull-run-note { margin: 0 14px 4px; min-height: calc(var(--fs-body) * 1.4 * 2); color: var(--text-2); font-size: var(--fs-body); line-height: 1.4; }
+.cull-head-status { margin-inline-start: 6px; margin-inline-end: auto; color: var(--text-3); font-size: var(--fs-micro); font-weight: 500; }
+.cull-run-note { margin: 8px 14px 2px; min-height: calc(var(--fs-small) * 1.4); color: var(--text-2); font-size: var(--fs-small); line-height: 1.4; }
 .cull-run-note.warn { color: #f5b041; }
 /* one of the activity lines, bottom left */
 .activity.cull-pill { flex-direction: row; align-items: center; gap: 10px; }
@@ -137,15 +137,6 @@ button { font: inherit; color: inherit; }
 .cull-finish-x { margin-inline-start: 6px; padding: 0 6px; background: none; border: none; color: var(--text-2); font: inherit; cursor: pointer; }
 .cull-pill .cull-finish-x { background: none; }
 .cull-pill button:disabled { opacity: 0.6; cursor: default; }
-.culling-action {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  width: calc(100% - 24px); min-height: 40px; margin: 0 12px 4px; padding: 8px 10px;
-  border: 1px solid var(--border); border-radius: var(--radius-ctl); background: var(--card);
-  color: var(--text); text-align: start; cursor: pointer;
-}
-.culling-action:hover:not(:disabled) { background: var(--hover); }
-.culling-action kbd { color: var(--text-2); font: inherit; font-size: var(--fs-small); }
-.culling-action:disabled { color: var(--text-3); opacity: 0.65; cursor: default; }
 
 .folder {
   display: flex;
@@ -3696,12 +3687,14 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-slider:has(input:disabled) .cull-slider-head, .cull-slider:has(input:disabled) .cull-ticks { opacity: 0.4; }
 /* the options inside the Culling card: flat groups directly on the card surface */
 .culling-card { --cull-fs: 14px; }
-.culling-panel > .cull-scope { margin: 0 14px 10px; }
 .cull-section { margin: 0 14px 12px; padding-top: 10px; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08)); }
+.cull-section:first-of-type { padding-top: 2px; border-top: 0; }
 .cull-section-head { margin: 0 0 8px; color: var(--text-2); font-size: var(--fs-caption); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .cull-highlights { margin: 0 14px; padding-top: 10px; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08)); }
 .cull-highlights .cull-field { margin-top: 0; }
 .cull-carry { margin: 10px 14px 0; }
+.cull-foot { margin: 8px 14px 2px; }
+.cull-foot .cull-scope { margin: 0; color: var(--text-2); font-size: var(--fs-small); }
 .cull-help-line { display: block; }
 .cull-help-line + .cull-help-line { margin-top: 6px; }
 .cull-tier, .cull-ratio {

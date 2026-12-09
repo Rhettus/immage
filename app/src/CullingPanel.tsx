@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { commands } from "./commands";
-import { ResetIcon } from "./icons";
+import { CullingIcon, ResetIcon } from "./icons";
 import { Chevron } from "./Collapse";
 import type { CullSettings } from "./bindings";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
@@ -178,8 +178,10 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
   const common = (id: string) => ({ idp: `cull-${id}`, v, set });
   return <section className={`culling-card panel${expanded ? " expanded" : ""}`}>
     <div className="panel-head"><button type="button" className="panel-title panel-title-toggle" aria-expanded={expanded}
-      onClick={(e) => onToggle(e.altKey)}>{t("app.panel.culling")}<Chevron open={expanded} /></button>
+      onClick={(e) => onToggle(e.altKey)}>{t("app.panel.culling")}{statusText && <span className="cull-head-status">{statusText}</span>}<Chevron open={expanded} /></button>
       <div className="head-tools">
+        <button type="button" className="tool culling-action" disabled={disabled} onClick={onPreview}
+          aria-label={t("menu.culling-preview")} title={`${t("menu.culling-preview")} (F)`}><CullingIcon /></button>
         <button type="button" className="tool find-clear" disabled={!canReset(!!cull.running, cull.plan, cull.notice, changed)}
           onClick={() => (lose > 0 ? setConfirming(true) : reset())}
           aria-label={t("cull.reset")} title={t("cull.reset")}><ResetIcon /></button>
@@ -189,13 +191,6 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     {expanded && <div className="culling-panel">
     {/* the finished cull is said once to a screen reader, wherever the card is open */}
     <div className="cull-live" role="status">{autoCull && cull.plan && !cull.running ? t("cull.job.done", { total: formatNumber(cull.plan.session.totalCount), reject: formatNumber(cull.plan.session.rejectCount) }) : ""}</div>
-    <h2 className="group-label">{t("app.culling.previewSection")}</h2>
-    <button className="culling-action" disabled={disabled} onClick={onPreview}>
-      <span>{t("menu.culling-preview")}</span><kbd>F</kbd>
-    </button>
-    {/* the slot is always here, so the heading is the same height with or without a status */}
-    <h2 className="group-label">{t("app.culling.autoCull")}<span>{statusText}</span></h2>
-    <ScopeLine idp="cull-scope" ask={autoCull?.ask ?? null} />
     <section data-cull-section="blur" className="cull-section">
       <h3 className="cull-section-head">{t("app.culling.blur")}</h3>
       <BlurOptions {...common("blur")} />
@@ -209,9 +204,13 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     {carry && <p className="cull-note cull-carry">{t("cull.summary.editsValue")}</p>}
     <button type="button" className="btn primary cull-go" disabled={!usable || !autoCull?.ask || autoCull.ask.items.length === 0}
       title={usable ? undefined : why} onClick={run}>{t("cull.dialog.run")}</button>
-    {/* how the last run ended; the two lines are reserved so it never moves the sections below */}
-    <p className={`cull-run-note${cull.notice?.kind === "failed" ? " warn" : ""}`} role="status">{!cull.running && cull.notice ? <>
-      {finishText(cull.notice)}{autoCull && <FinishActions f={cull.notice} onReview={autoCull.onReview} />}</> : ""}</p>
+    {!cull.running && cull.notice ? (
+      <p className={`cull-run-note${cull.notice.kind === "failed" ? " warn" : ""}`} role="status">
+        {finishText(cull.notice)}{autoCull && <FinishActions f={cull.notice} onReview={autoCull.onReview} />}
+      </p>
+    ) : (
+      <div className="cull-foot"><ScopeLine idp="cull-scope" ask={autoCull?.ask ?? null} /></div>
+    )}
     </div>}
   </section>;
 }

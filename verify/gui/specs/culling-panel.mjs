@@ -76,13 +76,14 @@ export async function cullingPanel(t) {
   assert(await t.driver.observe(() => !!document.querySelector('.library-right-panels .culling-card .culling-panel')
     && !!document.querySelector('.find-pop .find-head')), 'Alt-click expands Find alongside Culling in Focus mode');
 
-  // the Culling card: one Preview action, then Blur and Duplicate detection as always-visible
-  // option groups (not .culling-action rows or folded subcards), and a Reset button in the card header
+  // the Culling card: Preview and Reset icon buttons in the header, Blur and Duplicate detection
+  // as always-visible option groups, and the scope count at the foot
   const rows = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-action')].map(b => ({
-    text: b.textContent.trim(), disabled: b.disabled,
+    label: b.getAttribute('aria-label'), disabled: b.disabled, inHead: !!b.closest('.panel-head .head-tools'),
   })));
-  assert.equal(rows.length, 1, 'the panel shows only the Culling Preview as an action row');
+  assert.equal(rows.length, 1, 'the panel shows Culling Preview as a header icon button');
   assert.equal(rows[0].disabled, false, 'Culling Preview is enabled');
+  assert(rows[0].inHead, 'Culling Preview is in the card header tools');
   const groups = await t.driver.observe(() => [...document.querySelectorAll('.culling-card section.cull-section[data-cull-section]')].map(s => ({
     id: s.dataset.cullSection, head: s.querySelector('.cull-section-head')?.textContent.trim() ?? '',
     visible: s.getBoundingClientRect().height > 20,
@@ -96,8 +97,8 @@ export async function cullingPanel(t) {
   assert(reset?.visible, 'the Culling card header has a Reset button');
   assert(reset.disabled, 'Reset is disabled before any culling');
   assert.equal(await t.driver.observe(() => document.querySelector('.culling-card .head-tools .find-clear').getAttribute('aria-label')), 'Reset culling', 'Reset is labelled');
-  const labels = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-panel .group-label span')].map(s => s.textContent));
-  assert.deepEqual(labels, [''], 'Auto Cull keeps an empty status slot');
+  assert.equal(await t.driver.observe(() => document.querySelector('.culling-card .cull-head-status')?.textContent ?? ''), '', 'Culling header has no status before a run');
+  assert(await t.driver.observe(() => !!document.querySelector('.culling-card .cull-foot .cull-scope')), 'scope photo count sits at the foot of the card');
   await t.evidence('culling-panel');
 
   await click(t, '[data-panel-toggle="find"]');
@@ -150,8 +151,8 @@ export async function cullingPanel(t) {
   for (const name of themes) {
     await click(t, `[role="group"][aria-label="Theme"] button[aria-label=${JSON.stringify(name)}]`);
     const appearance = await t.driver.observe(() => {
-      const action = document.querySelector('.culling-action');
-      const style = getComputedStyle(action);
+      const tray = document.querySelector('.culling-card .cull-tier');
+      const style = getComputedStyle(tray);
       return { theme: document.documentElement.dataset.theme, color: style.color, background: style.backgroundColor };
     });
     assert.equal(appearance.theme, name.toLowerCase().replace('darktable ', ''), `${name}: theme is applied`);

@@ -1231,7 +1231,7 @@ usable.
 
 **Review.** When it finishes, a **Culling review** card opens between Culling
 and Find (Culling and Find fold; reopen either from its title), and the
-Culling card's Auto Cull heading shows how many photos are to review. One line
+Culling card's header shows how many photos are to review. One line
 at the top of the card says "248 photos . 31 sets . found with Accurate"
 (and, if they were, how many photos had no capture time, or that **Very
 accurate** was not available and **Accurate** ran instead), and under **Show** one list filters
@@ -1461,8 +1461,7 @@ photo's library entry and XMP sidecar like any other change.
 Open **Library** from the right rail or press **G** to enter the grid.
 The **Culling** card sits above **Find** in the Library sidebar. If the
 sidebar is hidden, open it with the right-panel button in the bottom toolbar.
-Click a card title or its chevron to expand or collapse it. Choose
-**Culling Preview** or press **F** to open the single-photo lightbox.
+Click a card title or its chevron to expand or collapse it. Click the **Culling Preview** icon in the Culling card's header or press **F** to open the single-photo lightbox.
 Expanding the Culling card keeps the grid and current photo selection active.
 With **Focus mode** on, expanding one card collapses the others, including
 the Culling review card between Culling and Find. Alt-click a card title to
