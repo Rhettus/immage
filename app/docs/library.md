@@ -549,7 +549,8 @@ and Reject to the selected local photos in the grid or editor. A dashed
 outline means the selected photos have different values. Click a mark to
 apply it to all selected photos, or click it again when they all have it to
 clear it. Each color toggles independently. Rating clears rejection, and
-Pick stays independent of rating and rejection. The controls are disabled
+Pick stays independent of rating and rejection. A rejected photo keeps its
+stars: un-rejecting it gives them back. The controls are disabled
 when the selection has no local photos. You can also set the inspected
 photo’s rating and labels in the **Metadata** card.
 
