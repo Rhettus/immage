@@ -25,14 +25,14 @@ const tileOf = name => {
     badge: badge ? ['best', 'keep', 'reject'].find(k => badge.classList.contains(k)) : null,
     group: group === 'single' ? null : group, rejectedFlag: el.classList.contains('rejected') };
 };
-const tile = (t, name) => t.driver.observe(tileOf, name);
-const allTiles = t => t.driver.observe(() => [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')].map(el => {
+export const tile = (t, name) => t.driver.observe(tileOf, name);
+export const allTiles = t => t.driver.observe(() => [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')].map(el => {
   const badge = el.querySelector('.cull-badge');
   const group = el.dataset.dropSet ?? /Set (\d+)/.exec(badge?.textContent ?? '')?.[1] ?? null;
   return { name: el.title.split(',')[0], badge: badge ? ['best', 'keep', 'reject'].find(k => badge.classList.contains(k)) : null,
     group: group === 'single' ? null : group, rejectedFlag: el.classList.contains('rejected') };
 }));
-const clickTile = async (t, name) => {
+export const clickTile = async (t, name) => {
   const c = await tile(t, name);
   assert(c, `${name} is in the grid`);
   await click(t, `.filmstrip.grid .thumb[data-imgid="${c.id}"]`);
@@ -43,7 +43,7 @@ const clickTile = async (t, name) => {
 const settled = t => until(() => t.driver.observe(() => !document.getAnimations().some(a =>
   a.playState === 'running' && a.effect?.target?.closest?.('.culling-card'))), 'Culling card animations settle');
 
-async function openCulling(t) {
+export async function openCulling(t) {
   await revealCulling(t);
   if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-toggle')?.getAttribute('aria-expanded') !== 'true'))
     await click(t, '.culling-card .panel-title-toggle');
@@ -72,7 +72,7 @@ const badges = t => t.driver.observe(() => document.querySelectorAll('.filmstrip
 const failed = t => t.driver.observe(() => !!document.querySelector('.cull-pill .failed, .cull-finish.failed, .cull-run-note.warn'));
 
 // runs one section and waits until every named photo has a verdict and the progress line is gone
-async function run(t, id, label) {
+export async function run(t, id, label) {
   await until(async () => !(await t.driver.observe(inspect, go()))?.disabled, `${label}: Run is enabled`, 30000);
   await click(t, go());
   // while it runs, the bottom-left activity line is its only progress: no second card or block, no hidden job line
@@ -148,12 +148,12 @@ const pane = (i) => { // read-only view of a Compare pane
   return { tag: tag?.textContent, tone: tag?.className.replace('lbc-tag', '').trim(), name: p.querySelector('.lbc-name')?.textContent ?? null,
     outline: !!p.querySelector('.cull-region'), loaded: ink > 0 };
 };
-async function openLightbox(t, name, label) {
+export async function openLightbox(t, name, label) {
   await clickTile(t, name);
   await t.driver.keys('f');
   await until(() => t.driver.observe(lightboxName).then(n => n?.startsWith(name + '.')), `${label}: F opens ${name} in the lightbox`);
 }
-async function closeLightbox(t, label) {
+export async function closeLightbox(t, label) {
   await t.driver.keys(ESC);
   await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop')), `${label}: Escape closes the lightbox`);
 }

@@ -446,7 +446,7 @@ try {
   // auto-cull: sharp copies and two blurred copies (ffmpeg's gblur) so a run has something to reject as blurry.
   // Every run also groups look-alikes, and a photo in a set is rejected as a duplicate, never as blurry
   // (cull_plan.rs), so each blurred copy is also turned (flipped, inverted) until it looks like no other photo
-  if (selectedCases.includes('auto-cull')) {
+  if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')) {
     const { SHARP, SOFT } = await import('./specs/auto-cull.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));
@@ -458,6 +458,22 @@ try {
       throw new Blocked(`auto-cull needs ffmpeg to blur the fixture (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
     }
     report.autoCullFixtures = { sharp: SHARP.length, soft: SOFT.length };
+    // auto-cull-apply: two RAW+JPEG pairs, as a camera writes them (PAIRS.ORF with a .JPG of the same name). Both
+    // are copies of one corpus RAW, so they form a set and one pair is a duplicate reject: Apply flags both its files
+    if (selectedCases.includes('auto-cull-apply')) {
+      const { PAIRS } = await import('./specs/auto-cull-apply.mjs');
+      const corpus = join(root, 'benchmarking/corpus');
+      const names = await readdir(corpus).catch(() => []);
+      const raw = names.includes('P6060404.ORF') ? 'P6060404.ORF' : names.find(n => /\.(orf|arw|cr2|rw2)$/i.test(n));
+      if (!raw) throw new Blocked('auto-cull-apply needs a RAW (*.ORF, *.ARW, *.CR2 or *.RW2) in the local benchmarking/corpus/ for its RAW+JPEG pairs');
+      const ext = raw.match(/\.[^.]+$/)[0].toUpperCase();
+      for (const stem of PAIRS) {
+        await copyFile(join(corpus, raw), join(fixtures, stem + ext));
+        execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture, '-frames:v', '1', '-q:v', '3',
+          join(fixtures, stem + '.JPG')], { stdio: 'pipe', timeout: 60000 });
+      }
+      report.autoCullApplyPairs = { raw, pairs: PAIRS.map(s => [s + ext, s + '.JPG']) };
+    }
   }
   if (selectedCases.includes('library-video')) {
     const { videoFixtureName } = await import('./specs/library-video.mjs');

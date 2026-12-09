@@ -108,6 +108,7 @@ import { tetheringPreferences } from './specs/tethering-preferences.mjs';
 import { captureFolderWatch } from './specs/capture-folder-watch.mjs';
 import { cullingPanel } from './specs/culling-panel.mjs';
 import { autoCull } from './specs/auto-cull.mjs';
+import { autoCullApply } from './specs/auto-cull-apply.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
@@ -137,6 +138,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'grid-culling-controls': gridCullingControls,
   'culling-panel': cullingPanel,
   'auto-cull': autoCull,
+  'auto-cull-apply': autoCullApply,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
   'edited-culling-preview': editedCullingPreview,
