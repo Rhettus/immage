@@ -63,6 +63,7 @@ Bug fixes
 - Long labels in Metadata and mask tabs wrap instead of overlapping.
 - The option to show exported files names your file manager.
 - The right rail no longer has a duplicate Culling button.
+- Drop-down menus in Preferences match the rest of the app.
 
 ## 0.49.1
 

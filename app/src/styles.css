@@ -3060,8 +3060,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   color: var(--accent, #fff); font-size: var(--fs-small); pointer-events: none; z-index: 5;
 }
 
-/* Use the theme for the editor's closed dropdowns as well as their menus. */
-:is(.panel, .masks-panel, .scope-list, .crop-aspect) select, .lens-button {
+/* Use the theme for the closed dropdowns, the editor's and Preferences', as well as their menus. */
+:is(.panel, .masks-panel, .scope-list, .crop-aspect, .prefs-scroll) select, .lens-button {
   appearance: none;
   padding: 5px 9px;
   padding-inline-end: 26px;
@@ -3076,11 +3076,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   background-repeat: no-repeat;
   background-position: right 13px center, right 8px center;
 }
-:is(.panel, .masks-panel, .scope-list, .crop-aspect) select:dir(rtl),
+:is(.panel, .masks-panel, .scope-list, .crop-aspect, .prefs-scroll) select:dir(rtl),
 .lens-button:dir(rtl) {
   background-position: left 8px center, left 13px center;
 }
-:is(.panel, .masks-panel, .scope-list, .crop-aspect) select:disabled,
+:is(.panel, .masks-panel, .scope-list, .crop-aspect, .prefs-scroll) select:disabled,
 .lens-button:disabled { opacity: 0.4; }
 
 /* SelectMenu.tsx draws dropdown lists using the context menu layout. */
