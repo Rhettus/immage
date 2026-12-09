@@ -486,7 +486,9 @@ export class Session {
     for (const conv of CONVERSIONS) {
       if (!s.info[conv.op]?.enabled) continue;
       // the first instance's entry carries darktable's preset label, if any
-      const used = new Set(s.history.flatMap((h) => [mapOpOf(h), h.op]));
+      // an instance of the app's own (the negative's Dehaze) is not the photo's
+      // module of that op: its entry must not read the photo's own as held on
+      const used = new Set(s.history.flatMap((h) => h.label === "negative" ? [] : [mapOpOf(h), h.op]));
       for (const op of conv.off) if (s.info[op] && used.has(op)) s.info[op] = { ...s.info[op], enabled: true };
     }
     for (const m of modules) {
