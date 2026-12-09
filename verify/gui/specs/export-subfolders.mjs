@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Export's "Inside a new folder" name takes file-name tokens per photo
+// Export's "Subfolder in a chosen folder" name takes file-name tokens per photo
 // (ExportDialog.tsx, exportTokens.ts folderPath, export_cmds.rs item_dir):
 // {year}/{month}/{day} nests a folder per capture date, and a part with no value
 // (a missing camera model) is dropped. Everything stays inside this run's fixture
@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Blocked } from '../support/scenario.mjs';
+import { Blocked, choose } from '../support/scenario.mjs';
 import { click, reveal } from '../support/controls.mjs';
 import { until } from '../support/webdriver.mjs';
 import { datedJpeg } from './move-options.mjs';
@@ -17,8 +17,8 @@ const DATED = { 'dated-a.jpg': '2021:03:14 09:26:53', 'dated-b.jpg': '2022:11:05
 const FOLDERS = { 'dated-a.jpg': '2021/03/14', 'dated-b.jpg': '2022/11/05' };
 const ctrl = '';
 const dialog = '.modal.export';
-const toggle = `${dialog} [data-export-section="destination"] label.row.check input[type=checkbox]`;
-const field = `${dialog} [data-export-section="destination"] label.row.check input.field`;
+const mode = `${dialog} [data-export-section="destination"] select[data-export-field="folderMode"]`;
+const field = `${dialog} [data-export-section="destination"] label.row input.field`;
 const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
 
 // laid out by run.mjs before launch: two JPEGs with known capture dates beside the
@@ -82,9 +82,8 @@ export async function exportSubfolders(t) {
   assert.equal(dated.length, 2, 'two dated photos');
 
   await openExport(t);
-  const box = await reveal(t, toggle);
-  if (!box.checked) await click(t, toggle);
-  await until(() => t.driver.observe(s => document.querySelector(s)?.checked === true, toggle), 'Inside a new folder ticked');
+  // the Folder list's "Subfolder in a chosen folder" keeps the seeded destination
+  await choose(t, mode, 'customSubfolder');
   await typePattern(t, '{year}/{month}/{day}');
   // the example line names the first listed photo's folder
   const first = FOLDERS[names[0]] ?? /\d{4}\/\d\d\/\d\d\s*$/;
