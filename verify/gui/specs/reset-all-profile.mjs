@@ -23,7 +23,15 @@ export async function resetAllProfile(t) {
   const changed = await settledPhoto(t, p => p.hash !== initial.hash);
   await t.evidence('profile-changed');
   await resetAll(t);
-  await until(async () => (await value(t)) === original, 'Reset all restores the default Profile', 10000);
+  try {
+    await until(async () => (await value(t)) === original, 'Reset all restores the default Profile', 10000);
+  } catch (e) {
+    const after = await t.driver.observe(inspect, menu);
+    const label = v => after.options.find(o => o.value === v)?.label;
+    t.measure({ name: 'reset-all-profile-values', original, originalLabel: label(original), chosen: other.value,
+                chosenLabel: label(other.value), after: after.value, afterLabel: label(after.value) });
+    throw e;
+  }
   assert.equal((await settledPhoto(t, p => p.hash === initial.hash)).hash, initial.hash, 'the picture is the original again');
   await t.evidence('profile-reset');
   await undoRedo(t, 'undo');
