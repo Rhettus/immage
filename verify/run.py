@@ -13,7 +13,8 @@
 #   python3 -I verify/run.py --extended      and the stress run (CPU heavy, 2 minutes)
 #   python3 -I verify/run.py --skip-engine-scripts   leave out the headless engine scripts
 # between the harness and the timing: the headless engine scripts (export-output,
-# paths, hostile-inputs --count 5, memory, export-metadata, sidecar-safety)
+# paths, hostile-inputs --count 5, memory, export-metadata, sidecar-safety,
+# reject-stars)
 # exits 1 when anything failed; the report is in verify/results/<run>/
 import argparse
 import datetime
@@ -51,6 +52,7 @@ ENGINE_SCRIPTS = [
     ("memory", None),  # --compare, or --record with --accept
     ("export-metadata", []),
     ("sidecar-safety", []),
+    ("reject-stars", []),
 ]
 EXTENDED_SCRIPTS = [("stress", [])]
 
