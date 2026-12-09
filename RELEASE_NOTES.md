@@ -122,6 +122,8 @@ Improvements
 
 Bug fixes
 
+- A right-click on a slider, or a two-finger press on a trackpad, no longer
+  opens the web view's Reload menu, with Right-click slow drag on or off.
 - When Preferences' Lens correction method is set to Embedded metadata (or when
   pasting or applying a preset that uses it), RAW photos without embedded
   correction data now fall back to the Lensfun database instead of applying no

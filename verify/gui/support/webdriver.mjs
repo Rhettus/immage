@@ -87,6 +87,18 @@ export class AppDriver {
       { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
     await this.command('DELETE', '/actions');
   }
+  // a right-button drag (the sliders' slow drag); the same caveat as rightClick
+  async rightDrag(from, to) {
+    await this.guard();
+    this.log({ action: 'right-drag', from, to });
+    const moves = Array.from({ length: 8 }, (_, i) => ({ type: 'pointerMove', duration: 80, origin: 'viewport',
+      x: Math.round(from.x + (to.x - from.x) * (i + 1) / 8), y: Math.round(from.y + (to.y - from.y) * (i + 1) / 8) }));
+    try {
+      await this.command('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+        { type: 'pointerMove', duration: 120, origin: 'viewport', x: Math.round(from.x), y: Math.round(from.y) },
+        { type: 'pointerDown', button: 2 }, ...moves, { type: 'pointerUp', button: 2 }] }] });
+    } finally { await this.command('DELETE', '/actions'); }
+  }
   async move(x, y) {
     await this.guard();
     this.log({ action: 'move', x, y });

@@ -241,6 +241,8 @@ const localPhoto = (item: ImageEntry) => photoOnly(item) && !isRemote(item);
 const canMark = (item: ImageEntry) => !isRemote(item) || isVideo(item);
 const openCulling = (imgid: number) =>
   window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid } }));
+// <input> types with no text to copy or paste: the web view's menu is blocked on them
+const NO_TEXT_INPUTS = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
 
 export default function App() {
   useAgxProfiles();
@@ -1082,11 +1084,14 @@ export default function App() {
     return () => window.removeEventListener("focus", back);
   }, []);
   // the web view's own context menu (Reload, Inspect Element) is no part of
-  // the app; text fields keep theirs, for copy and paste
+  // the app; text fields keep theirs, for copy and paste. A slider, checkbox or
+  // button is an <input> too but has no text, so it gets no menu (a right-press
+  // on a slider, or a trackpad's two-finger press, showed Reload)
   useEffect(() => {
     const block = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, [contenteditable]")) return;
+      const field = t?.closest("input, textarea, [contenteditable]");
+      if (field && !(field instanceof HTMLInputElement && NO_TEXT_INPUTS.has(field.type))) return;
       e.preventDefault();
     };
     window.addEventListener("contextmenu", block);

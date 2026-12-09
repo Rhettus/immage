@@ -741,6 +741,13 @@ suggested reject, B makes the opened photo best and Ctrl+Enter marks the set
 reviewed; a final Reset clears again. Detection waits up to 180 s per run.
 Passed live with culling-panel in run 2026-12-09T04-27-57.484Z_e4e80db9_156cd49f.
 
+`slider-right-click` and `slider-right-drag` check that a right-press on a slider
+never leaves the web view's own menu (Reload) unblocked: with Right-click slow
+drag off a right-click leaves Exposure unchanged, with it on a right-drag moves
+Exposure. WebKit's menu is native, so a listener added after the app's reads
+whether each `contextmenu` event ended prevented. Run each in a launch of its
+own: WebKitWebDriver drops later presses after a right-button action.
+
 `edited-culling-preview` checks the render-ahead of an edited RAW's culling
 preview. The feature is RAW-only, so the runner ignores the configured fixture
 and copies a RAW from the local `benchmarking/corpus/` (`P6060404.ORF`, else any

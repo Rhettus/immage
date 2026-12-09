@@ -227,6 +227,8 @@ export const cases = {
   shortcuts:{scope:'shortcut dialog open/read/close',liveValidated:false},
   'clipping-mode': { scope: 'Both histogram clipping menus, RGB and luminance highlight overlays, left-click and J toggles, Escape and saved mode after restart', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true,
     verification: 'Linux ARM64, WebKitGTK 2.54.2, maximized 1788x948 on isolated workspace 9. Run 2026-12-05T01-10-17.595Z_4b615740_2fc919c6.' },
+  'slider-right-click': { scope: 'With Right-click slow drag off, a right-press on a slider leaves it unchanged and the web view menu (Reload) blocked; run in its own launch', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true, verification: 'Linux WebKitGTK, maximized on Hyprland. Run 2026-12-09T04-34-35.953Z_94057be0_de095649.' },
+  'slider-right-drag': { scope: 'With Right-click slow drag on, a right-drag moves Exposure and the web view menu (Reload) stays blocked during and after it; run in its own launch', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true, verification: 'Linux WebKitGTK, maximized on Hyprland. Run 2026-12-09T04-34-43.117Z_94057be0_60a7d3b1.' },
   'histogram-endpoints':{scope:'visible histogram endpoint columns',fixture:'endpoints',commits:['de6adf7'],liveValidated:false},
   'preview-alignment':{scope:'scaled final frame geometry after drag',commits:['630672c'],liveValidated:false},
   'loupe-grid':{scope:'loupe delivered-frame counter remains stable in grid',commits:['29b1591'],liveValidated:false},
