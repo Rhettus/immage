@@ -82,7 +82,7 @@ and perspective, vignetting, grain and the color profiles). A module that appear
 in two groups, such as color balance rgb in Basic and Color Grading, hides in
 each group on its own.
 
-**Pinning a module:** Click the pin button beside a module in Preferences or select **Always show in Advanced** in a card's **...** menu. Pinned cards stay visible in their group on every applicable photo even when disabled and unedited, folded until you adjust or enable them. Pinned cards show a small pin icon in their header, which you can click to unpin.
+**Pinning a module:** Click the pin button beside a module in Preferences or select **Always show in Advanced** in a card's **...** menu. Pinned cards stay visible in their group on every applicable photo even when disabled and unedited, folded until you open them. Pinned cards show a small pin icon in their header, which you can click to unpin.
 
 **Workspace presets:** Save, switch, rename, and delete custom layouts using named presets. Built-in presets include **All modules** and **Essentials**. Manage presets from the **Module layout presets** button beside **Module order** in Advanced mode or from **Preferences > Modules > Advanced modules**.
 
@@ -100,6 +100,14 @@ that are on, and the ones its edit has changed, even if they are now off.
 Each card sits in its own shaded box, a little apart from the next, so you
 can see where one module's controls end. Cards keep a fixed order in each group, the order of Simple's sections, and a
 module's instances sit together.
+
+Click a card's header to fold or open it. Cards follow **Focus mode**
+(Preferences > General), as the groups do. With it on, every card starts
+folded and opening one folds the others in its group; Alt-click opens one
+and leaves the others open. With it off, a card the photo's edit has
+changed or switched on starts open and the rest start folded, and Alt-click
+opens one alone. A card you fold or open stays that way when you leave its
+group and come back, and on the next photo, until Immage quits.
 
 Below the cards, **+ Add module** lists the group's modules. Choosing one
 switches it on, opens its card and brings it into view, as one undo step. A
@@ -122,8 +130,8 @@ The Basic group has darktable's **exposure** module. Its card has:
 - A reset button that returns the module to darktable's defaults for this
   photo and leaves it on. These defaults can differ from how a new photo
   opens, since Immage's new-photo settings are not darktable's.
-- A header you click to fold the card. The card opens unfolded when this photo
-  has edited exposure, or if its group was expanded in a previous session.
+- A header you click to fold the card, as described under
+  [Module cards](#module-cards).
 - The module's settings. **Mode** is Manual or Automatic. In Manual, you see
   **Compensate camera exposure** and **Exposure** (in EV). In Automatic, you see
   **Percentile** and **Target level**. **Black level correction** is always

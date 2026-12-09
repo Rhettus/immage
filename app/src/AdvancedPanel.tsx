@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { LayoutList } from "lucide-react";
 import { Chevron, Collapse } from "./Collapse";
 import { commands, type ModuleSchema } from "./commands";
@@ -42,6 +42,7 @@ import { t } from "./i18n";
 import { ModuleOrderIcon } from "./icons";
 import { fieldText } from "./fieldText";
 import { presetLabel } from "./presetName";
+import { loadFocusMode } from "./Preferences";
 
 // Advanced mode's Adjustments: the same fold-out groups as Simple, each
 // holding darktable's modules as cards
@@ -260,6 +261,10 @@ const cardFields = (layout: NonNullable<ReturnType<typeof layoutFor>>) => {
     ...(layout.graph ? GRAPHS[layout.graph].fields : [])];
 };
 
+// the cards opened or folded by hand, by group and instance, while the app
+// runs: a group folded and shown again keeps its cards as they were left
+const cardFolds = new Map<string, boolean>();
+
 export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0, record, onToneMapperGuard, onSimple, onTurn, pick, onPicked, photos }: {
   id: string; title: string; open: boolean; onToggle: (solo: boolean) => void;
   session?: Session | null; revision?: number; record?: AdvancedEdit;
@@ -274,6 +279,11 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   photos?: ImageEntry[];
 }) {
   useModuleVisibility();
+  const [, refold] = useReducer((n: number) => n + 1, 0);
+  // Focus mode, read live: cards start folded and one opens at a time, as
+  // the panels do; Alt-click opens one alone without it, and with it opens
+  // one without folding the rest
+  const focusMode = loadFocusMode();
   const [loaded, setLoaded] = useState<{ session: Session; schemas: Map<string, ModuleSchema> } | null>(null);
   // the cards this group could show, and the data they need, once per photo
   useEffect(() => {
@@ -441,8 +451,17 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
               }
               doEdit();
             };
+            const folds = {
+              open: cardFolds.get(`${id}:${key}`) ?? null, closed: focusMode,
+              onFold: (open: boolean, alt: boolean) => {
+                if (open && (focusMode ? !alt : alt))
+                  for (const c of cards) cardFolds.set(`${id}:${c.i.op}#${c.i.priority}`, false);
+                cardFolds.set(`${id}:${key}`, open);
+                refold();
+              },
+            };
             return (
-              <ModuleCard key={key} hidden={isHidden(hiddenSet, id, i.op)}
+              <ModuleCard key={key} folds={folds} hidden={isHidden(hiddenSet, id, i.op)}
                 pinned={!layout.instance && i.priority === 0 ? isPinned(pinnedSet, id, i.op) : undefined}
                 onTogglePin={!layout.instance && i.priority === 0 ? () => togglePinnedModule(id, i.op) : undefined}
                 blockEnable={!tmAllowed(i.op)} blockReason={tmReason(i.op)}

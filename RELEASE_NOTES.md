@@ -28,6 +28,8 @@ Improvements
   folder, with an optional subfolder.
 - **Advanced mode layouts:** Save and switch between sets of module cards,
   and pin the ones you always want.
+- **Advanced mode cards** follow Focus mode: they start folded, one opens
+  at a time, and each stays as you left it when you come back to its group.
 - **Clipping warnings:** Switch between color channel and brightness-only
   warnings with a right-click on the histogram.
 - **Batch progress:** Paste Settings, Reset and similar batch actions show

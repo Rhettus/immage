@@ -2,11 +2,11 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool } from '../support/controls.mjs';
+import { click, openTool, reveal } from '../support/controls.mjs';
 import { Blocked, panel, textButton } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
-import { waitSetting } from '../support/settings.mjs';
+import { readSetting, waitSetting } from '../support/settings.mjs';
 
 const MODE = 'immage.editMode';
 const HIDDEN = 'immage.hiddenModules';
@@ -75,6 +75,28 @@ async function showEverything(t) {
   for (const group of groups)
     await click(t, `#module-prefs-advanced section.pref-card:nth-of-type(${group}) .module-prefs-bulk button:first-child`);
   await hiddenNow(t, list => list.length === 0, 'module visibility restored');
+}
+
+const FOCUS = 'immage.focusMode';
+const ALT = '';
+const cardTitle = (group, key) => `[data-panel-id="${group}"] [data-module="${key}"] .module-card-title`;
+// each card's fold, read from its own Collapse once the slides have ended
+async function cardsOpen(t, group, want, label) {
+  await until(async () => {
+    const now = await t.driver.observe((g, keys) => {
+      if (document.getAnimations().some(a => a.playState === 'running' && a.effect?.target?.closest?.('.collapse'))) return null;
+      return Object.fromEntries(keys.map(k => [k, document.querySelector(`[data-panel-id="${g}"] [data-module="${k}"] > .collapse`)?.classList.contains('open') ?? null]));
+    }, group, Object.keys(want));
+    return now && Object.entries(want).every(([k, v]) => now[k] === v) ? now : false;
+  }, label).catch(async e => {
+    t.measure({ name: 'card-folds', label, want });
+    throw e;
+  });
+}
+async function addModule(t, group, op) {
+  await click(t, `[data-panel-id="${group}"] .add-module-button`);
+  await until(() => t.driver.observe(o => !!document.querySelector(`.context-menu [data-add-module="${o}"]`), op), `${group} Add module lists ${op}`);
+  await click(t, `.context-menu [data-add-module="${op}"]`);
 }
 
 export async function advancedHidden(t) {
@@ -201,6 +223,46 @@ export async function advancedHidden(t) {
     await click(t, '[data-advanced-preset="all"]');
     await hiddenNow(t, l => l.length === 0, 'hidden cleared');
     await pinnedNow(t, l => l.length === 0, 'pinned cleared');
+
+    // 6. cards follow Focus mode (on in a fresh profile): one opens at a time,
+    // Alt-click opens one beside the others, and a group shown again keeps them
+    if (await readSetting(t, FOCUS) === '0') throw new Blocked('Focus mode is off in this profile');
+    await panel(t, 'basic');
+    const exposure = await t.driver.observe(() => document.querySelector('[data-panel-id="basic"] [data-module^="exposure#"]')?.getAttribute('data-module'));
+    assert(exposure, 'Basic shows the Exposure card added above');
+    await addModule(t, 'basic', 'bilat');
+    await cardsOpen(t, 'basic', { [exposure]: false, 'bilat#0': true }, 'an added card opens alone');
+    await click(t, cardTitle('basic', exposure));
+    await cardsOpen(t, 'basic', { [exposure]: true, 'bilat#0': false }, 'opening a card folds the other');
+    const local = await reveal(t, cardTitle('basic', 'bilat#0'));
+    await t.driver.pointWithModifier(local.x, local.y, ALT);
+    await cardsOpen(t, 'basic', { [exposure]: true, 'bilat#0': true }, 'Alt-click opens a card beside the other');
+    await click(t, cardTitle('basic', exposure));
+    await cardsOpen(t, 'basic', { [exposure]: false, 'bilat#0': true }, 'a click folds an open card');
+    await t.evidence('advanced-card-focus');
+    await click(t, '[data-panel-id="basic"] > .panel-title');
+    await until(() => t.driver.observe(() => !document.querySelector('[data-panel-id="basic"] > .collapse.open')), 'Basic folded');
+    await panel(t, 'basic');
+    await cardsOpen(t, 'basic', { [exposure]: false, 'bilat#0': true }, 'Basic shown again keeps its cards as left');
+
+    // 7. B&W's Color calibration card, deleted, can be added back
+    await panel(t, 'bw');
+    const calibration = '[data-panel-id="bw"] [data-module^="channelmixerrgb#"]';
+    await addModule(t, 'bw', 'channelmixerrgb');
+    const bwKey = await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('data-module') ?? false, calibration), 'B&W Color calibration card added');
+    // on a JPEG the B&W instance is the module's first, which is never
+    // deletable; a RAW's first does white balance, so B&W gets its own
+    if (bwKey.endsWith('#0')) {
+      t.measure({ name: 'bw-readd', skipped: `B&W uses ${bwKey}, the first instance, on this fixture: run with a RAW fixture` });
+      return;
+    }
+    await click(t, `${calibration} .instance-menu .module-card-menu`);
+    await until(() => t.driver.observe(() => !!document.querySelector('.context-menu [data-instance-action="delete"]:not(:disabled)')), 'Delete in the instances menu');
+    await click(t, '.context-menu [data-instance-action="delete"]');
+    await until(() => t.driver.observe(s => !document.querySelector(s), calibration), 'B&W Color calibration card deleted');
+    await addModule(t, 'bw', 'channelmixerrgb');
+    await until(() => t.driver.observe(s => !!document.querySelector(s), calibration), 'B&W Color calibration card added back after a delete');
+    await t.evidence('advanced-bw-readded');
   } finally {
     try {
       // leave nothing hidden, as the profile started

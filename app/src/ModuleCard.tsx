@@ -95,8 +95,9 @@ export function fieldControl(f: SchemaField, l: LayoutField, value: number): Con
 
 // `siblings` is how many instances of the module the group shows, `index`
 // this one's place among them (pipe order); `fresh`, a card just added;
-// `focus`, a number that changes each time the module search picks the card
-export function ModuleCard({ hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn }: {
+// `focus`, a number that changes each time the module search picks the card;
+// `folds`, the group's hold of whether the card is open, else the card's own
+export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = false, simple = false, blockEnable = false, blockReason, instance, layout, schema, state, siblings, index, fresh, focus, family, photo, photos, onSettled, settle, wbInModule, wbLocked, trouble, onField, onFields, onEnabled, onReset, onInstance, loadPresets, importPreset, onPreset, onTurn }: {
   instance: Instance; layout: ModuleLayout; schema: ModuleSchema; state: AdvancedState;
   // hidden in Preferences > Modules, yet shown as the photo uses it
   hidden?: boolean;
@@ -112,6 +113,9 @@ export function ModuleCard({ hidden, pinned, onTogglePin, maskOwned = false, sim
   blockEnable?: boolean;
   blockReason?: string;
   siblings: number; index: number; fresh?: boolean; focus?: number;
+  // `open`: the group's choice, null for none yet; `closed`: none yet means
+  // folded, edited or not (Focus mode); `onFold`, the head's click (alt held)
+  folds?: { open: boolean | null; closed: boolean; onFold: (open: boolean, alt: boolean) => void };
   // the open photo, which the lens picker lists lenses for
   photo?: object | null;
   // the photos of the folder being browsed, which Composite's photo is chosen from,
@@ -145,7 +149,8 @@ export function ModuleCard({ hidden, pinned, onTogglePin, maskOwned = false, sim
   const [renaming, setRenaming] = useState(false);
   // Enter or Escape ends the rename once; the blur that follows does not
   const ended = useRef(false);
-  const open = fold ?? edited;
+  const open = (folds ? folds.open : fold) ?? (folds?.closed ? false : edited);
+  const setOpen = (v: boolean, alt = false) => { if (folds) folds.onFold(v, alt); else setFold(v); };
   const fields = new Map(schema.fields.map((f) => [f.path, f]));
   // the profile menus' choices, read again when a profile changes (an added
   // file shows up); the current one stays listed when it is not among them
@@ -196,13 +201,19 @@ export function ModuleCard({ hidden, pinned, onTogglePin, maskOwned = false, sim
   const fixed = instance.switchable === false || (blockEnable && !state.enabled);
   // a card just added is brought into view and flashes once
   const card = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (fresh) card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [fresh]);
+  useEffect(() => {
+    if (!fresh) return;
+    // once: the group remembers it after, and a group shown again keeps
+    // the user's own fold of it
+    if (folds && folds.open === null) folds.onFold(true, false);
+    card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [fresh]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the module search's pick: open, flash and bring into view. the group may
   // still be easing open, so the scroll waits for it
   const [flash, setFlash] = useState(false);
   useEffect(() => {
     if (focus === undefined) return;
-    setFold(true);
+    setOpen(true);
     setFlash(true);
     const scroll = window.setTimeout(() => card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 260);
     const off = window.setTimeout(() => setFlash(false), 1300);
@@ -218,7 +229,7 @@ export function ModuleCard({ hidden, pinned, onTogglePin, maskOwned = false, sim
   };
   return (
     <div ref={card} className={`module-card${state.enabled ? "" : " off"}${fresh || flash ? " fresh" : ""}`} data-module={`${instance.op}#${instance.priority}`}>
-      <div className="module-card-head" onClick={() => setFold(!open)}>
+      <div className="module-card-head" onClick={(e) => setOpen(!open, e.altKey)}>
         <input type="checkbox" className="switch" checked={state.enabled} aria-label={tr("fields.module.onOff", { name })} disabled={fixed}
                title={blockEnable && !state.enabled ? blockReason : undefined}
                onClick={(e) => e.stopPropagation()} onChange={(e) => onEnabled(e.target.checked)} />
@@ -245,7 +256,7 @@ export function ModuleCard({ hidden, pinned, onTogglePin, maskOwned = false, sim
           </button>
         )}
         {(simple || (siblings > 1 && instance.priority === 0)) && <span className="module-card-tag" title={tr("fields.module.simpleHint")}>{tr("fields.module.simple")}</span>}
-        {!schema.flags.hidden && <PresetMenu name={name} load={loadPresets} importPreset={importPreset} onPick={(n) => { setFold(true); onPreset(n); }} />}
+        {!schema.flags.hidden && <PresetMenu name={name} load={loadPresets} importPreset={importPreset} onPick={(n) => { setOpen(true); onPreset(n); }} />}
         <button className="module-card-reset" title={tr("fields.module.resetHint")} aria-label={tr("fields.module.reset", { name })}
                 onClick={(e) => { e.stopPropagation(); onReset(); }}>
           <RotateCcw size={14} strokeWidth={1.8} />
