@@ -130,6 +130,10 @@ async function reset(t, { expectConfirm, cancelFirst = false, label }) {
   await until(async () => (await t.driver.observe(inspect, resetButton)).disabled, `${label}: Reset is disabled again`);
 }
 
+// every drawn picture in the lightbox, with its CSS and bitmap size (read-only)
+const fitScale = () => [...document.querySelectorAll('.culling-backdrop canvas')].filter(c => c.closest('.lbc-view, .culling-lightbox') && !c.closest('.lbc-strip') && c.width > 1)
+  .map(c => { const r = c.getBoundingClientRect(); return { css: [r.width, r.height], pixels: [c.width, c.height], dpr: devicePixelRatio }; });
+const upscaled = (list) => list.filter(x => x.css[0] * x.dpr > x.pixels[0] + 2 || x.css[1] * x.dpr > x.pixels[1] + 2);
 const lightboxName = () => document.querySelector('.culling-backdrop .culling-filename')?.textContent ?? null;
 const pane = (i) => { // read-only view of a Compare pane
   const p = document.querySelectorAll('.lbc-pane')[i];
@@ -239,6 +243,10 @@ export async function autoCull(t) {
   assert(right.name && !right.name.startsWith('cull-soft'), `right pane shows a sharp photo, not ${right.name}`);
   assert(!right.outline, 'no outline on the kept frame');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane').length), 2, 'two panes');
+  // no picture is upscaled at Fit: each Compare pane shows at most one bitmap pixel per screen pixel
+  const compareScales = await t.driver.observe(fitScale);
+  assert(compareScales.length >= 2, 'both Compare panes have a canvas');
+  assert.deepEqual(upscaled(compareScales), [], `Compare panes are not upscaled at Fit (${JSON.stringify(compareScales)})`);
   await t.evidence('auto-cull-e-compare-blur');
 
   // f. X toggles the cull's decision, K keeps; the library flag is untouched
@@ -254,6 +262,47 @@ export async function autoCull(t) {
   await t.driver.keys('k');
   await until(async () => (await verdict()) === 'keep', 'K keeps the photo (cull decision)');
   await t.evidence('auto-cull-f-k-keep');
+
+  // f2. the inspector folded to one line; a kept blur photo has no Compare, so Single view shows it with Keep,
+  // Reject and Make best in the bottom bar, not upscaled at Fit
+  assert(await t.driver.observe(() => !!document.querySelector('.culling-backdrop .cull-strip') && !document.querySelector('.culling-backdrop .cull-side')),
+    'the inspector starts folded to one line over the photo');
+  await until(() => t.driver.observe(() => !document.querySelector('.lbc-pane') && !!document.querySelector('.culling-bottom-bar .cull-decide')),
+    'the kept photo shows in Single view with the decision buttons in the bottom bar');
+  const single = await until(async () => { const l = await t.driver.observe(fitScale); return l.length && l; }, 'Single view draws the photo', 60000);
+  assert.deepEqual(upscaled(single), [], `Single view is not upscaled at Fit (${JSON.stringify(single)})`);
+  const bar = await t.driver.observe(() => {
+    const b = document.querySelector('.culling-bottom-bar'), d = b?.querySelector('.cull-decide');
+    const br = b?.getBoundingClientRect(), dr = d?.getBoundingClientRect();
+    return { buttons: [...(d?.querySelectorAll('button') ?? [])].map(x => x.textContent), inside: !!br && !!dr && dr.right <= br.right + 1 && dr.left >= br.left - 1,
+      oneRow: !!br && br.height < 60 };
+  });
+  assert.deepEqual(bar.buttons, ['Keep', 'Reject', 'Make best'], 'the bottom bar has Keep, Reject and Make best');
+  assert(bar.inside && bar.oneRow, `the decision buttons fit in the bottom bar (${JSON.stringify(bar)})`);
+  await t.evidence('auto-cull-f2-single-bar');
+  // the bar's Reject rejects; the reject gets its Compare back, and Single shows the bar again for Keep
+  await click(t, '.culling-bottom-bar .cull-decide button:nth-child(2)');
+  await until(async () => (await verdict()) === 'reject', 'the bottom bar Reject rejects the photo (cull decision)');
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the reject opens in Compare again');
+  await click(t, '.lbc-switch button:first-child');
+  await until(() => t.driver.observe(() => !!document.querySelector('.culling-bottom-bar .cull-decide')), 'Single view shows the bottom bar');
+  await click(t, '.culling-bottom-bar .cull-decide button:nth-child(1)');
+  await until(async () => (await verdict()) === 'keep', 'the bottom bar Keep keeps it again');
+  // f3. Why opens the column, the fold button closes it
+  await click(t, '.culling-backdrop .cull-why');
+  await until(() => t.driver.observe(() => !!document.querySelector('.culling-backdrop .cull-side .cull-factors') && !document.querySelector('.culling-backdrop .cull-strip')),
+    'Why opens the inspector column with the reasons');
+  await t.evidence('auto-cull-f3-column');
+  await click(t, '.culling-backdrop .cull-side .cull-head button');
+  await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop .cull-side') && !!document.querySelector('.culling-backdrop .cull-strip')),
+    'the fold button returns the inspector to one line');
+  // Compare again, which the later steps expect the lightbox to open with: X brings the switch back, K keeps
+  await t.driver.keys('x');
+  await until(async () => (await verdict()) === 'reject', 'X rejects it once more');
+  await click(t, '.lbc-switch button:last-child');
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'Compare returns');
+  await t.driver.keys('k');
+  await until(async () => (await verdict()) === 'keep', 'K keeps it again');
   await closeLightbox(t, 'Blur review');
   assert((await allTiles(t)).every(x => !x.rejectedFlag), 'X and K changed only the cull decision: no photo is rejected in the library');
 
