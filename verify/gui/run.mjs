@@ -878,7 +878,7 @@ try {
       thumbnailCacheEntry: async (path, version) => {
         if (!path.startsWith(fixtures + '/')) throw Error('Thumbnail probe must use a disposable fixture');
         const cache = join(profile, 'cache', 'app.immage', 'thumbs');
-        const key = hash(Buffer.from([path, version, 240].join('\0')));
+        const key = hash(Buffer.from([path, version, 240, 'srgb'].join('\0'))); // cache.rs known_name
         const name = await readFile(join(cache, key + '.last'), 'utf8').catch(() => '');
         if (!/^[a-f0-9]{64}\.jpg$/.test(name)) return null;
         return stat(join(cache, name)).then(({ ino }) => ino, () => null);
