@@ -31,6 +31,7 @@ export const THRESHOLD = {
 
 const UPRIGHT = "Upright's values come from its line detection (engine `upright`), which this suite does not run";
 const POINTS = "covered by the point curve checks";
+const FILM_PACK = "the film pack's identity, not a slider";
 const CROP = "covered by the crop check";
 
 // the saturation curve (satcurvergb), global or in a mask: each channel's
@@ -207,9 +208,16 @@ export const GLOBAL = {
   neg_gloss: { with: { neg_on: 1 }, values: [0.3] },
 
   crop_l: { skip: CROP }, crop_t: { skip: CROP }, crop_r: { skip: CROP }, crop_b: { skip: CROP },
+  // which film pack and spectral table the edit was made with, not sliders: an
+  // unknown hash falls back to the pack's own table (spektrafilm.c), and
+  // film-simulation.test.mjs checks they round-trip
+  sf_lut_hash: { skip: FILM_PACK }, sf_pack_hash: { skip: FILM_PACK }, sf_upsampling_hash: { skip: FILM_PACK },
   crop_rd: { skip: "the crop's aspect, not a slider" }, crop_rn: { skip: "the crop's aspect, not a slider" },
 };
+// Temp, Tint, Whites and Dehaze are the Adjust step's: they act only on a
+// converted negative (manifest.ts, `enabled` on the negative's own maps)
 for (const id of ["neg_film", "neg_dmax", "neg_offset", "neg_black", "neg_grade",
+                  "neg_temp", "neg_tint", "neg_whites", "neg_dehaze",
                   ...["dmin", "wbl", "wbh"].flatMap((k) => ["r", "g", "b"].map((c) => `neg_${k}_${c}`))])
   GLOBAL[id] = { with: { neg_on: 1 } };
 for (const id of ["tc_mode", "tc_pn", "tc_r_pn", "tc_g_pn", "tc_b_pn"]) GLOBAL[id] = { skip: POINTS };
