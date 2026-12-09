@@ -63,13 +63,16 @@ export function useOmPairing(enabled: boolean) {
   return { pairing, ready, busy, status, save, useSession, requestLoad };
 }
 
+export type OmTransport = "wifi" | "usb";
 type ConfirmAction = { kind: "replace" | "clear"; slot: number } | null;
 type UsbStatus = { text: string; warn?: boolean } | null;
 
-export function TetheringPrefs({ enabled, onEnabled, camera }: {
+export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransport }: {
   enabled: boolean;
   onEnabled: (enabled: boolean) => void;
   camera: ReturnType<typeof useOmPairing>;
+  transport: OmTransport;
+  onTransport: (transport: OmTransport) => void;
 }) {
   const [draft, setDraft] = useState(camera.pairing ?? emptyPairing);
   useEffect(camera.requestLoad, [camera.requestLoad]);
@@ -160,6 +163,25 @@ export function TetheringPrefs({ enabled, onEnabled, camera }: {
       </PrefRow>
     </PrefCard>
     <PrefCard title={t("prefs.tethering.omSystem")}>
+      <PrefRow
+        id="OM connection"
+        label={t("prefs.tethering.connection")}
+        hint={t(transport === "usb"
+          ? (usbSupported === false ? "prefs.tethering.usbTetherUnsupportedHint" : "prefs.tethering.usbTetherHint")
+          : "prefs.tethering.wifiTetherHint")}
+      >
+        <select
+          className="field"
+          aria-label={t("prefs.tethering.connection")}
+          value={transport}
+          disabled={camera.busy}
+          onChange={event => onTransport(event.target.value === "usb" ? "usb" : "wifi")}
+        >
+          <option value="wifi">{t("prefs.tethering.connectionWifi")}</option>
+          <option value="usb" disabled={usbSupported === false}>{t("prefs.tethering.connectionUsb")}</option>
+        </select>
+      </PrefRow>
+      {transport === "wifi" && <>
       {usbSupported === false && (
         <PrefRow label={t("prefs.tethering.usbPair")} hint={t("prefs.tethering.usbUnsupportedHint")}>
           {null}
@@ -281,6 +303,7 @@ export function TetheringPrefs({ enabled, onEnabled, camera }: {
       </PrefRow>
       {!camera.ready && <p role="status">{t("prefs.tethering.loading")}</p>}
       {camera.status && <p role="status">{t(camera.status)}</p>}
+      </>}
     </PrefCard>
   </>;
 }

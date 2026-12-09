@@ -1,7 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { commands, type OmExposureChange } from "./commands";
+import { commands, type OmConnection, type OmExposureChange } from "./commands";
 import { t } from "./i18n";
 import type { ImageEntry } from "./library";
 import { OmExposureControls } from "./OmExposure";
@@ -31,6 +31,7 @@ const messages: Record<string, string> = {
   discardFailed: "app.library.omPreviewDiscardFailed",
   busy: "app.library.omPreviewBusy",
   settings: "app.library.omSettings",
+  unsupported: "prefs.tethering.usbUnsupported",
 };
 
 function imageBox(img: HTMLImageElement) {
@@ -113,10 +114,8 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
   </div>;
 }
 
-export function OmPreview({ address, name, guid, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
-  address: string;
-  name: string;
-  guid: string;
+export function OmPreview({ connection, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
+  connection: OmConnection;
   disabled: boolean;
   recoveryCheck: number;
   capturing: boolean;
@@ -272,7 +271,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     };
 
     try {
-      const next = await commands.startOmPreview(address, name, guid, recover, onStatus);
+      const next = await commands.startOmPreview(connection, recover, onStatus);
       if (!mounted.current) {
         terminal = true;
         await commands.stopOmPreview(next);
@@ -293,7 +292,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     } finally {
       pending.current = false;
     }
-  }, [address, name, guid, dismissReview, showViewer, clearImage]);
+  }, [connection, dismissReview, showViewer, clearImage]);
 
   useEffect(() => {
     if (checking || disabled || capturing || running || action !== null) return;
@@ -316,7 +315,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
   };
 
   const updateExposure = (change: OmExposureChange | null) =>
-    runCameraAction("exposure", () => commands.omExposure(address, name, guid, change));
+    runCameraAction("exposure", () => commands.omExposure(connection, change));
 
   const controlPreview = async (control: PreviewControl) => {
     const previewId = session.current;
@@ -404,7 +403,7 @@ export function OmPreview({ address, name, guid, disabled, recoveryCheck, captur
     setConfirmDiscard(false);
     setStatus("stopping");
     try {
-      await commands.discardOmPreviewRecovery(address, name, guid);
+      await commands.discardOmPreviewRecovery(connection);
       if (mounted.current) setStatus("ended");
     } catch {
       if (mounted.current) setStatus("discardFailed");

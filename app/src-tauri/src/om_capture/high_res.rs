@@ -8,7 +8,7 @@ use super::{
 use std::io;
 use std::time::{Duration, Instant};
 
-const ITEM_READY: [u8; 2] = 0xc104u16.to_le_bytes();
+const ITEM_READY_CODE: u16 = 0xc104;
 const ITEM_INFO: u16 = 0x9495;
 const READ_ITEM: u16 = 0x9493;
 const CHUNK_SIZE: u32 = 4 * 1024 * 1024;
@@ -46,14 +46,12 @@ impl DirectItem {
 }
 
 fn wait_for_item(camera: &mut Camera, deadline: Instant) -> io::Result<()> {
-    camera.events.deadline = deadline.min(Instant::now() + Duration::from_secs(45));
-    camera.events.idle_timeout = Duration::from_secs(45);
+    let wait_deadline = deadline.min(Instant::now() + Duration::from_secs(45));
     loop {
-        let (kind, body) = camera.events.packet_with_limit(4096)?;
-        match kind {
-            8 if body.starts_with(&ITEM_READY) => return Ok(()),
-            13 if body.is_empty() => camera.events.send(14, &[])?,
-            _ => {}
+        if let Some(event) = camera.wait_event(wait_deadline, Duration::from_secs(45))? {
+            if event.code == ITEM_READY_CODE {
+                return Ok(());
+            }
         }
     }
 }
@@ -92,7 +90,7 @@ pub(super) fn capture<W: io::Write>(
     report: ReportProgress<'_>,
 ) -> Result<u32, &'static str> {
     let deadline = Instant::now() + Duration::from_secs(120);
-    camera.commands.deadline = deadline;
+    camera.set_deadline(deadline);
     // An existing direct-store item may belong to a previous capture. Leave
     // it intact and refuse to associate it with a new shutter release.
     let mut pending = Vec::new();
@@ -219,7 +217,7 @@ mod tests {
             ];
             for &(kind, extension, payload) in &items[if high_res { 0 } else { 2 }..] {
                 events
-                    .send(8, &[&ITEM_READY[..], &[0; 16]].concat())
+                    .send(8, &[&ITEM_READY_CODE.to_le_bytes()[..], &[0; 16]].concat())
                     .unwrap();
                 let info = [
                     &kind.to_le_bytes()[..],
@@ -234,12 +232,11 @@ mod tests {
                 expect(READ_ITEM, &[0x7f02, 0, payload.len() as u32, 1], payload);
             }
         });
-        let mut camera = Camera {
-            commands: Channel::open(address, deadline).unwrap(),
-            events: Channel::open(address, deadline).unwrap(),
-            transaction: 0,
-            session_open: false,
-        };
+        let mut camera = Camera::from_wifi_channels(
+            Channel::open(address, deadline).unwrap(),
+            Channel::open(address, deadline).unwrap(),
+            deadline,
+        );
         let progress = std::cell::RefCell::new(Vec::new());
         let mut raw = Vec::new();
         assert_eq!(

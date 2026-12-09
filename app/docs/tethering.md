@@ -9,8 +9,8 @@ Tethering is off by default. Under **Preferences → Tethering**, turn on
 the camera icon to open the **Tethering** panel. Turning the preference off
 hides the tool, turns off capture watch, and ends live view.
 
-Direct Wi-Fi capture and live view currently support the OM SYSTEM OM-1
-Mark II.
+Direct capture and live view currently support the OM SYSTEM OM-1 Mark II
+over Wi-Fi on all platforms and over USB on macOS.
 
 ## The Tethering panel
 
@@ -38,10 +38,25 @@ The **Tethering** panel has these parts, from top to bottom:
 The cards follow the workspace’s panel focus setting. Hold Alt (Option on Mac)
 when opening a card to reverse the usual focus behavior.
 
-## Pairing a camera
+## Connecting a camera
 
-Open **Preferences → Tethering** to manage camera pairing under the **OM SYSTEM**
-card:
+Open **Preferences → Tethering** and use **Connection** under the **OM SYSTEM**
+card to choose between **Wi-Fi** (supported on all platforms) and **USB**
+(currently supported on macOS).
+
+### USB tethering (macOS)
+
+When **Connection** is set to **USB**, no Wi-Fi pairing is needed:
+
+1. Connect the OM-1 Mark II to your Mac with a USB cable.
+2. Set the camera’s **USB Mode** to **PC Remote** (**PC Remote (RAW/Control)** /
+   Tether).
+3. Close any other tethering application (such as OM Capture).
+
+### Wi-Fi pairing
+
+When **Connection** is set to **Wi-Fi**, manage camera pairing under the **OM
+SYSTEM** card in **Preferences → Tethering**:
 
 - **Pair over USB (macOS):** Connect the OM-1 Mark II over USB in **PC Remote
   (RAW/Control)** mode and click **Check USB camera** to read its four Wi-Fi
@@ -55,24 +70,27 @@ card:
   local IPv4 address, the exact paired computer name, and the full 16-byte
   PTP/IP GUID as 32 hexadecimal digits.
 
-**Save pairing** stores all three values in the system keychain for future app
-launches. **Use for this session** applies the entered values until Immage quits
-and leaves any saved pairing intact. **Forget pairing** clears the saved and
-active values. Immage asks for no separate password.
+**Save pairing** stores all three Wi-Fi values in the system keychain for
+future app launches. **Use for this session** applies the entered values until
+Immage quits and leaves any saved pairing intact. **Forget pairing** clears the
+saved and active values. Immage asks for no separate password.
 
-## Taking a photo over Wi-Fi
+## Taking a photo
 
-The **Camera** card shows direct controls once capture watch is on and pairing
-is set up. Start with a writable folder on a local drive.
+The **Camera** card shows direct controls once capture watch is on and your
+chosen connection is ready (a USB camera connected on macOS, or Wi-Fi pairing
+set up). Start with a writable folder on a local drive.
 
-1. Put the camera in **Wi-Fi Connection → PC Connection** on the same local
-   network and close any other tethering application (such as OM Capture).
+1. For **USB** (macOS), connect the camera by USB and set **USB Mode** to **PC
+   Remote** (**PC Remote (RAW/Control)** / Tether). For **Wi-Fi**, put the
+   camera in **Wi-Fi Connection → PC Connection** on the same local network.
+   Close any other tethering application (such as OM Capture).
 2. Set the camera to single-shot drive, RAW or RAW+JPEG, and a shutter speed
    of one second or faster.
-3. With capture watch on and the pairing available, Immage automatically reads
-   the camera’s exposure mode, exposure compensation, shutter speed, aperture,
-   ISO, white balance, High Res Shot, AF mode, drive mode, and metering into the
-   **Camera** card. Use the `-` / `+` step buttons on the exposure compensation
+3. With capture watch on and the camera reachable over USB or Wi-Fi pairing,
+   Immage automatically reads the camera’s exposure mode, exposure compensation,
+   shutter speed, aperture, ISO, white balance, High Res Shot, AF mode, drive
+   mode, and metering into the **Camera** card. Use the `-` / `+` step buttons on the exposure compensation
    bar (`-5` to `+5` EV) beside the exposure mode badge to adjust compensation,
    and click any tile (such as **White balance**, **AF mode**, **Drive mode**, or
    **Metering**) to select a value offered by the camera. The aperture tile
@@ -122,7 +140,8 @@ The OM-1 Mark II Wi-Fi capture path was verified with firmware 1.00.
 
 ## Live view, focus, and framing
 
-With the same pairing details and capture watch on, select **Start live view**
+With the camera connected (over USB on macOS, or with the Wi-Fi pairing details)
+and capture watch on, select **Start live view**
 at the bottom of the **Tethering** panel. The main photo area displays the
 camera feed and returns to the active photo when live view ends. The RGB
 histogram above the cards shows the camera’s JPEG preview. The left triangle
@@ -159,7 +178,7 @@ in the same group reopens the most recent capture after review was dismissed.
 Select **Stop live view** to end the feed and restore the camera settings.
 Changing the watched folder or closing the Tethering panel also ends live view.
 Immage automatically attempts to restore saved settings from an interrupted
-live-view session. If restoration fails, reconnect the paired camera and select
+live-view session. If restoration fails, reconnect the camera and select
 **Start live view** to retry recovery and open the feed. If you no longer want
 Immage to restore the recorded values, select **Discard saved settings** and
 confirm. Immage clears the record only after checking that the original camera
@@ -170,8 +189,8 @@ targets its card, with live view off and in its usual PC connection state.
 In the **Session** card, select **New session**, name the shoot, and choose a
 writable local **Destination**. Set the **Filename pattern**, **Next sequence**,
 and **Capture review duration**, then select **Save and resume**. Immage opens
-the destination and starts watching for captures. Pair the camera in
-**Preferences → Tethering** to take direct photos.
+the destination and starts watching for captures. Choose your connection (and pair
+for Wi-Fi) in **Preferences → Tethering** to take direct photos.
 
 Use one `{seq}` token in the pattern. Apart from the token, the pattern accepts
 letters A–Z, digits, spaces, hyphens, and underscores. Immage adds `.ORF`. A

@@ -2,8 +2,9 @@
 // Copyright (C) 2026 the Immage authors
 
 use super::{
-    check_shooting_mode, connection_settings, exposure::{ExposureCache, OmExposure, OmExposureChange},
-    high_res, protocol, remaining, supported_model, Camera, CameraUse, CaptureProgress, OK,
+    check_shooting_mode, exposure::{ExposureCache, OmExposure, OmExposureChange},
+    high_res, parse_connection, protocol, remaining, supported_model, Camera, CameraUse,
+    CaptureProgress, ConnectionTarget, OmConnection, PtpEvent, OK,
 };
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -105,7 +106,8 @@ pub(crate) fn request_stop() {
 
 #[derive(Deserialize, Serialize)]
 struct Recovery {
-    address: SocketAddr,
+    #[serde(default)]
+    address: Option<SocketAddr>,
     original: [u32; 3],
     attempted: u8,
     serial: String,
@@ -131,12 +133,10 @@ fn save_recovery(path: &Path, record: &Recovery) -> io::Result<()> {
 }
 
 fn connect(
-    address: SocketAddr,
-    name: &str,
-    guid: [u8; 16],
+    target: &ConnectionTarget,
     deadline: Instant,
 ) -> io::Result<(Camera, String)> {
-    let mut camera = Camera::connect(address, name, guid, deadline)?;
+    let mut camera = Camera::connect(target, deadline)?;
     let info = camera.data(0x1001, &[], 64 * 1024)?;
     if !supported_model(&info)? {
         return Err(protocol());
@@ -144,10 +144,7 @@ fn connect(
     let serial = camera_serial(&info)?;
     // A disconnected preview can leave the camera's logical session open.
     // The vendor-compatible probe recovered by joining and closing it.
-    if !matches!(camera.operation(0x1002, &[1], io::sink(), 0)?, OK | 0x201e) {
-        return Err(protocol());
-    }
-    camera.session_open = true;
+    camera.open_session(true)?;
     Ok((camera, serial))
 }
 
@@ -252,26 +249,8 @@ fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
     }
 }
 
-fn event(camera: &mut Camera) -> io::Result<Option<Vec<u8>>> {
-    camera.events.socket.set_nonblocking(true)?;
-    let result = camera.events.socket.peek(&mut [0]);
-    camera.events.socket.set_nonblocking(false)?;
-    match result {
-        Ok(0) => Err(io::ErrorKind::UnexpectedEof.into()),
-        Ok(_) => {
-            camera.events.deadline = camera.commands.deadline;
-            match camera.events.packet_with_limit(1024)? {
-                (8, body) => Ok(Some(body)),
-                (13, data) if data.is_empty() => {
-                    camera.events.send(14, &[])?;
-                    Ok(None)
-                }
-                _ => Err(protocol()),
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
-        Err(error) => Err(error),
-    }
+fn event(camera: &mut Camera) -> io::Result<Option<PtpEvent>> {
+    camera.try_event()
 }
 
 fn run_session_command(
@@ -304,7 +283,7 @@ fn run_session_command(
             let outcome = if STOP.load(Ordering::Acquire) || reply.is_closed() {
                 Err("stopped")
             } else {
-                camera.commands.deadline = Instant::now() + Duration::from_secs(10);
+                camera.set_deadline(Instant::now() + Duration::from_secs(10));
                 Ok(super::exposure::run_on_camera(
                     camera,
                     change,
@@ -325,7 +304,7 @@ fn run_session_command(
                 PREVIEW.lock().unwrap().controlling = false;
                 return Ok(());
             }
-            camera.commands.deadline = Instant::now() + Duration::from_secs(70);
+            camera.set_deadline(Instant::now() + Duration::from_secs(70));
             let outcome = match check_shooting_mode(camera) {
                 Ok(high_res) => {
                     // Drain any already-buffered live-view events before firing.
@@ -372,7 +351,7 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
             continue;
         }
         let frame_start = Instant::now();
-        camera.commands.deadline = frame_start + FRAME_TIMEOUT;
+        camera.set_deadline(frame_start + FRAME_TIMEOUT);
         let mut data = camera.data(0x9484, &[], JPEG_LIMIT)?;
         if STOP.load(Ordering::Acquire) {
             break;
@@ -408,16 +387,15 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
 
 fn restore(
     camera: Option<Camera>,
+    target: &ConnectionTarget,
     record: &Recovery,
-    name: &str,
-    guid: [u8; 16],
     path: &Path,
 ) -> io::Result<()> {
     let deadline = Instant::now() + CLEANUP_TIMEOUT;
     let mut camera = match camera {
         Some(camera) => camera,
         None => {
-            let (camera, serial) = connect(record.address, name, guid, deadline)?;
+            let (camera, serial) = connect(target, deadline)?;
             if serial != record.serial {
                 return Err(protocol());
             }
@@ -429,9 +407,9 @@ fn restore(
             continue;
         }
         let prop = PROPERTIES[index];
-        camera.commands.deadline = Instant::now() + remaining(deadline, FRAME_TIMEOUT)?;
+        camera.set_deadline(Instant::now() + remaining(deadline, FRAME_TIMEOUT)?);
         if current(&mut camera, prop)? != record.original[index] {
-            camera.commands.deadline = Instant::now() + remaining(deadline, FRAME_TIMEOUT)?;
+            camera.set_deadline(Instant::now() + remaining(deadline, FRAME_TIMEOUT)?);
             // A rejected write leaves the connection synchronized. Continue
             // restoring other properties and let fresh readback decide.
             write_property(&mut camera, prop, record.original[index])?;
@@ -442,7 +420,7 @@ fn restore(
         if attempt > 0 {
             std::thread::sleep(remaining(deadline, Duration::from_millis(250))?);
         }
-        if let Ok((mut verifier, serial)) = connect(record.address, name, guid, deadline) {
+        if let Ok((mut verifier, serial)) = connect(target, deadline) {
             let restored = serial == record.serial
                 && PROPERTIES
                     .iter()
@@ -462,18 +440,17 @@ fn restore(
 
 pub(super) fn with_direct_capture<T>(
     mut camera: Camera,
-    address: SocketAddr,
+    target: &ConnectionTarget,
     serial: String,
-    name: &str,
-    guid: [u8; 16],
     path: &Path,
     capture: impl FnOnce(&mut Camera) -> Result<T, &'static str>,
 ) -> Result<T, &'static str> {
-    let target = current(&mut camera, PROPERTIES[0]).map_err(|_| "settings")?;
+    let address = target.wifi_address();
+    let target_prop = current(&mut camera, PROPERTIES[0]).map_err(|_| "settings")?;
     let control = current(&mut camera, PROPERTIES[1]).map_err(|_| "settings")?;
     let mut record = Recovery {
         address,
-        original: [target, control, 0],
+        original: [target_prop, control, 0],
         attempted: 0,
         serial,
         session: 0,
@@ -499,10 +476,10 @@ pub(super) fn with_direct_capture<T>(
         // Keep a successfully received RAW even if verification has to be
         // retried at the next live view. The recovery record remains on disk.
         let restored = if result.is_ok() {
-            restore(Some(camera), &record, name, guid, path)
+            restore(Some(camera), target, &record, path)
         } else {
             drop(camera);
-            restore(None, &record, name, guid, path)
+            restore(None, target, &record, path)
         };
         if restored.is_err() && matches!(result, Err("settings")) {
             return Err("recovery");
@@ -512,9 +489,7 @@ pub(super) fn with_direct_capture<T>(
 }
 
 fn run(
-    address: SocketAddr,
-    name: &str,
-    guid: [u8; 16],
+    target: &ConnectionTarget,
     path: &Path,
     recover: bool,
     id: u32,
@@ -527,20 +502,20 @@ fn run(
         }
         // A restart may assign a different address; restore checks the camera
         // serial before it sends any writes.
-        record.address = address;
-        restore(None, &record, name, guid, path)?;
+        record.address = target.wifi_address();
+        restore(None, target, &record, path)?;
     }
     if recover || STOP.load(Ordering::Acquire) {
         return Ok(());
     }
     update("starting", None);
-    let (mut camera, serial) = connect(address, name, guid, Instant::now() + SETUP_TIMEOUT)?;
+    let (mut camera, serial) = connect(target, Instant::now() + SETUP_TIMEOUT)?;
     let control = current(&mut camera, 0xd052)?;
-    let target = current(&mut camera, 0xd0dc)?;
+    let target_prop = current(&mut camera, 0xd0dc)?;
     let preview = current(&mut camera, 0xd06d)?;
-    let original = [target, control, preview];
+    let original = [target_prop, control, preview];
     let mut record = Recovery {
-        address,
+        address: target.wifi_address(),
         original,
         attempted: 0,
         serial,
@@ -556,12 +531,12 @@ fn run(
             if original[index] != LIVE[index] {
                 record.attempted |= 1 << index;
                 save_recovery(path, &record)?;
-                camera.commands.deadline = Instant::now() + SETUP_TIMEOUT;
+                camera.set_deadline(Instant::now() + SETUP_TIMEOUT);
                 if write_property(&mut camera, prop, LIVE[index])? != OK {
                     return Err(protocol());
                 }
                 if prop == 0xd0dc {
-                    camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
+                    camera.set_deadline(Instant::now() + FRAME_TIMEOUT);
                     if current(&mut camera, prop)? != LIVE[index] {
                         return Err(protocol());
                     }
@@ -571,7 +546,7 @@ fn run(
         if STOP.load(Ordering::Acquire) {
             return Ok(());
         }
-        camera.commands.deadline = Instant::now() + SETUP_TIMEOUT;
+        camera.set_deadline(Instant::now() + SETUP_TIMEOUT);
         camera.data(0x9486, &[], 64 * 1024)?;
         camera.data(0x1014, &[0xd121], 256)?;
         preview_frames(&mut camera, &mut magnified)
@@ -579,7 +554,7 @@ fn run(
     update("stopping", None);
     let result = result.and_then(|()| {
         if magnified {
-            camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
+            camera.set_deadline(Instant::now() + FRAME_TIMEOUT);
             if write_property(&mut camera, 0xd04b, 3)? != OK {
                 return Err(protocol());
             }
@@ -593,9 +568,9 @@ fn run(
     if result.is_err() {
         camera.session_open = false;
         drop(camera);
-        restore(None, &record, name, guid, path)?;
+        restore(None, target, &record, path)?;
     } else {
-        restore(Some(camera), &record, name, guid, path)?;
+        restore(Some(camera), target, &record, path)?;
     }
     result
 }
@@ -615,20 +590,17 @@ pub(crate) async fn om_preview_recovery_pending(app: tauri::AppHandle) -> Result
 #[specta::specta]
 pub(crate) async fn discard_om_preview_recovery(
     app: tauri::AppHandle,
-    address: String,
-    name: String,
-    guid: String,
+    connection: OmConnection,
 ) -> Result<(), String> {
     let path = recovery_path(&app)?;
-    let (address, identity) = connection_settings(&address, &name, &guid)?;
+    let target = parse_connection(connection)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _camera_use = CameraUse::acquire()?;
         let record: Recovery =
             serde_json::from_slice(&std::fs::read(&path).map_err(|_| "recovery")?)
                 .map_err(|_| "recovery")?;
         let (mut camera, serial) =
-            connect(address, &name, identity, Instant::now() + SETUP_TIMEOUT)
-                .map_err(|_| "connect")?;
+            connect(&target, Instant::now() + SETUP_TIMEOUT).map_err(|_| "connect")?;
         // Verify the same camera is in its ordinary card-capture state before
         // removing the shutter interlock. Discard never changes its settings.
         if serial != record.serial {
@@ -650,14 +622,12 @@ pub(crate) async fn discard_om_preview_recovery(
 #[specta::specta]
 pub(crate) async fn start_om_preview(
     app: tauri::AppHandle,
-    address: String,
-    name: String,
-    guid: String,
+    connection: OmConnection,
     recover: bool,
     on_status: tauri::ipc::Channel<PreviewStatus>,
 ) -> Result<u32, String> {
     let path = recovery_path(&app)?;
-    let (address, identity) = connection_settings(&address, &name, &guid)?;
+    let target = parse_connection(connection)?;
     let camera_use = CameraUse::acquire()?;
     let id = {
         let mut state = PREVIEW.lock().unwrap();
@@ -673,7 +643,7 @@ pub(crate) async fn start_om_preview(
         state.id
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let result = std::panic::catch_unwind(|| run(address, &name, identity, &path, recover, id))
+        let result = std::panic::catch_unwind(|| run(&target, &path, recover, id))
             .unwrap_or_else(|_| Err(protocol()));
         let status = if result.is_ok() {
             "ended"
@@ -899,14 +869,26 @@ mod tests {
             deadline,
             idle_timeout: IO_TIMEOUT,
         };
-        let mut camera = Camera {
-            commands,
-            events,
-            transaction: 0,
-            session_open: false,
-        };
+        let mut camera = Camera::from_wifi_channels(commands, events, deadline);
         assert_eq!(write_property(&mut camera, 0xd06d, LIVE[2]).unwrap(), OK);
         assert!(camera.data(0x9484, &[], JPEG_LIMIT).unwrap().is_empty());
         simulator.join().unwrap();
+    }
+
+    #[test]
+    fn recovery_deserializes_with_and_without_address() {
+        let legacy_wifi = r#"{"address":"192.168.0.10:15740","original":[2,2,0],"attempted":1,"serial":"ABC123","session":4}"#;
+        let parsed: Recovery = serde_json::from_str(legacy_wifi).unwrap();
+        assert_eq!(parsed.address, Some("192.168.0.10:15740".parse().unwrap()));
+        assert_eq!(parsed.serial, "ABC123");
+
+        let usb_omitted = r#"{"original":[2,2,0],"attempted":3,"serial":"USB123","session":0}"#;
+        let parsed: Recovery = serde_json::from_str(usb_omitted).unwrap();
+        assert_eq!(parsed.address, None);
+        assert_eq!(parsed.serial, "USB123");
+
+        let usb_null = r#"{"address":null,"original":[2,2,0],"attempted":3,"serial":"USB123","session":0}"#;
+        let parsed: Recovery = serde_json::from_str(usb_null).unwrap();
+        assert_eq!(parsed.address, None);
     }
 }

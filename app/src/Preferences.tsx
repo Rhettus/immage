@@ -4,7 +4,7 @@ import { useAgxProfiles } from "./agxProfiles";
 
 // the app's preferences, behind the rail's gear (⌘,): settings that belong
 // to the app rather than to any photo, a tab per subject
-import { TetheringPrefs, type useOmPairing } from "./TetheringPrefs";
+import { TetheringPrefs, type OmTransport, type useOmPairing } from "./TetheringPrefs";
 import { Camera } from "lucide-react";
 import { useEffect, useState } from "react";
 import { currentMemoryBudget, refreshMemoryBudget } from "./memoryBudget";
@@ -515,7 +515,7 @@ function rendererName(active: string): string {
 }
 
 export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurrent, focus, card, canvas, onCanvas, overlayColor, onOverlayColor, guideColor, onGuideColor,
-                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering, omCamera,
+                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering, omCamera, omTransport, onOmTransport,
                                     accel, plugins, onPlugins, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose }: {
   presets: Preset[];
   focus?: Tab;                           // a tab to open at
@@ -540,6 +540,8 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   autoHide: boolean;
   onAutoHide: (on: boolean) => void;
   omCamera: ReturnType<typeof useOmPairing>;
+  omTransport: OmTransport;
+  onOmTransport: (transport: OmTransport) => void;
   tethering: boolean;
   onTethering: (enabled: boolean) => void;
   stackPairs: boolean;
@@ -814,7 +816,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
             {tab === "modules" && <ModulePrefs focusMode={focusMode} initialFold={card === "advanced-modules" ? "advanced" : undefined} />}
             {tab === "immich" && <ImmichPrefs />}
             {tab === "morfphoto" && <MorfPhotoPrefs />}
-            {tab === "tethering" && <TetheringPrefs enabled={tethering} onEnabled={onTethering} camera={omCamera} />}
+            {tab === "tethering" && <TetheringPrefs enabled={tethering} onEnabled={onTethering} camera={omCamera} transport={omTransport} onTransport={onOmTransport} />}
             {tab === "plugins" && <PluginPrefs plugins={plugins} onPlugins={onPlugins} />}
             {tab === "general" && (
               <>

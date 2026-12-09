@@ -178,11 +178,11 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type OmConnection, type PrintReply, type RenameItem, type Value } from "./commands";
 import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
-import { useOmPairing } from "./TetheringPrefs";
+import { useOmPairing, type OmTransport } from "./TetheringPrefs";
 import { defaultReviewDuration, saveDefaultReviewDuration, ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
 import { buildRollCalibration, calibrationApplyPlan } from "./rollCalibration";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
@@ -873,7 +873,12 @@ export default function App() {
   // what the right-hand panel shows: the adjustments, or the presets
   const [rightMode, setRightMode] = useState<RightMode>("adjust");
   const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
+  const [omTransport, setOmTransport] = useState<OmTransport>(() => settings.get("immage.omTransport") === "usb" ? "usb" : "wifi");
   const omCamera = useOmPairing(tethering);
+  const omConnection = useMemo<OmConnection | null>(() =>
+    omTransport === "usb" ? { kind: "usb" }
+      : omCamera.pairing ? { kind: "wifi", ...omCamera.pairing } : null,
+  [omTransport, omCamera.pairing]);
   const tetherPanel = tethering && rightMode === "tether" && !cropping;
   const tetherPanelRef = useRef(tetherPanel);
   tetherPanelRef.current = tetherPanel;
@@ -4020,8 +4025,8 @@ export default function App() {
       || !captureFolder || folderRef.current !== captureFolder || immichRef.current || folderSourceRef.current) return;
     const entry = shootingSessions.active;
     if (!shootingSessions.isCurrent(entry) || (entry && entry.destination !== captureFolder)) return;
-    const pairing = omCamera.pairing;
-    if (!pairing) return;
+    const connection = omConnection;
+    if (!connection) return;
     const destination = captureFolder;
     omShotInFlight.current = true;
     setOmShooting(true);
@@ -4030,7 +4035,7 @@ export default function App() {
     try {
       const progress = new Channel<CaptureProgress>();
       progress.onmessage = event => { if (active) omCaptureProgress.set(event); };
-      const saved = await commands.takeOmPhoto(destination, pairing.address, pairing.name, pairing.guid,
+      const saved = await commands.takeOmPhoto(destination, connection,
         entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
       if (crop || entry?.calibration) {
@@ -4046,7 +4051,7 @@ export default function App() {
         destination: "app.library.omDestination",
         settings: "app.library.omSettings",
         connect: "app.library.omConnect",
-        unsupported: "app.library.omUnsupported",
+        unsupported: connection.kind === "usb" ? "prefs.tethering.usbUnsupported" : "app.library.omUnsupported",
         rawDisabled: "app.library.omRawRequired",
         singleShotRequired: "app.library.omSingleRequired",
         shortExposureRequired: "app.library.omExposureRequired",
@@ -8889,7 +8894,7 @@ export default function App() {
   );
   const matchingDestination = !shootingSessions.active || shootingSessions.active.destination === folder;
   const omCameraReady = rightOpen && !!folder && captureAvailable && captureFolder === folder
-    && captureReady && matchingDestination && !!omCamera.pairing;
+    && captureReady && matchingDestination && !!omConnection;
   const captureWatchRow = folder && captureAvailable && matchingDestination
     ? <div className="capture-watch">
         <span className={`capture-watch-dot${captureFolder && captureReady ? " on" : ""}`} aria-hidden="true" />
@@ -8912,9 +8917,9 @@ export default function App() {
     : <div>{t(matchingDestination ? "app.library.tetheringFolder" : "app.tethering.resumeDestination")}</div>;
   const renderTetheringCards = (camera: React.ReactNode) => <>
     <TetheringCard title={t("app.library.omCamera")} {...tetheringCard("camera")}>
-      {!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
-        : !omCamera.pairing && <div>{t("app.tethering.pairingNeeded")}</div>}
-      {omCamera.pairing && !omCameraReady && <div>{t("app.tethering.captureUnavailable")}</div>}
+      {omTransport === "wifi" && (!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
+        : !omCamera.pairing && <div>{t("app.tethering.pairingNeeded")}</div>)}
+      {omConnection && !omCameraReady && <div>{t("app.tethering.captureUnavailable")}</div>}
       {camera}
     </TetheringCard>
     {filmCard && <TetheringCard title={t("app.tethering.film")} {...tetheringCard("film")}>
@@ -9564,9 +9569,9 @@ export default function App() {
                   setCaptureFolder(null);
                 }} />
             </TetheringCard>
-            {omCameraReady && omCamera.pairing
-              ? <OmPreview key={JSON.stringify([captureFolder, omCamera.pairing, shootingSessions.active?.id])}
-                  address={omCamera.pairing.address} name={omCamera.pairing.name} guid={omCamera.pairing.guid}
+            {omCameraReady && omConnection
+              ? <OmPreview key={JSON.stringify([captureFolder, omConnection, shootingSessions.active?.id])}
+                  connection={omConnection}
                   recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
                   capturing={omShooting} reviewSeconds={shootingSessions.active?.reviewSeconds ?? reviewDefault}
                   sessionCrop={shootingSessions.active ? shootingSessions.active.crop ?? null : undefined}
@@ -10196,7 +10201,10 @@ export default function App() {
     })()}
     <AgxPresetLoader ready={!!current} onPick={(v) => change(controlById.get("profile")!, v)} />
     {prefsOpen && (
-      <PreferencesDialog tethering={tethering} omCamera={omCamera} onTethering={(enabled) => {
+      <PreferencesDialog tethering={tethering} omCamera={omCamera}
+                         omTransport={omTransport}
+                         onOmTransport={(next) => { settings.set("immage.omTransport", next); setOmTransport(next); }}
+                         onTethering={(enabled) => {
         settings.set("immage.tethering", enabled ? "1" : "0");
         setTethering(enabled);
         if (!enabled) {

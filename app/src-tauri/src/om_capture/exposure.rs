@@ -1,4 +1,4 @@
-use super::{connection_settings, preview, supported_model, Camera, CameraUse, OK};
+use super::{parse_connection, preview, supported_model, Camera, CameraUse, OmConnection, OK};
 use std::io;
 use std::time::{Duration, Instant};
 
@@ -222,12 +222,10 @@ pub(super) fn run_on_camera(
 #[specta::specta]
 pub(crate) async fn om_exposure(
     app: tauri::AppHandle,
-    address: String,
-    name: String,
-    guid: String,
+    connection: OmConnection,
     change: Option<OmExposureChange>,
 ) -> Result<OmExposure, String> {
-    let (address, guid) = connection_settings(&address, &name, &guid)?;
+    let target = parse_connection(connection)?;
     match preview::try_exposure(change.clone()).await {
         preview::SessionDispatch::Completed(result) => return result.map_err(str::to_owned),
         preview::SessionDispatch::Inactive => {}
@@ -240,18 +238,13 @@ pub(crate) async fn om_exposure(
         if recovery.try_exists().unwrap_or(true) {
             return Err("recovery");
         }
-        let mut camera = Camera::connect(
-            address,
-            &name,
-            guid,
-            Instant::now() + Duration::from_secs(20),
-        )
-        .map_err(|_| "connect")?;
+        let mut camera = Camera::connect(&target, Instant::now() + Duration::from_secs(20))
+            .map_err(|_| "connect")?;
         let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
         if !supported_model(&info).map_err(|_| "connect")? {
             return Err("unsupported");
         }
-        camera.open_session().map_err(|_| "connect")?;
+        camera.open_session(false).map_err(|_| "connect")?;
         Ok(run_on_camera(&mut camera, change, None))
     })
     .await

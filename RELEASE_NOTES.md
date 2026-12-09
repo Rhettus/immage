@@ -37,22 +37,25 @@ Improvements
   (nothing is moved or deleted), and Undo puts back each photo's earlier
   rating.
 - **Tethered shooting (experimental, OM-1 Mark II):** Turn on Tethering in
-  Preferences and open its panel from the right rail. Shoot over Wi-Fi with
-  live view, or watch a folder for photos taken with OM Capture. Adjust
-  exposure compensation (`-5` to `+5` EV) with `-`/`+` buttons beside the
-  exposure mode badge, and set shutter speed, aperture, ISO, white balance,
-  High Res (Tripod or Handheld), AF mode (`S-AF`, `C-AF`, `MF`, etc.), drive
-  mode and metering (`ESP`, Center, Spot, etc.) from the Camera card. In live
-  view, click the frame to pick a focus point, use **Half / AF-On** or `Near` /
-  `Far` manual focus drive steps (small, medium, large) beside the shutter
-  button, magnify to check focus, and press J to see clipped shadows and
-  highlights. New photos arrive in the Library as they are taken, with their
-  transfer shown at the bottom left, and can be reviewed full size, held on
-  screen or opened in the editor. Live view stays connected while you change
-  settings and shoot. On macOS, **Preferences → Tethering** includes **Pair over
-  USB** to read the camera's four pairing slots, pair into a free slot (or
-  replace or clear a slot with confirmation), and fill in the Wi-Fi pairing
-  details without needing OM Capture.
+  Preferences and open its panel from the right rail. Choose **Connection**
+  (**Wi-Fi** or **USB**) under **Preferences → Tethering → OM SYSTEM** to shoot
+  over Wi-Fi on all platforms or directly over USB on macOS (with the camera's
+  USB Mode set to PC Remote, no Wi-Fi pairing required) with live view, or watch
+  a folder for photos taken with OM Capture. Adjust exposure compensation (`-5`
+  to `+5` EV) with `-`/`+` buttons beside the exposure mode badge, and set
+  shutter speed, aperture, ISO, white balance, High Res (Tripod or Handheld),
+  AF mode (`S-AF`, `C-AF`, `MF`, etc.), drive mode and metering (`ESP`, Center,
+  Spot, etc.) from the Camera card. In live view, click the frame to pick a
+  focus point, use **Half / AF-On** or `Near` / `Far` manual focus drive steps
+  (small, medium, large) beside the shutter button, magnify to check focus, and
+  press J to see clipped shadows and highlights. New photos arrive in the
+  Library as they are taken, with their transfer shown at the bottom left, and
+  can be reviewed full size, held on screen or opened in the editor. Live view
+  stays connected while you change settings and shoot. For Wi-Fi setup on
+  macOS, **Preferences → Tethering** also includes **Pair over USB** to read
+  the camera's four pairing slots, pair into a free slot (or replace or clear
+  a slot with confirmation), and fill in the Wi-Fi pairing details without
+  needing OM Capture.
 - **Shooting sessions:** Save a session with its destination folder, file
   name pattern, next number and review time, resume it later or reuse it for
   a new shoot; numbered photos never overwrite existing files. A session

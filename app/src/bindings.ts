@@ -63,11 +63,11 @@ export const commands = {
 	omUsbReadSlots: () => __TAURI_INVOKE<OmUsbCamera>("om_usb_read_slots"),
 	omUsbPairSlot: (slot: number, name: string) => __TAURI_INVOKE<OmUsbPairResult>("om_usb_pair_slot", { slot, name }),
 	omUsbClearSlot: (slot: number) => __TAURI_INVOKE<null>("om_usb_clear_slot", { slot }),
-	omExposure: (address: string, name: string, guid: string, change: OmExposureChange | null) => __TAURI_INVOKE<OmExposure>("om_exposure", { address, name, guid, change }),
-	takeOmPhoto: (folder: string, address: string, name: string, guid: string, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("take_om_photo", { folder, address, name, guid, naming, onProgress }),
+	omExposure: (connection: OmConnection, change: OmExposureChange | null) => __TAURI_INVOKE<OmExposure>("om_exposure", { connection, change }),
+	takeOmPhoto: (folder: string, connection: OmConnection, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("take_om_photo", { folder, connection, naming, onProgress }),
 	omPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("om_preview_recovery_pending"),
-	discardOmPreviewRecovery: (address: string, name: string, guid: string) => __TAURI_INVOKE<null>("discard_om_preview_recovery", { address, name, guid }),
-	startOmPreview: (address: string, name: string, guid: string, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("start_om_preview", { address, name, guid, recover, onStatus }),
+	discardOmPreviewRecovery: (connection: OmConnection) => __TAURI_INVOKE<null>("discard_om_preview_recovery", { connection }),
+	startOmPreview: (connection: OmConnection, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("start_om_preview", { connection, recover, onStatus }),
 	stopOmPreview: (id: number) => __TAURI_INVOKE<void>("stop_om_preview", { id }),
 	omPreviewStatus: (id: number) => __TAURI_INVOKE<PreviewStatus>("om_preview_status", { id }),
 	omPreviewFrame: (id: number, sequence: number) => __TAURI_INVOKE<ArrayBuffer>("om_preview_frame", { id, sequence }),
@@ -1491,6 +1491,8 @@ export type NativeMenu = {
 export type NativeRole = "about" | "services" | "hide" | "hideOthers" | "showAll" | "quit" | "closeWindow" | "cut" | "copy" | "paste" | "minimize" | "zoom" | "fullscreen";
 
 export type NewSpot = { type: "circle"; x: number; y: number; r: number; mode: SpotMode; feather: number; opacity: number } | { type: "brush"; points: ([number, number])[]; size: number; mode: SpotMode; feather: number; opacity: number };
+
+export type OmConnection = { kind: "wifi"; address: string; name: string; guid: string } | { kind: "usb" };
 
 export type OmExposure = {
 	shutter: OmExposureValue | null,

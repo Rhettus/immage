@@ -118,7 +118,7 @@ pub(super) fn run(
     magnified: &mut bool,
     cache: &mut FocusCache,
 ) -> io::Result<ControlResult> {
-    camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
+    camera.set_deadline(Instant::now() + FRAME_TIMEOUT);
     match command {
         PreviewControl::Magnify { x, y } if !*magnified => {
             let point = magnify_point(x, y);
@@ -203,7 +203,7 @@ fn autofocus(
 ) -> io::Result<ControlResult> {
     // Drain notifications already received so an earlier AF result cannot
     // satisfy this press. Bound the drain by the same command deadline.
-    while !STOP.load(Ordering::Acquire) && Instant::now() < camera.commands.deadline {
+    while !STOP.load(Ordering::Acquire) && Instant::now() < camera.deadline() {
         if event(camera)?.is_none() {
             break;
         }
@@ -211,7 +211,7 @@ fn autofocus(
     if STOP.load(Ordering::Acquire) {
         return Ok(Err("stopped"));
     }
-    camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
+    camera.set_deadline(Instant::now() + FRAME_TIMEOUT);
     let mut press = AutofocusPress(Some(camera));
     let result = press.wait_for_focus(magnified);
     press.release()?;
@@ -245,23 +245,18 @@ impl AutofocusPress<'_> {
             return Ok(false);
         }
         let expected = if magnified { 0xc103u16 } else { 0xc111u16 };
-        let previous_idle = camera.events.idle_timeout;
-        camera.events.deadline = camera.commands.deadline;
-        camera.events.idle_timeout = Duration::from_millis(50);
-        let result = loop {
-            if STOP.load(Ordering::Acquire) || Instant::now() >= camera.commands.deadline {
-                break Ok(false);
+        let deadline = camera.deadline();
+        loop {
+            if STOP.load(Ordering::Acquire) || Instant::now() >= deadline {
+                return Ok(false);
             }
-            match camera.events.packet_with_limit(1024) {
-                Ok((8, body)) => {
-                    if body.get(..2) == Some(&expected.to_le_bytes())
-                        && body.get(6..10) == Some(&[1, 0, 0, 0])
-                    {
-                        break Ok(true);
+            match camera.wait_event(deadline, Duration::from_millis(50)) {
+                Ok(Some(event)) => {
+                    if event.code == expected && event.param1 == 1 {
+                        return Ok(true);
                     }
                 }
-                Ok((13, data)) if data.is_empty() => camera.events.send(14, &[])?,
-                Ok(_) => break Err(super::protocol()),
+                Ok(None) => {}
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -270,16 +265,14 @@ impl AutofocusPress<'_> {
                 {
                     continue;
                 }
-                Err(error) => break Err(error),
+                Err(error) => return Err(error),
             }
-        };
-        camera.events.idle_timeout = previous_idle;
-        result
+        }
     }
 
     fn release(&mut self) -> io::Result<()> {
         if let Some(camera) = self.0.take() {
-            camera.commands.deadline = Instant::now() + FRAME_TIMEOUT;
+            camera.set_deadline(Instant::now() + FRAME_TIMEOUT);
             if write_property(camera, 0xd0c4, 2)? != OK {
                 return Err(super::protocol());
             }

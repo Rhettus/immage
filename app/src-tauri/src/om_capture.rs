@@ -15,6 +15,45 @@ const SHUTTER: u16 = 0x9481;
 const OK: u16 = 0x2001;
 
 mod high_res;
+mod usb_ptp;
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum OmConnection {
+    Wifi { address: String, name: String, guid: String },
+    Usb,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum ConnectionTarget {
+    Wifi { address: SocketAddr, name: String, guid: [u8; 16] },
+    Usb,
+}
+
+impl ConnectionTarget {
+    pub(super) fn wifi_address(&self) -> Option<SocketAddr> {
+        match self {
+            Self::Wifi { address, .. } => Some(*address),
+            Self::Usb => None,
+        }
+    }
+}
+
+pub(super) fn parse_connection(connection: OmConnection) -> Result<ConnectionTarget, &'static str> {
+    match connection {
+        OmConnection::Wifi { address, name, guid } => {
+            let (address, guid) = connection_settings(&address, &name, &guid)?;
+            Ok(ConnectionTarget::Wifi { address, name, guid })
+        }
+        OmConnection::Usb => {
+            if cfg!(target_os = "macos") {
+                Ok(ConnectionTarget::Usb)
+            } else {
+                Err("unsupported")
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -237,14 +276,32 @@ fn remaining(deadline: Instant, idle_timeout: Duration) -> io::Result<Duration> 
     Ok(duration.min(idle_timeout))
 }
 
-struct Camera {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PtpEvent {
+    pub(super) code: u16,
+    pub(super) param1: u32,
+}
+
+fn parse_ptpip_event(body: &[u8]) -> io::Result<PtpEvent> {
+    if body.len() < 6 {
+        return Err(protocol());
+    }
+    let code = u16::from_le_bytes([body[0], body[1]]);
+    let param1 = if body.len() >= 10 {
+        le32(body, 6)?
+    } else {
+        0
+    };
+    Ok(PtpEvent { code, param1 })
+}
+
+struct WifiTransport {
     commands: Channel,
     events: Channel,
     transaction: u32,
-    session_open: bool,
 }
 
-impl Camera {
+impl WifiTransport {
     fn connect(
         address: SocketAddr,
         name: &str,
@@ -269,26 +326,7 @@ impl Camera {
             commands,
             events,
             transaction: 0,
-            session_open: false,
         })
-    }
-
-    fn open_session(&mut self) -> io::Result<()> {
-        if self.operation(0x1002, &[1], io::sink(), 0)? != OK {
-            return Err(protocol());
-        }
-        self.session_open = true;
-        Ok(())
-    }
-
-    fn operation(
-        &mut self,
-        code: u16,
-        params: &[u32],
-        output: impl Write,
-        limit: u64,
-    ) -> io::Result<u16> {
-        self.exchange(code, params, None, output, limit)
     }
 
     fn exchange(
@@ -298,7 +336,9 @@ impl Camera {
         outgoing: Option<&[u8]>,
         mut output: impl Write,
         limit: u64,
+        deadline: Instant,
     ) -> io::Result<u16> {
+        self.commands.deadline = deadline;
         self.transaction += 1;
         let id = self.transaction;
         let mut request = if outgoing.is_some() { 2u32 } else { 1 }.to_le_bytes().to_vec();
@@ -384,12 +424,165 @@ impl Camera {
         }
     }
 
+    fn try_event(&mut self, deadline: Instant) -> io::Result<Option<PtpEvent>> {
+        self.events.socket.set_nonblocking(true)?;
+        let result = self.events.socket.peek(&mut [0]);
+        self.events.socket.set_nonblocking(false)?;
+        match result {
+            Ok(0) => Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(_) => {
+                self.events.deadline = deadline;
+                match self.events.packet_with_limit(1024)? {
+                    (8, body) => parse_ptpip_event(&body).map(Some),
+                    (13, data) if data.is_empty() => {
+                        self.events.send(14, &[])?;
+                        Ok(None)
+                    }
+                    _ => Err(protocol()),
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn wait_event(
+        &mut self,
+        deadline: Instant,
+        idle_timeout: Duration,
+    ) -> io::Result<Option<PtpEvent>> {
+        self.events.deadline = deadline;
+        self.events.idle_timeout = idle_timeout;
+        match self.events.packet_with_limit(4096)? {
+            (8, body) => parse_ptpip_event(&body).map(Some),
+            (13, data) if data.is_empty() => {
+                self.events.send(14, &[])?;
+                Ok(None)
+            }
+            _ => Err(protocol()),
+        }
+    }
+}
+
+enum Transport {
+    Wifi(WifiTransport),
+    Usb(usb_ptp::UsbTransport),
+}
+
+struct Camera {
+    transport: Transport,
+    session_open: bool,
+    deadline: Instant,
+}
+
+impl Camera {
+    fn connect(target: &ConnectionTarget, deadline: Instant) -> io::Result<Self> {
+        let transport = match target {
+            ConnectionTarget::Wifi { address, name, guid } => {
+                Transport::Wifi(WifiTransport::connect(*address, name, *guid, deadline)?)
+            }
+            ConnectionTarget::Usb => Transport::Usb(usb_ptp::UsbTransport::connect(deadline)?),
+        };
+        Ok(Self {
+            transport,
+            session_open: false,
+            deadline,
+        })
+    }
+
+    #[cfg(test)]
+    fn from_wifi_channels(commands: Channel, events: Channel, deadline: Instant) -> Self {
+        Self {
+            transport: Transport::Wifi(WifiTransport {
+                commands,
+                events,
+                transaction: 0,
+            }),
+            session_open: false,
+            deadline,
+        }
+    }
+
+    fn open_session(&mut self, allow_already_open: bool) -> io::Result<()> {
+        match &self.transport {
+            Transport::Wifi(_) => {
+                let status = self.operation(0x1002, &[1], io::sink(), 0)?;
+                let ok = status == OK || (allow_already_open && status == 0x201e);
+                if !ok {
+                    return Err(protocol());
+                }
+                self.session_open = true;
+                Ok(())
+            }
+            Transport::Usb(_) => {
+                self.session_open = true;
+                Ok(())
+            }
+        }
+    }
+
+    fn set_deadline(&mut self, deadline: Instant) {
+        self.deadline = deadline;
+        if let Transport::Wifi(wifi) = &mut self.transport {
+            wifi.commands.deadline = deadline;
+            wifi.events.deadline = deadline;
+        }
+    }
+
+    fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    fn operation(
+        &mut self,
+        code: u16,
+        params: &[u32],
+        output: impl Write,
+        limit: u64,
+    ) -> io::Result<u16> {
+        self.exchange(code, params, None, output, limit)
+    }
+
+    fn exchange(
+        &mut self,
+        code: u16,
+        params: &[u32],
+        outgoing: Option<&[u8]>,
+        output: impl Write,
+        limit: u64,
+    ) -> io::Result<u16> {
+        let deadline = self.deadline;
+        match &mut self.transport {
+            Transport::Wifi(wifi) => wifi.exchange(code, params, outgoing, output, limit, deadline),
+            Transport::Usb(usb) => usb.exchange(code, params, outgoing, output, limit, deadline),
+        }
+    }
+
     fn data(&mut self, code: u16, params: &[u32], limit: u64) -> io::Result<Vec<u8>> {
         let mut data = Vec::new();
         if self.operation(code, params, &mut data, limit)? != OK {
             return Err(protocol());
         }
         Ok(data)
+    }
+
+    fn try_event(&mut self) -> io::Result<Option<PtpEvent>> {
+        let deadline = self.deadline;
+        match &mut self.transport {
+            Transport::Wifi(wifi) => wifi.try_event(deadline),
+            Transport::Usb(usb) => usb.try_event(),
+        }
+    }
+
+    fn wait_event(
+        &mut self,
+        deadline: Instant,
+        idle_timeout: Duration,
+    ) -> io::Result<Option<PtpEvent>> {
+        match &mut self.transport {
+            Transport::Wifi(wifi) => wifi.wait_event(deadline, idle_timeout),
+            Transport::Usb(usb) => usb.wait_event(deadline, idle_timeout),
+        }
     }
 
     fn handles(&mut self) -> io::Result<HashSet<u32>> {
@@ -420,20 +613,6 @@ impl Camera {
             }
         }
         Ok(handles)
-    }
-
-    fn next_object(&mut self) -> io::Result<Option<u32>> {
-        let (kind, body) = self.events.packet()?;
-        if kind == 13 && body.is_empty() {
-            self.events.send(14, &[])?;
-        }
-        if kind == 8 && body.len() >= 10 {
-            let code = u16::from_le_bytes(body[..2].try_into().unwrap());
-            if matches!(code, 0x4002 | 0xC002 | 0xC004 | 0xC102) {
-                return Ok(Some(le32(&body, 6)?));
-            }
-        }
-        Ok(None)
     }
 }
 
@@ -493,24 +672,21 @@ fn transfer<W: Write>(
     output: &mut W,
     report: ReportProgress<'_>,
 ) -> Result<u32, &'static str> {
-    camera.events.deadline = camera
-        .events
-        .deadline
-        .min(Instant::now() + Duration::from_secs(20));
-    camera.events.idle_timeout = Duration::from_secs(20);
+    let mut wait_deadline = camera.deadline().min(Instant::now() + Duration::from_secs(20));
     let mut handles = Vec::new();
     loop {
-        match camera.next_object() {
-            Ok(Some(handle)) if handle != 0 && seen.insert(handle) => {
+        match camera.wait_event(wait_deadline, Duration::from_secs(20)) {
+            Ok(Some(event))
+                if matches!(event.code, 0x4002 | 0xC002 | 0xC004 | 0xC102)
+                    && event.param1 != 0
+                    && seen.insert(event.param1) =>
+            {
                 if handles.is_empty() {
                     // No card queries during the write interval. Collect related
                     // events while the camera settles, including RAW+JPEG pairs.
-                    camera.events.deadline = camera
-                        .events
-                        .deadline
-                        .min(Instant::now() + Duration::from_secs(4));
+                    wait_deadline = wait_deadline.min(Instant::now() + Duration::from_secs(4));
                 }
-                handles.push(handle);
+                handles.push(event.param1);
             }
             Ok(_) => {}
             Err(error)
@@ -553,9 +729,10 @@ fn transfer<W: Write>(
 impl Drop for Camera {
     fn drop(&mut self) {
         // Closing a broken session is best effort. Dropping the sockets also
-        // releases them when the camera has stopped responding.
-        if self.session_open {
-            self.commands.deadline = Instant::now() + Duration::from_millis(500);
+        // releases them when the camera has stopped responding. UsbTransport
+        // closes its ImageCaptureCore session in its own Drop impl.
+        if self.session_open && matches!(self.transport, Transport::Wifi(_)) {
+            self.set_deadline(Instant::now() + Duration::from_millis(500));
             let _ = self.operation(0x1003, &[], io::sink(), 0);
         }
     }
@@ -589,10 +766,10 @@ pub(crate) fn begin_shutdown() {
     preview::request_stop();
 }
 
-struct CameraUse;
+pub(super) struct CameraUse;
 
 impl CameraUse {
-    fn acquire() -> Result<Self, &'static str> {
+    pub(super) fn acquire() -> Result<Self, &'static str> {
         if CAMERA_CLOSING.load(Ordering::Acquire) {
             return Err("busy");
         }
@@ -614,9 +791,7 @@ impl Drop for CameraUse {
 }
 
 fn capture<W: Write>(
-    address: SocketAddr,
-    name: &str,
-    guid: [u8; 16],
+    target: &ConnectionTarget,
     recovery: Option<&Path>,
     output: &mut W,
     report: ReportProgress<'_>,
@@ -629,19 +804,19 @@ fn capture<W: Write>(
     }
     let deadline = Instant::now() + Duration::from_secs(70);
     let connect = || {
-        let mut camera = Camera::connect(address, name, guid, deadline).map_err(|_| "connect")?;
+        let mut camera = Camera::connect(target, deadline).map_err(|_| "connect")?;
         let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
         if !supported_model(&info).map_err(|_| "connect")? {
             return Err("unsupported");
         }
-        camera.open_session().map_err(|_| "connect")?;
+        camera.open_session(false).map_err(|_| "connect")?;
         Ok((camera, info))
     };
     let (mut camera, info) = connect()?;
     let high_res = check_shooting_mode(&mut camera)?;
     if let Some(recovery) = recovery {
         let serial = preview::camera_serial(&info).map_err(|_| "unsupported")?;
-        let result = preview::with_direct_capture(camera, address, serial, name, guid, recovery,
+        let result = preview::with_direct_capture(camera, target, serial, recovery,
             |camera| high_res::capture(camera, high_res, output, report));
         // Settings failures precede the shutter and recovery has already
         // completed. Only then can a single shot fall back to the card.
@@ -664,12 +839,12 @@ fn capture<W: Write>(
 fn press_shutter(camera: &mut Camera, deadline: Instant, hold: Duration) -> Result<(), &'static str> {
     // Reserve a separate release window even if the press times out. A
     // failed write can already have sent bytes, so attempt release once.
-    camera.commands.deadline = deadline - IO_TIMEOUT;
+    camera.set_deadline(deadline - IO_TIMEOUT);
     let down = camera.operation(SHUTTER, &[3], io::sink(), 0);
     if matches!(down, Ok(OK)) && !hold.is_zero() {
         std::thread::sleep(hold);
     }
-    camera.commands.deadline = deadline;
+    camera.set_deadline(deadline);
     let release = camera.operation(SHUTTER, &[6], io::sink(), 0);
     if !matches!(release, Ok(OK)) {
         return Err("releaseUnconfirmed");
@@ -802,13 +977,11 @@ pub(crate) struct SavedCapture {
 pub(crate) async fn take_om_photo(
     app: tauri::AppHandle,
     folder: String,
-    address: String,
-    name: String,
-    guid: String,
+    connection: OmConnection,
     naming: Option<CaptureNaming>,
     on_progress: tauri::ipc::Channel<CaptureProgress>,
 ) -> Result<SavedCapture, String> {
-    let (address, identity) = connection_settings(&address, &name, &guid)?;
+    let target = parse_connection(connection)?;
     let recovery = preview::recovery_path(&app)?;
     let (folder, staged, first) = tauri::async_runtime::spawn_blocking(move || {
         if let Some(naming) = naming.as_ref() {
@@ -865,9 +1038,7 @@ pub(crate) async fn take_om_photo(
         preview::SessionDispatch::Inactive => {
             tauri::async_runtime::spawn_blocking(move || {
                 shoot_staged(
-                    address,
-                    &name,
-                    identity,
+                    &target,
                     &folder,
                     staged,
                     first,
@@ -920,9 +1091,7 @@ fn first_destination(
 
 #[allow(clippy::too_many_arguments)]
 fn shoot_staged(
-    address: SocketAddr,
-    name: &str,
-    guid: [u8; 16],
+    target: &ConnectionTarget,
     folder: &Path,
     mut staged: tempfile::NamedTempFile,
     first: (PathBuf, SavedCapture),
@@ -932,7 +1101,7 @@ fn shoot_staged(
 ) -> Result<SavedCapture, &'static str> {
     let expected_size = {
         let mut writer = io::BufWriter::with_capacity(256 * 1024, staged.as_file_mut());
-        capture(address, name, guid, recovery, &mut writer, report)?
+        capture(target, recovery, &mut writer, report)?
     };
     report(CaptureProgress::Saving);
     let destinations = std::iter::once(first).chain(
@@ -954,9 +1123,7 @@ fn shoot_staged(
 
 #[cfg(test)]
 fn shoot(
-    address: SocketAddr,
-    name: &str,
-    guid: [u8; 16],
+    target: &ConnectionTarget,
     folder: &Path,
     recovery: Option<&Path>,
     naming: Option<&CaptureNaming>,
@@ -970,18 +1137,19 @@ fn shoot(
         .suffix(".orf.part")
         .tempfile_in(folder)
         .map_err(|_| "destination")?;
-    shoot_staged(address, name, guid, folder, staged, first, recovery, naming, report)
+    shoot_staged(target, folder, staged, first, recovery, naming, report)
 }
+
+#[cfg(test)]
+pub(super) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::net::TcpListener;
 
-    static SIMULATOR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     fn simulated_shot(second_raw: bool, jpeg_only: bool) {
-        let _simulation = SIMULATOR_LOCK.lock().unwrap();
+        let _simulation = TEST_LOCK.lock().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let mut raw = b"IIRO\x08\0\0\0\x02\0".to_vec();
@@ -1092,7 +1260,12 @@ mod tests {
         if !jpeg_only && !second_raw {
             std::fs::write(&existing, b"original RAW").unwrap();
         }
-        let result = shoot(address, "Immage test", [0; 16], directory.path(), None, Some(&naming), &|_| {});
+        let target = ConnectionTarget::Wifi {
+            address,
+            name: "Immage test".into(),
+            guid: [0; 16],
+        };
+        let result = shoot(&target, directory.path(), None, Some(&naming), &|_| {});
         simulator.join().unwrap();
         if jpeg_only {
             assert_eq!(result, Err("rawDisabled"));
@@ -1122,7 +1295,7 @@ mod tests {
 
     #[test]
     fn overlapping_camera_requests_return_busy() {
-        let _simulation = SIMULATOR_LOCK.lock().unwrap();
+        let _simulation = TEST_LOCK.lock().unwrap();
         let held = CameraUse::acquire().unwrap();
         assert!(matches!(CameraUse::acquire(), Err("busy")));
         drop(held);

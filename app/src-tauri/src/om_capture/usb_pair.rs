@@ -1,36 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-#[cfg(any(target_os = "macos", test))]
-use std::sync::atomic::{AtomicBool, Ordering};
-
 #[cfg(target_os = "macos")]
 const USB_TIMEOUT_MS: u32 = 8_000;
 #[cfg(target_os = "macos")]
 const MAX_SLOT_PAYLOAD: usize = 128;
-
-#[cfg(any(target_os = "macos", test))]
-static USB_BUSY: AtomicBool = AtomicBool::new(false);
-
-#[cfg(any(target_os = "macos", test))]
-struct UsbGuard;
-
-#[cfg(any(target_os = "macos", test))]
-impl UsbGuard {
-    fn acquire() -> Result<Self, &'static str> {
-        USB_BUSY
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .map(|_| Self)
-            .map_err(|_| "busy")
-    }
-}
-
-#[cfg(any(target_os = "macos", test))]
-impl Drop for UsbGuard {
-    fn drop(&mut self) {
-        USB_BUSY.store(false, Ordering::Release);
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -266,7 +240,7 @@ pub(crate) async fn om_usb_read_slots() -> Result<OmUsbCamera, String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let guard = UsbGuard::acquire().map_err(String::from)?;
+        let guard = super::CameraUse::acquire().map_err(String::from)?;
         tauri::async_runtime::spawn_blocking(move || {
             let _guard = guard;
             platform_read_slots()
@@ -292,7 +266,7 @@ pub(crate) async fn om_usb_pair_slot(slot: u8, name: String) -> Result<OmUsbPair
         let mac = generate_pairing_mac();
         let payload = encode_slot_payload(&name, mac).map_err(String::from)?;
         let guid = mac_to_guid_hex(mac);
-        let guard = UsbGuard::acquire().map_err(String::from)?;
+        let guard = super::CameraUse::acquire().map_err(String::from)?;
         tauri::async_runtime::spawn_blocking(move || {
             let _guard = guard;
             platform_write_slot(slot_index, &payload)?;
@@ -315,7 +289,7 @@ pub(crate) async fn om_usb_clear_slot(slot: u8) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let slot_index = validate_slot(slot).map_err(String::from)?;
-        let guard = UsbGuard::acquire().map_err(String::from)?;
+        let guard = super::CameraUse::acquire().map_err(String::from)?;
         tauri::async_runtime::spawn_blocking(move || {
             let _guard = guard;
             platform_clear_slot(slot_index)
@@ -456,9 +430,10 @@ mod tests {
 
     #[test]
     fn usb_guard_rejects_concurrent_acquisition() {
-        let guard = UsbGuard::acquire().unwrap();
-        assert_eq!(UsbGuard::acquire().err(), Some("busy"));
+        let _lock = crate::om_capture::TEST_LOCK.lock().unwrap();
+        let guard = crate::om_capture::CameraUse::acquire().unwrap();
+        assert_eq!(crate::om_capture::CameraUse::acquire().err(), Some("busy"));
         drop(guard);
-        assert!(UsbGuard::acquire().is_ok());
+        assert!(crate::om_capture::CameraUse::acquire().is_ok());
     }
 }

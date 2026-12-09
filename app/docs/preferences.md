@@ -740,19 +740,24 @@ pairing available for later. Create and resume shooting sessions from the
 Tethering panel on the right rail.
 [Tethering guide](tethering.md)
 
-The **OM SYSTEM** card manages Wi-Fi pairing for the OM-1 Mark II:
+The **OM SYSTEM** card configures the connection and Wi-Fi pairing for the OM-1
+Mark II:
 
-- **Pair over USB (macOS):** Connect the camera over USB in **PC Remote
-  (RAW/Control)** mode to check its four Wi-Fi pairing slots without needing
-  OM Capture. Pick a computer name (up to 15 bytes) and pair into an empty
-  slot, or replace or clear an existing slot with confirmation. Pairing writes
-  a generated identity to the camera and fills in the paired computer name and
-  PTP/IP GUID automatically; unplug USB, switch the camera to Wi-Fi PC
-  Connection, select that slot, enter the camera’s local IPv4 address, and
-  click **Save pairing** (or **Use for this session**).
-- **Manual entry (Linux, Windows, or existing pairings):** Enter the camera’s
-  local IPv4 address, paired computer name, and PTP/IP GUID here. **Save
-  pairing** stores them in the system keychain, **Use for this session**
+- **Connection:** Choose **Wi-Fi** (supported on all platforms) or **USB**
+  (currently supported on macOS). With **USB** selected on macOS, connect the
+  camera over USB with **USB Mode** set to **PC Remote** (**PC Remote
+  (RAW/Control)** / Tether); no Wi-Fi pairing is needed.
+- **Pair over USB (macOS):** When setting up Wi-Fi, connect the camera over USB
+  in **PC Remote (RAW/Control)** mode to check its four Wi-Fi pairing slots
+  without needing OM Capture. Pick a computer name (up to 15 bytes) and pair
+  into an empty slot, or replace or clear an existing slot with confirmation.
+  Pairing writes a generated identity to the camera and fills in the paired
+  computer name and PTP/IP GUID automatically; unplug USB, switch the camera to
+  Wi-Fi PC Connection, select that slot, enter the camera’s local IPv4 address,
+  and click **Save pairing** (or **Use for this session**).
+- **Manual entry (Linux, Windows, or existing pairings):** For Wi-Fi, enter the
+  camera’s local IPv4 address, paired computer name, and PTP/IP GUID here.
+  **Save pairing** stores them in the system keychain, **Use for this session**
   applies the entered values until Immage quits, and **Forget pairing** clears
   the saved and active values.
 
