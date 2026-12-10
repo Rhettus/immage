@@ -40,6 +40,27 @@ Improvements
 - **Crop:** The Crop panel now shows the cropped and original pixel dimensions
   live, and you can zoom in and pan (Space + drag or middle-mouse drag) while
   cropping.
+- **AI models:** Preferences > General has an AI models group for the
+  optional models Auto Cull's focus and eye checks use. The **Faces** model
+  (YuNet detector and SFace recognizer, about 39 MB) is a download with a
+  consent dialog that checks every file, and can be cancelled, resumed,
+  checked, repaired and removed. The **Select Subject** model and the new
+  **Eye state** model (OCEC, about 0.5 MB) have their own cards, each saying
+  what it does and that nothing is uploaded. Nothing downloads until you press
+  Download.
+- **Auto Cull subject focus:** A sharp bird against a smooth sky is no longer
+  rejected as blurry, and a portrait is judged on its faces. **Subject focus**,
+  under Blur detection, measures focus on the faces in a photo, or on the
+  subject found by the Select Subject model when there are none (several
+  seconds per photo). A photo judged this way says so in its Why list. A cull
+  never downloads a model, and skips a check whose model is not there.
+- **Auto Cull closed eyes:** A new **Closed eyes** option (off by default, with
+  a second level that also takes someone looking down) rejects a photo whose
+  main face has a closed eye, as a check of its own on the photos nothing else
+  rejected. It uses the Faces model and the eye model. A set whose best frame
+  has closed eyes gives its place to its best frame with open eyes, and every
+  kept photo says in its Why list what the check found. The rejected photos
+  have their own Closed eyes chip and group in the review.
 
 Bug fixes
 

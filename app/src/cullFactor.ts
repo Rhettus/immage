@@ -6,7 +6,9 @@
 import type { CullFactor } from "./commands";
 import { formatNumber, t } from "./i18n";
 
-const KNOWN = new Set(["distinct", "duplicate", "crispness", "merit"]);
+const KNOWN = new Set(["distinct", "duplicate", "crispness", "merit", "eyes", "eyesOpen", "closedKept", "eyesCheck"]);
+// these never came without a worded form, so one with no arguments is still worded here (several have none: no face, models missing)
+const WORDED_WITHOUT_ARGS = new Set(["eyes", "eyesOpen", "closedKept", "eyesCheck"]);
 
 // an argument named num* is a number: shown with the decimals it was sent with, for the locale
 function vars(args: { [k in string]: string }): Record<string, string> {
@@ -26,6 +28,6 @@ export function factorText(f: Pick<CullFactor, "id" | "label" | "detail"> & Part
   if (!KNOWN.has(f.id)) return { label: f.label, detail: f.detail };
   const label = t(`cull.factor.${f.id}.label`);
   // a session from before the arguments has only the planner's English detail
-  if (!f.args || Object.keys(f.args).length === 0) return { label, detail: f.detail };
-  return { label, detail: t(`cull.factor.${f.id}.detail${f.variant ? `.${f.variant}` : ""}`, vars(f.args)) };
+  if ((!f.args || Object.keys(f.args).length === 0) && !WORDED_WITHOUT_ARGS.has(f.id)) return { label, detail: f.detail };
+  return { label, detail: t(`cull.factor.${f.id}.detail${f.variant ? `.${f.variant}` : ""}`, vars(f.args ?? {})) };
 }

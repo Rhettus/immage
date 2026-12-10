@@ -200,6 +200,26 @@ While CLIP analyses your photos in the background, Immage's performance is
 impacted because the analysis uses the CPU. Pause background work under
 Preferences > Performance > Local photo cache to stop it.
 
+**AI models** (below Smart search)
+
+The optional models Auto Cull's focus and eye checks use. They run on this
+computer, nothing is uploaded, and nothing downloads until you press
+**Download** and confirm. A summary line shows how many packs are installed and
+the space they take (**Show folder** opens it).
+
+- **Faces (YuNet + SFace)** (about 39 MB, Apache-2.0): finds the faces in a
+  photo. A download opens a dialog naming what is fetched, from where, its size
+  and license; the files are checked against known checksums. A pack can be
+  **Cancel**led and **Resume**d, **Check files**d, **Repair**ed (only the failing
+  files download again) or **Remove**d. Auto Cull uses it for **Subject focus**
+  on faces and as the first step of **Closed eyes**.
+- **Select Subject (BiRefNet lite)** (about 224 MB, MIT): outlines the main
+  subject. It is the model of the editor's Select Subject and Select Background
+  masks, which download it the first time you use them, and of **Subject focus**
+  on photos without a face. Auto Cull never downloads it.
+- **Eye state (OCEC)** (about 0.5 MB, MIT): tells whether the eyes of a face are
+  open or closed. It is the other model **Closed eyes** needs.
+
 **Startup**
 
 - **Quick start guide**: the short tour when Immage opens.

@@ -14,6 +14,7 @@ import { PROFILE_GROUPS } from "./manifest";
 import { ThemePrefs } from "./ThemePrefs";
 import { CachePrefs } from "./CachePrefs";
 import { SearchPrefs, ClipPrefs } from "./SearchPrefs";
+import { AiModelsPrefs } from "./AiModelsPrefs";
 import { MapSearchPrefs } from "./MapSearchPrefs";
 import { Chevron, Collapse } from "./Collapse";
 import { ImmichPrefs } from "./ImmichPrefs";
@@ -925,6 +926,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefRow>
               </PrefCard>
               <ClipPrefs />
+              <AiModelsPrefs />
               <PrefCard title={t("prefs.card.startup")}>
                 <PrefRow id="Quick start guide" label={t("prefs.row.tour")} hint={t("prefs.row.tour.hint")}>
                   <PrefSwitch checked={showTour} onChange={(on) => { setShowTour(on); setTourSeen(!on); }} />

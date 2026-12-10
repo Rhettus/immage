@@ -128,6 +128,22 @@ Editing the sets by hand (page; the rules are the backend's `cull_review.rs`, ab
 fallback, embedded JPEG equality, orientation and scaled decoding.
 
 
+Auto Cull's focus and eye checks (design in [faces.md](faces.md)): [cull_subject.rs](../../src-tauri/src/cull_subject.rs) (pure: the subject
+read from a mask), [cull_faces.rs](../../src-tauri/src/cull_faces.rs) (YuNet through the engine, and the face mask),
+[cull_eyes.rs](../../src-tauri/src/cull_eyes.rs) (the main face's closed-eyes verdict); `subject_reading`, `closed_eyes` and
+`mask_from_engine` in [cull_cmds.rs](../../src-tauri/src/cull_cmds.rs), `plan_with_eyes` in [cull_plan.rs](../../src-tauri/src/cull_plan.rs);
+the engine's `faces_infer` ([faces.c](../../../engine/faces.c)) and `subject_mask` ([subject.c](../../../engine/subject.c)). They rest on
+the faces code ([faces_models.rs](../../src-tauri/src/faces_models.rs), [faces_detect.rs](../../src-tauri/src/faces_detect.rs),
+[faces_service.rs](../../src-tauri/src/faces_service.rs), [faces_store.rs](../../src-tauri/src/faces_store.rs),
+[faces_eyes.rs](../../src-tauri/src/faces_eyes.rs), [faces_cluster.rs](../../src-tauri/src/faces_cluster.rs),
+[faces_cmds.rs](../../src-tauri/src/faces_cmds.rs), [faces_culling.rs](../../src-tauri/src/faces_culling.rs)),
+on [analysis_image.rs](../../src-tauri/src/analysis_image.rs) (a photo's small decoded picture; it reads RAW headers with
+`catalog_meta*.rs`) and on the model pack system ([packs.rs](../../src-tauri/src/packs.rs), [pack_cmds.rs](../../src-tauri/src/pack_cmds.rs),
+[analysis_settings.rs](../../src-tauri/src/analysis_settings.rs)). Page: Preferences > General > AI models is
+[AiModelsPrefs.tsx](../../src/AiModelsPrefs.tsx) with [PackCard.tsx](../../src/PackCard.tsx), [PackDialogs.tsx](../../src/PackDialogs.tsx),
+[ModelCard.tsx](../../src/ModelCard.tsx) (the Select Subject and Eye state models), [aiPacks.ts](../../src/aiPacks.ts) and
+[aiModels.css](../../src/aiModels.css); the options are `EyesOptions` and the subject choice in [CullOptions.tsx](../../src/CullOptions.tsx).
+
 ## Keeping this map current
 
 - Add a file to its line here and its entry in [architecture.md](architecture.md); keep this map short, as it is read at the start of every session.

@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { CullDefaults, CullAsk } from "./cullModel";
-import { BLUR_NAMES, clipExtra, clipHintKey, DEFAULT_SETTINGS, effectiveTier, TIERS, SIMILARITY_DISPLAY_NAMES, flipStep, stepIndex, stepValue, RATIOS } from "./cullModel";
+import { BLUR_NAMES, clipExtra, clipHintKey, DEFAULT_SETTINGS, effectiveTier, TIERS, SIMILARITY_DISPLAY_NAMES, flipStep, stepIndex, stepValue, RATIOS, SUBJECT_FOCUS } from "./cullModel";
 import { formatNumber, t } from "./i18n";
 
 export type OptionsProps = {
@@ -82,6 +82,29 @@ export function BlurOptions({ idp, v, set }: OptionsProps) {
     <StepSlider id={`${idp}-blur`} label={t("cull.options.strictness")} prefix="cull.blur" names={BLUR_NAMES}
                 step={stepIndex(v.blurStep)} onChange={(i) => set({ blurStep: stepValue(i) })}
                 onReset={() => set({ blurStep: DEFAULT_SETTINGS.blurStep })} />
+    <div className="cull-field">
+      <Labeled help={<CullHelp id={`${idp}-subject-hint`} label={t("cull.dialog.subject")}>{t(`cull.subject.${v.subjectFocus}Hint`)}</CullHelp>}>
+        <label htmlFor={`${idp}-subject`} className="cull-label">{t("cull.dialog.subject")}</label></Labeled>
+      <select id={`${idp}-subject`} value={v.subjectFocus}
+              onChange={(e) => set({ subjectFocus: e.target.value as CullDefaults["subjectFocus"] })}>
+        {SUBJECT_FOCUS.map((k) => <option key={k} value={k}>{t(`cull.subject.${k}`)}</option>)}
+      </select>
+    </div>
+  </div>;
+}
+
+export function EyesOptions({ idp, v, set }: OptionsProps) {
+  return <div className="cull-options">
+    <div className="cull-field">
+      <Labeled help={<CullHelp id={`${idp}-eyes-hint`} label={t("cull.dialog.eyes")}>{t("cull.eyes.hint")}</CullHelp>}>
+        <label htmlFor={`${idp}-eyes`} className="cull-label">{t("cull.dialog.eyes")}</label></Labeled>
+      <select id={`${idp}-eyes`} value={!v.rejectClosedEyes ? "off" : v.eyesDown ? "down" : "on"}
+              onChange={(e) => set({ rejectClosedEyes: e.target.value !== "off", eyesDown: e.target.value === "down" })}>
+        <option value="off">{t("cull.eyes.off")}</option>
+        <option value="on">{t("cull.eyes.on")}</option>
+        <option value="down">{t("cull.eyes.down")}</option>
+      </select>
+    </div>
   </div>;
 }
 

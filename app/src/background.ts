@@ -187,9 +187,9 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
     (e) => {
       const { job, stage, done, total, file, path } = e.payload;
       if (stage === "analyzing" && file) markMeasured(file, path, job);
-      update(job, { done, total, stage: stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : file || null });
+      update(job, { done, total, stage: stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : stage === "eyes" ? t("cull.stage.eyes", { file }) : file || null });
       const p = cullState().progress;
-      if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping" } });
+      if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping", eyes: stage === "eyes" ? p.eyes ?? Date.now() : p.eyes } });
     });
   // the progress line shows the run from this moment, however the rest goes
   void askNotifyPermission();
@@ -203,7 +203,25 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
     if (p) setCull({ progress: { ...p, job: id } });
     setFillJob(id);
     plan = await track(id, async () => {
-      try { return await commands.cullPlan(id, scope, settings); }
+      // the subject check needs the Select Subject model, which Preferences > General > AI models downloads and a
+      // cull never does: without it the run goes on judging the whole frame, and says so
+      let run = settings;
+      if (run.rejectBlurry !== false && run.subjectFocus !== "off") {
+        const have = await commands.aiModelStatus("mask-subject-birefnet-lite").then((m) => m.installed, () => false);
+        if (!have) {
+          run = { ...run, subjectFocus: "off" };
+          update(id, { stage: t("cull.stage.noModel") });
+        }
+      }
+      // closed eyes need the Faces model and the eye model: without them the run goes on without that check, and says so
+      if (run.rejectClosedEyes) {
+        const have = await commands.eyesModelStatus().then((m) => m.installed && m.detector, () => false);
+        if (!have) {
+          run = { ...run, rejectClosedEyes: false };
+          update(id, { stage: t("cull.stage.noEyes") });
+        }
+      }
+      try { return await commands.cullPlan(id, scope, run); }
       catch (e) { throw String(e) === "cancelled" ? "stopped" : e; }
     }, summarize, failed, stopped);
     return plan;

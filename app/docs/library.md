@@ -1099,9 +1099,10 @@ are not paired.
 
 **Set it up.** One **Run Auto Cull** button at the foot of the card always
 checks for both blurry photos and look-alikes. **Blur detection** has a
-**Strictness** slider. **Duplicate detection** has **Find look-alikes**
-(**Fast**, **Accurate** or **Very accurate**), **Duplicates to reject** and a
-**How alike** slider. **Highlights** sits below them. When the folder's last
+**Strictness** slider and **Subject focus**. **Duplicate detection** has
+**Find look-alikes** (**Fast**, **Accurate** or **Very accurate**),
+**Duplicates to reject** and a **How alike** slider. **Closed eyes** is a
+check of its own, off until you turn it on. **Highlights** sits below them. When the folder's last
 cull had changes of yours, a note above **Run Auto Cull** says that they are
 kept. While it runs, the progress shows in the activity line at the bottom left. The options are
 remembered between runs. The options carry no explanatory text of their own: each
@@ -1160,6 +1161,40 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
   highlights. Seven named steps, from **Only the worst** through **Balanced** (the
   default) to **Very strict**; a sentence under the slider says what the
   chosen step does.
+- **Subject focus** (Blur detection): where the focus is measured. **Whole
+  photo** measures the whole frame, so a sharp bird against a smooth sky can
+  look blurry. **Check rejected photos** (the default) looks again at a photo
+  that would be rejected: at the faces in it, or at its main subject when it has
+  no face, and keeps the photo when they are sharp. **Check every photo** does
+  that for every photo, so it also rejects a photo whose faces or subject are
+  out of focus against a sharp background. Faces are found with the Faces
+  model, which takes a fraction of a second a photo. A subject without a face
+  is found with the Select Subject model, which takes several seconds a photo on
+  the CPU. Both models are downloaded in **Preferences > General > AI models**;
+  a cull never downloads one, and without a model that check is skipped and the
+  photo is judged on its whole frame (the activity line says so). A photo judged
+  on its subject says so in its **Why** list and outlines the subject instead of
+  the softest area.
+- **Closed eyes**: **Off** (the default), **Reject closed eyes** or **Reject
+  closed or looking down**. A check of its own on the photos nothing else
+  rejected: when the main face of a photo has closed eyes, the photo is rejected
+  with its own reason, shown under the **Closed eyes** chip, in a **Closed
+  eyes** group of its set, or in **Closed eyes, not in a set** for a photo in no
+  set. The main face is the most frontal and largest one, and it must be 150 px
+  wide or more and look at the camera; a photo without such a face is never
+  rejected for it. **Reject closed eyes** takes clearly closed eyes. **Reject
+  closed or looking down** also takes eyes that look shut in only part of the
+  reading (someone looking down at a phone, mid-blink) and a face turned a
+  little more: it finds more, and rejects more open eyes too, so look over the
+  Closed eyes group in the review. When the best frame of a set has closed eyes,
+  the best other frame of the set with open eyes takes its place (up to twelve
+  are looked at); a best frame that stays says so in its **Why** list, with how
+  many other frames were checked. Every kept photo says what the check found,
+  or why it could not judge (no face, a face too small or turned away, eyes it
+  could not read). It needs the Faces model and the eye model from
+  **Preferences > General > AI models** and takes about a second a photo; without
+  them the run goes on without the check, and says so. The run shows an
+  **Checking eyes** phase after measuring, with its own time left.
 - **How alike**: how much photos must resemble each
   other to form one set. Seven named steps, from **Loosely alike** at the
   left through **Similar** (the default) to **Nearly identical only** at the

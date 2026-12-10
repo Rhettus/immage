@@ -164,9 +164,9 @@ export function GroupBands({ geo, range, on, go, selected }: {
                 onClick={() => void dropTray({ type: "single" })}>{t("cull.tray.dropHere", { n: formatNumber(tray.length) })}</button>}
       </div>;
     }
-    if (r.id === "blurrySingles") {
+    if (r.id === "blurrySingles" || r.id === "eyesSingles") {
       const open = !r.collapsed;
-      const text = `${t("cull.group.blurrySingles")} · ${t("cull.group.rejects", { n: r.counts.photos })}`;
+      const text = `${t(r.id === "eyesSingles" ? "cull.group.eyesSingles" : "cull.group.blurrySingles")} · ${t("cull.group.rejects", { n: r.counts.photos })}`;
       return <div key={r.key} className="cg-band cg-top cg-summary" style={style}>
         <h2 className="cg-hh"><button type="button" className="cg-main" data-band={r.key} aria-expanded={open}
                 aria-label={`${text}, ${t(open ? "cull.group.expanded" : "cull.group.collapsed")}`}
@@ -235,7 +235,7 @@ export function GroupBands({ geo, range, on, go, selected }: {
       {r.rejects && !r.collapsed && (() => {
         const rj = r.rejects!;
         const picked = rj.ids.filter((id) => selected.has(id)).length;
-        const parts = [r.counts.dups ? t("cull.group.dupsN", { n: r.counts.dups }) : "", r.counts.blurry ? t("cull.group.blurryN", { n: r.counts.blurry }) : ""].filter(Boolean);
+        const parts = [r.counts.dups ? t("cull.group.dupsN", { n: r.counts.dups }) : "", r.counts.blurry ? t("cull.group.blurryN", { n: r.counts.blurry }) : "", r.counts.eyes ? t("cull.group.eyesN", { n: r.counts.eyes }) : ""].filter(Boolean);
         const label = t("cull.group.rejects", { n: r.counts.rejected });
         const text = `${label}${detail === "full" && parts.length ? ` · ${parts.join(", ")}` : ""}${picked ? ` · ${t("cull.group.selectedN", { n: picked })}` : ""}`;
         return <button type="button" className="cg-rejects" data-band={rj.key} aria-expanded={rj.open} data-drop-set={`reject:${r.set}`}
