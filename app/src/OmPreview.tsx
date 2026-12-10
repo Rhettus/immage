@@ -139,8 +139,9 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
   </div>;
 }
 
-export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip, overlayPhoto }: {
+export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip, overlayPhoto, sessionFrames = null }: {
   camera: CameraRef;
+  sessionFrames?: number | null;
   disabled: boolean;
   recoveryCheck: number;
   capturing: boolean;
@@ -645,6 +646,10 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         })}
       </div>}
       {runStatus && <div className="om-run-status" role="status">{runStatus}</div>}
+      {sessionFrames !== null && <div className="om-session-frames"
+        aria-label={t("app.tethering.sessionFramesLabel", { count: formatNumber(sessionFrames) })}>
+        {t("app.tethering.sessionFrames", { n: sessionFrames, count: formatNumber(sessionFrames) })}
+      </div>}
       <div className="om-shutter-pill">
         {caps?.half_press && <button type="button" className="btn om-half-shutter" disabled={!image || !canControl}
           onClick={() => void controlPreview({ kind: "af_on" })}>

@@ -270,6 +270,12 @@ session** turns capture watch off and keeps the session available to resume. The
 pattern and sequence apply to captures taken directly in Immage. Files delivered
 by external tethering apps keep their original names.
 
+While a session is active, a small counter above the shutter shows how many
+frames you have taken since you started or resumed it, for example "24 frames".
+Every frame of a timer, interval or bracketing sequence counts; a failed or
+cancelled capture does not. The counter starts again at 0 each time you start
+or resume the session and is not saved.
+
 For film scanning, a named session can also save a
 [roll calibration](negative.md#reuse-a-reference-conversion-across-a-roll) with
 all Negative conversion settings from a reference RAW and apply them to later

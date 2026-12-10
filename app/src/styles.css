@@ -3655,6 +3655,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   block-size: 28px; padding-block: 0; padding-inline: 2px;
 }
 .om-mf-btn:nth-child(3) { margin-inline-end: 4px; }
+.om-session-frames {
+  flex: none; text-align: end; font-size: var(--fs-small); color: var(--muted, #8a8a8a); white-space: nowrap;
+}
 .om-shutter-pill {
   display: flex; align-items: center; justify-content: flex-end; gap: 8px; box-sizing: border-box;
   block-size: 64px; padding-inline: 8px; border: 1px solid var(--border); border-radius: 32px;

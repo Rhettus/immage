@@ -20,6 +20,8 @@ Improvements
   self-timer (2, 5 or 10 seconds), a number of shots at an interval, and
   exposure bracketing of 3, 5 or 7 frames. The shutter becomes Stop while a
   sequence runs, and your choices are remembered.
+- **Tethering:** While a shooting session is active, a counter above the
+  shutter shows how many frames you have taken since you started or resumed it.
 - **Tethering:** Live view can be rotated in quarter turns and flipped, and a
   library photo can be laid over it with adjustable opacity, a blend mode
   and a draggable split line, to line up a framing or a repeat shot.

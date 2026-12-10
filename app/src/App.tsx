@@ -3741,6 +3741,10 @@ export default function App() {
   const folderEdits = useRef(new Set<FolderEdits<ImageEntry>>());
   const activeFolderRead = useRef<{ dir: string; edits: FolderEdits<ImageEntry> } | null>(null);
   const shootingSessions = useShootingSessions();
+  // frames taken since the session was started or resumed; not saved
+  const [sessionFrames, setSessionFrames] = useState(0);
+  const sessionActiveId = shootingSessions.active?.id;
+  useEffect(() => { setSessionFrames(0); }, [sessionActiveId]);
   const [reviewDefault, setReviewDefault] = useState(defaultReviewDuration);
   // in focus mode one card at a time: Session's on entering tethering, even
   // with a session left active, and the camera's once one is started or resumed
@@ -4025,6 +4029,7 @@ export default function App() {
 
   const resumeShooting = async (entry: ShootingSession) => {
     shootingSessions.activate(entry);
+    setSessionFrames(0);
     // the session is set up: fold it and show the camera's controls
     showTetheringCard("camera", ["session"]);
     if (captureReady && captureFolder === entry.destination && folder === entry.destination && captureAvailable) return;
@@ -4061,6 +4066,7 @@ export default function App() {
       progress.onmessage = event => { if (active) omCaptureProgress.set(event); };
       const saved = await commands.cameraCapture(destination, camera,
         entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
+      if (entry) setSessionFrames(count => count + 1);
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
       if (crop || entry?.calibration) {
         settings.set(captureEditsKey(destination, saved.filename), JSON.stringify({ crop, calibration: entry?.calibration }));
@@ -9592,6 +9598,7 @@ export default function App() {
               ? <OmPreview key={JSON.stringify([captureFolder, cameraRef, shootingSessions.active?.id])}
                   camera={cameraRef}
                   recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
+                  sessionFrames={shootingSessions.active ? sessionFrames : null}
                   capturing={omShooting} reviewSeconds={shootingSessions.active?.reviewSeconds ?? reviewDefault}
                   sessionCrop={shootingSessions.active ? shootingSessions.active.crop ?? null : undefined}
                   onSessionCrop={shootingSessions.active
