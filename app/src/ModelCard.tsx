@@ -63,12 +63,11 @@ export function SubjectModelCard({ kind = "subject", status, phase, error, licen
         <dt>{t("aimodels.whatItDoes")}</dt><dd>{t(`aimodels.${kind}.does`)}</dd>
         <dt>{t("aimodels.usedFor")}</dt><dd>{t(`aimodels.${kind}.usedFor`)}</dd>
         <dt>{t("aimodels.whatHappens")}</dt><dd className="quiet">{t(`aimodels.${kind}.photos`)}</dd>
+        {license && <><dt>{t("aimodels.consent.license")}</dt>
+          <dd>{KINDS[kind].licence} <button type="button" className="pack-link" onClick={readLicense} aria-expanded={text != null}>{t("aimodels.consent.readLicense")}</button>
+            {failed && <span className="pack-bad"> {t("aimodels.consent.licenseFailed")}</span>}
+            {text != null && <pre className="pack-license" tabIndex={0}>{text}</pre>}</dd></>}
       </dl>
-      {license && <div className="pack-dl">
-        <button type="button" className="pack-link" onClick={readLicense} aria-expanded={text != null}>{t("aimodels.consent.readLicense")}</button>
-        {failed && <span className="pack-bad"> {t("aimodels.consent.licenseFailed")}</span>}
-        {text != null && <pre className="pack-license" tabIndex={0}>{text}</pre>}
-      </div>}
       <div className="pack-slot" data-tone={error ? "bad" : "plain"}>
         <div className="pack-msg" role={error ? "alert" : undefined}><span className="pack-msg-text">{message}</span><span className="pack-msg-right" /></div>
         <div className="pack-bar" aria-hidden="true"><i style={{ width: "0%" }} /></div>
