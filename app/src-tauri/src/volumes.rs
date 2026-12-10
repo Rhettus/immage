@@ -294,7 +294,7 @@ pub fn cached_offline(path: &Path) -> bool {
 
 // the server in a mount's source: //user@nas.local/Pictures, nas:/export,
 // \\nas\share
-fn host_of(source: &str) -> Option<String> {
+pub(crate) fn host_of(source: &str) -> Option<String> {
     let s = source.replace('\\', "/");
     let host = if let Some(rest) = s.strip_prefix("//") {
         let h = rest.split('/').next()?;
@@ -383,7 +383,7 @@ fn probe(path: &Path) -> Option<Volume> {
 
 // /proc/self/mounts' fields escape spaces and the like as octal: \040
 #[cfg(any(target_os = "linux", test))]
-fn unescape(s: &str) -> String {
+pub(crate) fn unescape(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -414,8 +414,17 @@ fn mount_of(table: &str, path: &Path) -> Option<(String, String, String)> {
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn is_network_fs(fs: &str) -> bool {
-    matches!(fs, "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "fuse.sshfs" | "sshfs" | "davfs" | "fuse.rclone" | "9p")
+pub(crate) fn is_network_fs(fs: &str) -> bool {
+    // pooling and cluster file systems count too: any of them may be slow or
+    // away. an autofs entry says nothing of what is behind it, so it is
+    // treated as a network too (from_table) until something is mounted there
+    matches!(
+        fs,
+        "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "fuse.sshfs" | "sshfs" | "davfs" | "fuse.rclone" | "9p"
+            | "fuse.gvfsd-fuse" | "fuse.mergerfs" | "ceph" | "fuse.ceph" | "glusterfs" | "fuse.glusterfs"
+            | "lustre" | "afs" | "fuse.davfs" | "fuse.davfs2" | "fuse.s3fs" | "fuse.gcsfuse" | "fuse.smbnetfs"
+            | "fuse.cryfs" | "fuse.encfs"
+    ) || fs.starts_with("fuse.rclone") || fs.starts_with("nfs") || fs.starts_with("ceph")
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -486,6 +495,50 @@ fn probe(path: &Path) -> Option<Volume> {
     let name = if unc { drive.rsplit('\\').next().unwrap_or(&drive).to_string() }
                else if label.is_empty() { drive.clone() } else { format!("{label} ({drive})") };
     Some(Volume { path: String::new(), mount: mount.clone(), name, host: if unc { host_of(&mount) } else { None }, network, online: true })
+}
+
+/// The mount table read once, to judge many paths without touching any of them. Used by the background
+/// analyses to keep off network shares: a path on one, or one under /mnt or /media whose file system the
+/// table does not tell, counts as a network path. Symlinks are not followed (that would stat the target).
+pub struct MountSnapshot {
+    table: Option<String>,
+}
+impl MountSnapshot {
+    pub fn take() -> Self {
+        #[cfg(target_os = "linux")]
+        {
+            MountSnapshot { table: std::fs::read_to_string("/proc/self/mounts").ok() }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            MountSnapshot { table: None }
+        }
+    }
+    #[cfg(test)]
+    pub fn from_table(table: &str) -> Self {
+        MountSnapshot { table: Some(table.to_string()) }
+    }
+    pub fn is_network(&self, path: &Path) -> bool {
+        #[cfg(any(target_os = "linux", test))]
+        if cfg!(any(target_os = "linux", test)) {
+            // an unreadable table cannot clear a path: it counts as a network one
+            return self.table.as_deref().is_none_or(|t| refusal_from(Some(t), path).is_some());
+        }
+        on_network(path)
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn refusal_from(table: Option<&str>, path: &Path) -> Option<String> {
+    match table.and_then(|t| mount_of(t, path)) {
+        Some((source, mount, fs)) if is_network_fs(&fs) || fs == "autofs" => Some(format!(
+            "{} is on a network share ({source} at {mount}, type {fs})", path.display())),
+        Some(_) => None,
+        None if path.starts_with("/mnt") || path.starts_with("/media") => Some(format!(
+            "{} is under /mnt or /media and its file system could not be determined; it may be a network share",
+            path.display())),
+        None => None,
+    }
 }
 
 #[cfg(test)]

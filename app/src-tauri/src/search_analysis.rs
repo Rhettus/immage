@@ -72,7 +72,7 @@ impl Progress {
         changed
     }
 }
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
@@ -88,6 +88,8 @@ const AVAILABILITY_PAGE: u32 = 64;
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub struct AnalysisProgress {
     pub installed: bool,
+    /// The analysis switch is on; nothing is analysed while it is off (Smart search has no switch: always on).
+    pub enabled: bool,
     pub pending: Option<u32>,
     pub running: u32,
     pub active: bool,
@@ -133,6 +135,7 @@ impl Control {
         let pending = p.pending.load(Ordering::Acquire);
         AnalysisProgress {
             installed: p.installed.load(Ordering::Acquire),
+            enabled: true,
             pending: u32::try_from(pending).ok(),
             running,
             active: running > 0 || (last != 0 && now.saturating_sub(last) < ACTIVE_FOR_MS),
@@ -273,7 +276,7 @@ pub fn start(
 // the engine's import, which every photo open also takes, is held while the
 // file is read; an open cannot cut that read short, so it is not started
 // while the user is working. one already under way still delays an open
-const SHARE_QUIET: Duration = Duration::from_secs(120);
+pub(crate) const SHARE_QUIET: Duration = Duration::from_secs(120);
 // every photo, local or shared, also waits for this long without photo work.
 // an analysis render holds one of the engine's thumbnail threads for ~0.4 s,
 // so while the queue ran during browsing a lightbox preview took 175-708 ms
@@ -715,12 +718,12 @@ fn count_backlog_without(
     }
 }
 
-fn library_selection(runtime: &Path) -> serde_json::Value {
+pub(crate) fn library_selection(runtime: &Path) -> serde_json::Value {
     crate::settings::read_key(runtime, "immage.library")
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
-fn selected(path: &Path, config: &serde_json::Value) -> bool {
+pub(crate) fn selected(path: &Path, config: &serde_json::Value) -> bool {
     let within = |key: &str| {
         config[key]
             .as_array()
