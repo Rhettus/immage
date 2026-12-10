@@ -20,10 +20,10 @@ Improvements
 - **Tethering:** Live view can be rotated in quarter turns and flipped, and a
   library photo can be laid over it with adjustable opacity, a blend mode
   and a draggable split line, to line up a framing or a repeat shot.
-- **Tethering:** A More settings section under the Camera tiles lists
-  further camera settings (bracketing, focus, image, white balance and
-  flash), each with the values the camera offers. Most values are named (On and
-  Off, bracketing frames and steps, aspect ratios, flash power and so on); a
+- **Tethering:** A row of icons under the Camera tiles opens further camera
+  settings in pop-up lists (bracketing, shooting, focus, image, white balance
+  and flash), each with the values the camera offers. Most values are named (On
+  and Off, bracketing frames and steps, aspect ratios, flash power and so on); a
   few still show the camera's own numbers.
 
 Bug fixes

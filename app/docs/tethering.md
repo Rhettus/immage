@@ -29,11 +29,14 @@ The **Tethering** panel has these parts, from top to bottom:
   Res, AF mode (`S-AF`, `C-AF`, `MF`, etc.), Drive mode (Single, Silent,
   Sequential, Self-timer, etc.), and Metering (`ESP`, Center, Spot, etc.) are a
   grid of tiles with icons. Click a tile to choose a value. Below the grid,
-  **More settings** opens a list of further camera settings in five groups:
-  drive and bracketing, focus, image, white balance and flash. Each has a menu
-  of the values the camera offers. Most values are shown by name (On and Off, bracketing
-  frames and steps, aspect ratios, flash power and so on); a few still show the
-  camera's own numbers. **Image quality** is shown but cannot be changed,
+  a row of icons, one per group of further camera settings: **Bracketing**,
+  **Shooting**, **Focus**, **Image**, **White balance** and **Flash** (a group
+  the camera does not offer is left out). Each icon opens a pop-up list of that
+  group's settings, each with a menu of the values the camera offers; a dot on
+  the icon shows that bracketing or subject detection is on. Most values are
+  shown by name (On and Off, bracketing frames and steps, aspect ratios, flash
+  power and so on); a few still show the camera's own numbers. **Image
+  quality** is shown but cannot be changed,
   because tethering needs a quality that includes RAW. The live view
   controls are grouped under **Live view**.
 - At the bottom, **Start live view** (or **Stop live view**), with a large
