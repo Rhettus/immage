@@ -126,9 +126,11 @@ fn read_setting(camera: &mut Camera, property: OmExposureProperty) -> Option<OmE
 const NOT_SUPPORTED: u16 = 0x200a;
 /// The Olympus shutter speed, `numerator << 16 | denominator` seconds.
 const VENDOR_SHUTTER: u16 = 0xd01c;
-/// The Olympus ISO on older bodies (libgphoto2's 0xD007). The OM-1 Mark II
-/// does not list it, so its ISO property is found by `find_vendor_iso`.
-const VENDOR_ISO: u16 = 0xd007;
+/// The Olympus ISO: libgphoto2's 0xD007 on older bodies, 0xD1C0 on the
+/// OM-1 Mark II (it reads the camera's ISO and offers 31 choices to
+/// 0x500F's 25; 0xD1C1 and 0xD1C2 beside it read 6400 and 200). Any other
+/// body's is found by `find_vendor_iso`.
+const VENDOR_ISO: [u16; 2] = [0xd007, 0xd1c0];
 /// The ISO property found on this camera: None until searched, then
 /// Some(None) when nothing matched. Held only to read or store, never
 /// across camera I/O.
@@ -140,12 +142,12 @@ const KNOWN_VENDOR: [u16; 13] = [
 ];
 
 /// Whether `candidate` is the vendor twin of the standard ISO setting:
-/// writable, at the same value, offering every numeric ISO it offers.
+/// at the same value, offering most of the numeric ISOs it offers (the
+/// vendor list may add extended ISOs or code Auto differently).
 pub(super) fn iso_twin(standard: &OmExposureValue, candidate: &OmExposureValue) -> bool {
     let numeric: Vec<u32> = standard.choices.iter().copied().filter(|&v| v < 0xfff0).collect();
-    candidate.current == standard.current
-        && numeric.len() >= 3
-        && numeric.iter().all(|v| candidate.choices.contains(v))
+    let shared = numeric.iter().filter(|v| candidate.choices.contains(v)).count();
+    candidate.current == standard.current && numeric.len() >= 3 && shared * 5 >= numeric.len() * 4
 }
 
 /// Searches the camera's vendor properties for its ISO, once per run of the app.
@@ -227,8 +229,16 @@ pub(super) fn vendor_choice(property: OmExposureProperty, value: u32, choices: &
 fn write_vendor(camera: &mut Camera, property: OmExposureProperty, value: u32) -> Option<(u16, u32)> {
     let code = match property {
         OmExposureProperty::Shutter => VENDOR_SHUTTER,
-        OmExposureProperty::Iso if vendor_setting(camera, VENDOR_ISO).is_some() => VENDOR_ISO,
-        OmExposureProperty::Iso => find_vendor_iso(camera)?,
+        OmExposureProperty::Iso => {
+            let standard = read_setting(camera, OmExposureProperty::Iso)?;
+            let known = VENDOR_ISO.into_iter().find(|&code| {
+                vendor_setting(camera, code).is_some_and(|(_, setting)| setting.current == standard.current)
+            });
+            match known {
+                Some(code) => code,
+                None => find_vendor_iso(camera)?,
+            }
+        }
         _ => return None,
     };
     let Some((data, setting)) = vendor_setting(camera, code) else {
@@ -243,7 +253,10 @@ fn write_vendor(camera: &mut Camera, property: OmExposureProperty, value: u32) -
         data.len()
     ));
     let Some(choice) = vendor_choice(property, value, &setting.choices) else {
-        super::trace::note(&format!("[exposure] vendor {code:04x}: no choice for {value}"));
+        super::trace::note(&format!(
+            "[exposure] vendor {code:04x}: no choice for {value} among {:?}",
+            setting.choices
+        ));
         return None;
     };
     let datatype = u16::from_le_bytes([data[2], data[3]]);
