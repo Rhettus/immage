@@ -112,6 +112,32 @@ The two-job limit is useful on machines with 8 GB of RAM. An AppImage built
 on Arch requires a sufficiently recent host glibc; it does not establish
 the Ubuntu 22.04 compatibility baseline of the release builds.
 
+## Engine changes and release builds
+
+A development build (`npm run tauri dev`) runs the engine in
+`build/bin/darktable-engine`, so `cmake --build build` is enough to try an
+engine change there. A release build (`npx tauri build --no-bundle` in `app/`,
+or a bundle) runs the copy in `app/src-tauri/resources/darktable/` instead,
+and keeps running the old engine until that copy is refreshed. After an engine
+change, before trying or handing over a release build:
+
+1. Copy the new `build/bin/darktable-engine` over
+   `app/src-tauri/resources/darktable/bin/darktable-engine` and `strip` it.
+2. Quit any running Immage: the build cannot replace a binary in use.
+3. Rebuild: `cd app && npx tauri build --no-bundle`.
+4. Check that the result has the change, for example with
+   `strings app/src-tauri/target/release/darktable/bin/darktable-engine | grep -c <a new command name>`.
+
+A fresh checkout or worktree may have only `bin/` under
+`resources/darktable/`; the app then shows "could not load pixels" because
+rawspeed's camera list and darktable's `lib/` and `share/` are missing. Install
+the engine with `cmake --install build --prefix build/install`, then run
+`python3 -I app/scripts/bundle_engine.py`, which copies it into the resources
+and makes it self-contained.
+
+On Linux, do not open Web Inspector in the development app: WebKitGTK's web
+process aborts.
+
 ## Printing
 
 The Print panel needs darktable's print support, which `scripts/build.sh`

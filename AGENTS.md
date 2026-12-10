@@ -20,6 +20,9 @@ Follow the format of previous releases:
 - Leave a blank line before each section's bullet list, use contiguous bullets
   without blank lines between entries, and wrap continuation lines with two
   spaces of indentation.
+- Release notes and the user guide in `app/docs/` are read by end users: say
+  what they see and can do, without internals (event names, thresholds, data
+  structures, mechanisms). Technical detail belongs in `app/docs/dev/`.
 - Write concise descriptions of what changes for the user. Group related commits
   into one entry where useful; release notes do not need one bullet per commit.
 - Commit the release notes in the same commit as the change they describe, not
@@ -33,6 +36,21 @@ Whenever adding or changing a feature, update the user guide in `app/docs/`
 as part of the same change. Describe the final behavior, settings and
 interactions for users, and revise outdated related guides and the project README.
 Documentation updates are required alongside the release notes.
+
+Developer documentation in `app/docs/dev/` is updated in the same change too:
+
+- A new source file gets its line in `code-map.md` and its entry in
+  `architecture.md`; a renamed, moved or removed file is updated in both.
+- A new feature, process, store or data path gets its place in the dev docs:
+  a section in `architecture.md`, or its own design page linked from
+  `README.md` and the code map when it is large.
+- When a change alters what a diagram in `app/docs/dev/diagrams/` shows (a
+  block, a data path, a command or a storage location), edit its spec in
+  `build_diagrams.py` and rerun
+  `python3 -I app/docs/dev/diagrams/build_diagrams.py` in the same change;
+  edits made only in an `.excalidraw` file are lost on the next run.
+- Before committing a feature, check that every new file is named in
+  `code-map.md` and `architecture.md`.
 
 Keep agent implementation notes, status, verification run notes and handoffs in
 the gitignored `notes/` directory. Do not add these to `app/docs/`; that directory
@@ -54,6 +72,30 @@ text must be translated in the same commit:
   CSS properties (`inset-inline-*`, `margin-inline-*`) so right-to-left can mirror.
 - Run `node --test verify/locales.test.mjs` before committing. When briefing an
   agent on a feature, include this rule in its brief.
+
+# darktable rendering
+
+Immage renders exactly as its pinned darktable revision does, including
+upstream migrations, legacy paths, quirks and bugs. Do not patch upstream
+darktable bugs in `patches/darktable-engine.patch` or the submodule; they are
+inherited until a pin move brings the fix. Workarounds in Immage's own engine
+code are fine. Read the rendering policy in `app/docs/dev/darktable-pin.md`
+before moving the pin or changing how a module renders.
+
+# External APIs
+
+Before designing or changing code that depends on an external service's API
+(Immich, morfPhoto and others), read that API's spec and confirm the fields,
+filters and endpoints you rely on exist in the oldest version Immage supports.
+Prefer a server-side filter or field to working around its absence in the
+client.
+
+# Performance claims
+
+Claim a performance change only from matching native runs: the same build
+settings, photos and machine before and after, measured on bare metal with its
+GPU. Timings from a virtual machine or a machine without a GPU are not evidence
+for or against a change.
 
 # Threads and blocking
 

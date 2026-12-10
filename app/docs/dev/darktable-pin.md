@@ -92,6 +92,12 @@ deviations; follow intentional upstream changes. Do not add a historical rendere
 or import policy solely to reproduce the previous pin. Any exception requires a
 demonstrated integration regression and an explicit decision.
 
+Upstream bugs are inherited, not patched. Do not fix a darktable bug in
+[patches/darktable-engine.patch](../../../patches/darktable-engine.patch) or in
+the submodule: Immage gets the fix when a pin move brings it. Report it upstream,
+and handle the Immage side (a workaround in Immage's own engine code, a known
+entry in a test, a note in the docs) instead.
+
 Inspect upstream GUI changes alongside parameter declarations, defaults and
 conversions. Update exposed controls' mappings, ranges, choices and visibility
 where needed. A new upstream module does not automatically require an Immage UI.
