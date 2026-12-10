@@ -790,7 +790,9 @@ export default function App() {
   const [cullingExpanded, setCullingExpanded] = useState(false);
   const [findPanelExpanded, setFindPanelExpanded] = useState(true);
   // the Auto Cull review card between Culling and Find
-  const [cullCardExpanded, setCullCardExpanded] = useState(true);
+  // (shown only with a plan; in focus mode it starts folded, so a plan that
+  // appears does not open beside Find)
+  const [cullCardExpanded, setCullCardExpanded] = useState(() => !focusMode);
   // Culling, the Auto Cull review card and Find share the column: Focus mode keeps one open, and Alt does
   // the reverse, as the editing panels do
   const toggleLibraryPanel = (panel: "culling" | "cullCard" | "find", alt: boolean) => {
@@ -3778,19 +3780,30 @@ export default function App() {
   const patchImage = (imgid: number, fields: Partial<ImageEntry>) => patchImages(new Map([[imgid, fields]]));
 
   // the Library panel's cards, each as it was left
-  const [leftOpen, setLeftOpen] = useState(() => new Set(LEFT_CARDS.filter((id) => {
-    const defaultOpen = id === "folders" || id === "savedFilters";
-    try {
-      const v = settings.get(`immage.${id}.open`);
-      return defaultOpen ? v !== "0" : v === "1";
-    } catch { return defaultOpen; }
-  })));
+  const [leftOpen, setLeftOpen] = useState(() => {
+    const open = LEFT_CARDS.filter((id) => {
+      const defaultOpen = id === "folders" || id === "savedFilters";
+      try {
+        const v = settings.get(`immage.${id}.open`);
+        return defaultOpen ? v !== "0" : v === "1";
+      } catch { return defaultOpen; }
+    });
+    // focus mode keeps one card open: Folders when it was, else the first
+    if (focusMode && open.length > 1) return new Set([open.includes("folders") ? "folders" : open[0]]);
+    return new Set(open);
+  });
   // focus mode and ⌥ as for the right panel's panels (togglePanel)
   const toggleLeft = (id: LeftCard, alt = false) => setLeftOpen((old) => {
     const solo = focusMode ? !alt && !old.has(id) : alt;
     let next: Set<LeftCard>;
     if (solo) next = new Set(old.has(id) && old.size === 1 ? [] : [id]);
     else { next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); }
+    try { for (const c of LEFT_CARDS) settings.set(`immage.${c}.open`, next.has(c) ? "1" : "0"); } catch { /* not kept */ }
+    return next;
+  });
+  // opens a card the app chose (not a click on its title): alone in focus mode
+  const showLeftCard = (id: LeftCard) => setLeftOpen((old) => {
+    const next = focusMode ? new Set<LeftCard>([id]) : new Set([...old, id]);
     try { for (const c of LEFT_CARDS) settings.set(`immage.${c}.open`, next.has(c) ? "1" : "0"); } catch { /* not kept */ }
     return next;
   });
@@ -4311,8 +4324,7 @@ export default function App() {
     const dir = parentDir(path);
     window.clearTimeout(immichTimer.current);
     addPathToLibrary(dir);
-    setLeftOpen((old) => new Set([...old, "folders"]));
-    try { settings.set("immage.folders.open", "1"); } catch { /* not kept */ }
+    showLeftCard("folders");
     setLayout((old) => ({ ...old, left: true }));
     setGrid(true);
     void showFolder(dir);
@@ -4329,8 +4341,7 @@ export default function App() {
       setFoldedVolumes(next);
       saveLibrary({ foldedVolumes: [...next] });
     }
-    setLeftOpen((old) => new Set([...old, "folders"]));
-    try { settings.set("immage.folders.open", "1"); } catch { /* not kept */ }
+    showLeftCard("folders");
     setLayout((old) => ({ ...old, left: true }));
     setFolderRevealKey((k) => k + 1);
     filterRef.current = NO_FILTER;
@@ -8516,7 +8527,7 @@ export default function App() {
       try {
         const earlier = restorable(await commands.cullSessions(), dir);
         const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
-        if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) { showPlan(plan); setCullCardExpanded(true); }
+        if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) { showPlan(plan); setCullCardExpanded(!focusMode); }
       } catch { /* no earlier cull to show */ }
     })();
   }, [folder, grid, cullingExpanded]);

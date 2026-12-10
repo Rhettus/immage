@@ -1476,8 +1476,12 @@ Click a card title or its chevron to expand or collapse it. Click the **Culling 
 Expanding the Culling card keeps the grid and current photo selection active.
 With **Focus mode** on, expanding one card collapses the others, including
 the Culling review card between Culling and Find. Alt-click a card title to
-keep the others expanded. With Focus mode off, cards open and close on their
-own, and Alt-click leaves only the clicked one open. [Auto Cull](#auto-cull) is below.
+keep the others expanded. Focus mode holds when Immage opens a card for you
+too: the Library starts with one card open on each side, and **Show in
+Library** opens Folders alone. When a cull from before comes back as you open
+the Culling card, its review card appears folded below. With Focus mode off,
+cards open and close on their own, and Alt-click leaves only the clicked one
+open. [Auto Cull](#auto-cull) is below.
 
 Press **K** in the grid to keyword selected photos, or the photo under the
 pointer when nothing is selected. Shared keywords can be removed from every

@@ -25,6 +25,9 @@ Bug fixes
   in your language, and the Export button says "Export 1 image" for one photo.
 - **Tethering:** Shutter speed and ISO changes now take effect on an OM-1
   Mark II connected by USB; before, the camera kept its old values.
+- With panel focus on, the Library opens with one card on each side instead
+  of two, and Show in Library, or a cull brought back with the Culling card,
+  no longer opens a card beside the one you are using.
 - **Tethering:** The Session, Camera and Film cards keep to one open card when
   panel focus is on, and starting or resuming a session folds the Session card
   and opens the Camera card.
