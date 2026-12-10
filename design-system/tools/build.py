@@ -1136,6 +1136,52 @@ C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip,
 C.append(comp('c-banner','Organism','Update banner and tour card','Non-blocking corner notice; onboarding spotlight card.',[('Source','UpdateBanner.tsx, Tour.tsx; styles.css:1078, 1833-1847')],
  [ex('Seven-step tour',tour(),'stack'), ex('Update banner (inferred)','<div class="update-banner"><b>Immage 0.50.0 is available</b><p class="note-plain">Restart to update; the current photo is saved first.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Later</button><button class="btn small on">Update</button></div></div>',dcls='')],
  'Let the user dismiss and come back later.','Interrupt an edit with a modal update prompt.',seen='inferred from source'))
+
+OM_SLIDERS = outline('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>')
+OM_CAMERA = outline('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')
+OM_STOP = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>'
+OM_BADGE = '<span class="om-shutter-badge" aria-hidden="true"></span>'
+def om_shutter(run, badge=''):
+    return ('<div class="om-shutter-pill"><span class="om-opt-box"><button type="button" class="btn om-opt-button" aria-label="Capture options">'+OM_SLIDERS+badge+'</button></span>'
+        + f'<button type="button" class="om-take-photo{" om-stop-run" if run else ""}" aria-label="{"Stop" if run else "Take photo"}">{OM_STOP if run else OM_CAMERA}</button></div>')
+def om_seg(labels, i):
+    return '<div class="segmented small" role="group">'+''.join(f'<button type="button" class="{"active" if k==i else ""}" aria-pressed="{str(k==i).lower()}">{l}</button>' for k,l in enumerate(labels))+'</div>'
+OM_OPTS = ('<div class="context-menu om-opt-menu" role="dialog" aria-label="Capture options">'
+    '<div class="om-opt-row"><span class="om-opt-label">Self-timer</span>'+om_seg(['Off','2 s','10 s'],1)+'</div>'
+    '<div class="om-opt-row"><span class="om-opt-label">Shots</span><input class="field" style="inline-size:72px;text-align:end" value="3" aria-label="Shots"></div>'
+    '<div class="om-opt-row"><span class="om-opt-label">Interval (s)</span><input class="field" style="inline-size:72px;text-align:end" value="5" aria-label="Interval"></div>'
+    '<div class="om-opt-row"><span class="om-opt-label">Bracketing</span>'+om_seg(['Off','3','5'],0)+'</div></div>')
+OM_MORE = ('<div class="om-more-row-icons"><button type="button" class="btn om-more-button on" aria-label="Image quality">'+OM_SLIDERS+OM_BADGE+'</button>'
+    '<button type="button" class="btn om-more-button" aria-label="Focus">'+OM_CAMERA+'</button></div>'
+    '<div class="context-menu om-opt-menu om-more-menu" role="dialog" aria-label="Image quality"><div class="om-more-heading">Image quality</div>'
+    '<fieldset class="om-more-group"><label class="om-more-row"><span class="om-more-name">Quality</span><select class="select" aria-label="Quality"><option>RAW + JPEG</option></select></label>'
+    '<label class="om-more-row"><span class="om-more-name">White balance</span><select class="select" aria-label="White balance"><option>Auto</option></select></label></fieldset>'
+    '<div class="om-more-note">Changes apply to the camera at once.</div></div>')
+def om_tools(on_layers=False, on_grid=False):
+    return ('<div class="om-live-group" role="group" aria-label="Live view"><div class="om-live-caption" aria-hidden="true">Live view</div><div class="om-live-tools">'
+    '<button type="button" class="tool" aria-label="Rotate view">'+outline('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>')+'</button>'
+    '<button type="button" class="tool" aria-label="Flip view" aria-pressed="false">'+outline('<path d="M12 3v18M8 7 3 17h5zM16 7l5 10h-5z"/>')+'</button>'
+    f'<button type="button" class="tool{" on" if on_layers else ""}" aria-label="Overlay" aria-pressed="{str(on_layers).lower()}">'+outline('<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/>')+'</button>'
+    f'<button type="button" class="tool{" on" if on_grid else ""}" aria-label="Grid" aria-pressed="{str(on_grid).lower()}">'+outline('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>')+'</button>'
+    '</div></div>')
+OM_OVER = ('<div class="om-live-overlay-controls"><label class="om-overlay-row"><span>Opacity</span><input type="range" min="0" max="100" value="50"><output>50%</output></label>'
+    '<label class="om-overlay-row"><span>Blend</span><select class="select"><option>Normal</option><option>Difference</option></select></label>'
+    '<label class="om-overlay-split"><input type="checkbox" checked><span>Split view</span></label></div>')
+OM_VIEW = ('<div class="om-live-view"><div class="photo-fake dusk" style="position:absolute;inset:0"></div>'
+    '<svg class="om-live-grid" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true"><line x1="100" y1="0" x2="100" y2="200"/><line x1="200" y1="0" x2="200" y2="200"/><line x1="0" y1="67" x2="300" y2="67"/><line x1="0" y1="133" x2="300" y2="133"/></svg>'
+    '<div class="om-live-split" role="slider" tabindex="0" aria-label="Split position"><span></span></div></div>')
+C.append(comp('c-tethering','Molecule → Organism','Tethering controls','Shutter pill with capture options, camera settings groups, and live view tools in the Camera card.',
+ [('Capture options','<code>.om-opt-button</code> (48px round, beside the shutter) opens a <code>.context-menu.om-opt-menu</code> popover via <code>useCardMenu</code>: <code>.om-opt-row</code> label + segmented (self-timer, bracketing) or <code>NumberField</code> (shots, interval). Dot badge <code>.om-shutter-badge</code> (accent) when a sequence is set. While a sequence runs the shutter shows <code>.om-stop-run</code> with a square icon and acts as Stop.'),
+  ('Status lines','<code>.om-session-frames</code> (frame count) and <code>.om-run-status</code> (one line, <code>flex: none</code>) sit above <code>.om-shutter-pill</code>.'),
+  ('More settings','<code>.om-more-row-icons</code> of round 40px <code>.om-more-button</code> group icons; each opens an <code>.om-more-menu</code> popover of <code>.om-more-row</code> (label + select) rows in a <code>fieldset</code>, plus <code>.om-more-note</code>. The <code>.om-shutter-badge</code> dot marks a group that is on.'),
+  ('Live view tools','<code>.om-live-group</code> with <code>.om-live-tools</code>: <code>.tool</code> buttons for rotate, flip, overlay (Layers) and grid; <code>.on</code> + <code>aria-pressed</code> when active. Overlay adds <code>.om-live-overlay-controls</code> (opacity slider, blend select, split checkbox) and a draggable <code>.om-live-split</code> handle in the view. Grid draws <code>.om-live-grid</code>: white 0.7-opacity non-scaling lines with a dark drop-shadow, and a grid type select.'),
+  ('Source','CaptureOptions.tsx (<code>CaptureOptionsButton</code>), ShutterButton.tsx, MoreSettings.tsx (<code>GroupButton</code>), OmPreview.tsx (<code>om-live-tools</code>, <code>IconButton</code>), LiveOverlay.tsx (<code>OverlayControls</code>), LiveGrid.tsx, liveViewTransform.ts; styles.css <code>.om-*</code> blocks')],
+ [ex('Shutter pill: idle, sequence set, running',
+     '<div class="om-run-status" role="status">Shot 2 of 3</div><div class="om-session-frames">12 frames this session</div>'+om_shutter(False)+om_shutter(False,OM_BADGE)+om_shutter(True),'stack','on-panel'),
+  ex('Capture options popover (production)',OM_OPTS,'stack','on-panel'),
+  ex('More settings: group icons and popover (production)',OM_MORE,'stack','on-panel'),
+  ex('Live view tools, overlay on, with grid and split handle (production)',om_tools(True,True)+OM_OVER+OM_VIEW,'stack','on-panel')],
+ 'Keep options in one popover beside the shutter; show state with the dot badge, not extra rows.','Add a second control row under the shutter or let the status line wrap.',seen='source (production)'))
 def check(label, checked=False):
     return f'<label class="row check"><input type="checkbox"{" checked" if checked else ""}> {label}</label>'
 
@@ -1556,7 +1602,7 @@ cl = '<ol class="ds-cleanup">' + ''.join(
     f'<dt>Proposed change</dt><dd>{change}</dd><dt>Touches</dt><dd>{touches}</dd></dl></li>'
     for title, problem, change, touches in CL
 ) + '</ol>'
-TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
+TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('c-tethering','Tethering controls'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
 TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
 TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
 TOC.insert(TOC.index(('patterns','Patterns')), ('c-captured-dialogs','Captured dialogs'))
