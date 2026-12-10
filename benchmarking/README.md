@@ -180,7 +180,8 @@ Windows and Linux followed unmeasured. darktable itself takes CoreML on
 macOS and DirectML on Windows (`_auto_candidates` in its
 `src/ai/backend_common.c`); on Linux both ship the CPU-only ONNX Runtime,
 so a GPU there needs one with CUDA or MIGraphX given to darktable's
-`plugins/ai/ort_library_path`. `aibench.py` measures whether a change pays:
+`plugins/ai/ort_library_path` (`aibench.py --ort-library DIR` passes one, with
+its folder on `LD_LIBRARY_PATH`). `aibench.py` measures whether a change pays:
 
 ```bash
 python3 -I benchmarking/aibench.py --photo some.raw              # CPU, auto, each GPU provider

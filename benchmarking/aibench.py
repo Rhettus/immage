@@ -25,6 +25,7 @@ cosine. Which provider darktable really attached is read from the engine's
 
     python3 -I benchmarking/aibench.py --photo some.raw [--full-denoise]
         [--engine PATH] [--models DIR] [--clip DIR] [--providers CPU,auto]
+        [--ort-library DIR]
         [--runs 5] [--out FILE] [--keep]
     python3 -I benchmarking/aibench.py --report a.json b.json ...
 
@@ -104,6 +105,13 @@ def find_clip():
 
 # ---------------------------------------------------------------- the engine
 
+# a GPU build of ONNX Runtime given with --ort-library (Linux: the bundled
+# one is the CPU build): the engine checks a provider's entry point in the
+# libonnxruntime.so the loader finds by name (device_ort_exports), darktable
+# loads the one its setting names
+ORT_LIBRARY = None
+
+
 class Engine:
     def __init__(self, binary, models, work, provider, timeout):
         self.timeout = timeout
@@ -114,6 +122,10 @@ class Engine:
                 "--configdir", str(work / "config"), "--cachedir", str(work / "cache"),
                 "--conf", "opencl=false", "-d", "ai"]
         env = os.environ | {"IMMAGE_AI_PROVIDER": provider}
+        if ORT_LIBRARY:
+            args += ["--conf", f"plugins/ai/ort_library_path={ORT_LIBRARY}"]
+            env["LD_LIBRARY_PATH"] = os.pathsep.join(
+                p for p in (str(ORT_LIBRARY.parent), os.environ.get("LD_LIBRARY_PATH")) if p)
         if sys.platform.startswith("linux"):
             env["XDG_DATA_HOME"] = str(work / "data")
             env.setdefault("OMP_WAIT_POLICY", "passive")
@@ -524,6 +536,8 @@ def main():
     ap.add_argument("--full-denoise", action="store_true", help="also denoise the whole photo (minutes on a CPU)")
     ap.add_argument("--timeout", type=int, default=600, help="seconds one request may take")
     ap.add_argument("--out", type=Path, help="the JSON report; default: benchmarking/results/ai/<host>-<time>.json")
+    ap.add_argument("--ort-library", type=Path,
+                    help="Linux: a GPU build of ONNX Runtime 1.24 (its libonnxruntime.so, or its lib folder)")
     ap.add_argument("--keep", action="store_true", help="keep the work folder and the engines' logs")
     ap.add_argument("--report", nargs="+", type=Path, help="print reports as Markdown and stop")
     args = ap.parse_args()
@@ -539,6 +553,12 @@ def main():
     models = args.models or find_models()
     if not models or not models.is_dir():
         ap.error("no AI models folder found; install a model from the app or give --models")
+    global ORT_LIBRARY
+    if args.ort_library:
+        lib = args.ort_library / "libonnxruntime.so" if args.ort_library.is_dir() else args.ort_library
+        if not lib.is_file():
+            ap.error(f"--ort-library: no {lib}")
+        ORT_LIBRARY = lib.resolve().parent / lib.name
     clip_root = args.clip or find_clip()
     if clip_root and not (clip_root / "engine/config.json").is_file():
         ap.error("--clip: not a CLIP model folder (no engine/config.json)")
@@ -578,7 +598,8 @@ def main():
         rep = {"immage": "ai-bench", "at": time.strftime("%Y-%m-%d %H:%M:%S"),
                "machine": {"system": platform.system(), "release": platform.release(),
                            "machine": platform.machine(), "cpu": cpu_name()},
-               "engine": str(args.engine), "engine_version": version, "photo": args.photo.name, "offered": offered, "skipped": missing,
+               "engine": str(args.engine), "engine_version": version,
+               "ort_library": str(ORT_LIBRARY) if ORT_LIBRARY else None, "photo": args.photo.name, "offered": offered, "skipped": missing,
                "results": results}
         out = args.out or HERE / "results/ai" / f"{platform.node() or 'host'}-{time.strftime('%Y%m%d-%H%M%S')}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
