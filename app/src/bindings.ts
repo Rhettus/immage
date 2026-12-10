@@ -1179,6 +1179,7 @@ export type Lens = {
 
 export type LensMenu = {
 	auto: string,
+	profile: boolean,
 	pick: number,
 	lenses: Lens[],
 };

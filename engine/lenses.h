@@ -29,6 +29,11 @@ void lenses_match(const char *cam_maker, const char *cam_model, const char *name
 // module looks it up: the camera is known and a lens of that name fits it
 gboolean lenses_has_profile(const char *cam_maker, const char *cam_model, const char *name);
 
+// whether the lens module will find a profile to correct with: as
+// lenses_has_profile, and like the module a fixed-lens camera whose name
+// matches nothing tries again with no lens name (lens.cc, commit_params)
+gboolean lenses_corrects(const char *cam_maker, const char *cam_model, const char *name);
+
 // the lens whose lenses_hash() is `hash`, among all of them; its model is
 // copied to `model` and darktable's target geometry to `geom`
 gboolean lenses_find(unsigned hash, char *model, size_t size, int *geom);

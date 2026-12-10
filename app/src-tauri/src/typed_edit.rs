@@ -293,10 +293,12 @@ pub struct Lens {
 }
 
 // the lenses Lens Corrections can use, the one matched from EXIF (`auto`,
-// empty for none) and the index picked
+// empty for none), whether the database has a profile for it on this camera
+// (`profile`) and the index picked
 #[derive(Serialize, Deserialize, Type)]
 pub struct LensMenu {
     pub auto: String,
+    pub profile: bool,
     pub pick: i64,
     pub lenses: Vec<Lens>,
 }

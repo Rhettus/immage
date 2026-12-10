@@ -838,6 +838,7 @@
   "fields.lens.label": "Lente",
   "fields.lens.chosen": "Lente elegida",
   "fields.lens.autoNamed": "Auto: {name}",
+  "fields.lens.autoNoProfile": "Auto: {name} (sin perfil para esta cámara)",
   "fields.lens.auto": "Auto",
   "fields.lens.search": "Buscar lentes",
   "fields.lens.empty": "Ninguna lente coincide",

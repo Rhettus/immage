@@ -20,6 +20,11 @@ Bug fixes
   name is shortened (hover to see it in full), and the unit menus of Size
   and Offset move to a second line when there is no room. Thanks to
   @J-GMann (#123).
+- Lens Corrections always shows its Correction method, so you can see when a
+  photo without embedded correction data uses the Lensfun database. When
+  Lensfun has no profile for the lens on your camera (a lens it knows only
+  for other mounts), the Lens picker says so instead of naming the lens as
+  if it matched. Thanks to @cjoliprsf (#116).
 
 ## 0.50.1
 

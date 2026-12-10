@@ -2830,6 +2830,11 @@ gboolean session_lens_menu(JsonBuilder *b, char **err)
   g_strlcpy(matched, auto_lens, sizeof matched);
   lenses_match(img->exif_maker, img->exif_model, auto_lens, matched, sizeof matched);
   engine_add_string(b, "auto", matched);
+  // false when the lens module finds no profile for this camera and lens,
+  // so it corrects nothing: Lensfun may know the lens only for other mounts
+  const gboolean profile = lenses_corrects(img->exif_maker, img->exif_model, auto_lens);
+  json_builder_set_member_name(b, "profile");
+  json_builder_add_boolean_value(b, profile);
   double pick = 0.0;
   if(!session_read_field(mod, LENS_PICK, FALSE, &pick, err)) return FALSE;
   json_builder_set_member_name(b, "pick");
@@ -2840,7 +2845,8 @@ gboolean session_lens_menu(JsonBuilder *b, char **err)
   lenses_list(img->exif_maker, img->exif_model, _lens_menu_add, &m);
   // a lens kept from another camera's edit, or the matched one, is listed
   if(*lens && g_strcmp0(lens, auto_lens)) _lens_menu_add("", lens, &m);
-  if(*matched) _lens_menu_add("", matched, &m);
+  // a name that matched no lens for this camera is no lens to pick
+  if(*matched && profile) _lens_menu_add("", matched, &m);
   g_hash_table_destroy(m.seen);
   json_builder_end_array(b);
   return TRUE;

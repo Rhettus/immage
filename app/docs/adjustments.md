@@ -447,8 +447,11 @@ uses the same module.
   a lensfun database installed on the system is used instead (update it with
   `lensfun-update-data`). A camera or lens still missing from the database
   gets no correction.
-- **Correction method**: shown only for a photo whose file carries its own
-  correction data. When the lensfun database has a profile for the camera and
+- **Correction method**: always shown, so you can see which correction is
+  in use. For a photo whose file carries no correction data of its own it
+  reads **Lensfun database**, including when Preferences asks for Embedded
+  metadata and the photo falls back to the database. For a photo whose file
+  carries its own correction data: when the lensfun database has a profile for the camera and
   lens, a photo you have not corrected yet starts on **Lensfun database**, and
   enabling Lens Corrections uses it; darktable alone would use **Embedded
   metadata**. Choose **Embedded metadata** to use the file's correction
@@ -460,7 +463,9 @@ uses the same module.
   picking a lens switches the method to Lensfun. Reset returns to the
   preferred method.
 - **Lens**: **Auto** uses the lens matched from the photo's EXIF, shown
-  beside it. Open the drop-down to pick another from the lensfun lenses that
+  beside it. When the database knows that lens only for other mounts or
+  cameras, Auto says **no profile for this camera** and no profile
+  correction is applied. Open the drop-down to pick another from the lensfun lenses that
   fit the camera (all of them when the camera is not in the database). Type in
   the search box at its top to filter; every word you type must appear in
   the lens's maker or name, in any order, so `12-32` finds the Panasonic

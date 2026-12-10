@@ -838,6 +838,7 @@
   "fields.lens.label": "Obiettivo",
   "fields.lens.chosen": "Obiettivo scelto",
   "fields.lens.autoNamed": "Auto: {name}",
+  "fields.lens.autoNoProfile": "Auto: {name} (nessun profilo per questa fotocamera)",
   "fields.lens.auto": "Auto",
   "fields.lens.search": "Cerca obiettivi",
   "fields.lens.empty": "Nessun obiettivo corrispondente",

@@ -238,9 +238,7 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
   const toggleSection = (title: string) => setClosed(toggleClosedSection(`${p.id}/${title}`));
   const [advanced, toggleAdvanced] = useAdvanced(p.id);
   // Whites: Advanced is AgX's
-  // the lens method only where there is a choice: the photo carries embedded correction data, or it is not Lensfun
-  const shown = (c: Control) => choiceShows(c.id, values) && (c.id !== "whites_brilliance" || values.tm_mode === TM_AGX)
-    && (c.id !== "lens_method" || !!session?.lensEmbedded || (values.lens_method ?? 1) !== 1);
+  const shown = (c: Control) => choiceShows(c.id, values) && (c.id !== "whites_brilliance" || values.tm_mode === TM_AGX);
   const noToneMapper = !!session && (!session.toneMappable || values.tm_mode === TM_NONE);
   const advancedIds = p.sections.flatMap((sec) => sec.controls).filter((c) => isAdvancedControl(c.id) && shown(c)).map((c) => c.id);
   const [tab, setTab] = useState(0);
