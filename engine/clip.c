@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// CPU-only CLIP inference on its own serial worker. No editor session access.
+// CLIP inference on its own serial worker, on the CPU unless ai_provider
+// (ai.c) names another. No editor session access.
 #include "engine.h"
 #include "clip_contract.h"
 #include <sys/stat.h>
@@ -29,11 +30,11 @@ static dt_ai_context_t *_clip_load(const char *root, const gboolean vision, char
   {
     _clip_root = g_strdup(root);
     _clip_env = dt_ai_env_init(root);
-    if(_clip_env) dt_ai_env_set_provider(_clip_env, DT_AI_PROVIDER_CPU);
+    if(_clip_env) dt_ai_env_set_provider(_clip_env, dt_ai_provider_from_string(ai_provider));
   }
   if(_clip_env && !_clip_models[vision])
     _clip_models[vision] = dt_ai_load_model(_clip_env, "immage-clip",
-      vision ? "../onnx/vision_model.onnx" : "../onnx/text_model.onnx", DT_AI_PROVIDER_CPU);
+      vision ? "../onnx/vision_model.onnx" : "../onnx/text_model.onnx", dt_ai_env_get_provider(_clip_env));
   dt_ai_context_t *ctx = _clip_models[vision];
   g_mutex_unlock(&export_ai_load_lock);
   if(!ctx) *err = g_strdup("CPU CLIP model is unavailable; verify the optional model package");

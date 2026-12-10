@@ -617,6 +617,8 @@ void export_wait(void);
 uint8_t *ai_shown_rgb(const int size, const gboolean color, int *w, int *h, char **err);
 #ifdef HAVE_AI
 extern const char *ai_models_dir;
+extern const char *ai_provider;
+void ai_provider_init(void);
 extern GThreadPool *ai_pool;
 gpointer ai_idle_watch(gpointer data);
 void ai_run(gpointer data, gpointer user_data);

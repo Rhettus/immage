@@ -172,6 +172,39 @@ same moment would also stay on the CPU. Check the comparison itself without a
 GPU: `python3 -I verify/gpu-parity.py` (both passes on the CPU, identical
 frames); `--opencl` also compares the GPU where there is one.
 
+### AI on the GPU
+
+Every AI model in the app loads on the CPU (`ai_provider` in
+[engine/ai.c](../engine/ai.c)): CoreML's model compiles hung on macOS, and
+Windows and Linux followed unmeasured. darktable itself takes CoreML on
+macOS and DirectML on Windows (`_auto_candidates` in its
+`src/ai/backend_common.c`); on Linux both ship the CPU-only ONNX Runtime,
+so a GPU there needs one with CUDA or MIGraphX given to darktable's
+`plugins/ai/ort_library_path`. `aibench.py` measures whether a change pays:
+
+```bash
+python3 -I benchmarking/aibench.py --photo some.raw              # CPU, auto, each GPU provider
+python3 -I benchmarking/aibench.py --photo some.raw --full-denoise
+python3 -I benchmarking/aibench.py --report results/ai/*.json   # reports from several machines
+```
+
+It needs only Python 3 and the app installed (or `--engine`, `--models`,
+`--clip`), with the models installed from the app; missing ones are
+skipped. Each provider gets a fresh engine, with `IMMAGE_AI_PROVIDER` set
+(darktable's provider names, or `auto`; the engine's default stays the
+CPU), started twice on one cache folder: the second start shows what a
+later app start pays after a one-time compile. Times are wall time for the
+app's own requests: Select Subject, Sky and Depth as load and run, since
+the app unloads those models after each use; Select Object's first and
+next click; the Denoise preview's first and next; a whole Denoise with
+`--full-denoise`; CLIP's image and text embeddings. Results are compared
+with the CPU's (outline IoU, depth correlation, denoise PSNR, CLIP
+cosine), and the engine's `-d ai` log shows which provider darktable really
+attached, so a silent CPU fallback shows. Model files are read once before
+timing so the first provider does not pay for the disk. Peak memory is the
+engine process's, not the GPU's. Reports go to `results/ai/`. Timings count
+only on bare metal.
+
 ### Batch paste
 
 `node benchmarking/batch-paste-bench.mjs --tree <checkout>` times `runPaste`

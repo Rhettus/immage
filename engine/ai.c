@@ -84,6 +84,26 @@ uint8_t *ai_shown_rgb(const int size, const gboolean color, int *w, int *h, char
 // client, which sends them back as an "object" component of a mask, so the
 // model runs only on a click
 const char *ai_models_dir = NULL;
+
+// the execution provider every model here loads on: the CPU, unless
+// IMMAGE_AI_PROVIDER names another by darktable's name (auto, CoreML,
+// DirectML, CUDA, MIGraphX, OpenVINO) for benchmarking/aibench.py. set once
+// in main() before any thread starts, only read after
+const char *ai_provider = "CPU";
+
+void ai_provider_init(void)
+{
+  const char *asked = g_getenv("IMMAGE_AI_PROVIDER");
+  if(!asked || !asked[0]) return;
+  // darktable reads a name it does not know as auto
+  if(g_ascii_strcasecmp(asked, "auto") && dt_ai_provider_from_string(asked) == DT_AI_PROVIDER_AUTO)
+  {
+    fprintf(stderr, "[engine] IMMAGE_AI_PROVIDER '%s' is no provider; the models stay on the CPU\n", asked);
+    return;
+  }
+  ai_provider = asked;
+  fprintf(stderr, "[engine] AI models load on provider '%s'\n", ai_provider);
+}
 static dt_ai_environment_t *_ai_env = NULL;
 static dt_seg_context_t *_seg = NULL;
 // the photo encoded, NO_IMGID while none is
@@ -134,13 +154,13 @@ static struct { GBytes *rgb; int w, h, pw, ph; dt_imgid_t imgid; } _guide = { NU
 // _TRACE_SIZE: a cell of SAM's 256 decoder grid there is 8
 #define _SEG_SNAP 6.0f
 
-// the models run on the CPU: ONNX Runtime's CoreML provider compiles each
-// model for the Neural Engine on load, which took minutes for BiRefNet and
-// hung for good when two engines loaded at once
+// the models run on the CPU (ai_provider): ONNX Runtime's CoreML provider
+// compiles each model for the Neural Engine on load, which took minutes for
+// BiRefNet and hung for good when two engines loaded at once
 static dt_ai_environment_t *_ai_env_new(void)
 {
   dt_ai_environment_t *env = dt_ai_env_init(ai_models_dir);
-  if(env) dt_ai_env_set_provider(env, DT_AI_PROVIDER_CPU);
+  if(env) dt_ai_env_set_provider(env, dt_ai_provider_from_string(ai_provider));
   return env;
 }
 #define _SEG_SIZE 1024
@@ -824,7 +844,7 @@ static const _mask_kind_t *_mask_run(const _ai_job_t *job, char **err)
   {
     eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
     dt_ai_env_refresh(_ai_env);
-    _mask_ctx[k] = dt_ai_load_model(_ai_env, mm->id, NULL, DT_AI_PROVIDER_CPU);
+    _mask_ctx[k] = dt_ai_load_model(_ai_env, mm->id, NULL, dt_ai_env_get_provider(_ai_env));
     eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
   }
   if(!_mask_ctx[k])
@@ -1252,7 +1272,7 @@ static dt_restore_context_t *_denoise_ctx(const dt_restore_sensor_class_t cls, c
   // restore finds its model through darktable's active-model and provider
   // settings rather than taking them as arguments
   dt_conf_set_string("plugins/ai/models/active/rawdenoise", _DENOISE_MODEL);
-  dt_conf_set_string(DT_AI_CONF_PROVIDER, "CPU");
+  dt_conf_set_string(DT_AI_CONF_PROVIDER, ai_provider);
   _dn.ctx = cls == DT_RESTORE_SENSOR_CLASS_BAYER  ? dt_restore_load_rawdenoise_bayer(_dn.env)
           : cls == DT_RESTORE_SENSOR_CLASS_XTRANS ? dt_restore_load_rawdenoise_xtrans(_dn.env)
                                                   : dt_restore_load_rawdenoise_linear(_dn.env);

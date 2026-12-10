@@ -1833,6 +1833,9 @@ int main(int argc, char **argv)
     i++;
   }
   for(i++; i < argc; i++) g_ptr_array_add(m, argv[i]);
+#ifdef HAVE_AI
+  ai_provider_init();
+#endif
 
   // Keep ORF metadata preparation in step with the user's thumbnail worker
   // preference.
