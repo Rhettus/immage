@@ -957,10 +957,10 @@ impl CaptureNaming {
         Ok(())
     }
 
-    fn filenames(&self) -> impl Iterator<Item = (String, Option<u32>)> + '_ {
-        (self.sequence..=MAX_SEQUENCE).take(10_000).map(|sequence| {
+    fn filenames<'a>(&'a self, ext: &'a str) -> impl Iterator<Item = (String, Option<u32>)> + 'a {
+        (self.sequence..=MAX_SEQUENCE).take(10_000).map(move |sequence| {
             let stem = self.pattern.replace(SEQUENCE_TOKEN, &format!("{sequence:04}"));
-            (format!("{stem}.ORF"), Some(sequence + 1))
+            (format!("{stem}.{ext}"), Some(sequence + 1))
         })
     }
 }
@@ -997,9 +997,9 @@ pub(crate) async fn take_om_photo(
         {
             return Err("destination");
         }
-        let first = first_destination(&folder, naming.as_ref())?;
+        let first = first_destination(&folder, OM_RAW_EXT, naming.as_ref())?;
         let staged = tempfile::Builder::new()
-            .suffix(".orf.part")
+            .suffix(&staging_suffix(OM_RAW_EXT))
             .tempfile_in(&folder)
             .map_err(|_| "destination")?;
         Ok((folder, staged, (first, naming)))
@@ -1017,7 +1017,7 @@ pub(crate) async fn take_om_photo(
                 let destinations = std::iter::once(first).chain(
                     naming
                         .iter()
-                        .flat_map(CaptureNaming::filenames)
+                        .flat_map(|n| n.filenames(OM_RAW_EXT))
                         .map(|(filename, next_sequence)| {
                             (
                                 folder.join(&filename),
@@ -1028,7 +1028,7 @@ pub(crate) async fn take_om_photo(
                             )
                         }),
                 );
-                crate::capture_orf::publish(staged, u64::from(expected_size), destinations)
+                crate::capture_file::publish(staged, OM_RAW_EXT, u64::from(expected_size), destinations)
                     .map_err(|_| "save")
             })
             .await
@@ -1056,17 +1056,25 @@ pub(crate) async fn take_om_photo(
     }
 }
 
+// The extension of the files an OM camera captures, in the case it names them.
+const OM_RAW_EXT: &str = "ORF";
+
+fn staging_suffix(ext: &str) -> String {
+    format!(".{}.part", ext.to_ascii_lowercase())
+}
+
 fn first_destination(
     folder: &Path,
+    ext: &str,
     naming: Option<&CaptureNaming>,
 ) -> Result<(PathBuf, SavedCapture), &'static str> {
     let mut destinations = naming
         .into_iter()
-        .flat_map(CaptureNaming::filenames)
+        .flat_map(|n| n.filenames(ext))
         .chain(
             naming
                 .is_none()
-                .then(|| (format!("Capture-{}.ORF", uuid::Uuid::new_v4()), None)),
+                .then(|| (format!("Capture-{}.{ext}", uuid::Uuid::new_v4()), None)),
         )
         .map(|(filename, next_sequence)| {
             (
@@ -1107,7 +1115,7 @@ fn shoot_staged(
     let destinations = std::iter::once(first).chain(
         naming
             .into_iter()
-            .flat_map(CaptureNaming::filenames)
+            .flat_map(|n| n.filenames(OM_RAW_EXT))
             .map(|(filename, next_sequence)| {
                 (
                     folder.join(&filename),
@@ -1118,7 +1126,7 @@ fn shoot_staged(
                 )
             }),
     );
-    crate::capture_orf::publish(staged, u64::from(expected_size), destinations).map_err(|_| "save")
+    crate::capture_file::publish(staged, OM_RAW_EXT, u64::from(expected_size), destinations).map_err(|_| "save")
 }
 
 #[cfg(test)]
@@ -1132,9 +1140,9 @@ fn shoot(
     if let Some(naming) = naming {
         naming.validate()?;
     }
-    let first = first_destination(folder, naming)?;
+    let first = first_destination(folder, OM_RAW_EXT, naming)?;
     let staged = tempfile::Builder::new()
-        .suffix(".orf.part")
+        .suffix(&staging_suffix(OM_RAW_EXT))
         .tempfile_in(folder)
         .map_err(|_| "destination")?;
     shoot_staged(target, folder, staged, first, recovery, naming, report)
@@ -1281,6 +1289,13 @@ mod tests {
             assert_eq!(std::fs::read(existing).unwrap(), b"original RAW");
             assert_eq!(directory.path().read_dir().unwrap().count(), 2);
         }
+    }
+
+    #[test]
+    fn names_follow_the_camera_file_type() {
+        let naming = CaptureNaming { pattern: "Studio-{seq}".into(), sequence: 1 };
+        assert_eq!(naming.filenames("NEF").next().unwrap().0, "Studio-0001.NEF");
+        assert_eq!(staging_suffix("NEF"), ".nef.part");
     }
 
     #[test]

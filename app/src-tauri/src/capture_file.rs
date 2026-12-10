@@ -5,7 +5,17 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+// Whether the capture at `path` is complete, judged by its extension. Only
+// ORF has a check so far; any other type is never reported ready.
 pub(crate) fn ready(path: &Path) -> io::Result<bool> {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    ready_as(path, ext.as_deref().unwrap_or(""))
+}
+
+fn ready_as(path: &Path, ext: &str) -> io::Result<bool> {
+    if ext != "orf" {
+        return Ok(false);
+    }
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     match raw_strip_end(&mut file) {
@@ -15,10 +25,11 @@ pub(crate) fn ready(path: &Path) -> io::Result<bool> {
     }
 }
 
-// The watcher only sees the final .ORF name. An existing capture always wins
+// The watcher only sees the final name, with the camera's extension `ext`. An existing capture always wins
 // a name collision, including one created between transfer and publication.
 pub(crate) fn publish<T>(
     mut staged: tempfile::NamedTempFile,
+    ext: &str,
     expected_size: u64,
     destinations: impl IntoIterator<Item = (PathBuf, T)>,
 ) -> io::Result<T> {
@@ -26,8 +37,8 @@ pub(crate) fn publish<T>(
 
     staged.flush()?;
     let metadata = staged.as_file().metadata()?;
-    if metadata.len() != expected_size || !ready(staged.path())? {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete ORF"));
+    if metadata.len() != expected_size || !ready_as(staged.path(), &ext.to_ascii_lowercase())? {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete capture"));
     }
     staged.as_file().sync_all()?;
     for (path, result) in destinations {
@@ -105,14 +116,14 @@ mod tests {
         let mut staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
         staged.write_all(&bytes[..47]).unwrap();
         let path = directory.path().join("Capture-0001.ORF");
-        assert!(publish(staged, 48, [(path.clone(), ())]).is_err());
+        assert!(publish(staged, "ORF", 48, [(path.clone(), ())]).is_err());
         assert_eq!(directory.path().read_dir().unwrap().count(), 0);
 
         let mut staged = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
         staged.write_all(&bytes).unwrap();
         std::fs::write(&path, b"existing capture").unwrap();
         let next = directory.path().join("Capture-0002.ORF");
-        let sequence = publish(staged, 48, [(path.clone(), 1), (next.clone(), 2)]).unwrap();
+        let sequence = publish(staged, "ORF", 48, [(path.clone(), 1), (next.clone(), 2)]).unwrap();
         assert_eq!(sequence, 2);
         assert_eq!(std::fs::read(&path).unwrap(), b"existing capture");
         assert_eq!(path.extension().unwrap(), "ORF");

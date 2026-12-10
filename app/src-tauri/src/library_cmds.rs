@@ -1048,7 +1048,7 @@ pub(crate) async fn register_capture(
             return Err("register_capture: capture volume is not answering".into());
         }
         if check_orf.unwrap_or(false) {
-            let ready = match crate::capture_orf::ready(file) {
+            let ready = match crate::capture_file::ready(file) {
                 Ok(ready) => ready,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
                 Err(e) => return Err(e.to_string()),
