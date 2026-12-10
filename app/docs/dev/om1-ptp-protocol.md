@@ -278,41 +278,97 @@ The vendor properties in DevicePropertiesSupported, named as libgphoto2's
 2026-12-10 read them (choices 0 = a range or read-only). Meanings beyond
 sections 7 and 10 are not verified.
 
-d002 Aperture · d003 FocusMode · d004 MeteringMode · d005 FlashMode 2/1 ·
-d006 ExposureProgramMode 4/0 · d008 ExposureCompensation · d009 DriveMode ·
-d00c AFAreaSetting 34817/6 · d00d ImageFormat 32/9 · d00e ColorTemperature
-5400/56 · d00f FlashExposureCompensation 0/19 · d010 WhiteBalancePreset 2/9 ·
-d011 RCMode 0/1 · d013 RCChannel · d014 RCFlashFPMode · d018 RCCommLight ·
-d01b AspectRatio 262147/5 (0x40003 = 4:3) · d01c Shutterspeed · d01d
-ImageStabilizer 4/1 · d01e WhiteBalance · d01f WBKeepWarmColor 1/2 ·
-d020-d022 RCGroupA-C Mode · d025-d027 RCGroupA-C Compensation 0/31 ·
-d029-d02b RCGroupA-C ManualPower · d02d-d030 ImageQualityPreset1-4 /15 ·
-d031-d048 WB compensation A-B and G-M per preset, 0/15 each · d04a
-CurrentFocalLength 30 · d04b LVCloseUpMode 2/3 · d04c ManualFlashPower /19 ·
-d050 ReleasePrioritySAF 2/1 · d051 AFArea · d052 CameraControlMode ·
-d053-d057 LevelGauge roll/pitch angle, confidence, position · d058
-CardSlot1RemainingImages 498 · d059 CardSlot1RemainingMovieTime · d05c-d05e
-AFFrame status/x/y · d061 CameraState · d062 ShutterHalfPress · d063
-LensCategory · d065/d066 AperturePreview/status · d067 LensDataValid ·
-d068 StoredFileCount · d069 ReleasePriorityCAF 2/1 · d06a ImageSizeL ·
-d06d LiveViewModeOM · d070 LiveViewQuality 3/6 · d073 CardSlot1MediaStatus ·
-d074/d075 AFFrame width/height · d077 ProtocolVersion 784 · d078
-LiveViewModeSetting 1/1 · d079 MovieRecordState · d07a FlashXSyncSpeed /7 ·
-d07b FlashSlowLimit /43 · d07c FlashExpCompLink 2/2 · d07f/d080 Min/Max
-FNumber 35/220 · d081 LensOISMode · d082 AELockStatus · d083 AFOnStatus ·
-d084 ShootingState · d085 LensFocusLimiterMode · d086/d087 ShutterSpeed
-short/long limit · d08b-d08e Movie frame rate, exposure mode, IS · d097
-AELock 2/2 · d0a2 LiveBulbSetting 1/9 · d0a3 LiveTimeSetting 2/9 · d0a4
-CompositeSetting 16/22 · d0a7 AEBracketing 1/9 · d0a8 ISOBracketing 1/4 ·
-d0a9/d0aa WBBracketing AB/GM 1/4 · d0ab FlashBracketing 1/4 · d0ac
-ArtBracketingEnable 2/2 · d0ad HDRMode 1/8 · d0ae KeystoneCompensation 2/2 ·
-d0b2-d0be Movie sizes, compression, frame rates · d0c4 AFOn · d0c5
-MovieFocusMode · d0c6 FocusBracketingStatus · d0c7 HighResResolution 294/4 ·
-d0c9 HighResWait 0/5 · d0cb FocusBracketingEnable 2/2 · d0cc
-FocusBracketingShots 99 · d0cd FocusBracketingDifferential 5/10 · d0cf
-LiveViewZoomRatio · d0d0-d0db LiveView zoom, keystone and crop frames ·
-d0dc CaptureTarget · d0dd/d0de Capture destination/busy status ·
-d0e1/d0e2 Movie time code. Codes above d0e2 (the d1xx range, including d1b9 HighResShot, d1c0 ISO2,
+| Code | libgphoto2 name | Current | Choices | Note |
+| --- | --- | --- | --- | --- |
+| `0xD002` | Aperture |  |  |  |
+| `0xD003` | FocusMode |  |  |  |
+| `0xD004` | MeteringMode |  |  |  |
+| `0xD005` | FlashMode | 2 | 1 |  |
+| `0xD006` | ExposureProgramMode | 4 | 0 |  |
+| `0xD008` | ExposureCompensation |  |  |  |
+| `0xD009` | DriveMode |  |  |  |
+| `0xD00C` | AFAreaSetting | 34817 | 6 |  |
+| `0xD00D` | ImageFormat | 32 | 9 |  |
+| `0xD00E` | ColorTemperature | 5400 | 56 |  |
+| `0xD00F` | FlashExposureCompensation | 0 | 19 |  |
+| `0xD010` | WhiteBalancePreset | 2 | 9 |  |
+| `0xD011` | RCMode | 0 | 1 |  |
+| `0xD013` | RCChannel |  |  |  |
+| `0xD014` | RCFlashFPMode |  |  |  |
+| `0xD018` | RCCommLight |  |  |  |
+| `0xD01B` | AspectRatio | 262147 | 5 | 0x40003 = 4:3 |
+| `0xD01C` | Shutterspeed |  |  |  |
+| `0xD01D` | ImageStabilizer | 4 | 1 |  |
+| `0xD01E` | WhiteBalance |  |  |  |
+| `0xD01F` | WBKeepWarmColor | 1 | 2 |  |
+| `0xD020`–`0xD022` | RCGroupA-C Mode |  |  |  |
+| `0xD025`–`0xD027` | RCGroupA-C Compensation | 0 | 31 |  |
+| `0xD029`–`0xD02B` | RCGroupA-C ManualPower |  |  |  |
+| `0xD02D`–`0xD030` | ImageQualityPreset1-4 |  | 15 |  |
+| `0xD031`–`0xD048` | WB compensation A-B and G-M per preset | 0 | 15 |  |
+| `0xD04A` | CurrentFocalLength | 30 |  |  |
+| `0xD04B` | LVCloseUpMode | 2 | 3 |  |
+| `0xD04C` | ManualFlashPower |  | 19 |  |
+| `0xD050` | ReleasePrioritySAF | 2 | 1 |  |
+| `0xD051` | AFArea |  |  |  |
+| `0xD052` | CameraControlMode |  |  |  |
+| `0xD053`–`0xD057` | LevelGauge roll/pitch angle, confidence, position |  |  |  |
+| `0xD058` | CardSlot1RemainingImages | 498 |  |  |
+| `0xD059` | CardSlot1RemainingMovieTime |  |  |  |
+| `0xD05C`–`0xD05E` | AFFrame status/x/y |  |  |  |
+| `0xD061` | CameraState |  |  |  |
+| `0xD062` | ShutterHalfPress |  |  |  |
+| `0xD063` | LensCategory |  |  |  |
+| `0xD065` / `0xD066` | AperturePreview/status |  |  |  |
+| `0xD067` | LensDataValid |  |  |  |
+| `0xD068` | StoredFileCount |  |  |  |
+| `0xD069` | ReleasePriorityCAF | 2 | 1 |  |
+| `0xD06A` | ImageSizeL |  |  |  |
+| `0xD06D` | LiveViewModeOM |  |  |  |
+| `0xD070` | LiveViewQuality | 3 | 6 |  |
+| `0xD073` | CardSlot1MediaStatus |  |  |  |
+| `0xD074` / `0xD075` | AFFrame width/height |  |  |  |
+| `0xD077` | ProtocolVersion | 784 |  |  |
+| `0xD078` | LiveViewModeSetting | 1 | 1 |  |
+| `0xD079` | MovieRecordState |  |  |  |
+| `0xD07A` | FlashXSyncSpeed |  | 7 |  |
+| `0xD07B` | FlashSlowLimit |  | 43 |  |
+| `0xD07C` | FlashExpCompLink | 2 | 2 |  |
+| `0xD07F` / `0xD080` | Min/Max FNumber | 35 | 220 |  |
+| `0xD081` | LensOISMode |  |  |  |
+| `0xD082` | AELockStatus |  |  |  |
+| `0xD083` | AFOnStatus |  |  |  |
+| `0xD084` | ShootingState |  |  |  |
+| `0xD085` | LensFocusLimiterMode |  |  |  |
+| `0xD086` / `0xD087` | ShutterSpeed short/long limit |  |  |  |
+| `0xD08B`–`0xD08E` | Movie frame rate, exposure mode, IS |  |  |  |
+| `0xD097` | AELock | 2 | 2 |  |
+| `0xD0A2` | LiveBulbSetting | 1 | 9 |  |
+| `0xD0A3` | LiveTimeSetting | 2 | 9 |  |
+| `0xD0A4` | CompositeSetting | 16 | 22 |  |
+| `0xD0A7` | AEBracketing | 1 | 9 |  |
+| `0xD0A8` | ISOBracketing | 1 | 4 |  |
+| `0xD0A9` / `0xD0AA` | WBBracketing AB/GM | 1 | 4 |  |
+| `0xD0AB` | FlashBracketing | 1 | 4 |  |
+| `0xD0AC` | ArtBracketingEnable | 2 | 2 |  |
+| `0xD0AD` | HDRMode | 1 | 8 |  |
+| `0xD0AE` | KeystoneCompensation | 2 | 2 |  |
+| `0xD0B2`–`0xD0BE` | Movie sizes, compression, frame rates |  |  |  |
+| `0xD0C4` | AFOn |  |  |  |
+| `0xD0C5` | MovieFocusMode |  |  |  |
+| `0xD0C6` | FocusBracketingStatus |  |  |  |
+| `0xD0C7` | HighResResolution | 294 | 4 |  |
+| `0xD0C9` | HighResWait | 0 | 5 |  |
+| `0xD0CB` | FocusBracketingEnable | 2 | 2 |  |
+| `0xD0CC` | FocusBracketingShots | 99 |  |  |
+| `0xD0CD` | FocusBracketingDifferential | 5 | 10 |  |
+| `0xD0CF` | LiveViewZoomRatio |  |  |  |
+| `0xD0D0`–`0xD0DB` | LiveView zoom, keystone and crop frames |  |  |  |
+| `0xD0DC` | CaptureTarget |  |  |  |
+| `0xD0DD` / `0xD0DE` | Capture destination/busy status |  |  |  |
+| `0xD0E1` / `0xD0E2` | Movie time code |  |  |  |
+
+Codes above d0e2 (the d1xx range, including d1b9 HighResShot, d1c0 ISO2,
 d1a1-d1b8 sequential and Pro Capture limits, d1bf BalancedFlashMetering,
 d1cb-d1d1 AF and subject detection): see libgphoto2's ptp.h.
 
@@ -356,11 +412,61 @@ camera. Booleans are 1 = On, 2 = Off unless noted.
 
 ---
 
-## 11. Open
+## 11. Command reference
+
+Operations this body advertises or that Immage uses. **Used** rows are
+verified on the OM-1 Mark II; the libgphoto2 name is given for the rest
+(names only: their parameters and effects here are untested, and some may
+change settings or the card).
+
+| Code | Name (libgphoto2) | Params | Data | Notes |
+| --- | --- | --- | --- | --- |
+| `0x1001` | GetDeviceInfo | none | in | Used. Operations, events, then DevicePropertiesSupported (section 1) |
+| `0x1002` | OpenSession | session id | none | Used |
+| `0x1003` | CloseSession | none | none | Used; restores `0xD052` in the next session (section 3) |
+| `0x1014` | GetDevicePropDesc | property | in | Used. Header, current value, form; byte 4 = writable (section 7) |
+| `0x1015` | GetDevicePropValue | property | in | Used |
+| `0x1016` | SetDevicePropValue | property | out | Used. Over PTP/IP inside `EndData` (section 3). `0x200A` for `0x500D`/`0x500F` over USB |
+| `0x9481` | OMD_Capture | `[3]` press, `[6]` release | none | Used; hold about 120 ms between (section 5) |
+| `0x9482` | GetDateTime | | | Not used |
+| `0x9483` | OMD_MagnifyLiveViewPoint | `x \| y << 16` (1024 × 768) | none | Used, before `0xD04B = 1` (section 6) |
+| `0x9484` | GetLiveViewImage | none or `[1]` | in | Used. A JPEG, or `OK` with no data when there is no new frame (section 4) |
+| `0x9485` | OMD_GetImage | | | Not used |
+| `0x9486` | OMD_ChangedProperties | none | in | Used once at live-view start (section 4) |
+| `0x9487` | OMD_MFDrive | direction (1 near, 2 far), step | none | Used; steps `0x03`, `0x0E`, `0x3C` (section 6) |
+| `0x9488` | OMD_MagnifyLiveViewArea | | | Not used |
+| `0x9489` | OMD_SetProperties | | | Not used |
+| `0x948A` | OMD_PollProperties | | | Not used |
+| `0x948B` | OMD_SetProperties2 | | | Not used |
+| `0x948C` | OMD_MovieRecButton | | | Not used |
+| `0x948D` | OMD_OpticalZoomDrive | | | Not used |
+| `0x9493` | OMD_GetPartialDirectStoreImage | handle, offset, size, clear | in | Used; `clear = 1` on the last chunk (section 5) |
+| `0x9494` | (no libgphoto2 name) | | | Not used |
+| `0x9495` | OMD_GetDirectStoreImageInfo | none | in | Used; 22-byte item record (section 5) |
+| `0x94A0` | OMD_GetSaveFolderNumbers | | | Not used |
+| `0x94B7` | (no libgphoto2 name) | | | Not used |
+| `0x94BF` | OMD_SetConnectPcInfo | slot 0-3 | out | Used; pairing (section 2) |
+| `0x94C0` | OMD_GetConnectPcInfo | slot 0-3 | in | Used |
+| `0x94C1` | OMD_ClearConnectPcInfo | slot 0-3 | none | Used |
+| `0x94C2` | OMD_GetOTWBKelvin | | | Not used |
+| `0x94C4` | OMD_GetAFTargetFrames | none | in | Used; the AF point grid (section 6) |
+| `0x94CD`-`0x94D8`, `0x94DB` | (no libgphoto2 names) | | | Not used |
+| `0x94D9` | OMD_GetObjectInfoEx | | | Not used |
+| `0x94DA` | OMD_GetPartialObjectEx | | | Not used |
+| `0x94DC` | OMD_GetSaveFolderSuffix | | | Not used |
+
+The standard `InitiateCapture` (`0x100E`) is not advertised. The full list
+of the 60 advertised operations and the supported events is not recorded
+here yet; Immage logs them from DeviceInfo for the next revision.
+
+---
+
+## 12. Open
 
 - USB on Linux (bare metal) and Windows.
 - Meanings of `0xD005` (flash mode), `0xD031`/`0xD032` (auto WB A-B, G-M)
   and `0xD1D1` (High Res RAW bit depth); per-preset WB compensation
   `0xD033`-`0xD048`; picture mode.
 - Whether writes are accepted while the camera's menu is open.
-- The other `0x94xx` operations.
+- The other `0x94xx` operations (section 11), the full operation list and
+  the supported events.
