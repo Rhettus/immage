@@ -19,7 +19,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // Copyright (C) 2026 the Immage authors
 
 import { filterValuesForPhoto, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
-import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, type PasteUpdate } from "./batchPaste";
+import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
 import { ResetPhotosDialog } from "./ResetPhotosDialog";
@@ -6166,6 +6166,36 @@ export default function App() {
       setStatus(message);
     }
   };
+  const transformPhotos = async (targets: ImageEntry[], how: Turn) => {
+    if (!targets.length || croppingRef.current || pastingRef.current || aiBusy) return;
+    const active = currentRef.current;
+    const hadSession = !!session.current && !!active;
+    const defaults = newPhotoDefaults();
+    const actionName = how === "cw" ? "Rotate clockwise" : how === "ccw" ? "Rotate counter-clockwise" : how === "h" ? "Flip horizontal" : "Flip vertical";
+    const before = hadSession ? snapshot(session.current!, targets.length === 1 ? actionName : `${actionName} (${targets.length} photos)`) : null;
+    pastingRef.current = true;
+    setPasting({ label: t("app.status.transformProgress", { done: 0, total: targets.length }), done: 0, total: targets.length });
+    let message = "";
+    try {
+      if (hadSession) await pauseForPaste();
+      else await commands.closeImage();
+      const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
+      if (result.token !== null) {
+        if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
+        else void commands.pasteBatch("release", result.token, null).catch(() => {});
+      }
+      message = result.error ? t("app.status.transformError", { error: result.error })
+        : t("app.status.transformSuccess", { n: targets.length, count: formatNumber(targets.length) });
+    } catch (e) { message = t("app.status.transformError", { error: e }); }
+    finally {
+      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
+        message += t("app.status.pasteReopenPhotoError");
+      pastingRef.current = false;
+      setPasting(null);
+      setHistoryRev(n => n + 1);
+      setStatus(message);
+    }
+  };
   // `steps` at once, as a click in the History panel: only the state
   // arrived at is sent
   const stepHistory = async (back: boolean, steps = 1) => {
@@ -10152,6 +10182,7 @@ export default function App() {
       const denoiseTargets = fileMenu.selected.filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW");
       const denoisePreview = denoiseTargets.find((i) => i.imgid === hit?.imgid) ?? denoiseTargets[0];
       const copies = local.filter((i) => i.copy);
+      const transformable = grid ? transformTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
       const resettable = grid ? resetTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
       const jumpTarget = showInLibraryTarget(hit, { activeSearch: !!immich, currentFolder: folder, grid, roots: folders });
       const immichItems = immichMenuState({ immichBase, immichSearch: immich?.search, hit, photoUrl, searchUrl });
@@ -10194,6 +10225,7 @@ export default function App() {
                     ? () => startRename(local) : undefined}
                   captureCount={local.length} onCaptureTime={() => startCaptureAdjustment(local, hit)}
                   canUndoCapture={captureUndo.length > 0} onUndoCapture={startCaptureUndo}
+                  onTransform={transformable.length ? (how) => void transformPhotos(transformable, how) : undefined}
                   resetCount={resettable.length}
                   onReset={resettable.length ? () => requestResetPhotos(resettable) : undefined}
                   copyable={sources.length} copies={copies.length === local.length ? copies.length : 0}

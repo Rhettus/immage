@@ -3,6 +3,7 @@
 
 import { FILE_MANAGER } from "./ExportDialog";
 import { type ImageEntry, LABEL_COLORS, fileKind, isVideo } from "./library";
+import { type Turn } from "./manifest";
 import { type EditInAction } from "./plugins";
 import { isRemote } from "./immich";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -50,7 +51,7 @@ export function useMenuClose(onClose: () => void) {
 // Delete, for rejected photos only; for Immich results, the photo or the
 // whole search in Immich's web app. any click elsewhere, a scroll or Escape
 // closes it
-export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
+export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, onTransform, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
                     onRemoveCopies, onMergeHdr, onMergePano, onDenoise, denoiseBusy, onDelete, onEditIn, onSetUpPlugins, onShowInLibrary, onClose }: {
   // an Auto Cull under review: the verdict of the photos, each entry only when it would change something
   cull?: { keep?: () => void; reject?: () => void; best?: () => void; undo?: () => void; remove?: () => void; move?: () => void; pickUp?: () => void } | null;
@@ -64,6 +65,7 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
           setRating: (n: number) => void; toggleLabel: (bit: number) => void; toggleReject: () => void; picked: boolean; togglePick: () => void } | null;
   captureCount: number; onCaptureTime: () => void;
   canUndoCapture: boolean; onUndoCapture: () => void;
+  onTransform?: (how: Turn) => void;
   resetCount?: number; onReset?: () => void;
   x: number; y: number;
   copyable: number;                       // how many photos a virtual copy can be made of
@@ -176,6 +178,18 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
       {onRename && <button onClick={() => { onClose(); onRename(); }}>{t("library.menu.rename")}</button>}
       {captureCount > 0 && <button onClick={() => { onClose(); onCaptureTime(); }}>{t("library.menu.adjustCapture")}</button>}
       {canUndoCapture && <button onClick={() => { onClose(); onUndoCapture(); }}>{t("library.menu.undoCapture")}</button>}
+      {onTransform && (
+        <div className="has-sub">
+          <button>{t("library.menu.transform")}</button>
+          <div className="context-menu submenu">
+            <button onClick={() => { onClose(); onTransform("cw"); }}>{t("library.menu.rotateCw")}</button>
+            <button onClick={() => { onClose(); onTransform("ccw"); }}>{t("library.menu.rotateCcw")}</button>
+            <div className="menu-sep" />
+            <button onClick={() => { onClose(); onTransform("h"); }}>{t("library.menu.flipH")}</button>
+            <button onClick={() => { onClose(); onTransform("v"); }}>{t("library.menu.flipV")}</button>
+          </div>
+        </div>
+      )}
       {!!resetCount && resetCount > 0 && onReset && <button onClick={() => { onClose(); onReset(); }}>
         {resetCount > 1 ? t("library.menu.resetPhotosMany", { count: resetCount }) : t("library.menu.resetPhotoOne")}</button>}
       {copyable > 0 && <>
