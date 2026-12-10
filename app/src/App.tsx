@@ -4563,6 +4563,7 @@ export default function App() {
         reopened = await openFile(plan.reopen, id);
         if (stale()) return;
         if (reopened && l.before) setBefore(true);
+        if (!reopened && session.current?.abandoned) await closePhoto();
       } else if (plan.refused) {
         await closePhoto();
         setStatus(t("app.status.engineStoppedAgain", { name: baseName(plan.refused) }));
@@ -5423,7 +5424,7 @@ export default function App() {
       // layers cleared above are drawn afresh
       frameOwner.current = previousOwner;
       if (reload) return;
-      if (session.current) {
+      if (session.current && !session.current.abandoned) {
         baseStale.current = true;
         overviewHash.current = null;
         session.current.requestRender();
@@ -5459,18 +5460,22 @@ export default function App() {
     try {
       if (session.current) {
         const o = session.current;
-        // Advanced modules only when Copy Settings ticks them: one more
-        // engine read on the way to the next photo
-        const advanced = loadCopyGroups().has("advanced") ? await o.copyAdvanced().catch(() => undefined) : undefined;
-        if (o.masks.length) await o.refreshMaskStates();
-        await o.refreshFilmPackIdentity().catch(() => undefined);
-        previous.current = { values: { ...o.values }, look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
-                             masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced };
-        await o.close();
-        closed = true;
-        // the save is on disk: render its culling preview ahead, behind everything else
-        const left = imagesRef.current.find((i) => i.imgid === o.imgid);
-        if (left) editedPreviews.schedule(left);
+        if (!o.abandoned) {
+          // Advanced modules only when Copy Settings ticks them: one more
+          // engine read on the way to the next photo
+          const advanced = loadCopyGroups().has("advanced") ? await o.copyAdvanced().catch(() => undefined) : undefined;
+          if (o.masks.length) await o.refreshMaskStates().catch(() => undefined);
+          await o.refreshFilmPackIdentity().catch(() => undefined);
+          previous.current = { values: { ...o.values }, look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
+                               masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced };
+          await o.close();
+          closed = true;
+          // the save is on disk: render its culling preview ahead, behind everything else
+          const left = imagesRef.current.find((i) => i.imgid === o.imgid);
+          if (left) editedPreviews.schedule(left);
+        } else {
+          closed = true;
+        }
       }
       setStatus(t("app.status.opening"));
       const opening = { path, imgid: id };

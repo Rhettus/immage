@@ -52,6 +52,9 @@ Bug fixes
   no longer opens a card beside the one you are using.
 - Closing the Auto Cull review card now returns to the grid from the
   lightbox and opens the Find card.
+- Fixed a photo with masks getting stuck on its preview after the engine
+  restarts (for example after sleep), which also caused opening other photos to
+  fail with "no image open".
 - **Tethering:** The Session, Camera and Film cards keep to one open card when
   panel focus is on. Tethering opens on the Session card, and starting or
   resuming a session folds it and opens the Camera card.

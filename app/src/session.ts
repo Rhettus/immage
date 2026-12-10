@@ -749,7 +749,9 @@ export class Session {
   }
 
   async refreshMaskStates() {
+    if (this.dead) return;
     await this.settled();
+    if (this.dead) return;
     await this.loadMasks();
   }
 
@@ -1854,9 +1856,12 @@ export class Session {
   // Copy Settings' Advanced modules: the whole state of each instance the
   // user changed that Simple's sliders do not show (advancedCopies)
   async copyAdvanced(): Promise<AdvancedCopy[]> {
+    if (this.dead) return [];
     await this.settled();
+    if (this.dead) return [];
     const out: AdvancedCopy[] = [];
     for (const i of advancedCopies(await commands.instances())) {
+      if (this.dead) return [];
       const r = await traced("module_state", () => commands.moduleState(i.op, i.priority, null, null, null, null));
       out.push({ op: i.op, priority: i.priority, name: i.hand_edited ? i.name : "", state: r.now });
     }
@@ -2349,7 +2354,7 @@ export class Session {
              || this.reshapeDue || this.baselineEnd || this.modulePending.length || this.resetModulesPending
              || this.advancedDirty.size || this.advancedStale.size || this.instancesStale || this.maskCardsStale
              || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
-        if (this.editFrame !== null) break;
+        if (this.editFrame !== null || this.dead) break;
         // before the change that ended it; a save it makes is the one due
         if (this.baselineEnd) {
           this.baselineEnd = false;
@@ -2860,12 +2865,15 @@ export class Session {
     return this.history;
   }
 
+  get abandoned() { return this.dead; }
+
   // the engine restarted: this session's photo is not open in the new one,
   // so nothing more is sent for it, and closing it asks the engine nothing.
   // what was not yet saved is lost
   abandon() {
     this.dead = true;
     window.clearTimeout(this.saveTimer);
+    clearTimeout(this.wbTimer);
     this.unsaved = false;
   }
 

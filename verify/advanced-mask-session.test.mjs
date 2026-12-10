@@ -239,3 +239,13 @@ test("Advanced mask Session lifecycle", { timeout: 300000 }, async (t) => {
     if (process.env.KEEP) console.log(dir); else rmSync(dir,{recursive:true,force:true});
   }
 });
+
+test("abandoned Session ignores teardown calls without touching the engine", async () => {
+  const s = new Session(view, () => {}, () => {}, true);
+  assert.equal(s.abandoned, false);
+  s.abandon();
+  assert.equal(s.abandoned, true);
+  await s.refreshMaskStates();
+  assert.deepEqual(await s.copyAdvanced(), []);
+  await s.close();
+});
