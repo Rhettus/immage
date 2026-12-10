@@ -10,13 +10,14 @@ import { CaptureReview } from "./CaptureReview";
 import { LiveHistogram } from "./LiveHistogram";
 import { paintClipping, type ClipMode, type ClipShow } from "./histogram";
 import { CropOverlay, type CropRect } from "./CropTool";
-import { Check, Crop, FlipHorizontal2, Layers, LocateFixed, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Crop, FlipHorizontal2, Grid3x3, Layers, LocateFixed, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { isIdentity, loadTransform, saveTransform, stageStyle, toStage, type ViewTransform } from "./liveViewTransform";
 import { OverlayControls, OverlayLayer, SplitHandle, loadOverlay, saveOverlay, useOverlayBitmap, type OverlaySettings } from "./LiveOverlay";
 import { ShutterButton } from "./ShutterButton";
 import { CaptureOptionsButton } from "./CaptureOptions";
 import { isSequence, planSequence, runSequence, sanitize, type CaptureOptions, type Progress } from "./captureSequence";
 import settingsStore from "./settings";
+import { GRID_KINDS, LiveGrid, loadGrid, saveGrid, type GridKind, type GridSettings } from "./LiveGrid";
 import type { Capabilities, CameraControl, PreviewFocusFrame, PreviewStatus } from "./bindings";
 
 const mfButtons = [
@@ -51,7 +52,7 @@ function imageBox(img: HTMLImageElement) {
   return { left: (width - w) / 2, top: (height - h) / 2, width: w, height: h };
 }
 
-function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusFrame, onFocus, transform, overlay, onOverlay }: {
+function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusFrame, onFocus, transform, overlay, onOverlay, grid }: {
   image: string; clip: ClipShow; clipMode: ClipMode;
   transform: ViewTransform;
   overlay: { bitmap: ImageBitmap; settings: OverlaySettings } | null;
@@ -59,13 +60,14 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
   crop: CropRect | null; editingCrop: boolean; onCrop: (rect: CropRect) => void;
   focusFrame: PreviewFocusFrame | null;
   onFocus?: (x: number, y: number) => void;
+  grid: GridKind | null;
 }) {
   const frame = useRef<HTMLImageElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const overlayCanvas = useRef<HTMLCanvasElement>(null);
   const source = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ left: 0, top: 0, width: 0, height: 0 });
-  const showGuide = crop !== null || focusFrame !== null || overlay !== null;
+  const showGuide = crop !== null || focusFrame !== null || overlay !== null || grid !== null;
   const measure = useCallback(() => {
     const img = frame.current;
     const area = img && imageBox(img);
@@ -117,6 +119,7 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
     {(low || high) && <canvas ref={overlayCanvas} className="om-preview om-preview-clipping" aria-hidden="true" />}
     {overlay && box.width > 0 && box.height > 0 &&
       <OverlayLayer bitmap={overlay.bitmap} settings={overlay.settings} box={box} />}
+    {grid && box.width > 0 && box.height > 0 && <LiveGrid kind={grid} box={box} />}
     {crop && box.width > 0 && box.height > 0 &&
       <div className={editingCrop ? "om-crop-edit" : "om-crop-guide"}>
         <CropOverlay rect={crop} box={box} frame={{ w: box.width, h: box.height }} aspect={null}
@@ -166,6 +169,8 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   const [overlayOn, setOverlayOn] = useState(false);
   const [overlaySettings, setOverlaySettings] = useState<OverlaySettings>(loadOverlay);
   const changeOverlay = (next: OverlaySettings) => { setOverlaySettings(next); saveOverlay(next); };
+  const [grid, setGrid] = useState<GridSettings>(loadGrid);
+  const changeGrid = (next: GridSettings) => { setGrid(next); saveGrid(next); };
   const overlayImage = useOverlayBitmap(overlayPhoto, overlayOn);
   const [action, setAction] = useState<"exposure" | "more" | "capture" | null>(null);
   // App's capture handlers from the latest render: a sequence outlives the
@@ -655,7 +660,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     {image && viewer.current && createPortal(
       <PreviewFrame image={image} clip={clip} clipMode={clipMode} crop={magnified ? null : crop}
         editingCrop={editingCrop && !review} onCrop={setLocalCrop} focusFrame={focusFrame}
-        transform={transform} onOverlay={changeOverlay}
+        transform={transform} onOverlay={changeOverlay} grid={grid.on ? grid.kind : null}
         overlay={overlayOn && overlayImage.bitmap ? { bitmap: overlayImage.bitmap, settings: overlaySettings } : null}
         onFocus={canControl && caps?.af_point_click && !magnified && !editingCrop
           ? (x, y) => void controlPreview({ kind: "focus", x, y }) : undefined} />,
@@ -702,6 +707,10 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
             onClick={() => setOverlayOn(!overlayOn)}>
             <Layers size={16} strokeWidth={1.8} />
           </IconButton>}
+          {image && <IconButton label={t(grid.on ? "app.tethering.gridHide" : "app.tethering.gridShow")}
+            on={grid.on} onClick={() => changeGrid({ ...grid, on: !grid.on })}>
+            <Grid3x3 size={16} strokeWidth={1.8} />
+          </IconButton>}
           {image && !magnified && <IconButton label={t(editingCrop ? "app.tethering.finishCrop" : transformed ? "app.tethering.editCropTransformed" : "app.tethering.editCrop")}
             on={editingCrop} disabled={busy || controlling || action !== null || !!review || (transformed && !editingCrop)}
             onClick={() => {
@@ -717,6 +726,12 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
             setEditingCrop(false);
           }}><CropX /></IconButton>}
         </div>}
+        {image && grid.on && <label className="om-overlay-row">
+          <span>{t("app.tethering.gridType")}</span>
+          <select value={grid.kind} onChange={event => changeGrid({ ...grid, kind: event.target.value as GridKind })}>
+            {GRID_KINDS.map(kind => <option key={kind} value={kind}>{t(`app.tethering.grid_${kind}`)}</option>)}
+          </select>
+        </label>}
         {image && overlayOn && overlayPhoto && <OverlayControls settings={overlaySettings} onChange={changeOverlay}
           status={overlayImage.failed ? t("app.tethering.overlayFailed") : overlayImage.bitmap ? "" : t("app.tethering.overlayLoading")} />}
         <div className="om-live-buttons">

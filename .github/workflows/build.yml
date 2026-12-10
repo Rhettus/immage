@@ -127,6 +127,7 @@ jobs:
             verify/locales.test.mjs \
             verify/capture-sequence.test.mjs \
             verify/om-more-values.test.mjs \
+            verify/live-grid.test.mjs \
             verify/negative-roll.test.mjs \
             verify/field-text.test.mjs \
             verify/contrast-equalizer.test.mjs \

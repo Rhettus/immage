@@ -2533,6 +2533,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-live-split > span { inline-size: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
 .om-live-split:focus-visible { outline: 2px solid var(--focus); }
 .om-live-overlay-controls { display: grid; gap: 6px; }
+.om-live-grid { position: absolute; pointer-events: none; overflow: visible; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.55)); }
+.om-live-grid line { stroke: #fff; stroke-opacity: 0.7; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.om-live-grid .om-live-grid-marks line { stroke-opacity: 0.55; }
+.om-live-grid polygon { fill: #fff; fill-opacity: 0.7; }
 .om-overlay-row { display: grid; grid-template-columns: 5em minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .om-overlay-row > input[type="range"] { inline-size: 100%; margin: 0; }
 .om-overlay-row > select { grid-column: 2 / -1; min-inline-size: 0; }

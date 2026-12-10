@@ -231,6 +231,13 @@ right of a line you drag across the view. The photo does not take clicks, so
 you can still select a focus point through it. Opacity, blend and split are
 remembered. Select the button again to remove the overlay.
 
+The **Grid** button draws a composition grid over the feed, with small ruler
+ticks along the edges and a triangle where each line meets the frame. A
+**Grid** list under the buttons chooses Thirds (the default), Golden ratio,
+4 x 4, Diagonals (thirds with both diagonals) or Center cross. The grid follows
+the view's rotation and flip, does not take clicks, and its state and type
+are remembered. It is only on the live view, not on captured photos.
+
 Select **Stop live view** to end the feed and restore the camera settings.
 Changing the watched folder or closing the Tethering panel also ends live view.
 Immage automatically attempts to restore saved settings from an interrupted
