@@ -37,8 +37,7 @@ The **Tethering** panel has these parts, from top to bottom:
 
 The cards follow the workspace’s panel focus setting. Hold Alt (Option on Mac)
 when opening a card to reverse the usual focus behavior. With focus on, the
-Session card opens first, or the Camera card when a session is already under
-way. Starting or resuming a session folds the Session card and opens the
+Session card opens first, even when a session was left under way. Starting or resuming a session folds the Session card and opens the
 Camera card, whichever focus setting you use.
 
 ## Connecting a camera

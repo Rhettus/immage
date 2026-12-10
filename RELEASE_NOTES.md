@@ -32,8 +32,8 @@ Bug fixes
   of two, and Show in Library, or a cull brought back with the Culling card,
   no longer opens a card beside the one you are using.
 - **Tethering:** The Session, Camera and Film cards keep to one open card when
-  panel focus is on, and starting or resuming a session folds the Session card
-  and opens the Camera card.
+  panel focus is on. Tethering opens on the Session card, and starting or
+  resuming a session folds it and opens the Camera card.
 - **Tethering:** During live view, the camera settings update when you change
   one on the camera, or when the camera changes one itself; before, they
   stayed as they were until you read them again.

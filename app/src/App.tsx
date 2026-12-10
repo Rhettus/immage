@@ -3740,10 +3740,10 @@ export default function App() {
   const activeFolderRead = useRef<{ dir: string; edits: FolderEdits<ImageEntry> } | null>(null);
   const shootingSessions = useShootingSessions();
   const [reviewDefault, setReviewDefault] = useState(defaultReviewDuration);
-  // in focus mode one card at a time: the camera's once a session is under
-  // way, the session's before
+  // in focus mode one card at a time: Session's on entering tethering, even
+  // with a session left active, and the camera's once one is started or resumed
   const [tetheringOpen, setTetheringOpen] = useState(() => new Set<TetheringSection>(
-    !focusMode ? ["session", "camera", "film"] : shootingSessions.active ? ["camera"] : ["session"]));
+    !focusMode ? ["session", "camera", "film"] : ["session"]));
   // opens a tethering card the app chose (not a click on its title): alone in
   // focus mode, beside the others otherwise; `close` folds cards that are done
   const showTetheringCard = (id: TetheringSection, close: TetheringSection[] = []) =>
