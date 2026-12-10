@@ -761,7 +761,10 @@ pub(super) async fn try_exposure(
     {
         let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
         match state.status {
-            "live" if !STOP.load(Ordering::Acquire) => {
+            // a read may run while live view is stalled: the camera stops
+            // live view while its menu is open but still answers, so the
+            // settings changed there can follow; a change waits for live view
+            status @ ("live" | "stalled") if !STOP.load(Ordering::Acquire) && (status == "live" || change.is_none()) => {
                 if state.controlling {
                     drop(state);
                     super::trace::note_later(format!("[session] {} refused: busy with another command", "exposure"));
@@ -790,7 +793,8 @@ pub(super) async fn try_more(change: Option<(u16, u32)>) -> SessionDispatch<Vec<
     {
         let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
         match state.status {
-            "live" if !STOP.load(Ordering::Acquire) => {
+            // reads while stalled, as for exposure
+            status @ ("live" | "stalled") if !STOP.load(Ordering::Acquire) && (status == "live" || change.is_none()) => {
                 if state.controlling {
                     drop(state);
                     super::trace::note_later(format!("[session] {} refused: busy with another command", "more"));
