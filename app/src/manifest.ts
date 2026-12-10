@@ -1996,9 +1996,9 @@ export const panels: Panel[] = [
             step: 1, neutral: 0, format: (v) => (v ? "chosen" : "auto"),
             note: "the lens whose profile corrects the photo; Auto uses the one the file names" },
           toggle("lens_ca", "Remove Chromatic Aberration", 1),
-          // shown only for a photo that carries its own correction, where
-          // darktable starts on embedded metadata (the default method is
-          // the control's neutral)
+          // always shown, so the method in use is plain; a photo that
+          // carries its own correction starts on embedded metadata in
+          // darktable (the default method is the control's neutral)
           { id: "lens_method", label: "Correction method", kind: "choice", menu: true, options: [],
             optionsFor: lensMethodOptions, min: 0, max: 2, step: 1, format: lensMethodLabel,
             note: "the corrections the camera wrote into the file, or the Lensfun database's for the lens" },

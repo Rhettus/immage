@@ -2818,7 +2818,14 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
                    cursor: pointer; }
 .pos-grid button:hover { background: var(--focus, #555); }
 .pos-grid button.on { background: var(--accent); }
-.modal-body select.face { flex: 0 0 120px; }
+/* a caption row's controls beside its label: a select shrinks rather than
+   widening the card past the column, and what still does not fit wraps
+   onto a second line under the first control, not under the label */
+.frame-item .row-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex: 1; min-width: 0; }
+.frame-item .row-controls select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.frame-item .row-controls select.font { flex: 1 1 140px; }
+.frame-item .row-controls select.face { flex: 0 1 120px; }
+.frame-item .row-controls select.unit { flex: 0 1 auto; }
 .modal.conflict { width: min(460px, calc(100vw - 32px)); }
 .modal.conflict h3 { overflow-wrap: anywhere; }
 .modal.conflict .note-plain { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; }

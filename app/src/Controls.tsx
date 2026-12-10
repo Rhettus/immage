@@ -9,7 +9,7 @@ import { ModuleSwitch } from "./ModuleSwitch";
 import { type Probe, invert, lightness, polyline } from "./probe";
 import { channelCurve, curve, monotone, curve as paramCurve } from "./tonecurve";
 import { keys } from "./keys";
-import { loadSliderRightClick, loadSliderScroll, loadSliderScrollStep } from "./Preferences";
+import { loadSliderScroll, loadSliderScrollStep } from "./Preferences";
 import { FINE_DRAG_SCALE, slowDragPosition } from "./sliderDrag";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { perf } from "./perf";
@@ -174,7 +174,6 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   const startDrag = (e: React.PointerEvent<HTMLInputElement>) => {
     if (live.current.disabled) return;
     if (e.button === 2) {
-      if (!loadSliderRightClick()) return;
       startRightDrag(e);
     } else if (e.button === 0) {
       startFine(e);
@@ -242,7 +241,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
               onDoubleClick={() => { if (!disabled) setEditing(true); }}>{c.format(value)}</span>
       )}
       <input type="range" disabled={disabled} onDoubleClick={reset} onPointerDown={startDrag}
-             onContextMenu={(e) => { if (loadSliderRightClick()) e.preventDefault(); }}
+             onContextMenu={(e) => e.preventDefault()}
              style={track ? { ["--track" as string]: track } : undefined}
              className={track ? "custom-track" : ""}
              min={s ? s.min : c.min} max={s ? s.max : c.max} step={s ? s.step : c.step}

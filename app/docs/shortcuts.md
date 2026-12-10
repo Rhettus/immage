@@ -112,7 +112,7 @@ In Compare set: **1** to **8** pick a frame, **Y** or **A** keeps, **N** or **D*
 | Double-click | A slider or its name: reset it |
 | Double-click | A slider's value: type one |
 | ⇧-drag | A slider: a tenth of the movement, for fine changes |
-| Right-drag | A slider: fine changes, when Preferences allows |
+| Right-drag | A slider: fine changes at a tenth of the speed |
 | Scroll | Over a slider: nudge it, when Preferences allows |
 | ⌥-drag | Some sliders: show what they affect |
 | ⌥-click | A panel's title: open it alone (in focus mode, alongside the others) |

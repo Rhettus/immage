@@ -1637,22 +1637,32 @@ index b92768d02c..20c006236a 100644
  
    if(tiff == NULL) return 0;
 diff --git a/src/iop/spektrafilm.c b/src/iop/spektrafilm.c
-index 6dc3283cf3..c2eaa537c9 100644
+index 6dc3283cf3..cf49ef79f6 100644
 --- a/src/iop/spektrafilm.c
 +++ b/src/iop/spektrafilm.c
-@@ -4154,6 +4154,19 @@ static void _stamp_lut_hash(dt_iop_module_t *self)
+@@ -4154,6 +4154,29 @@ static void _stamp_lut_hash(dt_iop_module_t *self)
    if(curp && unbound) p->pack_hash = curp;
  }
  
-+/* Immage uses the same pack selection and identity as the GUI and renderer. */
-+G_MODULE_EXPORT gboolean immage_spektra_edit_pack(dt_iop_module_t *self,
-+                                                  char *dir,
-+                                                  size_t size)
++/* Immage uses the same pack selection and identity as the GUI and renderer.
++   exported as iop_api.h exports the module API, not with G_MODULE_EXPORT:
++   on Windows that is dllexport, and one dllexport in a DLL stops MinGW
++   exporting every other symbol, init and dt_module_dt_version included, so
++   darktable would skip loading the module */
++#pragma GCC visibility push(default)
++gboolean immage_spektra_edit_pack(dt_iop_module_t *self, char *dir, size_t size);
++void immage_spektra_stamp(dt_iop_module_t *self);
++gboolean immage_spektra_presets_published(void);
++#pragma GCC visibility pop
++
++gboolean immage_spektra_edit_pack(dt_iop_module_t *self,
++                                  char *dir,
++                                  size_t size)
 +{
 +  return _edit_pack_dir(self->params, dir, size, NULL) != SF_EDIT_PACK_NONE;
 +}
 +
-+G_MODULE_EXPORT void immage_spektra_stamp(dt_iop_module_t *self)
++void immage_spektra_stamp(dt_iop_module_t *self)
 +{
 +  _stamp_lut_hash(self);
 +}
@@ -1660,11 +1670,11 @@ index 6dc3283cf3..c2eaa537c9 100644
  /* both halves of the hanatos sensitivity adaptation belong to the irradiance
     formula; sf_sim_build() does not run them for a reflectance table. Shown
     inert there rather than left live, which would offer two switches that
-@@ -5199,6 +5212,11 @@ static gboolean _presets_published(void)
+@@ -5199,6 +5222,11 @@ static gboolean _presets_published(void)
    return sf_fetch_pack_is_published(dir);
  }
  
-+G_MODULE_EXPORT gboolean immage_spektra_presets_published(void)
++gboolean immage_spektra_presets_published(void)
 +{
 +  return _presets_published();
 +}

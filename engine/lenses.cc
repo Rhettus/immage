@@ -10,6 +10,7 @@
 
 #include <lensfun.h>
 
+#include <ctype.h>
 #include <mutex>
 #include <string.h>
 
@@ -130,6 +131,21 @@ gboolean lenses_has_profile(const char *cam_maker, const char *cam_model, const 
   dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
   const lfCamera **cams = db->FindCamerasExt(cam_maker && *cam_maker ? cam_maker : nullptr, cam_model, 0);
   const lfLens **found = cams ? db->FindLenses(cams[0], nullptr, name, 0) : nullptr;
+  const gboolean ok = found != nullptr;
+  if(found) lf_free(found);
+  if(cams) lf_free(cams);
+  dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
+  return ok;
+}
+
+gboolean lenses_corrects(const char *cam_maker, const char *cam_model, const char *name)
+{
+  if(!cam_model || !*cam_model) return FALSE;
+  lfDatabase *db = _db();
+  dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
+  const lfCamera **cams = db->FindCamerasExt(cam_maker && *cam_maker ? cam_maker : nullptr, cam_model, 0);
+  const lfLens **found = cams ? db->FindLenses(cams[0], nullptr, name ? name : "", 0) : nullptr;
+  if(!found && cams && islower(cams[0]->Mount[0])) found = db->FindLenses(cams[0], nullptr, "", 0);
   const gboolean ok = found != nullptr;
   if(found) lf_free(found);
   if(cams) lf_free(cams);

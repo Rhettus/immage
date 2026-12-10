@@ -75,7 +75,11 @@ export function LensPicker({ value, disabled, photo, onChange }: {
   }, [active, open]);
 
   const chosen = value ? menu?.lenses.find((l) => l.hash === value) : null;
-  const label = value ? (chosen?.name ?? t("fields.lens.chosen")) : menu?.auto ? t("fields.lens.autoNamed", { name: menu.auto }) : t("fields.lens.auto");
+  // Auto names the file's lens even when Lensfun has no profile for it on
+  // this camera (a lens it knows only for other mounts): then it says so
+  const autoLabel = !menu?.auto ? t("fields.lens.auto")
+    : menu.profile ? t("fields.lens.autoNamed", { name: menu.auto }) : t("fields.lens.autoNoProfile", { name: menu.auto });
+  const label = value ? (chosen?.name ?? t("fields.lens.chosen")) : autoLabel;
   const choose = (l: Lens | null) => { setOpen(false); setQuery(""); if ((l?.hash ?? 0) !== value) onChange(l?.hash ?? 0); };
 
   const key = (e: React.KeyboardEvent) => {
@@ -102,7 +106,7 @@ export function LensPicker({ value, disabled, photo, onChange }: {
                 <button key={l ? l.hash : "auto"} type="button" role="option" aria-selected={(l?.hash ?? 0) === value}
                         className={`${(l?.hash ?? 0) === value ? "chosen" : ""}${i === active ? " on" : ""}`}
                         onMouseEnter={() => setActive(i)} onClick={() => choose(l)}>
-                  {l ? l.name : menu?.auto ? t("fields.lens.autoNamed", { name: menu.auto }) : t("fields.lens.auto")}
+                  {l ? l.name : autoLabel}
                 </button>
               ))}
               {!rows.length && <div className="menu-label">{menu ? t("fields.lens.empty") : t("fields.lens.loading")}</div>}

@@ -44,8 +44,17 @@ Bug fixes
 - **Tethering:** During live view, the camera settings update when you change
   one on the camera, including in its menus, or when the camera changes one
   itself; before, they stayed as they were until you read them again.
+- Export's caption settings no longer spill out of their card: a long font
+  name is shortened (hover to see it in full), and the unit menus of Size
+  and Offset move to a second line when there is no room. Thanks to
+  @J-GMann (#123).
+- Lens Corrections always shows its Correction method, so you can see when a
+  photo without embedded correction data uses the Lensfun database. When
+  Lensfun has no profile for the lens on your camera (a lens it knows only
+  for other mounts), the Lens picker says so instead of naming the lens as
+  if it matched. Thanks to @cjoliprsf (#116).
 
-## 0.50.0
+## 0.50.1
 
 Improvements
 
@@ -80,8 +89,8 @@ Improvements
 - **Batch progress:** Paste Settings, Reset and similar batch actions show
   their progress at the bottom left instead of blocking the window.
 - **Film Simulation:** Check for and install newer film and paper data.
-- **Slow slider drag:** Optionally right-click and drag a slider to fine-tune
-  it. Requested by @cjoliprsf (#117).
+- **Slow slider drag:** Right-click and drag a slider to fine-tune it at a
+  tenth of normal speed. Requested by @cjoliprsf (#117).
 - **Culling preview:** The preview fills more of the window, and a zoomed
   photo pans with a plain drag; a click still zooms. Fit no longer enlarges a
   preview smaller than the window, so it stays sharp. Zooming eases in and
@@ -97,6 +106,9 @@ Performance
 
 Bug fixes
 
+- On Windows, photos open for editing again. In 0.50.0 every photo failed
+  with "module 'spektrafilm' not in the pipe", showed a low-resolution
+  preview and ignored sliders and zoom (#125).
 - Immage no longer crashes when zooming or editing a photo with Lens
   Corrections and a masked module such as Sharpen.
 - The Linux ARM64 AppImage starts again.

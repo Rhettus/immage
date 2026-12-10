@@ -760,9 +760,8 @@ half of the same write is in `verify/reject-stars.py`.
 Passed live in run 2026-12-09T19-35-21.770Z_5938ecd3_bc8d2373 (with the pairs).
 
 `slider-right-click` and `slider-right-drag` check that a right-press on a slider
-never leaves the web view's own menu (Reload) unblocked: with Right-click slow
-drag off a right-click leaves Exposure unchanged, with it on a right-drag moves
-Exposure. WebKit's menu is native, so a listener added after the app's reads
+never leaves the web view's own menu (Reload) unblocked: a right-click without
+moving leaves Exposure unchanged, and a right-drag moves it. WebKit's menu is native, so a listener added after the app's reads
 whether each `contextmenu` event ended prevented. Run each in a launch of its
 own: WebKitWebDriver drops later presses after a right-button action.
 
