@@ -63,15 +63,15 @@ export const commands = {
 	omUsbReadSlots: () => __TAURI_INVOKE<OmUsbCamera>("om_usb_read_slots"),
 	omUsbPairSlot: (slot: number, name: string) => __TAURI_INVOKE<OmUsbPairResult>("om_usb_pair_slot", { slot, name }),
 	omUsbClearSlot: (slot: number) => __TAURI_INVOKE<null>("om_usb_clear_slot", { slot }),
-	omExposure: (connection: OmConnection, change: OmExposureChange | null) => __TAURI_INVOKE<OmExposure>("om_exposure", { connection, change }),
-	takeOmPhoto: (folder: string, connection: OmConnection, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("take_om_photo", { folder, connection, naming, onProgress }),
-	omPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("om_preview_recovery_pending"),
-	discardOmPreviewRecovery: (connection: OmConnection) => __TAURI_INVOKE<null>("discard_om_preview_recovery", { connection }),
-	startOmPreview: (connection: OmConnection, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("start_om_preview", { connection, recover, onStatus }),
-	stopOmPreview: (id: number) => __TAURI_INVOKE<void>("stop_om_preview", { id }),
-	omPreviewStatus: (id: number) => __TAURI_INVOKE<PreviewStatus>("om_preview_status", { id }),
-	omPreviewFrame: (id: number, sequence: number) => __TAURI_INVOKE<ArrayBuffer>("om_preview_frame", { id, sequence }),
-	controlOmPreview: (id: number, control: PreviewControl) => __TAURI_INVOKE<PreviewFocusFrame | null>("control_om_preview", { id, control }),
+	cameraCapabilities: (camera: CameraRef) => __TAURI_INVOKE<Capabilities>("camera_capabilities", { camera }),
+	cameraSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<CameraSettings>("camera_settings", { camera, change }),
+	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, onProgress }),
+	cameraPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("camera_preview_recovery_pending"),
+	cameraPreviewRecoveryDiscard: (camera: CameraRef) => __TAURI_INVOKE<null>("camera_preview_recovery_discard", { camera }),
+	cameraPreviewStart: (camera: CameraRef, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("camera_preview_start", { camera, recover, onStatus }),
+	cameraPreviewStop: (id: number) => __TAURI_INVOKE<void>("camera_preview_stop", { id }),
+	cameraPreviewFrame: (id: number, sequence: number) => __TAURI_INVOKE<ArrayBuffer>("camera_preview_frame", { id, sequence }),
+	cameraPreviewControl: (id: number, control: CameraControl) => __TAURI_INVOKE<PreviewFocusFrame | null>("camera_preview_control", { id, control }),
 	listSubfolders: (path: string) => __TAURI_INVOKE<SubFolder[]>("list_subfolders", { path }),
 	createFolder: (parent: string, name: string) => __TAURI_INVOKE<string>("create_folder", { parent, name }),
 	folderVolumes: (paths: string[]) => __TAURI_INVOKE<Volume[]>("folder_volumes", { paths }),
@@ -451,6 +451,29 @@ export type BundleFile = {
 export type BundleView = {
 	files: BundleFile[],
 	counts: { [key in string]: number },
+};
+
+export type CameraControl = { kind: "focus"; x: number | null; y: number | null } | { kind: "magnify"; x: number | null; y: number | null } | { kind: "fit" } | { kind: "af_on" } | { kind: "mf_drive"; far: boolean; step: number };
+
+/**  Which camera a command is for. One variant per driver. */
+export type CameraRef = { driver: "Om"; connection: OmConnection };
+
+export type CameraSettings = {
+	settings: Setting[],
+	capabilities: Capabilities,
+	/**  A change was asked for and the camera read it back. */
+	confirmed: boolean,
+};
+
+/**  What the page may offer for a camera. */
+export type Capabilities = {
+	live_view: boolean,
+	af_point_click: boolean,
+	half_press: boolean,
+	mf_steps: number,
+	magnify: boolean,
+	magnify_pan: boolean,
+	high_res: boolean,
 };
 
 export type CaptureFile = "raw" | "preview" | "reference";
@@ -1494,32 +1517,6 @@ export type NewSpot = { type: "circle"; x: number; y: number; r: number; mode: S
 
 export type OmConnection = { kind: "wifi"; address: string; name: string; guid: string } | { kind: "usb" };
 
-export type OmExposure = {
-	shutter: OmExposureValue | null,
-	aperture: OmExposureValue | null,
-	iso: OmExposureValue | null,
-	white_balance: OmExposureValue | null,
-	high_res: OmExposureValue | null,
-	exposure_comp: OmExposureValue | null,
-	focus_mode: OmExposureValue | null,
-	drive_mode: OmExposureValue | null,
-	metering: OmExposureValue | null,
-	mode: number | null,
-	confirmed: boolean,
-};
-
-export type OmExposureChange = {
-	property: OmExposureProperty,
-	value: number,
-};
-
-export type OmExposureProperty = "Shutter" | "Aperture" | "Iso" | "WhiteBalance" | "HighRes" | "ExposureComp" | "FocusMode" | "DriveMode" | "Metering";
-
-export type OmExposureValue = {
-	current: number,
-	choices: number[],
-};
-
 export type OmPairing = {
 	address: string,
 	name: string,
@@ -1764,8 +1761,6 @@ export type PresetsReply = {
 	presets: DtPreset[],
 };
 
-export type PreviewControl = { kind: "focus"; x: number | null; y: number | null } | { kind: "magnify"; x: number | null; y: number | null } | { kind: "fit" } | { kind: "af_on" } | { kind: "mf_drive"; far: boolean; step: number };
-
 export type PreviewFocusFrame = {
 	x: number | null,
 	y: number | null,
@@ -2009,6 +2004,30 @@ export type SearchStatus = {
 
 /**  How a set came to be. */
 export type SetOrigin = "auto" | "merged" | "split" | "new";
+
+export type Setting = {
+	key: SettingKey,
+	current: SettingValue,
+	choices: SettingValue[],
+	writable: boolean,
+};
+
+export type SettingChange = {
+	key: SettingKey,
+	code: string,
+};
+
+export type SettingKey = "Mode" | "Ev" | "Shutter" | "Aperture" | "Iso" | "Wb" | "HighRes" | "FocusMode" | "Drive" | "Metering" | { Other: string };
+
+/**
+ *  A value as the driver names it. For OM, `code` is a decimal u32 and `text`
+ *  is None (the page formats by key); another driver may use the camera's own
+ *  choice string for both.
+ */
+export type SettingValue = {
+	code: string,
+	text: string | null,
+};
 
 export type SharedImport = {
 	presets: Value[],

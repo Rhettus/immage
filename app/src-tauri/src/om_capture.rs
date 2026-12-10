@@ -972,8 +972,6 @@ pub(crate) struct SavedCapture {
     next_sequence: Option<u32>,
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn take_om_photo(
     app: tauri::AppHandle,
     folder: String,

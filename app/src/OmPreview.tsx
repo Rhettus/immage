@@ -1,17 +1,17 @@
 import { Channel } from "@tauri-apps/api/core";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { commands, type OmConnection, type OmExposureChange } from "./commands";
+import { commands, type CameraRef, type SettingChange } from "./commands";
 import { t } from "./i18n";
 import type { ImageEntry } from "./library";
-import { OmExposureControls } from "./OmExposure";
+import { CameraControls } from "./CameraControls";
 import { CaptureReview } from "./CaptureReview";
 import { LiveHistogram } from "./LiveHistogram";
 import { paintClipping, type ClipMode, type ClipShow } from "./histogram";
 import { CropOverlay, type CropRect } from "./CropTool";
 import { Check, Crop, LocateFixed, X, ZoomIn, ZoomOut } from "lucide-react";
 import { ShutterButton } from "./ShutterButton";
-import type { PreviewControl, PreviewFocusFrame, PreviewStatus } from "./bindings";
+import type { Capabilities, CameraControl, PreviewFocusFrame, PreviewStatus } from "./bindings";
 
 const mfButtons = [
   { far: false, step: 3, label: "app.tethering.mfNearLarge" },
@@ -114,8 +114,8 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
   </div>;
 }
 
-export function OmPreview({ connection, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
-  connection: OmConnection;
+export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
+  camera: CameraRef;
   disabled: boolean;
   recoveryCheck: number;
   capturing: boolean;
@@ -139,6 +139,13 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
   const [action, setAction] = useState<"exposure" | "capture" | null>(null);
   const [id, setId] = useState<number | null>(null);
   const [status, setStatus] = useState("ended");
+  // what this camera can do; the controls it lacks are not drawn
+  const [caps, setCaps] = useState<Capabilities | null>(null);
+  useEffect(() => {
+    let stale = false;
+    void commands.cameraCapabilities(camera).then(c => { if (!stale) setCaps(c); }, console.warn);
+    return () => { stale = true; };
+  }, [camera]);
   const [checking, setChecking] = useState(true);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [image, setImage] = useState<string>();
@@ -177,7 +184,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
     return () => {
       mounted.current = false;
       channelToken.current++;
-      if (session.current !== null) void commands.stopOmPreview(session.current).catch(console.warn);
+      if (session.current !== null) void commands.cameraPreviewStop(session.current).catch(console.warn);
       if (url.current) URL.revokeObjectURL(url.current);
     };
   }, []);
@@ -186,7 +193,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
     if (id !== null || cameraAction.current) return;
     let stale = false;
     setChecking(true);
-    void commands.omPreviewRecoveryPending().then(
+    void commands.cameraPreviewRecoveryPending().then(
       exists => { if (!stale && exists) setStatus("recovery"); },
       () => { if (!stale) setStatus("failed"); },
     ).finally(() => { if (!stale) setChecking(false); });
@@ -224,7 +231,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
         while (isActive() && latestSequence !== fetchedSequence) {
           const targetSeq = latestSequence;
           try {
-            const jpeg = await commands.omPreviewFrame(previewId, targetSeq);
+            const jpeg = await commands.cameraPreviewFrame(previewId, targetSeq);
             if (!isActive()) return;
             if (jpeg.byteLength) {
               fetchedSequence = targetSeq;
@@ -240,7 +247,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
             if (!isActive()) return;
             if (++failures >= 3) {
               setStatus("stopping");
-              void commands.stopOmPreview(previewId).catch(console.warn);
+              void commands.cameraPreviewStop(previewId).catch(console.warn);
             }
             break;
           }
@@ -271,10 +278,10 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
     };
 
     try {
-      const next = await commands.startOmPreview(connection, recover, onStatus);
+      const next = await commands.cameraPreviewStart(camera, recover, onStatus);
       if (!mounted.current) {
         terminal = true;
-        await commands.stopOmPreview(next);
+        await commands.cameraPreviewStop(next);
         return false;
       }
       previewId = next;
@@ -292,7 +299,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
     } finally {
       pending.current = false;
     }
-  }, [connection, dismissReview, showViewer, clearImage]);
+  }, [camera, dismissReview, showViewer, clearImage]);
 
   useEffect(() => {
     if (checking || disabled || capturing || running || action !== null) return;
@@ -314,10 +321,10 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
     }
   };
 
-  const updateExposure = (change: OmExposureChange | null) =>
-    runCameraAction("exposure", () => commands.omExposure(connection, change));
+  const updateExposure = (change: SettingChange | null) =>
+    runCameraAction("exposure", () => commands.cameraSettings(camera, change));
 
-  const controlPreview = async (control: PreviewControl) => {
+  const controlPreview = async (control: CameraControl) => {
     const previewId = session.current;
     if (previewId === null || status !== "live" || controlPending.current || cameraAction.current) return;
     controlPending.current = true;
@@ -330,7 +337,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
       setFocusFrame(null);
     }
     try {
-      const result = await commands.controlOmPreview(previewId, control);
+      const result = await commands.cameraPreviewControl(previewId, control);
       if (!mounted.current || session.current !== previewId) return;
       if (control.kind === "focus") {
         setFocusFrame(result);
@@ -394,7 +401,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
     if (editingCrop) onSessionCrop?.(crop);
     setEditingCrop(false);
     setStatus("stopping");
-    void commands.stopOmPreview(previewId).catch(() => setStatus("failed"));
+    void commands.cameraPreviewStop(previewId).catch(() => setStatus("failed"));
   };
 
   const discard = async () => {
@@ -403,7 +410,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
     setConfirmDiscard(false);
     setStatus("stopping");
     try {
-      await commands.discardOmPreviewRecovery(connection);
+      await commands.cameraPreviewRecoveryDiscard(camera);
       if (mounted.current) setStatus("ended");
     } catch {
       if (mounted.current) setStatus("discardFailed");
@@ -438,8 +445,8 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
           onClick={() => void start(false)}>
           {t("app.library.omPreviewStart")}
         </button>}
-      {image && <div className="om-mf-bar" role="group" aria-label={t("app.tethering.mfDriveGroup")}>
-        {mfButtons.map(({ far, step, label }) => {
+      {image && caps && caps.mf_steps > 0 && <div className="om-mf-bar" role="group" aria-label={t("app.tethering.mfDriveGroup")}>
+        {mfButtons.filter(b => caps.mf_steps >= b.step).map(({ far, step, label }) => {
           const text = t(label);
           return <button key={`${far ? "f" : "n"}-${step}`} type="button" className="btn om-mf-btn"
             aria-label={text} title={text} disabled={!canControl}
@@ -449,10 +456,10 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
         })}
       </div>}
       <div className="om-shutter-pill">
-        <button type="button" className="btn om-half-shutter" disabled={!image || !canControl}
+        {caps?.half_press && <button type="button" className="btn om-half-shutter" disabled={!image || !canControl}
           onClick={() => void controlPreview({ kind: "af_on" })}>
           {t("app.tethering.halfPress")}
-        </button>
+        </button>}
         <ShutterButton disabled={busy || controlling || needsRecovery || action !== null || preparingCapture}
           capturing={capturing || action === "capture"} onClick={() => void capture()} />
       </div>
@@ -460,7 +467,7 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
     {image && viewer.current && createPortal(
       <PreviewFrame image={image} clip={clip} clipMode={clipMode} crop={magnified ? null : crop}
         editingCrop={editingCrop && !review} onCrop={setLocalCrop} focusFrame={focusFrame}
-        onFocus={canControl && !magnified && !editingCrop
+        onFocus={canControl && caps?.af_point_click && !magnified && !editingCrop
           ? (x, y) => void controlPreview({ kind: "focus", x, y }) : undefined} />,
       viewer.current,
     )}
@@ -475,18 +482,18 @@ export function OmPreview({ connection, disabled, recoveryCheck, capturing, revi
       {action === "exposure" && image
         ? <div role="status">{t("app.omExposure.reading")}</div>
         : messages[status] && <div role="status">{t(messages[status])}</div>}
-      <OmExposureControls disabled={busy || controlling || needsRecovery || action !== null}
+      <CameraControls disabled={busy || controlling || needsRecovery || action !== null}
         busy={action === "exposure"} onUpdate={updateExposure} />
       {controlStatus && image && <div role="status">{t(controlStatus)}</div>}
       {(image || crop || needsRecovery || lastCapture) && <div className="om-live-group" role="group" aria-label={t("app.tethering.liveViewGroup")}>
         <div className="om-live-caption" aria-hidden="true">{t("app.tethering.liveViewGroup")}</div>
         {(image || crop) && <div className="om-live-tools">
-          {image && <IconButton label={t(magnified ? "app.tethering.fitLiveView" : "app.tethering.magnify")}
+          {image && caps?.magnify && <IconButton label={t(magnified ? "app.tethering.fitLiveView" : "app.tethering.magnify")}
             disabled={!canControl || editingCrop}
             onClick={() => void controlPreview(magnified ? { kind: "fit" } : { kind: "magnify", ...focusPoint.current })}>
             {magnified ? <ZoomOut size={16} strokeWidth={1.8} /> : <ZoomIn size={16} strokeWidth={1.8} />}
           </IconButton>}
-          {image && magnified && <IconButton label={t("app.tethering.focusCenter")} disabled={!canControl}
+          {image && magnified && caps?.af_point_click && <IconButton label={t("app.tethering.focusCenter")} disabled={!canControl}
             onClick={() => void controlPreview({ kind: "focus", x: 0.5, y: 0.5 })}>
             <LocateFixed size={16} strokeWidth={1.8} />
           </IconButton>}

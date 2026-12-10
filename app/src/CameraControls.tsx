@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, RefreshCw } from "lucide-react";
-import type { OmExposure, OmExposureChange, OmExposureProperty } from "./bindings";
+import type { CameraSettings, Setting, SettingChange, SettingKey } from "./bindings";
 import { formatNumber, t } from "./i18n";
 
+// the tiles, in order: the icon / caption key, the setting and its label
 const properties = [
   ["shutter", "Shutter", "shutterLabel"],
   ["aperture", "Aperture", "apertureLabel"],
   ["iso", "Iso", "isoLabel"],
-  ["white_balance", "WhiteBalance", "wbLabel"],
+  ["white_balance", "Wb", "wbLabel"],
   ["focus_mode", "FocusMode", "focusModeLabel"],
-  ["drive_mode", "DriveMode", "driveModeLabel"],
+  ["drive_mode", "Drive", "driveModeLabel"],
   ["high_res", "HighRes", "highResLabel"],
   ["metering", "Metering", "meteringLabel"],
 ] as const;
@@ -84,7 +85,8 @@ function formatEv(v: number) {
   return (ev > 0 ? "+" : "") + formatNumber(ev / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
-function display(property: OmExposureProperty, value: number) {
+// OM codes are decimal numbers, formatted by key
+function display(property: SettingKey, value: number) {
   switch (property) {
     case "Shutter":
       if (value > 0 && value <= 2_500) {
@@ -95,7 +97,7 @@ function display(property: OmExposureProperty, value: number) {
       return t("app.omExposure.fNumber", { value: formatNumber(value / 10) });
     case "Iso":
       return value === 0xffff ? t("fields.lens.auto") : formatNumber(value, { useGrouping: false });
-    case "WhiteBalance":
+    case "Wb":
       if (value >= 9 && value <= 12) {
         return t("app.omExposure.wb.preset", { number: formatNumber(value - 8) });
       }
@@ -106,17 +108,19 @@ function display(property: OmExposureProperty, value: number) {
       if (value === 2) return t("app.omExposure.highResTripod");
       if (value === 3) return t("app.omExposure.highResHandheld");
       return formatNumber(value, { useGrouping: false });
-    case "ExposureComp":
+    case "Ev":
       return formatEv(value);
     case "FocusMode":
       return focusModes[value] ? t("app.omExposure.focus." + focusModes[value])
         : formatNumber(value, { useGrouping: false });
-    case "DriveMode":
+    case "Drive":
       return driveModes[value] ? t("app.omExposure.drive." + driveModes[value])
         : formatNumber(value, { useGrouping: false });
     case "Metering":
       return meteringModes[value] ? t("app.omExposure.metering." + meteringModes[value])
         : formatNumber(value, { useGrouping: false });
+    default:
+      return formatNumber(value, { useGrouping: false });
   }
 }
 
@@ -127,23 +131,26 @@ const modeKeys: Record<number, string> = {
   4: "shutterPriority",
 };
 
-export function OmExposureControls({ disabled, busy, onUpdate }: {
+type Numeric = { current: number; choices: number[] };
+
+// an OM setting: its codes are decimal numbers
+const numeric = (setting: Setting | undefined): Numeric | null =>
+  setting ? { current: Number(setting.current.code), choices: setting.choices.map(c => Number(c.code)) } : null;
+
+export function CameraControls({ disabled, busy, onUpdate }: {
   disabled: boolean;
   busy: boolean;
-  onUpdate: (change: OmExposureChange | null) => Promise<OmExposure>;
+  onUpdate: (change: SettingChange | null) => Promise<CameraSettings>;
 }) {
-  const [exposure, setExposure] = useState<OmExposure>();
+  const [exposure, setExposure] = useState<CameraSettings>();
   const [error, setError] = useState(false);
   const initialRead = useRef(false);
-  const update = useCallback(async (change: OmExposureChange | null) => {
+  const update = useCallback(async (change: SettingChange | null) => {
     setError(false);
     try {
       const result = await onUpdate(change);
       setExposure(result);
-      setError(!result.confirmed
-        || !(result.shutter || result.aperture || result.iso || result.white_balance
-          || result.high_res || result.exposure_comp || result.focus_mode
-          || result.drive_mode || result.metering || result.mode !== null));
+      setError(!result.confirmed || result.settings.length === 0);
     } catch {
       setExposure(undefined);
       setError(true);
@@ -157,12 +164,13 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
   }, [disabled, busy, update]);
 
   const readLabel = t(busy ? "app.omExposure.reading" : "app.omExposure.read");
-  const mode = exposure?.mode;
+  const setting = (key: SettingKey) => exposure?.settings.find(s => s.key === key);
+  const mode = numeric(setting("Mode"))?.current;
   const modeName = mode == null ? null : modeKeys[mode] ? t("app.omExposure." + modeKeys[mode]) : formatNumber(mode);
   const modeBadge = mode == null || modeName === null ? null
     : modeKeys[mode] ? t("app.omExposure.letter." + modeKeys[mode]) : modeName;
 
-  const evComp = exposure?.exposure_comp ?? null;
+  const evComp = numeric(setting("Ev"));
   const evChoices = evComp
     ? [...new Set(evComp.choices.includes(evComp.current) ? evComp.choices : [evComp.current, ...evComp.choices])]
       .sort((a, b) => signedEv(a) - signedEv(b))
@@ -183,7 +191,7 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
         <button type="button" className="tool om-ev-step"
           aria-label={t("app.omExposure.evDecrease")} title={t("app.omExposure.evDecrease")}
           disabled={evLocked || evIndex <= 0}
-          onClick={() => evIndex > 0 && void update({ property: "ExposureComp", value: evChoices[evIndex - 1] })}>
+          onClick={() => evIndex > 0 && void update({ key: "Ev", code: String(evChoices[evIndex - 1]) })}>
           <Minus size={14} aria-hidden="true" />
         </button>
         <div className="om-ev-track">
@@ -201,7 +209,7 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
             onChange={event => {
               const idx = Number(event.target.value);
               if (idx >= 0 && idx < evChoices.length && evChoices[idx] !== evComp.current) {
-                void update({ property: "ExposureComp", value: evChoices[idx] });
+                void update({ key: "Ev", code: String(evChoices[idx]) });
               }
             }} />
         </div>
@@ -209,7 +217,7 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
           aria-label={t("app.omExposure.evIncrease")} title={t("app.omExposure.evIncrease")}
           disabled={evLocked || evIndex >= evChoices.length - 1}
           onClick={() => evIndex < evChoices.length - 1
-            && void update({ property: "ExposureComp", value: evChoices[evIndex + 1] })}>
+            && void update({ key: "Ev", code: String(evChoices[evIndex + 1]) })}>
           <Plus size={14} aria-hidden="true" />
         </button>
       </div> : <strong>{t("app.omExposure.legend")}</strong>}
@@ -222,7 +230,7 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
     {exposure && <fieldset className="om-exposure-values" aria-label={t("app.omExposure.legend")}
       disabled={disabled || busy}>
       {properties.map(([key, property, label]) => {
-        const setting = exposure[key];
+        const setting = numeric(exposure.settings.find(s => s.key === property));
         if (!setting) return null;
         const values = setting.choices.includes(setting.current)
           ? setting.choices : [setting.current, ...setting.choices];
@@ -238,7 +246,7 @@ export function OmExposureControls({ disabled, busy, onUpdate }: {
           <span className="om-exposure-value" aria-hidden="true">{display(property, setting.current)}</span>
           <select className="om-exposure-select" aria-label={name} value={setting.current}
             disabled={!setting.choices.length}
-            onChange={event => void update({ property, value: Number(event.target.value) })}>
+            onChange={event => void update({ key: property, code: event.target.value })}>
             {values.map(value => <option key={value} value={value} disabled={!setting.choices.includes(value)}>
               {display(property, value)}
             </option>)}

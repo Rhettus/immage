@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+
+//! Generic camera commands. Each command matches on the `CameraRef` and calls
+//! the driver; today OM is the only one. No lock, thread or channel lives
+//! here: the commands only await the driver's own functions.
+
+pub(crate) mod types;
+
+use crate::om_capture::exposure::{
+    om_exposure, OmExposure, OmExposureChange, OmExposureProperty, OmExposureValue,
+};
+use crate::om_capture::preview::{self, PreviewStatus};
+use crate::om_capture::preview::controls::{PreviewControl, PreviewFocusFrame};
+use crate::om_capture::{take_om_photo, CaptureNaming, CaptureProgress, SavedCapture};
+use types::*;
+
+const OM_CAPABILITIES: Capabilities = Capabilities {
+    live_view: true,
+    af_point_click: true,
+    half_press: true,
+    mf_steps: 3,
+    magnify: true,
+    magnify_pan: false,
+    high_res: true,
+};
+
+fn om_property(key: &SettingKey) -> Option<OmExposureProperty> {
+    Some(match key {
+        SettingKey::Shutter => OmExposureProperty::Shutter,
+        SettingKey::Aperture => OmExposureProperty::Aperture,
+        SettingKey::Iso => OmExposureProperty::Iso,
+        SettingKey::Wb => OmExposureProperty::WhiteBalance,
+        SettingKey::HighRes => OmExposureProperty::HighRes,
+        SettingKey::Ev => OmExposureProperty::ExposureComp,
+        SettingKey::FocusMode => OmExposureProperty::FocusMode,
+        SettingKey::Drive => OmExposureProperty::DriveMode,
+        SettingKey::Metering => OmExposureProperty::Metering,
+        SettingKey::Mode | SettingKey::Other(_) => return None,
+    })
+}
+
+fn om_value(code: u32) -> SettingValue {
+    SettingValue { code: code.to_string(), text: None }
+}
+
+fn om_setting(key: SettingKey, value: Option<OmExposureValue>) -> Option<Setting> {
+    value.map(|value| Setting {
+        key,
+        current: om_value(value.current),
+        choices: value.choices.into_iter().map(om_value).collect(),
+        writable: true,
+    })
+}
+
+fn om_settings(exposure: OmExposure) -> CameraSettings {
+    let mode = exposure.mode.map(|mode| Setting {
+        key: SettingKey::Mode,
+        current: om_value(mode),
+        choices: Vec::new(),
+        writable: false,
+    });
+    let settings = [
+        om_setting(SettingKey::Shutter, exposure.shutter),
+        om_setting(SettingKey::Aperture, exposure.aperture),
+        om_setting(SettingKey::Iso, exposure.iso),
+        om_setting(SettingKey::Wb, exposure.white_balance),
+        om_setting(SettingKey::FocusMode, exposure.focus_mode),
+        om_setting(SettingKey::Drive, exposure.drive_mode),
+        om_setting(SettingKey::HighRes, exposure.high_res),
+        om_setting(SettingKey::Metering, exposure.metering),
+        om_setting(SettingKey::Ev, exposure.exposure_comp),
+        mode,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    CameraSettings { settings, capabilities: OM_CAPABILITIES, confirmed: exposure.confirmed }
+}
+
+fn om_change(change: SettingChange) -> Result<OmExposureChange, String> {
+    let property = om_property(&change.key).ok_or("unsupported")?;
+    let value = change.code.parse::<u32>().map_err(|_| "unsupported")?;
+    Ok(OmExposureChange { property, value })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_capabilities(camera: CameraRef) -> Capabilities {
+    match camera {
+        CameraRef::Om { .. } => OM_CAPABILITIES,
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_settings(
+    app: tauri::AppHandle,
+    camera: CameraRef,
+    change: Option<SettingChange>,
+) -> Result<CameraSettings, String> {
+    match camera {
+        CameraRef::Om { connection } => {
+            let change = change.map(om_change).transpose()?;
+            om_exposure(app, connection, change).await.map(om_settings)
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_capture(
+    app: tauri::AppHandle,
+    folder: String,
+    camera: CameraRef,
+    naming: Option<CaptureNaming>,
+    on_progress: tauri::ipc::Channel<CaptureProgress>,
+) -> Result<SavedCapture, String> {
+    match camera {
+        CameraRef::Om { connection } => take_om_photo(app, folder, connection, naming, on_progress).await,
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_preview_recovery_pending(app: tauri::AppHandle) -> Result<bool, String> {
+    preview::om_preview_recovery_pending(app).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_preview_recovery_discard(
+    app: tauri::AppHandle,
+    camera: CameraRef,
+) -> Result<(), String> {
+    match camera {
+        CameraRef::Om { connection } => preview::discard_om_preview_recovery(app, connection).await,
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_preview_start(
+    app: tauri::AppHandle,
+    camera: CameraRef,
+    recover: bool,
+    on_status: tauri::ipc::Channel<PreviewStatus>,
+) -> Result<u32, String> {
+    match camera {
+        CameraRef::Om { connection } => preview::start_om_preview(app, connection, recover, on_status).await,
+    }
+}
+
+// In-memory only (a brief PREVIEW lock), as stop_om_preview always was.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_preview_stop(id: u32) {
+    preview::stop_om_preview(id);
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_preview_frame(id: u32, sequence: u32) -> crate::bindings::Frame {
+    preview::om_preview_frame(id, sequence).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_preview_control(
+    id: u32,
+    control: CameraControl,
+) -> Result<Option<PreviewFocusFrame>, String> {
+    let control = match control {
+        CameraControl::Focus { x, y } => PreviewControl::Focus { x, y },
+        CameraControl::Magnify { x, y } => PreviewControl::Magnify { x, y },
+        CameraControl::Fit => PreviewControl::Fit,
+        CameraControl::AfOn => PreviewControl::AfOn,
+        CameraControl::MfDrive { far, step } => PreviewControl::MfDrive { far, step },
+    };
+    preview::control_om_preview(id, control).await
+}

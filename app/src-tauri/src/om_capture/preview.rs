@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 use tokio::sync::oneshot;
 
-mod controls;
+pub(crate) mod controls;
 use controls::{ControlResult, FocusCache, PreviewControl, PreviewFocusFrame};
 
 const JPEG_LIMIT: u64 = 4 * 1024 * 1024;
@@ -79,6 +79,10 @@ struct Preview {
     controlling: bool,
 }
 
+// Lock order: the CameraUse claim (an atomic, taken by whoever opens the
+// camera) comes before PREVIEW. PREVIEW guards in-memory state only and is
+// never held across camera, file or network I/O; no other lock is taken
+// while it is held.
 static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
     id: 0,
     status: "ended",
@@ -575,8 +579,6 @@ fn run(
     result
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn om_preview_recovery_pending(app: tauri::AppHandle) -> Result<bool, String> {
     let path = recovery_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -586,8 +588,6 @@ pub(crate) async fn om_preview_recovery_pending(app: tauri::AppHandle) -> Result
     .map_err(|_| "recovery".to_owned())?
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn discard_om_preview_recovery(
     app: tauri::AppHandle,
     connection: OmConnection,
@@ -618,8 +618,6 @@ pub(crate) async fn discard_om_preview_recovery(
     .map_err(String::from)
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn start_om_preview(
     app: tauri::AppHandle,
     connection: OmConnection,
@@ -741,8 +739,6 @@ pub(super) async fn try_capture(
     }
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn control_om_preview(
     id: u32,
     control: PreviewControl,
@@ -768,8 +764,6 @@ pub(crate) async fn control_om_preview(
     rx.await.map_err(|_| "stopped")?.map_err(str::to_owned)
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) fn stop_om_preview(id: u32) {
     let state = PREVIEW.lock().unwrap();
     if state.id == id {
@@ -783,24 +777,6 @@ pub(crate) struct PreviewStatus {
     sequence: u32,
 }
 
-#[tauri::command]
-#[specta::specta]
-pub(crate) fn om_preview_status(id: u32) -> PreviewStatus {
-    let state = PREVIEW.lock().unwrap();
-    if state.id != id {
-        return PreviewStatus {
-            status: "ended",
-            sequence: 0,
-        };
-    }
-    PreviewStatus {
-        status: state.status,
-        sequence: state.sequence,
-    }
-}
-
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn om_preview_frame(id: u32, sequence: u32) -> crate::bindings::Frame {
     let jpeg = {
         let state = PREVIEW.lock().unwrap();

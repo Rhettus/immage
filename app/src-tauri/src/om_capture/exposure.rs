@@ -50,23 +50,23 @@ impl OmExposureProperty {
 
 #[derive(serde::Serialize, specta::Type)]
 pub(crate) struct OmExposureValue {
-    current: u32,
-    pub(super) choices: Vec<u32>,
+    pub(crate) current: u32,
+    pub(crate) choices: Vec<u32>,
 }
 
 #[derive(serde::Serialize, specta::Type)]
 pub(crate) struct OmExposure {
-    shutter: Option<OmExposureValue>,
-    aperture: Option<OmExposureValue>,
-    iso: Option<OmExposureValue>,
-    white_balance: Option<OmExposureValue>,
-    high_res: Option<OmExposureValue>,
-    exposure_comp: Option<OmExposureValue>,
-    focus_mode: Option<OmExposureValue>,
-    drive_mode: Option<OmExposureValue>,
-    metering: Option<OmExposureValue>,
-    mode: Option<u32>,
-    confirmed: bool,
+    pub(crate) shutter: Option<OmExposureValue>,
+    pub(crate) aperture: Option<OmExposureValue>,
+    pub(crate) iso: Option<OmExposureValue>,
+    pub(crate) white_balance: Option<OmExposureValue>,
+    pub(crate) high_res: Option<OmExposureValue>,
+    pub(crate) exposure_comp: Option<OmExposureValue>,
+    pub(crate) focus_mode: Option<OmExposureValue>,
+    pub(crate) drive_mode: Option<OmExposureValue>,
+    pub(crate) metering: Option<OmExposureValue>,
+    pub(crate) mode: Option<u32>,
+    pub(crate) confirmed: bool,
 }
 
 pub(super) fn parse_descriptor(data: &[u8], code: u16, datatype: u16) -> Option<OmExposureValue> {
@@ -122,8 +122,8 @@ fn read_setting(camera: &mut Camera, property: OmExposureProperty) -> Option<OmE
 
 #[derive(Clone, serde::Deserialize, specta::Type)]
 pub(crate) struct OmExposureChange {
-    property: OmExposureProperty,
-    value: u32,
+    pub(crate) property: OmExposureProperty,
+    pub(crate) value: u32,
 }
 
 #[derive(Default)]
@@ -218,8 +218,6 @@ pub(super) fn run_on_camera(
     }
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn om_exposure(
     app: tauri::AppHandle,
     connection: OmConnection,
