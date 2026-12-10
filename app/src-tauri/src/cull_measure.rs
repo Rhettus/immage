@@ -989,6 +989,41 @@ mod tests {
     }
 
     #[test]
+    fn the_merit_weights_are_pinned() {
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} != {b}");
+        // a crispness equal to the half point scores 0.5, so the weights show as the share of it
+        near(merit_of(250.0, 250.0, 1.0), 0.5);
+        near(merit_of(250.0, 0.0, 1.0), 0.35 * 0.5); // the whole frame counts 35 percent
+        near(merit_of(0.0, 250.0, 1.0), 0.65 * 0.5); // the center window 65 percent
+        near(merit_of(750.0, 750.0, 1.0), 0.75);
+        // tone scales the sharpness by 0.05 + 0.95 * tone squared
+        near(merit_of(250.0, 250.0, 0.0), 0.5 * 0.05);
+        near(merit_of(250.0, 250.0, 0.5), 0.5 * (0.05 + 0.95 * 0.25));
+        assert!(merit_of(1e12, 1e12, 1.0) > 0.999_999, "a very crisp, well exposed frame approaches 1");
+    }
+
+    #[test]
+    fn a_fixed_set_of_frames_ranks_sharp_then_soft_then_blurred_then_clipped() {
+        let scene = mosaic(7, 1024, 683);
+        let sharp = measure(&scene).merit;
+        let soft = measure(&imageops::blur(&scene, 1.0)).merit;
+        let blurred = measure(&imageops::blur(&scene, 3.0)).merit;
+        let mut dark = scene.clone();
+        for y in 0..683 {
+            for x in 0..1024 {
+                if (x / 64 + y / 64) % 5 < 2 {
+                    dark.put_pixel(x, y, Rgb([0, 0, 0]));
+                }
+            }
+        }
+        let clipped = measure(&dark).merit;
+        assert!(sharp > soft && soft > blurred, "{sharp} {soft} {blurred}");
+        assert!(clipped < soft, "a clipped frame loses to a lightly blurred well-exposed one: {clipped} {soft}");
+        // blurring a frame to a fraction of its crispness costs a visible share of its merit
+        assert!(blurred < 0.8 * sharp, "{blurred} {sharp}");
+    }
+
+    #[test]
     fn record_decodes_without_new_fields() {
         let r: FrameReading = serde_json::from_str(r#"{"crispness":3.5,"tone":0.5,"merit":0.2}"#).unwrap();
         assert_eq!(r.crispness, 3.5);
