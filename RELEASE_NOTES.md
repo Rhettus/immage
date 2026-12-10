@@ -25,6 +25,9 @@ Bug fixes
   in your language, and the Export button says "Export 1 image" for one photo.
 - **Tethering:** Shutter speed and ISO changes now take effect on an OM-1
   Mark II connected by USB; before, the camera kept its old values.
+- **Tethering:** The Session, Camera and Film cards keep to one open card when
+  panel focus is on, and starting or resuming a session folds the Session card
+  and opens the Camera card.
 - **Tethering:** During live view, the camera settings update when you change
   one on the camera, or when the camera changes one itself; before, they
   stayed as they were until you read them again.

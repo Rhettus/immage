@@ -3738,8 +3738,15 @@ export default function App() {
   const activeFolderRead = useRef<{ dir: string; edits: FolderEdits<ImageEntry> } | null>(null);
   const shootingSessions = useShootingSessions();
   const [reviewDefault, setReviewDefault] = useState(defaultReviewDuration);
-  const [tetheringOpen, setTetheringOpen] = useState(() =>
-    new Set<TetheringSection>(["session", "camera", "film"]));
+  // in focus mode one card at a time: the camera's once a session is under
+  // way, the session's before
+  const [tetheringOpen, setTetheringOpen] = useState(() => new Set<TetheringSection>(
+    !focusMode ? ["session", "camera", "film"] : shootingSessions.active ? ["camera"] : ["session"]));
+  // opens a tethering card the app chose (not a click on its title): alone in
+  // focus mode, beside the others otherwise; `close` folds cards that are done
+  const showTetheringCard = (id: TetheringSection, close: TetheringSection[] = []) =>
+    setTetheringOpen(old => focusMode ? new Set<TetheringSection>([id])
+      : new Set<TetheringSection>([...old].filter(card => !close.includes(card) && card !== id).concat(id)));
   const [tetheringHistogramHost, setTetheringHistogramHost] = useState<HTMLDivElement | null>(null);
   const [tetheringFooter, setTetheringFooter] = useState<HTMLDivElement | null>(null);
   const [resumingShooting, setResumingShooting] = useState(false);
@@ -4003,6 +4010,8 @@ export default function App() {
 
   const resumeShooting = async (entry: ShootingSession) => {
     shootingSessions.activate(entry);
+    // the session is set up: fold it and show the camera's controls
+    showTetheringCard("camera", ["session"]);
     if (captureReady && captureFolder === entry.destination && folder === entry.destination && captureAvailable) return;
     setCaptureReady(false);
     setCaptureFolder(null);
@@ -6354,7 +6363,7 @@ export default function App() {
         && currentRef.current?.path === photo.path) {
       setRollFrame(sessionId ? { photo: currentRef.current, sessionId } : null);
       if (inTether) {
-        setTetheringOpen(old => new Set<TetheringSection>([...old, "film"]));
+        showTetheringCard("film");
         if (session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
           setNegNoWarn(false);
           negWarnStay.current = true;
