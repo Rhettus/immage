@@ -16,6 +16,10 @@ Bug fixes
 - Preferences > Modules now shows its tool and panel names in your language.
 - The Export dialog shows its built-in preset names and preset group headings
   in your language, and the Export button says "Export 1 image" for one photo.
+- Export's caption settings no longer spill out of their card: a long font
+  name is shortened (hover to see it in full), and the unit menus of Size
+  and Offset move to a second line when there is no room. Thanks to
+  @J-GMann (#123).
 
 ## 0.50.1
 
