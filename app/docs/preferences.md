@@ -145,9 +145,6 @@ starts with default settings. To start with defaults on purpose, see
   only scrolls them and an edit can't change by accident.
 - **Scroll amount**: appears when scrolling adjusts sliders; sets how far each
   wheel click moves a slider as a percentage of its range.
-- **Right-click slow drag**: off by default; when on, holding the right mouse
-  button and dragging a slider moves it at a tenth of normal speed for fine
-  adjustments, as in darktable. Shift-drag always works as well.
 - **Open generated photos**: automatically opens HDR merges, panoramas, AI
   denoise results, positive exports and the first plugin result for editing.
 - **Generated positive format**: losslessly compressed DNG (16-bit float,

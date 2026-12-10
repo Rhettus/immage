@@ -61,8 +61,8 @@ Improvements
 - **Batch progress:** Paste Settings, Reset and similar batch actions show
   their progress at the bottom left instead of blocking the window.
 - **Film Simulation:** Check for and install newer film and paper data.
-- **Slow slider drag:** Optionally right-click and drag a slider to fine-tune
-  it. Requested by @cjoliprsf (#117).
+- **Slow slider drag:** Right-click and drag a slider to fine-tune it at a
+  tenth of normal speed. Requested by @cjoliprsf (#117).
 - **Culling preview:** The preview fills more of the window, and a zoomed
   photo pans with a plain drag; a click still zooms. Fit no longer enlarges a
   preview smaller than the window, so it stays sharp. Zooming eases in and
