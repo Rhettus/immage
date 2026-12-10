@@ -121,6 +121,10 @@ pub struct FrameReading {
     pub crispness: f64,
     /// the same measure over the middle window of the frame
     pub crispness_centre: f64,
+    /// the same measure over the sharpest tenth of the frame's blocks: a sharp subject on a smooth
+    /// background has little whole-frame energy but a high peak, a blurred frame has neither; absent
+    /// (0) in data stored before it existed
+    pub peak_crispness: f64,
     /// tonal health, 0..1, 1 meaning nothing is clipped
     pub tone: f64,
     /// one ranking number, 0..1, from `crispness`, `crispness_centre`, `tone`
@@ -134,12 +138,14 @@ pub struct FrameReading {
     pub analysed_width: u32,
     /// height of the image the numbers were taken on
     pub analysed_height: u32,
-    /// reserved for a later subject detector: crispness of the subject, on
-    /// the scale of `crispness`. Always absent in this build, unused by merit
+    /// crispness of the subject the mask model found (`cull_subject`), on the scale of `crispness`; absent
+    /// until the subject was looked at, and when it was too small or too large to judge
     pub subject_crispness: Option<f64>,
-    /// reserved for a later subject detector: the share of the frame the
-    /// subject covers, 0..1. Always absent in this build, unused by merit
+    /// the share of the frame the subject covers, 0..1; present once the subject was looked at, whether
+    /// or not it could be judged, so a later run does not run the model again
     pub subject_share: Option<f64>,
+    /// the box round the subject, in the analysed image's normalized coordinates
+    pub subject_box: Option<Patch>,
     /// the perceptual fingerprint as text (see `Fingerprint::to_text`)
     pub look: String,
 }
@@ -149,6 +155,7 @@ impl Default for FrameReading {
         FrameReading {
             crispness: 0.0,
             crispness_centre: 0.0,
+            peak_crispness: 0.0,
             tone: 0.0,
             merit: 0.0,
             soft_patch: None,
@@ -157,6 +164,7 @@ impl Default for FrameReading {
             analysed_height: 0,
             subject_crispness: None,
             subject_share: None,
+            subject_box: None,
             look: Fingerprint([0; FINGERPRINT_BYTES]).to_text(),
         }
     }
@@ -249,13 +257,14 @@ pub fn measure(img: &RgbImage) -> FrameReading {
     let stats = block_stats(&grey, ww, wh);
     let floor = noise_floor(&stats);
     let measurable = ww >= MIN_MEASURE_SIDE && wh >= MIN_MEASURE_SIDE;
-    let (crispness, crispness_centre) = if measurable {
+    let (crispness, crispness_centre, peak_crispness) = if measurable {
         (
             (stats.mean_energy(0, GRID, 0, GRID) - floor).max(0.0),
             (stats.mean_energy(CORE_FROM, CORE_TO, CORE_FROM, CORE_TO) - floor).max(0.0),
+            (stats.peak_energy() - floor).max(0.0),
         )
     } else {
-        (0.0, 0.0)
+        (0.0, 0.0, 0.0)
     };
     let (soft_patch, crisp_patch) = find_spots(&stats, ww, wh);
     let look = fingerprint(&grey, ww, wh).to_text();
@@ -264,6 +273,7 @@ pub fn measure(img: &RgbImage) -> FrameReading {
     FrameReading {
         crispness,
         crispness_centre,
+        peak_crispness,
         tone,
         merit,
         soft_patch,
@@ -272,6 +282,7 @@ pub fn measure(img: &RgbImage) -> FrameReading {
         analysed_height: wh as u32,
         subject_crispness: None,
         subject_share: None,
+        subject_box: None,
         look,
     }
 }
@@ -294,7 +305,7 @@ pub fn merit_of(crispness: f64, crispness_centre: f64, tone: f64) -> f64 {
     (sharp * (MERIT_TONE_FLOOR + (1.0 - MERIT_TONE_FLOOR) * tone.powi(2))).clamp(0.0, 1.0)
 }
 
-fn work_size(w: usize, h: usize) -> (usize, usize) {
+pub(crate) fn work_size(w: usize, h: usize) -> (usize, usize) {
     let long = w.max(h);
     let cap = WORK_LONG_SIDE as usize;
     if long <= cap {
@@ -354,7 +365,7 @@ impl Axis {
 
 /// area-average a gray image from (sw, sh) down to (dw, dh); equal sizes
 /// just convert. Output is in 0..255 as f32
-fn shrink(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<f32> {
+pub(crate) fn shrink(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<f32> {
     if sw == dw && sh == dh {
         return src.iter().map(|&v| v as f32).collect();
     }
@@ -389,7 +400,7 @@ fn shrink(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<f32> {
 }
 
 /// sums per block of the GRID x GRID grid laid over the working image
-struct BlockStats {
+pub(crate) struct BlockStats {
     /// sum of squared Laplacian responses, and how many responses
     energy: Vec<f64>,
     responses: Vec<u64>,
@@ -400,6 +411,17 @@ struct BlockStats {
 }
 
 impl BlockStats {
+    /// the mean energy of the sharpest tenth of the measured blocks (0 when too few were measured)
+    fn peak_energy(&self) -> f64 {
+        let mut means: Vec<f64> = (0..GRID * GRID).filter(|&b| self.responses[b] >= 16).map(|b| self.energy[b] / self.responses[b] as f64).collect();
+        if means.len() < 16 {
+            return 0.0;
+        }
+        means.sort_by(|a, b| b.total_cmp(a));
+        let tenth = means.len().div_ceil(10);
+        means[..tenth].iter().sum::<f64>() / tenth as f64
+    }
+
     fn mean_energy(&self, bx0: usize, bx1: usize, by0: usize, by1: usize) -> f64 {
         let (mut e, mut n) = (0f64, 0u64);
         for by in by0..by1 {
@@ -412,7 +434,7 @@ impl BlockStats {
     }
 }
 
-fn block_stats(g: &[f32], w: usize, h: usize) -> BlockStats {
+pub(crate) fn block_stats(g: &[f32], w: usize, h: usize) -> BlockStats {
     let mut s = BlockStats {
         energy: vec![0.0; GRID * GRID],
         responses: vec![0; GRID * GRID],
@@ -449,7 +471,7 @@ fn block_stats(g: &[f32], w: usize, h: usize) -> BlockStats {
 /// the energy of the flattest blocks: what noise alone puts into the measure.
 /// With fewer than 16 measured blocks the frame is too small to tell, and no
 /// floor is taken
-fn noise_floor(s: &BlockStats) -> f64 {
+pub(crate) fn noise_floor(s: &BlockStats) -> f64 {
     let mut means: Vec<f64> = (0..GRID * GRID)
         .filter(|&b| s.responses[b] >= 16)
         .map(|b| s.energy[b] / s.responses[b] as f64)

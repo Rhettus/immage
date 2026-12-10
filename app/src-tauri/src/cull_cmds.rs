@@ -20,7 +20,7 @@
 use crate::cull_queue;
 use crate::cull_features::{features_of, Features, SimilarityMode};
 use crate::cull_apply::{self, CullApplyOptions, CullApplyResult, CullChange, Library};
-use crate::cull_plan::{self, CullGrouping, CullSettings, CullStatus};
+use crate::cull_plan::{self, CullGrouping, CullSettings, CullStatus, SubjectFocus};
 use crate::cull_review::{CarryReport, CullEdit, CullEditResult, CullHistory, CullSet};
 use crate::cull_store::{Cached, CullDecision, CullFailure, CullLibraryState, CullSession, CullTarget, Item, Store};
 use crate::frame_output::FrameOutput;
@@ -120,6 +120,53 @@ fn file_name(path: &str) -> String {
     Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_string()
 }
 
+/// the long side the measurement is made at: the engine's `analysis_preview` is made at it, and a camera's
+/// own preview is brought to it
+const ANALYSIS_SIDE: u32 = 1024;
+
+fn is_raw(path: &str) -> bool {
+    Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| crate::immich_search::RAW_EXTENSIONS.iter().any(|r| r.eq_ignore_ascii_case(e)))
+}
+
+/// A RAW's own embedded preview, as pixels at `ANALYSIS_SIDE`: the camera's JPEG, sharpened as its other
+/// JPEGs are, which is what the blur steps were set on. The engine's analysis preview of a RAW is a
+/// fast render of the unsharpened sensor data and reads two to four times softer, so a sharp RAW fell
+/// below every blur step. None when the file is not a RAW, holds no preview of at least that size, or
+/// the engine could not give it: the caller then measures the render as before.
+fn camera_preview(app: &AppHandle, target: &CullTarget, background: bool) -> Option<image::RgbImage> {
+    if !is_raw(&target.path) {
+        return None;
+    }
+    let state = app.state::<AppState>();
+    let imgid = state.tagged.cached_photo(&target.path, target.version);
+    let tag = state.tagged.tag();
+    let output = state._frame_output.clone();
+    let out = output.path(&format!("cull-camera-{tag}.rgba"));
+    let reply = state.tagged.request(
+        tag,
+        json!({ "cmd": "thumb", "imgid": imgid, "size": ANALYSIS_SIDE, "proof": false, "foreground": false, "prefer_source": false, "camera_preview": true,
+                "out": out, "path": target.path, "background": background }),
+    );
+    let pixels = reply.is_ok().then(|| FrameOutput::read(&out).ok()).flatten();
+    output.remove(&out);
+    rgb_from_camera_reply(&reply.ok()?, &pixels?)
+}
+
+/// The RGBA frame of an embedded preview as an RGB image; None for a render, a preview shorter than
+/// `ANALYSIS_SIDE` or a frame whose size does not match its reply.
+fn rgb_from_camera_reply(reply: &serde_json::Value, rgba: &[u8]) -> Option<image::RgbImage> {
+    if reply.get("source").and_then(|v| v.as_str()) != Some("embedded") {
+        return None;
+    }
+    let size = |key: &str| reply.get(key).and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok());
+    let (width, height) = (size("width")?, size("height")?);
+    if width.max(height) < ANALYSIS_SIDE || rgba.len() as u64 != 4 * u64::from(width) * u64::from(height) {
+        return None;
+    }
+    let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+    image::RgbImage::from_raw(width, height, rgb)
+}
+
 /// the analysis preview of one photo as pixels
 fn load_preview(app: &AppHandle, target: &CullTarget) -> Result<image::RgbImage, String> {
     let state = app.state::<AppState>();
@@ -129,6 +176,9 @@ fn load_preview(app: &AppHandle, target: &CullTarget) -> Result<image::RgbImage,
     // a network drive is read as before, as the engine refuses background work on a drive it
     // found slow and the user asked for this photo
     let background = !crate::volumes::on_network(Path::new(&target.path));
+    if let Some(preview) = camera_preview(app, target, background) {
+        return Ok(preview);
+    }
     let imgid = state.tagged.cached_photo(&target.path, target.version);
     let tag = state.tagged.tag();
     let output = state._frame_output.clone();
@@ -194,6 +244,78 @@ fn capture_time(app: &AppHandle, target: &CullTarget, modified_ms: i64) -> Optio
 fn clip_embedding(app: &AppHandle, preview: &image::RgbImage) -> Result<Vec<f32>, String> {
     let state = app.state::<AppState>();
     crate::clip_infer::image(&state.clip_models, &state.tagged, &state.runtime, preview.as_raw(), preview.width() as usize, preview.height() as usize)
+}
+
+/// The engine's subject mask of a decoded preview: one byte per pixel, 255 where the subject is. It runs
+/// BiRefNet on the engine's own serial worker (engine/subject.c), seconds a photo on the CPU.
+fn mask_from_engine(tagged: &crate::engine::Tagged, runtime: &Path, image: &image::RgbImage) -> Result<Vec<u8>, String> {
+    let dir = runtime.join("cull-subject");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let id = uuid::Uuid::new_v4();
+    let (input, out) = (dir.join(format!("{id}.rgb")), dir.join(format!("{id}.mask")));
+    let work = || -> Result<Vec<u8>, String> {
+        std::fs::write(&input, image.as_raw()).map_err(|e| e.to_string())?;
+        let reply = tagged.request(tagged.tag(), json!({ "cmd": "subject_mask", "input": input, "width": image.width(), "height": image.height(), "out": out }))?;
+        if reply["ok"].as_bool() != Some(true) {
+            return Err(reply["error"].as_str().unwrap_or("the subject mask failed").to_string());
+        }
+        let mask = std::fs::read(&out).map_err(|e| e.to_string())?;
+        if mask.len() as u64 != u64::from(image.width()) * u64::from(image.height()) {
+            return Err("the subject mask does not fit the photo".to_string());
+        }
+        Ok(mask)
+    };
+    let result = work();
+    let _ = std::fs::remove_file(&input);
+    let _ = std::fs::remove_file(&out);
+    result
+}
+
+/// What a photo's subject shows: its faces when it has any, the subject mask otherwise. The faces are asked
+/// first because YuNet takes a fraction of a second where the mask takes seconds; a photo whose faces are
+/// too small to judge, or a face model that cannot be had (offline), goes on to the mask.
+fn subject_reading(app: &AppHandle, image: &image::RgbImage) -> Result<crate::cull_subject::SubjectReading, String> {
+    let state = app.state::<AppState>();
+    let ai = app.state::<crate::pack_cmds::AiState>();
+    if let Some(seen) = face_reading(&state.tagged, &state.runtime, &ai.faces, image) {
+        return Ok(seen);
+    }
+    mask_from_engine(&state.tagged, &state.runtime, image)
+        .and_then(|mask| crate::cull_subject::measure_subject(image, &mask).ok_or_else(|| "the mask does not fit the photo".to_string()))
+}
+
+/// The faces of a photo measured as its subject; None when it has none that can be judged
+/// from the Faces model pack when it is installed, and never downloading it: without the pack there is no
+/// face check, and the photo goes on to the subject mask
+fn face_reading(tagged: &crate::engine::Tagged, runtime: &Path, faces: &crate::faces_models::Models, image: &image::RgbImage) -> Option<crate::cull_subject::SubjectReading> {
+    let root = faces.package().ok()?;
+    face_reading_at(tagged, runtime, &root, image)
+}
+
+fn face_reading_at(tagged: &crate::engine::Tagged, runtime: &Path, root: &Path, image: &image::RgbImage) -> Option<crate::cull_subject::SubjectReading> {
+    let faces = crate::cull_faces::detect(tagged, runtime, root, image).ok()?;
+    let mask = crate::cull_faces::face_mask(&faces, image.width(), image.height())?;
+    crate::cull_subject::measure_subject(image, &mask).filter(|r| r.crispness.is_some())
+}
+
+/// How a run looks at the subject: how far, and the crispness below which a photo is soft
+#[derive(Clone, Copy)]
+struct SubjectPlan {
+    focus: SubjectFocus,
+    limit: f64,
+}
+
+impl SubjectPlan {
+    /// whether this photo's subject is still to be looked at: the run asks, and the reading does not
+    /// have it yet (a stored reading keeps it, whichever run made it)
+    fn wants(self, reading: &crate::cull_measure::FrameReading) -> bool {
+        reading.subject_share.is_none()
+            && match self.focus {
+                SubjectFocus::Off => false,
+                SubjectFocus::Rescue => reading.crispness < self.limit,
+                SubjectFocus::All => true,
+            }
+    }
 }
 
 /// What one photo gave: its measurements, capture time and, when the run asked for CLIP, its embedding.
@@ -279,7 +401,7 @@ fn share_embedding(cache: &crate::search_cache::SearchCache, target: &CullTarget
 /// when something is missing (the measurements, or an embedding a CLIP run needs and neither
 /// Smart search's cache nor the cull's own has). `stop` is checked before each long step.
 #[allow(clippy::too_many_arguments)]
-fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64, modified_ms: i64, want_clip: bool, embed_failed: &AtomicUsize, stop: &dyn Fn() -> bool) -> Result<Gathered, String> {
+fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64, modified_ms: i64, want_clip: bool, subject: SubjectPlan, embed_failed: &AtomicUsize, subject_failed: &AtomicUsize, stop: &dyn Fn() -> bool) -> Result<Gathered, String> {
     let hit = store.and_then(|s| s.cached(target, size, modified_ms)).and_then(Cached::into_features);
     let mut embedding = if want_clip {
         let state = app.state::<AppState>();
@@ -288,7 +410,7 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
         None
     };
     let mut preview = None;
-    let (features, captured) = match hit {
+    let (mut features, captured) = match hit {
         Some(hit) => hit,
         None => {
             if stop() {
@@ -305,6 +427,35 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
             (features, captured)
         }
     };
+    if subject.wants(&features.reading) {
+        if stop() {
+            return Err("cancelled".into());
+        }
+        let image = match preview.take() {
+            Some(image) => Ok(image),
+            None => load_preview(app, target),
+        };
+        match image {
+            Ok(image) => {
+                match subject_reading(app, &image) {
+                    Ok(seen) => {
+                        crate::cull_subject::apply(&mut features.reading, &seen, subject.focus == SubjectFocus::All);
+                        if let Some(store) = store {
+                            let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured));
+                        }
+                    }
+                    // the photo is then judged on its whole frame, as with the check off
+                    Err(_) => {
+                        subject_failed.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+                preview = Some(image);
+            }
+            Err(_) => {
+                subject_failed.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
     if want_clip && embedding.is_none() {
         if stop() {
             return Err("cancelled".into());
@@ -341,13 +492,14 @@ struct Measured {
 
 /// Analyses every item as a job on the shared analysis queue, results in the scope's order
 /// (cull_queue.rs). Ends with "cancelled" when `cancel` is set.
-fn analyse_all(app: &AppHandle, job: u64, items: &[CullScopeItem], want_clip: bool, embed_failed: &Arc<AtomicUsize>, cancel: &Arc<AtomicBool>) -> Result<(Vec<Measured>, Vec<CullFailure>), String> {
+#[allow(clippy::too_many_arguments)]
+fn analyse_all(app: &AppHandle, job: u64, items: &[CullScopeItem], want_clip: bool, subject: SubjectPlan, embed_failed: &Arc<AtomicUsize>, subject_failed: &Arc<AtomicUsize>, cancel: &Arc<AtomicBool>) -> Result<(Vec<Measured>, Vec<CullFailure>), String> {
     let state = app.state::<AppState>();
     let queue = state.analysis_queue.clone();
     let path = store_path(&state);
     let list: Arc<Vec<CullScopeItem>> = Arc::new(items.to_vec());
     let work = {
-        let (app, list, embed_failed, cancel) = (app.clone(), list.clone(), embed_failed.clone(), cancel.clone());
+        let (app, list, embed_failed, subject_failed, cancel) = (app.clone(), list.clone(), embed_failed.clone(), subject_failed.clone(), cancel.clone());
         Arc::new(move |index: usize, queued: &crate::analysis_queue::Job| -> Result<Measured, String> {
             let stop = || cancel.load(Ordering::SeqCst) || queued.cancelled();
             if stop() {
@@ -359,7 +511,7 @@ fn analyse_all(app: &AppHandle, job: u64, items: &[CullScopeItem], want_clip: bo
             let target = CullTarget { path: item.path.clone(), version: item.version };
             let (size, modified_ms) = cull_apply::file_identity(Path::new(&item.path)).ok_or("the file is missing or unreadable")?;
             let store = Store::open(&path).ok();
-            let got = gather(&app, store.as_ref(), &target, size, modified_ms, want_clip, &embed_failed, &stop)?;
+            let got = gather(&app, store.as_ref(), &target, size, modified_ms, want_clip, subject, &embed_failed, &subject_failed, &stop)?;
             Ok(Measured { item: item.clone(), size, modified_ms, got })
         })
     };
@@ -405,9 +557,16 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
         let wants_clip = settings.group_look_alikes && settings.similarity_mode == SimilarityMode::Clip;
         let clip_ready = wants_clip && app.state::<AppState>().clip_models.installed();
         let embed_failed = Arc::new(AtomicUsize::new(0));
-        let (measured, failed) = analyse_all(&app, job, &scope.items, clip_ready, &embed_failed, &cancel)?;
+        // blur detection is the only thing the subject changes
+        let subject = SubjectPlan { focus: if settings.reject_blurry { settings.subject_focus } else { SubjectFocus::Off }, limit: settings.blur_limit() };
+        let subject_failed = Arc::new(AtomicUsize::new(0));
+        let (measured, failed) = analyse_all(&app, job, &scope.items, clip_ready, subject, &embed_failed, &subject_failed, &cancel)?;
         if cancel.load(Ordering::SeqCst) {
             return Err("cancelled".to_string());
+        }
+        let missed = subject_failed.load(Ordering::SeqCst);
+        if missed > 0 {
+            eprintln!("[cull] the subject check failed for {missed} photos; they were judged on the whole frame");
         }
         progress(&app, job, "grouping", total, total, "");
         let inputs: Vec<cull_plan::Input> = measured
@@ -427,7 +586,15 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
             used,
             untimed: if used == SimilarityMode::Hash { 0 } else { inputs.iter().filter(|i| i.captured.is_none()).count() as u32 },
         });
-        let items: Vec<Item> = cull_plan::plan(&inputs, &effective)
+        let mut planned = cull_plan::plan(&inputs, &effective);
+        // closed eyes are their own check, made only on the photos the plan keeps
+        if effective.reject_closed_eyes {
+            let eyes = closed_eyes(&app, job, &measured, &planned, &cancel, if effective.eyes_down { crate::cull_eyes::Sensitivity::LookingDown } else { crate::cull_eyes::Sensitivity::Obvious });
+            if eyes.iter().any(|e| e.is_some()) {
+                planned = cull_plan::plan_with_eyes(&inputs, &effective, &eyes);
+            }
+        }
+        let items: Vec<Item> = planned
             .into_iter()
             .zip(measured)
             .map(|(planned, m)| Item {
@@ -453,6 +620,68 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What the eye check found for each measured photo (`EyeFinding`: open, closed, or why it found nothing; None when it was
+/// not asked). It is asked first for the photos `planned` keeps, one at a time. Then, for each set whose every keeper has
+/// closed eyes, for that set's rejected duplicates, best first, until one has open eyes (at most `SET_LOOKS` of them):
+/// that one takes the set over in the plan. When either model is missing the kept photos say so (`Unchecked`) and the run
+/// goes on without the check.
+fn closed_eyes(app: &AppHandle, job: u64, measured: &[Measured], planned: &[cull_plan::Planned], cancel: &AtomicBool, how: crate::cull_eyes::Sensitivity) -> Vec<Option<cull_plan::EyeFinding>> {
+    use cull_plan::EyeFinding;
+    const SET_LOOKS: usize = 12;
+    let state = app.state::<AppState>();
+    let ai = app.state::<crate::pack_cmds::AiState>();
+    let keep: Vec<usize> = (0..planned.len()).filter(|&i| planned[i].proposed == cull_plan::CullStatus::Keep).collect();
+    let mut eyes: Vec<Option<EyeFinding>> = vec![None; planned.len()];
+    let (Ok(faces_root), Some(eyes_root)) = (ai.faces.package(), ai.faces.eyes()) else {
+        eprintln!("[cull] closed eyes were not checked: the Faces model or the eye model is not installed");
+        for &i in &keep {
+            eyes[i] = Some(EyeFinding::Unchecked);
+        }
+        return eyes;
+    };
+    let ask = |i: usize| -> Option<EyeFinding> {
+        use crate::cull_eyes::Outcome;
+        let path = &measured[i].item.path;
+        let img = crate::faces_cmds::load_picture(&state.tagged, &state._frame_output, path, 2048).ok()?;
+        Some(match crate::cull_eyes::main_face_outcome(&state.tagged, &state.runtime, &faces_root, &eyes_root, &img, how).ok()? {
+            Outcome::NoFace => EyeFinding::NoFace,
+            Outcome::Small(px) => EyeFinding::Small(px),
+            Outcome::Turned(fr) => EyeFinding::Turned(fr),
+            Outcome::Unreadable => EyeFinding::Unreadable,
+            Outcome::Read(r) if r.closed => EyeFinding::Closed(r.worse),
+            Outcome::Read(r) => EyeFinding::Open(r.worse),
+        })
+    };
+    for (n, &i) in keep.iter().enumerate() {
+        if cancel.load(Ordering::SeqCst) {
+            return eyes;
+        }
+        progress(app, job, "eyes", n, keep.len(), &measured[i].item.path);
+        eyes[i] = ask(i);
+    }
+    let groups: std::collections::BTreeSet<u32> = planned.iter().filter_map(|p| p.group).collect();
+    for g in groups {
+        let members: Vec<usize> = (0..planned.len()).filter(|&i| planned[i].group == Some(g)).collect();
+        let kept: Vec<usize> = members.iter().copied().filter(|&i| planned[i].proposed == cull_plan::CullStatus::Keep).collect();
+        if kept.is_empty() || !kept.iter().all(|&i| matches!(eyes[i], Some(EyeFinding::Closed(_)))) {
+            continue;
+        }
+        let mut dups: Vec<usize> = members.into_iter().filter(|&i| planned[i].proposed == cull_plan::CullStatus::Reject && planned[i].reason == cull_plan::CullReason::DuplicateOf).collect();
+        dups.sort_by(|&a, &b| planned[b].merit.partial_cmp(&planned[a].merit).unwrap_or(std::cmp::Ordering::Equal));
+        for &i in dups.iter().take(SET_LOOKS) {
+            if cancel.load(Ordering::SeqCst) {
+                return eyes;
+            }
+            progress(app, job, "eyes", keep.len(), keep.len(), &measured[i].item.path);
+            eyes[i] = ask(i);
+            if matches!(eyes[i], Some(EyeFinding::Open(_))) {
+                break;
+            }
+        }
+    }
+    eyes
 }
 
 /// The tier a run really used, and the settings to plan with: Clip needs the pack and at least
@@ -808,6 +1037,28 @@ mod tests {
     }
 
     #[test]
+    fn a_camera_preview_is_used_only_when_embedded_and_big_enough() {
+        let frame = |w: u32, h: u32| vec![200u8; 4 * (w * h) as usize];
+        let reply = |source: &str, w: u32, h: u32| json!({ "source": source, "width": w, "height": h });
+        let ok = rgb_from_camera_reply(&reply("embedded", 1024, 768), &frame(1024, 768)).expect("a full-size embedded preview");
+        assert_eq!((ok.width(), ok.height()), (1024, 768));
+        assert_eq!(ok.get_pixel(3, 3).0, [200, 200, 200]);
+        // a render the engine made instead, a preview smaller than the measurement size, a frame that does not fit
+        assert!(rgb_from_camera_reply(&reply("render", 1024, 768), &frame(1024, 768)).is_none());
+        assert!(rgb_from_camera_reply(&reply("embedded", 800, 600), &frame(800, 600)).is_none());
+        assert!(rgb_from_camera_reply(&reply("embedded", 1024, 768), &frame(512, 512)).is_none());
+        assert!(rgb_from_camera_reply(&json!({}), &[]).is_none());
+        // a portrait preview counts by its long side
+        assert!(rgb_from_camera_reply(&reply("embedded", 768, 1024), &frame(768, 1024)).is_some());
+    }
+
+    #[test]
+    fn raw_files_are_told_by_extension() {
+        assert!(is_raw("/p/PB170181.ORF") && is_raw("/p/a.nef") && is_raw("/p/a.CR3") && is_raw("/p/a.dng"));
+        assert!(!is_raw("/p/a.jpg") && !is_raw("/p/a.png") && !is_raw("/p/ORF") && !is_raw("/p/a.xmp"));
+    }
+
+    #[test]
     fn analysis_previews_decode_as_jpeg_only() {
         let mut bytes = Vec::new();
         image::DynamicImage::ImageRgb8(crate::cull_features::tests::sharp_scene(64, 48, 0))
@@ -951,5 +1202,76 @@ mod tests {
     fn scope_items_default_their_version_and_backing() {
         let scope: CullScope = serde_json::from_str(r#"{"label":"Roll","items":[{"path":"/a.arw"}]}"#).unwrap();
         assert_eq!((scope.items[0].version, scope.items[0].backing.len()), (0, 0));
+    }
+
+    /// The subject mask through the real engine and the cull's own call: `IMMAGE_SUBJECT_CORPUS` is a folder
+    /// of `name.jpg`; `DT_ENGINE_BIN` the engine and `IMMAGE_MODELS` the models folder holding
+    /// `mask-subject-birefnet-lite`. `cargo test --locked real_engine_subject -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs the engine, the Select Subject model and photos"]
+    fn real_engine_subject_mask_matches_the_photo_and_is_measured() {
+        let (Ok(dir), Ok(bin), Ok(models)) = (std::env::var("IMMAGE_SUBJECT_CORPUS"), std::env::var("DT_ENGINE_BIN"), std::env::var("IMMAGE_MODELS")) else { return };
+        let runtime = std::env::temp_dir().join(format!("immage-subject-test-{}", std::process::id()));
+        std::fs::create_dir_all(&runtime).unwrap();
+        let engine = crate::engine::Engine::spawn(Path::new(&bin), &runtime, Path::new(&models)).expect("engine");
+        let tagged = engine.tagged();
+        for name in ["web_w03", "folder__DSC2599", "web_w10"] {
+            let img = image::open(Path::new(&dir).join(format!("{name}.jpg"))).unwrap().to_rgb8();
+            let t = std::time::Instant::now();
+            let mask = mask_from_engine(&tagged, &runtime, &img).unwrap();
+            let seen = crate::cull_subject::measure_subject(&img, &mask).unwrap();
+            println!("{name}: {:.1}s share {:.3} crispness {:?}", t.elapsed().as_secs_f64(), seen.share, seen.crispness);
+            assert_eq!(mask.len(), (img.width() * img.height()) as usize);
+        }
+        // a request the engine refuses comes back as an error, not a mask
+        let tiny = image::RgbImage::new(4, 4);
+        assert!(mask_from_engine(&tagged, &runtime, &tiny).is_err());
+        assert_eq!(std::fs::read_dir(runtime.join("cull-subject")).unwrap().count(), 0, "the input and mask files are removed");
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&runtime);
+    }
+
+    /// YuNet through the real engine and the cull's own call, on a folder of `.jpg` (`IMMAGE_FACE_CORPUS`), with
+    /// `IMMAGE_YUNET` the model file, placed as the Faces pack has it, `DT_ENGINE_BIN` the engine
+    /// and `IMMAGE_MODELS` any models folder. `cargo test --locked real_engine_faces -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs the engine, the YuNet file and photos"]
+    fn real_engine_faces_are_found_and_measured() {
+        let (Ok(dir), Ok(bin), Ok(models), Ok(yunet)) = (std::env::var("IMMAGE_FACE_CORPUS"), std::env::var("DT_ENGINE_BIN"), std::env::var("IMMAGE_MODELS"), std::env::var("IMMAGE_YUNET")) else { return };
+        let runtime = std::env::temp_dir().join(format!("immage-faces-test-{}", std::process::id()));
+        // a stand-in for the Faces pack's folder: the model file where the pack puts it, and its engine manifest
+        let pack = runtime.join("faces-models");
+        let placed = pack.join("models/face_detection_yunet");
+        std::fs::create_dir_all(&placed).unwrap();
+        std::fs::copy(&yunet, placed.join("face_detection_yunet_2023mar.onnx")).unwrap();
+        crate::faces_models::write_manifests(&pack, &[("detector", "immage-yunet")]).unwrap();
+        let engine = crate::engine::Engine::spawn(Path::new(&bin), &runtime, Path::new(&models)).expect("engine");
+        let tagged = engine.tagged();
+        let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jpg" || x == "JPG")).collect();
+        names.sort();
+        for path in names {
+            let img = image::open(&path).unwrap().to_rgb8();
+            let t = std::time::Instant::now();
+            let faces = crate::cull_faces::detect(&tagged, &runtime, &pack, &img).unwrap();
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            let seen = face_reading_at(&tagged, &runtime, &pack, &img);
+            println!("{}: {}x{} {} faces ({:.0} ms) share {:?} crispness {:?}", path.file_name().unwrap().to_string_lossy(), img.width(), img.height(), faces.len(),
+                ms, seen.map(|r| (r.share * 1000.0).round() / 1000.0), seen.and_then(|r| r.crispness).map(|c| c.round()));
+        }
+        // the same photos softened: the face's crispness has to fall with the blur
+        for name in ["_DSC1125", "_DSC1155", "_DSC1167"] {
+            let img = image::open(Path::new(&dir).join(format!("{name}.jpg"))).unwrap().to_rgb8();
+            let row: Vec<String> = [0.0f32, 1.0, 2.0, 4.0, 8.0]
+                .iter()
+                .map(|&sigma| {
+                    let soft = if sigma == 0.0 { img.clone() } else { image::imageops::blur(&img, sigma) };
+                    format!("s{sigma}: {:?}", face_reading_at(&tagged, &runtime, &pack, &soft).and_then(|r| r.crispness).map(|c| c.round()))
+                })
+                .collect();
+            println!("blur {name}: {}", row.join("  "));
+        }
+        assert_eq!(std::fs::read_dir(runtime.join("faces-io")).unwrap().count(), 0, "the tensor files are removed");
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&runtime);
     }
 }

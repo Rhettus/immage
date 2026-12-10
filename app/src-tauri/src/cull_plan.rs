@@ -22,7 +22,10 @@ use std::path::Path;
 /// v4: a capture time that was only darktable's file-time fallback is not stored (v3 kept it).
 /// v5: the reading is `cull_measure`'s (crispness, tone, merit, spots, fingerprint) and the record
 /// also keeps the color histogram.
-pub const FEATURE_SET_VERSION: &str = "culling-v5-immage";
+/// v6: a RAW is measured from its camera's embedded preview, not the engine's fast render (which read
+/// two to four times softer), so readings kept for a RAW are made again.
+/// v7: the reading also keeps the peak crispness and what the subject mask showed (`cull_subject`).
+pub const FEATURE_SET_VERSION: &str = "culling-v7-immage";
 
 /// How many frames of each duplicate set stay, and how different one must be to stay: More keeps
 /// only the best frame (every other frame is rejected as a duplicate), Moderate also keeps a
@@ -69,6 +72,45 @@ impl DuplicateRatio {
     }
 }
 
+/// How far the subject's own focus is looked at (`cull_subject`): a bird sharp against a smooth
+/// background has a low whole-frame crispness and is not blurry, a bird soft against a busy one has a
+/// high one and is. The mask model takes seconds a photo, so it is asked only where it can change the
+/// answer, unless the user asks for every photo.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SubjectFocus {
+    /// the whole frame decides, as before
+    Off,
+    /// a photo the whole frame calls soft is checked, and kept when its subject is sharp
+    #[default]
+    Rescue,
+    /// every photo is checked: a sharp subject is kept, a soft one rejected, whatever the rest of the frame shows
+    All,
+}
+
+/// the subject's limit as a share of the blur step's crispness limit
+pub const SUBJECT_LIMIT_SHARE: f64 = 1.0;
+/// a frame the whole-frame crispness calls soft is kept all the same when its sharpest tenth of blocks
+/// reaches this many times the limit, as a sharp subject on a smooth background does
+pub const PEAK_LIMIT_FACTOR: f64 = 3.0;
+
+/// What made a single frame soft: the whole frame's crispness, or the subject's own
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SoftWhy {
+    Whole(f64),
+    Subject(f64),
+}
+
+/// Whether a single frame is too soft at `limit`, and by which measure. A subject that was looked at
+/// decides alone; otherwise the whole frame decides, unless its sharpest blocks are crisp (a sharp
+/// subject on a smooth background that the mask could not tell: too small, or no model).
+pub fn soft_verdict(r: &FrameReading, limit: f64) -> Option<SoftWhy> {
+    if let Some(subject) = r.subject_crispness {
+        return (subject < limit * SUBJECT_LIMIT_SHARE).then_some(SoftWhy::Subject(subject));
+    }
+    (r.crispness < limit && r.peak_crispness < limit * PEAK_LIMIT_FACTOR).then_some(SoftWhy::Whole(r.crispness))
+}
+
 /// the slider's fourth step, for both sliders (steps are stored 1 to 7)
 fn default_step() -> u8 {
     cull_group::DEFAULT_STEP as u8 + 1
@@ -109,6 +151,17 @@ pub struct CullSettings {
     pub group_look_alikes: bool,
     #[serde(default = "default_true")]
     pub reject_blurry: bool,
+    /// how far the subject's focus is looked at, when blur is
+    #[serde(default)]
+    pub subject_focus: SubjectFocus,
+    /// reject a photo whose main face has closed eyes (a separate check, made only on photos that no other
+    /// criterion has rejected; it needs the Faces and eye models)
+    #[serde(default)]
+    pub reject_closed_eyes: bool,
+    /// with `reject_closed_eyes`: also reject eyes that look shut in one of their crops (someone looking down), on a
+    /// less frontal face; see `cull_eyes::Sensitivity::LookingDown`
+    #[serde(default)]
+    pub eyes_down: bool,
     #[serde(default = "default_ratio")]
     pub duplicate_ratio: DuplicateRatio,
     /// the share of the keepers flagged as highlights, 0-100
@@ -137,6 +190,9 @@ impl Default for CullSettings {
             blur_step: default_step(),
             group_look_alikes: true,
             reject_blurry: true,
+            subject_focus: SubjectFocus::default(),
+            reject_closed_eyes: false,
+            eyes_down: false,
             duplicate_ratio: DuplicateRatio::Moderate,
             highlight_percent: default_highlights(),
         }
@@ -163,8 +219,30 @@ pub enum CullReason {
     Blurry,
     /// a lower-ranked frame of a set (`bestPath` names the frame it lost to)
     DuplicateOf,
+    /// the main face's eyes are closed; a frame nothing else rejected
+    ClosedEyes,
 }
 
+
+/// What the closed-eyes check found for a photo, and why it found nothing when it did not. Pure data: `cull_cmds` fills it,
+/// `plan_with_eyes` turns it into the **Why** line and, for `Closed`, into a rejection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EyeFinding {
+    /// the check could not run (the Faces model or the eye model is not downloaded)
+    Unchecked,
+    /// no face was found
+    NoFace,
+    /// the main face is this many pixels wide, under the least the check reads
+    Small(f32),
+    /// the main face is too turned (this frontal score) or tilted to read
+    Turned(f32),
+    /// the eye model's crops disagreed too much to read an eye
+    Unreadable,
+    /// the eyes are open; the number is the model's score for the worse eye (or crop)
+    Open(f32),
+    /// the eyes are closed; the number is that score
+    Closed(f32),
+}
 
 /// One line of "why this decision". `impact` is "reject", "supporting" or
 /// "context".
@@ -182,6 +260,16 @@ pub struct CullFactor {
     pub variant: String,
     #[serde(default)]
     pub args: std::collections::BTreeMap<String, String>,
+}
+
+/// A decision line about the eyes. `id` is `eyes`, `eyesOpen`, `closedKept` or `eyesCheck.<variant>` (the page words them from
+/// `cull.factor.<id>.*`; for `eyesCheck` the variant selects the sentence).
+fn eye_factor(id: &str, label: &str, detail: &str, impact: &str, list: &[(&str, String)]) -> CullFactor {
+    let (id, variant) = match id.split_once('.') {
+        Some((a, b)) => (a, b),
+        None => (id, ""),
+    };
+    CullFactor { id: id.into(), label: label.into(), detail: detail.into(), impact: impact.into(), variant: variant.into(), args: args(list) }
 }
 
 fn args(list: &[(&str, String)]) -> std::collections::BTreeMap<String, String> {
@@ -321,6 +409,13 @@ fn alike_args(a: &Input, b: &Input) -> [(&'static str, String); 2] {
 /// Plans keepers, rejects and highlights over every analyzed photo.
 /// Order: the input's, so a plan is stable for the same scope.
 pub fn plan(inputs: &[Input], settings: &CullSettings) -> Vec<Planned> {
+    plan_with_eyes(inputs, settings, &[])
+}
+
+/// `plan`, with what the eye check found (`eyes[i]` for `inputs[i]`; None when it was not asked about that photo, and
+/// empty when the check was not made). Only a photo the plan would keep is rejected
+/// for it, and a set is never left without a keeper (see the block below).
+pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<EyeFinding>]) -> Vec<Planned> {
     let score: Vec<f64> = inputs.iter().map(|input| input.reading.merit.max(0.0)).collect();
     let prints: Vec<Option<Fingerprint>> = inputs.iter().map(|input| input.reading.fingerprint()).collect();
     let items: Vec<cull_group::Item> = inputs
@@ -411,14 +506,22 @@ pub fn plan(inputs: &[Input], settings: &CullSettings) -> Vec<Planned> {
                         }
                     }
                 }
-                None if settings.reject_blurry && a.crispness < settings.blur_limit() => {
+                None if settings.reject_blurry && soft_verdict(a, settings.blur_limit()).is_some() => {
+                    let (variant, measured) = match soft_verdict(a, settings.blur_limit()) {
+                        Some(SoftWhy::Subject(c)) => ("subject", c),
+                        _ => ("", a.crispness),
+                    };
                     factors.push(CullFactor {
                         id: "crispness".into(),
                         label: "Soft frame".into(),
-                        detail: format!("Crispness {:.0}; frames below {:.0} are rejected at this setting", a.crispness, settings.blur_limit()),
+                        detail: if variant.is_empty() {
+                            format!("Crispness {:.0}; frames below {:.0} are rejected at this setting", measured, settings.blur_limit())
+                        } else {
+                            format!("The subject's crispness is {:.0}; subjects below {:.0} are rejected at this setting", measured, settings.blur_limit() * SUBJECT_LIMIT_SHARE)
+                        },
                         impact: "reject".into(),
-                        variant: String::new(),
-                        args: args(&[("numCrisp", format!("{:.0}", a.crispness)), ("numLimit", format!("{:.0}", settings.blur_limit()))]),
+                        variant: variant.into(),
+                        args: args(&[("numCrisp", format!("{:.0}", measured)), ("numLimit", format!("{:.0}", settings.blur_limit() * if variant.is_empty() { 1.0 } else { SUBJECT_LIMIT_SHARE }))]),
                     });
                     (CullStatus::Reject, CullReason::Blurry, None, None)
                 }
@@ -450,12 +553,120 @@ pub fn plan(inputs: &[Input], settings: &CullSettings) -> Vec<Planned> {
                 highlight: false,
                 merit: score[index],
                 factors,
-                soft_spot: if reason == CullReason::Blurry { a.soft_patch } else { None },
+                soft_spot: if reason == CullReason::Blurry { if a.subject_crispness.is_some() { a.subject_box } else { a.soft_patch } } else { None },
                 reading: a.clone(),
                 captured: input.captured,
             }
         })
         .collect();
+
+    // closed eyes: its own reason, for frames nothing above has rejected. When every frame a set would keep has closed
+    // eyes, an open-eyed duplicate of the set (`EyeFinding::Open`, checked by the caller) takes over as its best, and
+    // without one the best closed frame stays so the set is not emptied. A set whose best was rejected for its eyes
+    // but still has a keeper gives the best to that keeper. Every photo the check looked at and that stays says
+    // why it stayed
+    if settings.reject_closed_eyes && eyes.iter().any(|e| e.is_some()) {
+        let finding = |i: usize| eyes.get(i).copied().flatten();
+        let closed = |i: usize| matches!(finding(i), Some(EyeFinding::Closed(_)));
+        let by_merit = |planned: &[Planned], a: &usize, b: &usize| planned[*a].merit.partial_cmp(&planned[*b].merit).unwrap_or(std::cmp::Ordering::Equal).then(b.cmp(a));
+        let mut explained: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        let groups: std::collections::BTreeSet<u32> = planned.iter().filter_map(|p| p.group).collect();
+        for g in groups {
+            let members: Vec<usize> = (0..planned.len()).filter(|&i| planned[i].group == Some(g)).collect();
+            let keepers: Vec<usize> = members.iter().copied().filter(|&i| planned[i].proposed == CullStatus::Keep).collect();
+            let mut doomed: Vec<usize> = keepers.iter().copied().filter(|&i| closed(i)).collect();
+            if doomed.is_empty() {
+                continue;
+            }
+            let old_best = members.iter().copied().find(|&i| planned[i].reason == CullReason::BestInGroup);
+            let old_best_path = old_best.map(|i| planned[i].path.clone());
+            let mut survivors: Vec<usize> = keepers.iter().copied().filter(|i| !doomed.contains(i)).collect();
+            let mut promoted = None;
+            if survivors.is_empty() {
+                let open = members.iter().copied().filter(|&i| planned[i].proposed == CullStatus::Reject && planned[i].reason == CullReason::DuplicateOf && matches!(finding(i), Some(EyeFinding::Open(_)))).max_by(|a, b| by_merit(&planned, a, b));
+                if let Some(o) = open {
+                    promoted = Some(o);
+                    survivors.push(o);
+                } else if let Some(keep) = doomed.iter().copied().max_by(|a, b| by_merit(&planned, a, b)) {
+                    // closed eyes, but kept: the set's best, and no frame with open eyes was found to take its place
+                    doomed.retain(|&i| i != keep);
+                    survivors.push(keep);
+                    if let Some(EyeFinding::Closed(w)) = finding(keep) {
+                        // how many of the set's other frames were looked at for open eyes (none had them)
+                        let looked = members.iter().filter(|&&i| i != keep && finding(i).is_some()).count();
+                        let (id, detail) = if looked == 0 { ("closedKept.alone", "Eyes look closed, but it stays: it is the best of its set and no other frame of the set was checked") } else { ("closedKept.checked", "Eyes look closed, but it stays: it is the best of its set and none of the other frames checked had open eyes") };
+                        planned[keep].factors.insert(0, eye_factor(id, "Eyes", detail, "context", &[("numScore", format!("{w:.2}")), ("numChecked", looked.to_string())]));
+                        explained.insert(keep);
+                    }
+                }
+            }
+            if doomed.is_empty() && promoted.is_none() {
+                continue;
+            }
+            // the set's best now: an old best that stays, else the best of the others
+            let new_best = survivors.iter().copied().find(|&i| planned[i].reason == CullReason::BestInGroup).or_else(|| survivors.iter().copied().max_by(|a, b| by_merit(&planned, a, b)));
+            let Some(new_best) = new_best else { continue };
+            let new_best_path = planned[new_best].path.clone();
+            if planned[new_best].reason != CullReason::BestInGroup || promoted == Some(new_best) {
+                let p = &mut planned[new_best];
+                if promoted == Some(new_best) {
+                    p.proposed = CullStatus::Keep;
+                    p.factors.retain(|f| f.id != "duplicate");
+                    p.factors.insert(0, eye_factor("eyesOpen", "Eyes open", "The set's best frame has closed eyes, so this frame, with open eyes, takes its place", "supporting", &[]));
+                    explained.insert(new_best);
+                } else {
+                    p.factors.retain(|f| f.id != "distinct");
+                }
+                p.reason = CullReason::BestInGroup;
+                p.best_path = None;
+            }
+            for &i in &doomed {
+                let w = if let Some(EyeFinding::Closed(w)) = finding(i) { w } else { 0.0 };
+                let p = &mut planned[i];
+                p.proposed = CullStatus::Reject;
+                p.reason = CullReason::ClosedEyes;
+                p.best_path = Some(new_best_path.clone());
+                p.factors.insert(0, eye_factor("eyes", "Closed eyes", "The main face's eyes are closed; frames with closed eyes are rejected at this setting", "reject", &[("numScore", format!("{w:.2}"))]));
+                explained.insert(i);
+            }
+            // the frames that lost to the old best now lost to the new one
+            if let Some(old) = old_best_path {
+                for &j in &members {
+                    if planned[j].best_path.as_deref() == Some(old.as_str()) && j != new_best {
+                        planned[j].best_path = Some(new_best_path.clone());
+                    }
+                }
+            }
+        }
+        // a frame that is not in a set and has closed eyes is rejected on its own
+        for (i, p) in planned.iter_mut().enumerate() {
+            if p.group.is_none() && p.proposed == CullStatus::Keep {
+                if let Some(EyeFinding::Closed(w)) = finding(i) {
+                    p.proposed = CullStatus::Reject;
+                    p.reason = CullReason::ClosedEyes;
+                    p.factors.insert(0, eye_factor("eyes", "Closed eyes", "The main face's eyes are closed; frames with closed eyes are rejected at this setting", "reject", &[("numScore", format!("{w:.2}"))]));
+                    explained.insert(i);
+                }
+            }
+        }
+        // what the check found, for the photos that stay
+        for (i, p) in planned.iter_mut().enumerate() {
+            if p.proposed != CullStatus::Keep || explained.contains(&i) {
+                continue;
+            }
+            let Some(f) = finding(i) else { continue };
+            let (variant, detail, args): (&str, &str, Vec<(&str, String)>) = match f {
+                EyeFinding::Open(w) => ("open", "The eyes of its main face were checked and are open", vec![("numScore", format!("{w:.2}"))]),
+                EyeFinding::NoFace => ("noFace", "Eyes not judged: no face was found", vec![]),
+                EyeFinding::Small(px) => ("small", "Eyes not judged: its main face is too small to read the eyes", vec![("numPx", format!("{px:.0}")), ("numMin", format!("{:.0}", crate::cull_eyes::MIN_FACE_PX))]),
+                EyeFinding::Turned(fr) => ("turned", "Eyes not judged: its main face is turned too far from the camera", vec![("numFrontal", format!("{fr:.2}"))]),
+                EyeFinding::Unreadable => ("unreadable", "Eyes not judged: the eye model could not read them reliably", vec![]),
+                EyeFinding::Unchecked => ("unchecked", "Eyes not checked: the Faces model or the eye model is not downloaded", vec![]),
+                EyeFinding::Closed(_) => continue,
+            };
+            p.factors.insert(0, eye_factor(&format!("eyesCheck.{variant}"), "Eyes", detail, "context", &args));
+        }
+    }
 
     // highlights: the best-scoring share of the keepers
     let mut keepers: Vec<usize> = (0..planned.len()).filter(|&i| planned[i].proposed == CullStatus::Keep).collect();
@@ -754,5 +965,165 @@ mod tests {
         assert_eq!((wild.look_alike_index(), wild.blur_limit()), (0, BLUR_STEPS[6]));
         // the default blur step is the fourth, as the slider's default
         assert_eq!(CullSettings::default().blur_limit(), BLUR_STEPS[3]);
+    }
+
+    fn reading(whole: f64, peak: f64, subject: Option<f64>) -> FrameReading {
+        FrameReading { crispness: whole, peak_crispness: peak, subject_crispness: subject, subject_share: subject.map(|_| 0.2), ..FrameReading::default() }
+    }
+
+    #[test]
+    fn a_looked_at_subject_decides_alone() {
+        let limit = BLUR_STEPS[3];
+        // a sharp bird on a smooth background: the whole frame is soft, the subject is not
+        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 0.3, Some(limit * 4.0)), limit), None);
+        // a soft bird on a busy background: the whole frame is sharp, the subject is not
+        assert_eq!(soft_verdict(&reading(limit * 8.0, limit * 12.0, Some(limit * 0.2)), limit), Some(SoftWhy::Subject(limit * 0.2)));
+    }
+
+    #[test]
+    fn without_a_subject_the_whole_frame_and_its_sharpest_blocks_decide() {
+        let limit = BLUR_STEPS[3];
+        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 0.4, None), limit), Some(SoftWhy::Whole(limit * 0.3)));
+        // soft overall, but a crisp area somewhere: a smooth backdrop behind a sharp subject
+        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 5.0, None), limit), None);
+        assert_eq!(soft_verdict(&reading(limit * 2.0, 0.0, None), limit), None);
+        // a reading stored before the peak existed has none, and is judged as it was
+        assert_eq!(soft_verdict(&reading(limit * 0.3, 0.0, None), limit), Some(SoftWhy::Whole(limit * 0.3)));
+    }
+
+    #[test]
+    fn a_soft_subject_is_rejected_with_its_own_reason_and_box() {
+        let limit = CullSettings::default().blur_limit();
+        let mut r = synthetic("/s/a.jpg", 0.5, 100, None);
+        r.reading = reading(limit * 8.0, limit * 12.0, Some(limit * 0.2));
+        r.reading.subject_box = Some(Patch { left: 0.2, top: 0.3, width: 0.4, height: 0.4 });
+        let planned = plan(&[r], &CullSettings { group_look_alikes: false, ..Default::default() });
+        let d = &planned[0];
+        assert_eq!((d.proposed, d.reason), (CullStatus::Reject, CullReason::Blurry));
+        let why = d.factors.iter().find(|f| f.id == "crispness").unwrap();
+        assert_eq!(why.variant, "subject");
+        assert!(why.args["numCrisp"].parse::<f64>().is_ok() && why.args["numLimit"].parse::<f64>().is_ok());
+        assert_eq!(d.soft_spot, Some(Patch { left: 0.2, top: 0.3, width: 0.4, height: 0.4 }));
+    }
+
+    #[test]
+    fn a_sharp_subject_keeps_a_frame_the_whole_frame_would_reject() {
+        let limit = CullSettings::default().blur_limit();
+        let mut r = synthetic("/s/a.jpg", 0.5, 100, None);
+        r.reading = reading(limit * 0.3, limit * 0.3, Some(limit * 4.0));
+        let planned = plan(&[r], &CullSettings { group_look_alikes: false, ..Default::default() });
+        assert_eq!((planned[0].proposed, planned[0].reason), (CullStatus::Keep, CullReason::Unique));
+    }
+
+    #[test]
+    fn the_subject_setting_is_read_from_an_older_session_as_the_default() {
+        let old: CullSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.subject_focus, SubjectFocus::Rescue);
+        let all: CullSettings = serde_json::from_str(r#"{"subjectFocus":"all"}"#).unwrap();
+        assert_eq!(all.subject_focus, SubjectFocus::All);
+    }
+
+    #[test]
+    fn closed_eyes_reject_a_keeper_with_their_own_reason_and_never_a_blurry_one() {
+        let settings = CullSettings { group_look_alikes: false, highlight_percent: 0, reject_closed_eyes: true, ..Default::default() };
+        let heavy = imageops::blur(&sharp_scene(320, 240, 0), 6.0);
+        let inputs = vec![
+            input("/p/sharp-open.jpg", features_of(&sharp_scene(320, 240, 0))),
+            input("/p/sharp-closed.jpg", features_of(&sharp_scene(320, 240, 0))),
+            input("/p/blurry-closed.jpg", features_of(&heavy)),
+        ];
+        let none = plan_with_eyes(&inputs, &settings, &[]);
+        let blurry_reason = none[2].reason;
+        let got = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Open(0.9)), Some(EyeFinding::Closed(0.0)), Some(EyeFinding::Closed(0.0))]);
+        assert_eq!((got[0].proposed, got[0].reason), (CullStatus::Keep, CullReason::Unique));
+        assert_eq!((got[1].proposed, got[1].reason), (CullStatus::Reject, CullReason::ClosedEyes));
+        assert_eq!(got[1].factors[0].id, "eyes");
+        assert_eq!(got[2].reason, blurry_reason, "a photo another criterion rejected keeps that reason");
+        // the check off: nothing is rejected for eyes
+        let off = plan_with_eyes(&inputs, &CullSettings { reject_closed_eyes: false, ..settings.clone() }, &[Some(EyeFinding::Open(0.9)), Some(EyeFinding::Closed(0.0)), Some(EyeFinding::Closed(0.0))]);
+        assert_eq!(off[1].reason, CullReason::Unique);
+    }
+
+    #[test]
+    fn a_kept_photo_says_why_its_eyes_did_not_reject_it() {
+        let settings = CullSettings { group_look_alikes: false, highlight_percent: 0, reject_closed_eyes: true, reject_blurry: false, ..Default::default() };
+        let inputs: Vec<Input> = (0..6).map(|n| input(&format!("/p/{n}.jpg"), features_of(&sharp_scene(320, 240, n)))).collect();
+        let eyes = [Some(EyeFinding::Open(0.91)), Some(EyeFinding::NoFace), Some(EyeFinding::Small(88.0)), Some(EyeFinding::Turned(0.41)), Some(EyeFinding::Unreadable), Some(EyeFinding::Unchecked)];
+        let got = plan_with_eyes(&inputs, &settings, &eyes);
+        let why: Vec<(String, String)> = got.iter().map(|p| {
+            assert_eq!(p.proposed, CullStatus::Keep);
+            let f = p.factors.iter().find(|f| f.id == "eyesCheck").expect("an eyes line");
+            assert_eq!(f.impact, "context");
+            (f.variant.clone(), f.args.values().cloned().collect::<Vec<_>>().join(","))
+        }).collect();
+        let variants: Vec<&str> = why.iter().map(|w| w.0.as_str()).collect();
+        assert_eq!(variants, ["open", "noFace", "small", "turned", "unreadable", "unchecked"]);
+        assert_eq!(why[0].1, "0.91");
+        assert!(why[2].1.contains("88") && why[2].1.contains("150"), "the size it saw and the least it reads: {}", why[2].1);
+        // a photo the check was not asked about says nothing about eyes, and the check off says nothing at all
+        let none = plan_with_eyes(&inputs, &settings, &[None, None, None, None, None, None]);
+        assert!(none.iter().all(|p| p.factors.iter().all(|f| !f.id.starts_with("eyes"))));
+        let off = plan_with_eyes(&inputs, &CullSettings { reject_closed_eyes: false, ..settings }, &eyes);
+        assert!(off.iter().all(|p| p.factors.iter().all(|f| !f.id.starts_with("eyes"))));
+    }
+
+    #[test]
+    fn closed_eyes_that_stay_because_the_set_needs_a_frame_say_so() {
+        let settings = CullSettings { reject_closed_eyes: true, highlight_percent: 0, duplicate_ratio: DuplicateRatio::More, reject_blurry: false, similarity_mode: SimilarityMode::Hash, look_alike_step: 7, ..Default::default() };
+        let inputs = vec![synthetic("/p/a.jpg", 0.9, 128, None), synthetic("/p/b.jpg", 0.5, 128, None)];
+        let got = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Closed(0.02)), None]);
+        assert_eq!(got[0].proposed, CullStatus::Keep);
+        let f = got[0].factors.iter().find(|f| f.id == "closedKept").expect("the closed-eyes-but-kept line");
+        assert_eq!((f.variant.as_str(), f.args.get("numScore").map(String::as_str)), ("alone", Some("0.02")), "no other frame was checked");
+        // the other frame was looked at and its eyes are closed too: the line says one frame was checked
+        let looked = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Closed(0.02)), Some(EyeFinding::Closed(0.01))]);
+        let f = looked[0].factors.iter().find(|f| f.id == "closedKept").unwrap();
+        assert_eq!((f.variant.as_str(), f.args.get("numChecked").map(String::as_str)), ("checked", Some("1")));
+    }
+
+    #[test]
+    fn an_open_eyed_duplicate_takes_over_a_set_whose_best_has_closed_eyes() {
+        let settings = CullSettings { reject_closed_eyes: true, highlight_percent: 0, duplicate_ratio: DuplicateRatio::More, reject_blurry: false, similarity_mode: SimilarityMode::Hash, look_alike_step: 7, ..Default::default() };
+        let inputs = vec![synthetic("/p/a.jpg", 0.9, 128, None), synthetic("/p/b.jpg", 0.7, 128, None), synthetic("/p/c.jpg", 0.5, 128, None)];
+        let base = plan_with_eyes(&inputs, &settings, &[]);
+        assert_eq!((base[0].reason, base[1].reason, base[2].reason), (CullReason::BestInGroup, CullReason::DuplicateOf, CullReason::DuplicateOf));
+        // the best has closed eyes, b was not checked (unknown) and c has open eyes: c takes over, a is rejected for its eyes
+        let got = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Closed(0.0)), None, Some(EyeFinding::Open(0.9))]);
+        assert_eq!((got[0].proposed, got[0].reason), (CullStatus::Reject, CullReason::ClosedEyes));
+        assert_eq!((got[2].proposed, got[2].reason, got[2].best_path.clone()), (CullStatus::Keep, CullReason::BestInGroup, None));
+        assert_eq!(got[2].factors[0].id, "eyesOpen");
+        assert_eq!((got[1].proposed, got[1].reason), (CullStatus::Reject, CullReason::DuplicateOf));
+        assert_eq!(got[1].best_path.as_deref(), Some("/p/c.jpg"), "the duplicates now lost to the new best");
+        assert_eq!(got[0].best_path.as_deref(), Some("/p/c.jpg"));
+        // nothing open to take over: the best closed frame stays
+        let none = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Closed(0.0)), None, None]);
+        assert_eq!((none[0].proposed, none[0].reason), (CullStatus::Keep, CullReason::BestInGroup));
+        assert_eq!(none.iter().filter(|p| p.proposed == CullStatus::Keep).count(), 1);
+    }
+
+    #[test]
+    fn a_closed_eyed_best_gives_the_set_to_the_keeper_that_stays() {
+        let settings = CullSettings { reject_closed_eyes: true, highlight_percent: 0, duplicate_ratio: DuplicateRatio::Less, reject_blurry: false, similarity_mode: SimilarityMode::Hash, look_alike_step: 7, ..Default::default() };
+        let inputs: Vec<Input> = (0..4).map(|n| synthetic(&format!("/p/{n}.jpg"), 0.9 - 0.1 * n as f64, 128, Some(n as f32 * 0.9))).collect();
+        let base = plan_with_eyes(&inputs, &settings, &[]);
+        let keepers: Vec<usize> = (0..4).filter(|&i| base[i].proposed == CullStatus::Keep).collect();
+        if keepers.len() >= 2 && base[0].reason == CullReason::BestInGroup {
+            let mut eyes = vec![None; 4];
+            eyes[0] = Some(EyeFinding::Closed(0.0));
+            let got = plan_with_eyes(&inputs, &settings, &eyes);
+            assert_eq!(got[0].reason, CullReason::ClosedEyes);
+            assert_eq!(got.iter().filter(|p| p.reason == CullReason::BestInGroup).count(), 1, "the set still has one Best");
+        }
+    }
+
+    #[test]
+    fn a_set_keeps_a_frame_when_every_keeper_has_closed_eyes() {
+        let settings = CullSettings { reject_closed_eyes: true, highlight_percent: 0, duplicate_ratio: DuplicateRatio::More, reject_blurry: false, similarity_mode: SimilarityMode::Hash, look_alike_step: 7, ..Default::default() };
+        let inputs = vec![synthetic("/p/a.jpg", 0.9, 128, None), synthetic("/p/b.jpg", 0.5, 128, None)];
+        let base = plan_with_eyes(&inputs, &settings, &[]);
+        assert!(base.iter().any(|p| p.group.is_some()), "the two identical frames form a set");
+        let got = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Closed(0.0)), Some(EyeFinding::Closed(0.0))]);
+        assert_eq!(got.iter().filter(|p| p.proposed == CullStatus::Keep).count(), 1, "the set keeps its best frame");
+        assert!(got.iter().all(|p| p.reason != CullReason::ClosedEyes), "the only keeper is not rejected, the other is a duplicate");
     }
 }
