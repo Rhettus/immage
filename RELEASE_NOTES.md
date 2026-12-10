@@ -41,8 +41,8 @@ Bug fixes
   panel focus is on. Tethering opens on the Session card, and starting or
   resuming a session folds it and opens the Camera card.
 - **Tethering:** During live view, the camera settings update when you change
-  one on the camera, or when the camera changes one itself; before, they
-  stayed as they were until you read them again.
+  one on the camera, including in its menus, or when the camera changes one
+  itself; before, they stayed as they were until you read them again.
 
 ## 0.50.0
 

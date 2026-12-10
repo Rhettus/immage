@@ -400,6 +400,9 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
     let mut last_frame = Instant::now();
     let mut focus_cache = FocusCache::default();
     let mut exposure_cache = ExposureCache::default();
+    // the camera stops live view while its menu is open, and settings
+    // changed there cannot be read until frames come back
+    let mut stalled = false;
     while !STOP.load(Ordering::Acquire) {
         let pending = PREVIEW.lock().unwrap().command.take();
         if let Some(command) = pending {
@@ -426,12 +429,16 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
             data.truncate(length);
             update("live", Some(data.into()));
             last_frame = Instant::now();
+            if std::mem::take(&mut stalled) {
+                settings_changed();
+            }
             true
         } else if !data.is_empty() {
             return Err(protocol());
         } else {
             if last_frame.elapsed() >= FRAME_TIMEOUT {
                 update("stalled", None);
+                stalled = true;
             }
             false
         };

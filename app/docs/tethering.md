@@ -105,7 +105,9 @@ set up). Start with a writable folder on a local drive.
    can be changed in its current mode. Immage reads the settings again after a
    change. During live view, the tiles also update when you change a setting
    on the camera itself, or when the camera changes one in answer to another
-   (High Res Shot offers fewer drive modes, for example). Without live view,
+   (High Res Shot offers fewer drive modes, for example). Live view pauses
+   while the camera's menu is open; settings changed there show once it
+   resumes. Without live view,
    use **Read camera exposure** after changing settings on the camera.
    During live view, reading or changing a camera setting keeps the live-view
    session open and holds the last frame visible until the camera replies.
