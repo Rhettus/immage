@@ -126,8 +126,62 @@ fn read_setting(camera: &mut Camera, property: OmExposureProperty) -> Option<OmE
 const NOT_SUPPORTED: u16 = 0x200a;
 /// The Olympus shutter speed, `numerator << 16 | denominator` seconds.
 const VENDOR_SHUTTER: u16 = 0xd01c;
-/// The Olympus ISO, the same numbers as 0x500F (0xFFFF is Auto).
+/// The Olympus ISO on older bodies (libgphoto2's 0xD007). The OM-1 Mark II
+/// does not list it, so its ISO property is found by `find_vendor_iso`.
 const VENDOR_ISO: u16 = 0xd007;
+/// The ISO property found on this camera: None until searched, then
+/// Some(None) when nothing matched. Held only to read or store, never
+/// across camera I/O.
+static FOUND_ISO: std::sync::Mutex<Option<Option<u16>>> = std::sync::Mutex::new(None);
+/// Vendor properties known to mean something else, skipped by the search.
+const KNOWN_VENDOR: [u16; 13] = [
+    0xd002, 0xd003, 0xd004, 0xd008, 0xd009, 0xd01c, 0xd01e, 0xd1b9, 0xd0dc, 0xd052, 0xd06d,
+    0xd121, 0xd051,
+];
+
+/// Whether `candidate` is the vendor twin of the standard ISO setting:
+/// writable, at the same value, offering every numeric ISO it offers.
+pub(super) fn iso_twin(standard: &OmExposureValue, candidate: &OmExposureValue) -> bool {
+    let numeric: Vec<u32> = standard.choices.iter().copied().filter(|&v| v < 0xfff0).collect();
+    candidate.current == standard.current
+        && numeric.len() >= 3
+        && numeric.iter().all(|v| candidate.choices.contains(v))
+}
+
+/// Searches the camera's vendor properties for its ISO, once per run of the app.
+fn find_vendor_iso(camera: &mut Camera) -> Option<u16> {
+    if let Some(found) = *FOUND_ISO.lock().unwrap_or_else(|e| e.into_inner()) {
+        return found;
+    }
+    let standard = read_setting(camera, OmExposureProperty::Iso)?;
+    let info = camera.data(0x1001, &[], 64 * 1024).ok()?;
+    let codes = super::device_properties(&info).ok()?;
+    let mut found = None;
+    let mut seen = Vec::new();
+    for code in codes
+        .into_iter()
+        .filter(|code| *code >= 0xd000 && !KNOWN_VENDOR.contains(code))
+    {
+        let Some((_, candidate)) = vendor_setting(camera, code) else { continue };
+        seen.push(format!("{code:04x}={}/{}", candidate.current, candidate.choices.len()));
+        if iso_twin(&standard, &candidate) {
+            super::trace::note(&format!(
+                "[exposure] vendor iso candidate {code:04x}: current {}, {} choices",
+                candidate.current,
+                candidate.choices.len()
+            ));
+            found.get_or_insert(code);
+        }
+    }
+    super::trace::note(&format!(
+        "[exposure] vendor iso search for {} ({} choices): {found:04x?}; checked {}",
+        standard.current,
+        standard.choices.len(),
+        seen.join(" ")
+    ));
+    *FOUND_ISO.lock().unwrap_or_else(|e| e.into_inner()) = Some(found);
+    found
+}
 
 /// Reads a vendor descriptor whatever datatype the camera gives it.
 fn vendor_setting(camera: &mut Camera, code: u16) -> Option<(Vec<u8>, OmExposureValue)> {
@@ -173,7 +227,8 @@ pub(super) fn vendor_choice(property: OmExposureProperty, value: u32, choices: &
 fn write_vendor(camera: &mut Camera, property: OmExposureProperty, value: u32) -> Option<(u16, u32)> {
     let code = match property {
         OmExposureProperty::Shutter => VENDOR_SHUTTER,
-        OmExposureProperty::Iso => VENDOR_ISO,
+        OmExposureProperty::Iso if vendor_setting(camera, VENDOR_ISO).is_some() => VENDOR_ISO,
+        OmExposureProperty::Iso => find_vendor_iso(camera)?,
         _ => return None,
     };
     let Some((data, setting)) = vendor_setting(camera, code) else {
@@ -444,6 +499,34 @@ mod tests {
         assert_eq!(iso(0xffff), Some(0xffff));
         assert_eq!(iso(640), None);
         assert_eq!(vendor_choice(OmExposureProperty::Aperture, 40, &[40]), None);
+    }
+
+    #[test]
+    fn device_properties_reads_the_third_array() {
+        let mut info = vec![100, 0, 6, 0, 0, 0, 100, 0];
+        info.extend([2, b'O', 0, 0, 0]); // vendor description "O"
+        info.extend([0, 0]); // functional mode
+        let array = |codes: &[u16]| {
+            let mut bytes = (codes.len() as u32).to_le_bytes().to_vec();
+            codes.iter().for_each(|c| bytes.extend(c.to_le_bytes()));
+            bytes
+        };
+        info.extend(array(&[0x1001, 0x1014]));
+        info.extend(array(&[0xc108]));
+        info.extend(array(&[0x500d, 0xd002, 0xd0f3]));
+        info.extend(array(&[]));
+        assert_eq!(super::super::device_properties(&info).unwrap(), [0x500d, 0xd002, 0xd0f3]);
+        assert!(super::super::device_properties(&info[..20]).is_err());
+    }
+
+    #[test]
+    fn iso_twin_needs_the_same_value_and_every_numeric_choice() {
+        let value = |current, choices: &[u32]| OmExposureValue { current, choices: choices.to_vec() };
+        let standard = value(1600, &[200, 400, 800, 1600, 0xffff]);
+        assert!(iso_twin(&standard, &value(1600, &[64, 200, 400, 800, 1600, 3200])));
+        assert!(!iso_twin(&standard, &value(800, &[200, 400, 800, 1600])), "another value");
+        assert!(!iso_twin(&standard, &value(1600, &[400, 800, 1600])), "a choice missing");
+        assert!(!iso_twin(&value(1, &[1, 2]), &value(1, &[1, 2])), "too few to tell");
     }
 
     fn u16_enum_descriptor(code: u16, datatype: u16, current: u16, choices: &[u16]) -> Vec<u8> {

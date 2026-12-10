@@ -665,6 +665,32 @@ fn ptp_string(data: &mut &[u8]) -> io::Result<String> {
         .to_owned())
 }
 
+/// DeviceInfo's DevicePropertiesSupported, its third u16 array.
+pub(super) fn device_properties(info: &[u8]) -> io::Result<Vec<u16>> {
+    let mut remaining = info.get(8..).ok_or_else(protocol)?;
+    ptp_string(&mut remaining)?;
+    remaining = remaining.get(2..).ok_or_else(protocol)?;
+    let mut array = || -> io::Result<&[u8]> {
+        let count = le32(remaining, 0)? as usize;
+        if count > (remaining.len() - 4) / 2 {
+            return Err(protocol());
+        }
+        let (items, rest) = remaining[4..].split_at(count * 2);
+        remaining = rest;
+        Ok(items)
+    };
+    array()?; // operations
+    array()?; // events
+    let properties = array()?;
+    Ok(properties
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_le_bytes)
+        .collect())
+}
+
 fn device_fields(info: &[u8]) -> io::Result<(String, &[u8])> {
     let mut remaining = info.get(8..).ok_or_else(protocol)?;
     ptp_string(&mut remaining)?;
