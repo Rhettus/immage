@@ -120,6 +120,91 @@ fn read_setting(camera: &mut Camera, property: OmExposureProperty) -> Option<OmE
     descriptor(camera, code, datatype)
 }
 
+/// PTP DevicePropNotSupported. The OM-1 Mark II answers it over USB to a
+/// SetDevicePropValue on the standard shutter (0x500D) and ISO (0x500F)
+/// properties, which it accepts over Wi-Fi.
+const NOT_SUPPORTED: u16 = 0x200a;
+/// The Olympus shutter speed, `numerator << 16 | denominator` seconds.
+const VENDOR_SHUTTER: u16 = 0xd01c;
+/// The Olympus ISO, the same numbers as 0x500F (0xFFFF is Auto).
+const VENDOR_ISO: u16 = 0xd007;
+
+/// Reads a vendor descriptor whatever datatype the camera gives it.
+fn vendor_setting(camera: &mut Camera, code: u16) -> Option<(Vec<u8>, OmExposureValue)> {
+    let data = camera.data(0x1014, &[u32::from(code)], 4096).ok()?;
+    let datatype = u16::from_le_bytes([*data.get(2)?, *data.get(3)?]);
+    let setting = parse_descriptor(&data, code, datatype)?;
+    Some((data, setting))
+}
+
+fn vendor_current(camera: &mut Camera, code: u16) -> Option<u32> {
+    vendor_setting(camera, code).map(|(_, setting)| setting.current)
+}
+
+/// An Olympus shutter value in 0x500D's units, ten-thousandths of a second.
+/// Bulb, Time and Composite (numerator 0xFFFF) have no duration.
+fn vendor_shutter_units(value: u32) -> Option<u32> {
+    let (numerator, denominator) = (u64::from(value >> 16), u64::from(value & 0xffff));
+    if numerator == 0xffff || denominator == 0 {
+        return None;
+    }
+    u32::try_from((numerator * 10_000 + denominator / 2) / denominator).ok()
+}
+
+/// The vendor choice that means `value`, a 0x500D or 0x500F value.
+pub(super) fn vendor_choice(property: OmExposureProperty, value: u32, choices: &[u32]) -> Option<u32> {
+    match property {
+        OmExposureProperty::Iso => choices.contains(&value).then_some(value),
+        // Rounding to whole ten-thousandths differs between the two lists
+        // (1/3 s is 3333 or 3334), so take the nearest within 3%.
+        OmExposureProperty::Shutter => choices
+            .iter()
+            .filter_map(|&choice| Some((choice, vendor_shutter_units(choice)?)))
+            .map(|(choice, units)| (choice, units.abs_diff(value)))
+            .filter(|&(_, off)| u64::from(off) * 100 <= u64::from(value) * 3)
+            .min_by_key(|&(_, off)| off)
+            .map(|(choice, _)| choice),
+        _ => None,
+    }
+}
+
+/// Writes shutter or ISO through the Olympus property after the camera
+/// refused the standard one. Returns the code and value written.
+fn write_vendor(camera: &mut Camera, property: OmExposureProperty, value: u32) -> Option<(u16, u32)> {
+    let code = match property {
+        OmExposureProperty::Shutter => VENDOR_SHUTTER,
+        OmExposureProperty::Iso => VENDOR_ISO,
+        _ => return None,
+    };
+    let Some((data, setting)) = vendor_setting(camera, code) else {
+        super::trace::note(&format!("[exposure] vendor {code:04x}: no descriptor"));
+        return None;
+    };
+    let head: String = data.iter().take(24).map(|b| format!("{b:02x}")).collect();
+    super::trace::note(&format!(
+        "[exposure] vendor {code:04x}: current {:#x}, {} choices, {} bytes, head {head}",
+        setting.current,
+        setting.choices.len(),
+        data.len()
+    ));
+    let Some(choice) = vendor_choice(property, value, &setting.choices) else {
+        super::trace::note(&format!("[exposure] vendor {code:04x}: no choice for {value}"));
+        return None;
+    };
+    let datatype = u16::from_le_bytes([data[2], data[3]]);
+    let width = if datatype == 6 { 4 } else { 2 };
+    let bytes = choice.to_le_bytes();
+    let written = camera.exchange(0x1016, &[u32::from(code)], Some(&bytes[..width]), io::sink(), 0);
+    super::trace::note(&format!(
+        "[exposure] vendor set {code:04x} = {choice:#x}: {}",
+        match &written {
+            Ok(status) => format!("camera answered {status:04x}"),
+            Err(e) => format!("error {:?}", e.kind()),
+        }
+    ));
+    matches!(written, Ok(OK)).then_some((code, choice))
+}
+
 #[derive(Clone, serde::Deserialize, specta::Type)]
 pub(crate) struct OmExposureChange {
     pub(crate) property: OmExposureProperty,
@@ -137,6 +222,7 @@ pub(super) fn run_on_camera(
     cache: Option<&mut ExposureCache>,
 ) -> OmExposure {
     let mut confirmed = true;
+    let mut vendor_written = None;
     if let Some(change) = &change {
         let (code, datatype) = change.property.descriptor();
         let cached_allowed = cache
@@ -169,6 +255,10 @@ pub(super) fn run_on_camera(
             }
         ));
         confirmed = matches!(written, Some(Ok(OK)));
+        if matches!(written, Some(Ok(NOT_SUPPORTED))) {
+            vendor_written = write_vendor(camera, change.property, change.value);
+            confirmed = vendor_written.is_some();
+        }
     }
     let shutter = read_setting(camera, OmExposureProperty::Shutter);
     let aperture = read_setting(camera, OmExposureProperty::Aperture);
@@ -226,7 +316,11 @@ pub(super) fn run_on_camera(
             OmExposureProperty::Metering => &metering,
         };
         let read_back = current.as_ref().map(|setting| setting.current);
-        confirmed &= read_back == Some(change.value);
+        // After a vendor write the standard property may lag or stay put;
+        // the vendor property's own read-back is then the confirmation.
+        let vendor_back = vendor_written
+            .map(|(code, written)| vendor_current(camera, code) == Some(written));
+        confirmed &= read_back == Some(change.value) || vendor_back == Some(true);
         super::trace::note(&format!(
             "[exposure] read back {:?}, confirmed {confirmed}",
             read_back
@@ -318,6 +412,38 @@ mod tests {
             .choices
             .is_empty());
         assert!(parse_descriptor(&iso, 0x5007, 4).is_none());
+    }
+
+    #[test]
+    fn vendor_choice_maps_standard_values_to_olympus_ones() {
+        let shutter = |n: u32, d: u32| n << 16 | d;
+        let choices = [
+            shutter(1, 8000),
+            shutter(1, 160),
+            shutter(1, 60),
+            shutter(1, 30),
+            shutter(1, 3),
+            shutter(1, 1),
+            shutter(60, 1),
+            0xffff_fffc, // Bulb
+        ];
+        let pick = |value| vendor_choice(OmExposureProperty::Shutter, value, &choices);
+        assert_eq!(pick(62), Some(shutter(1, 160)));
+        assert_eq!(pick(166), Some(shutter(1, 60)));
+        assert_eq!(pick(333), Some(shutter(1, 30)));
+        assert_eq!(pick(3334), Some(shutter(1, 3)));
+        assert_eq!(pick(10_000), Some(shutter(1, 1)));
+        assert_eq!(pick(600_000), Some(shutter(60, 1)));
+        assert_eq!(pick(1), Some(shutter(1, 8000)));
+        assert_eq!(pick(80), None, "1/125 is not among the choices");
+        assert_eq!(vendor_shutter_units(0xffff_fffc), None);
+
+        let isos = [200, 400, 800, 1600, 0xffff];
+        let iso = |value| vendor_choice(OmExposureProperty::Iso, value, &isos);
+        assert_eq!(iso(800), Some(800));
+        assert_eq!(iso(0xffff), Some(0xffff));
+        assert_eq!(iso(640), None);
+        assert_eq!(vendor_choice(OmExposureProperty::Aperture, 40, &[40]), None);
     }
 
     fn u16_enum_descriptor(code: u16, datatype: u16, current: u16, choices: &[u16]) -> Vec<u8> {

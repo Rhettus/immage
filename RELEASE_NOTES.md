@@ -19,6 +19,8 @@ Bug fixes
 - Preferences > Modules now shows its tool and panel names in your language.
 - The Export dialog shows its built-in preset names and preset group headings
   in your language, and the Export button says "Export 1 image" for one photo.
+- **Tethering:** Shutter speed and ISO changes now take effect on an OM-1
+  Mark II connected by USB; before, the camera kept its old values.
 
 ## 0.50.0
 
