@@ -12,6 +12,8 @@ Improvements
 Bug fixes
 
 - Preferences > Modules now shows its tool and panel names in your language.
+- The Export dialog shows its built-in preset names and preset group headings
+  in your language, and the Export button says "Export 1 image" for one photo.
 
 ## 0.50.0
 
