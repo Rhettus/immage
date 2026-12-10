@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
-import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules } from "./manifest";
+import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn } from "./manifest";
 import { filterValuesForPhoto } from "./pasteDefaults";
 import { withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
@@ -28,6 +28,14 @@ export function resetTargets<T extends PasteTarget & { edited: boolean }>(
   remote: (image: T) => boolean,
 ): T[] {
   return [...new Map(targets.filter(i => !remote(i) && !behindRaw.has(i.imgid) && i.edited).map(i => [i.imgid, i])).values()];
+}
+
+export function transformTargets<T extends PasteTarget>(
+  targets: T[],
+  behindRaw: Set<number>,
+  remote: (image: T) => boolean,
+): T[] {
+  return [...new Map(targets.filter(i => !remote(i) && !behindRaw.has(i.imgid)).map(i => [i.imgid, i])).values()];
 }
 
 export function replaceMasks(s: Session, target: Mask[]) {
@@ -284,6 +292,46 @@ export async function runReset(
       progress(n, targets.length);
       const r = await commands.historyDiscard(target.imgid);
       saved({ imgid: target.imgid, edited: r.edited, error: null });
+    }
+    await commands.pasteBatch("commit", token, null);
+    progress(targets.length, targets.length);
+    return { token, error: null as string | null, recovery: false };
+  } catch (e) {
+    return rollbackBatch(token, e, saved);
+  }
+}
+
+export async function runTransform(
+  targets: PasteTarget[],
+  how: Turn,
+  progress: (done: number, total: number) => void,
+  saved: (update: PasteUpdate) => void,
+  prepare?: (s: Session) => Promise<void>,
+) {
+  const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
+  if (token == null) throw Error("the engine gave no paste token");
+  try {
+    for (const [n, target] of targets.entries()) {
+      progress(n, targets.length);
+      let failure: string | null = null;
+      const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }),
+        () => {}, e => { failure ??= e; }, true, "decoded");
+      try {
+        if (prepare && !s.wasEdited) {
+          await prepare(s);
+          if (failure) throw Error(failure);
+          await commands.pasteBatch("rebase", token, [s.imgid]);
+        }
+        s.endBaseline();
+        const entries = s.turned(how);
+        if (entries.length) s.setMany(entries);
+      }
+      finally { await s.settled(); }
+      if (failure) throw Error(failure);
+      await s.close();
+      if (failure) throw Error(failure);
+      const r = await commands.meta(s.imgid);
+      saved({ imgid: s.imgid, edited: r.image.edited, error: null });
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);

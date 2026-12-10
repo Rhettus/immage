@@ -34,9 +34,14 @@ Improvements
   and flash), each with the values the camera offers. Most values are named (On
   and Off, bracketing frames and steps, aspect ratios, flash power and so on); a
   few still show the camera's own numbers.
+- **Grid Transform:** Right-click a photo or selection in the Grid and choose
+  **Transform** to rotate clockwise, rotate counter-clockwise, flip
+  horizontal, or flip vertical across all selected photos in one batch.
 
 Bug fixes
 
+- Roll calibration in the Negative panel now keeps the Negative panel open
+  instead of switching to Adjustments.
 - Preferences > Modules now shows its tool and panel names in your language.
 - The Export dialog shows its built-in preset names and preset group headings
   in your language, and the Export button says "Export 1 image" for one photo.
