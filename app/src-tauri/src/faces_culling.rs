@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-//! What a photo's faces add to its culling score: a small pose adjustment and an eye-state adjustment,
-//! from the faces Faces already stored (no model, no file). Pure, so it is tested with made-up faces.
+//! What a photo's stored faces say for culling: its primary face and the eye verdict that counts, from the
+//! faces Faces already stored (no model, no file). Pure, so it is tested with made-up faces.
 //!
-//! The rules are the old app's (notes/faces-port-inventory.md): the adjustment is
-//! `clamp(pose + eyes, -0.2, +0.04)`, `pose = clamp((frontal - 0.5) * 0.08, +-0.04)` of the primary face
-//! (the one with the highest `0.8 * frontal + 0.2 * frame fraction`), closed eyes -0.15 (half closed eyes are shown and cost nothing),
-//! the worse eye deciding. Only a face of at least 80 px that looks at the camera (frontal >= 0.5) can
-//! have an eye verdict (eyes cast down look closed to the model, so the rule in faces_eyes.rs is deliberately conservative). A closed-eye verdict only lowers a score; it never rejects a photo by itself.
+//! The primary face is the one with the highest `0.8 * frontal + 0.2 * frame fraction`. Only a face of at
+//! least 80 px that looks at the camera (frontal >= 0.5) can have an eye verdict (eyes cast down look closed
+//! to the model, so the rule in faces_eyes.rs is deliberately conservative).
 use crate::faces_detect::EyeVerdict;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -17,9 +15,6 @@ use specta::Type;
 pub const MIN_EYE_PX: f32 = 80.0;
 /// Least frontal score a face may have to get an eye verdict (a profile face has no usable eyes).
 pub const MIN_EYE_FRONTAL: f32 = 0.5;
-/// The adjustment's limits.
-pub const MIN_ADJUST: f32 = -0.2;
-pub const MAX_ADJUST: f32 = 0.04;
 
 /// A face's eye verdict as the page sees it.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
@@ -103,7 +98,6 @@ impl CullFace {
 
 /// The result for one photo.
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), allow(dead_code))] // `adjust` is read by the tests; Auto Cull judges eyes only
 pub struct FaceQuality {
     pub faces: u32,
     /// the face id of the primary face
@@ -112,23 +106,12 @@ pub struct FaceQuality {
     pub eye: Option<EyeLabel>,
     /// the face that verdict came from
     pub eye_face: Option<i64>,
-    /// added to the quality score, -0.2 to +0.04
-    pub adjust: f32,
 }
 
 impl FaceQuality {
     /// Nothing known: no faces, no change.
     pub fn none() -> Self {
-        Self { faces: 0, primary: None, eye: None, eye_face: None, adjust: 0.0 }
-    }
-}
-
-fn eye_penalty(label: EyeLabel, mode: EyeMode) -> f32 {
-    match (mode, label) {
-        (_, EyeLabel::Open) => 0.0,
-        (_, EyeLabel::Semi) => 0.0,
-        (EyeMode::MainSubject, EyeLabel::Closed) => -0.15,
-        (EyeMode::AnyFace, EyeLabel::Closed) => -0.08,
+        Self { faces: 0, primary: None, eye: None, eye_face: None }
     }
 }
 
@@ -156,15 +139,12 @@ pub fn eye_of(faces: &[CullFace], mode: EyeMode) -> Option<(EyeLabel, i64)> {
     }
 }
 
-/// The culling adjustment of a photo from its stored faces (the faces marked "not a face" are left out
+/// The primary face and eye verdict of a photo from its stored faces (the faces marked "not a face" are left out
 /// by the caller).
 pub fn assess(faces: &[CullFace], mode: EyeMode) -> FaceQuality {
     let Some(primary) = primary_of(faces) else { return FaceQuality::none() };
-    let pose = ((primary.frontal - 0.5) * 0.08).clamp(-0.04, 0.04);
     let eye = eye_of(faces, mode);
-    let eye_adjust = eye.map_or(0.0, |(label, _)| eye_penalty(label, mode));
-    let adjust = (pose + eye_adjust).clamp(MIN_ADJUST, MAX_ADJUST);
-    FaceQuality { faces: faces.len() as u32, primary: Some(primary.id), eye: eye.map(|e| e.0), eye_face: eye.map(|e| e.1), adjust }
+    FaceQuality { faces: faces.len() as u32, primary: Some(primary.id), eye: eye.map(|e| e.0), eye_face: eye.map(|e| e.1) }
 }
 
 #[cfg(test)]
@@ -180,7 +160,7 @@ mod tests {
     #[test]
     fn no_faces_change_nothing() {
         let q = assess(&[], EyeMode::MainSubject);
-        assert_eq!((q.faces, q.primary, q.adjust, q.eye), (0, None, 0.0, None));
+        assert_eq!((q.faces, q.primary, q.eye), (0, None, None));
     }
 
     #[test]
@@ -190,47 +170,6 @@ mod tests {
         // frontal ties go to the larger face, a full tie to the first
         let tie = [face(7, 100.0, 0.8, None), face(8, 200.0, 0.8, None), face(9, 200.0, 0.8, None)];
         assert_eq!(primary_of(&tie).unwrap().id, 8);
-    }
-
-    #[test]
-    fn pose_alone_is_small_and_signed() {
-        let front = assess(&[face(1, 200.0, 1.0, None)], EyeMode::MainSubject);
-        assert!((front.adjust - 0.04).abs() < 1e-6);
-        let side = assess(&[face(1, 200.0, 0.0, None)], EyeMode::MainSubject);
-        assert!((side.adjust + 0.04).abs() < 1e-6);
-        let mid = assess(&[face(1, 200.0, 0.5, None)], EyeMode::MainSubject);
-        assert!(mid.adjust.abs() < 1e-6);
-        assert_eq!(front.eye, None, "no eye verdict");
-    }
-
-    #[test]
-    fn closed_and_half_closed_eyes_of_the_main_subject_lower_the_score_within_the_limits() {
-        let closed = assess(&[face(1, 200.0, 1.0, Some(EyeLabel::Closed))], EyeMode::MainSubject);
-        assert!((closed.adjust - (0.04 - 0.15)).abs() < 1e-6, "{}", closed.adjust);
-        let semi = assess(&[face(1, 200.0, 0.5, Some(EyeLabel::Semi))], EyeMode::MainSubject);
-        assert!(semi.adjust.abs() < 1e-6, "half closed eyes never lower a score");
-        let worst = assess(&[face(1, 200.0, 0.5, Some(EyeLabel::Closed))], EyeMode::MainSubject);
-        assert!((worst.adjust + 0.15).abs() < 1e-6);
-        for q in [&closed, &worst] {
-            assert!(q.adjust >= MIN_ADJUST && q.adjust <= MAX_ADJUST);
-            assert_eq!(q.eye, Some(EyeLabel::Closed));
-        }
-        let open = assess(&[face(1, 200.0, 0.5, Some(EyeLabel::Open))], EyeMode::MainSubject);
-        assert_eq!(open.adjust, 0.0);
-        assert_eq!(open.eye, Some(EyeLabel::Open));
-    }
-
-    #[test]
-    fn the_adjustment_is_clamped() {
-        // every input range together stays inside the limits
-        for frontal in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            for eye in [None, Some(EyeLabel::Open), Some(EyeLabel::Semi), Some(EyeLabel::Closed)] {
-                for mode in [EyeMode::MainSubject, EyeMode::AnyFace] {
-                    let q = assess(&[face(1, 200.0, frontal, eye)], mode);
-                    assert!(q.adjust >= MIN_ADJUST && q.adjust <= MAX_ADJUST, "{frontal} {eye:?} {mode:?}: {}", q.adjust);
-                }
-            }
-        }
     }
 
     #[test]
@@ -255,12 +194,9 @@ mod tests {
         assert_eq!((main.primary, main.eye, main.eye_face), (Some(1), Some(EyeLabel::Open), Some(1)));
         let any = assess(&group, EyeMode::AnyFace);
         assert_eq!((any.eye, any.eye_face), (Some(EyeLabel::Closed), Some(2)));
-        let pose = ((0.95f32 - 0.5) * 0.08).clamp(-0.04, 0.04);
-        assert!((any.adjust - (pose - 0.08)).abs() < 1e-6, "{}", any.adjust);
-        assert!(any.adjust > main.adjust - 0.2 && any.adjust < main.adjust);
-        // half closed counts nothing in any mode (the primary face here is the second, frontal 0.8: pose +0.024)
+        // half closed counts as open for a verdict that lowers nothing: it is still reported as half closed
         let semi = assess(&[face(1, 300.0, 0.5, Some(EyeLabel::Open)), face(2, 120.0, 0.8, Some(EyeLabel::Semi))], EyeMode::AnyFace);
-        assert!((semi.adjust - 0.024).abs() < 1e-6, "{}", semi.adjust);
+        assert_eq!(semi.eye, Some(EyeLabel::Semi));
     }
 
     #[test]

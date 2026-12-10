@@ -117,7 +117,6 @@ pub fn main_face_reading(engine: &crate::engine::Tagged, runtime: &Path, faces_r
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[allow(unused_imports)]
     use crate::faces_eyes::decide;
 
     /// a face at (x, y) of size w x h (a share of the frame), looking at the camera and upright

@@ -17,7 +17,7 @@ use specta::Type;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// The most paths one `faces_eyes_for` call takes.
 pub const MAX_PATHS: usize = 200;
@@ -297,12 +297,6 @@ pub async fn faces_eyes_for(app: AppHandle, paths: Vec<String>, mode: Option<Eye
     .map_err(|e| e.to_string())?
 }
 
-/// Whether `faces_eyes_for` would be able to judge eyes at all.
-#[allow(dead_code)]
-pub fn available(state: &State<'_, AiState>) -> bool {
-    state.faces.enabled() && state.faces.eyes().is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,7 +380,6 @@ mod tests {
         assert!((faces[0].px - 200.0).abs() < 0.5);
         let q = quality_of(&s, "/a.jpg", EyeMode::MainSubject);
         assert_eq!((q.eye, q.faces, q.primary), (Some(EyeLabel::Closed), 3, Some(ids[0])));
-        assert!(q.adjust < -0.1);
     }
 
     #[test]
