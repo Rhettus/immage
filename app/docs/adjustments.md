@@ -402,6 +402,10 @@ To try another Amount, run it again on the raw; the next DNG is
 The DNG retains its format identification, color calibration, sensor layout
 and the camera's orientation when the source EXIF and denoise marker are added,
 so it opens upright in darktable and other photo applications.
+Its raw data is compressed without loss, so the DNG is usually about the
+size of the raw or smaller. For Fujifilm X-Trans and other sensors without
+a Bayer pattern, the DNG holds the demosaiced photo and is larger than the
+raw.
 Run AI Denoise again to replace an older result that cannot open.
 
 **Profiled Denoise** (darktable's profiled denoise)

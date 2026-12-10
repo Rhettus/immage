@@ -44,6 +44,14 @@ build() {
   $sudo ldconfig
 }
 
+# jammy's libjpeg-turbo is 2.1, without the lossless mode (jpeg_enable_lossless,
+# libjpeg-turbo 3.0 and later) darktable's DNG writer needs for lossless-JPEG
+# compressed DNGs; without it the engine silently writes uncompressed ones.
+# JPEG8 gives libjpeg.so.8, the soname the system's libjpeg and WebKitGTK use,
+# so /usr/local/lib's copy takes over for everything that links it
+build libjpeg-turbo 3.2.1 BSD-3-Clause,IJG,Zlib https://github.com/libjpeg-turbo/libjpeg-turbo \
+      'LICENSE.md README.ijg' -DWITH_JPEG8=1 -DENABLE_STATIC=0 -DWITH_TURBOJPEG=1
+
 # the graphics PPA has no jammy ARM64 JPEG XL, SharpYUV or OpenEXR 3
 # packages. OpenEXR 2 conflicts with Imath 3, which darktable uses. build
 # the libraries here, keeping the same formats as the x86-64 AppImage.

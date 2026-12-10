@@ -1258,6 +1258,304 @@ index 55f7df6f6c..75bda2b8fa 100644
  // lookup maker and model, dispatch lookup to rawspeed or libraw
  gboolean dt_imageio_lookup_makermodel(const char *maker,
                                        const char *model,
+diff --git a/src/imageio/imageio_dng.c b/src/imageio/imageio_dng.c
+index ae52e12a36..c4f9e23b55 100644
+--- a/src/imageio/imageio_dng.c
++++ b/src/imageio/imageio_dng.c
+@@ -31,6 +31,8 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <setjmp.h>
++#include <jpeglib.h>
+ #include <tiffio.h>
+ 
+ #ifdef _WIN32
+@@ -327,6 +329,151 @@ static int _write_full_preview_subifd(TIFF *tif,
+   return 0;
+ }
+ 
++// DNG lossless JPEG (TIFF compression 7) needs libjpeg-turbo >= 3.0 for
++// 16-bit lossless; older libraries keep the uncompressed raw IFD
++#if defined(LIBJPEG_TURBO_VERSION_NUMBER) && LIBJPEG_TURBO_VERSION_NUMBER >= 3000000
++#define DNG_LOSSLESS 1
++#define DNG_TILE 256
++
++typedef struct _dng_jerr_t
++{
++  struct jpeg_error_mgr pub;
++  jmp_buf jump;
++} _dng_jerr_t;
++
++// the default error_exit would exit() the whole process
++static void _dng_jpeg_error_exit(j_common_ptr cinfo)
++{
++  longjmp(((_dng_jerr_t *)cinfo->err)->jump, 1);
++}
++
++static void _dng_jpeg_silent(j_common_ptr cinfo)
++{
++}
++
++// encode one DNG tile (tile_w x tile_h x spp samples, already padded) as a
++// lossless JPEG with predictor 1. for a Bayer tile (spp == 1) the rows are
++// coded as 2 interleaved components of half the width, so each sample is
++// predicted from a neighbor of the same CFA color; this is what rawspeed
++// (LJpegDecoder) and other DNG readers expect
++static int _encode_lossless_tile(const uint16_t *tile,
++                                 const int tile_w,
++                                 const int tile_h,
++                                 const int spp,
++                                 uint8_t **out,
++                                 unsigned long *out_len)
++{
++  struct jpeg_compress_struct c;
++  _dng_jerr_t jerr;
++  c.err = jpeg_std_error(&jerr.pub);
++  jerr.pub.error_exit = _dng_jpeg_error_exit;
++  jerr.pub.output_message = _dng_jpeg_silent;
++  *out = NULL;
++  *out_len = 0;
++  if(setjmp(jerr.jump))
++  {
++    jpeg_destroy_compress(&c);
++    free(*out);
++    *out = NULL;
++    return 1;
++  }
++  jpeg_create_compress(&c);
++  jpeg_mem_dest(&c, out, out_len);
++  const int comps = (spp == 1) ? 2 : spp;
++  c.image_width = tile_w / (spp == 1 ? 2 : 1);
++  c.image_height = tile_h;
++  c.input_components = comps;
++  c.in_color_space = JCS_UNKNOWN;
++  jpeg_set_defaults(&c);
++  jpeg_set_colorspace(&c, JCS_UNKNOWN);
++  jpeg_enable_lossless(&c, 1, 0);
++  c.data_precision = 16;
++  c.optimize_coding = TRUE;
++  jpeg_start_compress(&c, FALSE);
++  while(c.next_scanline < c.image_height)
++  {
++    uint16_t *row = (uint16_t *)tile + (size_t)c.next_scanline * tile_w * spp;
++    jpeg16_write_scanlines(&c, &row, 1);
++  }
++  jpeg_finish_compress(&c);
++  jpeg_destroy_compress(&c);
++  return 0;
++}
++
++// encode the whole raw plane as DNG_TILE sized lossless JPEG tiles, in
++// parallel. edge tiles replicate the last column and row, readers crop to
++// the image size. returns 0 and one buffer per tile, or 1 with nothing left
++static int _encode_lossless_tiles(const uint16_t *pix,
++                                  const int width,
++                                  const int height,
++                                  const int spp,
++                                  uint8_t ***bufs,
++                                  unsigned long **lens)
++{
++  const int tiles_x = (width + DNG_TILE - 1) / DNG_TILE;
++  const int tiles_y = (height + DNG_TILE - 1) / DNG_TILE;
++  const int n = tiles_x * tiles_y;
++  uint8_t **b = g_try_malloc0_n(n, sizeof(uint8_t *));
++  unsigned long *l = g_try_malloc0_n(n, sizeof(unsigned long));
++  if(!b || !l)
++  {
++    g_free(b);
++    g_free(l);
++    return 1;
++  }
++  DT_OMP_FOR()
++  for(int t = 0; t < n; t++)
++  {
++    const int x0 = (t % tiles_x) * DNG_TILE;
++    const int y0 = (t / tiles_x) * DNG_TILE;
++    uint16_t *tile = g_try_malloc((size_t)DNG_TILE * DNG_TILE * spp * sizeof(uint16_t));
++    if(!tile) continue;
++    for(int y = 0; y < DNG_TILE; y++)
++    {
++      const uint16_t *src = pix + (size_t)MIN(y0 + y, height - 1) * width * spp;
++      uint16_t *dst = tile + (size_t)y * DNG_TILE * spp;
++      for(int x = 0; x < DNG_TILE; x++)
++        for(int c = 0; c < spp; c++)
++          dst[x * spp + c] = src[MIN(x0 + x, width - 1) * spp + c];
++    }
++    if(_encode_lossless_tile(tile, DNG_TILE, DNG_TILE, spp, &b[t], &l[t]))
++      b[t] = NULL;
++    g_free(tile);
++  }
++  for(int t = 0; t < n; t++)
++    if(!b[t])
++    {
++      for(int i = 0; i < n; i++) free(b[i]);
++      g_free(b);
++      g_free(l);
++      return 1;
++    }
++  *bufs = b;
++  *lens = l;
++  return 0;
++}
++
++// write the tiles; the compression and tile tags are set here, after the
++// encoding succeeded, so a failure leaves the IFD free for the plain path.
++// the tiles go in with TIFFWriteRawTile so libtiff's own JPEG codec, which
++// has no 16-bit lossless mode, never touches the data
++static int _write_lossless_tiles(TIFF *tif,
++                                 const int width,
++                                 const int height,
++                                 uint8_t **bufs,
++                                 unsigned long *lens)
++{
++  const int n = ((width + DNG_TILE - 1) / DNG_TILE) * ((height + DNG_TILE - 1) / DNG_TILE);
++  int res = 0;
++  for(int t = 0; t < n && res == 0; t++)
++    if(TIFFWriteRawTile(tif, t, bufs[t], (tmsize_t)lens[t]) < 0) res = 1;
++  for(int t = 0; t < n; t++) free(bufs[t]);
++  g_free(bufs);
++  g_free(lens);
++  return res;
++}
++#endif
++
+ int dt_imageio_dng_write_cfa_bayer(const char *filename,
+                                    const uint16_t *cfa,
+                                    int width,
+@@ -396,9 +543,24 @@ int dt_imageio_dng_write_cfa_bayer(const char *filename,
+   TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+   TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_CFA);
+   TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
+-  TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
++  gboolean lossless = FALSE;
++#ifdef DNG_LOSSLESS
++  uint8_t **tile_bufs = NULL;
++  unsigned long *tile_lens = NULL;
++  lossless = !_encode_lossless_tiles(cfa, width, height, 1, &tile_bufs, &tile_lens);
++  if(lossless)
++  {
++    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JPEG);
++    TIFFSetField(tif, TIFFTAG_TILEWIDTH, (uint32_t)DNG_TILE);
++    TIFFSetField(tif, TIFFTAG_TILELENGTH, (uint32_t)DNG_TILE);
++  }
++#endif
++  if(!lossless)
++  {
++    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
++    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
++  }
+   TIFFSetField(tif, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
+-  TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
+   // shared metadata only on single-IFD layout — canonical has it on IFD0
+   if(!canonical)
+     _set_dng_shared_metadata(tif, img);
+@@ -474,9 +636,13 @@ int dt_imageio_dng_write_cfa_bayer(const char *filename,
+   TIFFSetField(tif, TIFFTAG_DEFAULTCROPORIGIN, default_crop_origin);
+   TIFFSetField(tif, TIFFTAG_DEFAULTCROPSIZE, default_crop_size);
+ 
+-  // scanline write
+   int res = 0;
+-  for(int y = 0; y < height && res == 0; y++)
++#ifdef DNG_LOSSLESS
++  if(lossless)
++    res = _write_lossless_tiles(tif, width, height, tile_bufs, tile_lens);
++#endif
++  // scanline write
++  for(int y = 0; y < height && res == 0 && !lossless; y++)
+   {
+     const uint16_t *row = cfa + (size_t)y * width;
+     if(TIFFWriteScanline(tif, (void *)row, y, 0) < 0)
+@@ -582,9 +748,44 @@ int dt_imageio_dng_write_linear(const char *filename,
+   TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+   TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, 34892);  // LinearRaw
+   TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
+-  TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
++  // float [0, 1] normalized camRGB -> uint16 [0, 65535]. BlackLevel=0 and
++  // WhiteLevel=65535 let the re-importer recover the [0, 1] range via the
++  // standard raw normalization (val - black) / (white - black)
++  const float clip_hi = 65535.0f;
++  uint16_t *pix = g_try_malloc((size_t)width * height * 3 * sizeof(uint16_t));
++  if(!pix)
++  {
++    TIFFClose(tif);
++    g_free(thumb_jpeg);
++    g_unlink(filename);
++    return 1;
++  }
++  for(size_t i = 0; i < (size_t)width * height * 3; i++)
++  {
++    float adc = rgb[i] * 65535.0f;
++    if(adc < 0.0f) adc = 0.0f;
++    if(adc > clip_hi) adc = clip_hi;
++    pix[i] = (uint16_t)(adc + 0.5f);
++  }
++
++  gboolean lossless = FALSE;
++#ifdef DNG_LOSSLESS
++  uint8_t **tile_bufs = NULL;
++  unsigned long *tile_lens = NULL;
++  lossless = !_encode_lossless_tiles(pix, width, height, 3, &tile_bufs, &tile_lens);
++  if(lossless)
++  {
++    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_JPEG);
++    TIFFSetField(tif, TIFFTAG_TILEWIDTH, (uint32_t)DNG_TILE);
++    TIFFSetField(tif, TIFFTAG_TILELENGTH, (uint32_t)DNG_TILE);
++  }
++#endif
++  if(!lossless)
++  {
++    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
++    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
++  }
+   TIFFSetField(tif, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
+-  TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
+   if(!canonical)
+     _set_dng_shared_metadata(tif, img);
+ 
+@@ -613,35 +814,14 @@ int dt_imageio_dng_write_linear(const char *filename,
+   TIFFSetField(tif, TIFFTAG_DEFAULTCROPORIGIN, default_crop_origin);
+   TIFFSetField(tif, TIFFTAG_DEFAULTCROPSIZE, default_crop_size);
+ 
+-  // scanline write: float [0, 1] normalized camRGB -> uint16
+-  //     [0, 65535]. BlackLevel=0 and WhiteLevel=65535 let the
+-  //     re-importer recover the [0, 1] range via the standard raw
+-  //     normalization (val - black) / (white - black)
+-  const float clip_hi = 65535.0f;
+-  uint16_t *scan = g_try_malloc((size_t)width * 3 * sizeof(uint16_t));
+   int res = 0;
+-  if(!scan)
+-  {
+-    TIFFClose(tif);
+-    g_unlink(filename);
+-    return 1;
+-  }
+-  for(int y = 0; y < height && res == 0; y++)
+-  {
+-    const float *row = rgb + (size_t)y * width * 3;
+-    for(int x = 0; x < width; x++)
+-    {
+-      for(int c = 0; c < 3; c++)
+-      {
+-        float adc = row[x * 3 + c] * 65535.0f;
+-        if(adc < 0.0f) adc = 0.0f;
+-        if(adc > clip_hi) adc = clip_hi;
+-        scan[x * 3 + c] = (uint16_t)(adc + 0.5f);
+-      }
+-    }
+-    if(TIFFWriteScanline(tif, scan, y, 0) < 0) res = 1;
+-  }
+-  g_free(scan);
++#ifdef DNG_LOSSLESS
++  if(lossless)
++    res = _write_lossless_tiles(tif, width, height, tile_bufs, tile_lens);
++#endif
++  for(int y = 0; y < height && res == 0 && !lossless; y++)
++    if(TIFFWriteScanline(tif, pix + (size_t)y * width * 3, y, 0) < 0) res = 1;
++  g_free(pix);
+ 
+   // SubIFD1 = full-res preview when we have both thumb and original
+   if(res == 0 && have_thumb)
 diff --git a/src/imageio/imageio_jpeg.c b/src/imageio/imageio_jpeg.c
 index 01120a4b89..6912622ba5 100644
 --- a/src/imageio/imageio_jpeg.c

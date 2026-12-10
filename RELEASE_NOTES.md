@@ -8,6 +8,8 @@ what Immage's update banner shows under Release Notes.
 Improvements
 
 - **Italian:** Choose Italiano in Preferences > General > Language.
+- **AI Denoise:** The DNG it writes is compressed without loss, so it takes
+  about half the space it did, or less.
 
 Bug fixes
 
