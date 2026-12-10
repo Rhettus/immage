@@ -4701,6 +4701,7 @@
   "app.tethering.captureNeedsMode": "El horquillado necesita la cámara en modo M, P, A o S, con sus ajustes legibles.",
   "app.tethering.captureOutOfRange": "La cámara no puede desviarse tanto de su ajuste actual. Elige un paso menor o menos fotogramas.",
   "app.tethering.captureRestoreFailed": "No se pudo devolver {setting} a su valor inicial. Compruébalo en la cámara.",
+  "app.tethering.captureNotReady": "Immage no estaba listo para la siguiente toma, así que la secuencia se detuvo.",
   "app.tethering.captureStopped_one": "Detenido tras {n} disparo.",
   "app.tethering.captureStopped_other": "Detenido tras {n} disparos.",
   "app.library.omWaitingCapture": "Esperando a la cámara…",

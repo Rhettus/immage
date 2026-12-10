@@ -4701,6 +4701,7 @@
   "app.tethering.captureNeedsMode": "Für Belichtungsreihen muss die Kamera im Modus M, P, A oder S sein und ihre Einstellungen müssen lesbar sein.",
   "app.tethering.captureOutOfRange": "Die Kamera kann nicht so weit von der aktuellen Einstellung abweichen. Wähle eine kleinere Stufe oder weniger Bilder.",
   "app.tethering.captureRestoreFailed": "{setting} konnte nicht auf den Ausgangswert zurückgesetzt werden. Prüfe es an der Kamera.",
+  "app.tethering.captureNotReady": "Immage war für die nächste Aufnahme nicht bereit, daher wurde die Serie beendet.",
   "app.tethering.captureStopped_one": "Nach {n} Aufnahme gestoppt.",
   "app.tethering.captureStopped_other": "Nach {n} Aufnahmen gestoppt.",
   "app.library.omWaitingCapture": "Warten auf die Kamera…",

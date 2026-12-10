@@ -142,6 +142,11 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   onClip: (end: "low" | "high") => void;
 }) {
   const [action, setAction] = useState<"exposure" | "capture" | null>(null);
+  // App's capture handlers from the latest render: a sequence outlives the
+  // render it started in, and a handler from then sees a stale shooting
+  // session (its sequence number advances with each shot) and refuses
+  const captureRef = useRef({ onCapture, onPrepareCapture });
+  captureRef.current = { onCapture, onPrepareCapture };
   const [options, setOptions] = useState<CaptureOptions>(() => {
     try { return sanitize(JSON.parse(settingsStore.get(OPTIONS_KEY) ?? "null")); } catch { return sanitize(null); }
   });
@@ -444,8 +449,11 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         if (mounted.current) setProgress({ kind: "shot", shot: 1, total: plan.shots.length });
         return { plan, outcome: await runSequence(plan, {
         capture: async () => {
-          const result = await onCapture(crop);
-          if (result && mounted.current) await onPrepareCapture(result);
+          const result = await captureRef.current.onCapture(crop);
+          // the app refused the shot (no longer ready): stop rather than
+          // carry on without it
+          if (!result) throw new Error(t("app.tethering.captureNotReady"));
+          if (mounted.current) await captureRef.current.onPrepareCapture(result);
           return result;
         },
         setting: async change => { await commands.cameraSettings(camera, change); },

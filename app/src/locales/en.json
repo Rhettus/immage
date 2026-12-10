@@ -4703,6 +4703,7 @@
   "app.tethering.captureNeedsMode": "Bracketing needs the camera in M, P, A or S mode, with its settings readable.",
   "app.tethering.captureOutOfRange": "The camera cannot step that far from its current setting. Choose a smaller step or fewer frames.",
   "app.tethering.captureRestoreFailed": "Could not put the {setting} back to its starting value. Check it on the camera.",
+  "app.tethering.captureNotReady": "Immage was not ready to take the next shot, so the sequence stopped.",
   "app.tethering.captureStopped_one": "Stopped after {n} shot.",
   "app.tethering.captureStopped_other": "Stopped after {n} shots.",
   "app.library.omWaitingCapture": "Waiting for the camera…",

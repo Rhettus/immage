@@ -4703,6 +4703,7 @@
   "app.tethering.captureNeedsMode": "Le bracketing exige l’appareil en mode M, P, A ou S, avec ses réglages lisibles.",
   "app.tethering.captureOutOfRange": "L’appareil ne peut pas s’écarter autant de son réglage actuel. Choisissez un pas plus petit ou moins de vues.",
   "app.tethering.captureRestoreFailed": "Impossible de rétablir {setting} à sa valeur de départ. Vérifiez-le sur l’appareil.",
+  "app.tethering.captureNotReady": "Immage n'était pas prêt à prendre la vue suivante ; la séquence s'est arrêtée.",
   "app.tethering.captureStopped_one": "Arrêté après {n} vue.",
   "app.tethering.captureStopped_other": "Arrêté après {n} vues.",
   "app.library.omWaitingCapture": "En attente de l’appareil…",
