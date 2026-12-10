@@ -74,7 +74,7 @@ export async function captureFolderWatch(t) {
       });
       t.measure({ name: 'camera-exposure', ...settings });
       assert.equal(settings.error, null);
-      assert.deepEqual(settings.labels, ['Shutter speed', 'Aperture', 'ISO', 'White balance', 'High Res Shot']);
+      assert.deepEqual(settings.labels, ['Shutter speed', 'Aperture', 'ISO', 'White balance', 'Focus mode', 'Drive mode', 'High Res Shot', 'Metering']);
       assert.ok(settings.mode, 'The camera reported an exposure mode');
       assert.equal(new Set(settings.rows.map(row => row.y)).size, Math.ceil(settings.labels.length / 3),
         'Camera settings fill rows of three tiles');
