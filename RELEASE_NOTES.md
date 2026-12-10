@@ -9,6 +9,10 @@ Improvements
 
 - **Italian:** Choose Italiano in Preferences > General > Language.
 
+Bug fixes
+
+- Preferences > Modules now shows its tool and panel names in your language.
+
 ## 0.50.0
 
 Improvements

@@ -172,9 +172,9 @@ export function ModulePrefs({ focusMode, initialFold }: { focusMode: boolean; in
       <Collapse open={globalOpen}>
         <div id="module-prefs-global">
         {TOOLS.map(({ panel, tools }) => (
-          <PrefCard key={panel} title={panel}>
+          <PrefCard key={panel} title={fieldText(panel)}>
             {tools.map((tool) => (
-              <PrefRow key={tool.title} label={tool.title}>
+              <PrefRow key={tool.title} id={tool.title} label={fieldText(tool.title)}>
                 {tool.choice ? (
                   menu(tool.choice, "global")
                 ) : <span className="pref-value" title={tool.modules.map(fieldText).join(", ")}>{tool.modules.map(fieldText).join(", ")}</span>}
@@ -192,7 +192,7 @@ export function ModulePrefs({ focusMode, initialFold }: { focusMode: boolean; in
         <div id="module-prefs-masks">
           <PrefCard title={t("modules.maskcard")}>
             {MASK_MODULE_CHOICES.map((c) => (
-              <PrefRow key={c.id} label={c.label}>{menu(c, "masks")}</PrefRow>
+              <PrefRow key={c.id} id={c.label} label={fieldText(c.label)}>{menu(c, "masks")}</PrefRow>
             ))}
             <PrefRow label={t("fields.maskModule.whiteBalance")}><span className="pref-value">{t("fields.darktable.colorCalibration")}</span></PrefRow>
             <PrefRow label={t("fields.maskModule.exposureBlacks")}><span className="pref-value">{t("fields.darktable.exposure")}</span></PrefRow>
