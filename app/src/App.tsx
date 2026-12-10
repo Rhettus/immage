@@ -5474,8 +5474,9 @@ export default function App() {
       setCurrent(opening);
       currentRef.current = opening;
       // a photo opened (not a reload, paste or undo) starts on Adjust with only
-      // Basic open; presets stay, for applying one photo after another
-      if (reload) setRightMode((m) => (m === "presets" ? m : "adjust"));
+      // Basic open; presets stay across reloads, and negative/tether stay
+      // across roll calibration and batch undo
+      if (reload) setRightMode((m) => (m === "presets" || m === "negative" || m === "tether" ? m : "adjust"));
       else if (!keepTethering) { setRightMode("adjust"); setOpenPanels(new Set(["basic"])); }
       // a new image opens fitted, as in Lightroom, with both layers cleared
       const zoomAnimation = anim.current;

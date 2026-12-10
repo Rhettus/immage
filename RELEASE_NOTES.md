@@ -33,6 +33,8 @@ Improvements
 
 Bug fixes
 
+- Roll calibration in the Negative panel now keeps the Negative panel open
+  instead of switching to Adjustments.
 - Preferences > Modules now shows its tool and panel names in your language.
 - The Export dialog shows its built-in preset names and preset group headings
   in your language, and the Export button says "Export 1 image" for one photo.
