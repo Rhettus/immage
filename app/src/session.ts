@@ -1511,8 +1511,24 @@ export class Session {
 
   // once per photo, however many groups ask
   private instancesLoad: Promise<Instance[]> | null = null;
+  private setInstances(list: Instance[]): Instance[] {
+    this.instances = list;
+    // a deleted named or mask instance revived by the engine at the same
+    // priority is live again, so a later delete must not see a stale tombstone
+    if (this.instancesDeleted.size) {
+      for (const i of list) {
+        const key = `${i.op}#${i.priority}`;
+        if (!this.instancesDeleted.has(key)) continue;
+        if (this.deletingInstance === key
+          || this.instancePending.some((p) => p.action === "delete" && p.op === i.op && p.priority === i.priority))
+          continue;
+        this.instancesDeleted.delete(key);
+      }
+    }
+    return list;
+  }
   loadInstances() {
-    return this.instancesLoad ??= traced("instances", () => commands.instances()).then((list) => this.instances = list);
+    return this.instancesLoad ??= traced("instances", () => commands.instances()).then((list) => this.setInstances(list));
   }
 
   private maskCardEnabled(op: string, priority: number, enabled: boolean) {
@@ -1680,6 +1696,7 @@ export class Session {
   // undo brings one back with its priority (engine session_instance())
   // (by key, with the name it had)
   private instancesDeleted = new Map<string, string>();
+  private deletingInstance: string | null = null;
 
   instanceAction(a: InstanceAction) {
     const key = `${a.op}#${a.priority}`;
@@ -1776,15 +1793,17 @@ export class Session {
         if (order) {
           const r = await this.pumpTyped("order_set", () =>
             commands.orderSet(order === "reset" ? null : order, order === "reset" ? true : null));
-          this.instances = r.instances;
+          this.setInstances(r.instances);
         }
         a.done?.(null);
       } catch (e) {
-        this.instances = (await commands.instances().catch(() => this.instances));
+        this.setInstances(await commands.instances().catch(() => this.instances));
         if (a.done) a.done(String(e)); else this.onError(String(e));
       }
       return;
     }
+    const key = `${a.op}#${a.priority}`;
+    if (a.action === "delete") this.deletingInstance = key;
     let r: InstanceReply;
     try {
       r = await this.pumpTyped("instance", () =>
@@ -1792,12 +1811,14 @@ export class Session {
     } catch (e) {
       // a refused action (an instance with a drawn mask to duplicate) leaves
       // the photo as it was; the menu's state follows the engine's list again
-      if (a.action === "delete") this.instancesDeleted.delete(`${a.op}#${a.priority}`);
-      this.instances = (await commands.instances().catch(() => this.instances));
+      if (a.action === "delete") this.instancesDeleted.delete(key);
+      this.setInstances(await commands.instances().catch(() => this.instances));
       this.onError(String(e));
       return;
+    } finally {
+      if (a.action === "delete") this.deletingInstance = null;
     }
-    this.instances = r.instances;
+    this.setInstances(r.instances);
     if (a.mask) this.maskCardsStale = true;
     // a deleted instance Simple's sliders drive ("op#name": B&W's Color
     // calibration, Sharpening's diffuse): its tool reads as off again, or
@@ -1864,7 +1885,7 @@ export class Session {
       this.cardsShown.add(`${c.op}#${priority}`);
       this.setModuleState({ op: c.op, priority }, { restore: c.state });
     }
-    this.instances = list;
+    this.setInstances(list);
     this.instancesLoad = null;
     await this.settled();
   }
@@ -2475,7 +2496,7 @@ export class Session {
         }
         if ((this.maskResetPending.size || this.maskStatesPending.size) && !this.dirty.size) {
           let list = await commands.instances();
-          this.instances = list;
+          this.setInstances(list);
           const mergePlan = planMerge(this.masks, this.values, !!this.before, this.ctx);
           for (const name of this.maskResetPending) {
             const m = this.mask(name);
@@ -2545,7 +2566,7 @@ export class Session {
           }
           this.maskStatesPending.clear();
           this.maskStatesSource.clear();
-          this.instances = list = await commands.instances();
+          this.setInstances(list = await commands.instances());
           this.instancesStale = true;
           this.maskCardsStale = true;
           this.changed();
@@ -2567,7 +2588,7 @@ export class Session {
             await commands.setParams({ op, priority, params: {}, enabled: req.enabled ?? r.now.enabled,
               mask: maskInstance.mask, invert: m?.invert ?? false, opacity: m?.opacity ?? 100,
               refine: m?.refine ?? null });
-            this.instances = await commands.instances();
+            this.setInstances(await commands.instances());
             this.maskCardsStale = true;
           }
           if (maskInstance?.mask && (req.preset !== undefined || restore)) {
