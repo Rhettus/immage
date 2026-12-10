@@ -5,14 +5,6 @@ what Immage's update banner shows under Release Notes.
 
 ## 0.50.1
 
-Bug fixes
-
-- On Windows, photos open for editing again. In 0.50.0 every photo failed
-  with "module 'spektrafilm' not in the pipe", showed a low-resolution
-  preview and ignored sliders and zoom (#125).
-
-## 0.50.0
-
 Improvements
 
 - **Auto Cull:** One click finds blurry photos and groups look-alikes into
@@ -63,6 +55,9 @@ Performance
 
 Bug fixes
 
+- On Windows, photos open for editing again. In 0.50.0 every photo failed
+  with "module 'spektrafilm' not in the pipe", showed a low-resolution
+  preview and ignored sliders and zoom (#125).
 - Immage no longer crashes when zooming or editing a photo with Lens
   Corrections and a masked module such as Sharpen.
 - The Linux ARM64 AppImage starts again.
