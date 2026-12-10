@@ -5,6 +5,7 @@ import { commands, type CameraRef, type SettingChange } from "./commands";
 import { formatNumber, t } from "./i18n";
 import type { ImageEntry } from "./library";
 import { CameraControls } from "./CameraControls";
+import { MoreSettings } from "./MoreSettings";
 import { CaptureReview } from "./CaptureReview";
 import { LiveHistogram } from "./LiveHistogram";
 import { paintClipping, type ClipMode, type ClipShow } from "./histogram";
@@ -166,7 +167,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   const [overlaySettings, setOverlaySettings] = useState<OverlaySettings>(loadOverlay);
   const changeOverlay = (next: OverlaySettings) => { setOverlaySettings(next); saveOverlay(next); };
   const overlayImage = useOverlayBitmap(overlayPhoto, overlayOn);
-  const [action, setAction] = useState<"exposure" | "capture" | null>(null);
+  const [action, setAction] = useState<"exposure" | "more" | "capture" | null>(null);
   // App's capture handlers from the latest render: a sequence outlives the
   // render it started in, and a handler from then sees a stale shooting
   // session (its sequence number advances with each shot) and refuses
@@ -382,7 +383,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     void start(true);
   }, [checking, disabled, capturing, running, action, status, start]);
 
-  const runCameraAction = async <T,>(kind: "exposure" | "capture", run: () => Promise<T>) => {
+  const runCameraAction = async <T,>(kind: "exposure" | "more" | "capture", run: () => Promise<T>) => {
     if (cameraAction.current || controlPending.current) throw new Error(t("app.library.omPreviewBusy"));
     cameraAction.current = true;
     setAction(kind);
@@ -396,6 +397,9 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
 
   const updateExposure = (change: SettingChange | null) =>
     runCameraAction("exposure", () => commands.cameraSettings(camera, change));
+
+  const updateMore = (change: SettingChange | null) =>
+    runCameraAction("more", () => commands.cameraMoreSettings(camera, change));
 
   const controlPreview = async (control: CameraControl) => {
     const previewId = session.current;
@@ -670,6 +674,8 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         : messages[status] && <div role="status">{t(messages[status])}</div>}
       <CameraControls disabled={busy || controlling || needsRecovery || action !== null}
         busy={action === "exposure"} refresh={exposureRefresh} onUpdate={updateExposure} />
+      <MoreSettings disabled={busy || controlling || needsRecovery || (action !== null && action !== "more")}
+        refresh={exposureRefresh} run={updateMore} />
       {controlStatus && image && <div role="status">{t(controlStatus)}</div>}
       {(image || crop || needsRecovery || lastCapture) && <div className="om-live-group" role="group" aria-label={t("app.tethering.liveViewGroup")}>
         <div className="om-live-caption" aria-hidden="true">{t("app.tethering.liveViewGroup")}</div>

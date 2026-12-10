@@ -69,6 +69,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::om_capture::usb_pair::om_usb_clear_slot,
         crate::camera::camera_capabilities,
         crate::camera::camera_settings,
+        crate::camera::camera_more_settings,
         crate::camera::camera_capture,
         crate::camera::camera_preview_recovery_pending,
         crate::camera::camera_preview_recovery_discard,

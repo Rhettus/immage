@@ -989,6 +989,7 @@ pub(crate) async fn save_om_pairing(pairing: Option<OmPairing>) -> Result<(), St
 
 pub(crate) mod preview;
 pub(crate) mod exposure;
+pub(crate) mod more;
 pub(crate) mod trace;
 
 // counts the bytes a camera sends back, for the trace

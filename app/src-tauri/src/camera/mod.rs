@@ -10,6 +10,7 @@ pub(crate) mod types;
 use crate::om_capture::exposure::{
     om_exposure, OmExposure, OmExposureChange, OmExposureProperty, OmExposureValue,
 };
+use crate::om_capture::more::om_more;
 use crate::om_capture::preview::{self, PreviewStatus};
 use crate::om_capture::preview::controls::{PreviewControl, PreviewFocusFrame};
 use crate::om_capture::{take_om_photo, CaptureNaming, CaptureProgress, SavedCapture};
@@ -105,6 +106,32 @@ pub(crate) async fn camera_settings(
             om_exposure(app, connection, change).await.map(om_settings)
         }
     }
+}
+
+/// More settings: the camera's further vendor properties, optionally after
+/// one change. The key is the property code in hex, as `Other`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_more_settings(
+    app: tauri::AppHandle,
+    camera: CameraRef,
+    change: Option<SettingChange>,
+) -> Result<Vec<Setting>, String> {
+    match camera {
+        CameraRef::Om { connection } => {
+            let change = change.map(more_change).transpose()?;
+            om_more(app, connection, change).await
+        }
+    }
+}
+
+fn more_change(change: SettingChange) -> Result<(u16, u32), String> {
+    let SettingKey::Other(hex) = change.key else {
+        return Err("unsupported".to_owned());
+    };
+    let code = u16::from_str_radix(&hex, 16).map_err(|_| "unsupported")?;
+    let value = change.code.parse::<u32>().map_err(|_| "unsupported")?;
+    Ok((code, value))
 }
 
 #[tauri::command]

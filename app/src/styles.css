@@ -4180,3 +4180,20 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-opt-menu .segmented { flex: none; }
 .om-opt-menu .segmented button { padding-inline: 8px; }
 .om-run-status { flex: none; font-size: var(--fs-small); color: var(--text-2); text-align: end; }
+.om-more { display: grid; gap: 6px; min-inline-size: 0; }
+.om-more-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; inline-size: 100%;
+  padding: 4px 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+.om-more-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.om-more-body { display: grid; gap: 8px; min-inline-size: 0; }
+.om-more-note { color: var(--text-2); font-size: var(--fs-small); }
+.om-more-group { display: grid; gap: 4px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.om-more-group legend {
+  padding: 0; margin-block-end: 4px; color: var(--text-2); font-size: var(--fs-caption); font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+.om-more-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5em, 40%); align-items: center; gap: 8px; }
+.om-more-name { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--fs-small); }
+.om-more-row > select { min-inline-size: 0; }
+.om-more-group:disabled { opacity: .6; }

@@ -28,7 +28,12 @@ The **Tethering** panel has these parts, from top to bottom:
   beside it in the header. Shutter speed, aperture, ISO, white balance, High
   Res, AF mode (`S-AF`, `C-AF`, `MF`, etc.), Drive mode (Single, Silent,
   Sequential, Self-timer, etc.), and Metering (`ESP`, Center, Spot, etc.) are a
-  grid of tiles with icons. Click a tile to choose a value. The live view
+  grid of tiles with icons. Click a tile to choose a value. Below the grid,
+  **More settings** opens a list of further camera settings in five groups:
+  drive and bracketing, focus, image, white balance and flash. Each has a menu
+  of the values the camera offers. For now the values are shown as the camera's
+  own numbers, not names. **Image quality** is shown but cannot be changed,
+  because tethering needs a quality that includes RAW. The live view
   controls are grouped under **Live view**.
 - At the bottom, **Start live view** (or **Stop live view**), with a large
   shutter button below it. During live view, manual focus drive step buttons

@@ -18,6 +18,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tauri::Manager;
 use tokio::sync::oneshot;
+use crate::camera::types::Setting;
 
 pub(crate) mod controls;
 use controls::{ControlResult, FocusCache, PreviewControl, PreviewFocusFrame};
@@ -40,6 +41,10 @@ enum SessionCommand {
         change: Option<OmExposureChange>,
         reply: oneshot::Sender<Result<OmExposure, &'static str>>,
     },
+    More {
+        change: Option<(u16, u32)>,
+        reply: oneshot::Sender<Result<Vec<Setting>, &'static str>>,
+    },
     Capture {
         staged: File,
         progress: tauri::ipc::Channel<CaptureProgress>,
@@ -54,6 +59,9 @@ impl SessionCommand {
                 let _ = reply.send(Err(code));
             }
             Self::Exposure { reply, .. } => {
+                let _ = reply.send(Err(code));
+            }
+            Self::More { reply, .. } => {
                 let _ = reply.send(Err(code));
             }
             Self::Capture { reply, .. } => {
@@ -334,6 +342,18 @@ fn run_session_command(
                     change,
                     Some(exposure_cache),
                 ))
+            };
+            let _ = reply.send(outcome);
+            PREVIEW.lock().unwrap().controlling = false;
+            Ok(())
+        }
+        SessionCommand::More { change, reply } => {
+            let outcome = if STOP.load(Ordering::Acquire) || reply.is_closed() {
+                super::trace::note("[session] more: stopped before it ran");
+                Err("stopped")
+            } else {
+                camera.set_deadline(Instant::now() + Duration::from_secs(10));
+                Ok(super::more::run_more(camera, change))
             };
             let _ = reply.send(outcome);
             PREVIEW.lock().unwrap().controlling = false;
@@ -746,6 +766,35 @@ pub(super) async fn try_exposure(
             status @ ("starting" | "stalled" | "stopping") => {
                 drop(state);
                 super::trace::note_later(format!("[session] {} refused: live view {status}", "exposure"));
+                return SessionDispatch::Completed(Err("busy"));
+            }
+            _ => return SessionDispatch::Inactive,
+        }
+    }
+    PREVIEW_WAKE.notify_all();
+    match rx.await {
+        Ok(result) => SessionDispatch::Completed(result),
+        Err(_) => SessionDispatch::Completed(Err("connect")),
+    }
+}
+
+pub(super) async fn try_more(change: Option<(u16, u32)>) -> SessionDispatch<Vec<Setting>> {
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
+        match state.status {
+            "live" if !STOP.load(Ordering::Acquire) => {
+                if state.controlling {
+                    drop(state);
+                    super::trace::note_later(format!("[session] {} refused: busy with another command", "more"));
+                    return SessionDispatch::Completed(Err("busy"));
+                }
+                state.controlling = true;
+                state.command = Some(SessionCommand::More { change, reply: tx });
+            }
+            status @ ("starting" | "stalled" | "stopping") => {
+                drop(state);
+                super::trace::note_later(format!("[session] {} refused: live view {status}", "more"));
                 return SessionDispatch::Completed(Err("busy"));
             }
             _ => return SessionDispatch::Inactive,

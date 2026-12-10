@@ -193,6 +193,7 @@ pub(super) fn shown(code: u16) -> bool {
         || VENDOR_ISO.contains(&code)
         || matches!(*FOUND_ISO.lock().unwrap_or_else(|e| e.into_inner()), Some(Some(found)) if found == code)
         || ALL.iter().any(|property| property.descriptor().0 == code)
+        || super::more::MORE.contains(&code)
 }
 
 const ALL: [OmExposureProperty; 9] = [
@@ -566,7 +567,7 @@ mod tests {
 
     #[test]
     fn shown_covers_the_panel_and_skips_live_view_properties() {
-        for code in [0x500d, 0xd01c, 0x500f, 0xd1c0, 0xd002, 0xd009, 0xd1b9, 0x500e] {
+        for code in [0x500d, 0xd01c, 0x500f, 0xd1c0, 0xd002, 0xd009, 0xd1b9, 0x500e, 0xd0ad, 0xd1d0] {
             assert!(shown(code), "{code:04x}");
         }
         for code in [0xd121, 0xd122, 0xd084, 0xd06d] {

@@ -65,6 +65,11 @@ export const commands = {
 	omUsbClearSlot: (slot: number) => __TAURI_INVOKE<null>("om_usb_clear_slot", { slot }),
 	cameraCapabilities: (camera: CameraRef) => __TAURI_INVOKE<Capabilities>("camera_capabilities", { camera }),
 	cameraSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<CameraSettings>("camera_settings", { camera, change }),
+	/**
+	 *  More settings: the camera's further vendor properties, optionally after
+	 *  one change. The key is the property code in hex, as `Other`.
+	 */
+	cameraMoreSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<Setting[]>("camera_more_settings", { camera, change }),
 	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, onProgress }),
 	cameraPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("camera_preview_recovery_pending"),
 	cameraPreviewRecoveryDiscard: (camera: CameraRef) => __TAURI_INVOKE<null>("camera_preview_recovery_discard", { camera }),
