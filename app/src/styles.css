@@ -4167,4 +4167,4 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-opt-number { inline-size: 72px; text-align: end; }
 .om-opt-menu .segmented { flex: none; }
 .om-opt-menu .segmented button { padding-inline: 8px; }
-.om-run-status { flex: 1 0 100%; font-size: var(--fs-small); color: var(--text-2); text-align: end; }
+.om-run-status { flex: none; font-size: var(--fs-small); color: var(--text-2); text-align: end; }
