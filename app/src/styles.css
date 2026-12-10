@@ -2525,6 +2525,18 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .tethering-histogram .clip-high { right: 4px; }
 .om-viewer-overlay { position: absolute; inset: 0; z-index: 28; background: #121212; }
 .library-grid .om-viewer-overlay { display: none; }
+.om-live-view { container-type: size; overflow: hidden; }
+.om-live-stage { position: absolute; left: 50%; top: 50%; }
+.om-live-overlay { position: absolute; pointer-events: none; }
+.om-live-overlay-img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.om-live-split { position: absolute; z-index: 3; inline-size: 16px; cursor: ew-resize; touch-action: none; display: flex; justify-content: center; }
+.om-live-split > span { inline-size: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.om-live-split:focus-visible { outline: 2px solid var(--focus); }
+.om-live-overlay-controls { display: grid; gap: 6px; }
+.om-overlay-row { display: grid; grid-template-columns: 5em minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.om-overlay-row > input[type="range"] { inline-size: 100%; margin: 0; }
+.om-overlay-row > select { grid-column: 2 / -1; min-inline-size: 0; }
+.om-overlay-split { display: flex; align-items: center; gap: 6px; }
 .om-preview { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
 .om-preview-clipping { position: absolute; inset: 0; pointer-events: none; }
 .om-focus-selectable { cursor: crosshair; }

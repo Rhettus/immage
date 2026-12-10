@@ -9,7 +9,9 @@ import { CaptureReview } from "./CaptureReview";
 import { LiveHistogram } from "./LiveHistogram";
 import { paintClipping, type ClipMode, type ClipShow } from "./histogram";
 import { CropOverlay, type CropRect } from "./CropTool";
-import { Check, Crop, LocateFixed, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Crop, FlipHorizontal2, Layers, LocateFixed, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { isIdentity, loadTransform, saveTransform, stageStyle, toStage, type ViewTransform } from "./liveViewTransform";
+import { OverlayControls, OverlayLayer, SplitHandle, loadOverlay, saveOverlay, useOverlayBitmap, type OverlaySettings } from "./LiveOverlay";
 import { ShutterButton } from "./ShutterButton";
 import { CaptureOptionsButton } from "./CaptureOptions";
 import { isSequence, planSequence, runSequence, sanitize, type CaptureOptions, type Progress } from "./captureSequence";
@@ -39,33 +41,36 @@ const messages: Record<string, string> = {
   unsupported: "prefs.tethering.usbUnsupported",
 };
 
+// the picture's area inside the image element, in the element's own (unrotated) layout pixels
 function imageBox(img: HTMLImageElement) {
-  const { width, height, left, top } = img.getBoundingClientRect();
+  const width = img.offsetWidth, height = img.offsetHeight;
   if (!img.naturalWidth || !img.naturalHeight || !width || !height) return null;
   const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
   const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
-  return { left: left + (width - w) / 2, top: top + (height - h) / 2, width: w, height: h };
+  return { left: (width - w) / 2, top: (height - h) / 2, width: w, height: h };
 }
 
-function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusFrame, onFocus }: {
+function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusFrame, onFocus, transform, overlay, onOverlay }: {
   image: string; clip: ClipShow; clipMode: ClipMode;
+  transform: ViewTransform;
+  overlay: { bitmap: ImageBitmap; settings: OverlaySettings } | null;
+  onOverlay: (settings: OverlaySettings) => void;
   crop: CropRect | null; editingCrop: boolean; onCrop: (rect: CropRect) => void;
   focusFrame: PreviewFocusFrame | null;
   onFocus?: (x: number, y: number) => void;
 }) {
   const frame = useRef<HTMLImageElement>(null);
-  const overlay = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const overlayCanvas = useRef<HTMLCanvasElement>(null);
   const source = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ left: 0, top: 0, width: 0, height: 0 });
-  const showGuide = crop !== null || focusFrame !== null;
+  const showGuide = crop !== null || focusFrame !== null || overlay !== null;
   const measure = useCallback(() => {
     const img = frame.current;
     const area = img && imageBox(img);
     if (!img || !area) return;
-    const bounds = img.getBoundingClientRect();
-    const left = area.left - bounds.left, top = area.top - bounds.top;
     setBox(previous => previous.width === area.width && previous.height === area.height
-      && previous.left === left && previous.top === top ? previous : { ...area, left, top });
+      && previous.left === area.left && previous.top === area.top ? previous : area);
   }, []);
 
   useLayoutEffect(() => {
@@ -78,7 +83,7 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
   const { low, high } = clip;
   const paint = useCallback(() => {
     const img = frame.current;
-    const dst = overlay.current;
+    const dst = overlayCanvas.current;
     if (!img?.complete || !img.naturalWidth || !dst) return;
     const canvas = source.current ??= document.createElement("canvas");
     if (canvas.width !== img.naturalWidth) canvas.width = img.naturalWidth;
@@ -93,17 +98,24 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
 
   return <div className="om-viewer-overlay om-live-view" onPointerDown={event => event.stopPropagation()}
     onPointerMove={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}>
+    <div ref={stage} className="om-live-stage" style={stageStyle(transform)}>
     <img ref={frame} className={`om-preview${onFocus ? " om-focus-selectable" : ""}`} src={image}
       alt={t("app.library.omPreviewImage")} draggable={false}
       onLoad={() => { paint(); if (showGuide) measure(); }}
       onClick={onFocus && (event => {
         const area = imageBox(event.currentTarget);
-        if (!area) return;
-        const x = (event.clientX - area.left) / area.width;
-        const y = (event.clientY - area.top) / area.height;
+        const el = stage.current;
+        if (!area || !el) return;
+        // the click in the frame's own axes, whatever the view's rotation and flip
+        const r = el.getBoundingClientRect();
+        const p = toStage(transform, r.left + r.width / 2, r.top + r.height / 2, event.clientX, event.clientY);
+        const x = (p.x + el.offsetWidth / 2 - area.left) / area.width;
+        const y = (p.y + el.offsetHeight / 2 - area.top) / area.height;
         if (x >= 0 && x <= 1 && y >= 0 && y <= 1) onFocus(x, y);
       })} />
-    {(low || high) && <canvas ref={overlay} className="om-preview om-preview-clipping" aria-hidden="true" />}
+    {(low || high) && <canvas ref={overlayCanvas} className="om-preview om-preview-clipping" aria-hidden="true" />}
+    {overlay && box.width > 0 && box.height > 0 &&
+      <OverlayLayer bitmap={overlay.bitmap} settings={overlay.settings} box={box} />}
     {crop && box.width > 0 && box.height > 0 &&
       <div className={editingCrop ? "om-crop-edit" : "om-crop-guide"}>
         <CropOverlay rect={crop} box={box} frame={{ w: box.width, h: box.height }} aspect={null}
@@ -116,10 +128,14 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
         left: box.left + focusFrame.x * box.width, top: box.top + focusFrame.y * box.height,
         width: focusFrame.width * box.width, height: focusFrame.height * box.height,
       }} />}
+    {overlay?.settings.split && box.width > 0 && box.height > 0 &&
+      <SplitHandle at={overlay.settings.at} box={box} stage={stage} transform={transform}
+        onChange={at => onOverlay({ ...overlay.settings, at })} />}
+    </div>
   </div>;
 }
 
-export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip }: {
+export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip, overlayPhoto }: {
   camera: CameraRef;
   disabled: boolean;
   recoveryCheck: number;
@@ -140,7 +156,16 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   clip: ClipShow;
   clipMode: ClipMode;
   onClip: (end: "low" | "high") => void;
+  // the photo selected in the Library, for the overlay
+  overlayPhoto?: ImageEntry | null;
 }) {
+  const [transform, setTransform] = useState<ViewTransform>(loadTransform);
+  const changeTransform = (next: ViewTransform) => { setTransform(next); saveTransform(next); };
+  const transformed = !isIdentity(transform);
+  const [overlayOn, setOverlayOn] = useState(false);
+  const [overlaySettings, setOverlaySettings] = useState<OverlaySettings>(loadOverlay);
+  const changeOverlay = (next: OverlaySettings) => { setOverlaySettings(next); saveOverlay(next); };
+  const overlayImage = useOverlayBitmap(overlayPhoto, overlayOn);
   const [action, setAction] = useState<"exposure" | "capture" | null>(null);
   // App's capture handlers from the latest render: a sequence outlives the
   // render it started in, and a handler from then sees a stale shooting
@@ -626,6 +651,8 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     {image && viewer.current && createPortal(
       <PreviewFrame image={image} clip={clip} clipMode={clipMode} crop={magnified ? null : crop}
         editingCrop={editingCrop && !review} onCrop={setLocalCrop} focusFrame={focusFrame}
+        transform={transform} onOverlay={changeOverlay}
+        overlay={overlayOn && overlayImage.bitmap ? { bitmap: overlayImage.bitmap, settings: overlaySettings } : null}
         onFocus={canControl && caps?.af_point_click && !magnified && !editingCrop
           ? (x, y) => void controlPreview({ kind: "focus", x, y }) : undefined} />,
       viewer.current,
@@ -656,8 +683,21 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
             onClick={() => void controlPreview({ kind: "focus", x: 0.5, y: 0.5 })}>
             <LocateFixed size={16} strokeWidth={1.8} />
           </IconButton>}
-          {image && !magnified && <IconButton label={t(editingCrop ? "app.tethering.finishCrop" : "app.tethering.editCrop")}
-            on={editingCrop} disabled={busy || controlling || action !== null || !!review}
+          {image && <IconButton label={t("app.tethering.rotateView")} disabled={editingCrop}
+            onClick={() => changeTransform({ ...transform, turns: ((transform.turns + 1) % 4) as ViewTransform["turns"] })}>
+            <RotateCw size={16} strokeWidth={1.8} />
+          </IconButton>}
+          {image && <IconButton label={t("app.tethering.flipView")} on={transform.flip} disabled={editingCrop}
+            onClick={() => changeTransform({ ...transform, flip: !transform.flip })}>
+            <FlipHorizontal2 size={16} strokeWidth={1.8} />
+          </IconButton>}
+          {image && <IconButton label={t(overlayPhoto ? (overlayOn ? "app.tethering.overlayHide" : "app.tethering.overlayShow") : "app.tethering.overlayNone")}
+            on={overlayOn && !!overlayPhoto} disabled={!overlayPhoto}
+            onClick={() => setOverlayOn(!overlayOn)}>
+            <Layers size={16} strokeWidth={1.8} />
+          </IconButton>}
+          {image && !magnified && <IconButton label={t(editingCrop ? "app.tethering.finishCrop" : transformed ? "app.tethering.editCropTransformed" : "app.tethering.editCrop")}
+            on={editingCrop} disabled={busy || controlling || action !== null || !!review || (transformed && !editingCrop)}
             onClick={() => {
               if (editingCrop) onSessionCrop?.(localCrop);
               else setLocalCrop(crop ?? { l: 0.1, t: 0.1, r: 0.9, b: 0.9 });
@@ -671,6 +711,8 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
             setEditingCrop(false);
           }}><CropX /></IconButton>}
         </div>}
+        {image && overlayOn && overlayPhoto && <OverlayControls settings={overlaySettings} onChange={changeOverlay}
+          status={overlayImage.failed ? t("app.tethering.overlayFailed") : overlayImage.bitmap ? "" : t("app.tethering.overlayLoading")} />}
         <div className="om-live-buttons">
           {needsRecovery && !confirmDiscard && <button className="btn" disabled={disabled}
             onClick={() => setConfirmDiscard(true)}>

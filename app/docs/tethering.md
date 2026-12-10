@@ -203,6 +203,24 @@ not selected a point. While magnified, use **Focus at center** to focus on that
 area or **Fit live view** to return to the full frame. **Review last capture**
 in the same group reopens the most recent capture after review was dismissed.
 
+The **Live view** group also turns the view to suit how the camera is mounted.
+Select **Rotate live view 90 degrees** to turn the feed a quarter turn clockwise
+and **Flip live view horizontally** to mirror it. The crop guide, focus
+rectangle, focus clicks and photo overlay follow the turn, and Immage remembers
+your choice. Rotating and flipping change only what you see; captures are not
+changed. The crop guide cannot be adjusted while the view is rotated or
+flipped, so return it to normal first.
+
+Select **Show a library photo over live view** (the layers icon) to lay the
+photo currently selected in the Library over the feed, for matching a framing
+or lining up a repeat shot. The button is dimmed until a photo is selected.
+Under the buttons, **Opacity** sets how strongly the photo shows, **Blend**
+chooses how it mixes with the feed (Normal, Difference, Overlay, Lighten or
+Darken; Difference shows what has moved), and **Split** limits the photo to the
+right of a line you drag across the view. The photo does not take clicks, so
+you can still select a focus point through it. Opacity, blend and split are
+remembered. Select the button again to remove the overlay.
+
 Select **Stop live view** to end the feed and restore the camera settings.
 Changing the watched folder or closing the Tethering panel also ends live view.
 Immage automatically attempts to restore saved settings from an interrupted

@@ -9595,7 +9595,9 @@ export default function App() {
                   onClip={end => setClipOn(previous => ({ ...previous, [end]: !previous[end] }))}
                   footer={tetheringFooter} renderCards={renderTetheringCards} onCapture={takeOmPhoto} onPrepareCapture={prepareOmCapture} images={images}
                   onOpenCapture={(photo, negative) => void openTetheredCapture(photo, negative)}
-                  showViewer={() => setGrid(false)} viewer={viewer} />
+                  showViewer={() => setGrid(false)} viewer={viewer}
+                  overlayPhoto={currentEntry && "imgid" in currentEntry && !isRemote(currentEntry as ImageEntry)
+                    ? currentEntry as ImageEntry : null} />
               : renderTetheringCards(null)}
           </div>}
           {masksMode && !cropping && (
