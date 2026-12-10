@@ -1484,7 +1484,7 @@ mod tests {
         let l: Vec<PluginConfig> = serde_json::from_str(r#"[{"id":"x:1","kind":"dxo-pureraw","name":"N","app":"/A.app",
             "send":"original","outputDir":"/o","onReturn":{"lens":true}}]"#).unwrap();
         assert_eq!(l[0].output_dir, "/o");
-        assert_eq!(l[0].on_return["lens"], true);
+        assert!(l[0].on_return["lens"]);
         assert!(l[0].look.is_none());
         assert!(serde_json::to_value(&l[0]).unwrap().get("look").is_none());
     }

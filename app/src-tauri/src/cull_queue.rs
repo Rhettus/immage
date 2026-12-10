@@ -195,7 +195,9 @@ mod tests {
         Timing { poll: Duration::from_millis(20), refused: Duration::from_millis(300) }
     }
 
-    fn work_of<T: Send + 'static>(f: impl Fn(usize, &Job) -> Result<T, String> + Send + Sync + 'static) -> Arc<dyn Fn(usize, &Job) -> Result<T, String> + Send + Sync> {
+    type Work<T> = Arc<dyn Fn(usize, &Job) -> Result<T, String> + Send + Sync>;
+
+    fn work_of<T: Send + 'static>(f: impl Fn(usize, &Job) -> Result<T, String> + Send + Sync + 'static) -> Work<T> {
         Arc::new(f)
     }
 

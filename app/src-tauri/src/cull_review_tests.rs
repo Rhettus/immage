@@ -403,7 +403,7 @@ fn reviewed_is_cleared_by_membership_and_best_but_not_by_a_status_change() {
     let p = plan();
     let mut r = fresh();
     ok(&p, &mut r, CullEdit::Review { sets: vec![1], reviewed: true });
-    assert_eq!(by_set(&p, &r, 1).reviewed, true);
+    assert!(by_set(&p, &r, 1).reviewed);
     ok(&p, &mut r, status(vec![3], KEEP));
     assert!(by_set(&p, &r, 1).reviewed, "a status change inside a set keeps it");
     ok(&p, &mut r, CullEdit::MakeBest { decision_id: 2 });

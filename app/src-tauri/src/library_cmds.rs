@@ -2302,7 +2302,7 @@ mod tests {
         args.filters.min_rating = 2;
         args.filters.keywords = vec!["Places|Old".into()];
         let root = dir.path().to_path_buf();
-        let page = crate::local_search::retrieve(&index, &args, &[root.clone()], &[], None, || false).unwrap();
+        let page = crate::local_search::retrieve(&index, &args, std::slice::from_ref(&root), &[], None, || false).unwrap();
         assert_eq!(page.items.len(), 1);
 
         // This mirrors Engine::Link after a successful native sidecar mutation.
@@ -2313,7 +2313,7 @@ mod tests {
             "a reply from before the mutation must not publish");
         args.filters.min_rating = 5;
         args.filters.keywords = vec!["Places|Updated".into()];
-        assert!(crate::local_search::retrieve(&index, &args, &[root.clone()], &[], None, || false)
+        assert!(crate::local_search::retrieve(&index, &args, std::slice::from_ref(&root), &[], None, || false)
             .unwrap().items.is_empty());
 
         image["rating"] = json!(5);

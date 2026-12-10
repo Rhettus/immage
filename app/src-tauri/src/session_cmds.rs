@@ -363,6 +363,21 @@ pub(crate) mod shm_frame {
         file.write_all(frame)
     }
 
+    // frames a page never read (it closed, or the app was killed) stay in
+    // memory until deleted: those over a minute old, at startup. another
+    // running copy's are newer
+    pub fn sweep() {
+        let Ok(dir) = std::fs::read_dir(DIR) else { return };
+        let old = SystemTime::now() - Duration::from_secs(60);
+        for e in dir.flatten() {
+            if e.file_name().to_string_lossy().starts_with(PREFIX)
+                && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old)
+            {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -386,21 +401,6 @@ pub(crate) mod shm_frame {
             write_file(&target, b"next").unwrap();
             assert_eq!(std::fs::read(&target).unwrap(), b"next");
             let _ = std::fs::remove_dir_all(&dir);
-        }
-    }
-
-    // frames a page never read (it closed, or the app was killed) stay in
-    // memory until deleted: those over a minute old, at startup. another
-    // running copy's are newer
-    pub fn sweep() {
-        let Ok(dir) = std::fs::read_dir(DIR) else { return };
-        let old = SystemTime::now() - Duration::from_secs(60);
-        for e in dir.flatten() {
-            if e.file_name().to_string_lossy().starts_with(PREFIX)
-                && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old)
-            {
-                let _ = std::fs::remove_file(e.path());
-            }
         }
     }
 }

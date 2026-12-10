@@ -1046,14 +1046,14 @@ mod tests {
             .mock("GET", "/api/api-keys/me")
             .with_body(r#"{"permissions":["asset.read"]}"#)
             .create();
-        assert_eq!(client(&server.url()).smart_search_available().unwrap(), true);
+        assert!(client(&server.url()).smart_search_available().unwrap());
 
         let mut server = mockito::Server::new();
         let _f = server
             .mock("GET", "/api/server/features")
             .with_body(r#"{"smartSearch":false}"#)
             .create();
-        assert_eq!(client(&server.url()).smart_search_available().unwrap(), false);
+        assert!(!client(&server.url()).smart_search_available().unwrap());
 
         // 404 on deprecated /server/features falls back to /server/ping
         let mut server = mockito::Server::new();
@@ -1069,7 +1069,7 @@ mod tests {
             .mock("GET", "/api/api-keys/me")
             .with_body(r#"{"permissions":["all"]}"#)
             .create();
-        assert_eq!(client(&server.url()).smart_search_available().unwrap(), true);
+        assert!(client(&server.url()).smart_search_available().unwrap());
 
         // Missing asset.read permission -> false
         let mut server = mockito::Server::new();
@@ -1081,7 +1081,7 @@ mod tests {
             .mock("GET", "/api/api-keys/me")
             .with_body(r#"{"permissions":["album.read"]}"#)
             .create();
-        assert_eq!(client(&server.url()).smart_search_available().unwrap(), false);
+        assert!(!client(&server.url()).smart_search_available().unwrap());
     }
 
     #[test]
