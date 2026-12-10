@@ -150,17 +150,25 @@ pub(super) fn run_on_camera(
         };
         let bytes = change.value.to_le_bytes();
         let width = if datatype == 6 { 4 } else { 2 };
-        confirmed = allowed
-            && matches!(
-                camera.exchange(
-                    0x1016,
-                    &[u32::from(code)],
-                    Some(&bytes[..width]),
-                    io::sink(),
-                    0
-                ),
-                Ok(OK)
-            );
+        let written = allowed.then(|| {
+            camera.exchange(0x1016, &[u32::from(code)], Some(&bytes[..width]), io::sink(), 0)
+        });
+        super::trace::note(&format!(
+            "[exposure] set {:04x} = {} ({}): {}",
+            code,
+            change.value,
+            match cached_allowed {
+                Some(true) => "allowed, cached",
+                _ if allowed => "allowed",
+                _ => "not among the camera's choices",
+            },
+            match &written {
+                None => "not written".to_owned(),
+                Some(Ok(status)) => format!("camera answered {status:04x}"),
+                Some(Err(e)) => format!("error {:?}", e.kind()),
+            }
+        ));
+        confirmed = matches!(written, Some(Ok(OK)));
     }
     let shutter = read_setting(camera, OmExposureProperty::Shutter);
     let aperture = read_setting(camera, OmExposureProperty::Aperture);
@@ -187,6 +195,24 @@ pub(super) fn run_on_camera(
             cache.choices[property.index()] = setting.as_ref().map(|s| s.choices.clone());
         }
     }
+    let unread: Vec<&str> = [
+        ("shutter", shutter.is_none()),
+        ("aperture", aperture.is_none()),
+        ("iso", iso.is_none()),
+        ("wb", white_balance.is_none()),
+        ("high_res", high_res.is_none()),
+        ("ev", exposure_comp.is_none()),
+        ("focus", focus_mode.is_none()),
+        ("drive", drive_mode.is_none()),
+        ("metering", metering.is_none()),
+        ("mode", mode.is_none()),
+    ]
+    .into_iter()
+    .filter_map(|(name, missing)| missing.then_some(name))
+    .collect();
+    if !unread.is_empty() {
+        super::trace::note(&format!("[exposure] could not read: {}", unread.join(", ")));
+    }
     if let Some(change) = change {
         let current = match change.property {
             OmExposureProperty::Shutter => &shutter,
@@ -199,9 +225,12 @@ pub(super) fn run_on_camera(
             OmExposureProperty::DriveMode => &drive_mode,
             OmExposureProperty::Metering => &metering,
         };
-        confirmed &= current
-            .as_ref()
-            .is_some_and(|setting| setting.current == change.value);
+        let read_back = current.as_ref().map(|setting| setting.current);
+        confirmed &= read_back == Some(change.value);
+        super::trace::note(&format!(
+            "[exposure] read back {:?}, confirmed {confirmed}",
+            read_back
+        ));
     }
     OmExposure {
         shutter,

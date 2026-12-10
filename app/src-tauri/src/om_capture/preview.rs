@@ -228,8 +228,10 @@ fn jpeg_length(data: &[u8]) -> Option<usize> {
 }
 
 fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
+    let changed;
     let notification = {
         let mut state = PREVIEW.lock().unwrap();
+        changed = state.status != status;
         state.status = status;
         if let Some(jpeg) = jpeg {
             state.sequence = state.sequence.wrapping_add(1);
@@ -248,6 +250,9 @@ fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
             )
         })
     };
+    if changed {
+        super::trace::note(&format!("[session] live view {status}"));
+    }
     if let Some((channel, payload)) = notification {
         let _ = channel.send(payload);
     }
@@ -272,6 +277,14 @@ fn run_session_command(
                 controls::run(camera, control, magnified, focus_cache)
             };
             PREVIEW.lock().unwrap().controlling = false;
+            super::trace::note(&format!(
+                "[session] control: {}",
+                match &result {
+                    Ok(Ok(_)) => "done".to_owned(),
+                    Ok(Err(code)) => (*code).to_owned(),
+                    Err(e) => format!("error {:?}", e.kind()),
+                }
+            ));
             match result {
                 Ok(outcome) => {
                     let _ = reply.send(outcome);
@@ -285,6 +298,7 @@ fn run_session_command(
         }
         SessionCommand::Exposure { change, reply } => {
             let outcome = if STOP.load(Ordering::Acquire) || reply.is_closed() {
+                super::trace::note("[session] exposure: stopped before it ran");
                 Err("stopped")
             } else {
                 camera.set_deadline(Instant::now() + Duration::from_secs(10));
@@ -324,6 +338,7 @@ fn run_session_command(
                 outcome,
                 Err("uncertain" | "releaseUnconfirmed" | "noRaw")
             );
+            super::trace::note(&format!("[session] capture: {:?}", outcome));
             let _ = reply.send(outcome);
             PREVIEW.lock().unwrap().controlling = false;
             if fatal {
@@ -689,12 +704,16 @@ pub(super) async fn try_exposure(
         match state.status {
             "live" if !STOP.load(Ordering::Acquire) => {
                 if state.controlling {
+                    drop(state);
+                    super::trace::note_later(format!("[session] {} refused: busy with another command", "exposure"));
                     return SessionDispatch::Completed(Err("busy"));
                 }
                 state.controlling = true;
                 state.command = Some(SessionCommand::Exposure { change, reply: tx });
             }
-            "starting" | "stalled" | "stopping" => {
+            status @ ("starting" | "stalled" | "stopping") => {
+                drop(state);
+                super::trace::note_later(format!("[session] {} refused: live view {status}", "exposure"));
                 return SessionDispatch::Completed(Err("busy"));
             }
             _ => return SessionDispatch::Inactive,
@@ -717,6 +736,8 @@ pub(super) async fn try_capture(
         match state.status {
             "live" if !STOP.load(Ordering::Acquire) => {
                 if state.controlling {
+                    drop(state);
+                    super::trace::note_later(format!("[session] {} refused: busy with another command", "capture"));
                     return SessionDispatch::Completed(Err("busy"));
                 }
                 state.controlling = true;
@@ -726,7 +747,9 @@ pub(super) async fn try_capture(
                     reply: tx,
                 });
             }
-            "starting" | "stalled" | "stopping" => {
+            status @ ("starting" | "stalled" | "stopping") => {
+                drop(state);
+                super::trace::note_later(format!("[session] {} refused: live view {status}", "capture"));
                 return SessionDispatch::Completed(Err("busy"));
             }
             _ => return SessionDispatch::Inactive,
@@ -753,6 +776,8 @@ pub(crate) async fn control_om_preview(
             return Err("stopped".into());
         }
         if state.controlling {
+            drop(state);
+            super::trace::note_later("[session] control refused: busy with another command".into());
             return Err("busy".into());
         }
         state.controlling = true;

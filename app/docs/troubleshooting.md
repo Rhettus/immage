@@ -74,6 +74,8 @@ the "The engine keeps stopping" notice.
 The bundle holds:
 
 - **engine.log**, the whole log of the photo engine;
+- **tethering.log**: what Immage asked a tethered camera and what the camera
+  answered, kept beside engine.log;
 - **system.json**: Immage's version and build, the darktable version, an
   anonymous computer id, the operating system, processor, memory, graphics
   and OpenCL details;

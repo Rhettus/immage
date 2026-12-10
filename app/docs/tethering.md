@@ -228,3 +228,12 @@ starts, JPEGs, and subfolders are outside the watch. Select **Turn off**, switch
 folders, or open search results to stop watching. An import already in progress
 can finish in the catalog. This feature is available for folders opened from the
 filesystem.
+
+## Reporting a problem
+
+If the camera stops answering, or a setting you change in the Camera card does
+not take effect, choose **Help > Create Support Bundle…** straight away. The
+bundle includes **tethering.log**, which lists what Immage asked the camera and
+how the camera answered, with the time of each step. Note the time and the
+setting you changed when you report it. See
+[Support bundle](troubleshooting.md#support-bundle).

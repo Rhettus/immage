@@ -358,6 +358,7 @@ fn main() {
             let bin = std::env::var_os("DT_ENGINE_BIN").map(PathBuf::from).unwrap_or(default_bin);
             // one-time move of the old loose files; the engine flags below
             // then read settings.json
+            om_capture::trace::init(&runtime);
             let settings = settings::Settings::load(&runtime);
             if let Err(e) = settings.migrate() {
                 eprintln!("settings: cannot move the old preference files: {e}");

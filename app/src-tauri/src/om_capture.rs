@@ -477,12 +477,18 @@ struct Camera {
 
 impl Camera {
     fn connect(target: &ConnectionTarget, deadline: Instant) -> io::Result<Self> {
-        let transport = match target {
+        let connected = match target {
             ConnectionTarget::Wifi { address, name, guid } => {
-                Transport::Wifi(WifiTransport::connect(*address, name, *guid, deadline)?)
+                WifiTransport::connect(*address, name, *guid, deadline).map(Transport::Wifi)
             }
-            ConnectionTarget::Usb => Transport::Usb(usb_ptp::UsbTransport::connect(deadline)?),
+            ConnectionTarget::Usb => usb_ptp::UsbTransport::connect(deadline).map(Transport::Usb),
         };
+        let kind = if matches!(target, ConnectionTarget::Usb) { "usb" } else { "wifi" };
+        match &connected {
+            Ok(_) => trace::note(&format!("[ptp {kind}] connected")),
+            Err(e) => trace::note(&format!("[ptp {kind}] connect failed: {:?}", e.kind())),
+        }
+        let transport = connected?;
         Ok(Self {
             transport,
             session_open: false,
@@ -552,9 +558,20 @@ impl Camera {
         limit: u64,
     ) -> io::Result<u16> {
         let deadline = self.deadline;
-        match &mut self.transport {
-            Transport::Wifi(wifi) => wifi.exchange(code, params, outgoing, output, limit, deadline),
-            Transport::Usb(usb) => usb.exchange(code, params, outgoing, output, limit, deadline),
+        let started = Instant::now();
+        let mut output = Counted { inner: output, bytes: 0 };
+        let result = match &mut self.transport {
+            Transport::Wifi(wifi) => wifi.exchange(code, params, outgoing, &mut output, limit, deadline),
+            Transport::Usb(usb) => usb.exchange(code, params, outgoing, &mut output, limit, deadline),
+        };
+        trace::exchange(self.kind(), code, params, outgoing, output.bytes, started.elapsed(), &result);
+        result
+    }
+
+    fn kind(&self) -> &'static str {
+        match self.transport {
+            Transport::Wifi(_) => "wifi",
+            Transport::Usb(_) => "usb",
         }
     }
 
@@ -568,9 +585,19 @@ impl Camera {
 
     fn try_event(&mut self) -> io::Result<Option<PtpEvent>> {
         let deadline = self.deadline;
-        match &mut self.transport {
+        let event = match &mut self.transport {
             Transport::Wifi(wifi) => wifi.try_event(deadline),
             Transport::Usb(usb) => usb.try_event(),
+        };
+        self.trace_event(&event);
+        event
+    }
+
+    fn trace_event(&self, event: &io::Result<Option<PtpEvent>>) {
+        match event {
+            Ok(Some(event)) => trace::note(&format!("[ptp {}] event {:04x}({:x})", self.kind(), event.code, event.param1)),
+            Ok(None) => {}
+            Err(e) => trace::note(&format!("[ptp {}] event error {:?}", self.kind(), e.kind())),
         }
     }
 
@@ -579,10 +606,14 @@ impl Camera {
         deadline: Instant,
         idle_timeout: Duration,
     ) -> io::Result<Option<PtpEvent>> {
-        match &mut self.transport {
+        let event = match &mut self.transport {
             Transport::Wifi(wifi) => wifi.wait_event(deadline, idle_timeout),
             Transport::Usb(usb) => usb.wait_event(deadline, idle_timeout),
+        };
+        if !matches!(event, Err(ref e) if e.kind() == io::ErrorKind::TimedOut) {
+            self.trace_event(&event);
         }
+        event
     }
 
     fn handles(&mut self) -> io::Result<HashSet<u32>> {
@@ -932,6 +963,25 @@ pub(crate) async fn save_om_pairing(pairing: Option<OmPairing>) -> Result<(), St
 
 pub(crate) mod preview;
 pub(crate) mod exposure;
+pub(crate) mod trace;
+
+// counts the bytes a camera sends back, for the trace
+struct Counted<W: Write> {
+    inner: W,
+    bytes: u64,
+}
+
+impl<W: Write> Write for Counted<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.bytes += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
 pub(crate) mod usb_pair;
 
 const MAX_SEQUENCE: u32 = 999_999_999;

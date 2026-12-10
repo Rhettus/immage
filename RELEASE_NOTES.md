@@ -10,6 +10,9 @@ Improvements
 - **Italian:** Choose Italiano in Preferences > General > Language.
 - **AI Denoise:** The DNG it writes is compressed without loss, so it takes
   about half the space it did, or less.
+- **Tethering:** Support bundles now include a log of what Immage asked the
+  camera and how it answered, so a setting the camera ignores can be
+  reported and traced.
 
 Bug fixes
 
