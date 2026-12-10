@@ -21,16 +21,16 @@
 <text x="1553" y="649" font-size="13" fill="#495057">the rest from the pipe cache</text>
 <polyline points="1505.0,684.0 1235.0,684.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#h)"/>
 <path d="M1235,734 h40 v36 h-40" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
-<text x="1283" y="746" font-size="13" fill="#495057">swizzle → frame.rgba</text>
+<text x="1283" y="746" font-size="13" fill="#495057">swizzle → RGBA frame output</text>
 <polyline points="1235.0,798.0 965.0,798.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#h)"/>
 <path d="M965,848 h40 v36 h-40" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
-<text x="1013" y="860" font-size="13" fill="#495057">read frame.rgba</text>
+<text x="1013" y="860" font-size="13" fill="#495057">read the frame output</text>
 <path d="M965,912 h40 v36 h-40" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
-<text x="1013" y="924" font-size="13" fill="#495057">Windows: post the frame in a</text>
-<text x="1013" y="941" font-size="13" fill="#495057">WebView2 shared buffer, by id</text>
+<text x="1013" y="924" font-size="13" fill="#495057">Windows: post a WebView2 buffer;</text>
+<text x="1013" y="941" font-size="13" fill="#495057">Linux: write /dev/shm (shared id)</text>
 <polyline points="965.0,976.0 695.0,976.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#h)"/>
 <path d="M695,1026 h40 v36 h-40" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
-<text x="743" y="1038" font-size="13" fill="#495057">Windows: copy the buffer out</text>
+<text x="743" y="1038" font-size="13" fill="#495057">Windows, Linux: copy the frame out</text>
 <text x="743" y="1055" font-size="13" fill="#495057">and release it (sharedFrames.ts)</text>
 <polyline points="695.0,1090.0 425.0,1090.0" fill="none" stroke="#343a40" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#h)"/>
 <path d="M425,1140 h40 v36 h-40" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
@@ -47,10 +47,10 @@
 <text x="695.0" y="100.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">(session.ts)</text>
 <rect x="850" y="60" width="230" height="64" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
 <text x="965.0" y="83.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Rust commands</text>
-<text x="965.0" y="100.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">(main.rs)</text>
+<text x="965.0" y="100.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">(session_cmds.rs)</text>
 <rect x="1120" y="60" width="230" height="64" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
 <text x="1235.0" y="83.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">engine</text>
-<text x="1235.0" y="100.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">_handle · _set · _render</text>
+<text x="1235.0" y="100.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">_cmd_set · _cmd_render</text>
 <rect x="1390" y="60" width="230" height="64" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
 <text x="1505.0" y="83.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">darktable</text>
 <text x="1505.0" y="100.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">pixelpipe + modules</text>
@@ -65,26 +65,26 @@
 <text x="290.0" y="160.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">onChange (every input event)</text>
 <rect x="449.4" y="200.5" width="221.2" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="560.0" y="210.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Session.set(): mark module dirty</text>
-<rect x="702.9" y="250.5" width="254.2" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
-<text x="830.0" y="260.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">invoke set_params (each dirty module)</text>
+<rect x="699.6" y="250.5" width="260.8" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="830.0" y="260.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">commands.setParams (each dirty module)</text>
 <rect x="1048.8" y="300.5" width="102.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="1100.0" y="310.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">JSON line: set</text>
 <rect x="1236.3" y="350.5" width="267.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="1370.0" y="360.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">write fields · history item · synch_top</text>
 <rect x="818.4" y="400.5" width="23.2" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="830.0" y="410.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">ok</text>
-<rect x="762.3" y="450.5" width="135.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
-<text x="830.0" y="460.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">invoke render(View)</text>
+<rect x="755.7" y="450.5" width="148.6" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="830.0" y="460.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">commands.render(View)</text>
 <rect x="992.7" y="500.5" width="214.6" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="1100.0" y="510.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">lock engine · JSON line: render</text>
 <rect x="1285.8" y="550.5" width="168.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="1370.0" y="560.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">dt_dev_pixelpipe_process</text>
-<rect x="1299.0" y="664.5" width="142.0" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
-<text x="1370.0" y="674.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">backbuf (8-bit BGRA)</text>
+<rect x="1305.6" y="664.5" width="128.8" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="1370.0" y="674.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">frame (8-bit BGRA)</text>
 <rect x="979.5" y="778.5" width="241.0" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="1100.0" y="788.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">reply: size · process_ms · write_ms</text>
-<rect x="689.7" y="956.5" width="280.6" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
-<text x="830.0" y="966.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Response: header + RGBA (Windows: header)</text>
+<rect x="666.6" y="956.5" width="326.8" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="830.0" y="966.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Response: header + RGBA (Windows, Linux: header)</text>
 <rect x="508.8" y="1070.5" width="102.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="560.0" y="1080.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">onFrame(Frame)</text>
 </svg>

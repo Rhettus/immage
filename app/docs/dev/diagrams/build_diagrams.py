@@ -45,39 +45,47 @@ W, H = 228, 84
 def dataflow():
     """the processes and the code blocks in them, and what crosses between them"""
     lanes = [(UI, "WebView: React front end (app/src)", 60, 140),
-             (RUST, "Tauri core: Rust (app/src-tauri/src)", 250, 140),
-             (ENGINE, "darktable-engine: one child process (engine/main.c)", 440, 330),
-             (DT, "darktable core (libdarktable)", 820, 140),
-             (STORE, "Storage and outside Immage", 1010, 140)]
+             (RUST, "Tauri core: Rust (app/src-tauri/src)", 250, 250),
+             (ENGINE, "darktable-engine: one child process (engine/main.c)", 550, 330),
+             (DT, "darktable core (libdarktable)", 930, 140),
+             (STORE, "Storage and outside Immage", 1120, 140)]
     els = [("title", -190, 0, "Immage: data flow between the code blocks", 28)]
     for kind, label, y, h in lanes:
         els.append(("zone", f"z_{kind}", col(-1) - 20, y, 300 * 9 - 32, h, label, kind))
-    r1, r2, r3a, r3b, r4, r5 = 95, 285, 475, 615, 855, 1045
+    r1, r2, r2b, r3a, r3b, r4, r5 = 95, 285, 395, 585, 725, 965, 1155
     boxes = [
-        ("localstorage", -1, r1, "localStorage\nimmage.* prefs", STORE),
+        ("settings", -1, r1, "settings.ts\nimmage.* prefs (memory)", UI),
         ("app", 0, r1, "App.tsx\nviewer · panels · undo", UI),
         ("session", 1, r1, "session.ts · Session\npump · masks · save", UI),
         ("manifest", 2, r1, "manifest.ts\ncontrols ↔ module params", UI),
         ("perf", 3, r1, "perf.ts · PerfHud\ntimings by stage", UI),
+        ("findui", 4, r1, "Find · Auto Cull review\nFindPanel · GridCulling", UI),
         ("library", 5, r1, "library.ts\nfolders · thumbnails", UI),
-        ("exportdlg", 6, r1, "ExportDialog.tsx\nsettings · preview", UI),
-        ("extapps", -1, r2, "External apps\n(DxO PureRAW)", EXT),
+        ("exportdlg", 6, r1, "ExportDialog.tsx\nPrintPanel · settings", UI),
+        ("camui", 7, r1, "CameraControls.tsx\ntether · live view", UI),
+        ("settingsrs", -1, r2, "settings.rs · backup.rs\nsettings.json · zips", RUST),
         ("plugins", 0, r2, "plugins.rs\nEdit In · watcher", RUST),
-        ("commands", 1, r2, "main.rs commands\ninvoke handlers", RUST),
+        ("commands", 1, r2, "*_cmds.rs commands\ntyped by bindings.rs", RUST),
         ("appstate", 2, r2, "AppState\nMutex<Engine>", RUST),
         ("enginers", 3, r2, "engine.rs\nchild process · stderr", RUST),
-        ("sdcards", 4, r2, "SD cards", EXT),
         ("immporter", 5, r2, "immporter plugin\nimport · Immich key", RUST),
         ("immich", 6, r2, "immich_*.rs\nsearch · upload", RUST),
-        ("immichsrv", 7, r2, "Immich server", EXT),
+        ("camera", 7, r2, "camera/ · om_capture/\ntether · capture_file", RUST),
+        ("extapps", 0, r2b, "External apps\n(DxO PureRAW)", EXT),
+        ("morfsrv", 1, r2b, "morfPhoto server", EXT),
+        ("mirror", 2, r2b, "morf_mirror.rs\ncatalog mirror (sqlite)", RUST),
+        ("searchrs", 4, r2b, "search · CLIP · cull\nlocal_search · cull_*", RUST),
+        ("sdcards", 5, r2b, "SD cards", EXT),
+        ("immichsrv", 6, r2b, "Immich server", EXT),
+        ("camdev", 7, r2b, "Camera\nUSB PTP · Wi-Fi", EXT),
         ("session_s", 2, r3a, "session _s\nimage · develop · pipes", ENGINE),
         ("handle", 3, r3a, "_handle()\none command per line", ENGINE),
         ("libcmds", 6, r3a, "library commands\nfolder · thumb · meta", ENGINE),
         ("ppipe", 1, r3b, "ppipe\npreviews · AI input", ENGINE),
         ("pipe", 2, r3b, "pipe (main)\nevery frame", ENGINE),
         ("edits", 3, r3b, "masks · spots · looks\nzones · ranges", ENGINE),
-        ("export", 4, r3b, "export\nframe · AI upscale", ENGINE),
-        ("ai", 5, r3b, "AI features\nmasks · depth · denoise", ENGINE),
+        ("export", 4, r3b, "export · print\nframe · upscale · PDF", ENGINE),
+        ("ai", 5, r3b, "AI · CLIP embeddings\nmasks · depth · denoise", ENGINE),
         ("mipmap", 0, r4, "mipmap_cache\nFULL · F mip · thumbs", DT),
         ("pixelpipe", 1, r4, "pixelpipe_hb.c\n+ pipe cache", DT),
         ("iops", 2, r4, "iop modules\nexposure · agx · ...", DT),
@@ -85,7 +93,8 @@ def dataflow():
         ("styles", 4, r4, "styles.c · imageio\nlooks · formats", DT),
         ("aibackend", 5, r4, "AI backend\nONNX Runtime", DT),
         ("imagedb", 6, r4, "image · film · DB\n:memory: library", DT),
-        ("runtime", 1, r5, "runtime folder\nframe.rgba · presets\nconfig · cache · log", STORE),
+        ("runtime", 1, r5, "runtime folder\nsettings.json · presets\nsearch cache · cull/", STORE),
+        ("frameout", 2, r5, "frame output\n/dev/shm · shared map", STORE),
         ("models", 5, r5, "AI models · caches", STORE),
         ("photos", 6, r5, "photos +\nXMP sidecars", STORE),
     ]
@@ -94,11 +103,13 @@ def dataflow():
     edges = [
         ("app", "session", "set()", {}),
         ("session", "manifest", "maps", {}),
-        ("app", "localstorage", "prefs", {}),
+        ("app", "settings", "prefs", {}),
+        ("settings", "settingsrs", "settings_all · set", {}),
+        ("settingsrs", "runtime", "settings.json", {"fa": (0.5, 1), "fb": (0, 0.5), "via": [(col(-1) + 114, 1197)], "label_at": 1}),
         ("perf", "commands", "perf_*", {"fa": (0.5, 1), "fb": (0.85, 0),
                                        "via": [(col(3) + 114, 214), (col(1) + 194, 214)]}),
         ("session", "commands", "set_params · render", {"fa": (0.3, 1), "fb": (0.3, 0)}),
-        ("commands", "session", "Frame: 48 B header + RGBA", {"fa": (0.7, 0), "fb": (0.7, 1)}),
+        ("commands", "session", "Frame: 64 B header + RGBA", {"fa": (0.7, 0), "fb": (0.7, 1)}),
         ("library", "commands", "open_folder · thumb", {"fa": (0.5, 1), "fb": (0.95, 0),
                                                          "via": [(col(5) + 114, 232), (col(1) + 217, 232)]}),
         ("exportdlg", "commands", "export_images", {"fa": (0.5, 1), "fb": (0.75, 0),
@@ -111,8 +122,8 @@ def dataflow():
         ("session_s", "pipe", "render", {}),
         ("session_s", "ppipe", "preview", {}),
         ("handle", "edits", "mask · spots · look", {}),
-        ("handle", "export", "export", {"fa": (0.7, 1), "fb": (0.3, 0)}),
-        ("handle", "ai", "ai_*", {"fa": (0.95, 1), "fb": (0.3, 0)}),
+        ("handle", "export", "export · print", {"fa": (0.7, 1), "fb": (0.3, 0)}),
+        ("handle", "ai", "ai_* · clip_embed", {"fa": (0.95, 1), "fb": (0.3, 0)}),
         ("pipe", "pixelpipe", "process", {}),
         ("pipe", "mipmap", "FULL raw", {"fa": (0.15, 1), "fb": (0.85, 0)}),
         ("pixelpipe", "iops", "process", {}),
@@ -124,17 +135,30 @@ def dataflow():
         ("aibackend", "models", "load · cache", {}),
         ("plugins", "extapps", "launch", {}),
         ("immporter", "sdcards", "copy", {}),
+        ("findui", "searchrs", "search_* · cull_*", {}),
+        ("morfsrv", "mirror", "HTTP · changes", {}),
+        ("camui", "camera", "camera_*", {}),
+        ("camera", "camdev", "USB · Wi-Fi", {"both": True}),
         ("immich", "immichsrv", "HTTP", {}),
-        ("pipe", "runtime", "frame.rgba", {"dashed": True, "fa": (1, 0.8), "fb": (1, 0.5),
-                                           "via": [(col(3) - 36, 682), (col(3) - 36, 1087)], "label_at": 2}),
+        ("pipe", "frameout", "frame", {"dashed": True, "fa": (1, 0.8), "fb": (1, 0.5),
+                                       "via": [(col(3) - 36, 792), (col(3) - 36, 1197)], "label_at": 1}),
     ]
     for a, b, label, opt in edges:
         if not opt.get("skip"):
             els.append(("edge", a, b, label, opt))
-    els.append(("text", col(-1), 1210, "frame.rgba is written by the engine and read back by Rust while it still holds "
-                "the engine; every engine call waits on the one Mutex<Engine>.", 16, MUTED))
-    els.append(("text", col(-1), 1236, "On Windows the frame goes to the page in a WebView2 shared buffer "
-                "(sharedFrames.ts) and render replies with the header alone.", 16, MUTED))
+    notes = [
+        "The engine writes each frame to a memory-backed file that Rust reads back while it still holds the engine; "
+        "every engine call waits on the one Mutex<Engine>.",
+        "Frame to the page: Windows posts a WebView2 shared buffer, Linux a /dev/shm file read by the window's web "
+        "extension (webext/frames.c); render then replies with the 64-byte header alone. macOS replies with header + RGBA.",
+        "The page calls only the typed commands.x(...) (commands.ts, generated bindings.ts); a command that uses the "
+        "engine goes through AppState. Search, Auto Cull and the morfPhoto mirror run in Rust and keep their state in "
+        "the runtime folder (search-cache.sqlite, cull/, morfphoto-mirror.sqlite); clip_embed is the engine's CPU CLIP.",
+        "Tethering captures over USB or Wi-Fi in Rust (om_capture, one driver behind camera/), saves the file into the "
+        "chosen folder and the page imports it as any photo.",
+    ]
+    for i, n in enumerate(notes):
+        els.append(("text", col(-1), 1320 + 26 * i, n, 16, MUTED))
     return els
 
 
@@ -158,25 +182,25 @@ def entities():
     ent("control", X[2], A, "Control", ["id · kind · min · max", "step · neutral · format"], UI)
     ent("modulemap", X[3], A, "ModuleMap", ["op ('op#name' = instance)", "fields · read() · write()", "enabled() · keepOn · after"], UI)
     ent("imageentry", X[4], A, "ImageEntry", ["imgid · path · rating", "labels · exif · remote?"], UI)
-    ent("exportset", X[5], A, "ExportSettings", ["format · size · naming", "borders · texts · target"], UI)
+    ent("exportset", X[5], A, "export Settings", ["format · size · naming", "borders · texts · target"], UI)
     ent("look", X[1], B, "Look", ["name · group", "path (darktable style)"], UI)
     ent("session", X[2], B, "Session", ["imgid · values · info · ctx", "dirty ops · pump()", "masks · spots · look"], UI)
     ent("values", X[3], B, "Values", ["{ control id: number }", "slider units"], UI)
     ent("view", X[4], B, "View", ["width · height", "scale · x · y · draft"], UI)
     ent("exportpreset", X[5], B, "ExportPreset", ["name · builtin", "settings: Partial"], UI)
     ent("mask", X[0], C, "Mask", ["name · invert · opacity", "refine · values (l_*)"], UI)
-    ent("spot", X[1], C, "Spot", ["heal | clone", "shape · source sx, sy"], UI)
+    ent("spot", X[1], C, "Spot", ["circle | brush · mode", "heal | clone | fill | blur"], UI)
     ent("historyitem", X[2], C, "HistoryItem", ["op · name · label", "enabled"], UI)
     ent("preset", X[3], C, "Preset", ["name · group", "values: Values"], UI)
     ent("frame", X[4], C, "Frame", ["pixels (RGBA) · size", "fullWidth · x · y · trace"], UI)
-    ent("shape", X[0], D, "Shape", ["ellipse | gradient | brush", "range | AI object | depth"], UI)
+    ent("shape", X[0], D, "Shape", ["ellipse | gradient | brush", "range | object | pixel"], UI)
     ent("pluginconfig", X[4], D, "PluginConfig", ["kind · app · send", "outputDir · onReturn"], UI)
     ent("pluginreturn", X[5], D, "PluginReturn", ["plugin · original", "result file"], UI)
     E1, E2, S1 = 840, 990, 1180
-    ent("engsession", X[1], E1, "dt_engine_session_t _s", ["open · imgid · unsaved", "pipe · ppipe"], ENGINE, 270)
+    ent("engsession", X[1], E1, "dt_engine_session_t _s", ["open · imgid · unsaved", "pipe · ppipe · drag · base"], ENGINE, 270)
     ent("develop", X[2] + 40, E1, "dt_develop_t", ["iop list (module instances)", "history · history_end", "masks (forms)"], DT, 270)
     ent("iop", X[4] - 40, E1, "module instance", ["dt_iop_module_t: op", "multi_name · params", "blend_params"], DT, 290)
-    ent("pipes", X[1], E2, "dt_dev_pixelpipe_t", ["nodes per module · cache", "backbuf (8-bit)"], DT, 270)
+    ent("pipes", X[1], E2, "dt_dev_pixelpipe_t", ["nodes per module · cache", "frame · backbuf"], DT, 270)
     ent("mip", X[2] + 40, E2, "mipmap buffer", ["FULL raw · F mip", "thumbnails"], DT, 270)
     ent("photo", X[1], S1, "photo file", ["raw · JPEG · HEIF ..."], STORE, 270)
     ent("xmp", X[4] - 40, S1, "XMP sidecar", ["history · masks", "rating · tags"], STORE, 290)
@@ -211,9 +235,9 @@ def entities():
                                              "via": [(ch[4], A + 80), (ch[4], 812), (X[4] + 105, 812)]}),
         ("mask", "iop", "own instance per local map", {"fa": (0, 0.5), "fb": (0.15, 0), "dashed": True,
                                                        "via": [(36, C + 46), (36, 790), (X[4] + 4, 790)]}),
-        ("engsession", "pipes", "3 pipes", {}),
+        ("engsession", "pipes", "4 pipes", {}),
         ("pipes", "mip", "input", {}),
-        ("pipes", "frame", "backbuf → frame.rgba", {"fa": (0.5, 1), "fb": (0.5, 1), "dashed": True,
+        ("pipes", "frame", "frame → frame output", {"fa": (0.5, 1), "fb": (0.5, 1), "dashed": True,
                                                     "via": [(X[1] + 135, 1110), (ch[5], 1110), (ch[5], 600),
                                                             (mid(X[4]), 600)]}),
         ("mip", "photo", "decoded from", {"fa": (0.3, 1), "fb": (0.7, 0)}),
@@ -230,8 +254,8 @@ def slider_sequence():
     """one slider move, from the hand to the screen"""
     els = [("title", 40, 0, "Immage: one slider move, hand to screen", 28)]
     actors = [("hand", "Slider\n(input event)", UI), ("app", "App.tsx\nchange() · drawFrame", UI),
-              ("pump", "Session.pump\n(session.ts)", UI), ("rust", "Rust commands\n(main.rs)", RUST),
-              ("engine", "engine\n_handle · _set · _render", ENGINE), ("dt", "darktable\npixelpipe + modules", DT)]
+              ("pump", "Session.pump\n(session.ts)", UI), ("rust", "Rust commands\n(session_cmds.rs)", RUST),
+              ("engine", "engine\n_cmd_set · _cmd_render", ENGINE), ("dt", "darktable\npixelpipe + modules", DT)]
     xs = {}
     for i, (aid, label, kind) in enumerate(actors):
         x = 40 + 270 * i
@@ -241,21 +265,21 @@ def slider_sequence():
     msgs = [
         ("hand", "app", "onChange (every input event)", False),
         ("app", "pump", "Session.set(): mark module dirty", False),
-        ("pump", "rust", "invoke set_params (each dirty module)", False),
+        ("pump", "rust", "commands.setParams (each dirty module)", False),
         ("rust", "engine", "JSON line: set", False),
         ("engine", "dt", "write fields · history item · synch_top", False),
         ("rust", "pump", "ok", True),
-        ("pump", "rust", "invoke render(View)", False),
+        ("pump", "rust", "commands.render(View)", False),
         ("rust", "engine", "lock engine · JSON line: render", False),
         ("engine", "dt", "dt_dev_pixelpipe_process", False),
         ("dt", "dt", "modules from the changed one on;\nthe rest from the pipe cache", False),
-        ("dt", "engine", "backbuf (8-bit BGRA)", True),
-        ("engine", "engine", "swizzle → frame.rgba", False),
+        ("dt", "engine", "frame (8-bit BGRA)", True),
+        ("engine", "engine", "swizzle → RGBA frame output", False),
         ("engine", "rust", "reply: size · process_ms · write_ms", True),
-        ("rust", "rust", "read frame.rgba", False),
-        ("rust", "rust", "Windows: post the frame in a\nWebView2 shared buffer, by id", False),
-        ("rust", "pump", "Response: header + RGBA (Windows: header)", True),
-        ("pump", "pump", "Windows: copy the buffer out\nand release it (sharedFrames.ts)", False),
+        ("rust", "rust", "read the frame output", False),
+        ("rust", "rust", "Windows: post a WebView2 buffer;\nLinux: write /dev/shm (shared id)", False),
+        ("rust", "pump", "Response: header + RGBA (Windows, Linux: header)", True),
+        ("pump", "pump", "Windows, Linux: copy the frame out\nand release it (sharedFrames.ts)", False),
         ("pump", "app", "onFrame(Frame)", True),
         ("app", "app", "putImageData · histogram · paint", False),
     ]
@@ -344,7 +368,7 @@ def masks():
     notes = [
         "A mask's instances run right after color balance rgb, in linear scene-referred data, before the tone mapper: "
         "a local +1 EV is exposure's +1 EV under the mask, and AgX maps it with the rest of the photo.",
-        "The order is fixed: Immage places every instance and the user cannot move modules. "
+        "The order of the instances is fixed: Immage places each, and the Module order dialog does not move them. "
         "darktable opens the same XMP and shows each instance as an ordinary module with its drawn mask.",
         "Sharpening follows the same pattern (sharpen or a second diffuse), on the module the photo's "
         "global setting uses; Defringe always runs on chromatic aberrations.",
