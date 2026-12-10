@@ -46,7 +46,7 @@ pub(super) fn parse_connection(connection: OmConnection) -> Result<ConnectionTar
             Ok(ConnectionTarget::Wifi { address, name, guid })
         }
         OmConnection::Usb => {
-            if cfg!(target_os = "macos") {
+            if cfg!(any(target_os = "macos", target_os = "linux")) {
                 Ok(ConnectionTarget::Usb)
             } else {
                 Err("unsupported")
@@ -144,6 +144,15 @@ impl<W: Write> Write for CaptureTransfer<'_, W> {
         }
         Ok(())
     }
+}
+
+/// The code the page maps for a failed connect: a USB-specific cause, or
+/// plain `connect`.
+fn connect_error(error: &io::Error) -> &'static str {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<usb_ptp::UsbConnectError>())
+        .map_or("connect", |usb| usb.code)
 }
 
 fn protocol() -> io::Error {
@@ -875,7 +884,7 @@ fn capture<W: Write>(
     }
     let deadline = Instant::now() + Duration::from_secs(70);
     let connect = || {
-        let mut camera = Camera::connect(target, deadline).map_err(|_| "connect")?;
+        let mut camera = Camera::connect(target, deadline).map_err(|e| connect_error(&e))?;
         let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
         if !supported_model(&info).map_err(|_| "connect")? {
             return Err("unsupported");

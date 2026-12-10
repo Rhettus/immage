@@ -14,6 +14,9 @@ function usbErrorKey(error: unknown): string {
     case "busy": return "prefs.tethering.usbBusy";
     case "settings": return "prefs.tethering.usbInvalidName";
     case "unsupported": return "prefs.tethering.usbUnsupported";
+    case "usbMode": return "prefs.tethering.usbMode";
+    case "usbPermission": return "prefs.tethering.usbPermission";
+    case "usbHeld": return "prefs.tethering.usbHeld";
     default: return "prefs.tethering.usbFailed";
   }
 }

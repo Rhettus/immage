@@ -41,6 +41,9 @@ const messages: Record<string, string> = {
   busy: "app.library.omPreviewBusy",
   settings: "app.library.omSettings",
   unsupported: "prefs.tethering.usbUnsupported",
+  usbMode: "prefs.tethering.usbMode",
+  usbPermission: "prefs.tethering.usbPermission",
+  usbHeld: "prefs.tethering.usbHeld",
 };
 
 // the picture's area inside the image element, in the element's own (unrotated) layout pixels
@@ -339,7 +342,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     onStatus.onmessage = next => {
       if (!isActive()) return;
       setStatus(next.status);
-      if (["ended", "failed", "recovery"].includes(next.status)) {
+      if (["ended", "failed", "recovery", "usbMode", "usbPermission", "usbHeld"].includes(next.status)) {
         terminal = true;
         session.current = null;
         setId(null);

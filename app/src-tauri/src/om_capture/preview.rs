@@ -716,12 +716,14 @@ pub(crate) async fn start_om_preview(
     tauri::async_runtime::spawn_blocking(move || {
         let result = std::panic::catch_unwind(|| run(&target, &path, recover, id))
             .unwrap_or_else(|_| Err(protocol()));
-        let status = if result.is_ok() {
-            "ended"
-        } else if path.try_exists().unwrap_or(true) {
-            "recovery"
-        } else {
-            "failed"
+        let status = match &result {
+            Ok(_) => "ended",
+            _ if path.try_exists().unwrap_or(true) => "recovery",
+            // a USB cause the page can explain (mode, permission, held)
+            Err(error) => match super::connect_error(error) {
+                "connect" => "failed",
+                code => code,
+            },
         };
         // Publish terminal status under the lock after releasing camera
         // ownership, so exposure can open a session as soon as stop ends.

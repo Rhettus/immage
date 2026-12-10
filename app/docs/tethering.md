@@ -10,7 +10,7 @@ the camera icon to open the **Tethering** panel. Turning the preference off
 hides the tool, turns off capture watch, and ends live view.
 
 Direct capture and live view currently support the OM SYSTEM OM-1 Mark II
-over Wi-Fi on all platforms and over USB on macOS.
+over Wi-Fi on all platforms and over USB on macOS and Linux.
 
 ## The Tethering panel
 
@@ -53,16 +53,36 @@ Camera card, whichever focus setting you use.
 
 Open **Preferences → Tethering** and use **Connection** under the **OM SYSTEM**
 card to choose between **Wi-Fi** (supported on all platforms) and **USB**
-(currently supported on macOS).
+(supported on macOS and Linux).
 
-### USB tethering (macOS)
+### USB tethering (macOS and Linux)
 
 When **Connection** is set to **USB**, no Wi-Fi pairing is needed:
 
-1. Connect the OM-1 Mark II to your Mac with a USB cable.
+1. Connect the OM-1 Mark II to your computer with a USB cable.
 2. Set the camera’s **USB Mode** to **PC Remote** (**PC Remote (RAW/Control)** /
-   Tether).
+   Tether). In Storage or MTP mode Immage reports that the camera is not in
+   tether mode.
 3. Close any other tethering application (such as OM Capture).
+
+On Linux Immage talks to the camera directly, so there is nothing to install.
+Two things can get in the way:
+
+- **Permission.** Systems that use systemd (most distributions) let the
+  logged-in user open a camera like this without any setup. If Immage says
+  Linux does not let it use the camera, add one rule and replug the camera.
+  Create `/etc/udev/rules.d/70-immage-om.rules` containing
+
+  ```
+  SUBSYSTEM=="usb", ATTR{idVendor}=="33a2", TAG+="uaccess"
+  ```
+
+  then run `sudo udevadm control --reload` and unplug and replug the camera.
+  Immage is an AppImage and cannot install the rule itself.
+- **Another program holds the camera.** Some desktops open a camera in the
+  file manager when it is plugged in. If Immage says another app is using the
+  camera, eject the camera in the file manager (or close the other app) and
+  try again.
 
 ### Wi-Fi pairing
 
@@ -89,10 +109,10 @@ saved and active values. Immage asks for no separate password.
 ## Taking a photo
 
 The **Camera** card shows direct controls once capture watch is on and your
-chosen connection is ready (a USB camera connected on macOS, or Wi-Fi pairing
+chosen connection is ready (a USB camera connected on macOS or Linux, or Wi-Fi pairing
 set up). Start with a writable folder on a local drive.
 
-1. For **USB** (macOS), connect the camera by USB and set **USB Mode** to **PC
+1. For **USB** (macOS and Linux), connect the camera by USB and set **USB Mode** to **PC
    Remote** (**PC Remote (RAW/Control)** / Tether). For **Wi-Fi**, put the
    camera in **Wi-Fi Connection → PC Connection** on the same local network.
    Close any other tethering application (such as OM Capture).
@@ -178,7 +198,7 @@ The OM-1 Mark II Wi-Fi capture path was verified with firmware 1.00.
 
 ## Live view, focus, and framing
 
-With the camera connected (over USB on macOS, or with the Wi-Fi pairing details)
+With the camera connected (over USB on macOS or Linux, or with the Wi-Fi pairing details)
 and capture watch on, select **Start live view**
 at the bottom of the **Tethering** panel. The main photo area displays the
 camera feed and returns to the active photo when live view ends. The RGB

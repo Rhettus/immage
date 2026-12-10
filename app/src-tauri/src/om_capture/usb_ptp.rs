@@ -5,7 +5,7 @@ use super::{protocol, PtpEvent};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::remaining;
 
 #[cfg(target_os = "macos")]
@@ -56,7 +56,7 @@ impl Drop for FreeBuf {
 }
 
 /// Encodes a standard USB PTP command container (`len`, `type=1`, `code`, `tx_id`, `params...`).
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux", test)), allow(dead_code))]
 pub(super) fn encode_ptp_command(code: u16, tx_id: u32, params: &[u32]) -> io::Result<Vec<u8>> {
     if params.len() > 5 {
         return Err(protocol());
@@ -74,14 +74,14 @@ pub(super) fn encode_ptp_command(code: u16, tx_id: u32, params: &[u32]) -> io::R
 }
 
 /// Extracts the little-endian PTP response status code at bytes `6..8`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 pub(super) fn parse_ptp_response_status(response: &[u8]) -> io::Result<u16> {
     let status = response.get(6..8).ok_or_else(protocol)?;
     Ok(u16::from_le_bytes([status[0], status[1]]))
 }
 
 /// Parses a USB PTP interrupt event container (`len >= 12`, `type == 4`).
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 pub(super) fn parse_ptp_event(data: &[u8]) -> Option<PtpEvent> {
     if data.len() < 12 {
         return None;
@@ -101,6 +101,134 @@ pub(super) fn parse_ptp_event(data: &[u8]) -> Option<PtpEvent> {
         0
     };
     Some(PtpEvent { code, param1 })
+}
+
+/// A USB connect failure the page can explain: `code` is what `connect_error`
+/// reports. It rides inside the `io::Error` so a Wi-Fi permission error is
+/// never mistaken for a USB one.
+#[derive(Debug)]
+pub(super) struct UsbConnectError {
+    pub(super) code: &'static str,
+    what: &'static str,
+}
+
+impl std::fmt::Display for UsbConnectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.what)
+    }
+}
+
+impl std::error::Error for UsbConnectError {}
+
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+pub(super) fn usb_connect_error(kind: io::ErrorKind, code: &'static str, what: &'static str) -> io::Error {
+    io::Error::new(kind, UsbConnectError { code, what })
+}
+
+const PTP_DATA: u16 = 2;
+const PTP_RESPONSE: u16 = 3;
+const PTP_HEADER: usize = 12;
+/// A response carries at most five parameters.
+const PTP_RESPONSE_MAX: usize = PTP_HEADER + 20;
+
+/// Encodes one data container (`len`, `type=2`, `code`, `tx_id`, payload).
+#[cfg(any(target_os = "linux", test))]
+fn encode_ptp_data(code: u16, tx_id: u32, payload: &[u8]) -> io::Result<Vec<u8>> {
+    let total = u32::try_from(PTP_HEADER + payload.len()).map_err(|_| protocol())?;
+    let mut bytes = Vec::with_capacity(PTP_HEADER + payload.len());
+    bytes.extend(total.to_le_bytes());
+    bytes.extend(PTP_DATA.to_le_bytes());
+    bytes.extend(code.to_le_bytes());
+    bytes.extend(tx_id.to_le_bytes());
+    bytes.extend_from_slice(payload);
+    Ok(bytes)
+}
+
+/// A transfer whose length is a multiple of the endpoint's packet size needs a
+/// zero-length packet after it, or the camera keeps waiting for the rest.
+#[cfg(any(target_os = "linux", test))]
+fn needs_zero_length_packet(len: usize, max_packet: usize) -> bool {
+    max_packet != 0 && len != 0 && len.is_multiple_of(max_packet)
+}
+
+#[cfg(any(target_os = "linux", test))]
+enum ReadPhase {
+    Header,
+    Data(u64),
+    Response(usize),
+}
+
+/// Reads the containers of one transaction from chunks of the bulk IN pipe,
+/// whatever the chunk boundaries, and streams the data phase to a writer. The
+/// data length is checked against the limit before its first byte is written.
+#[cfg(any(target_os = "linux", test))]
+struct ContainerReader {
+    transaction: u32,
+    limit: u64,
+    phase: ReadPhase,
+    head: Vec<u8>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl ContainerReader {
+    fn new(transaction: u32, limit: u64) -> Self {
+        Self { transaction, limit, phase: ReadPhase::Header, head: Vec::new() }
+    }
+
+    /// Takes the next chunk; `Some(status)` once the response is complete.
+    fn feed(&mut self, mut chunk: &[u8], output: &mut dyn Write) -> io::Result<Option<u16>> {
+        loop {
+            match self.phase {
+                ReadPhase::Header => {
+                    let take = (PTP_HEADER - self.head.len()).min(chunk.len());
+                    self.head.extend_from_slice(&chunk[..take]);
+                    chunk = &chunk[take..];
+                    if self.head.len() < PTP_HEADER {
+                        return Ok(None);
+                    }
+                    let length = u32::from_le_bytes(self.head[0..4].try_into().unwrap()) as usize;
+                    let kind = u16::from_le_bytes([self.head[4], self.head[5]]);
+                    let transaction = u32::from_le_bytes(self.head[8..12].try_into().unwrap());
+                    if length < PTP_HEADER || transaction != self.transaction {
+                        return Err(protocol());
+                    }
+                    match kind {
+                        PTP_DATA => {
+                            let payload = (length - PTP_HEADER) as u64;
+                            if payload > self.limit {
+                                return Err(protocol());
+                            }
+                            self.head.clear();
+                            self.phase = if payload == 0 { ReadPhase::Header } else { ReadPhase::Data(payload) };
+                        }
+                        PTP_RESPONSE if length <= PTP_RESPONSE_MAX => {
+                            self.phase = ReadPhase::Response(length);
+                        }
+                        _ => return Err(protocol()),
+                    }
+                }
+                ReadPhase::Data(left) => {
+                    if chunk.is_empty() {
+                        return Ok(None);
+                    }
+                    let take = usize::try_from(left).unwrap_or(usize::MAX).min(chunk.len());
+                    output.write_all(&chunk[..take])?;
+                    chunk = &chunk[take..];
+                    let left = left - take as u64;
+                    self.phase = if left == 0 { ReadPhase::Header } else { ReadPhase::Data(left) };
+                }
+                ReadPhase::Response(length) => {
+                    let take = (length - self.head.len()).min(chunk.len());
+                    // a response ends the transaction; bytes after it are not ours
+                    self.head.extend_from_slice(&chunk[..take]);
+                    if self.head.len() < length {
+                        return Ok(None);
+                    }
+                    return parse_ptp_response_status(&self.head).map(Some);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -261,10 +389,430 @@ impl Drop for UsbTransport {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use nusb::descriptors::TransferType;
+    use nusb::transfer::{
+        Buffer, Bulk, BulkOrInterrupt, Completion, ControlOut, ControlType, Direction,
+        EndpointDirection, In, Interrupt, Out, Recipient, TransferError,
+    };
+    use nusb::{Device, Endpoint, ErrorKind, Interface, MaybeFuture};
+
+    /// OM Digital and its Olympus predecessor.
+    const OM_VENDORS: [u16; 2] = [0x33a2, 0x07b4];
+    const READ_SIZE: usize = 1 << 20;
+    /// After a cancel, how long to wait for the cancelled transfers to return.
+    const DRAIN: Duration = Duration::from_secs(1);
+    const CLOSE: Duration = Duration::from_millis(500);
+    const EVENT_READS: usize = 2;
+    const OK: u16 = 0x2001;
+    const SESSION_ALREADY_OPEN: u16 = 0x201e;
+
+    fn from_nusb(error: nusb::Error) -> io::Error {
+        match error.kind() {
+            ErrorKind::PermissionDenied => usb_connect_error(
+                io::ErrorKind::PermissionDenied,
+                "usbPermission",
+                "usb camera access denied",
+            ),
+            // nusb maps Busy to io::ErrorKind::Other, so say it here.
+            ErrorKind::Busy => usb_connect_error(
+                io::ErrorKind::ResourceBusy,
+                "usbHeld",
+                "usb camera is in use by another program",
+            ),
+            ErrorKind::Disconnected => {
+                io::Error::new(io::ErrorKind::BrokenPipe, "usb camera disconnected")
+            }
+            ErrorKind::NotFound => io::Error::new(io::ErrorKind::NotFound, error),
+            _ => io::Error::other(error),
+        }
+    }
+
+    fn from_transfer(error: TransferError) -> io::Error {
+        match error {
+            TransferError::Disconnected => {
+                io::Error::new(io::ErrorKind::BrokenPipe, "usb camera disconnected")
+            }
+            other => io::Error::new(io::ErrorKind::BrokenPipe, other),
+        }
+    }
+
+    fn poisoned() -> io::Error {
+        io::Error::new(io::ErrorKind::BrokenPipe, "usb transport unusable")
+    }
+
+    /// The next completion on `endpoint`. On timeout the endpoint's transfers
+    /// are cancelled and given a bounded time to return, so nothing outlives
+    /// the call.
+    fn wait_one<T: BulkOrInterrupt, D: EndpointDirection>(
+        endpoint: &mut Endpoint<T, D>,
+        deadline: Instant,
+    ) -> io::Result<Completion> {
+        let wait = deadline.saturating_duration_since(Instant::now());
+        if let Some(completion) = endpoint.wait_next_complete(wait) {
+            return Ok(completion);
+        }
+        endpoint.cancel_all();
+        let end = Instant::now() + DRAIN;
+        while endpoint.pending() > 0 {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() || endpoint.wait_next_complete(left).is_none() {
+                break;
+            }
+        }
+        Err(io::ErrorKind::TimedOut.into())
+    }
+
+    enum Polled {
+        Event(PtpEvent),
+        Skipped,
+        Empty,
+    }
+
+    pub(in super::super) struct UsbTransport {
+        // Field order is drop order: endpoints, then the interface, then the device.
+        bulk_out: Endpoint<Bulk, Out>,
+        bulk_in: Endpoint<Bulk, In>,
+        events: Endpoint<Interrupt, In>,
+        interface: Interface,
+        _device: Device,
+        out_packet: usize,
+        read_size: usize,
+        in_buf: Option<Buffer>,
+        transaction: u32,
+        /// A transfer was abandoned or the data phase broke: the camera may be
+        /// mid-transaction, so every later call fails and Drop sends nothing.
+        poisoned: bool,
+    }
+
+    impl UsbTransport {
+        pub(in super::super) fn connect(deadline: Instant) -> io::Result<Self> {
+            let mut first = Self::open(deadline)?;
+            let error = match first.open_session(deadline) {
+                Ok(()) => return Ok(first),
+                Err(error) => error,
+            };
+            let hopeless = matches!(
+                error.kind(),
+                io::ErrorKind::NotFound
+                    | io::ErrorKind::PermissionDenied
+                    | io::ErrorKind::ResourceBusy
+                    | io::ErrorKind::InvalidInput
+            );
+            if hopeless || Instant::now() >= deadline {
+                return Err(error);
+            }
+            // A camera left mid-transfer answers nothing until the still-image
+            // class reset; try it once.
+            first.reset();
+            first.poisoned = true;
+            drop(first);
+            let mut second = Self::open(deadline)?;
+            second.open_session(deadline)?;
+            Ok(second)
+        }
+
+        fn open(deadline: Instant) -> io::Result<Self> {
+            if deadline <= Instant::now() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let mut found = None;
+            let mut om_present = false;
+            for info in nusb::list_devices().wait().map_err(from_nusb)? {
+                if !OM_VENDORS.contains(&info.vendor_id()) {
+                    continue;
+                }
+                om_present = true;
+                let ptp = info
+                    .interfaces()
+                    .find(|i| i.class() == 6 && i.subclass() == 1 && i.protocol() == 1)
+                    .map(|i| i.interface_number());
+                if let Some(number) = ptp {
+                    found = Some((info, number));
+                    break;
+                }
+            }
+            let Some((info, number)) = found else {
+                return Err(if om_present {
+                    usb_connect_error(
+                        io::ErrorKind::InvalidInput,
+                        "usbMode",
+                        "usb camera is not in tether mode",
+                    )
+                } else {
+                    io::Error::new(io::ErrorKind::NotFound, "no usb camera")
+                });
+            };
+            // No kernel driver binds still-image class, so none is detached; a
+            // failed claim is reported as it is.
+            let device = info.open().wait().map_err(from_nusb)?;
+            let interface = device.claim_interface(number).wait().map_err(from_nusb)?;
+
+            let (out, inn, int, alt) = {
+                let alt = interface
+                    .descriptors()
+                    .find(|d| d.class() == 6 && d.subclass() == 1 && d.protocol() == 1)
+                    .ok_or_else(protocol)?;
+                let (mut out, mut inn, mut int) = (None, None, None);
+                for ep in alt.endpoints() {
+                    match (ep.transfer_type(), ep.direction()) {
+                        (TransferType::Bulk, Direction::Out) => out = out.or(Some(ep.address())),
+                        (TransferType::Bulk, Direction::In) => inn = inn.or(Some(ep.address())),
+                        (TransferType::Interrupt, Direction::In) => int = int.or(Some(ep.address())),
+                        _ => {}
+                    }
+                }
+                (out, inn, int, alt.alternate_setting())
+            };
+            if alt != interface.get_alt_setting() {
+                interface.set_alt_setting(alt).wait().map_err(from_nusb)?;
+            }
+            let (Some(out), Some(inn), Some(int)) = (out, inn, int) else {
+                return Err(protocol());
+            };
+            let bulk_out = interface.endpoint::<Bulk, Out>(out).map_err(from_nusb)?;
+            let bulk_in = interface.endpoint::<Bulk, In>(inn).map_err(from_nusb)?;
+            let mut events = interface.endpoint::<Interrupt, In>(int).map_err(from_nusb)?;
+
+            let in_packet = bulk_in.max_packet_size();
+            let event_packet = events.max_packet_size();
+            if in_packet == 0 || event_packet == 0 || bulk_out.max_packet_size() == 0 {
+                return Err(protocol());
+            }
+            // The queued reads are the only event buffer: no thread, no ring.
+            let event_size = 64usize.div_ceil(event_packet) * event_packet;
+            for _ in 0..EVENT_READS {
+                let buffer = events.allocate(event_size);
+                events.submit(buffer);
+            }
+            Ok(Self {
+                out_packet: bulk_out.max_packet_size(),
+                read_size: READ_SIZE / in_packet * in_packet,
+                bulk_out,
+                bulk_in,
+                events,
+                interface,
+                _device: device,
+                in_buf: None,
+                transaction: 0,
+                poisoned: false,
+            })
+        }
+
+        fn open_session(&mut self, deadline: Instant) -> io::Result<()> {
+            let mut status = self.run(0x1002, &[1], 0, None, &mut io::sink(), 0, deadline)?;
+            if status == SESSION_ALREADY_OPEN {
+                let tx = self.next_transaction();
+                self.run(0x1003, &[], tx, None, &mut io::sink(), 0, deadline)?;
+                status = self.run(0x1002, &[1], 0, None, &mut io::sink(), 0, deadline)?;
+            }
+            if status != OK {
+                self.poisoned = true;
+                return Err(protocol());
+            }
+            self.transaction = 0;
+            Ok(())
+        }
+
+        fn reset(&mut self) {
+            let _ = self
+                .interface
+                .control_out(
+                    ControlOut {
+                        control_type: ControlType::Class,
+                        recipient: Recipient::Interface,
+                        request: 0x66,
+                        value: 0,
+                        index: u16::from(self.interface.interface_number()),
+                        data: &[],
+                    },
+                    Duration::from_secs(2),
+                )
+                .wait();
+            let _ = self.bulk_in.clear_halt().wait();
+            let _ = self.bulk_out.clear_halt().wait();
+        }
+
+        fn next_transaction(&mut self) -> u32 {
+            self.transaction = self.transaction.wrapping_add(1);
+            if self.transaction == 0 {
+                self.transaction = 1;
+            }
+            self.transaction
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn run(
+            &mut self,
+            code: u16,
+            params: &[u32],
+            transaction: u32,
+            outgoing: Option<&[u8]>,
+            output: &mut dyn Write,
+            limit: u64,
+            deadline: Instant,
+        ) -> io::Result<u16> {
+            if self.poisoned {
+                return Err(poisoned());
+            }
+            let result = self.transact(code, params, transaction, outgoing, output, limit, deadline);
+            if result.is_err() {
+                self.poisoned = true;
+            }
+            result
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn transact(
+            &mut self,
+            code: u16,
+            params: &[u32],
+            transaction: u32,
+            outgoing: Option<&[u8]>,
+            output: &mut dyn Write,
+            limit: u64,
+            deadline: Instant,
+        ) -> io::Result<u16> {
+            self.send(&encode_ptp_command(code, transaction, params)?, deadline)?;
+            if let Some(payload) = outgoing.filter(|bytes| !bytes.is_empty()) {
+                self.send(&encode_ptp_data(code, transaction, payload)?, deadline)?;
+            }
+            let mut reader = ContainerReader::new(transaction, limit);
+            loop {
+                let mut buffer = match self.in_buf.take() {
+                    Some(buffer) => buffer,
+                    None => self.bulk_in.allocate(self.read_size),
+                };
+                buffer.clear();
+                self.bulk_in.submit(buffer);
+                let completion = wait_one(&mut self.bulk_in, deadline)?;
+                completion.status.map_err(from_transfer)?;
+                // A zero-length read ends a data phase; there is nothing to parse.
+                let done = if completion.buffer.is_empty() {
+                    None
+                } else {
+                    reader.feed(&completion.buffer, output)?
+                };
+                self.in_buf = Some(completion.buffer);
+                if let Some(status) = done {
+                    return Ok(status);
+                }
+            }
+        }
+
+        fn send(&mut self, bytes: &[u8], deadline: Instant) -> io::Result<()> {
+            let mut buffer = Buffer::new(bytes.len());
+            buffer.extend_from_slice(bytes);
+            self.bulk_out.submit(buffer);
+            let completion = wait_one(&mut self.bulk_out, deadline)?;
+            completion.status.map_err(from_transfer)?;
+            if completion.actual_len != bytes.len() {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "usb write was cut short"));
+            }
+            if needs_zero_length_packet(bytes.len(), self.out_packet) {
+                self.bulk_out.submit(Buffer::new(0));
+                wait_one(&mut self.bulk_out, deadline)?.status.map_err(from_transfer)?;
+            }
+            Ok(())
+        }
+
+        pub(in super::super) fn exchange(
+            &mut self,
+            code: u16,
+            params: &[u32],
+            outgoing: Option<&[u8]>,
+            mut output: impl Write,
+            limit: u64,
+            deadline: Instant,
+        ) -> io::Result<u16> {
+            if self.poisoned {
+                return Err(poisoned());
+            }
+            if deadline <= Instant::now() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let transaction = self.next_transaction();
+            self.run(code, params, transaction, outgoing, &mut output, limit, deadline)
+        }
+
+        /// One wait on the event reads. A read that is not an event is put back.
+        fn poll_event(&mut self, wait: Duration) -> io::Result<Polled> {
+            let Some(completion) = self.events.wait_next_complete(wait) else {
+                return Ok(Polled::Empty);
+            };
+            let Completion { mut buffer, status, .. } = completion;
+            match status {
+                Ok(()) | Err(TransferError::Cancelled) => {
+                    let event = if status.is_ok() { parse_ptp_event(&buffer) } else { None };
+                    buffer.clear();
+                    self.events.submit(buffer);
+                    Ok(event.map_or(Polled::Skipped, Polled::Event))
+                }
+                Err(error) => {
+                    self.poisoned = true;
+                    Err(from_transfer(error))
+                }
+            }
+        }
+
+        pub(in super::super) fn try_event(&mut self) -> io::Result<Option<PtpEvent>> {
+            if self.poisoned {
+                return Err(poisoned());
+            }
+            loop {
+                match self.poll_event(Duration::ZERO)? {
+                    Polled::Event(event) => return Ok(Some(event)),
+                    Polled::Skipped => {}
+                    Polled::Empty => return Ok(None),
+                }
+            }
+        }
+
+        pub(in super::super) fn wait_event(
+            &mut self,
+            deadline: Instant,
+            idle_timeout: Duration,
+        ) -> io::Result<Option<PtpEvent>> {
+            if self.poisoned {
+                return Err(poisoned());
+            }
+            loop {
+                match self.poll_event(remaining(deadline, idle_timeout)?)? {
+                    Polled::Event(event) => return Ok(Some(event)),
+                    Polled::Skipped => {}
+                    Polled::Empty => return Err(io::ErrorKind::TimedOut.into()),
+                }
+            }
+        }
+    }
+
+    impl Drop for UsbTransport {
+        fn drop(&mut self) {
+            if !self.poisoned {
+                let transaction = self.next_transaction();
+                let _ = self.run(
+                    0x1003,
+                    &[],
+                    transaction,
+                    None,
+                    &mut io::sink(),
+                    0,
+                    Instant::now() + CLOSE,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) use linux::UsbTransport;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(super) struct UsbTransport;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl UsbTransport {
     pub(super) fn connect(_deadline: Instant) -> io::Result<Self> {
         Err(io::ErrorKind::Unsupported.into())
@@ -439,10 +987,141 @@ mod tests {
         assert_eq!(parse_connection(bad_guid).unwrap_err(), "settings");
 
         let usb = parse_connection(OmConnection::Usb);
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
             assert!(matches!(usb, Ok(ConnectionTarget::Usb)));
         } else {
             assert_eq!(usb.unwrap_err(), "unsupported");
         }
+    }
+
+    fn response(transaction: u32, status: u16) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend(12u32.to_le_bytes());
+        bytes.extend(3u16.to_le_bytes());
+        bytes.extend(status.to_le_bytes());
+        bytes.extend(transaction.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn data_phase_split_across_reads_is_streamed() {
+        let payload: Vec<u8> = (0..200u8).collect();
+        let mut stream = encode_ptp_data(0x9484, 5, &payload).unwrap();
+        stream.extend(response(5, 0x2001));
+        for size in [1, 5, 11, 12, 13, 64, 211, 1000] {
+            let mut reader = ContainerReader::new(5, 1000);
+            let mut out = Vec::new();
+            let mut status = None;
+            for chunk in stream.chunks(size) {
+                status = reader.feed(chunk, &mut out).unwrap();
+            }
+            assert_eq!(status, Some(0x2001), "chunk size {size}");
+            assert_eq!(out, payload, "chunk size {size}");
+        }
+    }
+
+    #[test]
+    fn response_alone_and_zero_length_reads() {
+        let mut reader = ContainerReader::new(9, 0);
+        let mut out = Vec::new();
+        assert_eq!(reader.feed(&[], &mut out).unwrap(), None);
+        assert_eq!(reader.feed(&response(9, 0x2019), &mut out).unwrap(), Some(0x2019));
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn empty_data_phase_then_response() {
+        let mut stream = encode_ptp_data(0x1001, 2, &[]).unwrap();
+        stream.extend(response(2, 0x2001));
+        let mut reader = ContainerReader::new(2, 0);
+        assert_eq!(reader.feed(&stream, &mut Vec::new()).unwrap(), Some(0x2001));
+    }
+
+    struct RefuseWrites;
+
+    impl Write for RefuseWrites {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            panic!("a refused data phase must not write");
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn oversized_data_phase_is_refused_before_any_write() {
+        // The header alone claims 101 payload bytes; the limit is 100.
+        let stream = encode_ptp_data(0x9484, 3, &[0; 101]).unwrap();
+        let mut reader = ContainerReader::new(3, 100);
+        let error = reader.feed(&stream[..12], &mut RefuseWrites).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        let mut at_limit = ContainerReader::new(3, 101);
+        let mut out = Vec::new();
+        at_limit.feed(&stream, &mut out).unwrap();
+        assert_eq!(out.len(), 101);
+    }
+
+    #[test]
+    fn wrong_transaction_or_container_is_a_protocol_error() {
+        let mut reader = ContainerReader::new(4, 10);
+        assert!(reader.feed(&response(5, 0x2001), &mut Vec::new()).is_err());
+        let data = encode_ptp_data(0x9484, 6, &[1, 2]).unwrap();
+        assert!(ContainerReader::new(4, 10).feed(&data, &mut Vec::new()).is_err());
+        let mut event = response(4, 0x2001);
+        event[4] = 4;
+        assert!(ContainerReader::new(4, 10).feed(&event, &mut Vec::new()).is_err());
+        let mut short = response(4, 0x2001);
+        short[0] = 8;
+        assert!(ContainerReader::new(4, 10).feed(&short, &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn output_failure_is_returned() {
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::StorageFull.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let data = encode_ptp_data(0x9484, 1, &[1, 2, 3]).unwrap();
+        let error = ContainerReader::new(1, 10).feed(&data, &mut Full).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+    }
+
+    #[test]
+    fn out_transfers_end_with_a_zero_length_packet_on_packet_multiples() {
+        assert!(needs_zero_length_packet(512, 512));
+        assert!(needs_zero_length_packet(1024, 512));
+        assert!(needs_zero_length_packet(64, 64));
+        assert!(!needs_zero_length_packet(28, 512));
+        assert!(!needs_zero_length_packet(513, 512));
+        assert!(!needs_zero_length_packet(0, 512));
+        assert!(!needs_zero_length_packet(512, 0));
+    }
+
+    #[test]
+    fn encodes_data_containers() {
+        assert_eq!(
+            encode_ptp_data(0x9407, 7, &[0xaa, 0xbb]).unwrap(),
+            vec![14, 0, 0, 0, 2, 0, 0x07, 0x94, 7, 0, 0, 0, 0xaa, 0xbb]
+        );
+    }
+
+    #[test]
+    fn connect_errors_carry_the_usb_code() {
+        use crate::om_capture::connect_error;
+        let mode = usb_connect_error(io::ErrorKind::InvalidInput, "usbMode", "mode");
+        let permission = usb_connect_error(io::ErrorKind::PermissionDenied, "usbPermission", "p");
+        let held = usb_connect_error(io::ErrorKind::ResourceBusy, "usbHeld", "h");
+        assert_eq!(connect_error(&mode), "usbMode");
+        assert_eq!(connect_error(&permission), "usbPermission");
+        assert_eq!(connect_error(&held), "usbHeld");
+        // a Wi-Fi permission error is not a USB one
+        assert_eq!(connect_error(&io::ErrorKind::PermissionDenied.into()), "connect");
+        assert_eq!(connect_error(&io::ErrorKind::NotFound.into()), "connect");
     }
 }

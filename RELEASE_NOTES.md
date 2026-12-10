@@ -10,6 +10,9 @@ Improvements
 - **Italian:** Choose Italiano in Preferences > General > Language.
 - **AI Denoise:** The DNG it writes is compressed without loss, so it takes
   about half the space it did, or less.
+- **Tethering:** The OM-1 Mark II now tethers over USB on Linux, with live
+  view, capture and camera settings. Set tether mode on the camera; the
+  Tethering guide covers the one-line permission rule for systems that need it.
 - **Tethering:** A Grid button over the live view draws a composition grid
   with edge rulers: thirds, golden ratio, 4 x 4, diagonals or a center cross.
   The choice is remembered.
