@@ -789,6 +789,8 @@ export default function App() {
   const [focusMode, setFocusMode] = useState(loadFocusMode);
   const [cullingExpanded, setCullingExpanded] = useState(false);
   const [findPanelExpanded, setFindPanelExpanded] = useState(true);
+  // bumped to close GridCulling's lightbox from outside
+  const [lightboxClose, setLightboxClose] = useState(0);
   // the Auto Cull review card between Culling and Find
   // (shown only with a plan; in focus mode it starts folded, so a plan that
   // appears does not open beside Find)
@@ -8789,6 +8791,10 @@ export default function App() {
       {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={(alt) => toggleLibraryPanel("cullCard", alt)} onChanges={applyCullChanges}
         onClose={() => {
           showPlan(null);
+          // back to the plain grid with Find open: the review is over
+          setLightboxClose((n) => n + 1);
+          if (focusMode) { setCullingExpanded(false); setCullCardExpanded(false); }
+          setFindPanelExpanded(true);
           window.setTimeout(() => document.querySelector<HTMLElement>(".culling-card .cull-go")?.focus(), 0);
         }} />}
       <FindPanel state={find} onChange={changeFindFromPanel} images={images} immichAvailable={!!immichBase}
@@ -8959,7 +8965,7 @@ export default function App() {
       onEdit={(i) => { setGrid(false); void openEntry(i); }} onMeta={(i, fields) => void setMeta(i.imgid, fields)}
       onTogglePick={(photo) => void togglePick([photo])}
       onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }}
-      onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} />}
+      onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} closeSignal={lightboxClose} />}
     {grid && cull.plan && <CullMenus />}
     {grid && cull.plan && <CullDialogs />}
     {grid && cull.plan && cull.compare !== null && <CullCompare group={cull.compare} photos={reviewList ?? shown} onChanges={applyCullChanges}

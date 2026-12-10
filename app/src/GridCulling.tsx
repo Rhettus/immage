@@ -31,7 +31,7 @@ import { starMeta } from "./starRating";
 const CULL_MEMORY_AHEAD = 3;
 const CULL_DISK_AHEAD = 12;
 
-export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null }: {
+export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null, closeSignal = 0 }: {
   images: ImageEntry[]; allImages: ImageEntry[]; selection: Set<number>; anchor: number | null;
   thumbnail: (id: number) => ImageBitmap | undefined;
   activeEditorId?: number;
@@ -49,6 +49,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   onShortcuts: () => void;
   // By set: the photos the lightbox walks from this one (its set, rejects included) and the Best frames
   // of the sets either side; `images` is then every photo, so a folded reject can open
+  // bumped by App to close the lightbox
+  closeSignal?: number;
   scope?: ((id: number) => LightboxScope<ImageEntry> | null) | null;
 }) {
   const zoomAnchor = useRef<{ix: number; iy: number; sx: number; sy: number} | null>(null);
@@ -72,6 +74,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const [detail, setDetail] = useState(false);
   const [cameraPreviews, setCameraPreviews] = useState(false);
   const [photo, setPhoto] = useState<number | null>(null);
+  // App bumps this to leave the lightbox for the grid (closing a cull review)
+  useEffect(() => { if (closeSignal) setPhoto(null); }, [closeSignal]);
   const [targets, setTargets] = useState<ImageEntry[]>([]);
   const [lists, setLists] = useState<string[][]>([]);
   const [known, setKnown] = useState<string[]>([]);

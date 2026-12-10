@@ -1454,7 +1454,8 @@ the library in the background while you review (and when you reopen a cull to
 undo it), pausing whenever you browse, so Apply and Undo normally only write
 and take seconds; "Getting photos ready" shows only if you press the button
 before that has finished, and then covers the photos still to do. The **×**
-in the card's title ends the review and removes the badges. The latest cull of
+in the card's title ends the review and removes the badges; the lightbox
+closes back to the grid and the Find card opens. The latest cull of
 a folder comes back the next time you show that folder in the grid with the
 Culling card open, so an applied cull can still be undone later, with your
 changes, history and reviewed sets as you left them. **Running Auto Cull again** on a folder you
