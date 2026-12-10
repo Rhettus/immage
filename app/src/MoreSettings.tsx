@@ -50,6 +50,10 @@ export function MoreSettings({ disabled, refresh = 0, run }: {
   const [settings, setSettings] = useState<Setting[]>();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState(false);
+  // a re-read is owed: the camera changed a setting, or a read found the
+  // camera busy with another (the Camera tiles read at the same moment)
+  const [stale, setStale] = useState(false);
+  const retries = useRef(0);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -59,13 +63,21 @@ export function MoreSettings({ disabled, refresh = 0, run }: {
     try {
       const result = await run(change);
       if (!alive.current) return;
+      retries.current = 0;
       setSettings(result);
       if (change) {
         const sent = result.find(s => typeof change.key === "object" && hex(s) === change.key.Other);
         if (!sent || sent.current.code !== change.code) setError(true);
       } else if (result.length === 0) setError(true);
-    } catch {
-      if (alive.current) setError(true);
+    } catch (e) {
+      if (!alive.current) return;
+      const busy = String(e instanceof Error ? e.message : e);
+      // try again shortly, a few times: live view may also be paused (the
+      // camera's menu), and its return asks for a read anyway
+      if (!change && (busy === "busy" || busy === t("app.library.omPreviewBusy"))) {
+        if (++retries.current <= 5) window.setTimeout(() => { if (alive.current) setStale(true); }, 1000);
+      }
+      else setError(true);
     } finally {
       if (alive.current) setWorking(false);
     }
@@ -81,8 +93,15 @@ export function MoreSettings({ disabled, refresh = 0, run }: {
   useEffect(() => {
     if (seenRefresh.current === refresh) return;
     seenRefresh.current = refresh;
-    if (open) void call(null);
-  }, [refresh, open, call]);
+    retries.current = 0;
+    if (open) setStale(true);
+  }, [refresh, open]);
+  // read once nothing else holds the camera
+  useEffect(() => {
+    if (!stale || !open || disabled || working) return;
+    setStale(false);
+    void call(null);
+  }, [stale, open, disabled, working, call]);
 
   const locked = disabled || working;
   const title = t("app.omMore.title");
