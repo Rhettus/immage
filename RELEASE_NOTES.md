@@ -3,6 +3,12 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.51.0
+
+Improvements
+
+- **Italian:** Choose Italiano in Preferences > General > Language.
+
 ## 0.50.0
 
 Improvements
