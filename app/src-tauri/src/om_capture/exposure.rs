@@ -185,6 +185,28 @@ fn find_vendor_iso(camera: &mut Camera) -> Option<u16> {
     found
 }
 
+/// Whether a property the camera reports as changed (event 0xC108) is one
+/// the exposure panel shows, standard or vendor twin, or the mode.
+pub(super) fn shown(code: u16) -> bool {
+    code == 0x500e
+        || code == VENDOR_SHUTTER
+        || VENDOR_ISO.contains(&code)
+        || matches!(*FOUND_ISO.lock().unwrap_or_else(|e| e.into_inner()), Some(Some(found)) if found == code)
+        || ALL.iter().any(|property| property.descriptor().0 == code)
+}
+
+const ALL: [OmExposureProperty; 9] = [
+    OmExposureProperty::Shutter,
+    OmExposureProperty::Aperture,
+    OmExposureProperty::Iso,
+    OmExposureProperty::WhiteBalance,
+    OmExposureProperty::HighRes,
+    OmExposureProperty::ExposureComp,
+    OmExposureProperty::FocusMode,
+    OmExposureProperty::DriveMode,
+    OmExposureProperty::Metering,
+];
+
 /// Reads a vendor descriptor whatever datatype the camera gives it.
 fn vendor_setting(camera: &mut Camera, code: u16) -> Option<(Vec<u8>, OmExposureValue)> {
     let data = camera.data(0x1014, &[u32::from(code)], 4096).ok()?;
@@ -540,6 +562,16 @@ mod tests {
         assert!(!iso_twin(&standard, &value(800, &[200, 400, 800, 1600])), "another value");
         assert!(!iso_twin(&standard, &value(1600, &[400, 800, 1600])), "a choice missing");
         assert!(!iso_twin(&value(1, &[1, 2]), &value(1, &[1, 2])), "too few to tell");
+    }
+
+    #[test]
+    fn shown_covers_the_panel_and_skips_live_view_properties() {
+        for code in [0x500d, 0xd01c, 0x500f, 0xd1c0, 0xd002, 0xd009, 0xd1b9, 0x500e] {
+            assert!(shown(code), "{code:04x}");
+        }
+        for code in [0xd121, 0xd122, 0xd084, 0xd06d] {
+            assert!(!shown(code), "{code:04x}");
+        }
     }
 
     fn u16_enum_descriptor(code: u16, datatype: u16, current: u16, choices: &[u16]) -> Vec<u8> {

@@ -577,7 +577,11 @@ and read them back. If the app dies or the link drops in between, the next start
 restores first, and `om_preview_recovery_pending` / `discard_om_preview_recovery` let the page show
 and clear a record the user has already resolved on the camera. The page receives status changes
 on a `Channel<PreviewStatus>` (`starting`, `live`, `stalled`, `stopping`, `ended`, `failed`,
-`recovery`) and fetches a frame with `om_preview_frame(id, sequence)`; it stops with
+`recovery`) and fetches a frame with `om_preview_frame(id, sequence)`. `PreviewStatus.settings`
+counts the camera's property-changed events (0xC108) for a property the exposure panel shows
+(`exposure::shown`); when it changes, OmPreview waits 400 ms for the burst to settle and, once no
+camera action, control or capture is under way, bumps CameraControls' `refresh` to read the
+settings again. It stops with
 `stop_om_preview`. Focus, magnify, autofocus and manual focus drive go through `control_om_preview`
 (`controls.rs`).
 

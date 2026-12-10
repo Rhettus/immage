@@ -1779,6 +1779,7 @@ export type PreviewKinds = {
 export type PreviewStatus = {
 	status: string,
 	sequence: number,
+	settings: number,
 };
 
 export type PrintProfile = {

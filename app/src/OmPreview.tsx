@@ -155,6 +155,20 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   const [stopping, setStopping] = useState(false);
   const [tick, setTick] = useState(0);
   const [exposureRefresh, setExposureRefresh] = useState(0);
+  // the camera reported a setting change (set on the body, or one it made
+  // itself after another write): read the settings again once it settles
+  // and nothing else holds the camera
+  const settingsTimer = useRef<number | null>(null);
+  const settingsWanted = useRef(false);
+  const [settingsNudge, setSettingsNudge] = useState(0);
+  const settingsChanged = () => {
+    if (settingsTimer.current !== null) window.clearTimeout(settingsTimer.current);
+    settingsTimer.current = window.setTimeout(() => {
+      settingsTimer.current = null;
+      settingsWanted.current = true;
+      setSettingsNudge(n => n + 1);
+    }, 400);
+  };
   const runAbort = useRef<AbortController | null>(null);
   const [id, setId] = useState<number | null>(null);
   const [status, setStatus] = useState("ended");
@@ -177,6 +191,11 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   const crop = editingCrop || sessionCrop === undefined ? localCrop : sessionCrop;
   const [captureError, setCaptureError] = useState("");
   const [preparingCapture, setPreparingCapture] = useState(false);
+  useEffect(() => {
+    if (!settingsWanted.current || action !== null || controlling || preparingCapture) return;
+    settingsWanted.current = false;
+    setExposureRefresh(n => n + 1);
+  }, [settingsNudge, action, controlling, preparingCapture]);
   const [reviewFilename, setReviewFilename] = useState<string>();
   const [lastFilename, setLastFilename] = useState<string>();
   const dismissReview = useCallback(() => setReviewFilename(undefined), []);
@@ -203,6 +222,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     return () => {
       mounted.current = false;
       runAbort.current?.abort();
+      if (settingsTimer.current !== null) window.clearTimeout(settingsTimer.current);
       channelToken.current++;
       if (session.current !== null) void commands.cameraPreviewStop(session.current).catch(console.warn);
       if (url.current) URL.revokeObjectURL(url.current);
@@ -237,6 +257,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     const token = ++channelToken.current;
     let previewId: number | null = null;
     let latestSequence = 0;
+    let latestSettings: number | null = null;
     let fetchedSequence = 0;
     let frameInFlight = false;
     let failures = 0;
@@ -291,6 +312,8 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         clearImage();
         return;
       }
+      if (latestSettings !== null && next.settings !== latestSettings) settingsChanged();
+      latestSettings = next.settings;
       if (next.sequence !== latestSequence && next.status !== "stopping") {
         latestSequence = next.sequence;
         void fetchFrames();

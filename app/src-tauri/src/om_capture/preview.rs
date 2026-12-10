@@ -74,6 +74,8 @@ struct Preview {
     status: &'static str,
     sequence: u32,
     jpeg: Option<Arc<[u8]>>,
+    // bumped when the camera reports a change to a setting the page shows
+    settings: u32,
     channel: Option<tauri::ipc::Channel<PreviewStatus>>,
     command: Option<SessionCommand>,
     controlling: bool,
@@ -88,6 +90,7 @@ static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
     status: "ended",
     sequence: 0,
     jpeg: None,
+    settings: 0,
     channel: None,
     command: None,
     controlling: false,
@@ -246,6 +249,7 @@ fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
                 PreviewStatus {
                     status: state.status,
                     sequence: state.sequence,
+                    settings: state.settings,
                 },
             )
         })
@@ -260,6 +264,29 @@ fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
 
 fn event(camera: &mut Camera) -> io::Result<Option<PtpEvent>> {
     camera.try_event()
+}
+
+/// Tells the page that a setting it shows changed on the camera, set on
+/// the body or changed by the camera after another write (High Res Shot
+/// narrows the drive modes), so it reads the settings again.
+fn settings_changed() {
+    let notification = {
+        let mut state = PREVIEW.lock().unwrap();
+        state.settings = state.settings.wrapping_add(1);
+        state.channel.clone().map(|channel| {
+            (
+                channel,
+                PreviewStatus {
+                    status: state.status,
+                    sequence: state.sequence,
+                    settings: state.settings,
+                },
+            )
+        })
+    };
+    if let Some((channel, payload)) = notification {
+        let _ = channel.send(payload);
+    }
 }
 
 fn run_session_command(
@@ -388,7 +415,11 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
             }
             false
         };
-        event(camera)?;
+        if let Some(PtpEvent { code: 0xc108, param1 }) = event(camera)? {
+            if u16::try_from(param1).is_ok_and(super::exposure::shown) {
+                settings_changed();
+            }
+        }
         let target = if got_frame {
             FRAME_INTERVAL
         } else {
@@ -680,6 +711,7 @@ pub(crate) async fn start_om_preview(
                     PreviewStatus {
                         status,
                         sequence: state.sequence,
+                        settings: state.settings,
                     },
                 )
             });
@@ -800,6 +832,7 @@ pub(crate) fn stop_om_preview(id: u32) {
 pub(crate) struct PreviewStatus {
     status: &'static str,
     sequence: u32,
+    settings: u32,
 }
 
 pub(crate) async fn om_preview_frame(id: u32, sequence: u32) -> crate::bindings::Frame {
