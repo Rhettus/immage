@@ -398,6 +398,7 @@ mod linux {
         EndpointDirection, In, Interrupt, Out, Recipient, TransferError,
     };
     use nusb::{Device, Endpoint, ErrorKind, Interface, MaybeFuture};
+    use std::collections::VecDeque;
 
     /// OM Digital and its Olympus predecessor.
     const OM_VENDORS: [u16; 2] = [0x33a2, 0x07b4];
@@ -405,7 +406,13 @@ mod linux {
     /// After a cancel, how long to wait for the cancelled transfers to return.
     const DRAIN: Duration = Duration::from_secs(1);
     const CLOSE: Duration = Duration::from_millis(500);
-    const EVENT_READS: usize = 2;
+    /// The camera stops answering bulk transfers when its interrupt events
+    /// back up, so keep several reads queued and reap them during every wait.
+    const EVENT_READS: usize = 8;
+    /// Events held for the caller; macOS keeps the same 64.
+    const EVENT_QUEUE: usize = 64;
+    /// Longest a bulk wait blocks before the event reads are reaped.
+    const SLICE: Duration = Duration::from_millis(10);
     const OK: u16 = 0x2001;
     const SESSION_ALREADY_OPEN: u16 = 0x201e;
 
@@ -443,16 +450,84 @@ mod linux {
         io::Error::new(io::ErrorKind::BrokenPipe, "usb transport unusable")
     }
 
-    /// The next completion on `endpoint`. On timeout the endpoint's transfers
-    /// are cancelled and given a bounded time to return, so nothing outlives
-    /// the call.
+    /// Events reaped but not yet handed out; the oldest is dropped when full.
+    struct EventQueue {
+        events: VecDeque<PtpEvent>,
+        cap: usize,
+    }
+
+    impl EventQueue {
+        fn new(cap: usize) -> Self {
+            Self { events: VecDeque::new(), cap }
+        }
+
+        fn push(&mut self, event: PtpEvent) {
+            if self.events.len() >= self.cap {
+                self.events.pop_front();
+            }
+            self.events.push_back(event);
+        }
+
+        fn pop(&mut self) -> Option<PtpEvent> {
+            self.events.pop_front()
+        }
+    }
+
+    /// The interrupt endpoint with its reaped events.
+    struct EventPipe {
+        endpoint: Endpoint<Interrupt, In>,
+        queue: EventQueue,
+    }
+
+    impl EventPipe {
+        /// One wait on the event reads. A read that is not an event is put back.
+        fn poll(&mut self, wait: Duration) -> io::Result<Polled> {
+            let Some(completion) = self.endpoint.wait_next_complete(wait) else {
+                return Ok(Polled::Empty);
+            };
+            let Completion { mut buffer, status, .. } = completion;
+            match status {
+                Ok(()) | Err(TransferError::Cancelled) => {
+                    let event = if status.is_ok() { parse_ptp_event(&buffer) } else { None };
+                    buffer.clear();
+                    self.endpoint.submit(buffer);
+                    Ok(event.map_or(Polled::Skipped, Polled::Event))
+                }
+                Err(error) => Err(from_transfer(error)),
+            }
+        }
+
+        /// Moves every completed event read into the queue and resubmits it.
+        fn reap(&mut self) -> io::Result<()> {
+            loop {
+                match self.poll(Duration::ZERO)? {
+                    Polled::Event(event) => self.queue.push(event),
+                    Polled::Skipped => {}
+                    Polled::Empty => return Ok(()),
+                }
+            }
+        }
+    }
+
+    /// The next completion on `endpoint`, reaping `events` between short
+    /// slices so the camera's events never back up behind a long transfer. On
+    /// timeout the endpoint's transfers are cancelled and given a bounded time
+    /// to return, so nothing outlives the call.
     fn wait_one<T: BulkOrInterrupt, D: EndpointDirection>(
         endpoint: &mut Endpoint<T, D>,
+        events: &mut EventPipe,
         deadline: Instant,
     ) -> io::Result<Completion> {
-        let wait = deadline.saturating_duration_since(Instant::now());
-        if let Some(completion) = endpoint.wait_next_complete(wait) {
-            return Ok(completion);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let slice = left.min(SLICE);
+            if let Some(completion) = endpoint.wait_next_complete(slice) {
+                return Ok(completion);
+            }
+            events.reap()?;
+            if slice == left {
+                break;
+            }
         }
         endpoint.cancel_all();
         let end = Instant::now() + DRAIN;
@@ -475,7 +550,7 @@ mod linux {
         // Field order is drop order: endpoints, then the interface, then the device.
         bulk_out: Endpoint<Bulk, Out>,
         bulk_in: Endpoint<Bulk, In>,
-        events: Endpoint<Interrupt, In>,
+        events: EventPipe,
         interface: Interface,
         _device: Device,
         out_packet: usize,
@@ -490,7 +565,10 @@ mod linux {
     impl UsbTransport {
         pub(in super::super) fn connect(deadline: Instant) -> io::Result<Self> {
             let mut first = Self::open(deadline)?;
-            let error = match first.open_session(deadline) {
+            // Leave time for the reset retry: a camera that is wedged would
+            // otherwise spend the whole deadline on this attempt.
+            let first_deadline = deadline.min(Instant::now() + Duration::from_secs(3));
+            let error = match first.open_session(first_deadline) {
                 Ok(()) => return Ok(first),
                 Err(error) => error,
             };
@@ -574,19 +652,20 @@ mod linux {
             };
             let bulk_out = interface.endpoint::<Bulk, Out>(out).map_err(from_nusb)?;
             let bulk_in = interface.endpoint::<Bulk, In>(inn).map_err(from_nusb)?;
-            let mut events = interface.endpoint::<Interrupt, In>(int).map_err(from_nusb)?;
+            let mut endpoint = interface.endpoint::<Interrupt, In>(int).map_err(from_nusb)?;
 
             let in_packet = bulk_in.max_packet_size();
-            let event_packet = events.max_packet_size();
+            let event_packet = endpoint.max_packet_size();
             if in_packet == 0 || event_packet == 0 || bulk_out.max_packet_size() == 0 {
                 return Err(protocol());
             }
-            // The queued reads are the only event buffer: no thread, no ring.
+            // No event thread: these reads are reaped during every wait (wait_one).
             let event_size = 64usize.div_ceil(event_packet) * event_packet;
             for _ in 0..EVENT_READS {
-                let buffer = events.allocate(event_size);
-                events.submit(buffer);
+                let buffer = endpoint.allocate(event_size);
+                endpoint.submit(buffer);
             }
+            let events = EventPipe { endpoint, queue: EventQueue::new(EVENT_QUEUE) };
             Ok(Self {
                 out_packet: bulk_out.max_packet_size(),
                 read_size: READ_SIZE / in_packet * in_packet,
@@ -687,7 +766,7 @@ mod linux {
                 };
                 buffer.clear();
                 self.bulk_in.submit(buffer);
-                let completion = wait_one(&mut self.bulk_in, deadline)?;
+                let completion = wait_one(&mut self.bulk_in, &mut self.events, deadline)?;
                 completion.status.map_err(from_transfer)?;
                 // A zero-length read ends a data phase; there is nothing to parse.
                 let done = if completion.buffer.is_empty() {
@@ -697,6 +776,7 @@ mod linux {
                 };
                 self.in_buf = Some(completion.buffer);
                 if let Some(status) = done {
+                    self.events.reap()?;
                     return Ok(status);
                 }
             }
@@ -706,14 +786,16 @@ mod linux {
             let mut buffer = Buffer::new(bytes.len());
             buffer.extend_from_slice(bytes);
             self.bulk_out.submit(buffer);
-            let completion = wait_one(&mut self.bulk_out, deadline)?;
+            let completion = wait_one(&mut self.bulk_out, &mut self.events, deadline)?;
             completion.status.map_err(from_transfer)?;
             if completion.actual_len != bytes.len() {
                 return Err(io::Error::new(io::ErrorKind::BrokenPipe, "usb write was cut short"));
             }
             if needs_zero_length_packet(bytes.len(), self.out_packet) {
                 self.bulk_out.submit(Buffer::new(0));
-                wait_one(&mut self.bulk_out, deadline)?.status.map_err(from_transfer)?;
+                wait_one(&mut self.bulk_out, &mut self.events, deadline)?
+                    .status
+                    .map_err(from_transfer)?;
             }
             Ok(())
         }
@@ -737,37 +819,18 @@ mod linux {
             self.run(code, params, transaction, outgoing, &mut output, limit, deadline)
         }
 
-        /// One wait on the event reads. A read that is not an event is put back.
-        fn poll_event(&mut self, wait: Duration) -> io::Result<Polled> {
-            let Some(completion) = self.events.wait_next_complete(wait) else {
-                return Ok(Polled::Empty);
-            };
-            let Completion { mut buffer, status, .. } = completion;
-            match status {
-                Ok(()) | Err(TransferError::Cancelled) => {
-                    let event = if status.is_ok() { parse_ptp_event(&buffer) } else { None };
-                    buffer.clear();
-                    self.events.submit(buffer);
-                    Ok(event.map_or(Polled::Skipped, Polled::Event))
-                }
-                Err(error) => {
-                    self.poisoned = true;
-                    Err(from_transfer(error))
-                }
-            }
-        }
-
         pub(in super::super) fn try_event(&mut self) -> io::Result<Option<PtpEvent>> {
             if self.poisoned {
                 return Err(poisoned());
             }
-            loop {
-                match self.poll_event(Duration::ZERO)? {
-                    Polled::Event(event) => return Ok(Some(event)),
-                    Polled::Skipped => {}
-                    Polled::Empty => return Ok(None),
-                }
+            if let Some(event) = self.events.queue.pop() {
+                return Ok(Some(event));
             }
+            if let Err(error) = self.events.reap() {
+                self.poisoned = true;
+                return Err(error);
+            }
+            Ok(self.events.queue.pop())
         }
 
         pub(in super::super) fn wait_event(
@@ -778,13 +841,51 @@ mod linux {
             if self.poisoned {
                 return Err(poisoned());
             }
+            if let Some(event) = self.events.queue.pop() {
+                return Ok(Some(event));
+            }
             loop {
-                match self.poll_event(remaining(deadline, idle_timeout)?)? {
-                    Polled::Event(event) => return Ok(Some(event)),
+                let polled = match self.events.poll(remaining(deadline, idle_timeout)?) {
+                    Ok(polled) => polled,
+                    Err(error) => {
+                        self.poisoned = true;
+                        return Err(error);
+                    }
+                };
+                match polled {
+                    Polled::Event(event) => {
+                        // Later completions wait in the queue for the next call.
+                        if let Err(error) = self.events.reap() {
+                            self.poisoned = true;
+                            return Err(error);
+                        }
+                        return Ok(Some(event));
+                    }
                     Polled::Skipped => {}
                     Polled::Empty => return Err(io::ErrorKind::TimedOut.into()),
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod queue_tests {
+        use super::*;
+
+        fn event(param1: u32) -> PtpEvent {
+            PtpEvent { code: 0xc108, param1 }
+        }
+
+        #[test]
+        fn queue_keeps_order_and_drops_the_oldest_when_full() {
+            let mut queue = EventQueue::new(3);
+            for n in 1..=5 {
+                queue.push(event(n));
+            }
+            assert_eq!(queue.pop(), Some(event(3)));
+            assert_eq!(queue.pop(), Some(event(4)));
+            assert_eq!(queue.pop(), Some(event(5)));
+            assert_eq!(queue.pop(), None);
         }
     }
 
