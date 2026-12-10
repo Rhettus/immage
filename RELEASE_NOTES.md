@@ -58,6 +58,9 @@ Bug fixes
   Lensfun has no profile for the lens on your camera (a lens it knows only
   for other mounts), the Lens picker says so instead of naming the lens as
   if it matched. Thanks to @cjoliprsf (#116).
+- In Advanced mode, B&W's Color calibration and Detail's Diffuse or sharpen
+  cards can now be deleted again after being deleted and added back (the same
+  fix applies to mask cards). Thanks to @J-GMann (#112).
 
 ## 0.50.1
 
