@@ -732,6 +732,13 @@ try {
     });
     await writeFile(settings, JSON.stringify({ ...JSON.parse(existing), 'immage.tour.done': '1' }, null, 2));
   }
+  if (selectedCases.includes('italian-screens')) {
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({
+      'immage.language': 'it', 'immage.tour.done': '1',
+    }));
+  }
   if (selectedCases.includes('metadata-labels')) {
     if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('The metadata-labels case requires a JPEG fixture.');
     execFileSync('exiftool', ['-overwrite_original', '-FocalLength=25',

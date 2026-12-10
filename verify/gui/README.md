@@ -97,6 +97,15 @@ the isolated profile in French. It opens Metadata and checks that the French
 35 mm equivalent focal length label wraps and the value has at least as much
 column space as the label.
 
+## Italian screens case
+
+Run `--case startup,italian-screens` with any fixture. The runner starts the
+isolated profile in Italian. The case checks the document language and menu
+titles, then saves a screenshot of the editor, each menu, the Crop, Masks,
+Heal, Presets and Print tools, the Export dialog, every Preferences tab and the
+Library. For each it records English interface text still on screen and labels
+cut off by their box, for review.
+
 ## Video playback case
 
 Run `--case library-video` with approval and `ffmpeg` available. The runner
