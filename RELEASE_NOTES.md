@@ -22,8 +22,9 @@ Improvements
   and a draggable split line, to line up a framing or a repeat shot.
 - **Tethering:** A More settings section under the Camera tiles lists
   further camera settings (bracketing, focus, image, white balance and
-  flash), each with the values the camera offers. Values show as the camera's
-  own numbers for now.
+  flash), each with the values the camera offers. Most values are named (On and
+  Off, bracketing frames and steps, aspect ratios, flash power and so on); a
+  few still show the camera's own numbers.
 
 Bug fixes
 

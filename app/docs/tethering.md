@@ -31,8 +31,9 @@ The **Tethering** panel has these parts, from top to bottom:
   grid of tiles with icons. Click a tile to choose a value. Below the grid,
   **More settings** opens a list of further camera settings in five groups:
   drive and bracketing, focus, image, white balance and flash. Each has a menu
-  of the values the camera offers. For now the values are shown as the camera's
-  own numbers, not names. **Image quality** is shown but cannot be changed,
+  of the values the camera offers. Most values are shown by name (On and Off, bracketing
+  frames and steps, aspect ratios, flash power and so on); a few still show the
+  camera's own numbers. **Image quality** is shown but cannot be changed,
   because tethering needs a quality that includes RAW. The live view
   controls are grouped under **Live view**.
 - At the bottom, **Start live view** (or **Stop live view**), with a large

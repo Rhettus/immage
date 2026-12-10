@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Setting, SettingChange } from "./bindings";
 import { Chevron, Collapse } from "./Collapse";
-import { formatNumber, t } from "./i18n";
+import { t } from "./i18n";
+import { moreLabel } from "./omMoreValues";
 
 // The groups and names of the camera's further vendor properties, by hex code.
 // The Rust list `MORE` in src-tauri/src/om_capture/more.rs is the write guard
@@ -37,8 +38,6 @@ const groups: { key: string; codes: [string, string][] }[] = [
 const hex = (setting: Setting) => (typeof setting.key === "object" ? setting.key.Other : "");
 
 // the camera's own number: the signed form when the driver gave one
-const shown = (value: { code: string; text: string | null }) =>
-  value.text ?? formatNumber(Number(value.code), { useGrouping: false });
 
 export function MoreSettings({ disabled, refresh = 0, run }: {
   disabled: boolean;
@@ -133,7 +132,7 @@ export function MoreSettings({ disabled, refresh = 0, run }: {
                 <select aria-label={label} value={setting.current.code}
                   disabled={!setting.writable}
                   onChange={event => void call({ key: { Other: code }, code: event.target.value })}>
-                  {values.map(value => <option key={value.code} value={value.code}>{shown(value)}</option>)}
+                  {values.map(value => <option key={value.code} value={value.code}>{moreLabel(code, value)}</option>)}
                 </select>
               </label>;
             })}

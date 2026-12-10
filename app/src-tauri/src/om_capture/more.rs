@@ -2,13 +2,16 @@
 // Copyright (C) 2026 the Immage authors
 
 //! "More settings": a curated set of further OM vendor properties, shown with
-//! the camera's own raw values. The page's `MoreSettings.tsx` holds the names
-//! and groups for these same codes; keep the two lists in step. This list is
-//! also the write guard: nothing outside it is ever written.
+//! the camera's own raw values (the page names the ones it knows). The page's
+//! `MoreSettings.tsx` holds the names and groups for these same codes; keep
+//! the two lists in step. This list is also the write guard: nothing outside
+//! it is ever written.
 
 use super::{parse_connection, preview, supported_model, Camera, CameraUse, OmConnection};
 use crate::camera::types::{Setting, SettingKey, SettingValue};
+use std::collections::HashMap;
 use std::io;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Every property More settings reads, and the only ones it may write.
@@ -130,6 +133,33 @@ fn read_one(camera: &mut Camera, code: u16) -> Option<(Parsed, Setting)> {
     Some((parsed, setting))
 }
 
+/// What each code last logged, so a choice list is traced once and again only
+/// when it changes. Locked only to compare and update, never across I/O.
+static SEEN: Mutex<Option<HashMap<u16, (u32, Vec<u32>)>>> = Mutex::new(None);
+
+/// The trace line for one property's current value and choices, in the camera's order.
+fn choices_line(code: u16, parsed: &Parsed, writable: bool) -> String {
+    let list: Vec<String> = parsed.choices.iter().map(u32::to_string).collect();
+    format!(
+        "[more] {code:04x}: current {}, {}, choices {}",
+        parsed.current,
+        if writable { "writable" } else { "read-only" },
+        list.join(" ")
+    )
+}
+
+/// Traces `code`'s choices unless this exact (current, choices) was traced last.
+fn note_choices(code: u16, parsed: &Parsed, writable: bool) {
+    let key = (parsed.current, parsed.choices.clone());
+    let fresh = {
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        seen.get_or_insert_with(HashMap::new).insert(code, key.clone()) != Some(key)
+    };
+    if fresh {
+        super::trace::note(&choices_line(code, parsed, writable));
+    }
+}
+
 pub(super) fn run_more(camera: &mut Camera, change: Option<(u16, u32)>) -> Vec<Setting> {
     if let Some((code, wanted)) = change {
         let outcome = if !may_write(code) {
@@ -153,7 +183,12 @@ pub(super) fn run_more(camera: &mut Camera, change: Option<(u16, u32)>) -> Vec<S
     let mut skipped = Vec::new();
     for &code in MORE {
         match read_one(camera, code) {
-            Some((_, setting)) => settings.push(setting),
+            Some((parsed, setting)) => {
+                if change.is_none() {
+                    note_choices(code, &parsed, setting.writable);
+                }
+                settings.push(setting);
+            }
             None => skipped.push(format!("{code:04x}")),
         }
     }
@@ -215,6 +250,13 @@ mod tests {
             form.extend(&v.to_le_bytes()[..width]);
         }
         form
+    }
+
+    #[test]
+    fn choice_lines_keep_the_cameras_order() {
+        let parsed = Parsed { width: 4, signed: false, current: 1, choices: vec![1, 3, 2], writable: true };
+        assert_eq!(choices_line(0xd0ad, &parsed, true), "[more] d0ad: current 1, writable, choices 1 3 2");
+        assert_eq!(choices_line(0xd0ad, &parsed, false), "[more] d0ad: current 1, read-only, choices 1 3 2");
     }
 
     #[test]
