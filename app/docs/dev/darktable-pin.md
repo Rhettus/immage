@@ -209,6 +209,16 @@ These break silently, and are the reason this page has a checklist:
   `ImageFactory::open(path)` reading a photo in exif.cc, or a new
   `TIFFOpen` without `m`, maps the file again. The `fixes` check "a
   dropped share's photo" fails then.
+- **A module is missing on Windows only.** A function the patch adds to
+  a module for the engine to find with `g_module_symbol` (spektrafilm's
+  `immage_spektra_*`, used by `engine/film.c`) must be exported inside
+  `#pragma GCC visibility push(default)`, as `src/iop/iop_api.h` exports
+  the module API, never with `G_MODULE_EXPORT`. On Windows that is a
+  `dllexport`, and one of them stops MinGW exporting the rest of the DLL,
+  so darktable finds no `dt_module_dt_version` and skips the module
+  without a word. Every photo then fails to open with "module '...' not in
+  the pipe" (#125). `app/scripts/bundle_engine_windows.sh` now fails the
+  Windows build when a module exports no `dt_module_dt_version`.
 - **Old edits load differently.** A newer darktable reads older params
   through each module's `legacy_params()`, so this direction is usually
   safe. Check migrations and compare with target upstream; investigate old/new

@@ -3,7 +3,7 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
-## 0.50.0
+## 0.50.1
 
 Improvements
 
@@ -55,6 +55,9 @@ Performance
 
 Bug fixes
 
+- On Windows, photos open for editing again. In 0.50.0 every photo failed
+  with "module 'spektrafilm' not in the pipe", showed a low-resolution
+  preview and ignored sliders and zoom (#125).
 - Immage no longer crashes when zooming or editing a photo with Lens
   Corrections and a masked module such as Sharpen.
 - The Linux ARM64 AppImage starts again.

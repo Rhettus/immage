@@ -7,7 +7,7 @@ can then be edited with darktable’s modules.
 ## Compatibility
 
 **If you already edit in a stable darktable, try Immage on test images
-first.** Immage 0.50.0 uses darktable development revision `b06f8befde`,
+first.** Immage 0.50.1 uses darktable development revision `b06f8befde`,
 from the 5.7 development cycle leading to darktable 5.8. Its modules can
 be newer than yours. Once Immage saves an edit, the photo's XMP sidecar may hold module
 versions that a stable darktable cannot read: it then warns of a version
