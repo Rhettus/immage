@@ -89,7 +89,7 @@ Two things can get in the way:
 When **Connection** is set to **Wi-Fi**, manage camera pairing under the **OM
 SYSTEM** card in **Preferences → Tethering**:
 
-- **Pair over USB (macOS):** Connect the OM-1 Mark II over USB in **PC Remote
+- **Pair over USB (macOS and Linux):** Connect the OM-1 Mark II over USB in **PC Remote
   (RAW/Control)** mode and click **Check USB camera** to read its four Wi-Fi
   pairing slots without OM Capture. Pick a computer name (up to 15 bytes) and
   pair into an empty slot, or replace or clear an existing slot with
@@ -97,7 +97,7 @@ SYSTEM** card in **Preferences → Tethering**:
   the paired computer name and PTP/IP GUID automatically. Unplug USB, switch the
   camera to **Wi-Fi Connection → PC Connection**, select that slot on the
   camera, and enter the camera’s local IPv4 address.
-- **Manual pairing (Linux, Windows, or existing pairings):** Enter the camera’s
+- **Manual pairing (Windows, or existing pairings):** Enter the camera’s
   local IPv4 address, the exact paired computer name, and the full 16-byte
   PTP/IP GUID as 32 hexadecimal digits.
 

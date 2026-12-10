@@ -744,7 +744,7 @@ Mark II:
   (supported on macOS and Linux). With **USB** selected, connect the
   camera over USB with **USB Mode** set to **PC Remote** (**PC Remote
   (RAW/Control)** / Tether); no Wi-Fi pairing is needed.
-- **Pair over USB (macOS):** When setting up Wi-Fi, connect the camera over USB
+- **Pair over USB (macOS and Linux):** When setting up Wi-Fi, connect the camera over USB
   in **PC Remote (RAW/Control)** mode to check its four Wi-Fi pairing slots
   without needing OM Capture. Pick a computer name (up to 15 bytes) and pair
   into an empty slot, or replace or clear an existing slot with confirmation.
@@ -752,7 +752,7 @@ Mark II:
   computer name and PTP/IP GUID automatically; unplug USB, switch the camera to
   Wi-Fi PC Connection, select that slot, enter the camera’s local IPv4 address,
   and click **Save pairing** (or **Use for this session**).
-- **Manual entry (Linux, Windows, or existing pairings):** For Wi-Fi, enter the
+- **Manual entry (Windows, or existing pairings):** For Wi-Fi, enter the
   camera’s local IPv4 address, paired computer name, and PTP/IP GUID here.
   **Save pairing** stores them in the system keychain, **Use for this session**
   applies the entered values until Immage quits, and **Forget pairing** clears

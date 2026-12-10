@@ -3,7 +3,7 @@
 
 #[cfg(target_os = "macos")]
 const USB_TIMEOUT_MS: u32 = 8_000;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const MAX_SLOT_PAYLOAD: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, specta::Type)]
@@ -30,7 +30,7 @@ pub(crate) struct OmUsbPairResult {
 }
 
 /// Validates a PC display name for OM-1 Mark II USB pairing (1..=15 UTF-8 bytes, no NUL).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(crate) fn validate_pc_name(name: &str) -> Result<&str, &'static str> {
     if name.is_empty() || name.contains('\0') || name.len() > 15 {
         return Err("settings");
@@ -39,7 +39,7 @@ pub(crate) fn validate_pc_name(name: &str) -> Result<&str, &'static str> {
 }
 
 /// Validates a 1-based UI slot (`1..=4`) and returns its 0-based PTP parameter (`0..=3`).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(crate) fn validate_slot(slot: u8) -> Result<u8, &'static str> {
     if (1..=4).contains(&slot) {
         Ok(slot - 1)
@@ -49,7 +49,7 @@ pub(crate) fn validate_slot(slot: u8) -> Result<u8, &'static str> {
 }
 
 /// Parses a raw `0x94C0` (`GetConnectPcInfo`) payload for UI slot `1..=4`.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(crate) fn parse_slot_payload(slot: u8, data: &[u8]) -> Result<OmUsbSlot, &'static str> {
     validate_slot(slot)?;
     let &name_len_u8 = data.first().ok_or("usb_io")?;
@@ -88,7 +88,7 @@ pub(crate) fn parse_slot_payload(slot: u8, data: &[u8]) -> Result<OmUsbSlot, &'s
 }
 
 /// Encodes a `0x94BF` (`SetConnectPcInfo`) payload with one pairing MAC.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(crate) fn encode_slot_payload(name: &str, forward_mac: [u8; 6]) -> Result<Vec<u8>, &'static str> {
     validate_pc_name(name)?;
     let name_len = name.len() + 1;
@@ -104,7 +104,7 @@ pub(crate) fn encode_slot_payload(name: &str, forward_mac: [u8; 6]) -> Result<Ve
 }
 
 /// Generates a random locally-administered unicast 48-bit MAC address.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(crate) fn generate_pairing_mac() -> [u8; 6] {
     let bytes = uuid::Uuid::new_v4().into_bytes();
     let mut mac = [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]];
@@ -113,7 +113,7 @@ pub(crate) fn generate_pairing_mac() -> [u8; 6] {
 }
 
 /// Formats a forward-order 48-bit MAC into the 32-char lowercase PTP/IP GUID string.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(crate) fn mac_to_guid_hex(forward_mac: [u8; 6]) -> String {
     format!(
         "00000000000000000000{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
@@ -225,20 +225,126 @@ fn platform_clear_slot(slot_index: u8) -> Result<(), &'static str> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use crate::om_capture::{connect_error, supported_model, Camera, ConnectionTarget};
+    use std::io;
+    use std::time::{Duration, Instant};
+
+    const PAIR_TIMEOUT: Duration = Duration::from_secs(15);
+    const GET_CONNECT_PC: u16 = 0x94c0;
+    const SET_CONNECT_PC: u16 = 0x94bf;
+    const CLEAR_CONNECT_PC: u16 = 0x94c1;
+    const EMPTY_SLOT: [u8; 6] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00];
+
+    /// The page's code for a failed USB step.
+    pub(super) fn pair_error(error: &io::Error) -> &'static str {
+        match connect_error(error) {
+            "connect" if error.kind() == io::ErrorKind::NotFound => "no_camera",
+            "connect" => "usb_io",
+            code => code,
+        }
+    }
+
+    fn open() -> Result<(Camera, String), &'static str> {
+        let deadline = Instant::now() + PAIR_TIMEOUT;
+        let mut camera =
+            Camera::connect(&ConnectionTarget::Usb, deadline).map_err(|e| pair_error(&e))?;
+        let info = camera.data(0x1001, &[], 64 * 1024).map_err(|e| pair_error(&e))?;
+        // Only the OM-1 Mark II's slots are known; another OM camera is no match.
+        if !supported_model(&info).map_err(|e| pair_error(&e))? {
+            return Err("no_camera");
+        }
+        let name = crate::om_capture::device_fields(&info).map_err(|e| pair_error(&e))?.0;
+        Ok((camera, name))
+    }
+
+    fn slot_payload(camera: &mut Camera, slot_index: u8) -> Result<Vec<u8>, &'static str> {
+        let data = camera
+            .data(GET_CONNECT_PC, &[u32::from(slot_index)], MAX_SLOT_PAYLOAD as u64)
+            .map_err(|e| pair_error(&e))?;
+        if data.is_empty() {
+            return Err("usb_io");
+        }
+        Ok(data)
+    }
+
+    pub(super) fn read_slots() -> Result<OmUsbCamera, &'static str> {
+        let (mut camera, name) = open()?;
+        let mut slots = Vec::with_capacity(4);
+        for index in 0..4u8 {
+            let data = slot_payload(&mut camera, index)?;
+            slots.push(parse_slot_payload(index + 1, &data)?);
+        }
+        Ok(OmUsbCamera { name, slots })
+    }
+
+    pub(super) fn write_slot(slot_index: u8, payload: &[u8]) -> Result<(), &'static str> {
+        let (mut camera, _) = open()?;
+        let status = camera
+            .exchange(
+                SET_CONNECT_PC,
+                &[u32::from(slot_index)],
+                Some(payload),
+                io::sink(),
+                0,
+            )
+            .map_err(|e| pair_error(&e))?;
+        if status != crate::om_capture::OK {
+            return Err("usb_io");
+        }
+        // The camera must read back exactly what was written.
+        if slot_payload(&mut camera, slot_index)? != payload {
+            return Err("usb_io");
+        }
+        Ok(())
+    }
+
+    pub(super) fn clear_slot(slot_index: u8) -> Result<(), &'static str> {
+        let (mut camera, _) = open()?;
+        let status = camera
+            .operation(CLEAR_CONNECT_PC, &[u32::from(slot_index)], io::sink(), 0)
+            .map_err(|e| pair_error(&e))?;
+        if status != crate::om_capture::OK {
+            return Err("usb_io");
+        }
+        if slot_payload(&mut camera, slot_index)? != EMPTY_SLOT {
+            return Err("usb_io");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn platform_read_slots() -> Result<OmUsbCamera, &'static str> {
+    linux::read_slots()
+}
+
+#[cfg(target_os = "linux")]
+fn platform_write_slot(slot_index: u8, payload: &[u8]) -> Result<(), &'static str> {
+    linux::write_slot(slot_index, payload)
+}
+
+#[cfg(target_os = "linux")]
+fn platform_clear_slot(slot_index: u8) -> Result<(), &'static str> {
+    linux::clear_slot(slot_index)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn om_usb_pairing_supported() -> bool {
-    cfg!(target_os = "macos")
+    cfg!(any(target_os = "macos", target_os = "linux"))
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn om_usb_read_slots() -> Result<OmUsbCamera, String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         Err("unsupported".into())
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let guard = super::CameraUse::acquire().map_err(String::from)?;
         tauri::async_runtime::spawn_blocking(move || {
@@ -254,12 +360,12 @@ pub(crate) async fn om_usb_read_slots() -> Result<OmUsbCamera, String> {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn om_usb_pair_slot(slot: u8, name: String) -> Result<OmUsbPairResult, String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (slot, name);
         Err("unsupported".into())
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let slot_index = validate_slot(slot).map_err(String::from)?;
         validate_pc_name(&name).map_err(String::from)?;
@@ -281,12 +387,12 @@ pub(crate) async fn om_usb_pair_slot(slot: u8, name: String) -> Result<OmUsbPair
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn om_usb_clear_slot(slot: u8) -> Result<(), String> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = slot;
         Err("unsupported".into())
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let slot_index = validate_slot(slot).map_err(String::from)?;
         let guard = super::CameraUse::acquire().map_err(String::from)?;
@@ -426,6 +532,22 @@ mod tests {
             parse_slot_payload(1, &[0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99]),
             Err("usb_io")
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pairing_errors_keep_the_usb_cause() {
+        use super::linux::pair_error;
+        use std::io;
+        assert_eq!(pair_error(&io::ErrorKind::NotFound.into()), "no_camera");
+        assert_eq!(pair_error(&io::ErrorKind::TimedOut.into()), "usb_io");
+        assert_eq!(pair_error(&io::ErrorKind::BrokenPipe.into()), "usb_io");
+        let held = crate::om_capture::usb_ptp::usb_connect_error(
+            io::ErrorKind::ResourceBusy,
+            "usbHeld",
+            "held",
+        );
+        assert_eq!(pair_error(&held), "usbHeld");
     }
 
     #[test]
