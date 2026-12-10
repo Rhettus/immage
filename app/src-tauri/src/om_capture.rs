@@ -666,29 +666,42 @@ fn ptp_string(data: &mut &[u8]) -> io::Result<String> {
 }
 
 /// DeviceInfo's DevicePropertiesSupported, its third u16 array.
-pub(super) fn device_properties(info: &[u8]) -> io::Result<Vec<u16>> {
+/// DeviceInfo's three code arrays: operations, events and
+/// DevicePropertiesSupported, in that order.
+fn device_arrays(info: &[u8]) -> io::Result<[Vec<u16>; 3]> {
     let mut remaining = info.get(8..).ok_or_else(protocol)?;
     ptp_string(&mut remaining)?;
     remaining = remaining.get(2..).ok_or_else(protocol)?;
-    let mut array = || -> io::Result<&[u8]> {
+    let mut array = || -> io::Result<Vec<u16>> {
         let count = le32(remaining, 0)? as usize;
         if count > (remaining.len() - 4) / 2 {
             return Err(protocol());
         }
         let (items, rest) = remaining[4..].split_at(count * 2);
         remaining = rest;
-        Ok(items)
+        Ok(items.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes).collect())
     };
-    array()?; // operations
-    array()?; // events
-    let properties = array()?;
-    Ok(properties
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .copied()
-        .map(u16::from_le_bytes)
-        .collect())
+    Ok([array()?, array()?, array()?])
+}
+
+pub(super) fn device_properties(info: &[u8]) -> io::Result<Vec<u16>> {
+    let [_, _, properties] = device_arrays(info)?;
+    Ok(properties)
+}
+
+/// Traces the camera's operation and event lists once per run, so a
+/// support bundle records what the body advertises.
+fn note_device_info(info: &[u8]) {
+    static NOTED: AtomicBool = AtomicBool::new(false);
+    if NOTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if let Ok([operations, events, properties]) = device_arrays(info) {
+        let hex = |codes: &[u16]| codes.iter().map(|c| format!("{c:04x}")).collect::<Vec<_>>().join(" ");
+        trace::note(&format!("[device] {} operations: {}", operations.len(), hex(&operations)));
+        trace::note(&format!("[device] {} events: {}", events.len(), hex(&events)));
+        trace::note(&format!("[device] {} properties: {}", properties.len(), hex(&properties)));
+    }
 }
 
 fn device_fields(info: &[u8]) -> io::Result<(String, &[u8])> {
@@ -707,6 +720,7 @@ fn device_fields(info: &[u8]) -> io::Result<(String, &[u8])> {
 }
 
 fn supported_model(info: &[u8]) -> io::Result<bool> {
+    note_device_info(info);
     Ok(matches!(device_fields(info)?.0.as_str(), "OM-1 Mark II" | "OM-1MarkII"))
 }
 
