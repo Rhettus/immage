@@ -484,16 +484,19 @@ jobs:
           # The engine writes lossless-JPEG DNGs only when built against
           # libjpeg-turbo 3 (jpeg_enable_lossless); older ones silently fall
           # back to uncompressed DNGs. Fail if the bundle lacks the new library.
+          # libjpeg-turbo 3 versions its symbols: nm prints
+          # jpeg_enable_lossless@@LIBJPEG_8.0, and @LIBJPEG_8.0 where used.
+          # The engine's own copy, not another component's
           root="$extracted/squashfs-root/usr/lib/Immage/darktable"
-          jpeg=$(find "$extracted/squashfs-root" -name 'libjpeg.so.8*' -type f | head -n 1)
-          [ -n "$jpeg" ] || { echo "no libjpeg.so.8 in the bundle"; exit 1; }
-          nm -D --defined-only "$jpeg" | grep -q ' jpeg_enable_lossless$' ||
+          jpeg=$(find "$root" -name 'libjpeg.so.8*' -type f | head -n 1)
+          [ -n "$jpeg" ] || { echo "no libjpeg.so.8 in the engine's bundle"; exit 1; }
+          nm -D --defined-only "$jpeg" | grep -Eq ' jpeg_enable_lossless(@.*)?$' ||
             { echo "$jpeg lacks jpeg_enable_lossless (libjpeg-turbo < 3)"; exit 1; }
-          nm -D --defined-only "$jpeg" | grep -q ' jpeg16_write_scanlines$' ||
+          nm -D --defined-only "$jpeg" | grep -Eq ' jpeg16_write_scanlines(@.*)?$' ||
             { echo "$jpeg lacks jpeg16_write_scanlines"; exit 1; }
           used=0
           for bin in "$root/bin/darktable-engine" $(find "$root" -name 'libdarktable.so*' -type f); do
-            nm -D --undefined-only "$bin" | grep -q ' jpeg_enable_lossless$' && used=1
+            nm -D --undefined-only "$bin" | grep -Eq ' jpeg_enable_lossless(@.*)?$' && used=1
           done
           [ "$used" = 1 ] || { echo "no darktable binary calls jpeg_enable_lossless: built without lossless DNG"; exit 1; }
           # The bundled engine must start: a library bundled at the wrong
