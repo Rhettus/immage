@@ -231,6 +231,12 @@ impl ContainerReader {
     }
 }
 
+/// The status code of a class Get Device Status reply (u16 length, u16 code).
+#[cfg(any(target_os = "linux", test))]
+fn parse_device_status(reply: &[u8]) -> Option<u16> {
+    (reply.len() >= 4).then(|| u16::from_le_bytes([reply[2], reply[3]]))
+}
+
 #[cfg(target_os = "macos")]
 fn duration_to_ms(duration: Duration) -> u32 {
     let ms = duration.as_millis();
@@ -394,7 +400,7 @@ mod linux {
     use super::*;
     use nusb::descriptors::TransferType;
     use nusb::transfer::{
-        Buffer, Bulk, BulkOrInterrupt, Completion, ControlOut, ControlType, Direction,
+        Buffer, Bulk, BulkOrInterrupt, Completion, ControlIn, ControlOut, ControlType, Direction,
         EndpointDirection, In, Interrupt, Out, Recipient, TransferError,
     };
     use nusb::{Device, Endpoint, ErrorKind, Interface, MaybeFuture};
@@ -415,6 +421,31 @@ mod linux {
     const SLICE: Duration = Duration::from_millis(10);
     const OK: u16 = 0x2001;
     const SESSION_ALREADY_OPEN: u16 = 0x201e;
+    const SESSION_NOT_OPEN: u16 = 0x2003;
+    /// Gap between Get Device Status polls after a reset.
+    const STATUS_POLL: Duration = Duration::from_millis(100);
+
+    fn note(line: &str) {
+        super::super::trace::note(line);
+    }
+
+    /// Counts the bytes a response wrote, so a retry only follows an empty one.
+    struct Counting<W: Write> {
+        inner: W,
+        bytes: u64,
+    }
+
+    impl<W: Write> Write for Counting<W> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let n = self.inner.write(buf)?;
+            self.bytes += n as u64;
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.inner.flush()
+        }
+    }
 
     fn from_nusb(error: nusb::Error) -> io::Error {
         match error.kind() {
@@ -443,6 +474,13 @@ mod linux {
                 io::Error::new(io::ErrorKind::BrokenPipe, "usb camera disconnected")
             }
             other => io::Error::new(io::ErrorKind::BrokenPipe, other),
+        }
+    }
+
+    fn outcome(result: &io::Result<u16>) -> String {
+        match result {
+            Ok(status) => format!("{status:04x}"),
+            Err(error) => format!("error {:?}", error.kind()),
         }
     }
 
@@ -560,6 +598,8 @@ mod linux {
         /// A transfer was abandoned or the data phase broke: the camera may be
         /// mid-transaction, so every later call fails and Drop sends nothing.
         poisoned: bool,
+        /// The session was reopened after a 0x2003; done at most once.
+        reopened: bool,
     }
 
     impl UsbTransport {
@@ -572,6 +612,7 @@ mod linux {
                 Ok(()) => return Ok(first),
                 Err(error) => error,
             };
+            note(&format!("[ptp usb] first connect attempt failed: {:?}", error.kind()));
             let hopeless = matches!(
                 error.kind(),
                 io::ErrorKind::NotFound
@@ -584,12 +625,21 @@ mod linux {
             }
             // A camera left mid-transfer answers nothing until the still-image
             // class reset; try it once.
-            first.reset();
+            let reset = first.reset(deadline);
             first.poisoned = true;
             drop(first);
-            let mut second = Self::open(deadline)?;
-            second.open_session(deadline)?;
-            Ok(second)
+            if let Err(error) = reset {
+                note(&format!("[ptp usb] reset wait failed: {:?}", error.kind()));
+                return Err(error);
+            }
+            let result = Self::open(deadline).and_then(|mut second| {
+                second.open_session(deadline)?;
+                Ok(second)
+            });
+            if let Err(error) = &result {
+                note(&format!("[ptp usb] second connect attempt failed: {:?}", error.kind()));
+            }
+            result
         }
 
         fn open(deadline: Instant) -> io::Result<Self> {
@@ -677,15 +727,27 @@ mod linux {
                 in_buf: None,
                 transaction: 0,
                 poisoned: false,
+                reopened: false,
             })
         }
 
         fn open_session(&mut self, deadline: Instant) -> io::Result<()> {
-            let mut status = self.run(0x1002, &[1], 0, None, &mut io::sink(), 0, deadline)?;
+            let started = Instant::now();
+            let status = self.run(0x1002, &[1], 0, None, &mut io::sink(), 0, deadline);
+            note(&format!(
+                "[ptp usb] OpenSession tx 0 -> {} {} ms",
+                outcome(&status),
+                started.elapsed().as_millis()
+            ));
+            let mut status = status?;
             if status == SESSION_ALREADY_OPEN {
                 let tx = self.next_transaction();
-                self.run(0x1003, &[], tx, None, &mut io::sink(), 0, deadline)?;
-                status = self.run(0x1002, &[1], 0, None, &mut io::sink(), 0, deadline)?;
+                let closed = self.run(0x1003, &[], tx, None, &mut io::sink(), 0, deadline);
+                note(&format!("[ptp usb] 201e: CloseSession tx {tx} -> {}", outcome(&closed)));
+                closed?;
+                let reopened = self.run(0x1002, &[1], 0, None, &mut io::sink(), 0, deadline);
+                note(&format!("[ptp usb] 201e: OpenSession tx 0 -> {}", outcome(&reopened)));
+                status = reopened?;
             }
             if status != OK {
                 self.poisoned = true;
@@ -695,8 +757,11 @@ mod linux {
             Ok(())
         }
 
-        fn reset(&mut self) {
-            let _ = self
+        /// Device Reset, then Get Device Status until the camera says OK: the
+        /// class spec has the host wait, and a session opened before the reset
+        /// finishes is closed by it. Halts are cleared once the camera is ready.
+        fn reset(&mut self, deadline: Instant) -> io::Result<()> {
+            let sent = self
                 .interface
                 .control_out(
                     ControlOut {
@@ -710,8 +775,53 @@ mod linux {
                     Duration::from_secs(2),
                 )
                 .wait();
+            note(&format!("[ptp usb] device reset -> {:?}", sent.as_ref().map(|_| ())));
+            let index = u16::from(self.interface.interface_number());
+            // A camera that refuses the request entirely gets the old
+            // behavior (carry on) instead of losing the whole connect deadline.
+            let mut refused = 0;
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    note("[ptp usb] device status wait timed out");
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                let reply = self
+                    .interface
+                    .control_in(
+                        ControlIn {
+                            control_type: ControlType::Class,
+                            recipient: Recipient::Interface,
+                            request: 0x67,
+                            value: 0,
+                            index,
+                            length: 32,
+                        },
+                        left.min(Duration::from_secs(1)),
+                    )
+                    .wait();
+                match reply.as_ref().map(|bytes| parse_device_status(bytes)) {
+                    Ok(Some(code)) => {
+                        note(&format!("[ptp usb] device status {code:04x}"));
+                        if code == OK {
+                            break;
+                        }
+                    }
+                    Ok(None) => note("[ptp usb] device status reply too short"),
+                    Err(error) => {
+                        note(&format!("[ptp usb] device status error: {error}"));
+                        refused += 1;
+                        if refused == 3 {
+                            note("[ptp usb] device status unsupported, continuing");
+                            break;
+                        }
+                    }
+                }
+                std::thread::sleep(STATUS_POLL.min(deadline.saturating_duration_since(Instant::now())));
+            }
             let _ = self.bulk_in.clear_halt().wait();
             let _ = self.bulk_out.clear_halt().wait();
+            Ok(())
         }
 
         fn next_transaction(&mut self) -> u32 {
@@ -815,6 +925,20 @@ mod linux {
             if deadline <= Instant::now() {
                 return Err(io::ErrorKind::TimedOut.into());
             }
+            let mut output = Counting { inner: &mut output, bytes: 0 };
+            let transaction = self.next_transaction();
+            let status = self.run(code, params, transaction, outgoing, &mut output, limit, deadline)?;
+            // A closed session answers 0x2003 with no data phase, so the
+            // operation can be sent again once; later ones report the status.
+            if status != SESSION_NOT_OPEN || self.reopened || output.bytes != 0 {
+                return Ok(status);
+            }
+            self.reopened = true;
+            note(&format!("[ptp usb] {code:04x} -> 2003, reopening the session"));
+            if deadline <= Instant::now() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.open_session(deadline)?;
             let transaction = self.next_transaction();
             self.run(code, params, transaction, outgoing, &mut output, limit, deadline)
         }
@@ -893,7 +1017,7 @@ mod linux {
         fn drop(&mut self) {
             if !self.poisoned {
                 let transaction = self.next_transaction();
-                let _ = self.run(
+                let closed = self.run(
                     0x1003,
                     &[],
                     transaction,
@@ -902,6 +1026,7 @@ mod linux {
                     0,
                     Instant::now() + CLOSE,
                 );
+                note(&format!("[ptp usb] CloseSession tx {transaction} -> {}", outcome(&closed)));
             }
         }
     }
@@ -1202,6 +1327,13 @@ mod tests {
         assert!(!needs_zero_length_packet(513, 512));
         assert!(!needs_zero_length_packet(0, 512));
         assert!(!needs_zero_length_packet(512, 0));
+    }
+
+    #[test]
+    fn parses_device_status() {
+        assert_eq!(parse_device_status(&[4, 0, 0x01, 0x20]), Some(0x2001));
+        assert_eq!(parse_device_status(&[4, 0, 0x19, 0x20, 0, 0]), Some(0x2019));
+        assert_eq!(parse_device_status(&[4, 0, 1]), None);
     }
 
     #[test]
