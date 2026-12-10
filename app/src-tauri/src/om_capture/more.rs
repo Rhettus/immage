@@ -135,7 +135,9 @@ fn read_one(camera: &mut Camera, code: u16) -> Option<(Parsed, Setting)> {
 
 /// What each code last logged, so a choice list is traced once and again only
 /// when it changes. Locked only to compare and update, never across I/O.
-static SEEN: Mutex<Option<HashMap<u16, (u32, Vec<u32>)>>> = Mutex::new(None);
+/// A property's last traced current value and choices, by code.
+type Traced = HashMap<u16, (u32, Vec<u32>)>;
+static SEEN: Mutex<Option<Traced>> = Mutex::new(None);
 
 /// The trace line for one property's current value and choices, in the camera's order.
 fn choices_line(code: u16, parsed: &Parsed, writable: bool) -> String {
