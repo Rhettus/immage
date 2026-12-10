@@ -13,6 +13,10 @@ Improvements
 - **Tethering:** Support bundles now include a log of what Immage asked the
   camera and how it answered, so a setting the camera ignores can be
   reported and traced.
+- **Tethering:** A new Capture options button beside the shutter sets a
+  self-timer (2, 5 or 10 seconds), a number of shots at an interval, and
+  exposure bracketing of 3, 5 or 7 frames. The shutter becomes Stop while a
+  sequence runs, and your choices are remembered.
 
 Bug fixes
 

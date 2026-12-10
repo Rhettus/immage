@@ -2,7 +2,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { commands, type CameraRef, type SettingChange } from "./commands";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 import type { ImageEntry } from "./library";
 import { CameraControls } from "./CameraControls";
 import { CaptureReview } from "./CaptureReview";
@@ -11,6 +11,9 @@ import { paintClipping, type ClipMode, type ClipShow } from "./histogram";
 import { CropOverlay, type CropRect } from "./CropTool";
 import { Check, Crop, LocateFixed, X, ZoomIn, ZoomOut } from "lucide-react";
 import { ShutterButton } from "./ShutterButton";
+import { CaptureOptionsButton } from "./CaptureOptions";
+import { isSequence, planSequence, runSequence, sanitize, type CaptureOptions, type Progress } from "./captureSequence";
+import settingsStore from "./settings";
 import type { Capabilities, CameraControl, PreviewFocusFrame, PreviewStatus } from "./bindings";
 
 const mfButtons = [
@@ -21,6 +24,8 @@ const mfButtons = [
   { far: true, step: 2, label: "app.tethering.mfFarMedium" },
   { far: true, step: 3, label: "app.tethering.mfFarLarge" },
 ] as const;
+
+const OPTIONS_KEY = "immage.captureOptions";
 
 const messages: Record<string, string> = {
   starting: "app.library.omPreviewStarting",
@@ -137,6 +142,20 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   onClip: (end: "low" | "high") => void;
 }) {
   const [action, setAction] = useState<"exposure" | "capture" | null>(null);
+  const [options, setOptions] = useState<CaptureOptions>(() => {
+    try { return sanitize(JSON.parse(settingsStore.get(OPTIONS_KEY) ?? "null")); } catch { return sanitize(null); }
+  });
+  const changeOptions = (next: CaptureOptions) => {
+    const clean = sanitize(next);
+    setOptions(clean);
+    settingsStore.set(OPTIONS_KEY, JSON.stringify(clean));
+  };
+  // a capture sequence under way: where it is, whether Stop was pressed, and its clock
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [exposureRefresh, setExposureRefresh] = useState(0);
+  const runAbort = useRef<AbortController | null>(null);
   const [id, setId] = useState<number | null>(null);
   const [status, setStatus] = useState("ended");
   // what this camera can do; the controls it lacks are not drawn
@@ -183,6 +202,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     mounted.current = true;
     return () => {
       mounted.current = false;
+      runAbort.current?.abort();
       channelToken.current++;
       if (session.current !== null) void commands.cameraPreviewStop(session.current).catch(console.warn);
       if (url.current) URL.revokeObjectURL(url.current);
@@ -367,7 +387,111 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     }
   };
 
+  useEffect(() => {
+    if (progress?.kind !== "timer" && progress?.kind !== "waiting") return;
+    const timer = window.setInterval(() => setTick(n => n + 1), 250);
+    return () => window.clearInterval(timer);
+  }, [progress?.kind]);
+
+  // several shots: the self-timer, a count at an interval, or bracketing
+  const captureSequence = async () => {
+    if (cameraAction.current || pending.current || controlPending.current || preparingCapture) return;
+    setPreparingCapture(true);
+    dismissReview();
+    setCaptureError("");
+    showViewer();
+    if (editingCrop) {
+      setLocalCrop(crop);
+      setEditingCrop(false);
+    }
+    const abort = new AbortController();
+    runAbort.current = abort;
+    setStopping(false);
+    try {
+      // the settings read for a bracket holds the camera too, so the
+      // exposure controls cannot write between it and the first frame
+      const run = await runCameraAction("capture", async () => {
+        let current = null;
+        if (options.bracket > 0) {
+          try { current = await commands.cameraSettings(camera, null); } catch { current = null; }
+        }
+        const plan = planSequence(options, current);
+        if (typeof plan === "string") return { plan, outcome: null };
+        if (editingCrop) onSessionCrop?.(crop);
+        if (mounted.current) setProgress({ kind: "shot", shot: 1, total: plan.shots.length });
+        return { plan, outcome: await runSequence(plan, {
+        capture: async () => {
+          const result = await onCapture(crop);
+          if (result && mounted.current) await onPrepareCapture(result);
+          return result;
+        },
+        setting: async change => { await commands.cameraSettings(camera, change); },
+        wait: ms => commands.cameraWait(ms),
+        now: () => Date.now(),
+        signal: abort.signal,
+        progress: p => { if (mounted.current) setProgress(p); },
+      }) };
+      });
+      const { plan, outcome } = run;
+      if (typeof plan === "string" || !outcome) {
+        if (mounted.current && typeof plan === "string") {
+          setCaptureError(t(plan === "mode" ? "app.tethering.captureNeedsMode" : "app.tethering.captureOutOfRange"));
+        }
+        return;
+      }
+      if (!mounted.current) return;
+      const last = outcome.taken[outcome.taken.length - 1];
+      if (last) {
+        setLastFilename(last);
+        setReviewFilename(last);
+      }
+      if (options.bracket > 0) setExposureRefresh(n => n + 1);
+      const problems: string[] = [];
+      if (outcome.error) problems.push(outcome.error instanceof Error ? outcome.error.message : t("app.library.omUncertain"));
+      if (outcome.restoreError) {
+        problems.push(t("app.tethering.captureRestoreFailed", {
+          setting: t(plan.restore?.key === "Ev" ? "app.omExposure.evLabel" : "app.omExposure.shutterLabel"),
+        }));
+      }
+      if (outcome.stopped && !outcome.error) {
+        problems.push(t("app.tethering.captureStopped", { n: outcome.taken.length }));
+      }
+      setCaptureError(problems.join(" "));
+    } catch (error) {
+      if (mounted.current) setCaptureError(error instanceof Error ? error.message : t("app.library.omUncertain"));
+    } finally {
+      runAbort.current = null;
+      if (mounted.current) {
+        setProgress(null);
+        setStopping(false);
+        setPreparingCapture(false);
+      }
+    }
+  };
+
+  const stopSequence = () => {
+    setStopping(true);
+    runAbort.current?.abort();
+  };
+
+  const time = (until: number) => {
+    const total = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+    return `${formatNumber(Math.floor(total / 60))}:${formatNumber(total % 60, { minimumIntegerDigits: 2 })}`;
+  };
+  void tick;
+  const runStatus = !progress ? "" : stopping ? t("app.tethering.captureStopping")
+    : progress.kind === "timer" ? t("app.tethering.captureTimerLeft", { time: time(progress.until) })
+    : progress.kind === "waiting" ? t("app.tethering.captureNext", {
+      shot: formatNumber(progress.shot), total: formatNumber(progress.total), time: time(progress.until),
+    })
+    : progress.kind === "shot" ? t("app.tethering.captureProgress", {
+      shot: formatNumber(progress.shot), total: formatNumber(progress.total),
+    })
+    : t("app.tethering.captureRestoring");
+  const sequenceRunning = progress !== null;
+
   const capture = async () => {
+    if (isSequence(options)) return captureSequence();
     if (cameraAction.current || pending.current || controlPending.current || preparingCapture) return;
     setPreparingCapture(true);
     dismissReview();
@@ -455,13 +579,17 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
           </button>;
         })}
       </div>}
+      {runStatus && <div className="om-run-status" role="status">{runStatus}</div>}
       <div className="om-shutter-pill">
         {caps?.half_press && <button type="button" className="btn om-half-shutter" disabled={!image || !canControl}
           onClick={() => void controlPreview({ kind: "af_on" })}>
           {t("app.tethering.halfPress")}
         </button>}
+        <CaptureOptionsButton options={options} onChange={changeOptions}
+          disabled={busy || controlling || needsRecovery || action !== null || preparingCapture} />
         <ShutterButton disabled={busy || controlling || needsRecovery || action !== null || preparingCapture}
-          capturing={capturing || action === "capture"} onClick={() => void capture()} />
+          capturing={capturing || action === "capture"} running={sequenceRunning} stopping={stopping}
+          badge={isSequence(options)} onClick={() => void (sequenceRunning ? stopSequence() : capture())} />
       </div>
     </>, footer)}
     {image && viewer.current && createPortal(
@@ -483,7 +611,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         ? <div role="status">{t("app.omExposure.reading")}</div>
         : messages[status] && <div role="status">{t(messages[status])}</div>}
       <CameraControls disabled={busy || controlling || needsRecovery || action !== null}
-        busy={action === "exposure"} onUpdate={updateExposure} />
+        busy={action === "exposure"} refresh={exposureRefresh} onUpdate={updateExposure} />
       {controlStatus && image && <div role="status">{t(controlStatus)}</div>}
       {(image || crop || needsRecovery || lastCapture) && <div className="om-live-group" role="group" aria-label={t("app.tethering.liveViewGroup")}>
         <div className="om-live-caption" aria-hidden="true">{t("app.tethering.liveViewGroup")}</div>

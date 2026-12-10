@@ -137,9 +137,11 @@ type Numeric = { current: number; choices: number[] };
 const numeric = (setting: Setting | undefined): Numeric | null =>
   setting ? { current: Number(setting.current.code), choices: setting.choices.map(c => Number(c.code)) } : null;
 
-export function CameraControls({ disabled, busy, onUpdate }: {
+export function CameraControls({ disabled, busy, refresh = 0, onUpdate }: {
   disabled: boolean;
   busy: boolean;
+  // changes when the camera's settings were changed elsewhere (a bracketed run): read them again
+  refresh?: number;
   onUpdate: (change: SettingChange | null) => Promise<CameraSettings>;
 }) {
   const [exposure, setExposure] = useState<CameraSettings>();
@@ -162,6 +164,13 @@ export function CameraControls({ disabled, busy, onUpdate }: {
     initialRead.current = true;
     void update(null);
   }, [disabled, busy, update]);
+
+  const seenRefresh = useRef(refresh);
+  useEffect(() => {
+    if (seenRefresh.current === refresh) return;
+    seenRefresh.current = refresh;
+    void update(null);
+  }, [refresh, update]);
 
   const readLabel = t(busy ? "app.omExposure.reading" : "app.omExposure.read");
   const setting = (key: SettingKey) => exposure?.settings.find(s => s.key === key);

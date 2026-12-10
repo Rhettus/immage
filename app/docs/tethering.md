@@ -104,6 +104,28 @@ set up). Start with a writable folder on a local drive.
    shoots within the active live-view session, keeps the last frame visible
    during transfer, and resumes the feed right after capture.
 
+### Capture options
+
+The **Capture options** button beside the shutter opens a small panel:
+
+- **Self-timer:** Off, 2, 5 or 10 seconds before the first shot.
+- **Shots:** from 1 to 999. With bracketing on, this counts sets of frames.
+- **Interval:** the seconds from the start of one shot (or set) to the start
+  of the next; 0 shoots as soon as the last one is saved. It appears when
+  Shots is more than 1.
+- **Bracketing:** Off, or 3, 5 or 7 frames, stepped by 1/3, 2/3, 1, 2 or 3 EV.
+  In manual mode the shutter speed steps; in P, A and S the exposure
+  compensation steps. Each set shoots the normal frame, then darker and
+  lighter ones in turn. Immage tells you if the camera cannot step that far.
+
+Your choices are remembered, and a dot on the shutter and on the button shows
+that an option is set. When you press the shutter, a line above it shows the
+countdown or the shot ("Shot 2 of 5 · next in 0:12"), and the shutter
+becomes **Stop**. Stop ends the sequence after the shot in progress, which is
+kept. Review overlays are skipped between shots; the last photo is shown at the
+end. After a bracketed run, Immage puts the changed camera setting back and
+tells you if it could not.
+
 The activity bar at the lower left of the viewer shows when Immage is waiting
 for the camera, transferring a file, or saving the photo. Immage starts a direct
 download as soon as the camera announces the file. Capture errors stay visible

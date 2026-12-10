@@ -4151,3 +4151,20 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   background: var(--text-dim, #9a9a9a); animation: cg-wait-pulse 1.2s ease-in-out infinite; }
 @keyframes cg-wait-pulse { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .thumb.cg-waiting .thumb-image::after { animation: none; } }
+
+/* tethering: capture options */
+.om-opt-box { position: relative; display: flex; flex: none; }
+.om-opt-button { position: relative; display: grid; place-items: center; inline-size: 48px; block-size: 48px; padding: 0; border-radius: 24px; }
+.om-shutter-badge {
+  position: absolute; inset-block-start: 6px; inset-inline-end: 6px; inline-size: 9px; block-size: 9px;
+  border: 1px solid var(--panel); border-radius: 50%; background: var(--accent);
+}
+.om-take-photo { position: relative; }
+.om-take-photo.om-stop-run { background: var(--inset); color: var(--text); }
+.om-opt-menu { display: grid; gap: 10px; padding: 12px; min-inline-size: 260px; }
+.om-opt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.om-opt-label { color: var(--text-2); font-size: var(--fs-small); }
+.om-opt-number { inline-size: 72px; text-align: end; }
+.om-opt-menu .segmented { flex: none; }
+.om-opt-menu .segmented button { padding-inline: 8px; }
+.om-run-status { flex: 1 0 100%; font-size: var(--fs-small); color: var(--text-2); text-align: end; }

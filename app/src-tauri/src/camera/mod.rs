@@ -3,7 +3,7 @@
 
 //! Generic camera commands. Each command matches on the `CameraRef` and calls
 //! the driver; today OM is the only one. No lock, thread or channel lives
-//! here: the commands only await the driver's own functions.
+//! here: the commands only await the driver's own functions, or a timer.
 
 pub(crate) mod types;
 
@@ -178,4 +178,16 @@ pub(crate) async fn camera_preview_control(
         CameraControl::MfDrive { far, step } => PreviewControl::MfDrive { far, step },
     };
     preview::control_om_preview(id, control).await
+}
+
+// The longest wait between capture options' shots (the interval's maximum).
+const MAX_WAIT_MS: u32 = 3_600_000;
+
+// Capture options' timer and interval wait here: the page's own timers slow
+// down while its window is hidden, an IPC reply does not. Touches no camera
+// and holds no lock; the page stops waiting on Stop and drops the reply.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_wait(ms: u32) {
+    tokio::time::sleep(std::time::Duration::from_millis(u64::from(ms.min(MAX_WAIT_MS)))).await;
 }

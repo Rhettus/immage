@@ -46,7 +46,7 @@ sysinfo = "0.39.6"
 regex = "1"
 # Tauri's async runtime, built with more workers than cores (async_workers
 # in main.rs); the version Tauri itself uses (already in the tree)
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 serde = { version = "1", features = ["derive"] }
 # typed commands: tauri-specta generates src/bindings.ts from the Rust
 # signatures (bindings.rs). release candidates, so pinned exactly

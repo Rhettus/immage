@@ -76,6 +76,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::camera::camera_preview_stop,
         crate::camera::camera_preview_frame,
         crate::camera::camera_preview_control,
+        crate::camera::camera_wait,
         crate::library_cmds::list_subfolders,
         crate::library_cmds::create_folder,
         crate::library_cmds::folder_volumes,
