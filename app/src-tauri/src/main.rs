@@ -104,6 +104,8 @@ mod cull_subject;
 mod cull_features;
 mod cull_group;
 mod cull_plan;
+mod cull_learn;
+mod cull_learn_log;
 mod cull_review;
 mod cull_store;
 mod cull_apply;

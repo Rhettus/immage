@@ -420,6 +420,7 @@ fn alike_args(a: &Input, b: &Input) -> [(&'static str, String); 2] {
 
 /// Plans keepers, rejects and highlights over every analyzed photo.
 /// Order: the input's, so a plan is stable for the same scope.
+#[cfg(test)]
 pub fn plan(inputs: &[Input], settings: &CullSettings) -> Vec<Planned> {
     plan_with_eyes(inputs, settings, &[])
 }
@@ -427,8 +428,15 @@ pub fn plan(inputs: &[Input], settings: &CullSettings) -> Vec<Planned> {
 /// `plan`, with what the eye check found (`eyes[i]` for `inputs[i]`; None when it was not asked about that photo, and
 /// empty when the check was not made). Only a photo the plan would keep is rejected
 /// for it, and a set is never left without a keeper (see the block below).
+#[cfg(test)]
 pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<EyeFinding>]) -> Vec<Planned> {
-    let score: Vec<f64> = inputs.iter().map(|input| input.reading.ranked(settings.focus()).max(0.0)).collect();
+    plan_ranked(inputs, settings, eyes, &[])
+}
+
+/// `plan_with_eyes`, ranking the frames by `ranks[i]` (0..1, higher is better) in place of the technical merit, which is
+/// what the learning from the user's reviews supplies (`cull_learn`). `ranks` is empty, or as long as `inputs`.
+pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<EyeFinding>], ranks: &[f64]) -> Vec<Planned> {
+    let score: Vec<f64> = inputs.iter().enumerate().map(|(i, input)| ranks.get(i).copied().unwrap_or(input.reading.ranked(settings.focus())).max(0.0)).collect();
     let prints: Vec<Option<Fingerprint>> = inputs.iter().map(|input| input.reading.fingerprint()).collect();
     let items: Vec<cull_group::Item> = inputs
         .iter()
@@ -777,6 +785,25 @@ mod tests {
     // consecutive frames of a burst: embeddings a hair apart (cosine 0.9995), layouts alike
     fn near_identical_burst() -> Vec<Input> {
         (0..10).map(|i| synthetic(&format!("/s/f{i}.jpg"), 0.7 - i as f64 * 0.001, 100 + (i % 2) as u8, Some(i as f32 * 0.01))).collect()
+    }
+
+    #[test]
+    fn ranks_decide_a_sets_best_and_no_ranks_leave_the_merit_in_charge() {
+        let inputs = near_identical_burst();
+        let st = settings(DuplicateRatio::More);
+        let plain = plan(&inputs, &st);
+        assert_eq!(kept(&plain), vec!["/s/f0.jpg"]);
+        // no ranks, or an empty list, is the plain plan
+        assert_eq!(kept(&plan_ranked(&inputs, &st, &[], &[])), kept(&plain));
+        // ranks that prefer the last frame make it the set's best, and the rest lose to it
+        let ranks: Vec<f64> = (0..inputs.len()).map(|i| i as f64 / 10.0).collect();
+        let ranked = plan_ranked(&inputs, &st, &[], &ranks);
+        assert_eq!(kept(&ranked), vec!["/s/f9.jpg"]);
+        let loser = by_path(&ranked, "/s/f0.jpg");
+        assert_eq!((loser.proposed, loser.reason), (CullStatus::Reject, CullReason::DuplicateOf));
+        assert_eq!(loser.best_path.as_deref(), Some("/s/f9.jpg"));
+        // the technical merit shown on a frame is still the measured one
+        assert_eq!(by_path(&ranked, "/s/f9.jpg").reading.merit, inputs[9].reading.merit);
     }
 
     #[test]

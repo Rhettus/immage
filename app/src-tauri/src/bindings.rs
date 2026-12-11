@@ -240,6 +240,8 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::cull_cmds::cull_session,
         crate::cull_cmds::cull_delete_session,
         crate::cull_cmds::cull_cache_clear,
+        crate::cull_cmds::cull_learning,
+        crate::cull_cmds::cull_learning_clear,
         crate::cull_cmds::cull_override,
         crate::cull_cmds::cull_edit,
         crate::cull_cmds::cull_edit_undo,

@@ -1340,6 +1340,15 @@ makes it the best of its set (also the buttons under each frame); the grid under
 the dialog follows. Each decision is one change of yours that Undo takes back,
 and a frame you changed carries the blue **You** tag. **Esc** closes it and returns to the set's button.
 
+**Learning from your reviews.** Marking a set reviewed also teaches Auto Cull
+which frame you prefer: it keeps the frames' measurements and the frame you
+left as best, as numbers only (turn this off or forget it in **Preferences >
+General > Auto Cull**, see [Preferences](preferences.md)). Once it has 40 reviewed
+sets and proves, on sets it has not seen, that it picks your frame clearly more
+often than the built-in ranking, the next cull ranks the frames of a set that
+way, and each of those frames says so in its **Why** list. Mark a set reviewed
+even when you change nothing: that is how Auto Cull learns that it was right.
+
 **Review by set.** The sets are a light timeline: each is a dot on a thin line,
 its time and one quiet line of counts ("3 photos, 1 best, 2 rejected"), then its
 frames, with the rejects folded behind the dashed tile. A **hollow dot** is a

@@ -6682,5 +6682,16 @@
   "cull.eyes.hint": "Un contrôle à part sur les photos que rien d'autre n'a rejetées : si le visage principal a les yeux fermés, la photo est rejetée, avec son propre motif. Rejeter les yeux fermés ne prend que des yeux nettement fermés sur un visage qui regarde l'appareil. Rejeter yeux fermés ou regard baissé prend aussi des yeux qui paraissent fermés dans une partie de la lecture (regard sur un téléphone, clignement) et un visage un peu plus tourné : il en trouve plus, mais rejette aussi plus d'yeux ouverts ; relisez la ligne Yeux fermés de la revue. Une photo sans grand visage (150 px de large ou plus) n'est jamais rejetée pour cela. Il faut le modèle Visages et le modèle des yeux (Préférences > Général > Modèles d'IA) ; environ une seconde par photo ; sans eux, le contrôle est ignoré.",
   "aimodels.switch.needModel": "Activez ceci une fois le modèle installé.",
   "aimodels.switch.repair": "Indisponible tant que le modèle n’est pas réparé.",
-  "aimodels.switch.unsupported": "Indisponible sur cet ordinateur."
+  "aimodels.switch.unsupported": "Indisponible sur cet ordinateur.",
+  "prefs.card.cullLearn": "Tri automatique",
+  "prefs.row.cullLearn": "Apprendre de mes révisions",
+  "prefs.row.cullLearn.hint": "Quand vous marquez un groupe comme révisé, le tri automatique conserve les mesures de ses photos et celle que vous avez laissée comme meilleure : des chiffres uniquement, ni photos ni noms. Avec assez de groupes, et seulement s'il choisit vos photos plus souvent que le classement intégré sur des groupes qu'il n'a pas vus, il classe les photos comme vous.",
+  "prefs.cullLearn.off": "Désactivé : rien n'est conservé et rien n'est appris.",
+  "prefs.cullLearn.none": "Rien pour l'instant. Marquez des groupes comme révisés dans la révision du tri automatique.",
+  "prefs.cullLearn.collecting": "{n} groupes révisés pour l'instant ; il en faut encore {need} pour apprendre.",
+  "prefs.cullLearn.idle": "{n} groupes révisés. Non utilisé : sur des groupes qu'il n'avait pas vus, il a choisi votre photo {model} fois sur {held}, le classement intégré {planner}.",
+  "prefs.cullLearn.active": "Utilisé, appris de {n} groupes révisés. Sur des groupes qu'il n'avait pas vus, il a choisi votre photo {model} fois sur {held}, le classement intégré {planner}.",
+  "prefs.cullLearn.forget": "Oublier",
+  "cull.factor.learned.label": "Vos révisions",
+  "cull.factor.learned.detail": "Classée avec ce que vos {numSets} groupes révisés ont appris au tri automatique, et pas seulement selon le mérite technique"
 }

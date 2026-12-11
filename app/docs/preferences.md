@@ -220,6 +220,21 @@ the space they take (**Show folder** opens it).
 - **Eye state (OCEC)** (about 0.5 MB, MIT): tells whether the eyes of a face are
   open or closed. It is the other model **Closed eyes** needs.
 
+**Auto Cull** (below AI models)
+
+- **Learn from my reviews** (on by default): when you mark a set reviewed in
+  the Auto Cull review, Auto Cull keeps the measurements of its frames (the
+  sharpness numbers, tone and subject size) and which frame you left as best.
+  It keeps numbers only, no photos, names or paths, on this computer, and
+  running a folder again does not forget them. A set you looked at and changed
+  nothing in counts as agreement; a set you did not mark reviewed teaches
+  nothing. After 40 reviewed sets Auto Cull tries to rank the frames of a set
+  the way you do, and uses that only if, on sets it was not trained on, it
+  picked your best frame clearly more often than the built-in ranking. The line
+  under the switch says where this stands, with those counts. A frame ranked
+  this way says so in its **Why** list. **Forget** deletes what was kept; the
+  switch turned off stops both keeping and learning.
+
 **Startup**
 
 - **Quick start guide**: the short tour when Immage opens.

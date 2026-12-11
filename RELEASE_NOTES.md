@@ -77,6 +77,13 @@ Improvements
   live together in Crop, with a live angle readout while you straighten. Reset
   restores the full camera-oriented frame and clears all crop and transform
   adjustments. Lens Corrections stays in Adjustments.
+- **Auto Cull learns from your reviews:** Marking a set reviewed now also
+  teaches Auto Cull which frame you prefer, as numbers only (no photos or
+  names), on this computer. After 40 reviewed sets it ranks the frames of a set
+  the way you do, but only if on sets it has not seen it picks your frame
+  clearly more often than the built-in ranking; a frame ranked this way says so
+  in its Why list. Preferences > General > Auto Cull turns it off, shows where
+  it stands and forgets it.
 
 Performance
 

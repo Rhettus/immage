@@ -1099,3 +1099,79 @@ mod store_tests {
         let _ = dir;
     }
 }
+
+// the learning log: what a reviewed set teaches (cull_learn_log.rs)
+
+fn session() -> crate::cull_store::CullSession {
+    crate::cull_store::CullSession {
+        id: 1,
+        scope_label: "trip".into(),
+        scope_key: "folder:/p".into(),
+        state: crate::cull_store::CullSessionState::Planned,
+        settings: Default::default(),
+        total_count: 11,
+        keep_count: 0,
+        reject_count: 0,
+        highlight_count: 0,
+        group_count: 3,
+        created_at: 0,
+        updated_at: 0,
+        failed: vec![],
+        grouping: None,
+        edit_count: 0,
+        reviewed_count: 0,
+        edited_count: 0,
+    }
+}
+
+fn learned(p: &[CullDecision], r: &ReviewFile) -> Vec<crate::cull_learn::Example> {
+    let (decisions, sets) = eff(p, r);
+    crate::cull_learn_log::examples_of(&session(), &decisions, &sets, 5)
+}
+
+#[test]
+fn only_a_reviewed_set_teaches_and_a_confirmation_agrees_with_the_planner() {
+    let p = plan();
+    let mut r = fresh();
+    assert!(learned(&p, &r).is_empty(), "looking at nothing is not agreement");
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1], reviewed: true });
+    let got = learned(&p, &r);
+    assert_eq!(got.len(), 1);
+    // set 1 has frames 1, 2, 3; the planner's best was the first and the user left it
+    assert_eq!((got[0].merit.len(), got[0].planned, got[0].chosen), (3, 0, 0));
+    assert_eq!(got[0].merit, vec![0.0; 3], "the default reading's merit");
+    // a single photo is never an example, reviewed or not
+    assert!(got.iter().all(|e| e.merit.len() >= 2));
+}
+
+#[test]
+fn a_changed_best_frame_is_the_label_and_undoing_the_review_takes_it_back() {
+    let p = plan();
+    let mut r = fresh();
+    ok(&p, &mut r, CullEdit::MakeBest { decision_id: 2 });
+    // the edit un-reviews nothing here (the set was not reviewed), and an unreviewed set teaches nothing
+    assert!(learned(&p, &r).is_empty());
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1], reviewed: true });
+    let got = learned(&p, &r);
+    assert_eq!((got[0].planned, got[0].chosen), (0, 1), "the planner proposed frame 1, the user left frame 2 as best");
+    let key = got[0].key.clone();
+    // changing the set afterwards un-reviews it (R10): it no longer teaches
+    ok(&p, &mut r, CullEdit::MakeBest { decision_id: 1 });
+    assert!(learned(&p, &r).is_empty());
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1], reviewed: true });
+    assert_eq!(learned(&p, &r)[0].key, key, "the same set has the same key, so a second review replaces the first");
+    // and an explicit un-review takes it out
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1], reviewed: false });
+    assert!(learned(&p, &r).is_empty());
+}
+
+#[test]
+fn an_example_holds_numbers_and_no_path() {
+    let p = plan();
+    let mut r = fresh();
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1, 2, 3], reviewed: true });
+    let got = learned(&p, &r);
+    assert_eq!(got.len(), 3);
+    let text = serde_json::to_string(&got).unwrap();
+    assert!(!text.contains("IMG_") && !text.contains("/p/"), "{text}");
+}
