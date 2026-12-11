@@ -306,8 +306,22 @@ export type CardStatus = { kind: "none" } | { kind: "running" } | { kind: "revie
 // how far a running cull is, as the card and the grid's pill show it
 // `eyes` is when the closed-eyes pass began (set from its first progress event): that pass counts the photos the plan
 // keeps, a different number at a different speed, so its time left is read from its own start, not the run's
-export type CullProgress = { job: number; done: number; total: number; grouping: boolean; startedAt: number; stopping: boolean; eyes?: number };
+// `marks` are (time, done) pairs from the progress events, for the pace of the last stretch (see `PACE_WINDOW_MS`)
+export type PaceMark = [number, number];
+export type CullProgress = { job: number; done: number; total: number; grouping: boolean; startedAt: number; stopping: boolean; eyes?: number; marks?: PaceMark[] };
 export type RunView = { phase: "starting" | "measuring" | "eyes" | "grouping"; done: number; total: number; fraction: number; leftSec: number | null };
+
+// The time left is the recent pace, not the run's average: photos measured before (kept in the analysis cache) arrive
+// at once and would make every later photo look as quick, and a slow stretch (a network drive) would be hidden by
+// a fast start. It needs `PACE_MIN_SPAN` seconds of the window to be worth saying, and is left out when nothing
+// was measured in the window, rather than promising a time.
+export const PACE_WINDOW_MS = 30000;
+const PACE_MIN_SPAN = 8;
+export function addMark(marks: PaceMark[] | undefined, t: number, done: number): PaceMark[] {
+  const last = marks?.[marks.length - 1];
+  const next: PaceMark[] = last && last[1] === done ? [...marks!.slice(0, -1), [last[0], done]] : [...(marks ?? []), [t, done]];
+  return next.filter(([at]) => t - at <= PACE_WINDOW_MS * 2).slice(-400);
+}
 
 // `leftSec` needs a few measured photos to be worth saying; grouping is a short
 // last step with no count, shown as a full bar
@@ -316,7 +330,17 @@ export function runView(p: CullProgress, now: number): RunView {
   if (p.grouping) return { phase: "grouping", done: total, total, fraction: 1, leftSec: null };
   const phase = p.eyes !== undefined ? "eyes" : done === 0 ? "starting" : "measuring";
   const elapsed = Math.max(0, now - (p.eyes ?? p.startedAt)) / 1000;
-  const leftSec = done >= 3 && done < total && elapsed >= 2 ? Math.round((elapsed / done) * (total - done)) : null;
+  let leftSec: number | null = null;
+  if (done >= 3 && done < total) {
+    const recent = (p.marks ?? []).filter(([at]) => now - at <= PACE_WINDOW_MS);
+    if (p.marks === undefined) {
+      leftSec = elapsed >= 2 ? Math.round((elapsed / done) * (total - done)) : null;
+    } else if (recent.length > 0) {
+      const [from, base] = recent[0];
+      const span = (now - from) / 1000, gained = done - base;
+      if (span >= PACE_MIN_SPAN && gained > 0) leftSec = Math.round(((total - done) * span) / gained);
+    }
+  }
   return { phase, done, total, fraction: total ? done / total : 0, leftSec };
 }
 

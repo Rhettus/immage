@@ -132,6 +132,9 @@ Bug fixes
 - In Advanced mode, B&W's Color calibration and Detail's Diffuse or sharpen
   cards can now be deleted again after being deleted and added back (the same
   fix applies to mask cards). Thanks to @J-GMann (#112).
+- Auto Cull's time left follows the recent pace instead of the whole run's
+  average, so photos measured on an earlier run no longer make it promise a
+  time it then overshoots. It says nothing while it cannot tell.
 
 ## 0.50.1
 
