@@ -2143,6 +2143,7 @@ export type UprightReply = {
 	rotation: number,
 	lensshift_v: number,
 	lensshift_h: number,
+	shear?: number,
 	fit?: string | null,
 };
 

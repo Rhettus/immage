@@ -65,6 +65,8 @@ Performance
 
 Bug fixes
 
+- Guided and Full Upright perspective correction now rectify skewed frames
+  into right rectangles (#131).
 - Grid thumbnails now reflect each rotation or flip, including when you
   rotate a photo back to its original orientation.
 - Roll calibration in the Negative panel now keeps the Negative panel open

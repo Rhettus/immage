@@ -192,7 +192,7 @@ pub(crate) async fn module_preset_import(state: State<'_, AppState>, op: String,
 }
 
 // Upright's fit of rotate and perspective: { rotation, lensshift_v,
-// lensshift_h, fit }. Guided passes its drawn lines (x1, y1, x2, y2 in the
+// lensshift_h, shear, fit }. Guided passes its drawn lines (x1, y1, x2, y2 in the
 // input image, 0-1)
 #[tauri::command]
 #[specta::specta]

@@ -4435,13 +4435,13 @@ gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect,
     tries[count++] = UPRIGHT_LEVEL;
   }
 
-  float rotation = 0.0f, shift_v = 0.0f, shift_h = 0.0f;
+  float rotation = 0.0f, shift_v = 0.0f, shift_h = 0.0f, shear = 0.0f;
   upright_result_t res = UPRIGHT_NOT_ENOUGH_LINES;
   upright_fit_t used = tries[0];
   for(int k = 0; k < count && res != UPRIGHT_OK; k++)
   {
     used = tries[k];
-    res = upright_fit(lines, used, width, height, flipped, aspect, &rotation, &shift_v, &shift_h);
+    res = upright_fit(lines, used, width, height, flipped, aspect, &rotation, &shift_v, &shift_h, &shear);
   }
   upright_lines_free(lines);
   if(res != UPRIGHT_OK)
@@ -4454,6 +4454,7 @@ gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect,
   masks_add_num(b, "rotation", rotation);
   masks_add_num(b, "lensshift_v", shift_v);
   masks_add_num(b, "lensshift_h", shift_h);
+  masks_add_num(b, "shear", shear);
   json_builder_set_member_name(b, "fit");
   json_builder_add_string_value(b, used == UPRIGHT_LEVEL ? "level"
                                    : used == UPRIGHT_VERTICAL ? "vertical"

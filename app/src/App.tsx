@@ -3423,7 +3423,7 @@ export default function App() {
   // the Manual sliders then adjust on top of. Auto, Level, Vertical and Full
   // start the Manual sliders over, as Lightroom's do
   type Guide = [number, number, number, number];
-  type UprightFit = { rotation: number; lensshift_v: number; lensshift_h: number };
+  type UprightFit = { rotation: number; lensshift_v: number; lensshift_h: number; shear?: number };
   const UPRIGHT_FITS = ["", "auto", "guided", "level", "vertical", "full"];
   const uprightLabels = [t("prefs.off"), t("app.action.auto"), t("fields.upright.mode.guided"),
     t("fields.upright.mode.level"), fieldText("Vertical"), t("fields.upright.mode.full")];
@@ -3445,7 +3445,7 @@ export default function App() {
   // the guides where they show, mapped from the input image after each frame
   const [guidesShown, setGuidesShown] = useState<Guide[]>([]);
   const baseOf = (r: UprightFit): [string, number][] =>
-    [["tf_base_r", r.rotation], ["tf_base_v", r.lensshift_v], ["tf_base_h", r.lensshift_h]];
+    [["tf_base_r", r.rotation], ["tf_base_v", r.lensshift_v], ["tf_base_h", r.lensshift_h], ["tf_base_s", r.shear ?? 0]];
   const busyUpright = (on: boolean) => { uprightBusyRef.current = on; setUprightBusy(on); };
 
   const runUpright = async (mode: number) => {
@@ -3460,7 +3460,7 @@ export default function App() {
     }
     setGuiding(false);
     if (mode === 0) {
-      changeMany([["tf_upright", 0], ...baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0 }), ["tf_gn", 0]],
+      changeMany([["tf_upright", 0], ...baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0, shear: 0 }), ["tf_gn", 0]],
                  "Upright Off");
       return;
     }
@@ -3510,14 +3510,14 @@ export default function App() {
     const entries: [string, number][] = [["tf_upright", UPRIGHT_GUIDED], ["tf_gn", next.length],
       ...GUIDE_IDS.map((id, i) => [id, next[i >> 2]?.[i & 3] ?? 0] as [string, number])];
     let base = baseOf({ rotation: s.values.tf_base_r ?? 0, lensshift_v: s.values.tf_base_v ?? 0,
-                        lensshift_h: s.values.tf_base_h ?? 0 });
+                        lensshift_h: s.values.tf_base_h ?? 0, shear: s.values.tf_base_s ?? 0 });
     let note: string | null = null;
     if (next.length >= 2) {
       try {
         base = baseOf(await commands.upright("guided", next.flat(), uprightAspect(s.values, s.context)));
       } catch (e) { note = String(e); }
     } else {
-      base = baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0 });
+      base = baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0, shear: 0 });
       note = t("fields.upright.guided");
     }
     if (session.current !== s) return;

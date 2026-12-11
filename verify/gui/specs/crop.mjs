@@ -309,3 +309,86 @@ export async function cropZoomDims(t) {
   await textButton(t, '.crop-buttons', 'Cancel');
   await settledPhoto(t, p => p.hash === baseline.hash);
 }
+
+// Issue #131: Guided Upright with 4 lines (2 vertical + 2 horizontal) fits
+// shear as well as rotation and lens shifts so a skewed quadrilateral becomes
+// a right rectangle.
+export async function cropGuidedUpright(t) {
+  const baseline = await settledPhoto(t);
+  await enter(t);
+  await click(t, '.upright-tools button[aria-label="Guided"]');
+  const readGuides = () => {
+    const svg = document.querySelector('.tf-guides.drawing');
+    if (!svg) return null;
+    const r = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    const W = vb.width || 1, H = vb.height || 1;
+    const lines = [...svg.querySelectorAll('.tf-guide')].map((g) => {
+      const l = g.querySelector('line:not(.under):not(.hit)');
+      const x1 = Number(l.getAttribute('x1')), y1 = Number(l.getAttribute('y1'));
+      const x2 = Number(l.getAttribute('x2')), y2 = Number(l.getAttribute('y2'));
+      const sx1 = r.left + (x1 / W) * r.width, sy1 = r.top + (y1 / H) * r.height;
+      const sx2 = r.left + (x2 / W) * r.width, sy2 = r.top + (y2 / H) * r.height;
+      return { x1, y1, x2, y2, sx1, sy1, sx2, sy2, angle: Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI };
+    });
+    const note = document.querySelector('.upright-tools > .note-plain')?.textContent?.trim() || '';
+    return { box: { x: r.left, y: r.top, width: r.width, height: r.height }, lines, note };
+  };
+  const g0 = await until(() => t.driver.observe(readGuides), 'Guided overlay');
+  const pt = (box, u, v) => ({ x: box.x + box.width * u, y: box.y + box.height * v });
+
+  // Draw two vertical guides first (doorway edges on issue #131 RW2).
+  await t.driver.drag(pt(g0.box, 0.245, 0.475), pt(g0.box, 0.235, 0.855));
+  await until(async () => (await t.driver.observe(readGuides))?.lines.length === 1, 'first vertical guide saved');
+  await t.driver.drag(pt(g0.box, 0.458, 0.440), pt(g0.box, 0.453, 0.905));
+  const after2 = await until(async () => {
+    const g = await t.driver.observe(readGuides);
+    return g?.lines.length === 2 ? g : false;
+  }, 'second vertical guide saved');
+  const mid = await settledPhoto(t, p => p.hash !== baseline.hash);
+
+  // Read the transformed endpoints of the two vertical guides so the two
+  // horizontal guides connect their exact top and bottom edges (inset to avoid
+  // grabbing the existing endpoint handles).
+  const g2 = await t.driver.observe(readGuides);
+  const [left, right] = g2.lines[0].sx1 < g2.lines[1].sx1 ? [g2.lines[0], g2.lines[1]] : [g2.lines[1], g2.lines[0]];
+  const topLeft = left.sy1 < left.sy2 ? { x: left.sx1, y: left.sy1 } : { x: left.sx2, y: left.sy2 };
+  const botLeft = left.sy1 < left.sy2 ? { x: left.sx2, y: left.sy2 } : { x: left.sx1, y: left.sy1 };
+  const topRight = right.sy1 < right.sy2 ? { x: right.sx1, y: right.sy1 } : { x: right.sx2, y: right.sy2 };
+  const botRight = right.sy1 < right.sy2 ? { x: right.sx2, y: right.sy2 } : { x: right.sx1, y: right.sy1 };
+
+  await t.driver.drag({ x: topLeft.x + 14, y: topLeft.y }, { x: topRight.x - 14, y: topRight.y });
+  await until(async () => (await t.driver.observe(readGuides))?.lines.length === 3, 'top horizontal guide saved');
+  await t.driver.drag({ x: botLeft.x + 14, y: botLeft.y }, { x: botRight.x - 14, y: botRight.y });
+  await until(async () => (await t.driver.observe(readGuides))?.lines.length === 4, 'bottom horizontal guide saved');
+  const settled4 = await settledPhoto(t, p => p.hash !== mid.hash && p.hash !== baseline.hash);
+
+  // Wait for mapped guides to update after the final render settles.
+  const g4 = await until(async () => {
+    const g = await t.driver.observe(readGuides);
+    if (!g || g.lines.length !== 4) return false;
+    const devs = g.lines.map((l) => {
+      const a = Math.abs(l.angle);
+      const dH = Math.min(a, Math.abs(180 - a));
+      const dV = Math.abs(90 - a);
+      return { axis: dV < dH ? 'v' : 'h', dev: Math.min(dH, dV), angle: l.angle };
+    });
+    return devs.every((d) => d.dev < 1.0) ? { ...g, devs } : false;
+  }, 'all four guides squared to within 1 degree', 20000);
+
+  assert.equal(g4.devs.filter((d) => d.axis === 'v').length, 2, 'two vertical guides');
+  assert.equal(g4.devs.filter((d) => d.axis === 'h').length, 2, 'two horizontal guides');
+  assert.equal(g4.note, '', `no Upright error note: ${g4.note}`);
+  t.measure({ name: 'guided-4-lines', after2Count: after2.lines.length, devs: g4.devs, hash: settled4.hash });
+  await t.evidence('guided-4-lines');
+
+  await textButton(t, '.crop-buttons', 'Done');
+  await settledPhoto(t, p => p.hash !== baseline.hash);
+  await t.evidence('guided-4-lines-done');
+
+  await enter(t);
+  await textButton(t, '.crop-buttons', 'Reset');
+  await until(async () => (await t.driver.observe(inspect, '.upright-tools button[aria-label="Off"]')).active, 'Reset switches Upright Off');
+  await settledPhoto(t, p => p.hash === baseline.hash);
+  await textButton(t, '.crop-buttons', 'Done');
+}
