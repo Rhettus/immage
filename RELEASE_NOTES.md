@@ -34,6 +34,11 @@ Improvements
   and flash), each with the values the camera offers. Most values are named (On
   and Off, bracketing frames and steps, aspect ratios, flash power and so on); a
   few still show the camera's own numbers.
+- **Tethering:** When scanning film in a named session, choose **Set as
+  reference** in capture review, then convert, crop and pick the border and
+  photo area of that shot, and choose **Use as reference**. Every later shot
+  in the session arrives converted and cropped, so capture review shows the
+  positive. The Session card shows the reference and can clear it.
 - **Grid Transform:** Right-click a photo or selection in the Grid and choose
   **Transform** to rotate clockwise, rotate counter-clockwise, flip
   horizontal, or flip vertical across all selected photos in one batch.

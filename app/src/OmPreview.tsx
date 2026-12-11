@@ -142,7 +142,7 @@ function PreviewFrame({ image, clip, clipMode, crop, editingCrop, onCrop, focusF
   </div>;
 }
 
-export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, histogramHost, footer, renderCards, clip, clipMode, onClip, overlayPhoto, sessionFrames = null }: {
+export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSeconds, sessionCrop, onSessionCrop, onCapture, onPrepareCapture, images, onOpenCapture, showViewer, viewer, filmScanning, filmReference, histogramHost, footer, renderCards, clip, clipMode, onClip, overlayPhoto, sessionFrames = null }: {
   camera: CameraRef;
   sessionFrames?: number | null;
   disabled: boolean;
@@ -152,12 +152,14 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
   sessionCrop?: CropRect | null;
   onSessionCrop?: (rect: CropRect | null) => void;
   onCapture: (crop: CropRect | null) => Promise<string | undefined>;
-  onPrepareCapture: (filename: string) => Promise<void>;
+  onPrepareCapture: (filename: string) => Promise<{ converted: boolean } | void>;
   images: readonly ImageEntry[];
   onOpenCapture: (photo: ImageEntry, negative: boolean) => void;
   showViewer: () => void;
   viewer: RefObject<HTMLElement | null>;
   filmScanning: boolean;
+  // the session's reference frame: its shots arrive converted when set
+  filmReference?: "set" | "needed";
   histogramHost: HTMLDivElement | null;
   footer: HTMLDivElement | null;
   renderCards: (camera: ReactNode) => ReactNode;
@@ -237,6 +239,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     setExposureRefresh(n => n + 1);
   }, [settingsNudge, action, controlling, preparingCapture]);
   const [reviewFilename, setReviewFilename] = useState<string>();
+  const [reviewUnconverted, setReviewUnconverted] = useState(false);
   const [lastFilename, setLastFilename] = useState<string>();
   const dismissReview = useCallback(() => setReviewFilename(undefined), []);
   const review = reviewFilename ? images.find(photo => photo.filename === reviewFilename
@@ -485,13 +488,17 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         if (typeof plan === "string") return { plan, outcome: null };
         if (editingCrop) onSessionCrop?.(crop);
         if (mounted.current) setProgress({ kind: "shot", shot: 1, total: plan.shots.length });
-        return { plan, outcome: await runSequence(plan, {
+        let lastConverted = true;
+        return { plan, lastConverted: () => lastConverted, outcome: await runSequence(plan, {
         capture: async () => {
           const result = await captureRef.current.onCapture(crop);
           // the app refused the shot (no longer ready): stop rather than
           // carry on without it
           if (!result) throw new Error(t("app.tethering.captureNotReady"));
-          if (mounted.current) await captureRef.current.onPrepareCapture(result);
+          if (mounted.current) {
+            const prepared = await captureRef.current.onPrepareCapture(result);
+            lastConverted = prepared?.converted !== false;
+          }
           return result;
         },
         setting: async change => { await commands.cameraSettings(camera, change); },
@@ -512,6 +519,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
       const last = outcome.taken[outcome.taken.length - 1];
       if (last) {
         setLastFilename(last);
+        setReviewUnconverted(!run.lastConverted());
         setReviewFilename(last);
       }
       if (options.bracket > 0) setExposureRefresh(n => n + 1);
@@ -576,9 +584,10 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         if (editingCrop) onSessionCrop?.(crop);
         return result;
       });
-      if (filename && mounted.current) await onPrepareCapture(filename);
+      const prepared = filename && mounted.current ? await onPrepareCapture(filename) : undefined;
       if (mounted.current && filename) {
         setLastFilename(filename);
+        setReviewUnconverted(prepared?.converted === false);
         setReviewFilename(filename);
       }
     } catch (error) {
@@ -676,6 +685,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     )}
     {review && viewer.current && createPortal(
       <CaptureReview key={review.imgid} photo={review} seconds={reviewSeconds} filmScanning={filmScanning}
+        filmReference={filmReference} unconverted={reviewUnconverted}
         onDismiss={dismissReview} onOpen={() => openReview(review, false)}
         onOpenNegative={() => openReview(review, true)} />,
       viewer.current,

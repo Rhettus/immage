@@ -184,7 +184,7 @@ import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
 import { useOmPairing, type OmTransport } from "./TetheringPrefs";
 import { defaultReviewDuration, saveDefaultReviewDuration, ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
-import { buildRollCalibration, calibrationApplyPlan } from "./rollCalibration";
+import { buildRollCalibration, calibrationApplyPlan, isReference, referenceMissing, type ReferenceFrame } from "./rollCalibration";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
 
@@ -4069,8 +4069,12 @@ export default function App() {
         entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
       if (entry) setSessionFrames(count => count + 1);
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
-      if (crop || entry?.calibration) {
-        settings.set(captureEditsKey(destination, saved.filename), JSON.stringify({ crop, calibration: entry?.calibration }));
+      // a reference frame converts the shot and crops it where the live
+      // view guide does not; a calibration from before reference frames does not
+      const reference = entry?.filmScanning && isReference(entry.calibration) ? entry.calibration : undefined;
+      const shotCrop = crop ?? reference?.crop ?? null;
+      if (shotCrop || reference) {
+        settings.set(captureEditsKey(destination, saved.filename), JSON.stringify({ crop: shotCrop, calibration: reference }));
         await settings.flush();
       }
       setStatus(t("app.library.omSaved", { folder: destination }));
@@ -4107,7 +4111,7 @@ export default function App() {
     }
   };
 
-  const prepareOmCapture = async (filename: string) => {
+  const prepareOmCapture = async (filename: string): Promise<{ converted: boolean } | void> => {
     if (!captureFolder || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
     const key = captureEditsKey(captureFolder, filename);
     const hasEdits = Boolean(settings.get(key));
@@ -4121,12 +4125,15 @@ export default function App() {
         publishCaptures.current(captureFolder, [photo]);
         return;
       }
-      if (!await openFile(photo.path, photo.imgid, false, undefined, undefined, true)) return;
+      if (!await openFile(photo.path, photo.imgid, false, undefined, undefined, true)) return { converted: false };
+      const converted = session.current?.imgid === photo.imgid && session.current.values.neg_on === 1;
       // Publish after saving so capture review can render the edited image.
       const updated = (await commands.meta(photo.imgid)).image;
       publishCaptures.current(captureFolder, [updated]);
+      return { converted };
     } catch (error) {
       setStatus(t("app.status.error", { error }));
+      return { converted: false };
     }
   };
 
@@ -6369,6 +6376,8 @@ export default function App() {
   const setNegArea = (box: [number, number, number, number] | null) => {
     negAreaRef.current = box; setNegAreaState(box);
   };
+  // the film border last picked on the open photo, for a reference frame
+  const [negBorder, setNegBorder] = useState<[number, number, number, number] | null>(null);
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
   const [rollFrame, setRollFrame] = useState<{ photo: Opened; sessionId: string } | null>(null);
@@ -6378,14 +6387,29 @@ export default function App() {
     (rollFrame?.photo === current && shootingSessions.active.id === rollFrame.sessionId)
     || sameFolder(parentDir(current.path), shootingSessions.active.destination)
   ) ? shootingSessions.active : undefined;
-  const currentCalibration = rollSession && current ? buildRollCalibration(values, current.path) : null;
+  const negFrame: ReferenceFrame = {
+    border: negBorder, area: negArea,
+    crop: values.crop_l === undefined ? null
+      : { l: values.crop_l, t: values.crop_t ?? 0, r: values.crop_r ?? 1, b: values.crop_b ?? 1 },
+  };
+  const currentCalibration = rollSession && current ? buildRollCalibration(values, current.path, negFrame) : null;
+  const referenceNeeds = currentCalibration ? referenceMissing(values, negFrame) : [];
   const [negWarning, setNegWarning] = useState(false);
   const [negNoWarn, setNegNoWarn] = useState(false);
   const filmCard = tetherPanel && shootingSessions.filmScanning && !!current;
   const negInTether = filmCard && tetheringOpen.has("film");
   const negWarnStay = useRef(false);
   const negView = !!current && layout.right && (rightMode === "negative" || negInTether);
-  useEffect(() => { setNegPick(null); setNegArea(null); setNegNote(null); }, [current]);
+  // Reopening the session's reference frame restores its saved border and
+  // photo-area boxes so tweaking sliders and clicking Use as reference works.
+  useEffect(() => {
+    const saved = rollSession?.calibration && current && rollSession.calibration.reference === current.path
+      ? rollSession.calibration : null;
+    setNegPick(null);
+    setNegArea(saved?.area ?? null);
+    setNegBorder(saved?.border ?? null);
+    setNegNote(null);
+  }, [current, rollSession?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!negView) setNegPick(null); }, [negView]);
   // a negative's own picker takes over from the white balance picker
   useEffect(() => { if (negPick) setPicking(false); }, [negPick]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -6548,6 +6572,8 @@ export default function App() {
       if (kind === "border") {
         p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await robustBorder((b) => negSample(b), box));
         if (session.current !== s) return;
+        // a border picked by hand, not a calibration's, can make a reference frame
+        if (!calibration) setNegBorder(box);
         p = autoArea(p, await negSample(captureArea ?? negAreaRef.current ?? NEG_AREA));
       } else if (kind === "area") p = autoArea(p, await negSample(box));
       else p = NEG_AUTO[kind as keyof typeof NEG_AUTO](p, await negSample(box));
@@ -6569,10 +6595,11 @@ export default function App() {
     try {
       const { crop, calibration } = JSON.parse(serialized) as { crop: CropRect | null; calibration?: RollCalibration };
       if (calibration) {
-        const area: [number, number, number, number] = crop ? [crop.l, crop.t, crop.r, crop.b] : NEG_AREA;
+        const area: [number, number, number, number] = calibration.area
+          ?? (crop ? [crop.l, crop.t, crop.r, crop.b] : NEG_AREA);
         s.bypass("crop", true);
         try {
-          await negPicked("border", area, true, calibration, area);
+          await negPicked("border", calibration.border ?? area, true, calibration, area);
         } finally {
           s.bypass("crop", false);
         }
@@ -8918,18 +8945,26 @@ export default function App() {
   const negativePanelEl = (
         <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                        onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
-                       rollControls={rollSession && (rollSession.calibration || currentCalibration) && <>
-                         {rollSession.calibration && <p className="note-plain">{t("app.shooting.calibrationReference", {
+                       rollControls={rollSession && (rollSession.calibration || values.neg_on === 1) && <>
+                         {rollSession.calibration && <p className="note-plain">{t(isReference(rollSession.calibration)
+                           ? "app.shooting.referenceFrame" : "app.shooting.calibrationReference", {
                            name: baseName(rollSession.calibration.reference),
                          })}</p>}
+                         {values.neg_on === 1 && referenceNeeds.length > 0 && <div className="note-plain" data-reference-needs>
+                           {t("app.shooting.referenceNeeds")}
+                           <ul>{referenceNeeds.map((need) => <li key={need}>{t(need === "border" ? "app.shooting.referenceNeedsBorder"
+                             : need === "area" ? "app.shooting.referenceNeedsArea" : "app.shooting.referenceNeedsCrop")}</li>)}</ul>
+                         </div>}
                          <div className="neg-step">
                            {rollSession.calibration && <button className="btn small"
                              disabled={negBusy || !!negPick} onClick={() => {
-                               if (rollSession.calibration) void negPicked("border", NEG_AREA, false, rollSession.calibration);
+                               const cal = rollSession.calibration;
+                               if (cal) void negPicked("border", cal.border ?? NEG_AREA, false, cal, cal.area);
                              }}>{t("app.shooting.applyCalibration")}</button>}
-                           {currentCalibration && <button className="btn small" disabled={negBusy || !!negPick}
-                             onClick={() => shootingSessions.calibrate(rollSession.id, currentCalibration)}>
-                             {t("app.shooting.saveCalibration")}
+                           {values.neg_on === 1 && <button className="btn small"
+                             disabled={negBusy || !!negPick || !currentCalibration || referenceNeeds.length > 0}
+                             onClick={() => { if (currentCalibration) shootingSessions.calibrate(rollSession.id, currentCalibration); }}>
+                             {t("app.shooting.useAsReference")}
                            </button>}
                          </div>
                        </>}
@@ -8953,7 +8988,7 @@ export default function App() {
                                              change(c, v);
                                              if (profile) {
                                                storeNegProfile(id === "neg_input_profile" ? "input" : "working", v);
-                                               setNegPick(null); setNegArea(null);
+                                               setNegPick(null); setNegArea(null); setNegBorder(null);
                                                setNegNote(t("app.negative.profileChanged"));
                                              }
                                            }
@@ -8984,6 +9019,32 @@ export default function App() {
         </button>
       </div>
     : <div>{t(matchingDestination ? "app.library.tetheringFolder" : "app.tethering.resumeDestination")}</div>;
+  // the Session card's reference frame line: every later shot is converted
+  // with it; without one, how to set it
+  const sessionReference = shootingSessions.active?.calibration;
+  const referenceEntry = isReference(sessionReference)
+    ? images.find((i) => i.path === sessionReference.reference && !i.version) : undefined;
+  const filmReferenceRow = shootingSessions.active && (isReference(sessionReference)
+    ? <div className="tethering-reference" data-film-reference>
+        <div className="tethering-destination" title={sessionReference.reference}>
+          {t("app.shooting.referenceFrame", { name: baseName(sessionReference.reference) })}
+        </div>
+        <div className="neg-step">
+          <button className="btn small" disabled={!referenceEntry || omShooting}
+            onClick={() => { if (referenceEntry) void openTetheredCapture(referenceEntry, true); }}>
+            {t("app.shooting.openReference")}
+          </button>
+          <button className="btn small" disabled={omShooting} onClick={() => {
+            const id = shootingSessions.active?.id;
+            if (!id) return;
+            setExclusive({ title: t("app.shooting.clearReferenceTitle"), body: t("app.shooting.clearReferenceBody"),
+                           go: () => shootingSessions.clearCalibration(id) });
+          }}>{t("app.shooting.clearReference")}</button>
+        </div>
+      </div>
+    : <p className="note-plain" data-film-reference>
+        {t(sessionReference ? "app.shooting.referenceOutdated" : "app.shooting.referenceHint")}
+      </p>);
   const renderTetheringCards = (camera: React.ReactNode) => <>
     <TetheringCard title={t("app.library.omCamera")} {...tetheringCard("camera")}>
       {omTransport === "wifi" && (!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
@@ -9630,7 +9691,7 @@ export default function App() {
             <TetheringCard title={t("app.shooting.title")} {...tetheringCard("session")}>
               <ShootingSessions sessions={shootingSessions} folder={folder}
                 busy={omShooting || resumingShooting} onResume={entry => void resumeShooting(entry)}
-                captureWatch={captureWatchRow} reviewDefault={reviewDefault}
+                captureWatch={captureWatchRow} filmReference={filmReferenceRow} reviewDefault={reviewDefault}
                 onReviewDefault={seconds => { setReviewDefault(seconds); saveDefaultReviewDuration(seconds); }}
                 onClose={() => {
                   shootingSessions.activate(null);
@@ -9647,7 +9708,10 @@ export default function App() {
                   sessionCrop={shootingSessions.active ? shootingSessions.active.crop ?? null : undefined}
                   onSessionCrop={shootingSessions.active
                     ? rect => shootingSessions.setCrop(shootingSessions.active!, rect) : undefined}
-                  filmScanning={shootingSessions.filmScanning} histogramHost={tetheringHistogramHost}
+                  filmScanning={shootingSessions.filmScanning}
+                  filmReference={shootingSessions.filmScanning && shootingSessions.active
+                    ? (isReference(shootingSessions.active.calibration) ? "set" : "needed") : undefined}
+                  histogramHost={tetheringHistogramHost}
                   clip={clipOn} clipMode={scope.clipMode}
                   onClip={end => setClipOn(previous => ({ ...previous, [end]: !previous[end] }))}
                   footer={tetheringFooter} renderCards={renderTetheringCards} onCapture={takeOmPhoto} onPrepareCapture={prepareOmCapture} images={images}

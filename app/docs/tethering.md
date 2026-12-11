@@ -21,8 +21,8 @@ The **Tethering** panel has these parts, from top to bottom:
   and the **End session** button. **Session options** holds **Edit session** and
   **Use as preset**.
 - **Film scan** appears under **Session** when **Film scanning** is on. It has
-  the same steps as the [Negative panel](negative.md), plus the roll calibration
-  controls.
+  the same steps as the [Negative panel](negative.md), plus **Use as reference**
+  and **Apply roll calibration** for the active session.
 - **Camera** shows the exposure mode as a large letter badge (M, A, S, or P)
   with an exposure compensation bar (`-5` to `+5` EV with `-`/`+` step buttons)
   beside it in the header. Shutter speed, aperture, ISO, white balance, High
@@ -184,11 +184,24 @@ to live view or the active photo. Use **Capture review duration** to choose 3,
 session, in the **Session** card. During review, **Hold review** keeps the
 capture visible, **Resume timer** restarts the countdown, **Dismiss review**
 returns to the previous view, and **Open in editor** stops live view and opens
-the captured RAW for editing. For a film scan, choose **Open in Negative** to
-stop live view and open the RAW in the film scan card. Turn on **Film scanning**
-in the **Session** card to make **Open in Negative** the primary action and keep
-review open until you choose an action. The scan stays in the Tethering panel, so
-you do not switch to the Negative panel and back. If you switch folders during
+the captured RAW for editing. When **Film scanning** is turned on in the
+**Session** card, capture review stays open until you choose an action and
+keeps your work in the **Film scan** card inside **Tethering** so you do not
+switch to the Negative panel and back:
+
+- Without a named session, **Open in Negative** is the primary action.
+- In a named session with no reference frame set yet, **Set as reference** is
+  the primary action and opens the shot in the **Film scan** card so you can
+  convert it, pick its film border and photo area, crop it, and click **Use as
+  reference**.
+- Once a reference frame is set, every later tethered shot arrives already
+  converted and cropped (using the live-view crop guide if set, otherwise the
+  reference frame's crop; clear the guide to use the reference crop). Capture
+  review makes **Next frame** the primary action alongside **Open in Negative**
+  and **Open in editor**, and notes **Not converted** if a shot could not be
+  converted.
+
+If you switch folders during
 the shot, you can still return to the destination and open the saved RAW. If
 Immage reports an uncertain capture or an unconfirmed release, check the camera
 and destination folder before shooting again. Immage sends each shutter request
@@ -220,7 +233,9 @@ the check icon (**Done adjusting crop**) to leave the guide visible without the
 drag handles, or the crossed-out crop icon (**Clear crop guide**) to remove it.
 Immage uses the rectangle as an editable crop on new captures and saves the full
 RAW. A named session remembers its crop guide when you resume it. Changing the
-guide affects subsequent shots.
+guide affects subsequent shots. When scanning film with a reference frame, the
+live-view crop guide takes precedence over the reference crop; clear the guide
+if you want shots to use the reference crop.
 
 Click a subject in the full live view to select the nearest available autofocus
 point and focus without taking a photo. The rectangle shows the selected point
@@ -296,10 +311,14 @@ Every frame of a timer, interval or bracketing sequence counts; a failed or
 cancelled capture does not. The counter starts again at 0 each time you start
 or resume the session and is not saved.
 
-For film scanning, a named session can also save a
-[roll calibration](negative.md#reuse-a-reference-conversion-across-a-roll) with
-all Negative conversion settings from a reference RAW and apply them to later
-captures automatically or on demand.
+For film scanning, a named session can set a
+[reference frame](negative.md#reuse-a-reference-conversion-across-a-roll) (a
+converted, cropped shot with a picked film border and photo area) so every later
+tethered shot in the session arrives converted and cropped. The **Session** card
+shows the reference frame with **Open reference** and **Clear reference**, or
+prompts you to set one. Older calibrations saved before reference frames still
+work with **Apply roll calibration** on demand, but do not automatically
+convert new tethered shots and must be replaced by setting a new reference.
 
 ## Watching a folder for captures
 
