@@ -202,7 +202,7 @@ fn judge(ctx: &EyeCtx, eyes_root: &Path, path: &str, tasks: &[EyeTask]) -> Resul
     if !tasks.iter().any(|t| t.eligible) {
         return Ok(tasks.iter().map(|t| (t.id, None)).collect());
     }
-    let img = crate::faces_cmds::load_picture(&ctx.engine, &ctx.output, path, EYE_EDGE)?;
+    let img = crate::faces_cmds::load_picture(&ctx.engine, &ctx.output, path, EYE_EDGE, false)?;
     let mut out = Vec::new();
     for t in tasks {
         if !t.eligible {

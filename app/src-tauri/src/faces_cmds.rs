@@ -522,7 +522,13 @@ pub fn crop_rect(f: &FaceRow, img_w: u32, img_h: u32, margin: f32) -> (u32, u32,
 
 const CROP_EDGE: u32 = 2048;
 
-pub(crate) fn load_picture(engine: &crate::engine::Tagged, output: &crate::frame_output::FrameOutput, path: &str, edge: u32) -> Result<image::RgbImage, String> {
+/// A photo's picture for Faces, at most `edge` on the long side. A photo on a network share is read only when
+/// `network_ok`: Faces does not read shares unless the user allows it (`refuse_network`), while a cull, whose
+/// folder the user chose for that run, passes true.
+pub(crate) fn load_picture(engine: &crate::engine::Tagged, output: &crate::frame_output::FrameOutput, path: &str, edge: u32, network_ok: bool) -> Result<image::RgbImage, String> {
+    if !network_ok && crate::volumes::on_network(Path::new(path)) {
+        return Err("That photo is on a network share. Faces does not read network shares unless you allow it.".into());
+    }
     if let Some(p) = crate::analysis_image::picture_at(Path::new(path), edge) {
         return Ok(p.rgb);
     }
@@ -582,7 +588,7 @@ async fn crop_file(ai: &AiState, engine: crate::engine::Tagged, face: i64, size:
     let dir = ai.faces_crops.clone();
     tauri::async_runtime::spawn_blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let img = load_picture(&engine, &output, &row.path, CROP_EDGE)?;
+        let img = load_picture(&engine, &output, &row.path, CROP_EDGE, false)?;
         write_crop(&img, &row, size, &file)?;
         prune(&dir, 4000);
         Ok(file)
@@ -627,7 +633,7 @@ pub async fn faces_eye_state(ai: State<'_, AiState>, state: State<'_, AppState>,
     let (engine, output) = (state.engine("faces_eye").tagged(), ai.faces_output.clone());
     let runtime = ai.faces_runtime.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let img = load_picture(&engine, &output, &row.path, CROP_EDGE)?;
+        let img = load_picture(&engine, &output, &row.path, CROP_EDGE, false)?;
         let f = det::Face { x: row.x, y: row.y, w: row.w, h: row.h, score: row.score, lm: std::array::from_fn(|i| (lm[2 * i], lm[2 * i + 1])) };
         let crops = [true, false].map(|right| crate::faces_eyes::eye_crops(&engine, &runtime, &eyes_root, &img, &f, right));
         let (right, left) = (crops[0].clone()?, crops[1].clone()?);

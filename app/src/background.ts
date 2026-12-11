@@ -203,12 +203,16 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
     if (p) setCull({ progress: { ...p, job: id } });
     setFillJob(id);
     plan = await track(id, async () => {
-      // the subject check needs the Select Subject model, which Preferences > General > AI models downloads and a
+      // the subject check needs the Faces or the Select Subject model, which Preferences > General > AI models downloads and a
       // cull never does: without it the run goes on judging the whole frame, and says so
       let run = settings;
       if (run.rejectBlurry !== false && run.subjectFocus !== "off") {
-        const have = await commands.aiModelStatus("mask-subject-birefnet-lite").then((m) => m.installed, () => false);
-        if (!have) {
+        // faces are asked first and the subject mask second (cull_cmds.rs `subject_reading`), so either model is enough
+        const [mask, faces] = await Promise.all([
+          commands.aiModelStatus("mask-subject-birefnet-lite").then((m) => m.installed, () => false),
+          commands.eyesModelStatus().then((m) => m.detector, () => false),
+        ]);
+        if (!mask && !faces) {
           run = { ...run, subjectFocus: "off" };
           update(id, { stage: t("cull.stage.noModel") });
         }
