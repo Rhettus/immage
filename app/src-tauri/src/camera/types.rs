@@ -25,6 +25,7 @@ pub(crate) struct Capabilities {
     pub live_view: bool,
     pub af_point_click: bool,
     pub half_press: bool,
+    pub af_on: bool,
     pub mf_steps: u8,
     pub magnify: bool,
     pub magnify_pan: bool,

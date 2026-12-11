@@ -479,6 +479,7 @@ export type Capabilities = {
 	live_view: boolean,
 	af_point_click: boolean,
 	half_press: boolean,
+	af_on: boolean,
 	mf_steps: number,
 	magnify: boolean,
 	magnify_pan: boolean,

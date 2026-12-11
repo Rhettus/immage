@@ -43,6 +43,7 @@ const OM_CAPABILITIES: Capabilities = Capabilities {
     live_view: true,
     af_point_click: true,
     half_press: true,
+    af_on: false,
     mf_steps: 3,
     magnify: true,
     magnify_pan: false,
@@ -54,6 +55,7 @@ const GPHOTO_CAPABILITIES: Capabilities = Capabilities {
     live_view: false,
     af_point_click: false,
     half_press: false,
+    af_on: false,
     mf_steps: 0,
     magnify: false,
     magnify_pan: false,
@@ -226,7 +228,14 @@ pub(crate) async fn camera_preview_start(
     on_status: tauri::ipc::Channel<PreviewStatus>,
 ) -> Result<u32, String> {
     match camera {
-        CameraRef::Om { connection } => preview::start_om_preview(app, connection, recover, on_status).await,
+        CameraRef::Om { connection } => {
+            preview::start_om_preview(app, connection, recover, on_status).await
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        CameraRef::Gphoto { model, port } => {
+            gphoto::preview::start(gphoto_directory(&app)?, model, port, on_status)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         CameraRef::Gphoto { .. } => Err("unsupported".into()),
     }
 }
@@ -235,12 +244,21 @@ pub(crate) async fn camera_preview_start(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn camera_preview_stop(id: u32) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::owns_id(id) {
+        gphoto::preview::stop(id);
+        return;
+    }
     preview::stop_om_preview(id);
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn camera_preview_frame(id: u32, sequence: u32) -> crate::bindings::Frame {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::owns_id(id) {
+        return gphoto::preview::frame(id, sequence);
+    }
     preview::om_preview_frame(id, sequence).await
 }
 
@@ -250,6 +268,10 @@ pub(crate) async fn camera_preview_control(
     id: u32,
     control: CameraControl,
 ) -> Result<Option<PreviewFocusFrame>, String> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::owns_id(id) {
+        return gphoto::preview::focus(id, control).await.map(|()| None);
+    }
     let control = match control {
         CameraControl::Focus { x, y } => PreviewControl::Focus { x, y },
         CameraControl::Magnify { x, y } => PreviewControl::Magnify { x, y },
@@ -258,6 +280,27 @@ pub(crate) async fn camera_preview_control(
         CameraControl::MfDrive { far, step } => PreviewControl::MfDrive { far, step },
     };
     preview::control_om_preview(id, control).await
+}
+
+pub(crate) fn live_view_active() -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::active() {
+        return true;
+    }
+    preview::active()
+}
+
+pub(crate) fn still_capture_active() -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::capture_active() {
+        return true;
+    }
+    false
+}
+
+pub(crate) fn stop_gphoto_preview() {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    gphoto::preview::stop_all();
 }
 
 // The longest wait between capture options' shots (the interval's maximum).
@@ -277,6 +320,9 @@ pub(crate) async fn camera_wait(ms: u32) {
 pub(crate) async fn camera_release(camera: CameraRef) {
     match camera {
         CameraRef::Om { connection } => crate::om_capture::release(connection).await,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        CameraRef::Gphoto { model, port } => gphoto::preview::release(&model, &port),
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         CameraRef::Gphoto { .. } => (),
     }
 }

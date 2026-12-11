@@ -6,7 +6,7 @@
 
 use super::{
     gphoto_settings::{map_settings, Widget},
-    types::{CameraSettings, Capabilities, GphotoDevice, SettingChange},
+    types::{CameraControl, CameraSettings, Capabilities, GphotoDevice, SettingChange},
     GPHOTO_CAPABILITIES,
 };
 use crate::om_capture::{CaptureNaming, CaptureProgress, SavedCapture};
@@ -17,10 +17,26 @@ use std::{
     ptr,
 };
 
+pub(super) mod preview;
+
 type Handle = *mut c_void;
 type New = unsafe extern "C" fn(*mut Handle) -> c_int;
 type Free = unsafe extern "C" fn(Handle) -> c_int;
 type ListString = unsafe extern "C" fn(Handle, c_int, *mut *const c_char) -> c_int;
+
+// Values from libgphoto2's CameraWidgetType.
+const WIDGET_TOGGLE: c_int = 4;
+const WIDGET_RADIO: c_int = 5;
+const WIDGET_MENU: c_int = 6;
+
+fn focus_choice(choices: &[String], far: bool, step: u8) -> Option<&str> {
+    let direction = if far { "Far" } else { "Near" };
+    let name = format!("{direction} {step}");
+    choices
+        .iter()
+        .find(|choice| choice.eq_ignore_ascii_case(&name))
+        .map(String::as_str)
+}
 
 struct Api {
     // libgphoto2 also loads its camera and port modules relative to its
@@ -53,13 +69,13 @@ impl Api {
         Ok(List { handle, free })
     }
 
-    fn autodetect(&self) -> Result<Vec<GphotoDevice>, String> {
+    fn autodetect(&self, context: Handle) -> Result<Vec<GphotoDevice>, String> {
         let list = self.list()?;
         let detect: unsafe extern "C" fn(Handle, Handle) -> c_int =
             self.function(b"gp_camera_autodetect\0")?;
         let name: ListString = self.function(b"gp_list_get_name\0")?;
         let value: ListString = self.function(b"gp_list_get_value\0")?;
-        let count = unsafe { detect(list.handle, ptr::null_mut()) };
+        let count = unsafe { detect(list.handle, context) };
         check(count)?;
         let mut devices = Vec::new();
         for index in 0..count {
@@ -104,6 +120,7 @@ fn check(result: c_int) -> Result<(), String> {
         -53 => Err("usbHeld".into()),
         -105 => Err("disconnected".into()),
         -110 => Err("busy".into()),
+        -112 => Err("stopped".into()),
         _ => Err(format!("libgphoto2 error {result}")),
     }
 }
@@ -116,7 +133,7 @@ fn is_om(model: &str) -> bool {
 /// Detection reads USB descriptors on the blocking pool. No device is opened
 /// for capture here.
 pub(super) async fn discover(directory: PathBuf) -> Result<Vec<GphotoDevice>, String> {
-    tauri::async_runtime::spawn_blocking(move || Api::load(&directory)?.autodetect())
+    tauri::async_runtime::spawn_blocking(move || Api::load(&directory)?.autodetect(ptr::null_mut()))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -146,9 +163,9 @@ impl Api {
         })
     }
 
-    fn open(&self, model: &str, port: &str) -> Result<Object<'_>, String> {
+    fn open(&self, model: &str, port: &str, context: Handle) -> Result<Object<'_>, String> {
         if !self
-            .autodetect()?
+            .autodetect(context)?
             .iter()
             .any(|device| device.port == port && device.model == model)
         {
@@ -172,18 +189,159 @@ impl Api {
         let mut port_info = ptr::null_mut();
         check(unsafe { get(ports.handle, index, &mut port_info) })?;
         check(unsafe { set(camera.handle, port_info) })?;
-        check(unsafe { init(camera.handle, ptr::null_mut()) })?;
+        check(unsafe { init(camera.handle, context) })?;
         Ok(camera)
     }
 }
 
 impl<'a> Object<'a> {
-    fn config(&self) -> Result<Object<'a>, String> {
+    /// Capture one preview frame. The returned bytes are copied while the
+    /// CameraFile is alive and accepted only when they form a complete JPEG.
+    fn preview_frame(&self, context: Handle) -> Result<Vec<u8>, String> {
+        let capture: unsafe extern "C" fn(Handle, Handle, Handle) -> c_int =
+            self.api.function(b"gp_camera_capture_preview\0")?;
+        let get_data: unsafe extern "C" fn(
+            Handle,
+            *mut *const c_char,
+            *mut std::ffi::c_ulong,
+        ) -> c_int = self.api.function(b"gp_file_get_data_and_size\0")?;
+        if self.operations()? & (1 << 3) == 0 {
+            return Err("unsupported".into());
+        }
+        let file = self.api.object(b"gp_file_new\0", b"gp_file_free\0")?;
+        check(unsafe { capture(self.handle, file.handle, context) })?;
+        let mut bytes = ptr::null();
+        let mut size = 0;
+        check(unsafe { get_data(file.handle, &mut bytes, &mut size) })?;
+        let size = usize::try_from(size).map_err(|_| "preview")?;
+        if bytes.is_null() || size < 4 || size > isize::MAX as usize {
+            return Err("preview".into());
+        }
+        let data = unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), size) };
+        if !data.starts_with(b"\xff\xd8\xff") || !data.ends_with(b"\xff\xd9") {
+            return Err("preview".into());
+        }
+        Ok(data.to_vec())
+    }
+
+    fn writable_widget(
+        &self,
+        config: &Object<'_>,
+        name: &CStr,
+    ) -> Result<Option<(Handle, c_int)>, String> {
+        let get: unsafe extern "C" fn(Handle, *const c_char, *mut Handle) -> c_int =
+            self.api.function(b"gp_widget_get_child_by_name\0")?;
+        let readonly: unsafe extern "C" fn(Handle, *mut c_int) -> c_int =
+            self.api.function(b"gp_widget_get_readonly\0")?;
+        let widget_type: unsafe extern "C" fn(Handle, *mut c_int) -> c_int =
+            self.api.function(b"gp_widget_get_type\0")?;
+        let mut widget = ptr::null_mut();
+        if unsafe { get(config.handle, name.as_ptr(), &mut widget) } < 0 || widget.is_null() {
+            return Ok(None);
+        }
+        let mut read_only = 1;
+        check(unsafe { readonly(widget, &mut read_only) })?;
+        let mut kind = -1;
+        check(unsafe { widget_type(widget, &mut kind) })?;
+        Ok((read_only == 0).then_some((widget, kind)))
+    }
+
+    fn set_widget(
+        &self,
+        config: &Object<'_>,
+        widget: Handle,
+        value: *const c_void,
+        context: Handle,
+    ) -> Result<(), String> {
+        let set: unsafe extern "C" fn(Handle, *const c_void) -> c_int =
+            self.api.function(b"gp_widget_set_value\0")?;
+        let apply: unsafe extern "C" fn(Handle, Handle, Handle) -> c_int =
+            self.api.function(b"gp_camera_set_config\0")?;
+        check(unsafe { set(widget, value) })?;
+        check(unsafe { apply(self.handle, config.handle, context) })
+    }
+
+    fn stop_viewfinder(&self) {
+        let Ok(config) = self.config(ptr::null_mut()) else {
+            return;
+        };
+        if let Ok(Some((widget, WIDGET_TOGGLE))) = self.writable_widget(&config, c"viewfinder") {
+            let off: c_int = 0;
+            let _ = self.set_widget(
+                &config,
+                widget,
+                (&off as *const c_int).cast(),
+                ptr::null_mut(),
+            );
+        }
+    }
+
+    fn manual_focus_choices(&self, widget: Handle) -> Result<Vec<String>, String> {
+        let count: Free = self.api.function(b"gp_widget_count_choices\0")?;
+        let get: ListString = self.api.function(b"gp_widget_get_choice\0")?;
+        let mut choices = Vec::new();
+        for index in 0..unsafe { count(widget) }.max(0) {
+            let mut value = ptr::null();
+            check(unsafe { get(widget, index, &mut value) })?;
+            choices.extend(text(value));
+        }
+        Ok(choices)
+    }
+
+    fn focus_capabilities(&self, context: Handle) -> Result<(bool, u8), String> {
+        let config = self.config(context)?;
+        let af = matches!(
+            self.writable_widget(&config, c"autofocusdrive")?,
+            Some((_, WIDGET_TOGGLE))
+        );
+        let mut steps = 0;
+        if let Some((widget, WIDGET_RADIO | WIDGET_MENU)) =
+            self.writable_widget(&config, c"manualfocusdrive")?
+        {
+            let choices = self.manual_focus_choices(widget)?;
+            steps = (1..=3)
+                .take_while(|&step| {
+                    focus_choice(&choices, false, step).is_some()
+                        && focus_choice(&choices, true, step).is_some()
+                })
+                .count() as u8;
+        }
+        Ok((af, steps))
+    }
+
+    fn focus(&self, control: CameraControl, context: Handle) -> Result<(), String> {
+        let config = self.config(context)?;
+        match control {
+            CameraControl::AfOn => {
+                let Some((widget, WIDGET_TOGGLE)) =
+                    self.writable_widget(&config, c"autofocusdrive")?
+                else {
+                    return Err("unsupported".into());
+                };
+                let on: c_int = 1;
+                self.set_widget(&config, widget, (&on as *const c_int).cast(), context)
+            }
+            CameraControl::MfDrive { far, step } => {
+                let Some((widget, WIDGET_RADIO | WIDGET_MENU)) =
+                    self.writable_widget(&config, c"manualfocusdrive")?
+                else {
+                    return Err("unsupported".into());
+                };
+                let choices = self.manual_focus_choices(widget)?;
+                let value = focus_choice(&choices, far, step).ok_or("unsupported")?;
+                let value = CString::new(value).map_err(|_| "unsupported")?;
+                self.set_widget(&config, widget, value.as_ptr().cast(), context)
+            }
+            _ => Err("unsupported".into()),
+        }
+    }
+
+    fn config(&self, context: Handle) -> Result<Object<'a>, String> {
         let get: unsafe extern "C" fn(Handle, *mut Handle, Handle) -> c_int =
             self.api.function(b"gp_camera_get_config\0")?;
         let free: Free = self.api.function(b"gp_widget_free\0")?;
         let mut handle = ptr::null_mut();
-        check(unsafe { get(self.handle, &mut handle, ptr::null_mut()) })?;
+        check(unsafe { get(self.handle, &mut handle, context) })?;
         Ok(Object {
             api: self.api,
             handle,
@@ -191,12 +349,13 @@ impl<'a> Object<'a> {
         })
     }
 
-    fn settings(&self, change: Option<SettingChange>) -> Result<CameraSettings, String> {
+    fn settings(
+        &self,
+        change: Option<SettingChange>,
+        context: Handle,
+    ) -> Result<CameraSettings, String> {
         let operations = self.operations()?;
-        let capabilities = Capabilities {
-            capture: operations & 1 != 0,
-            ..GPHOTO_CAPABILITIES
-        };
+        let capabilities = self.capabilities(context)?;
         if operations & (1 << 4) == 0 {
             if change.is_some() {
                 return Err("unsupported".into());
@@ -207,7 +366,7 @@ impl<'a> Object<'a> {
                 confirmed: true,
             });
         }
-        let config = match self.config() {
+        let config = match self.config(context) {
             Err(error) if error == "unsupported" && change.is_none() => {
                 return Ok(CameraSettings {
                     settings: Vec::new(),
@@ -244,8 +403,8 @@ impl<'a> Object<'a> {
             let mut widget = ptr::null_mut();
             check(unsafe { get(config.handle, name.as_ptr(), &mut widget) })?;
             check(unsafe { set_value(widget, value.as_ptr().cast()) })?;
-            check(unsafe { set_config(self.handle, config.handle, ptr::null_mut()) })?;
-            let mut updated = self.settings(None)?;
+            check(unsafe { set_config(self.handle, config.handle, context) })?;
+            let mut updated = self.settings(None, context)?;
             updated.confirmed = updated
                 .settings
                 .iter()
@@ -330,8 +489,15 @@ pub(super) async fn settings(
     port: String,
     change: Option<SettingChange>,
 ) -> Result<CameraSettings, String> {
+    if let Some(result) = preview::try_settings(&model, &port, change.clone()).await {
+        return result;
+    }
+    let reservation = preview::reserve()?;
     tauri::async_runtime::spawn_blocking(move || {
-        Api::load(&directory)?.open(&model, &port)?.settings(change)
+        let _reservation = reservation;
+        Api::load(&directory)?
+            .open(&model, &port, ptr::null_mut())?
+            .settings(change, ptr::null_mut())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -365,6 +531,22 @@ impl Object<'_> {
         check(unsafe { get(self.handle, abilities.as_mut_ptr()) })?;
         Ok(unsafe { abilities.assume_init() }.operations)
     }
+
+    fn capabilities(&self, context: Handle) -> Result<Capabilities, String> {
+        let operations = self.operations()?;
+        let (af_on, mf_steps) = if operations & (1 << 4) != 0 {
+            self.focus_capabilities(context).unwrap_or((false, 0))
+        } else {
+            (false, 0)
+        };
+        Ok(Capabilities {
+            capture: operations & 1 != 0,
+            live_view: operations & (1 << 3) != 0,
+            af_on,
+            mf_steps,
+            ..GPHOTO_CAPABILITIES
+        })
+    }
 }
 
 pub(super) async fn capabilities(
@@ -372,13 +554,15 @@ pub(super) async fn capabilities(
     model: String,
     port: String,
 ) -> Result<Capabilities, String> {
+    if let Some(result) = preview::try_settings(&model, &port, None).await {
+        return result.map(|settings| settings.capabilities);
+    }
+    let reservation = preview::reserve()?;
     tauri::async_runtime::spawn_blocking(move || {
+        let _reservation = reservation;
         let api = Api::load(&directory)?;
-        let camera = api.open(&model, &port)?;
-        Ok(Capabilities {
-            capture: camera.operations()? & 1 != 0,
-            ..GPHOTO_CAPABILITIES
-        })
+        let camera = api.open(&model, &port, ptr::null_mut())?;
+        camera.capabilities(ptr::null_mut())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -502,7 +686,7 @@ pub(super) async fn capture(
     naming: Option<CaptureNaming>,
     progress: tauri::ipc::Channel<CaptureProgress>,
 ) -> Result<SavedCapture, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let (folder, naming) = tauri::async_runtime::spawn_blocking(move || {
         if let Some(naming) = &naming {
             naming.validate()?;
         }
@@ -514,8 +698,20 @@ pub(super) async fn capture(
         if crate::volumes::on_network(&folder) || !folder.is_dir() {
             return Err("destination".into());
         }
+        Ok::<_, String>((folder, naming))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let (folder, naming, progress) =
+        match preview::try_capture(&model, &port, folder, naming, progress).await {
+            Ok(result) => return result,
+            Err(args) => args,
+        };
+    let reservation = preview::reserve()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _reservation = reservation;
         Api::load(&directory)?
-            .open(&model, &port)?
+            .open(&model, &port, ptr::null_mut())?
             .capture(&folder, naming.as_ref(), &progress)
     })
     .await

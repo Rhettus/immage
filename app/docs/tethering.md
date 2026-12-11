@@ -28,10 +28,12 @@ offer experimental USB still capture and camera settings for other brands.
 
 The available controls depend on the camera and its current mode. Still
 capture, the self-timer, and interval shooting are available on cameras
-that support remote still capture. Live view, remote focus, and exposure
-bracketing are currently available through the OM camera option. If the
-camera cannot be opened, quit other tethering software or eject the camera
-from the file manager, then scan again.
+that support remote still capture. Choose **Start live view** when your camera
+offers it. During live view, **AF-ON** and the near and far focus buttons appear
+when supported. You can adjust available settings and take a photo while live
+view is running. Exposure bracketing is available through the OM camera option.
+If the camera cannot be opened, quit other tethering software or eject it from
+the file manager, then scan again.
 
 ## The Tethering panel
 
@@ -369,3 +371,11 @@ bundle includes **tethering.log**, which lists what Immage asked the camera and
 how the camera answered, with the time of each step. Note the time and the
 setting you changed when you report it. See
 [Support bundle](troubleshooting.md#support-bundle).
+
+For an experimental USB camera, include the exact camera model, firmware,
+operating system, Immage build, and the camera's USB mode. Say which controls
+appeared and which ones worked. If shooting fails, check whether the shutter
+fired and whether the camera saved a new photo before trying again. Include
+what happened after reconnecting the camera. For live-view issues, report whether
+the first frame appeared, which focus buttons worked, and whether the view
+resumed after a shot.

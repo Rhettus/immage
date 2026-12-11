@@ -10,7 +10,7 @@ import { CaptureReview } from "./CaptureReview";
 import { LiveHistogram } from "./LiveHistogram";
 import { paintClipping, type ClipMode, type ClipShow } from "./histogram";
 import { CropOverlay, type CropRect } from "./CropTool";
-import { Check, Crop, FlipHorizontal2, Grid3x3, Layers, LocateFixed, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Crop, FlipHorizontal2, Focus, Grid3x3, Layers, LocateFixed, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { isIdentity, loadTransform, saveTransform, stageStyle, toStage, type ViewTransform } from "./liveViewTransform";
 import { OverlayControls, OverlayLayer, SplitHandle, loadOverlay, saveOverlay, useOverlayBitmap, type OverlaySettings } from "./LiveOverlay";
 import { ShutterButton } from "./ShutterButton";
@@ -315,6 +315,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     let frameInFlight = false;
     let failures = 0;
     let terminal = false;
+    let sawLive = false;
 
     const isActive = () => mounted.current && channelToken.current === token && !terminal;
 
@@ -355,6 +356,10 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
     onStatus.onmessage = next => {
       if (!isActive()) return;
       setStatus(next.status);
+      if (!sawLive && next.status === "live") {
+        sawLive = true;
+        if (camera.driver === "Gphoto") settingsChanged();
+      }
       if (["ended", "failed", "recovery", "usbMode", "usbPermission", "usbHeld"].includes(next.status)) {
         terminal = true;
         session.current = null;
@@ -363,6 +368,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         setFocusFrame(null);
         setControlStatus("");
         clearImage();
+        if (sawLive && camera.driver === "Gphoto" && next.status === "ended") settingsChanged();
         return;
       }
       if (latestSettings !== null && next.settings !== latestSettings) settingsChanged();
@@ -446,7 +452,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         setFocusFrame(result);
         setControlStatus("app.tethering.focusConfirmed");
       } else if (control.kind === "af_on") {
-        setControlStatus("app.tethering.focusConfirmed");
+        setControlStatus(camera.driver === "Om" ? "app.tethering.focusConfirmed" : "");
       } else if (control.kind === "magnify" || control.kind === "fit") {
         setMagnified(control.kind === "magnify");
         setFocusFrame(null);
@@ -717,6 +723,10 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
       {(image || crop || needsRecovery || lastCapture) && <div className="om-live-group" role="group" aria-label={t("app.tethering.liveViewGroup")}>
         <div className="om-live-caption" aria-hidden="true">{t("app.tethering.liveViewGroup")}</div>
         {(image || crop) && <div className="om-live-tools">
+          {image && caps?.af_on && <IconButton label={t("app.omMore.value.afOn")}
+            disabled={!canControl || editingCrop} onClick={() => void controlPreview({ kind: "af_on" })}>
+            <Focus size={16} strokeWidth={1.8} />
+          </IconButton>}
           {image && caps?.magnify && <IconButton label={t(magnified ? "app.tethering.fitLiveView" : "app.tethering.magnify")}
             disabled={!canControl || editingCrop}
             onClick={() => void controlPreview(magnified ? { kind: "fit" } : { kind: "magnify", ...focusPoint.current })}>

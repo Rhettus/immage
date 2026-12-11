@@ -20,7 +20,7 @@ Improvements
   high-quality compressed DNG with your edits baked in.
 - **Other USB cameras (experimental):** On macOS and Linux, choose **Other USB
   cameras** in the Tethering panel to scan for a camera. Immage shows the
-  settings and capture controls that the camera offers.
+  live view, focus, settings and capture controls that the camera offers.
 - **USB tethering on Linux (OM-1 Mark II):** Tether the OM-1 Mark II over USB
   on Linux with live view, capture, camera settings and USB Wi-Fi pairing. Set
   tether mode on the camera; the Tethering guide covers the one-line setup for

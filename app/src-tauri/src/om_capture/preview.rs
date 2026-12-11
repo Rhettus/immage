@@ -922,6 +922,16 @@ pub(crate) struct PreviewStatus {
     settings: u32,
 }
 
+impl PreviewStatus {
+    pub(crate) fn new(status: &'static str, sequence: u32, settings: u32) -> Self {
+        Self {
+            status,
+            sequence,
+            settings,
+        }
+    }
+}
+
 pub(crate) async fn om_preview_frame(id: u32, sequence: u32) -> crate::bindings::Frame {
     let jpeg = {
         let state = PREVIEW.lock().unwrap();
