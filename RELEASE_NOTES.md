@@ -58,6 +58,8 @@ Performance
 
 Bug fixes
 
+- Grid thumbnails now reflect each rotation or flip, including when you
+  rotate a photo back to its original orientation.
 - Roll calibration in the Negative panel now keeps the Negative panel open
   instead of switching to Adjustments.
 - Preferences > Modules and the Export dialog (including built-in preset names

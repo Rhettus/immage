@@ -28,9 +28,10 @@ and Linux. **All builds are alpha; bugs are expected.**
   conversion, HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
 - **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
   label, pick, keyword, rename, move and [find](app/docs/library.md#find)
-  photos and videos, with optional Smart search. Import supports autocomplete
-  for folder and file name templates and manual marks for photos you already
-  imported. Manual marks reuse current file hashes when available. On Linux,
+  photos and videos, with optional Smart search. Rotate or flip selected
+  photos from the [grid's photo menu](app/docs/library.md). Import supports
+  autocomplete for folder and file name templates and manual marks for photos
+  you already imported. Manual marks reuse current file hashes when available. On Linux,
   supported USB cameras appear automatically as import sources through GVfs. The
   [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
   you edit photo details.

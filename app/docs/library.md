@@ -969,7 +969,8 @@ Right-click a photo, or a selection, for:
 - **Panorama Merge…**, for two photos or more
 - **Adjust Capture Time…** / **Undo Capture Time Adjustment…**
 - **Transform ›**: in the grid, rotate clockwise, rotate counter-clockwise,
-  flip horizontal, or flip vertical across a photo or selection.
+  flip horizontal, or flip vertical across a photo or selection. Thumbnails
+  refresh after each transform.
 - **Reset Photo** / **Reset N Photos…**, in the grid when at least one selected
   photo is edited. Confirm to discard the selected photos’ edits. Check
   **Don’t show this confirmation again** before choosing **Reset** to skip

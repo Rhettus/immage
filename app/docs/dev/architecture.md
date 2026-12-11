@@ -1286,6 +1286,14 @@ reload. Each batch appears as one `Snap.batch` edge; multi-step History jumps
 cross batch edges sequentially, and discarded edges release their snapshots.
 Undo remains scoped to the current editor history, not a persistent library log.
 
+Grid Transform saves rotations and flips through the same batch sessions.
+After a save, the engine evicts the photo's in-memory thumbnail levels from
+largest to smallest before acknowledging it. A smaller level can be generated
+from a larger one. Eviction can wait for an overlapping thumbnail render to
+release its entry. The save holds no image or history lock at that point,
+and thumbnail workers yield before acquiring a cache entry. Darktable's
+on-disk mipmap cache is disabled in the engine.
+
 `batchPaste.applyClip` uses the same `Session.setMany`, look, negative-module
 and mask operations as single-image Paste. Masks replace the target collection,
 including resetting values absent from a same-named source mask. An unavailable

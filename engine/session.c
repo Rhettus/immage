@@ -3230,7 +3230,14 @@ gboolean session_save(char **err)
     *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
     return FALSE;
   }
-  dt_mipmap_cache_remove(_s.imgid);
+  // A thumbnail already rendering may have read the old history. The
+  // non-blocking lookup in dt_mipmap_cache_remove() skips that cache entry
+  // while it is in use, leaving its old pixels available after the save.
+  // The engine disables darktable's disk cache, so eviction can wait for
+  // that entry to be released and then discard it. Start at the largest
+  // level because a smaller thumbnail can be generated from a larger one.
+  for(int mip = DT_MIPMAP_LDR_MAX; mip >= DT_MIPMAP_0; mip--)
+    dt_mipmap_cache_evict_at_size(_s.imgid, mip);
   _s.unsaved = FALSE;
   // no sweep of the sidecar's pixel-mask entries here: the page's undo stack
   // survives saves and may restore a mask that names an older entry. the page
