@@ -7,43 +7,36 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Italian:** Choose Italiano in Preferences > General > Language.
-- **AI Denoise:** The DNG it writes is compressed without loss, so it takes
-  about half the space it did, or less.
-- **HDR Merge:** HDR DNGs are now written as compressed 16-bit floating-point
-  files, taking roughly a third of the disk space they did before while
-  preserving the merged dynamic range.
-- **Export:** Choose **DNG** as an export format to write a compressed 16-bit
-  floating-point linear DNG with your edits baked in.
-- **Tethering:** The OM-1 Mark II now tethers over USB on Linux, with live
-  view, capture and camera settings, and can pair a Wi-Fi slot over USB.
-  Tether mode is set on the camera; the Tethering guide covers the one-line
-  permission rule for systems that need it.
-- **Tethering:** A Grid button over the live view draws a composition grid
-  with edge rulers: thirds, golden ratio, 4 x 4, diagonals or a center cross.
-  The choice is remembered.
-- **Tethering:** Support bundles now include a log of what Immage asked the
-  camera and how it answered, so a setting the camera ignores can be
-  reported and traced.
-- **Tethering:** A new Capture options button beside the shutter sets a
-  self-timer (2, 5 or 10 seconds), a number of shots at an interval, and
-  exposure bracketing of 3, 5 or 7 frames. The shutter becomes Stop while a
-  sequence runs, and your choices are remembered.
-- **Tethering:** While a shooting session is active, a counter above the
-  shutter shows how many frames you have taken since you started or resumed it.
-- **Tethering:** Live view can be rotated in quarter turns and flipped, and a
-  library photo can be laid over it with adjustable opacity, a blend mode
-  and a draggable split line, to line up a framing or a repeat shot.
-- **Tethering:** A row of icons under the Camera tiles opens further camera
-  settings in pop-up lists (bracketing, shooting, focus, image, white balance
-  and flash), each with the values the camera offers. Most values are named (On
-  and Off, bracketing frames and steps, aspect ratios, flash power and so on); a
-  few still show the camera's own numbers.
-- **Tethering:** When scanning film in a named session, choose **Set as
-  reference** in capture review, then convert, crop and pick the border and
-  photo area of that shot, and choose **Use as reference**. Every later shot
-  in the session arrives converted and cropped, so capture review shows the
-  positive. The Session card shows the reference and can clear it.
+- **Italian, Japanese and Portuguese:** Choose Italiano, 日本語 or Português
+  in Preferences > General > Language.
+- **Smaller DNGs and DNG export:** AI Denoise and HDR Merge now save
+  compressed DNG files that take a fraction of the disk space (half or less
+  for AI Denoise, roughly a third for HDR Merge) with no loss in quality or
+  dynamic range. You can also choose **DNG** as an export format to save a
+  high-quality compressed DNG with your edits baked in.
+- **USB tethering on Linux (OM-1 Mark II):** Tether the OM-1 Mark II over USB
+  on Linux with live view, capture, camera settings and USB Wi-Fi pairing. Set
+  tether mode on the camera; the Tethering guide covers the one-line setup for
+  systems that need it. Support bundles also include camera logs to help
+  troubleshoot settings issues.
+- **Tethering live view overlays and framing:** Turn on composition grids with
+  edge rulers (thirds, golden ratio, 4 x 4, diagonals or a center cross),
+  rotate live view in quarter turns or flip it, and overlay a library photo
+  with adjustable opacity, blend modes and a draggable split line to line up
+  framing or repeat shots. Your grid choice is remembered.
+- **Tethering capture and camera controls:** A new Capture options button
+  beside the shutter adds a self-timer (2, 5 or 10 seconds), interval shooting
+  and exposure bracketing (3, 5 or 7 frames), with a Stop button while a
+  sequence runs, remembered settings and a live frame counter for the active
+  session. Expanded pop-up menus under the Camera tiles give access to more
+  camera settings (bracketing, shooting, focus, image, white balance and
+  flash) with readable labels for most options.
+- **Tethered film scanning reference:** When scanning film in a named session,
+  choose **Set as reference** in capture review, convert, crop and pick the
+  border and photo area of that shot, then choose **Use as reference**. Every
+  later shot in the session arrives converted and cropped so capture review
+  shows the positive; the Session card shows the reference and lets you clear
+  it.
 - **Grid Transform:** Right-click a photo or selection in the Grid and choose
   **Transform** to rotate clockwise, rotate counter-clockwise, flip
   horizontal, or flip vertical across all selected photos in one batch.
@@ -63,11 +56,17 @@ Bug fixes
 
 - Roll calibration in the Negative panel now keeps the Negative panel open
   instead of switching to Adjustments.
-- Preferences > Modules now shows its tool and panel names in your language.
-- The Export dialog shows its built-in preset names and preset group headings
-  in your language, and the Export button says "Export 1 image" for one photo.
+- Preferences > Modules and the Export dialog (including built-in preset names
+  and preset group headings) now show in your language, and the Export button
+  says "Export 1 image" for one photo.
 - **Tethering:** Shutter speed and ISO changes now take effect on an OM-1
   Mark II connected by USB; before, the camera kept its old values.
+- **Tethering:** The Session, Camera and Film cards keep to one open card when
+  panel focus is on. Tethering opens on the Session card, and starting or
+  resuming a session folds it and opens the Camera card.
+- **Tethering:** During live view, the camera settings update when you change
+  one on the camera, including in its menus, or when the camera changes one
+  itself; before, they stayed as they were until you read them again.
 - With panel focus on, the Library opens with one card on each side instead
   of two, and Show in Library, or a cull brought back with the Culling card,
   no longer opens a card beside the one you are using.
@@ -76,12 +75,6 @@ Bug fixes
 - Fixed a photo with masks getting stuck on its preview after the engine
   restarts (for example after sleep), which also caused opening other photos to
   fail with "no image open".
-- **Tethering:** The Session, Camera and Film cards keep to one open card when
-  panel focus is on. Tethering opens on the Session card, and starting or
-  resuming a session folds it and opens the Camera card.
-- **Tethering:** During live view, the camera settings update when you change
-  one on the camera, including in its menus, or when the camera changes one
-  itself; before, they stayed as they were until you read them again.
 - Export's caption settings no longer spill out of their card: a long font
   name is shortened (hover to see it in full), and the unit menus of Size
   and Offset move to a second line when there is no room. Thanks to

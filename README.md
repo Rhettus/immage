@@ -45,8 +45,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
 - **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
   copy-and-paste settings across many photos.
-- **Make it yours** with eight themes, five languages (English, French,
-  German, Italian and Spanish) and one-file backup of your settings.
+- **Make it yours** with eight themes, seven languages (English, French,
+  German, Italian, Japanese, Portuguese and Spanish) and one-file backup of your settings.
 
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. Simple mode offers a selected set of darktable’s tools in a

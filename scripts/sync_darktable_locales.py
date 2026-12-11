@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGS = ROOT / "app/src/locales"
 PREFIX = "darktable."
-PO_CODES = {"pt-BR": "pt_BR", "zh-Hans": "zh_CN", "zh-Hant": "zh_TW", "nb": "nb"}
+PO_CODES = {"pt": "pt_BR", "pt-BR": "pt_BR", "zh-Hans": "zh_CN", "zh-Hant": "zh_TW", "nb": "nb"}
 
 
 def entries(path, source=None):
