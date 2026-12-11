@@ -439,7 +439,7 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
             Ok(image) => {
                 match subject_reading(app, &image) {
                     Ok(seen) => {
-                        crate::cull_subject::apply(&mut features.reading, &seen, subject.focus == SubjectFocus::All);
+                        crate::cull_subject::apply(&mut features.reading, &seen);
                         if let Some(store) = store {
                             let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured));
                         }
@@ -558,7 +558,7 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
         let clip_ready = wants_clip && app.state::<AppState>().clip_models.installed();
         let embed_failed = Arc::new(AtomicUsize::new(0));
         // blur detection is the only thing the subject changes
-        let subject = SubjectPlan { focus: if settings.reject_blurry { settings.subject_focus } else { SubjectFocus::Off }, limit: settings.blur_limit() };
+        let subject = SubjectPlan { focus: settings.focus(), limit: settings.blur_limit() };
         let subject_failed = Arc::new(AtomicUsize::new(0));
         let (measured, failed) = analyse_all(&app, job, &scope.items, clip_ready, subject, &embed_failed, &subject_failed, &cancel)?;
         if cancel.load(Ordering::SeqCst) {

@@ -145,18 +145,15 @@ fn bounds_of(on: &[bool], w: usize, h: usize) -> Option<Patch> {
     (x0 != usize::MAX).then(|| Patch { left: x0 as f64 / w as f64, top: y0 as f64 / h as f64, width: (x1 + 1 - x0) as f64 / w as f64, height: (y1 + 1 - y0) as f64 / h as f64 })
 }
 
-/// Records what the mask showed in the reading. With `rank` (every photo of the run was looked at) the
-/// subject's crispness also stands for the middle of the frame in the merit, so frames of a set are ranked by
-/// their subject's focus and not by their background's.
-pub fn apply(reading: &mut FrameReading, subject: &SubjectReading, rank: bool) {
+/// Records what the mask showed in the reading. The subject's crispness also stands for the middle of the frame
+/// in `subject_merit`, which a run that looks at every photo ranks by (`FrameReading::ranked`), so frames of a
+/// set are ranked by their subject's focus and not by their background's. `merit` stays the whole frame's, so
+/// the stored reading is right for every later run.
+pub fn apply(reading: &mut FrameReading, subject: &SubjectReading) {
     reading.subject_share = Some(subject.share);
     reading.subject_crispness = subject.crispness;
     reading.subject_box = subject.bounds;
-    if rank {
-        if let Some(c) = subject.crispness {
-            reading.merit = merit_of(reading.crispness, c, reading.tone);
-        }
-    }
+    reading.subject_merit = subject.crispness.map(|c| merit_of(reading.crispness, c, reading.tone));
 }
 
 /// The one number a subject is judged by, from its mean energy and that of its sharpest third of tiles.

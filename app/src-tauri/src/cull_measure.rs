@@ -146,6 +146,9 @@ pub struct FrameReading {
     pub subject_share: Option<f64>,
     /// the box round the subject, in the analysed image's normalized coordinates
     pub subject_box: Option<Patch>,
+    /// the merit with the subject's crispness in place of the middle of the frame's; kept apart from `merit` so
+    /// a stored reading serves every run, and used only by a run that looked at every photo (`ranked`)
+    pub subject_merit: Option<f64>,
     /// the perceptual fingerprint as text (see `Fingerprint::to_text`)
     pub look: String,
 }
@@ -165,12 +168,22 @@ impl Default for FrameReading {
             subject_crispness: None,
             subject_share: None,
             subject_box: None,
+            subject_merit: None,
             look: Fingerprint([0; FINGERPRINT_BYTES]).to_text(),
         }
     }
 }
 
 impl FrameReading {
+    /// the number frames are ranked by in a run with this subject focus: the subject's merit when the run looked
+    /// at every photo, the whole frame's otherwise
+    pub fn ranked(&self, focus: crate::cull_plan::SubjectFocus) -> f64 {
+        match (focus, self.subject_merit) {
+            (crate::cull_plan::SubjectFocus::All, Some(m)) => m,
+            _ => self.merit,
+        }
+    }
+
     /// the fingerprint, read back from its text; none when the text is bad
     pub fn fingerprint(&self) -> Option<Fingerprint> {
         Fingerprint::from_text(&self.look)
@@ -283,6 +296,7 @@ pub fn measure(img: &RgbImage) -> FrameReading {
         subject_crispness: None,
         subject_share: None,
         subject_box: None,
+        subject_merit: None,
         look,
     }
 }

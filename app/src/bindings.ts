@@ -1195,6 +1195,11 @@ export type FrameReading = {
 	subjectShare?: number | null,
 	/**  the box round the subject, in the analysed image's normalized coordinates */
 	subjectBox?: Patch | null,
+	/**
+	 *  the merit with the subject's crispness in place of the middle of the frame's; kept apart from `merit` so
+	 *  a stored reading serves every run, and used only by a run that looked at every photo (`ranked`)
+	 */
+	subjectMerit?: number | null,
 	/**  the perceptual fingerprint as text (see `Fingerprint::to_text`) */
 	look?: string,
 };

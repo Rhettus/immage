@@ -101,11 +101,18 @@ pub enum SoftWhy {
     Subject(f64),
 }
 
-/// Whether a single frame is too soft at `limit`, and by which measure. A subject that was looked at
-/// decides alone; otherwise the whole frame decides, unless its sharpest blocks are crisp (a sharp
-/// subject on a smooth background that the mask could not tell: too small, or no model).
-pub fn soft_verdict(r: &FrameReading, limit: f64) -> Option<SoftWhy> {
-    if let Some(subject) = r.subject_crispness {
+/// Whether a single frame is too soft at `limit`, and by which measure. With the check off the whole frame
+/// decides, whatever a stored reading holds of the subject. A subject that was looked at decides alone, in
+/// Rescue only for a frame the whole frame calls soft (as a run in Rescue would have looked at it); otherwise
+/// the whole frame decides, unless its sharpest blocks are crisp (a sharp subject on a smooth background that
+/// the mask could not tell: too small, or no model).
+pub fn soft_verdict(r: &FrameReading, limit: f64, focus: SubjectFocus) -> Option<SoftWhy> {
+    let asked = match focus {
+        SubjectFocus::Off => false,
+        SubjectFocus::Rescue => r.crispness < limit,
+        SubjectFocus::All => true,
+    };
+    if let (true, Some(subject)) = (asked, r.subject_crispness) {
         return (subject < limit * SUBJECT_LIMIT_SHARE).then_some(SoftWhy::Subject(subject));
     }
     (r.crispness < limit && r.peak_crispness < limit * PEAK_LIMIT_FACTOR).then_some(SoftWhy::Whole(r.crispness))
@@ -173,6 +180,11 @@ impl CullSettings {
     /// the slider position as an index into `cull_group::STEPS`
     fn look_alike_index(&self) -> usize {
         usize::from(self.look_alike_step.clamp(1, 7)) - 1
+    }
+
+    /// how far the subject is looked at in this run: not at all unless soft frames are rejected
+    pub fn focus(&self) -> SubjectFocus {
+        if self.reject_blurry { self.subject_focus } else { SubjectFocus::Off }
     }
 
     /// the crispness below which a single frame is rejected as soft
@@ -416,7 +428,7 @@ pub fn plan(inputs: &[Input], settings: &CullSettings) -> Vec<Planned> {
 /// empty when the check was not made). Only a photo the plan would keep is rejected
 /// for it, and a set is never left without a keeper (see the block below).
 pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<EyeFinding>]) -> Vec<Planned> {
-    let score: Vec<f64> = inputs.iter().map(|input| input.reading.merit.max(0.0)).collect();
+    let score: Vec<f64> = inputs.iter().map(|input| input.reading.ranked(settings.focus()).max(0.0)).collect();
     let prints: Vec<Option<Fingerprint>> = inputs.iter().map(|input| input.reading.fingerprint()).collect();
     let items: Vec<cull_group::Item> = inputs
         .iter()
@@ -506,8 +518,8 @@ pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<
                         }
                     }
                 }
-                None if settings.reject_blurry && soft_verdict(a, settings.blur_limit()).is_some() => {
-                    let (variant, measured) = match soft_verdict(a, settings.blur_limit()) {
+                None if settings.reject_blurry && soft_verdict(a, settings.blur_limit(), settings.focus()).is_some() => {
+                    let (variant, measured) = match soft_verdict(a, settings.blur_limit(), settings.focus()) {
                         Some(SoftWhy::Subject(c)) => ("subject", c),
                         _ => ("", a.crispness),
                     };
@@ -533,12 +545,12 @@ pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<
                 label: "Technical merit".into(),
                 detail: format!(
                     "Score {:.2} from crispness {:.0}, crispness in the middle of the frame {:.0} and tone {:.2} (1 means no clipped shadows or highlights)",
-                    a.merit, a.crispness, a.crispness_centre, a.tone
+                    score[index], a.crispness, a.crispness_centre, a.tone
                 ),
                 impact: if keep { "context" } else { "supporting" }.into(),
                 variant: String::new(),
                 args: args(&[
-                    ("numMerit", format!("{:.2}", a.merit)),
+                    ("numMerit", format!("{:.2}", score[index])),
                     ("numCrisp", format!("{:.0}", a.crispness)),
                     ("numCenter", format!("{:.0}", a.crispness_centre)),
                     ("numTone", format!("{:.2}", a.tone)),
@@ -553,7 +565,7 @@ pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<
                 highlight: false,
                 merit: score[index],
                 factors,
-                soft_spot: if reason == CullReason::Blurry { if a.subject_crispness.is_some() { a.subject_box } else { a.soft_patch } } else { None },
+                soft_spot: if reason == CullReason::Blurry { if matches!(soft_verdict(a, settings.blur_limit(), settings.focus()), Some(SoftWhy::Subject(_))) { a.subject_box } else { a.soft_patch } } else { None },
                 reading: a.clone(),
                 captured: input.captured,
             }
@@ -975,20 +987,47 @@ mod tests {
     fn a_looked_at_subject_decides_alone() {
         let limit = BLUR_STEPS[3];
         // a sharp bird on a smooth background: the whole frame is soft, the subject is not
-        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 0.3, Some(limit * 4.0)), limit), None);
+        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 0.3, Some(limit * 4.0)), limit, SubjectFocus::All), None);
         // a soft bird on a busy background: the whole frame is sharp, the subject is not
-        assert_eq!(soft_verdict(&reading(limit * 8.0, limit * 12.0, Some(limit * 0.2)), limit), Some(SoftWhy::Subject(limit * 0.2)));
+        assert_eq!(soft_verdict(&reading(limit * 8.0, limit * 12.0, Some(limit * 0.2)), limit, SubjectFocus::All), Some(SoftWhy::Subject(limit * 0.2)));
+    }
+
+    #[test]
+    fn a_stored_subject_reading_is_used_only_as_far_as_this_run_looks_at_the_subject() {
+        let limit = BLUR_STEPS[3];
+        // a reading an All run left: the whole frame is sharp (8x), its subject soft
+        let all_run = reading(limit * 8.0, limit * 12.0, Some(limit * 0.2));
+        assert_eq!(soft_verdict(&all_run, limit, SubjectFocus::All), Some(SoftWhy::Subject(limit * 0.2)));
+        // Rescue would not have looked at a frame the whole frame calls sharp, and Off never does
+        assert_eq!(soft_verdict(&all_run, limit, SubjectFocus::Rescue), None);
+        assert_eq!(soft_verdict(&all_run, limit, SubjectFocus::Off), None);
+        // a soft whole frame is looked at by Rescue, and Off keeps the whole-frame verdict
+        let rescued = reading(limit * 0.3, limit * 0.3, Some(limit * 4.0));
+        assert_eq!(soft_verdict(&rescued, limit, SubjectFocus::Rescue), None);
+        assert_eq!(soft_verdict(&rescued, limit, SubjectFocus::Off), Some(SoftWhy::Whole(limit * 0.3)));
+    }
+
+    #[test]
+    fn the_subjects_merit_ranks_frames_only_in_a_run_that_looked_at_every_photo() {
+        let mut r = reading(100.0, 100.0, Some(300.0));
+        r.merit = 0.3;
+        r.subject_merit = Some(0.8);
+        assert_eq!(r.ranked(SubjectFocus::All), 0.8);
+        assert_eq!(r.ranked(SubjectFocus::Rescue), 0.3);
+        assert_eq!(r.ranked(SubjectFocus::Off), 0.3);
+        // the stored whole-frame merit is never replaced
+        assert_eq!(r.merit, 0.3);
     }
 
     #[test]
     fn without_a_subject_the_whole_frame_and_its_sharpest_blocks_decide() {
         let limit = BLUR_STEPS[3];
-        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 0.4, None), limit), Some(SoftWhy::Whole(limit * 0.3)));
+        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 0.4, None), limit, SubjectFocus::All), Some(SoftWhy::Whole(limit * 0.3)));
         // soft overall, but a crisp area somewhere: a smooth backdrop behind a sharp subject
-        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 5.0, None), limit), None);
-        assert_eq!(soft_verdict(&reading(limit * 2.0, 0.0, None), limit), None);
+        assert_eq!(soft_verdict(&reading(limit * 0.3, limit * 5.0, None), limit, SubjectFocus::All), None);
+        assert_eq!(soft_verdict(&reading(limit * 2.0, 0.0, None), limit, SubjectFocus::All), None);
         // a reading stored before the peak existed has none, and is judged as it was
-        assert_eq!(soft_verdict(&reading(limit * 0.3, 0.0, None), limit), Some(SoftWhy::Whole(limit * 0.3)));
+        assert_eq!(soft_verdict(&reading(limit * 0.3, 0.0, None), limit, SubjectFocus::All), Some(SoftWhy::Whole(limit * 0.3)));
     }
 
     #[test]
@@ -997,7 +1036,7 @@ mod tests {
         let mut r = synthetic("/s/a.jpg", 0.5, 100, None);
         r.reading = reading(limit * 8.0, limit * 12.0, Some(limit * 0.2));
         r.reading.subject_box = Some(Patch { left: 0.2, top: 0.3, width: 0.4, height: 0.4 });
-        let planned = plan(&[r], &CullSettings { group_look_alikes: false, ..Default::default() });
+        let planned = plan(&[r], &CullSettings { group_look_alikes: false, subject_focus: SubjectFocus::All, ..Default::default() });
         let d = &planned[0];
         assert_eq!((d.proposed, d.reason), (CullStatus::Reject, CullReason::Blurry));
         let why = d.factors.iter().find(|f| f.id == "crispness").unwrap();
