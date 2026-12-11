@@ -12,13 +12,16 @@ import { t } from "./i18n";
 
 function Dialog({ title, onClose, children, foot, label }: { title: string; onClose: () => void; children: ReactNode; foot: ReactNode; label: string }) {
   const first = useRef<HTMLDivElement>(null);
+  // the page re-renders while a pack downloads, and a new onClose each time must not move the focus again
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     first.current?.querySelector<HTMLButtonElement>("button[data-first]")?.focus();
     // Escape closes this dialog and not Preferences behind it
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); onClose(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close.current(); } };
     document.addEventListener("keydown", key, true);
     return () => document.removeEventListener("keydown", key, true);
-  }, [onClose]);
+  }, []);
   return createPortal(
     <div className="modal-backdrop pack-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal pack-dialog" role="dialog" aria-modal="true" aria-label={label} ref={first}>

@@ -6579,6 +6579,7 @@
   "aimodels.eyes.photos": "Runs on this computer, a face at a time. Photos are never uploaded.",
   "aimodels.eyes.missing": "Not downloaded. Auto Cull works without it, but closed eyes are not checked.",
   "aimodels.eyes.ready": "Ready. Auto Cull can reject photos whose main face has closed eyes.",
+  "aimodels.eyes.noDetector": "Ready, but it reads the faces the Faces model finds, and that model is not downloaded. Closed eyes are not checked until it is.",
   "aimodels.eyes.confirm": "Download {size} from github.com/PINTO0309/OCEC now? Nothing else is sent.",
   "aimodels.eyes.wait": "Downloading. You can keep working.",
   "aimodels.eyes.downloading": "Downloading",

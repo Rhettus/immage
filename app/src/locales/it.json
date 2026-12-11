@@ -6579,6 +6579,7 @@
   "aimodels.eyes.photos": "Gira su questo computer, un volto alla volta. Le foto non vengono mai caricate.",
   "aimodels.eyes.missing": "Non scaricato. Auto Cull funziona senza, ma gli occhi chiusi non vengono controllati.",
   "aimodels.eyes.ready": "Pronto. Auto Cull può scartare le foto il cui volto principale ha gli occhi chiusi.",
+  "aimodels.eyes.noDetector": "Pronto, ma legge i volti trovati dal modello Volti, che non è scaricato. Gli occhi chiusi non vengono controllati finché non lo è.",
   "aimodels.eyes.confirm": "Scaricare ora {size} da github.com/PINTO0309/OCEC? Non viene inviato nient'altro.",
   "aimodels.eyes.wait": "Download in corso. Puoi continuare a lavorare.",
   "aimodels.eyes.downloading": "Download in corso",

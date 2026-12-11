@@ -168,18 +168,21 @@ export function usePacks() {
     };
     timer = setTimeout(tick, IDLE_MS);
     const unlisten: (() => void)[] = [];
+    let gone = false;
+    // a listener that resolves after the page has gone is released at once, not kept
+    const keep = (u: () => void) => { if (gone) u(); else unlisten.push(u); };
     void (async () => {
       try {
         const { listen } = await import("@tauri-apps/api/event");
-        unlisten.push(await listen<PackInfo>("pack-state", (e) => {
+        keep(await listen<PackInfo>("pack-state", (e) => {
           if (alive.current) setPacks((list) => list && list.map((p) => (p.id === e.payload.id ? { ...e.payload, download_consent: p.download_consent, analysis_consent: p.analysis_consent } : p)));
         }));
-        unlisten.push(await listen<PackProgress>("pack-progress", (e) => {
+        keep(await listen<PackProgress>("pack-progress", (e) => {
           if (alive.current) setPacks((list) => list && list.map((p) => (p.id === e.payload.id && p.state === "downloading" ? { ...p, progress: e.payload } : p)));
         }));
       } catch { /* no event bridge (a plain browser): the poll keeps it current */ }
     })();
-    return () => { alive.current = false; clearTimeout(timer); unlisten.forEach((u) => u()); };
+    return () => { alive.current = false; gone = true; clearTimeout(timer); unlisten.forEach((u) => u()); };
   }, [refresh]);
   busy.current = !!packs?.some((p) => p.state === "downloading" || p.checking);
   return { packs, error, refresh, setPacks };

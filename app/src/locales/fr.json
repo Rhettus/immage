@@ -6579,6 +6579,7 @@
   "aimodels.eyes.photos": "S'exécute sur cet ordinateur, un visage à la fois. Les photos ne sont jamais envoyées.",
   "aimodels.eyes.missing": "Non téléchargé. Auto Cull fonctionne sans lui, mais les yeux fermés ne sont pas contrôlés.",
   "aimodels.eyes.ready": "Prêt. Auto Cull peut rejeter les photos dont le visage principal a les yeux fermés.",
+  "aimodels.eyes.noDetector": "Prêt, mais il lit les visages que trouve le modèle Visages, qui n’est pas téléchargé. Les yeux fermés ne sont pas vérifiés tant qu’il ne l’est pas.",
   "aimodels.eyes.confirm": "Télécharger {size} depuis github.com/PINTO0309/OCEC maintenant ? Rien d'autre n'est envoyé.",
   "aimodels.eyes.wait": "Téléchargement en cours. Vous pouvez continuer à travailler.",
   "aimodels.eyes.downloading": "Téléchargement",

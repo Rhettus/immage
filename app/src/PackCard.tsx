@@ -8,6 +8,7 @@
 // a download starts, progresses, stops or finishes (see aiModels.css and
 // verify/models-shift.test.mjs).
 import type { ReactNode } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { PackInfo } from "./bindings";
 import { sizeLabel, uiFmt, type ActionId, type PackView, type PillIcon } from "./aiPacks";
 import { PrefRow, PrefSwitch } from "./PrefsUI";
@@ -45,7 +46,7 @@ export function PackCard({ info, view, name, does, usedFor, photos, card, busy, 
 }) {
   const message = flash ?? view.message;
   const licence = info.license_url
-    ? <a className="pack-chip pack-chip-link" href={info.license_url} target="_blank" rel="noreferrer" title={t("aimodels.licence", { name: info.license })}>{info.license}</a>
+    ? <a className="pack-chip pack-chip-link" href={info.license_url} onClick={(e) => { e.preventDefault(); void openUrl(info.license_url!); }} title={t("aimodels.licence", { name: info.license })}>{info.license}</a>
     : <span className="pack-chip">{info.license}</span>;
   return (
     <section className="pack" data-pref-card={card} data-pack={info.id} data-state={info.state}>

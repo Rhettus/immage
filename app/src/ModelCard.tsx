@@ -7,6 +7,7 @@
 // Download and its confirmation; a cull never fetches it on its own.
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands } from "./commands";
 import type { AiModelStatus } from "./bindings";
 import { PillIconSvg } from "./PackCard";
@@ -24,8 +25,10 @@ const KINDS: Record<Kind, { size: number; repo: string; licence: string }> = {
   eyes: { size: 494_000, repo: "https://github.com/PINTO0309/OCEC", licence: "MIT" },
 };
 
-export function SubjectModelCard({ kind = "subject", status, phase, error, license, onDownload, onConfirm, onCancel, onRemove }: {
+export function SubjectModelCard({ kind = "subject", detector = true, status, phase, error, license, onDownload, onConfirm, onCancel, onRemove }: {
   kind?: Kind;
+  /** the eye model reads the eyes of the faces the Faces model finds; without that model it has nothing to read */
+  detector?: boolean;
   /** the license text, read when "Read the license" is pressed (a card whose model ships its text) */
   license?: () => Promise<string>;
   status: AiModelStatus | null;
@@ -48,13 +51,14 @@ export function SubjectModelCard({ kind = "subject", status, phase, error, licen
   const message = error ? error
     : phase === "confirm" ? t(`aimodels.${kind}.confirm`, { size })
     : downloading ? t(`aimodels.${kind}.wait`)
+    : installed && !detector ? t(`aimodels.${kind}.noDetector`)
     : installed ? t(`aimodels.${kind}.ready`) : t(`aimodels.${kind}.missing`);
   return (
     <section className="pack" data-pref-card={`ai-models/${kind}`} data-pack={kind} data-state={installed ? "installed" : "none"}>
       <div className="pack-h">
         <div className="pack-t">
           <h5>{t(`aimodels.${kind}.name`)}</h5>
-          <a className="pack-chip pack-chip-link" href={KINDS[kind].repo} target="_blank" rel="noreferrer" title={t(kind === "eyes" ? "aimodels.eyes.licence" : "aimodels.licence", { name: KINDS[kind].licence })}>{KINDS[kind].licence}</a>
+          <a className="pack-chip pack-chip-link" href={KINDS[kind].repo} onClick={(e) => { e.preventDefault(); void openUrl(KINDS[kind].repo); }} title={t(kind === "eyes" ? "aimodels.eyes.licence" : "aimodels.licence", { name: KINDS[kind].licence })}>{KINDS[kind].licence}</a>
           <span className="pack-chip">{size}</span>
         </div>
         <span className={`pack-st ${pill.kind}`} role="status"><PillIconSvg icon={pill.icon} /><span className="pack-st-text">{pill.text}</span></span>
@@ -88,11 +92,12 @@ export function SubjectModelCard({ kind = "subject", status, phase, error, licen
 export function EyesModel() {
   const [status, setStatus] = useState<AiModelStatus | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
+  const [detector, setDetector] = useState(true);
   const [error, setError] = useState("");
-  const refresh = useCallback(() => commands.eyesModelStatus().then((r) => setStatus({ installed: r.installed, bytes: r.bytes, download_bytes: 0 })).catch((e) => setError(String(e))), []);
+  const refresh = useCallback(() => commands.eyesModelStatus().then((r) => { setDetector(r.detector); setStatus({ installed: r.installed, bytes: r.bytes, download_bytes: 0 }); }).catch((e) => setError(String(e))), []);
   useEffect(() => { void refresh(); }, [refresh]);
   const done = () => { setPhase("idle"); void refresh(); };
-  return <SubjectModelCard kind="eyes" status={status} phase={phase} error={error} license={() => commands.eyesModelLicense()}
+  return <SubjectModelCard kind="eyes" detector={detector} status={status} phase={phase} error={error} license={() => commands.eyesModelLicense()}
     onDownload={() => { setError(""); setPhase("confirm"); }}
     onCancel={() => setPhase("idle")}
     onConfirm={() => { setPhase("downloading"); setError(""); void commands.eyesModelDownload().catch((e) => setError(String(e))).finally(done); }}
