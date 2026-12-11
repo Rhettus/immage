@@ -277,7 +277,8 @@ typedef enum _stage_t
 //   5  format_conf     darktable format conf keys around get_params
 //   6  ai_load         AI provider conf while a model loads (slow)
 //   7  ai_cache        segmentation and mask caches
-//   8  pool            the five thread-pool pointers, and the prefetch queue
+//   8  pool            the five thread-pool pointers, the face worker's pool
+//                      and pending count (faces.c), and the prefetch queue
 //   9  probe           quarantine table; a folder probe's finished flag; the
 //                      drive table and import slots (drives.c); the file
 //                      stamps (library.c, library_refresh_changed). each rank-9

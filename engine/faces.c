@@ -65,7 +65,7 @@ static gboolean _faces_model_path(const char *s)
 static dt_ai_context_t *_faces_load(const char *root, const char *id, const char *file, char **err)
 {
   char *key = g_strdup_printf("%s|%s|%s", root, id, file);
-  g_mutex_lock(&export_ai_load_lock);
+  eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
   dt_ai_context_t *found = NULL;
   for(int i = 0; i < FACES_MAX_LOADED && !found; i++)
     if(_faces_models[i].key && !strcmp(_faces_models[i].key, key)) found = _faces_models[i].ctx;
@@ -90,7 +90,7 @@ static dt_ai_context_t *_faces_load(const char *root, const char *id, const char
       if(found) key = NULL;
     }
   }
-  g_mutex_unlock(&export_ai_load_lock);
+  eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
   g_free(key);
   if(!found) *err = g_strdup("face model is unavailable; verify the Faces model pack");
   return found;
@@ -100,9 +100,9 @@ static gboolean _faces_do(JsonObject *req, JsonBuilder *reply, char **err)
 {
   if(json_object_get_boolean_member_with_default(req, "unload", FALSE))
   {
-    g_mutex_lock(&export_ai_load_lock);
+    eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
     _faces_unload_all();
-    g_mutex_unlock(&export_ai_load_lock);
+    eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
     return TRUE;
   }
   const char *root = json_object_get_string_member_with_default(req, "model_root", "");
@@ -216,7 +216,7 @@ static void _faces_run(gpointer data, gpointer user)
   if(!ok) { json_builder_set_member_name(b, "error"); json_builder_add_string_value(b, error ? error : "face inference failed"); }
   json_builder_end_object(b); engine_reply(user, b);
   g_free(error); g_object_unref(b); g_object_unref(parser);
-  g_mutex_lock(&_faces_lock); _faces_pending--; g_mutex_unlock(&_faces_lock);
+  eng_lock(&_faces_lock, ENG_LOCK_POOL); _faces_pending--; eng_unlock(&_faces_lock, ENG_LOCK_POOL);
 }
 
 void faces_start(FILE *out)
@@ -229,30 +229,30 @@ void faces_start(FILE *out)
 void faces_queue(JsonParser *parser)
 {
   JsonObject *req = json_node_get_object(json_parser_get_root(parser));
-  g_mutex_lock(&_faces_lock);
+  eng_lock(&_faces_lock, ENG_LOCK_POOL);
   if(_faces_stopped || _faces_pending >= 8)
-  { g_mutex_unlock(&_faces_lock); _faces_reply_error(_faces_out, req, "face worker is full or stopping"); g_object_unref(parser); return; }
+  { eng_unlock(&_faces_lock, ENG_LOCK_POOL); _faces_reply_error(_faces_out, req, "face worker is full or stopping"); g_object_unref(parser); return; }
   GError *error = NULL;
   if(!_faces_pool) _faces_pool = g_thread_pool_new(_faces_run, _faces_out, 1, TRUE, &error);
   if(!_faces_pool)
   {
-    g_mutex_unlock(&_faces_lock);
+    eng_unlock(&_faces_lock, ENG_LOCK_POOL);
     _faces_reply_error(_faces_out, req, error ? error->message : "could not start the face worker");
     g_clear_error(&error); g_object_unref(parser); return;
   }
   _faces_pending++;
   const gboolean pushed = g_thread_pool_push(_faces_pool, parser, &error);
   if(!pushed) _faces_pending--;
-  g_mutex_unlock(&_faces_lock);
+  eng_unlock(&_faces_lock, ENG_LOCK_POOL);
   if(!pushed)
   { _faces_reply_error(_faces_out, req, error ? error->message : "face queue failed"); g_clear_error(&error); g_object_unref(parser); }
 }
 
 void faces_wait(void)
 {
-  g_mutex_lock(&_faces_lock); _faces_stopped = TRUE; GThreadPool *pool = _faces_pool; _faces_pool = NULL; g_mutex_unlock(&_faces_lock);
+  eng_lock(&_faces_lock, ENG_LOCK_POOL); _faces_stopped = TRUE; GThreadPool *pool = _faces_pool; _faces_pool = NULL; eng_unlock(&_faces_lock, ENG_LOCK_POOL);
   if(pool) g_thread_pool_free(pool, FALSE, TRUE);
 #ifdef HAVE_AI
-  g_mutex_lock(&export_ai_load_lock); _faces_unload_all(); g_mutex_unlock(&export_ai_load_lock);
+  eng_lock(&export_ai_load_lock, ENG_LOCK_AI_LOAD); _faces_unload_all(); eng_unlock(&export_ai_load_lock, ENG_LOCK_AI_LOAD);
 #endif
 }
