@@ -14,7 +14,13 @@ shows, with the crop on top.
 
 ## Cropping
 
-Drag a corner or edge to resize the crop, or drag inside it to move it.
+Drag a corner or edge to resize the crop, or drag inside it to move it. You can
+zoom in while cropping (scroll wheel, pinch, `+`/`-`, Navigator or the zoom bar)
+and pan by holding Space and dragging (or dragging with the middle mouse button)
+to place edges precisely.
+
+The Crop panel shows both the **Cropped** pixel dimensions (updated as you
+adjust the rectangle) and the **Original** uncropped dimensions.
 
 **Aspect**: **Free**, **Original**, **1 × 1**, **4 × 5 / 8 × 10**,
 **5 × 7**, **2 × 3 / 4 × 6**, **3 × 4**, **16 × 9**, **16 × 10**, **1 × 2**

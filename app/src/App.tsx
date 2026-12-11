@@ -130,7 +130,7 @@ import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, presetHasHsl, PresetsPanel, PreviewCache,
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type Preset } from "./Presets";
-import { ASPECTS, CropOverlay, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
+import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, type Aspect, type CropRect } from "./CropTool";
 import { ShortcutsDialog } from "./Shortcuts";
 import { SupportBundleDialog, supportValues, type SupportValues } from "./SupportBundleDialog";
@@ -2447,7 +2447,8 @@ export default function App() {
   const [cropOwn, setCropOwn] = useState<Aspect | null>(null);
   const [cropEntry, setCropEntry] = useState<[string, string] | null>(null);
   const cropChoices = cropOwn ? [...cropCustoms, cropOwn] : cropCustoms;
-  const [cropBox, setCropBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const cropOverlayBox = useRef<HTMLDivElement>(null);
+  const [cropReady, setCropReady] = useState(false);
   const croppingRef = useRef(false);
   // Lightroom's Full Screen Preview (F): the photo alone on black, with the
   // window taken full screen unless it already was (preview_fullscreen in
@@ -3158,8 +3159,8 @@ export default function App() {
       layerStyle(hc, "width", `${(f.w * z) / dpr}px`);
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
-    // the mask editor and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current]) {
+    // the mask editor, crop overlay and the zone overlay cover the whole image, wherever it is
+    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -7585,9 +7586,10 @@ export default function App() {
     }
     return true;
   };
-  // Space held on a zoomed photo: pan, before any overlay or tool sees the press
+  // Space held (or middle mouse button) on a zoomed photo: pan, before any overlay or tool sees the press
   const onSpacePanDown = (e: React.PointerEvent<HTMLElement>) => {
-    if (!spaceHeldRef.current || !current || centeredZoom(zoomRef.current) || !viewZ.current || e.button !== 0) return false;
+    const middle = e.button === 1;
+    if ((!spaceHeldRef.current && !middle) || !current || centeredZoom(zoomRef.current) || !viewZ.current || (!middle && e.button !== 0)) return false;
     if ((e.target as Element).closest(".cand-pane")) return false;
     e.stopPropagation();
     e.preventDefault();
@@ -7685,7 +7687,7 @@ export default function App() {
     const MAX_SCALE = 4;
     const WHEEL_CAP = 50;
     const onWheel = (e: WheelEvent) => {
-      if (!session.current || !full.current || !viewZ.current || croppingRef.current) return;
+      if (!session.current || !full.current || !viewZ.current) return;
       e.preventDefault();
       if ((e.target as Element).closest(".cand-pane, .om-viewer-overlay")) return;
       if (adjustWheelRef.current(e)) return;
@@ -7732,7 +7734,7 @@ export default function App() {
       display.getContext("2d")?.clearRect(0, 0, display.width, display.height);
     sharpMeta.current = baseMeta.current = null;
     overviewHash.current = null;
-    setCropBox(null);
+    setCropReady(false);
     // The replacement must publish its placement even when bypassing crop
     // leaves the image dimensions unchanged, so the cleared guides return.
     placementRef.current = null;
@@ -7891,12 +7893,15 @@ export default function App() {
     chooseAspect(a.id, h > w, customs);
   };
 
-  // the overlay sits exactly over the image as drawn
-  useEffect(() => {
-    if (!cropping || !sharpMeta.current || !canvas.current || !viewer.current) { setCropBox(null); return; }
-    const c = canvas.current.getBoundingClientRect(), v = viewer.current.getBoundingClientRect();
-    setCropBox({ left: c.left - v.left, top: c.top - v.top, width: c.width, height: c.height });
+  // the overlay sits over the whole uncropped image, following zoom and pan via placeLayers()
+  useLayoutEffect(() => {
+    const ready = cropping && !!sharpMeta.current && !!full.current;
+    setCropReady(ready);
+    if (ready) placeLayers();
   }, [cropping, placement]);
+  useLayoutEffect(() => {
+    if (cropReady) placeLayers();
+  }, [cropReady]);
 
   // a floating panel comes in at its edge of the window (on the right, the
   // rail), and goes a moment after the pointer leaves it; never while a
@@ -8016,8 +8021,8 @@ export default function App() {
       "undo": () => { stepHistory(true); },
       "redo": () => { stepHistory(false); },
       // in the grid, the thumbnails' size rather than the photo hidden under it
-      "zoom-in": () => { if (gridRef.current) stepGridSize(1); else if (session.current && !croppingRef.current) stepZoom(1); },
-      "zoom-out": () => { if (gridRef.current) stepGridSize(-1); else if (session.current && !croppingRef.current) stepZoom(-1); },
+      "zoom-in": () => { if (gridRef.current) stepGridSize(1); else if (session.current) stepZoom(1); },
+      "zoom-out": () => { if (gridRef.current) stepGridSize(-1); else if (session.current) stepZoom(-1); },
       "rotate-left": () => { void turn("ccw"); },
       "rotate-right": () => { void turn("cw"); },
       "select-all": () => { setSelection(new Set(shownRef.current.map((i) => i.imgid))); },
@@ -9399,8 +9404,8 @@ export default function App() {
               </>
             );
           })()}
-          {cropping && cropBox && !preview && (
-            <CropOverlay rect={cropRect} box={cropBox} frame={frameSize()} onChange={setCropRect}
+          {cropping && cropReady && !preview && (
+            <CropOverlay rect={cropRect} overlayRef={cropOverlayBox} frame={frameSize()} onChange={setCropRect}
                          onOrient={setCropPortrait}
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())} />
           )}
@@ -9942,6 +9947,22 @@ export default function App() {
                     <button className="btn" onClick={setCustomAspect}>{t("app.action.set")}</button>
                   </div>
                 )}
+                {cropReady && (() => {
+                  const frame = frameSize();
+                  const cropped = cropPixels(cropRect, frame);
+                  return (
+                    <div className="crop-dims">
+                      <div className="crop-dim">
+                        <span>{t("app.panel.cropDimensions")}</span>
+                        <span>{t("app.panel.pixels", { width: formatNumber(cropped.w), height: formatNumber(cropped.h) })}</span>
+                      </div>
+                      <div className="crop-dim">
+                        <span>{t("app.panel.originalDimensions")}</span>
+                        <span>{t("app.panel.pixels", { width: formatNumber(frame.w), height: formatNumber(frame.h) })}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="crop-angle">
                   <button className={`tool${straightening ? " on" : ""}`} disabled={!current}
                           title={keys(t("app.straighten.hint"))}

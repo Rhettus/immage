@@ -37,6 +37,9 @@ Improvements
 - **Grid Transform:** Right-click a photo or selection in the Grid and choose
   **Transform** to rotate clockwise, rotate counter-clockwise, flip
   horizontal, or flip vertical across all selected photos in one batch.
+- **Crop:** The Crop panel now shows the cropped and original pixel dimensions
+  live, and you can zoom in and pan (Space + drag or middle-mouse drag) while
+  cropping.
 
 Bug fixes
 

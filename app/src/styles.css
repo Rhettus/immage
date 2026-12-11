@@ -1198,6 +1198,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 }
 .crop-custom span { color: var(--text-2); }
 .crop-aspect select { flex: 1; }
+.crop-dims { display: flex; flex-direction: column; gap: 3px; margin: -4px 0 12px; font-size: 12px; }
+.crop-dim { display: flex; justify-content: space-between; gap: 8px; }
+.crop-dim span:first-child { color: var(--text-2); }
+.crop-dim span:last-child { color: var(--text); font-variant-numeric: tabular-nums; }
 .crop-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .crop-turn { display: flex; gap: 4px; margin-bottom: 10px; }
 .crop-angle { display: flex; align-items: center; gap: 6px; }

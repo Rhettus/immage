@@ -178,3 +178,47 @@ export async function beforeAfterIdle(t) {
   await until(() => t.driver.observe(() => !document.querySelector('button.tool.view.on[title^="before / after"]')),
     'before/after view closed');
 }
+
+export async function cropZoomDims(t) {
+  const baseline = await settledPhoto(t);
+  await enter(t);
+  const readDims = () => [...document.querySelectorAll('.crop-dims .crop-dim')].map(row => {
+    const spans = row.querySelectorAll('span');
+    return { label: spans[0]?.textContent?.trim() ?? '', value: spans[1]?.textContent?.trim() ?? '' };
+  });
+  const dims0 = await until(async () => {
+    const d = await t.driver.observe(readDims);
+    return d.length === 2 && d[0].value && d[1].value && d;
+  }, 'crop pixel dimensions appear');
+  assert.equal(dims0[0].value, dims0[1].value, 'initial uncropped dimensions match original');
+  const fitGeom = await t.driver.observe(geometry);
+  await t.evidence('crop-fit-dims');
+
+  // Zoom in to 1:1 via the Navigator button while cropping
+  await textButton(t, '.nav-zooms', '1:1');
+  const zoomedGeom = await until(async () => {
+    const g = await t.driver.observe(geometry);
+    return g && g.overlay.width > fitGeom.overlay.width * 1.15 && g;
+  }, 'crop overlay scales up on zoom');
+  assert(zoomedGeom.rect.width > fitGeom.rect.width * 1.15, 'crop rect scales with zoomed image');
+  await t.evidence('crop-zoomed');
+
+  // Return to Fit and drag a corner handle to verify live cropped pixel dimensions
+  await textButton(t, '.nav-zooms', 'FIT');
+  await until(async () => {
+    const g = await t.driver.observe(geometry);
+    return g && Math.abs(g.overlay.width - fitGeom.overlay.width) <= 3;
+  }, 'crop overlay returns to fit');
+  const handle = await reveal(t, '.crop-handle.nw');
+  await t.driver.drag(handle, { x: handle.x + 80, y: handle.y + 60 });
+  const dims1 = await until(async () => {
+    const d = await t.driver.observe(readDims);
+    return d.length === 2 && d[0].value !== dims0[0].value && d;
+  }, 'cropped pixel dimensions update on drag');
+  assert.equal(dims1[1].value, dims0[1].value, 'original dimensions stay unchanged');
+  t.measure({ name: 'crop-zoom-dims', dims0, dims1, fitOverlay: fitGeom.overlay, zoomedOverlay: zoomedGeom.overlay });
+  await t.evidence('crop-dragged-dims');
+
+  await textButton(t, '.crop-buttons', 'Cancel');
+  await settledPhoto(t, p => p.hash === baseline.hash);
+}
