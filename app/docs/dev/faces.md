@@ -14,7 +14,8 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   eye model's. Downloads start only from `pack_download` (consent) or Resume / Repair after consent.
 - `analysis_settings.rs`: the `ai.faces.*` settings (the Faces analysis switch and the consents).
 - `faces_models.rs`: the Faces pack (YuNet 2023mar + SFace 2021dec) and `run`, the call into the engine. The OCEC
-  eye model is not in a pack (its weights have no stated licence): it is used only if `ocec_s.onnx` (SHA-256
+  eye model is not in a pack: its repository is MIT licensed (copyright Katsuya Hyodo), but its weights file carries no
+  separate licence statement, so Immage neither bundles nor redistributes it. It is used only if `ocec_s.onnx` (SHA-256
   pinned) is in `<data>/faces-eyes/models/`, put there by the user or fetched by the eye model card
   (`eyes_model_download`, hash checked, discarded on a mismatch).
 - `faces_detect.rs`: pure maths: 640 letterbox, YuNet decode, NMS, validity filters, pose, template alignment,
@@ -22,9 +23,9 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
 - `faces_service.rs`, `faces_store.rs`, `faces_cluster.rs`, `faces_cmds.rs`, `faces_eyes.rs`, `faces_culling.rs`:
   the face scan, the store (`faces.sqlite`, biometric, kept only in the app's data folder), grouping, the
   `faces_*` commands and the stored eye verdicts. Auto Cull uses `faces_service::detect_faces`, `faces_eyes`'s
-  eye crops and verdict rule and `faces_cmds::load_picture`. The scan service starts idle and works only while the
-  Faces analysis switch is on; this build has no control for that switch (the People view is not part of it), so
-  nothing is scanned or stored.
+  eye crops and verdict rule and `faces_cmds::load_picture`. Nothing here runs at start-up: `faces.sqlite` and
+  the scan service open on first use (`people.rs`), the `faces_*` commands are not registered, and this build has no
+  control for the Faces analysis switch (the People view is not part of it), so nothing is scanned or stored.
 - `analysis_image.rs`: a small decoded picture of a photo without the pixel pipeline (the JPEG, or a RAW's
   embedded preview turned to the displayed orientation). It reads RAW headers with `catalog_meta*.rs`, the
   bounded, read-only EXIF/TIFF/ISO-BMFF extractor, which has no other user here.
