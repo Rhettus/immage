@@ -292,10 +292,13 @@ pub(crate) fn live_view_active() -> bool {
 
 pub(crate) fn still_capture_active() -> bool {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if gphoto::preview::capture_active() {
-        return true;
+    {
+        gphoto::preview::capture_active()
     }
-    false
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        false
+    }
 }
 
 pub(crate) fn stop_gphoto_preview() {

@@ -104,7 +104,13 @@ pub(in crate::camera) fn start(
         trace::note(&format!("[gphoto] live view start model={model:?}"));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run(
-                id, directory, &model, &port, &stop, &capturing, &receiver, &channel,
+                id,
+                directory,
+                (&model, &port),
+                &stop,
+                &capturing,
+                &receiver,
+                &channel,
             )
         }))
         .unwrap_or_else(|_| Err("preview worker panicked".into()));
@@ -335,8 +341,7 @@ extern "C" fn cancelled(_: Handle, data: Handle) -> c_int {
 fn run(
     id: u32,
     directory: PathBuf,
-    model: &str,
-    port: &str,
+    (model, port): (&str, &str),
     stop: &AtomicBool,
     capturing: &AtomicBool,
     commands: &Receiver<Command>,
