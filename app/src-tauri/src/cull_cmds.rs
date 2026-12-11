@@ -588,7 +588,7 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
         });
         // what the user's reviews taught: the frames are ranked with it when it beat the planner on sets it had not seen
         let (standing, model) = if learn_on(&state_runtime(&app)) { crate::cull_learn::fit(&crate::cull_learn_log::load(&store_path(&app.state::<AppState>()))) } else { Default::default() };
-        let ranks: Vec<f64> = model.as_ref().map(|m| inputs.iter().map(|i| m.rank(i.reading.merit, &crate::cull_learn::features(&i.reading))).collect()).unwrap_or_default();
+        let ranks: Vec<f64> = model.as_ref().map(|m| inputs.iter().map(|i| m.rank(i.reading.ranked(effective.focus()), &crate::cull_learn::features(&i.reading))).collect()).unwrap_or_default();
         let mut planned = cull_plan::plan_ranked(&inputs, &effective, &[], &ranks);
         // closed eyes are their own check, made only on the photos the plan keeps
         if effective.reject_closed_eyes {

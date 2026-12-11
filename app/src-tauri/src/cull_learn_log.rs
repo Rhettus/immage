@@ -107,7 +107,7 @@ pub fn examples_of(session: &CullSession, decisions: &[CullDecision], sets: &[Cu
             session: session.id,
             at,
             version: version(),
-            merit: members.iter().map(|d| d.reading.merit).collect(),
+            merit: members.iter().map(|d| d.reading.ranked(session.settings.focus())).collect(),
             x: members.iter().map(|d| features(&d.reading)).collect(),
             planned,
             chosen,
