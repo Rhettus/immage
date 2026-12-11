@@ -231,6 +231,8 @@ pub struct Models {
     arcface_root: PathBuf,
     prepared: Mutex<Option<Stamp>>,
     eyes_ok: Mutex<Option<(u64, std::time::SystemTime, bool)>>,
+    /// set while the eye model downloads, so a second press cannot write the same .part file
+    eyes_busy: AtomicBool,
     arcface_ok: Mutex<Option<(u64, std::time::SystemTime, bool)>>,
     /// The hash the ArcFace file must have (a test can name another, so it need not hold the real 174 MB model).
     arcface_digest: &'static str,
@@ -259,6 +261,7 @@ impl Models {
             arcface_root,
             prepared: Mutex::new(None),
             eyes_ok: Mutex::new(None),
+            eyes_busy: AtomicBool::new(false),
             arcface_ok: Mutex::new(None),
             arcface_digest: ARCFACE_SHA256,
         }
@@ -313,6 +316,14 @@ impl Models {
     /// Fetches the eye model from its original repository into the eyes folder. The file is kept only if its
     /// SHA-256 is the pinned one. Called after the user's confirmation, never by itself.
     pub fn eyes_download(&self) -> Result<(), String> {
+        if self.eyes_busy.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return Err("The eye model is already downloading".into());
+        }
+        let done = self.eyes_fetch();
+        self.eyes_busy.store(false, std::sync::atomic::Ordering::Release);
+        done
+    }
+    fn eyes_fetch(&self) -> Result<(), String> {
         let dir = self.eyes_root.join("models");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let part = dir.join(format!("{EYES_FILE}.part"));
@@ -644,5 +655,14 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("eyes/models")).unwrap();
         std::fs::write(dir.path().join("eyes/models").join(EYES_FILE), b"not the model").unwrap();
         assert!(models.eyes().is_none(), "a file with another hash is refused");
+    }
+
+    #[test]
+    fn a_second_eye_model_download_is_refused_while_one_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let models = Models::new(dir.path().join("faces"), dir.path().join("eyes"));
+        models.eyes_busy.store(true, Ordering::Release);
+        assert_eq!(models.eyes_download().unwrap_err(), "The eye model is already downloading");
+        assert!(!dir.path().join("eyes").exists(), "the refused call wrote nothing");
     }
 }

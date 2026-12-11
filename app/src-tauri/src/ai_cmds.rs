@@ -129,6 +129,8 @@ pub(crate) fn fetch(url: &str, dest: &Path, limit: Option<u64>) -> Result<(), St
     let http = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(60))
+        // models come over https only, redirects included; the tests' local mock server speaks plain http
+        .https_only(!cfg!(test))
         .build()
         .map_err(|e| e.to_string())?;
     let mut last = String::new();
