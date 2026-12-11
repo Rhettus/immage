@@ -3,6 +3,8 @@
 Browse folders in the grid or filmstrip, then rate, label, keyword, edit, and
 organize photos. Immage does not copy files when you add a folder. Ratings,
 labels, and keywords are saved in XMP sidecars beside writable photos.
+The optional [Catalog](catalog.md) keeps what Immage reads from folders you
+add to it, so they can be browsed while their drive is away.
 
 Start with [Folders](#folders) to add a location, [Find](#find) to search, or
 [Moving and copying photos](#moving-and-copying-photos) to organize files.

@@ -204,6 +204,21 @@ pub(crate) struct MirrorStatus {
     disk_full: bool,
 }
 
+impl MirrorStatus {
+    pub(crate) fn photos(&self) -> u64 {
+        self.photos
+    }
+    pub(crate) fn complete(&self) -> bool {
+        self.complete
+    }
+    pub(crate) fn syncing(&self) -> bool {
+        self.phase == Phase::Syncing
+    }
+    pub(crate) fn error(&self) -> Option<String> {
+        self.error.clone()
+    }
+}
+
 pub(crate) struct Mirror {
     // where the reader connections find the file
     runtime: PathBuf,
@@ -1728,6 +1743,33 @@ pub(crate) fn read_identity(conn: &Connection, config: &Config) -> Option<Identi
         complete: meta_get(conn, "complete").ok().flatten().as_deref() == Some("1"),
         synced_at: number("synced_at"),
     })
+}
+
+// The Catalog's view of the Accelerator's folder: how many photos each server
+// folder under the configured one holds directly, as (folder under it, '/'
+// separated, "" for itself; count), and a stamp that changes whenever the copy
+// does. Read from the local copy alone, so it answers with the server and the
+// share away. None when there is no copy of this server and folder.
+pub(crate) fn folder_counts(runtime: &Path, config: &Config) -> Option<(u64, Vec<(String, u32)>)> {
+    let base = config.server_root();
+    let mut conn = open_reader(runtime)?;
+    let tx = conn.transaction().ok()?;
+    let identity = read_identity(&tx, config)?;
+    let (predicate, bound) = scope(&base, true);
+    let sql = format!("SELECT p.dir, COUNT(*) FROM photos p WHERE {predicate} GROUP BY p.dir");
+    let mut st = tx.prepare(&sql).ok()?;
+    let rows = st
+        .query_map(params_from_iter(bound.iter()), |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|(dir, n)| {
+            let rel = dir.strip_prefix(base.as_str()).unwrap_or("").trim_start_matches('/').to_owned();
+            (rel, n.clamp(0, u32::MAX as i64) as u32)
+        })
+        .collect::<Vec<_>>();
+    let total: u64 = rows.iter().map(|(_, n)| *n as u64).sum();
+    let stamp = (identity.high_water.unwrap_or(0) as u64).wrapping_mul(1_000_003) ^ total ^ ((rows.len() as u64) << 40);
+    Some((stamp, rows))
 }
 
 // Range predicates, not LIKE: `dir` is the folder, or in a subtree every

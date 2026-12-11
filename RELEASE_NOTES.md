@@ -118,6 +118,15 @@ Improvements
   AI Denoise. Thanks to @lexastrom for the report (#98).
 - **Italian, Japanese and Portuguese:** Choose Italiano, 日本語 or Português in
   Preferences › General › Language.
+- **Catalog:** Add folders on this computer, a drive or a NAS to the new
+  Catalog card in the Library panel. Immage reads only file headers and
+  sidecars, and the folder trees and photo counts stay browsable while the
+  drive is away. With Immage Accelerator on, its folder joins the Catalog by
+  itself and is browsed from the Accelerator's own index, so it is never
+  indexed twice.
+- **Where you are:** The title strip shows the grid's folder, by its full
+  path, with its photo count, or the photo being edited and its folder. The
+  window title names them too.
 - **Grid Transform:** Right-click a photo or selection in the Grid and choose
   **Transform** to rotate or flip the selected photos in one batch.
 - **Grid pair view:** In the Grid, use the new stacked-cards button beside

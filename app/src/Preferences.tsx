@@ -26,6 +26,7 @@ import { PluginPrefs } from "./PluginPrefs";
 import type { PluginConfig } from "./plugins";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { BackupDialog, type BackupMode } from "./BackupDialog";
+import { CatalogPrefs } from "./CatalogPrefs";
 import { DEFAULT_PRESET_ID, type Preset } from "./Presets";
 import { setTourSeen, tourSeen } from "./Tour";
 import { OVERLAY_COLORS, OVERLAY_OPACITY, type Rgb } from "./masks";
@@ -936,6 +937,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                   <PrefSwitch checked={showTour} onChange={(on) => { setShowTour(on); setTourSeen(!on); }} />
                 </PrefRow>
               </PrefCard>
+              <CatalogPrefs />
               <PrefCard title={t("prefs.card.backup")}>
                 <PrefRow id="Backup" label={t("prefs.row.backup")} summary={t("prefs.row.backup.summary")}
                          hint={t("prefs.row.backup.hint")}>

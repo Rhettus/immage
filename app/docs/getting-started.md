@@ -34,6 +34,12 @@ close it. Select **Don't show on startup** to skip it next time. Select the
 Your JPEG appears in the destination folder. Immage keeps the original
 photo and its edit in their folder.
 
+The middle of the title strip says where you are: in the grid, the folder's
+full path and how many photos it lists; while editing, the photo's file name
+and its folder. When the window is narrow, the start of a path gives way first.
+The window's own title, shown in the taskbar and the window switcher, names the
+folder or photo too.
+
 ## Where your edits go
 
 Immage saves edits as you work. The XMP file beside the photo holds the
@@ -52,7 +58,7 @@ versions.
 
 | Elsewhere | In Immage |
 | --- | --- |
-| Catalog | Open folders directly. Immage keeps an XMP file beside each photo. You can also connect an Immich library. |
+| Catalog | Open folders directly. Immage keeps an XMP file beside each photo. The optional [Catalog](catalog.md) indexes folders you add to it. You can also connect an Immich library. |
 | Import dialog | **Import** copies photos from a card, skips duplicates, and checks each copy. See [Import](import.md). |
 | Library module | The **Library** panel on the left, the filmstrip and the grid, opened with **Library** on the rail (G). See [Library](library.md). |
 | Develop module | Use [**Adjustments**](adjustments.md) on the right for tone, color, and detail. |

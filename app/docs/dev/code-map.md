@@ -231,3 +231,22 @@ crop and after restoring the frame, and applies each result before the next
 fit. `--write-corpus benchmarking/corpus` retains the synthetic photos in the
 ignored local corpus. This verifies engine sampling, not visible controls,
 OpenCL or camera RAW decoding; retain real portrait RAWs for those checks.
+
+Catalog (user guide [catalog.md](../catalog.md)): Rust [catalog_container.rs](../../src-tauri/src/catalog_container.rs)
+(the Accelerator's folder and the Catalog's sources never overlap), [catalog_db.rs](../../src-tauri/src/catalog_db.rs)
+(`catalog.sqlite`), [catalog_sources.rs](../../src-tauri/src/catalog_sources.rs), [catalog_scan.rs](../../src-tauri/src/catalog_scan.rs)
+(tests in `catalog_scan_tests.rs` over the fault-injecting `catalog_fakefs.rs`), the header reader
+[catalog_meta.rs](../../src-tauri/src/catalog_meta.rs) with `catalog_meta_tiff.rs`, `catalog_meta_iso.rs`, `catalog_meta_xmp.rs`
+and the job [catalog_meta_job.rs](../../src-tauri/src/catalog_meta_job.rs), [catalog_relink.rs](../../src-tauri/src/catalog_relink.rs),
+[catalog_tree.rs](../../src-tauri/src/catalog_tree.rs), [catalog_cmds.rs](../../src-tauri/src/catalog_cmds.rs) and
+[typed_catalog.rs](../../src-tauri/src/typed_catalog.rs); `volumes::network_refusal` keeps the database off a share.
+Page: [catalogModel.ts](../../src/catalogModel.ts) (pure: a source's one state, phases, time left) and
+[catalogEvents.ts](../../src/catalogEvents.ts) (the reducer that chains find, then read), tested by verify/catalog-ui.test.mjs;
+[catalogStore.ts](../../src/catalogStore.ts), [catalogUi.tsx](../../src/catalogUi.tsx) (the one hook App uses: card, folder-menu
+tools, dialogs), [CatalogCard.tsx](../../src/CatalogCard.tsx) (the Library card, with the Accelerator's row),
+[IndexCard.tsx](../../src/IndexCard.tsx), [CatalogDialogs.tsx](../../src/CatalogDialogs.tsx),
+[CatalogPrefs.tsx](../../src/CatalogPrefs.tsx), [FolderMenu.tsx](../../src/FolderMenu.tsx) (the Catalog entries of folder menus),
+the tree [catalogTree.ts](../../src/catalogTree.ts), [catalogTreeStore.ts](../../src/catalogTreeStore.ts),
+[FolderTreeView.tsx](../../src/FolderTreeView.tsx) and [folderTreeModel.ts](../../src/folderTreeModel.ts) (verify/folder-tree.test.mjs),
+[SectionStatus.tsx](../../src/SectionStatus.tsx) (the folded card's status), and the folder chooser
+[FolderBrowser.tsx](../../src/FolderBrowser.tsx) with [folderBrowserModel.ts](../../src/folderBrowserModel.ts) (verify/folder-browser.test.mjs).

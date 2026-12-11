@@ -74,6 +74,16 @@ mod renderer;
 mod pinch;
 mod pinch_math;
 mod volumes;
+mod folder_browser;
+mod catalog_db;
+mod catalog_sources;
+mod catalog_scan;
+mod catalog_cmds;
+mod catalog_container;
+mod catalog_tree;
+mod catalog_meta_job;
+mod catalog_relink;
+mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
@@ -625,6 +635,8 @@ fn main() {
 mod cull_e2e_tests;
 #[cfg(test)]
 mod catalog_meta_fixtures;
+#[cfg(test)]
+mod catalog_fakefs;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -119,6 +119,11 @@ jobs:
           node --test \
             verify/agx-profiles.test.mjs \
             verify/ai-packs.test.mjs \
+            verify/catalog-ui.test.mjs \
+            verify/window-title.test.mjs \
+            verify/folder-browser.test.mjs \
+            verify/folder-tree.test.mjs \
+            verify/i18n-keys.test.mjs \
             verify/ai-mask-paste.test.mjs \
             verify/pixel-mask-page.test.mjs \
             verify/batch-reset.test.mjs \

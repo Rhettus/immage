@@ -197,7 +197,9 @@ import { useOmPairing, type OmTransport } from "./TetheringPrefs";
 import { defaultReviewDuration, saveDefaultReviewDuration, ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
 import { buildRollCalibration, calibrationApplyPlan, isReference, referenceMissing, type ReferenceFrame } from "./rollCalibration";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
+import { titleParts, windowTitle } from "./windowTitle";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
+import { useCatalogUi } from "./catalogUi";
 
 const MAX_PREVIEW = 2560;
 
@@ -282,6 +284,8 @@ export default function App() {
   expandedRef.current = expanded;
   const [folderRefresh, setFolderRefresh] = useState(0);
   const [folderRevealKey, setFolderRevealKey] = useState(0);
+  // which tree the open folder was opened from: the Catalog tree marks it as its own selection
+  const [folderOrigin, setFolderOrigin] = useState<{ path: string; which: "folders" | "catalog" } | null>(null);
   const [thumbRevealKey, setThumbRevealKey] = useState(0);
   // subfolders taken off the tree; adding one again brings it back
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(loadLibrary().hidden));
@@ -3863,22 +3867,22 @@ export default function App() {
         return defaultOpen ? v !== "0" : v === "1";
       } catch { return defaultOpen; }
     });
-    // focus mode keeps one card open: Folders when it was, else the first
-    if (focusMode && open.length > 1) return new Set([open.includes("folders") ? "folders" : open[0]]);
+    // focus mode keeps one card open (Folders when it was, else the first), with its companion
+    if (focusMode && open.length > 1) return withCompanion(open.includes("folders") ? "folders" : open[0], new Set(open));
     return new Set(open);
   });
   // focus mode and ⌥ as for the right panel's panels (togglePanel)
   const toggleLeft = (id: LeftCard, alt = false) => setLeftOpen((old) => {
     const solo = focusMode ? !alt && !old.has(id) : alt;
     let next: Set<LeftCard>;
-    if (solo) next = new Set(old.has(id) && old.size === 1 ? [] : [id]);
+    if (solo) next = old.has(id) && old.size === 1 ? new Set() : focusMode && !alt ? withCompanion(id, old) : new Set([id]);
     else { next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); }
     try { for (const c of LEFT_CARDS) settings.set(`immage.${c}.open`, next.has(c) ? "1" : "0"); } catch { /* not kept */ }
     return next;
   });
   // opens a card the app chose (not a click on its title): alone in focus mode
   const showLeftCard = (id: LeftCard) => setLeftOpen((old) => {
-    const next = focusMode ? new Set<LeftCard>([id]) : new Set([...old, id]);
+    const next = focusMode ? withCompanion(id, old) : new Set([...old, id]);
     try { for (const c of LEFT_CARDS) settings.set(`immage.${c}.open`, next.has(c) ? "1" : "0"); } catch { /* not kept */ }
     return next;
   });
@@ -4436,6 +4440,26 @@ export default function App() {
     }
     setFolderRefresh((n) => n + 1);
   };
+
+  // the Catalog card and the Catalog entries of the folder menu (catalogUi.tsx)
+  const catalogUi = useCatalogUi({
+    openFolder: (d) => { setFolderOrigin({ path: d, which: "catalog" }); void showFolder(d); setGrid(true); },
+    fromCatalog: (d) => setFolderOrigin({ path: d, which: "catalog" }),
+    origin: folderOrigin && folderOrigin.path === folder ? folderOrigin.which : "folders",
+    includeSub,
+    cardOpen: leftOpen.has("catalog"),
+    showCard: () => showLeftCard("catalog"),
+    inFolders: (p) => folders.some((r) => within(p, r)),
+    showInFolders: (p) => {
+      addPathToLibrary(p);
+      showLeftCard("folders");
+      setFolderOrigin(null);
+      void showFolder(p);
+      setFolderRevealKey((k) => k + 1);
+    },
+    cullFolder: (d) => window.dispatchEvent(new CustomEvent("auto-cull-open", { detail: { preset: "both", folder: d } })),
+    current: immich ? null : folder, onError: setStatus,
+  });
 
   const importImmichParent = (path: string) => {
     const dir = parentDir(path);
@@ -9491,6 +9515,10 @@ export default function App() {
     if (IS_MAC) void commands.menuSet(nativeSpec(MENUS, disabledMenuActions)).catch(() => {});
   }, [disabledMenuActions]);
   const cells = useMemo(() => grid ? allCells : allCells.filter(i => !isVideo(i)), [grid, allCells]);
+  const title = titleParts({ grid, folder, photo: current?.path ?? null, immich: !!immich, count: cells.length },
+    { photos: (n) => t("app.title.photos", { n, count: formatNumber(n) }), immich: t("app.title.immich") });
+  const nativeTitle = windowTitle(title);
+  useEffect(() => { void getCurrentWindow().setTitle(nativeTitle).catch(() => {}); }, [nativeTitle]);
   // the files still to be read and not known, as empty cells after the
   // photos: unless the filters ask for what only reading tells (ratings,
   // labels, rejects)
@@ -10044,7 +10072,10 @@ export default function App() {
     {/* the window's title bar is hidden (tauri.conf.json); this strip moves
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}
-    {!fullscreen && <div className={`titlebar${!IS_MAC ? " with-menus" : ""}`} data-tauri-drag-region><span data-tauri-drag-region>Immage</span>{!IS_MAC && <MenuBar menus={OTHER_MENUS} disabled={disabledMenuActions} onAction={runMenuAction} />}</div>}
+    {!fullscreen && <div className={`titlebar${!IS_MAC ? " with-menus" : ""}`} data-tauri-drag-region><span data-tauri-drag-region>Immage</span>{!IS_MAC && <MenuBar menus={OTHER_MENUS} disabled={disabledMenuActions} onAction={runMenuAction} />}
+      <span className="titlebar-where" data-tauri-drag-region title={title?.path ?? undefined}>
+        {title && <><span className={`titlebar-name${title.isPath ? " path" : ""}`} data-tauri-drag-region><bdi>{title.main}</bdi></span>{title.sub && <span className="titlebar-sub" data-tauri-drag-region><bdi>{title.sub}</bdi></span>}</>}
+      </span></div>}
     <div className={`app${sliding ? " sliding" : ""}`} style={{
       gridTemplateColumns: preview ? "0px 0px minmax(0, 1fr) 0px 0px 0px 0px"
         : `${docked.left ? layout.leftWidth : 0}px ${docked.left ? 8 : 0}px minmax(0, 1fr)`
@@ -10125,13 +10156,14 @@ export default function App() {
                             if (!folderMoveDialog && !moveDialog && !folderTransfer) askFolderMove(source, dest, copy);
                           }}
                           icon={<FolderIcon />} driveIcon={<DriveIcon />} networkIcon={<NetworkIcon />}
+                          catalog={catalogUi.tools}
                           onFold={(m) => {
                             const next = new Set(foldedVolumes);
                             if (next.has(m)) next.delete(m); else next.add(m);
                             setFoldedVolumes(next);
                             saveLibrary({ foldedVolumes: [...next] });
                           }}
-                          onOpen={(d) => { void showFolder(d); setGrid(true); }} onRemove={removeFolder}
+                          onOpen={(d) => { setFolderOrigin(null); void showFolder(d); setGrid(true); }} onRemove={removeFolder}
                           onRemoveDrive={removeRoots}
                           onError={setStatus}
                           onRenameHost={(host, name) => {
@@ -10149,6 +10181,7 @@ export default function App() {
             </div>
           </Collapse>
         </div>
+        {catalogUi.card(leftOpen.has("catalog"), (alt) => toggleLeft("catalog", alt))}
         <SavedFiltersPanel current={checkedSavedId} open={leftOpen.has("savedFilters")}
                            onToggle={(alt) => toggleLeft("savedFilters", alt)} onApply={applySaved}
                            immichServer={immichBase} prefsOpen={!!prefsOpen} find={find}
@@ -11262,6 +11295,7 @@ export default function App() {
     {supportBundle && <SupportBundleDialog values={supportBundle} onClose={() => setSupportBundle(null)} />}
     {folderMoveDialog && <FolderMoveDialog key={folderMoveDialog.job} {...folderMoveDialog}
       onConfirm={(copy, overwrite) => void confirmFolderMove(copy, overwrite)} onClose={closeFolderMove} />}
+    {catalogUi.dialogs}
     {moveDialog && <MoveDialog plan={moveDialog.plan} error={moveDialog.error} copy={moveDialog.copy}
                                companions={moveDialog.companions.length} withCompanions={moveDialog.withCompanions}
                                onCompanions={(on) => void planMove({ ...moveDialog, withCompanions: on })}
@@ -11569,8 +11603,15 @@ const NEG_PICK_LABELS: Record<NegPick, string> = {
 };
 // the Library panel's foldable cards; each keeps its open state under
 // immage.<id>.open
-const LEFT_CARDS = ["editingPresets", "metadata", "keywording", "folders", "savedFilters", "history"] as const;
+const LEFT_CARDS = ["editingPresets", "metadata", "keywording", "folders", "catalog", "savedFilters", "history"] as const;
 type LeftCard = typeof LEFT_CARDS[number];
+// Folders and the Catalog are two views of the same folders, so focus mode lets them stay open together:
+// opening one alone keeps the other open when it was
+const LEFT_COMPANION: Partial<Record<LeftCard, LeftCard>> = { folders: "catalog", catalog: "folders" };
+function withCompanion(id: LeftCard, old: ReadonlySet<LeftCard>): Set<LeftCard> {
+  const other = LEFT_COMPANION[id];
+  return new Set<LeftCard>(other && old.has(other) ? [id, other] : [id]);
+}
 const RIGHT_TITLES: Record<RightMode, string> = { adjust: t("app.panel.adjustments"), presets: t("app.panel.presets"), masks: t("app.panel.masks"), heal: t("app.panel.heal"),
                                                   zones: t("app.panel.zoneSystem"), film: t("app.panel.filmSimulation"), negative: t("app.panel.negative"),
                                                   print: t("app.panel.print"), tether: t("app.rail.tethering") };

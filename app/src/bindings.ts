@@ -54,6 +54,52 @@ export const commands = {
 	analysisStatus: () => __TAURI_INVOKE<AnalysisStatusAll>("analysis_status"),
 	/**  The same pause as `search_pause` and the Find icon. */
 	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),
+	/**  Every source with where it is now; relinks a volume that was remounted elsewhere. */
+	sourcesList: () => __TAURI_INVOKE<SourceStatus[]>("sources_list"),
+	/**  What a folder is, before it is added. */
+	sourceDetect: (path: string) => __TAURI_INVOKE<SourceDetect>("source_detect", { path }),
+	/**  A few seconds of read-only listing, to tell the user what to expect. */
+	sourceSpeedTest: (path: string) => __TAURI_INVOKE<SpeedTest>("source_speed_test", { path }),
+	sourceAdd: (args: SourceAdd) => __TAURI_INVOKE<Source>("source_add", { args }),
+	sourceUpdate: (id: number, patch: SourcePatch) => __TAURI_INVOKE<null>("source_update", { id, patch }),
+	/**  With `dry_run` only what removing would forget; otherwise removes. Never touches a file. */
+	sourceRemove: (id: number, dryRun: boolean) => __TAURI_INVOKE<RemovePreview>("source_remove", { id, dryRun }),
+	sourceRelink: (id: number, newPath: string, dryRun: boolean) => __TAURI_INVOKE<RelinkCheck>("source_relink", { id, newPath, dryRun }),
+	/**
+	 *  Starts scanning the given sources one after another (one NAS at a time);
+	 *  returns at once. Progress arrives as events.
+	 */
+	scanStart: (sourceIds: number[], light: boolean) => __TAURI_INVOKE<null>("scan_start", { sourceIds, light }),
+	/**  `job_id` None means every running scan. */
+	jobPause: (jobId: number | null) => __TAURI_INVOKE<null>("job_pause", { jobId }),
+	jobResume: (jobId: number | null) => __TAURI_INVOKE<null>("job_resume", { jobId }),
+	/**  Stops for good: the run is closed `cancelled` and a later scan starts afresh. */
+	jobCancel: (jobId: number | null) => __TAURI_INVOKE<null>("job_cancel", { jobId }),
+	/**  The last progress of every running scan. */
+	jobsActive: () => __TAURI_INVOKE<Progress[]>("jobs_active"),
+	catalogStatus: () => __TAURI_INVOKE<CatalogStatus>("catalog_status"),
+	/**
+	 *  The folders under each of `parents` ("" is the source's root) with their photo counts, from the
+	 *  catalog alone: it never touches the source's path. `generation` is the one the last reply gave;
+	 *  while nothing about the source moved the reply is `unchanged`.
+	 */
+	catalogTreeChildren: (sourceId: number, parents: string[], generation: number | null) => __TAURI_INVOKE<TreeReply>("catalog_tree_children", { sourceId, parents, generation }),
+	/**
+	 *  Marks every photo's metadata as not read so the page can index again (scan, then
+	 *  metadata). Refused while a job runs. Never opens or changes a photo file.
+	 */
+	catalogRebuild: () => __TAURI_INVOKE<number>("catalog_rebuild"),
+	/**
+	 *  Reads the headers and sidecars of every photo of the sources that a scan found new or
+	 *  changed (and retries earlier failures), then relinks renamed and moved photos. Progress comes as
+	 *  `catalog://metadata-progress`, the end as `catalog://metadata-finished`. Pause, resume and
+	 *  cancel are `job_pause`, `job_resume` and `job_cancel`, like a scan's.
+	 */
+	metadataStart: (sourceIds: number[]) => __TAURI_INVOKE<null>("metadata_start", { sourceIds }),
+	/**  The last progress of every running metadata job. */
+	metadataJobsActive: () => __TAURI_INVOKE<MetaProgress[]>("metadata_jobs_active"),
+	folderPlaces: (added: string[]) => __TAURI_INVOKE<BrowserPlace[]>("folder_places", { added }),
+	listSubdirectories: (path: string) => __TAURI_INVOKE<BrowserListing>("list_subdirectories", { path }),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
@@ -397,6 +443,21 @@ export type AccelProvider = {
 	devices: AccelDevice[],
 };
 
+/**  The Accelerator's part of the Catalog, for the Library card and Preferences. */
+export type AcceleratorPart = {
+	folder: string,
+	/**  Photos in the local copy of the Accelerator's catalog. */
+	photos: number,
+	/**  The local copy is complete for the server the Accelerator is set to now. */
+	complete: boolean,
+	syncing: boolean,
+	error: string | null,
+	/**  Sources that overlap the folder (added before the Accelerator was set up): they are not scanned. */
+	covered_sources: number[],
+	/**  The Accelerator's own source row (`KIND`), when catalog.sqlite has it. */
+	source_id: number | null,
+};
+
 export type AgxAutoReply = {
 	black_ev: number,
 	white_ev: number,
@@ -487,6 +548,19 @@ export type AssetExif = {
 	datetime: string | null,
 };
 
+export type Availability = 
+/**  Mounted and reachable: where the source's root is now. */
+{ state: "Online"; detail: {
+	mount_point: string,
+	abs_root: string,
+} } | 
+/**  Behind an idle automount: not known to be away, not touched. */
+{ state: "Asleep"; detail: {
+	mount_point: string,
+} } | { state: "Offline"; detail: {
+	reason: string,
+} };
+
 export type BackupComponent = {
 	id: string,
 	label: string,
@@ -522,6 +596,28 @@ export type Beat = {
 	gapMs: number,
 	beforeGap: string[],
 	visible: boolean,
+};
+
+export type BrowserDir = {
+	name: string,
+	path: string,
+	hidden: boolean,
+};
+
+export type BrowserListing = {
+	path: string,
+	parent: string | null,
+	dirs: BrowserDir[],
+	error: string | null,
+};
+
+export type BrowserPlace = {
+	kind: string,
+	label: string,
+	path: string,
+	host: string | null,
+	network: boolean,
+	online: boolean,
 };
 
 export type BuildInfo = {
@@ -597,6 +693,25 @@ export type CaptureTimesReply = {
 export type CarryReport = {
 	carried: number,
 	dropped: number,
+};
+
+export type CatalogStatus = {
+	path: string,
+	schema: number,
+	bytes: number,
+	photos: number,
+	missing: number,
+	sources: number,
+	online: number,
+	offline: number,
+	jobs_running: number,
+	/**
+	 *  Photos by metadata state: read, waiting, failed (retried by the next run) and
+	 *  unparsed (a format the Rust extractor cannot read).
+	 */
+	metadata: MetaCoverage,
+	/**  The Immage Accelerator's part of the Catalog, when it is on. */
+	accelerator: AcceleratorPart | null,
 };
 
 export type ChannelStats = {
@@ -1473,6 +1588,14 @@ export type MemoryBudget = {
 	thumbMemoryMb: number,
 };
 
+/**  How many photos of each state a catalog (or one source) holds. */
+export type MetaCoverage = {
+	done: number,
+	pending: number,
+	failed: number,
+	unparsed: number,
+};
+
 export type MetaExif = {
 	maker: string,
 	model: string,
@@ -1515,6 +1638,28 @@ export type MetaImage = {
 	version: number,
 	copy: boolean,
 	metadata: MetaText,
+};
+
+export type MetaProgress = {
+	source_id: number,
+	job_id: number,
+	/**  `reading` while it runs, `linking` while renames are relinked, then `done`. */
+	phase: string,
+	/**  Photos to read in this job (including those already done, on a resume). */
+	total: number,
+	done: number,
+	failed: number,
+	unparsed: number,
+	/**  Photos left alone because they are unchanged and already read. */
+	skipped: number,
+	bytes_read: number,
+	elapsed_s: number | null,
+	rate_per_s: number | null,
+	eta_s: [number, number] | null,
+	/**  Readers allowed right now (the adaptive limit). */
+	workers: number,
+	p95_ms: number | null,
+	paused: boolean,
 };
 
 export type MetaReply = {
@@ -2097,11 +2242,49 @@ export type ProbeReply = {
 	elapsed_ms: number | null,
 };
 
+export type Progress = {
+	source_id: number,
+	job_id: number,
+	run_id: number,
+	/**  `finding` while walking, then `done`. */
+	phase: string,
+	dirs_done: number,
+	dirs_queued: number,
+	found: number,
+	new: number,
+	changed: number,
+	unchanged: number,
+	errors: number,
+	elapsed_s: number | null,
+	rate_per_s: number | null,
+	/**
+	 *  A range (low, high) in seconds, once the rate is steady and the last
+	 *  scan's size is known; never while paused.
+	 */
+	eta_s: [number, number] | null,
+	current_dir: string | null,
+	paused: boolean,
+};
+
 export type Refine = {
 	feather: number,
 	blur: number,
 	detail: number,
 	contrast: number,
+};
+
+/**
+ *  Explicit relink: point a source at `new_path`. With `dry_run` only checks
+ *  that up to `SAMPLE` known photos exist there. `exists` is the file check.
+ */
+export type RelinkCheck = {
+	sample_matched: number,
+	of: number,
+};
+
+export type RemovePreview = {
+	photos: number,
+	dirs: number,
 };
 
 export type RenameItem = {
@@ -2313,6 +2496,86 @@ export type SlowCall = {
 	failed: boolean,
 };
 
+export type Source = {
+	id: number,
+	name: string,
+	kind: string,
+	volume_key: string,
+	fs_type: string,
+	host: string | null,
+	host_hash: string | null,
+	share: string | null,
+	mount_path: string | null,
+	rel_root: string,
+	enabled: boolean,
+	treat_as_network: boolean | null,
+	scan_policy: string,
+	include_subfolders: boolean,
+	dir_skip: boolean,
+	state: string,
+	error: string | null,
+	last_scan_start: number | null,
+	last_scan_end: number | null,
+	last_ok: number | null,
+	created_at: number,
+	photos: number,
+	missing: number,
+};
+
+export type SourceAdd = {
+	path: string,
+	name: string | null,
+	/**  "launch", "manual" or "every=6h". */
+	policy: string,
+	include_subfolders: boolean,
+	index_now: boolean,
+	allow_offline: boolean,
+};
+
+/**  What `source_detect` learned of a folder before it is added. */
+export type SourceDetect = {
+	/**  "Network share, SMB (host, share)", "Drive (exfat)" or "Local disk". */
+	storage: string,
+	kind: string,
+	protocol: string | null,
+	host: string | null,
+	share: string | null,
+	fs_type: string,
+	mount_path: string,
+	/**  The folder answered and is a directory. */
+	readable: boolean,
+	/**  Behind an idle automount: adding it is allowed offline. */
+	asleep: boolean,
+	/**  An existing source this one would overlap. */
+	overlaps: number | null,
+	/**  Why the folder cannot be added: the Immage Accelerator already indexes it, or a folder inside it. */
+	accelerator: string | null,
+};
+
+export type SourcePatch = {
+	name: string | null,
+	policy: string | null,
+	enabled: boolean | null,
+	/**  "auto", "yes" or "no". */
+	treat_as_network: string | null,
+	dir_skip: boolean | null,
+};
+
+export type SourceStatus = {
+	source: Source,
+	availability: Availability,
+};
+
+export type SpeedTest = {
+	listing_per_s: number | null,
+	/**  Reading headers is measured by the metadata phase; always null for now. */
+	reading_per_s: number | null,
+	/**  "fast", "good", "slow", "very_slow" or "failed". */
+	verdict: string,
+	sampled: number,
+	elapsed_s: number | null,
+};
+
 export type Spot = {
 	type: "circle",
 } & {
@@ -2407,6 +2670,33 @@ export type Timing = {
 	pipe: string,
 	gpu: boolean,
 	tiled: boolean,
+};
+
+/**  One directory of a source, as the page draws it. */
+export type TreeNode = {
+	/**  The directory this one is under (its rel path; "" is the source root). */
+	parent: string,
+	/**  Under the source root, '/' separated. "" is the source root itself. */
+	rel: string,
+	name: string,
+	has_children: boolean,
+	/**  Present photos directly in it. */
+	direct: number,
+	/**  Present photos in it and everything below. */
+	subtree: number,
+	/**  "ok", "stalled", "denied", "error" or "gone" (gone only while photos remain below it). */
+	status: string,
+};
+
+export type TreeReply = {
+	/**  What the page passes next time: unchanged while nothing about this source moved. */
+	generation: number,
+	/**  The page's generation is still current: `nodes` and `root` are empty and its rows stand. */
+	unchanged: boolean,
+	/**  The source root's own counts and whether it has folders under it. None when unchanged. */
+	root: TreeNode | null,
+	/**  The children of each asked folder, each in name order. */
+	nodes: TreeNode[],
 };
 
 export type UprightReply = {

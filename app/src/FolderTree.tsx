@@ -17,6 +17,7 @@ import { NameEdit } from "./MasksPanel";
 import { baseName, within } from "./paths";
 import { pressPhoto, usePhotoDrag } from "./photoDrag";
 import { t } from "./i18n";
+import { CatalogFolderItems, type FolderTools } from "./FolderMenu";
 
 // the drive a folder is on (folder_volumes, volumes.rs)
 export type { Volume };
@@ -27,7 +28,7 @@ const chevron = (
        strokeLinecap="round" strokeLinejoin="round"><path d="m9 5 7 7-7 7" /></svg>
 );
 
-export function FolderTree({ roots, volumes, hostNames, folded, current, photo, expanded, hidden, refresh, revealKey = 0, icon, driveIcon, networkIcon,
+export function FolderTree({ roots, volumes, hostNames, folded, current, photo, expanded, hidden, refresh, revealKey = 0, icon, driveIcon, networkIcon, catalog,
                              onToggle, onFold, onOpen, onRemove, onRemoveDrive, onDropFolder, transfer, onRenameHost, onError }: {
   roots: string[];
   volumes: Map<string, Volume>;        // by root
@@ -42,6 +43,8 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   icon: React.ReactNode;
   driveIcon: React.ReactNode;
   networkIcon: React.ReactNode;
+  /** the Catalog's entries in a folder's menu (catalogUi.tsx) */
+  catalog?: FolderTools;
   onToggle: (path: string) => void;
   onFold: (mount: string) => void;
   onOpen: (path: string) => void;
@@ -188,7 +191,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     drives.set(mount, [...(drives.get(mount) ?? []), r]);
   }
   const folderMenu = menu && (
-    <FolderMenu {...menu} onClose={closeMenu}
+    <FolderMenu {...menu} catalog={catalog} onClose={closeMenu}
                 onNew={() => newFolder(menu.path)} onCull={() => window.dispatchEvent(new CustomEvent("auto-cull-open", { detail: { preset: "both", folder: menu.path } }))}
                 onRemove={() => onRemove(menu.path)} />
   );
@@ -261,12 +264,12 @@ function RemoveDriveDialog({ name, onClose, onConfirm }: {
 
 // a folder's right-click menu: a new subfolder in it, the folder in the
 // file manager, and taking it off the list, as its × does
-function FolderMenu({ x, y, path, offline, onNew, onCull, onRemove, onClose }: {
-  x: number; y: number; path: string; offline: boolean;
+function FolderMenu({ x, y, path, offline, catalog, onNew, onCull, onRemove, onClose }: {
+  x: number; y: number; path: string; offline: boolean; catalog?: FolderTools;
   onNew: () => void; onCull: () => void; onRemove: () => void; onClose: () => void;
 }) {
   const ref = useMenuClose(onClose);
-  const left = Math.min(x, window.innerWidth - 230), top = Math.min(y, window.innerHeight - 170);
+  const left = Math.min(x, window.innerWidth - 230), top = Math.min(y, window.innerHeight - (catalog ? 240 : 170));
   const why = offline ? t("library.folders.notConnected") : undefined;
   // one cull at a time: the menu is built when it opens, so this is current then
   const culling = cullState().running;
@@ -276,6 +279,7 @@ function FolderMenu({ x, y, path, offline, onNew, onCull, onRemove, onClose }: {
       <button disabled={offline || culling} title={why ?? (culling ? t("library.folders.cullRunning") : undefined)}
               onClick={() => { onClose(); onCull(); }}>{t("library.folders.autoCullMenu")}</button>
       <div className="menu-sep" />
+      {catalog && <CatalogFolderItems path={path} offline={offline} tools={catalog} go={(f) => () => { onClose(); f(); }} />}
       <button disabled={offline} title={why}
               onClick={() => { onClose(); void revealItemInDir(path).catch(() => {}); }}>{t("library.menu.showIn", { manager: FILE_MANAGER })}</button>
       <div className="menu-sep" />

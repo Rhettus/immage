@@ -5,6 +5,8 @@ Immage, start with [your first edit](getting-started.md).
 
 Immage works with the folders you already use. It saves edits and ratings
 in an XMP file beside each photo. The original photo stays intact.
+The optional [Catalog](catalog.md) keeps what Immage reads from folders you
+add to it, so they can be browsed while their drive is away.
 
 <a href="images/workspace.png"><img src="images/workspace.png" width="960" alt="Immage with the Library on the left, a photo in the center, and Adjustments on the right"></a>
 
@@ -20,6 +22,7 @@ in an XMP file beside each photo. The original photo stays intact.
 - [Browse, rate, and find photos](library.md)
 - [Copy photos from a card](import.md)
 - [Shoot with a tethered camera (Experimental)](tethering.md)
+- [Index folders in the Catalog](catalog.md)
 - [Browse a network library with Immage Accelerator](immage-accelerator.md)
 - [Connect to your Immich library](immich.md)
 
