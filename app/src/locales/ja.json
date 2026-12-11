@@ -3733,6 +3733,8 @@
   "library.culling.keywordPhotos_other": "キーワード · {n}枚の写真",
   "fields.control.rawOnly": "RAW写真が必要です：darktableはRAWから詳細マスクを作成します",
   "fields.control.darktableModule": "darktable: {name}",
+  "fields.control.darktableModuleJump": "darktable: {name} · ⌘-クリックして詳細で開く",
+  "fields.control.jumpAdvancedHint": "⌘-クリックして詳細で開く",
   "fields.control.typeValue": "ダブルクリックして数値を入力",
   "fields.control.loadAgxPreset": "AgXプリセットを読み込む",
   "fields.control.deleteAgxPreset": "AgXプリセットを削除",

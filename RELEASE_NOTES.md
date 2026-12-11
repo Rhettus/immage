@@ -7,6 +7,10 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Jump to Advanced module:** Command+click (macOS) or Ctrl+click
+  (Windows/Linux) on any slider row in Simple mode (Adjustments or Masks)
+  whose darktable module is active on the photo or mask switches to Advanced
+  mode and opens, scrolls to, and highlights that module card.
 - **Italian, Japanese and Portuguese:** Choose Italiano, 日本語 or Português
   in Preferences > General > Language.
 - **Smaller DNGs and DNG export:** AI Denoise and HDR Merge now save

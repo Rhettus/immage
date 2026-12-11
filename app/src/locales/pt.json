@@ -3733,6 +3733,8 @@
   "library.culling.keywordPhotos_other": "Palavras-chave · {n} fotos",
   "fields.control.rawOnly": "necessita de uma foto RAW: o darktable cria a máscara de detalhes a partir do RAW",
   "fields.control.darktableModule": "darktable: {name}",
+  "fields.control.darktableModuleJump": "darktable: {name} · ⌘-clique para abrir em Avançado",
+  "fields.control.jumpAdvancedHint": "⌘-clique para abrir em Avançado",
   "fields.control.typeValue": "duplo clique para digitar um valor",
   "fields.control.loadAgxPreset": "Carregar predefinição AgX",
   "fields.control.deleteAgxPreset": "Excluir predefinição AgX",

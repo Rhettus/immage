@@ -22,6 +22,7 @@ import { resetAllProfile } from './specs/reset-all-profile.mjs';
 import { photoMarks } from './specs/photo-marks.mjs';
 import { startup, exposure, splash } from './specs/smoke.mjs';
 import { sliderInput, sliderClick, history, rail, sliders, panelScroll, leftScroll } from './specs/controls.mjs';
+import { sliderAdvancedJump } from './specs/slider-advanced-jump.mjs';
 import { moduleOptions, preferencesHelp } from './specs/preferences.mjs';
 import { batchPaste } from './specs/batch-paste.mjs';
 import { guiBenchmark } from './specs/benchmark.mjs';
@@ -115,7 +116,7 @@ import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
 import { hslCustom } from './specs/hsl-custom.mjs';
 
-const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
+const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, 'slider-advanced-jump': sliderAdvancedJump, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
   'batch-denoise': batchDenoise,
   'metadata-labels': metadataLabels,
   'italian-screens': italianScreens,

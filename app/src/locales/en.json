@@ -3733,6 +3733,8 @@
   "library.culling.keywordPhotos_other": "Keywords · {n} photos",
   "fields.control.rawOnly": "needs a raw photo: darktable makes the detail mask from the raw",
   "fields.control.darktableModule": "darktable: {name}",
+  "fields.control.darktableModuleJump": "darktable: {name} · ⌘-click to open in Advanced",
+  "fields.control.jumpAdvancedHint": "⌘-click to open in Advanced",
   "fields.control.typeValue": "double-click to type a value",
   "fields.control.loadAgxPreset": "Load AgX Preset",
   "fields.control.deleteAgxPreset": "Delete AgX Preset",

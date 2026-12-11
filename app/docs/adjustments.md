@@ -16,6 +16,10 @@ is no process version to choose: the tone mapper, AgX, plays that part.
   follows either way. Hold **Shift** while dragging for fine adjustments at a
   tenth of normal speed, or drag with the right mouse button for the same
   fine adjustment, as in darktable.
+- **Command+click (macOS) or Ctrl+click (Windows/Linux)** on any slider row whose
+  darktable module is active on the photo switches to Advanced mode and opens,
+  scrolls to, and highlights that module card. Hovering a slider whose module
+  can be opened shows a tooltip hint.
 - **Double-click** the slider or its name to reset it.
 - **Double-click the number** to type a value; Enter sets it, Esc cancels.
 - **Scroll** over a slider to nudge it, if **Scroll adjusts sliders** is

@@ -2,9 +2,12 @@
 // Copyright (C) 2026 the Immage authors
 
 import { AdvancedGroup, type AdvancedEdit, type AdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { resolveGlobalJump, type GlobalJumpTarget } from "./advancedJump";
+import type { Instance } from "./commands";
+import { loadPinnedModules } from "./hiddenModules";
 import type { EditMode } from "./Preferences";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
-import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, isModuleSetting, routedControl, mapOf, mapsWith, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
+import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, isModuleSetting, routedControl, mapOf, mapsWith, moduleOpFor, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
 import { Chevron, Collapse } from "./Collapse";
 import { Choice, CurveGraph, OptionPreview, Slider, Toggle, markOnCurve } from "./Controls";
 import { CircleOff, Eye, EyeOff, Grid2x2, MoveHorizontal, MoveVertical, PenLine, Sparkles, WandSparkles } from "lucide-react";
@@ -130,6 +133,8 @@ export type PanelProps = {
   onTurn?: (how: Turn) => void;   // the toolbar's rotate and flip, for Advanced's orientation card
   onPeek?: (ids: string[] | null) => void;   // the eye held: these controls shown at their defaults
   customHsl?: CustomHslPanelProps;
+  instances?: Instance[];
+  onJumpAdvanced?: (target: GlobalJumpTarget) => void;
 };
 
 // the panel's eye: held, the photo shows the panel's controls at their
@@ -196,18 +201,20 @@ export function PanelView(props: PanelProps) {
   const option = useLiveEvent((preview: OptionPreview | null) => props.onOptionPreview?.(preview));
   const onTurn = useLiveEvent((how: Turn) => props.onTurn?.(how));
   const onPeek = useLiveEvent((ids: string[] | null) => props.onPeek?.(ids));
+  const onJumpAdvanced = useLiveEvent((target: GlobalJumpTarget) => props.onJumpAdvanced?.(target));
   if (advancedMode) return <AdvancedGroup id={props.panel.id} title={fieldText(props.panel.advancedTitle ?? props.panel.title)} open={props.open} onToggle={onToggle}
                                        session={props.session} revision={props.sessionRevision} record={props.onAdvancedEdit}
                                        onToneMapperGuard={props.onToneMapperGuard}
                                        onSimple={onChangeMany} onTurn={onTurn} pick={props.pick} onPicked={props.onPicked} photos={props.photos} />;
   return <PanelWidget {...props} values={values} onToggle={onToggle} onChange={onChange}
     onChangeMany={onChangeMany} onPreview={onPreview} onAuto={props.onAuto ? auto : undefined}
-    onOptionPreview={props.onOptionPreview ? option : undefined} onPeek={props.onPeek ? onPeek : undefined} />;
+    onOptionPreview={props.onOptionPreview ? option : undefined} onPeek={props.onPeek ? onPeek : undefined}
+    onJumpAdvanced={props.onJumpAdvanced ? onJumpAdvanced : undefined} />;
 }
 
-export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
+export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
                      onAuto, wbTools, toneTools, denoiseTools, straightenTools, transformTools, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
-                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl }: PanelProps) {
+                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced }: PanelProps) {
   const histogram = useSyncExternalStore(p.graph === "tonecurve" ? histograms.subscribe : noHistogramSubscription, p.graph === "tonecurve" ? histograms.get : noHistogram);
   const pointMode = p.graph === "tonecurve" && values.tc_mode === 1;
   // which curve the point editor shows: the master, or one channel
@@ -291,6 +298,19 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
     return c.optionsFor && session
       ? { ...c, options: c.optionsFor(session.context, values[c.id] ?? session.neutral[c.id] ?? 0) } : c;
   };
+  const pinned = loadPinnedModules();
+  const jumpFor = (id: string) => {
+    if (editMode === "advanced" || !onJumpAdvanced || !instances || !session) return undefined;
+    const target = resolveGlobalJump({
+      moduleOp: moduleOpFor(id, values, "global"),
+      preferredGroup: p.id,
+      instances,
+      cardsShown: session.cardsShown,
+      pinned,
+      toneMappable: session.toneMappable,
+    });
+    return target ? () => onJumpAdvanced(target) : undefined;
+  };
   const controlProps = (c0: Control) => {
     // a converted negative's Temp, Tint and Whites are the negative's own
     const c = routedControl(c0, values);
@@ -308,6 +328,7 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
       ? (on: boolean) => onOptionPreview(!on ? null : c.optionPreview === "gray" ? { kind: "gray" }
                                          : { kind: "mask", op: (mapsWith(c.id).find((m) => choiceOn(m, values)) ?? mapOf.get(c.id)!).op })
       : undefined,
+    onJump: jumpFor(c.id),
   };
   };
   const foreign = p.graph === "tonecurve" && [...(session?.foreign ?? [])].some((m) => m.op === "tonecurve");
@@ -406,7 +427,7 @@ export const PanelWidget = memo(function PanelWidget({ panel: p, open, onToggle,
                 onRangeHover={customHsl.onRangeHover}
                 renderSlider={(c, v, onChangeValue) => (
                   <Slider key={c.id} control={c} value={v} neutral={c.neutral ?? 0} disabled={disabled}
-                          values={values} onChange={onChangeValue} />
+                          values={values} onChange={onChangeValue} onJump={jumpFor(c.id)} />
                 )}
               />
             </section>

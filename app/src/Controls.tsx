@@ -8,7 +8,7 @@ import { type Histogram, histogramPath } from "./histogram";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { type Probe, invert, lightness, polyline } from "./probe";
 import { channelCurve, curve, monotone, curve as paramCurve } from "./tonecurve";
-import { keys } from "./keys";
+import { cmd, keys } from "./keys";
 import { loadSliderScroll, loadSliderScrollStep } from "./Preferences";
 import { FINE_DRAG_SCALE, slowDragPosition } from "./sliderDrag";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -29,24 +29,26 @@ export type ControlProps = {
   moduleChoice?: ModuleChoice; moduleValue?: number; onModule?: (value: number) => void;
   moduleAdjusted?: number[];   // the tool's modules that hold edits
   moduleScope?: "global" | "masks";
+  onJump?: () => void;
 };
 
 // about one mouse notch of a wheel event's deltaY on macOS
 export const WHEEL_NOTCH = 40;
 
-export function Slider({ values, onChange, onOption, onModule, ...props }: ControlProps) {
-  const callbacks = useRef({ onChange, onOption, onModule });
-  useLayoutEffect(() => { callbacks.current = { onChange, onOption, onModule }; });
+export function Slider({ values, onChange, onOption, onModule, onJump, ...props }: ControlProps) {
+  const callbacks = useRef({ onChange, onOption, onModule, onJump });
+  useLayoutEffect(() => { callbacks.current = { onChange, onOption, onModule, onJump }; });
   const module = useCallback((value: number) => callbacks.current.onModule?.(value), []);
   const change = useCallback((value: number) => callbacks.current.onChange(value), []);
   const option = useCallback((on: boolean) => callbacks.current.onOption?.(on), []);
+  const jump = useCallback(() => callbacks.current.onJump?.(), []);
   const track = typeof props.control.track === "function" ? props.control.track(values) : props.control.track;
   const moduleOp = moduleOpFor(props.control.id, values, props.moduleScope ?? "global");
   return <SliderWidget {...props} track={track} moduleOp={moduleOp} onChange={change} onOption={onOption ? option : undefined}
-                       onModule={onModule ? module : undefined} />;
+                       onModule={onModule ? module : undefined} onJump={onJump ? jump : undefined} />;
 }
 
-export const SliderWidget = memo(function SliderWidget({ control: c, value, neutral, disabled, onChange, track, moduleOp, glow = 0, rawOnly, onOption, moduleChoice, moduleValue, moduleAdjusted, moduleScope = "global", onModule }:
+export const SliderWidget = memo(function SliderWidget({ control: c, value, neutral, disabled, onChange, track, moduleOp, glow = 0, rawOnly, onOption, moduleChoice, moduleValue, moduleAdjusted, moduleScope = "global", onModule, onJump }:
   Omit<ControlProps, "values"> & { track?: string; moduleOp?: string }) {
   perf.count("react.sliderRenderAttempts");
   const s = c.slider;
@@ -208,8 +210,28 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
     <div ref={box} data-control-id={c.id} className={`slider${compact ? " compact" : ""}${disabled ? " disabled" : ""}`
                               + `${glow > 0.1 ? " probed" : ""}${value === neutral ? " at-neutral" : ""}`}
          style={glow > 0.1 ? { ["--glow" as string]: glow } : undefined}
+         onPointerDownCapture={(e) => {
+           if (onJump && !disabled && e.button === 0 && cmd(e)) {
+             e.preventDefault();
+             e.stopPropagation();
+             onJump();
+           }
+         }}
+         onMouseDownCapture={(e) => {
+           if (onJump && !disabled && e.button === 0 && cmd(e)) {
+             e.preventDefault();
+             e.stopPropagation();
+           }
+         }}
+         onClickCapture={(e) => {
+           if (onJump && !disabled && e.button === 0 && cmd(e)) {
+             e.preventDefault();
+             e.stopPropagation();
+           }
+         }}
          title={rawOnly ? t("fields.control.rawOnly")
-                : c.note ? fieldText(keys(c.note)) : op ? t("fields.control.darktableModule", { name: fieldText(moduleName(op)) }) : ""}>
+                : c.note ? (onJump ? `${fieldText(keys(c.note))} · ${keys(t("fields.control.jumpAdvancedHint"))}` : fieldText(keys(c.note)))
+                : op ? (onJump ? keys(t("fields.control.darktableModuleJump", { name: fieldText(moduleName(op)) })) : t("fields.control.darktableModule", { name: fieldText(moduleName(op)) })) : ""}>
       {/* double-click resets, as in Lightroom */}
       {moduleChoice && onModule ? (
         <span className="label-line">

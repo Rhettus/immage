@@ -11,7 +11,8 @@ import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalance
 
 
 import { CheckerViewer } from "./ModuleChecker";
-import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, type AdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
 import { fieldText } from "./fieldText";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
@@ -35,7 +36,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, moduleOpFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
 import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
@@ -5803,7 +5804,7 @@ export default function App() {
   const [historyBase, setHistoryBase] = useState<HistoryItem[]>([]);
   // Both the header and Simple's group badges follow the effective module edits.
   const [advancedSummary, setAdvancedSummary] = useState<{
-    session: Session; photo: Opened; edits: ReturnType<typeof advancedEdits<Instance>>;
+    session: Session; photo: Opened; edits: ReturnType<typeof advancedEdits<Instance>>; instances: Instance[];
   } | null>(null);
   useEffect(() => {
     const s = session.current;
@@ -5813,12 +5814,14 @@ export default function App() {
     void s.settled().then(async () => {
       if (!active()) return;
       const list = await commands.instances();
-      if (active()) setAdvancedSummary({ session: s, photo: current, edits: advancedEdits(list) });
+      if (active()) setAdvancedSummary({ session: s, photo: current, edits: advancedEdits(list), instances: list });
     }).catch(() => { if (active()) setAdvancedSummary(null); });
     return () => { live = false; };
   }, [current, historyRev]);
   const photoAdvancedEdits = advancedSummary?.photo === current && advancedSummary.session === session.current
     ? advancedSummary.edits : null;
+  const photoInstances = advancedSummary?.photo === current && advancedSummary.session === session.current
+    ? advancedSummary.instances : (session.current?.instances ?? []);
   const modeLabel = t(editMode === "advanced" ? "app.mode.advancedOn" : "app.mode.switchAdvanced");
   const record = (ids: string[], label?: string, gesture?: number) => {
     const s = session.current;
@@ -7478,6 +7481,17 @@ export default function App() {
     setPick({ op: h.op, group: h.group, nonce: ++pickCount.current });
   };
   const searchPicked = (nonce: number) => setPick((p) => p?.nonce === nonce ? null : p);
+  const jumpToAdvanced = (target: GlobalJumpTarget) => {
+    chooseEditMode("advanced");
+    setOpenPanels((old) => focusMode ? new Set([target.group]) : new Set(old).add(target.group));
+    setPick({ op: target.op, group: target.group, priority: target.priority, addIfMissing: false, nonce: ++pickCount.current });
+  };
+  const [maskPick, setMaskPick] = useState<MaskAdvancedPick | null>(null);
+  const jumpToMaskAdvanced = (target: MaskJumpTarget) => {
+    chooseEditMode("advanced");
+    setMaskPick({ ...target, nonce: ++pickCount.current });
+  };
+  const maskPicked = (nonce: number) => setMaskPick((p) => p?.nonce === nonce ? null : p);
   const [maskGroupsOpen, setMaskGroupsOpen] = useState(true);
   const [maskFold, setMaskFold] = useState({ open: true, n: 0 });
   const canFoldPanels = tetherPanel || (!cropping && ["adjust", "presets", "masks"].includes(rightMode));
@@ -9732,9 +9746,16 @@ export default function App() {
           {masksMode && !cropping && (
             <MasksPanel fold={maskFold} onAnyOpen={setMaskGroupsOpen} masks={masks} selected={maskSel} shape={shapeSel} tool={maskTool} target={toolTarget}
                         advancedMode={editMode === "advanced"} session={session.current} sessionRevision={historyRev}
+                        pick={maskPick} onPicked={maskPicked}
                         onAdvancedEdit={record} onAdvancedEdits={openEditingMode} photos={shown}
                         brush={brush} overlay={maskShown} disabled={!current} mono={values.bw_mode === 1} photo={values}
-                        renderSlider={(c, v, onChange, glow, module) => (
+                        renderSlider={(c, v, onChange, glow, module) => {
+                          const target = selMask ? resolveMaskJump({
+                            moduleOp: moduleOpFor(c.id, { ...values, ...selMask.values }, "masks"),
+                            maskName: selMask.name,
+                            instances: photoInstances,
+                          }) : null;
+                          return (
                           <div key={c.id}
                                onPointerDownCapture={() => { if (c.id.startsWith("r_c")) { rangeInteracting.current = true; refined(); } }}
                                onPointerUpCapture={() => { if (c.id.startsWith("r_c")) { rangeInteracting.current = false; refined(); } }}
@@ -9744,8 +9765,10 @@ export default function App() {
                           <Slider control={c} value={v} neutral={c.neutral ?? 0} disabled={!current}
                                   values={selMask ? { ...values, ...selMask.values } : values} onChange={onChange} glow={glow}
                                   moduleChoice={module?.choice} moduleValue={module?.value} onModule={module?.onPick}
-                                  moduleScope="masks" /></div>
-                        )}
+                                  moduleScope="masks"
+                                  onJump={target ? () => jumpToMaskAdvanced(target) : undefined} /></div>
+                          );
+                        }}
                         fresh={freshMask} onHslShown={setMaskHslShown}
                         onTool={(t, target) => {
                           if (t === "parametric") { addParametric(target); return; }
@@ -10074,7 +10097,7 @@ export default function App() {
                               ? t("fields.advanced.toneMapperNonRaw") : undefined} />
           )}
           {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
-            <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
+            <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} instances={photoInstances} onJumpAdvanced={jumpToAdvanced} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
                        values={values} session={session.current} disabled={!current} onChange={change}
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
