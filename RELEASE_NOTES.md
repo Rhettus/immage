@@ -47,6 +47,10 @@ Improvements
 - **Crop:** The Crop panel now shows the cropped and original pixel dimensions
   live, and you can zoom in and pan (Space + drag or middle-mouse drag) while
   cropping.
+- **Crop and Transform:** Upright, perspective correction and rotation now
+  live together in Crop, with a live angle readout while you straighten. Reset
+  restores the full camera-oriented frame and clears all crop and transform
+  adjustments. Lens Corrections stays in Adjustments.
 
 Performance
 

@@ -231,7 +231,7 @@ and one undo after Done.
 | File | Responsibility |
 |---|---|
 | [ColorWheel.tsx](../../src/ColorWheel.tsx), [PointCurve.tsx](../../src/PointCurve.tsx) | Color grading wheels; the point curve editor. |
-| [CropTool.tsx](../../src/CropTool.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) | Crop overlay and aspects; vignette guides. |
+| [CropTool.tsx](../../src/CropTool.tsx), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides. |
 | [MetadataPanel.tsx](../../src/MetadataPanel.tsx), [Keywording.tsx](../../src/Keywording.tsx) | The left panel's metadata and keywords cards. |
 | [advancedEdits.ts](../../src/advancedEdits.ts) | Simple mode's "N advanced edits" badge and Copy Settings' Advanced modules, pure. `advancedEdits` counts the engine's `instances` that are on and changed from defaults but that no Simple slider shows (`simpleShows`: a second instance, or a module Simple has no map for), per Adjustments group. `advancedCopies`, `AdvancedCopy` and `pasteTarget` choose which modules Copy Settings offers and which instance of the destination each pastes into. Used by `PanelWidget`, CopySettings.tsx and `Session.copyAdvanced` / `pasteAdvanced`. |
 | [advancedJump.ts](../../src/advancedJump.ts) | Command+click (macOS) or Ctrl+click (Windows/Linux) jump from Simple sliders in Adjustments (`PanelView`) and Masks (`MasksPanel`) to Advanced module cards (`AdvancedGroup` / `AdvancedMaskCards`), resolving the target group and operation instance when present. |
@@ -751,7 +751,11 @@ input, for Guided's guides. The crop tool's Auto (`runAutoStraighten` in
 App.tsx) asks `upright` for the `level` fit and writes only `tf_rotate`,
 converted by `rotateOf` in manifest.ts as `transformMap.read` does, so
 `tf_upright` and the `tf_base_*` fit stay untouched; it is disabled while
-Upright is on.
+Upright is on. In Simple mode, Crop owns the Upright and manual Transform
+controls (including Guided), together with rotation and flip. Its straighten
+drag shows the signed rotation delta that will be applied. Crop Reset restores
+camera orientation, Original aspect and the whole frame, then clears rotation,
+perspective, Upright and guides.
 
 Color mapping's acquire buttons (Advanced card, `clusters` marker) are `colormapping_acquire {which, n}`
 (`_cmd_colormapping_acquire`, `cmap_acquire` in [cmapping.c](../../../engine/cmapping.c)). darktable acquires only in

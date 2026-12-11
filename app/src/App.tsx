@@ -12,9 +12,10 @@ import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalance
 
 import { CheckerViewer } from "./ModuleChecker";
 import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
-import { resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
+import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
 import { fieldText } from "./fieldText";
+import { loadPinnedModules } from "./hiddenModules";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
@@ -3384,6 +3385,8 @@ export default function App() {
   type Guide = [number, number, number, number];
   type UprightFit = { rotation: number; lensshift_v: number; lensshift_h: number };
   const UPRIGHT_FITS = ["", "auto", "guided", "level", "vertical", "full"];
+  const uprightLabels = [t("prefs.off"), t("app.action.auto"), t("fields.upright.mode.guided"),
+    t("fields.upright.mode.level"), fieldText("Vertical"), t("fields.upright.mode.full")];
   const [guiding, setGuiding] = useState(false);
   const guidingRef = useRef(false);
   guidingRef.current = guiding;
@@ -3409,10 +3412,10 @@ export default function App() {
     const s = session.current;
     if (!s || uprightBusyRef.current) return;
     setUprightNote(null);
+    clearStraighten();
     if (mode === UPRIGHT_GUIDED) {
-      setStraightening(false);
       setGuiding(true);
-      if (!s.values.tf_gn) setUprightNote("drag along lines that should be plumb or level");
+      if (!s.values.tf_gn) setUprightNote(t("fields.upright.guided"));
       return;
     }
     setGuiding(false);
@@ -3443,6 +3446,8 @@ export default function App() {
     const s = session.current;
     if (!s || uprightBusyRef.current || (s.values.tf_upright ?? 0) !== 0) return;
     setAutoAngleNote(null);
+    setGuiding(false);
+    clearStraighten();
     busyUpright(true);
     try {
       await s.settled();
@@ -3473,7 +3478,7 @@ export default function App() {
       } catch (e) { note = String(e); }
     } else {
       base = baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0 });
-      note = next.length ? "draw another guide: Guided needs at least two" : "drag along lines that should be plumb or level";
+      note = t("fields.upright.guided");
     }
     if (session.current !== s) return;
     setUprightNote(note);
@@ -3524,13 +3529,13 @@ export default function App() {
     })().catch(() => {});
     return () => { live = false; };
   }, [guiding, guideKey, baseTick, current]);
-  const transformView = rightMode === "adjust" && openPanels.has("transform") && !!current && !cropping && !preview
+  const transformView = cropping && cropReady && !!current && !preview
     && (guiding || tfSliding);
   useEffect(() => { placeLayers(); }, [transformView]);
   // Guided ends when its panel closes or another tool takes the photo
   useEffect(() => {
-    if (guiding && (rightMode !== "adjust" || !openPanels.has("transform") || cropping || !current)) setGuiding(false);
-  }, [guiding, rightMode, openPanels, cropping, current]);
+    if (guiding && (!cropping || !current)) setGuiding(false);
+  }, [guiding, cropping, current]);
 
   // white balance from the image: a picked spot, or Auto's white patch. the
   // render bends the correction a little (tone mapping, saturation), so each
@@ -7501,7 +7506,7 @@ export default function App() {
     if (tetherPanel) setTetheringOpen(old => old.size ? new Set() : new Set(["session", "camera", "film"]));
     else if (rightMode === "masks") setMaskFold((f) => ({ open: !maskGroupsOpen, n: f.n + 1 }));
     else if (rightMode === "presets") setPresetFold((f) => ({ open: !presetGroupsOpen, n: f.n + 1 }));
-    else setOpenPanels(openPanels.size ? new Set() : new Set([...panels.filter((p) => !p.hidden).map((p) => p.id), ...(editMode === "advanced" ? [TECHNICAL_ID] : [])]));
+    else setOpenPanels(openPanels.size ? new Set() : new Set([...panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced")).map((p) => p.id), ...(editMode === "advanced" ? [TECHNICAL_ID] : [])]));
   };
 
   // click zooms to 100% on the clicked point, or back to fit; a drag pans,
@@ -7512,7 +7517,7 @@ export default function App() {
     // the grid covers the photo: ⇧ there belongs to selecting a range
     if (!current || !viewZ.current || pickingRef.current || previewRef.current || gridRef.current || e.button !== 0) return;
     const armed = straighteningRef.current;
-    if (!armed && !(e.shiftKey && !masksModeRef.current && !healModeRef.current)) return;
+    if (guidingRef.current || (!armed && !(e.shiftKey && !masksModeRef.current && !healModeRef.current))) return;
     e.stopPropagation();
     e.preventDefault();
     viewer.current!.setPointerCapture(e.pointerId);
@@ -7521,21 +7526,27 @@ export default function App() {
     lineRef.current = { x0: x, y0: y, x1: x, y1: y };
     setLine(lineRef.current);
   };
-  const finishStraighten = () => {
-    const l = lineRef.current;
+  const straightenTarget = (l: NonNullable<typeof line>, now: number) => {
+    if (Math.hypot(l.x1 - l.x0, l.y1 - l.y0) < 10) return now;
+    // Correct to the nearest axis. Screen y increases down, so a line
+    // falling to the right calls for a negative (counterclockwise) turn.
+    const a = Math.atan2(l.y1 - l.y0, l.x1 - l.x0) * 180 / Math.PI;
+    const off = ((a + 225) % 90) - 45;
+    const c = controlById.get("tf_rotate")!;
+    return Math.round(Math.min(c.max, Math.max(c.min, now - off)) / c.step) * c.step;
+  };
+  const clearStraighten = () => {
     lineRef.current = null;
     setLine(null);
     setStraightening(false);
-    if (!l || Math.hypot(l.x1 - l.x0, l.y1 - l.y0) < 10) return;
-    // the line's angle off the nearest axis, -45 to 45 degrees; screen y
-    // points down, so a line falling to the right reads positive and wants
-    // a turn counter-clockwise, negative in Lightroom's terms
-    const a = (Math.atan2(l.y1 - l.y0, l.x1 - l.x0) * 180) / Math.PI;
-    const off = ((((a % 90) + 135) % 90) + 90) % 90 - 45;
-    const c = controlById.get("tf_rotate")!;
+  };
+  const finishStraighten = () => {
+    const l = lineRef.current;
+    clearStraighten();
+    if (!l) return;
     const now = session.current?.values.tf_rotate ?? 0;
-    const to = Math.round(Math.min(c.max, Math.max(c.min, now - off)) / c.step) * c.step;
-    if (to !== now) change(c, to);
+    const to = straightenTarget(l, now);
+    if (to !== now) change(controlById.get("tf_rotate")!, to);
   };
 
   // the photo under the pointer, for the open Tone Curve, HSL or B&W Mix
@@ -7835,6 +7846,31 @@ export default function App() {
     setCropAspect(preset);
   };
 
+  const resetCrop = () => {
+    const s = session.current;
+    if (!s || uprightBusyRef.current) return;
+    clearStraighten();
+    setGuiding(false);
+    setUprightNote(null);
+    setAutoAngleNote(null);
+    setCropRect(FULL);
+    setCropAspect("original");
+    setCropOwn(null);
+    setCropEntry(null);
+    const turned = s.turnedTo(s.context.camera);
+    const orientationChanged = turned.some(([id]) => id === "orient");
+    const { camera, sensorWidth, sensorHeight } = s.context;
+    setCropPortrait((camera & 4) !== 0 ? sensorWidth > sensorHeight : sensorHeight > sensorWidth);
+    const entries: [string, number][] = [
+      ...turned, ["crop_l", 0], ["crop_t", 0], ["crop_r", 1], ["crop_b", 1],
+      ["crop_rd", 0], ["crop_rn", 0],
+      ...mapsFor("ashift").flatMap((m) => m.controls.map((id): [string, number] => [id, 0])),
+    ];
+    setAmount(null);
+    changeMany(entries, "Crop");
+    if (orientationChanged) s.reloadShapes();
+  };
+
   const leaveCrop = (apply: boolean) => {
     const s = session.current;
     if (!s || !croppingRef.current) return;
@@ -7842,8 +7878,10 @@ export default function App() {
     prepareCropView();
     croppingRef.current = false;
     setCropping(false);
-    setStraightening(false);
+    clearStraighten();
+    setGuiding(false);
     setAutoAngleNote(null);
+    setUprightNote(null);
     if (apply) {
       const { rect, aspect, choices } = cropRef.current;
       const a = findAspect(aspect, choices);
@@ -7912,12 +7950,33 @@ export default function App() {
     if (!s) return;
     // a shape still on its way is sent in the frame it was drawn in
     await s.settled();
+    if (session.current !== s) return;
     changeMany(s.turned(how));
     s.reloadShapes();
     if (croppingRef.current) {
       setCropRect((r) => turnRect(r, how));
       if (how === "cw" || how === "ccw") setCropPortrait((p) => !p);
     }
+  };
+
+  const cropTransformSlider = (id: string) => {
+    const c = controlById.get(id)!;
+    const s = session.current;
+    const target = s && editMode === "simple" ? resolveGlobalJump({
+      moduleOp: moduleOpFor(id, values, "global"),
+      preferredGroup: "transform",
+      instances: photoInstances,
+      cardsShown: s.cardsShown,
+      pinned: loadPinnedModules(),
+      toneMappable: s.toneMappable,
+    }) : null;
+    return <Slider key={id} control={c} value={values[id] ?? 0} neutral={s?.neutral[id] ?? 0}
+                   disabled={!current || !controlUsable(c, values, s?.raw)} values={values}
+                   onChange={(v) => change(c, v)} onJump={target ? () => {
+                     leaveCrop(true);
+                     setRightMode("adjust");
+                     jumpToAdvanced(target);
+                   } : undefined} />;
   };
 
   const chooseAspect = (id: string, portrait: boolean, choices = cropRef.current.choices) => {
@@ -7950,7 +8009,7 @@ export default function App() {
   }, [cropping, placement]);
   useLayoutEffect(() => {
     if (cropReady) placeLayers();
-  }, [cropReady]);
+  }, [cropReady, guiding]);
 
   // a floating panel comes in at its edge of the window (on the right, the
   // rail), and goes a moment after the pointer leaves it; never while a
@@ -8209,7 +8268,7 @@ export default function App() {
       if ((e.key === "y" || e.key === "Y") && !croppingRef.current) { run("before-after"); return; }
       if ((e.key === "c" || e.key === "C") && !croppingRef.current) { run("compare"); return; }
       if (e.key === "Escape" && compareRef.current !== null) { setCompareRef.current(null); return; }
-      if (straighteningRef.current && e.key === "Escape") { setStraightening(false); return; }
+      if ((straighteningRef.current || lineRef.current) && e.key === "Escape") { clearStraighten(); return; }
       if (guidingRef.current && e.key === "Escape") { setGuiding(false); return; }
       // the crop tool: R toggles it, Enter applies, Escape cancels, X swaps
       // the orientation of the aspect
@@ -9228,13 +9287,13 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={grid ? "center library-grid" : "center"}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
                 if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e);
               }}
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-              onPointerLeave={leaveProbe}>
+              onPointerCancel={() => { if (lineRef.current) clearStraighten(); }} onPointerLeave={leaveProbe}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
           {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjustControl(adjust.id)?.id ?? adjust.id] ?? adjustControl(adjust.id)?.neutral ?? 0 : 0} values={values}
                                                      typed={adjust.typed} usable={!!adjust.id && adjustUsable(adjust.id)} />}
@@ -9487,7 +9546,7 @@ export default function App() {
               </>
             );
           })()}
-          {cropping && cropReady && !preview && (
+          {cropping && cropReady && !preview && !guiding && (
             <CropOverlay rect={cropRect} overlayRef={cropOverlayBox} frame={frameSize()} onChange={setCropRect}
                          onOrient={setCropPortrait}
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())} />
@@ -9503,6 +9562,13 @@ export default function App() {
           {line && (
             <svg className="straighten-line">
               <line x1={line.x0} y1={line.y0} x2={line.x1} y2={line.y1} />
+              <text className="straighten-angle" x={(line.x0 + line.x1) / 2} y={(line.y0 + line.y1) / 2 - 10}
+                    textAnchor="middle" direction="ltr">
+                {formatNumber(straightenTarget(line, values.tf_rotate ?? 0) - (values.tf_rotate ?? 0), {
+                  minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero",
+                  style: "unit", unit: "degree", unitDisplay: "narrow",
+                })}
+              </text>
             </svg>
           )}
           <div className={`working${working ? " on" : ""}`} title={t("app.status.working")} aria-hidden={!working}><span /></div>
@@ -10061,10 +10127,9 @@ export default function App() {
                 <div className="crop-angle">
                   <button className={`tool${straightening ? " on" : ""}`} disabled={!current}
                           title={keys(t("app.straighten.hint"))}
-                          onClick={() => setStraightening(!straighteningRef.current)}><RulerIcon /></button>
-                  <Slider control={controlById.get("tf_rotate")!} value={values.tf_rotate ?? 0} neutral={0}
-                          disabled={!current} values={values}
-                          onChange={(v) => change(controlById.get("tf_rotate")!, v)} />
+                          aria-label={t("app.straighten.action")} aria-pressed={straightening}
+                          onClick={() => { setGuiding(false); setStraightening(!straighteningRef.current); }}><RulerIcon /></button>
+                  {cropTransformSlider("tf_rotate")}
                   <button className="btn small" disabled={!current || uprightBusy || (values.tf_upright ?? 0) !== 0}
                           title={t((values.tf_upright ?? 0) !== 0 ? "app.straighten.uprightHint" : "app.straighten.autoHint")}
                           onClick={() => void runAutoStraighten()}>{t("app.action.auto")}</button>
@@ -10077,8 +10142,34 @@ export default function App() {
                   <button className="tool" title={t("app.panel.flipHorizontal")} onClick={() => void turn("h")}><FlipIcon /></button>
                   <button className="tool" title={t("app.panel.flipVertical")} onClick={() => void turn("v")}><FlipIcon vertical /></button>
                 </div>
+                <div className="crop-transform">
+                  <div className="row-label">{fieldText("Upright")}</div>
+                  <div className="upright-tools">
+                    <div className="segmented choice upright">
+                      {uprightLabels.map((label, m) => {
+                        const Icon = UPRIGHT_ICONS[m];
+                        const active = guiding ? m === UPRIGHT_GUIDED : (values.tf_upright ?? 0) === m;
+                        return <button key={m} disabled={!current || uprightBusy}
+                                       className={active ? "active" : ""} aria-pressed={active}
+                                       title={t("fields.compositeLabel", { group: label, field: t(UPRIGHT_TITLES[m]) })}
+                                       aria-label={label} onClick={() => void runUpright(m)}>
+                          <Icon size={15} strokeWidth={1.8} />
+                        </button>;
+                      })}
+                    </div>
+                    {guiding && (
+                      <div className="upright-guided">
+                        <span className="note-plain">{t("app.straighten.guideCount", { count: values.tf_gn ?? 0, total: MAX_GUIDES })}</span>
+                        <button className="btn small" onClick={() => setGuiding(false)}>{t("app.action.done")}</button>
+                      </div>
+                    )}
+                    {uprightNote && <div className="note-plain">{uprightNote}</div>}
+                  </div>
+                  <div className="row-label">{fieldText("Manual")}</div>
+                  {["tf_vertical", "tf_horizontal", "tf_aspect"].map(cropTransformSlider)}
+                </div>
                 <div className="crop-buttons">
-                  <button className="btn" onClick={() => setCropRect(FULL)}>{t("app.action.reset")}</button>
+                  <button className="btn" disabled={uprightBusy} onClick={resetCrop}>{t("app.action.reset")}</button>
                   <button className="btn" onClick={() => leaveCrop(false)}>{t("app.action.cancel")}</button>
                   <button className="btn primary" onClick={() => leaveCrop(true)}>{t("app.action.done")}</button>
                 </div>
@@ -10096,7 +10187,7 @@ export default function App() {
                             reasonFor={(op) => TONE_MAPPER_OPS.has(op) && session.current && !session.current.toneMappable
                               ? t("fields.advanced.toneMapperNonRaw") : undefined} />
           )}
-          {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
+          {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced") && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
             <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} instances={photoInstances} onJumpAdvanced={jumpToAdvanced} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
                        values={values} session={session.current} disabled={!current} onChange={change}
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
@@ -10108,38 +10199,6 @@ export default function App() {
                                    title={t(values.neg_on === 1 ? "app.tone.negativeHint"
                                      : values.tm_mode === 1 ? "app.tone.agxHint" : "app.tone.basicHint")}
                                    onClick={() => void runAutoTone()}>{t("app.action.auto")}</button>
-                         </div>
-                       ) : undefined}
-                       straightenTools={p.id === "transform" ? (
-                         <div className="straighten-tools">
-                           <button className={`btn small${straightening ? " on" : ""}`} disabled={!current}
-                                   title={keys(t("app.straighten.hint"))}
-                                   onClick={() => { setGuiding(false); setStraightening(!straighteningRef.current); }}>
-                             <RulerIcon />{t("app.straighten.action")}
-                           </button>
-                           <span className="note-plain">{straightening ? t("app.straighten.dragHint") : t("app.straighten.shiftHint")}</span>
-                         </div>
-                       ) : undefined}
-                       transformTools={p.id === "transform" ? (
-                         <div className="upright-tools">
-                           <div className="segmented choice upright">
-                             {UPRIGHT_MODES.map((label, m) => (
-                               <button key={label} disabled={!current || uprightBusy}
-                                       className={(m === UPRIGHT_GUIDED ? guiding || values.tf_upright === m
-                                                                       : values.tf_upright === m && !guiding) ? "active" : ""}
-                                       title={`${label}: ${UPRIGHT_TITLES[m]}`} aria-label={label}
-                                       onClick={() => void runUpright(m)}>
-                                 {(() => { const Icon = UPRIGHT_ICONS[m]; return <Icon size={15} strokeWidth={1.8} />; })()}
-                               </button>
-                             ))}
-                           </div>
-                           {guiding && (
-                             <div className="upright-guided">
-                               <span className="note-plain">{t("app.straighten.guideCount", { count: values.tf_gn ?? 0, total: MAX_GUIDES })}</span>
-                               <button className="btn small" onClick={() => setGuiding(false)}>{t("app.action.done")}</button>
-                             </div>
-                           )}
-                           {uprightNote && <div className="note-plain">{uprightNote}</div>}
                          </div>
                        ) : undefined}
                        denoiseTools={p.id === "detail" ? (

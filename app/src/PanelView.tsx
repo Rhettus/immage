@@ -94,8 +94,8 @@ export function sampleSpot(px: Uint8ClampedArray, width: number, height: number,
 
 // what each Upright button does, as its tooltip
 export const UPRIGHT_TITLES = [
-  t("fields.upright.none"), t("fields.upright.auto"), t("fields.upright.guided"),
-  t("fields.upright.level"), t("fields.upright.vertical"), t("fields.upright.full"),
+  "fields.upright.none", "fields.upright.auto", "fields.upright.guided",
+  "fields.upright.level", "fields.upright.vertical", "fields.upright.full",
 ];
 
 // Upright's buttons as icons, in UPRIGHT_MODES' order: Level and Vertical
@@ -121,8 +121,6 @@ export type PanelProps = {
   wbTools?: React.ReactNode;   // the picker and presets, above Temp
   toneTools?: React.ReactNode;   // Auto, above Exposure
   denoiseTools?: React.ReactNode;   // AI Denoise's button, its section's only content
-  straightenTools?: React.ReactNode;  // the Straighten tool, its section's only content
-  transformTools?: React.ReactNode;   // Upright's buttons, its section's only content
   onPreview: (values: Values | null) => void;   // a swatch under the pointer
   onOptionPreview?: (preview: OptionPreview | null) => void;   // a slider ⌥-dragged
   onAdvancedEdit?: AdvancedEdit;   // records an Advanced card edit for undo
@@ -213,7 +211,7 @@ export function PanelView(props: PanelProps) {
 }
 
 export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
-                     onAuto, wbTools, toneTools, denoiseTools, straightenTools, transformTools, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
+                     onAuto, wbTools, toneTools, denoiseTools, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
                      advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced }: PanelProps) {
   const histogram = useSyncExternalStore(p.graph === "tonecurve" ? histograms.subscribe : noHistogramSubscription, p.graph === "tonecurve" ? histograms.get : noHistogram);
   const pointMode = p.graph === "tonecurve" && values.tc_mode === 1;
@@ -447,8 +445,6 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                 )}
                 {s.title === "Tone" && toneTools}
                 {s.title === "AI Denoise" && denoiseTools}
-                {s.title === "Straighten" && straightenTools}
-                {s.title === "Upright" && transformTools}
                 {detailRows(s.controls.filter(shown), (c) => {
                   if (c.id.startsWith("ce_")) return c.id === "ce_0_0"
                     ? <ContrastEqualizer key="contrast-equalizer" values={values} disabled={disabled} onChange={onChangeMany}

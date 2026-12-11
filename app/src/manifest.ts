@@ -2031,9 +2031,6 @@ export const panels: Panel[] = [
   {
     id: "transform", title: "Transform",
     sections: [
-      // their buttons, and Upright's Guided tool, are the panel's own (App.tsx)
-      { title: "Straighten", controls: [] },
-      { title: "Upright", controls: [] },
       {
         title: "Manual",
         controls: [
@@ -2046,7 +2043,7 @@ export const panels: Panel[] = [
       },
     ],
   },
-  // set by the Transform panel's Upright buttons and Guided tool
+  // set by Crop's Upright buttons and Guided tool
   {
     id: "upright", title: "Upright", hidden: true,
     sections: [{

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
 import { click, inspect, reveal, undoRedo } from '../support/controls.mjs';
-import { Blocked, textButton, choose, panel } from '../support/scenario.mjs';
+import { Blocked, textButton, choose } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 function geometry() {
@@ -108,15 +108,102 @@ export async function cropAutoStraighten(t) {
   await settledPhoto(t, p => p.hash === baseline.hash); await t.evidence('auto-straighten-undone');
   // with Upright on, the angle is Upright's: Auto is unavailable
   // Upright's buttons are icons, named by aria-label
-  await panel(t, 'transform'); await click(t, '.upright-tools button[aria-label="Auto"]');
-  await settledPhoto(t, p => p.hash !== baseline.hash && p.hash !== levelled.hash);
   await enter(t);
+  await click(t, '.upright-tools button[aria-label="Auto"]');
+  await settledPhoto(t, p => p.hash !== baseline.hash && p.hash !== levelled.hash);
   assert((await t.driver.observe(inspect, '.crop-angle button', 'Auto')).disabled, 'Auto disabled while Upright is on');
   await t.evidence('auto-straighten-upright');
   await textButton(t, '.crop-buttons', 'Cancel');
   await undoRedo(t, 'undo');
   await settledPhoto(t, p => p.hash === baseline.hash);
 }
+
+// Issue #127: Transform lives with Crop, a guided straighten shows its
+// correction while the line is being drawn, and Reset clears both framing
+// and transform edits.
+export async function cropStraightenReset(t) {
+  const baseline = await settledPhoto(t);
+  assert.equal(await t.driver.observe(() => !!document.querySelector('[data-panel-id="transform"]')), false);
+  await enter(t);
+  const angle = '.crop-angle [data-control-id="tf_rotate"] input[type=range]';
+  const placement = await t.driver.observe(() => ({
+    transform: !!document.querySelector('.crop-transform'),
+    manual: ['tf_vertical', 'tf_horizontal', 'tf_aspect'].every(
+      id => !!document.querySelector(`.crop-transform [data-control-id="${id}"]`)),
+    upright: document.querySelectorAll('.crop-transform .upright button').length,
+    straighten: !!document.querySelector('.crop-angle button'),
+    lens: !!document.querySelector('.crop-transform [data-control-id^="lens_"]'),
+  }));
+  assert(placement.transform && placement.manual && placement.upright === 6, 'Transform controls are in Crop');
+  assert(placement.straighten, 'Crop retains the guided straighten control');
+  assert(!placement.lens, 'Lens Correction remains outside the Crop Transform group');
+
+  const before = await t.driver.observe(geometry);
+  const h = await reveal(t, '.crop-handle.nw');
+  await t.driver.drag(h, { x: h.x + 45, y: h.y + 35 });
+  const cropped = await until(async () => {
+    const g = await t.driver.observe(geometry);
+    return g && area(g) < area(before) - 20 && g;
+  }, 'Crop framing changes before Reset');
+  await choose(t, '.crop-aspect select', '1:1');
+  await textButton(t, '.crop-buttons', 'Done');
+  await settledPhoto(t, p => p.hash !== baseline.hash);
+
+  const { overlay } = await enter(t);
+  await click(t, '.crop-angle button');
+  const start = { x: overlay.x + overlay.width * .3, y: overlay.y + overlay.height * .45 };
+  const end = { x: start.x + 130, y: start.y + 28 };
+  let live;
+  try {
+    await t.driver.hold(start, end);
+    live = await until(() => t.driver.observe(() => {
+      const text = document.querySelector('.straighten-angle')?.textContent?.trim() ?? '';
+      const match = /([+-]\d+(?:\.\d+)?)\s*°/.exec(text);
+      return match ? { text, value: Number(match[1]) } : false;
+    }), 'live signed straighten angle');
+    const expected = -Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI;
+    assert(Math.abs(live.value - expected) < 1, `live angle reflects the drawn line: ${live.text}`);
+    t.measure({ name: 'guided-straighten-live-angle', live, start, end });
+    await t.evidence('guided-straighten-live-angle');
+  } finally {
+    await t.driver.release();
+  }
+
+  const applied = await until(async () => {
+    const v = Number((await t.driver.observe(inspect, angle)).value);
+    return Number.isFinite(v) && Math.abs(v) > 1 && v;
+  }, 'drawn line applies an angle');
+  assert(Math.abs(applied - live.value) < .05, 'release applies the displayed correction');
+  await settledPhoto(t, p => p.hash !== baseline.hash);
+  const vertical = '.crop-transform [data-control-id="tf_vertical"] input[type=range]';
+  const slider = await reveal(t, vertical);
+  await t.driver.drag(slider, { x: slider.x + slider.bounds.width / 5, y: slider.y });
+  await until(async () => Math.abs(Number((await t.driver.observe(inspect, vertical)).value)) > 1, 'manual perspective changes');
+  const adjusted = await settledPhoto(t);
+  await click(t, '.crop-turn button[title^="rotate right ("]');
+  await settledPhoto(t, p => p.hash !== adjusted.hash);
+  await click(t, '.upright-tools button[aria-label="Guided"]');
+  const guides = await until(() => t.driver.observe(inspect, '.tf-guides.drawing'), 'Guided works from Crop');
+  await t.driver.drag({ x: guides.x, y: guides.y - 50 }, { x: guides.x + 10, y: guides.y + 50 });
+  await until(() => t.driver.observe(() => !!document.querySelector('.tf-guide .end')), 'Guided saves a guide from Crop');
+
+  await textButton(t, '.crop-buttons', 'Reset');
+  const reset = await until(async () => {
+    const g = await t.driver.observe(geometry);
+    const v = Number((await t.driver.observe(inspect, angle)).value);
+    return g && Math.abs(v) < .05 && Math.abs(g.rect.width - g.overlay.width) <= 3
+      && Math.abs(g.rect.height - g.overlay.height) <= 3 && g;
+  }, 'Reset clears Crop framing and straighten angle');
+  assert.equal(reset.aspect, 'original', 'Reset restores the Original aspect');
+  assert.equal(Number((await t.driver.observe(inspect, vertical)).value), 0, 'Reset clears manual perspective');
+  assert((await t.driver.observe(inspect, '.upright-tools button[aria-label="Off"]')).active, 'Reset leaves Guided and switches Upright Off');
+  await settledPhoto(t, p => p.hash === baseline.hash);
+  t.measure({ name: 'crop-transform-reset', cropped, reset, angleBeforeReset: applied });
+  await t.evidence('crop-transform-reset');
+  await textButton(t, '.crop-buttons', 'Done');
+  await settledPhoto(t, p => p.hash === baseline.hash);
+}
+
 // undo and redo by keyboard inside the crop tool: a quarter turn undone
 // turns the photo and the guide back, and Rotate undone and redone moves
 // the slider and photo. after Done, one undo takes the rotation: a whole

@@ -212,9 +212,8 @@ brings your adjustments back. The sliders stay where they are, and nothing
 changes in the photo's edit. Other panels, masks, healing and the look stay
 on. With the icon focused, holding Space or Enter does the same. The eye is
 dimmed while the panel has no adjustments, and it is only in Simple editing
-mode. Tone Curve's eye includes the point curve, Effects' the vignette's
-center, and Transform's Upright. Module choices (such as which module runs
-Contrast) and the crop are kept.
+mode. Tone Curve's eye includes the point curve, and the Effects eye includes
+the vignette's center. Module choices and the crop are kept.
 For Clarity and Texture these are Coarse details (-1 to 5), Base detail level
 (1–15), Halo control (-10 to 10), Noise bias (0–1), and Shadows and Highlights
 (-5 to 5). Clarity and Texture use separate instances, including on masks.
@@ -494,6 +493,10 @@ is turned on.
 
 ## Transform
 
+Transform controls are now in the [Crop panel](crop.md), alongside crop,
+rotation and flip. Lens Corrections remains in Adjustments. Open Crop to use
+**Upright**, the manual perspective controls and **Rotate**.
+
 **Upright** corrects the photo from its own straight lines, using
 darktable's line detection and fit from its rotate and perspective module:
 
@@ -521,12 +524,14 @@ photo region; a photo without enough straight lines may still need Guided.
 - **Aspect**: stretches the photo wider or taller, 0.5× to 2×.
 
 A grid shows over the photo while a Transform slider moves or Guided is
-on. The edges the correction pulls in are cropped automatically.
+on. The edges the correction pulls in are cropped automatically. Reset in the
+Crop panel restores the camera orientation and clears these corrections and
+guides along with the crop.
 
-**Straighten**, the panel's first section: press its button, then drag
-along a line that should be level or upright, and Rotate is set to match.
-Holding ⇧ and dragging on the photo does the same without the button.
-The crop tool has it too; see [Crop](crop.md).
+**Straighten**: press its button in Crop, then drag along a line that should
+be level or upright. A signed angle beside the line shows the rotation you will apply
+when you release. Holding ⇧ and dragging on the photo does the same without the button.
+See [Crop](crop.md) for the complete crop workflow.
 
 ## Effects
 

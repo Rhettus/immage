@@ -1211,11 +1211,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .viewer.space-pan, .viewer.space-pan * { cursor: grab !important; }
 .viewer.space-pan.space-dragging, .viewer.space-pan.space-dragging * { cursor: grabbing !important; }
 .straighten-line { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
-/* the Transform panel: Upright's buttons, and its grid and guides on the photo */
+.straighten-angle { fill: white; stroke: #181818; stroke-width: 4px; paint-order: stroke; font-weight: 600; }
+/* Crop: Upright's buttons, and its grid and guides on the photo */
 .upright-tools { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 8px; }
-.straighten-tools { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
-.straighten-tools .btn { display: inline-flex; align-items: center; gap: 6px; }
-.straighten-tools .btn .icon { width: 15px; height: 15px; }
 .segmented.upright button { padding-left: 0; padding-right: 0; }
 .upright-guided { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tf-grid {
