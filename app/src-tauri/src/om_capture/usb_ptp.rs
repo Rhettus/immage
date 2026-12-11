@@ -422,6 +422,13 @@ mod linux {
     const OK: u16 = 0x2001;
     const SESSION_ALREADY_OPEN: u16 = 0x201e;
     const SESSION_NOT_OPEN: u16 = 0x2003;
+    /// How long a busy interface is retried, and the gap between tries.
+    const BUSY_WINDOW: Duration = Duration::from_millis(1500);
+    const BUSY_STEP: Duration = Duration::from_millis(100);
+    /// Longest wait for one endpoint's cancelled transfers to return on drop.
+    const RELEASE_DRAIN: Duration = Duration::from_millis(200);
+    /// Time given to the reset when a broken transport is dropped.
+    const RESET_ON_DROP: Duration = Duration::from_secs(2);
     /// Gap between Get Device Status polls after a reset.
     const STATUS_POLL: Duration = Duration::from_millis(100);
 
@@ -604,48 +611,24 @@ mod linux {
 
     impl UsbTransport {
         pub(in super::super) fn connect(deadline: Instant) -> io::Result<Self> {
-            let mut first = Self::open(deadline)?;
-            // Leave time for the reset retry: a camera that is wedged would
-            // otherwise spend the whole deadline on this attempt.
-            let first_deadline = deadline.min(Instant::now() + Duration::from_secs(3));
-            let error = match first.open_session(first_deadline) {
-                Ok(()) => return Ok(first),
-                Err(error) => error,
-            };
-            note(&format!("[ptp usb] first connect attempt failed: {:?}", error.kind()));
-            let hopeless = matches!(
-                error.kind(),
-                io::ErrorKind::NotFound
-                    | io::ErrorKind::PermissionDenied
-                    | io::ErrorKind::ResourceBusy
-                    | io::ErrorKind::InvalidInput
-            );
-            if hopeless || Instant::now() >= deadline {
+            // One attempt with the whole deadline: OpenSession can take 2-3 s on
+            // a healthy camera, and a reset after a shorter cap closed the new
+            // session late (0x2003). A broken connection is reset when its
+            // transport is dropped.
+            let mut transport = Self::open(deadline)?;
+            if let Err(error) = transport.open_session(deadline) {
+                note(&format!("[ptp usb] connect attempt failed: {:?}", error.kind()));
+                transport.poisoned = true;
                 return Err(error);
             }
-            // A camera left mid-transfer answers nothing until the still-image
-            // class reset; try it once.
-            let reset = first.reset(deadline);
-            first.poisoned = true;
-            drop(first);
-            if let Err(error) = reset {
-                note(&format!("[ptp usb] reset wait failed: {:?}", error.kind()));
-                return Err(error);
-            }
-            let result = Self::open(deadline).and_then(|mut second| {
-                second.open_session(deadline)?;
-                Ok(second)
-            });
-            if let Err(error) = &result {
-                note(&format!("[ptp usb] second connect attempt failed: {:?}", error.kind()));
-            }
-            result
+            Ok(transport)
         }
 
         fn open(deadline: Instant) -> io::Result<Self> {
             if deadline <= Instant::now() {
                 return Err(io::ErrorKind::TimedOut.into());
             }
+            let busy_end = deadline.min(Instant::now() + BUSY_WINDOW);
             let mut found = None;
             let mut om_present = false;
             for info in nusb::list_devices().wait().map_err(from_nusb)? {
@@ -675,8 +658,39 @@ mod linux {
             };
             // No kernel driver binds still-image class, so none is detached; a
             // failed claim is reported as it is.
-            let device = info.open().wait().map_err(from_nusb)?;
-            let interface = device.claim_interface(number).wait().map_err(from_nusb)?;
+            // Our own just-dropped transport may still hold the interface for a
+            // moment, so a busy claim is retried briefly before it is reported.
+            let mut retried = false;
+            let (device, interface) = loop {
+                let attempt = info.open().wait().and_then(|device| {
+                    let interface = device.claim_interface(number).wait()?;
+                    Ok((device, interface))
+                });
+                match attempt {
+                    Ok(pair) => {
+                        if retried {
+                            note("[ptp usb] interface busy, claimed after retrying");
+                        }
+                        break pair;
+                    }
+                    Err(error)
+                        if error.kind() == ErrorKind::Busy
+                            && Instant::now() + BUSY_STEP < busy_end =>
+                    {
+                        if !retried {
+                            note("[ptp usb] interface busy, retrying");
+                            retried = true;
+                        }
+                        std::thread::sleep(BUSY_STEP);
+                    }
+                    Err(error) => {
+                        if retried {
+                            note(&format!("[ptp usb] interface still busy: {error}"));
+                        }
+                        return Err(from_nusb(error));
+                    }
+                }
+            };
 
             let (out, inn, int, alt) = {
                 let alt = interface
@@ -1013,9 +1027,30 @@ mod linux {
         }
     }
 
+    /// Cancels `endpoint`'s transfers and waits briefly for them to return,
+    /// so they do not keep the interface claimed after the drop.
+    fn release<T: BulkOrInterrupt, D: EndpointDirection>(endpoint: &mut Endpoint<T, D>) {
+        endpoint.cancel_all();
+        let end = Instant::now() + RELEASE_DRAIN;
+        while endpoint.pending() > 0 {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() || endpoint.wait_next_complete(left).is_none() {
+                break;
+            }
+        }
+    }
+
     impl Drop for UsbTransport {
         fn drop(&mut self) {
-            if !self.poisoned {
+            if self.poisoned {
+                // Abandoned transfers first, then the class reset: a camera left
+                // mid-transaction answers nothing until it. Errors are ignored.
+                release(&mut self.bulk_in);
+                release(&mut self.bulk_out);
+                release(&mut self.events.endpoint);
+                let reset = self.reset(Instant::now() + RESET_ON_DROP);
+                note(&format!("[ptp usb] reset on drop -> {:?}", reset.map_err(|e| e.kind())));
+            } else {
                 let transaction = self.next_transaction();
                 let closed = self.run(
                     0x1003,
@@ -1027,6 +1062,7 @@ mod linux {
                     Instant::now() + CLOSE,
                 );
                 note(&format!("[ptp usb] CloseSession tx {transaction} -> {}", outcome(&closed)));
+                release(&mut self.events.endpoint);
             }
         }
     }
