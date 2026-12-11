@@ -102,7 +102,7 @@ be called.
 
 ## Format & Size
 
-- **Format**: **JPEG**, **TIFF**, **PNG**, **WebP** or **JPEG XL**.
+- **Format**: **JPEG**, **TIFF**, **PNG**, **WebP**, **JPEG XL** or **DNG**.
 - **Quality**: 10-100 (JPEG, WebP and JPEG XL). For JPEG XL, 100 is lossless.
 - **Bit depth**: 8 or 16 bit (TIFF and PNG), or 8, 10, 12 or 16 bit (JPEG XL).
 - **Size**: **Original size**, **Fit long edge to…** a number of pixels,
@@ -110,6 +110,8 @@ be called.
 - **Color space**: **sRGB**, **Adobe RGB (1998)**, **Display P3** or
   **ProPhoto RGB**. JPEG, PNG, TIFF, WebP and JPEG XL files carry the
   chosen space's color profile, so other apps show their colors correctly.
+  DNG writes a compressed 16-bit floating-point linear DNG with your edits
+  baked in, so Quality, Bit depth and Color space do not apply.
 
 **Fixed canvas** makes every file exactly the width and height you give,
 filled with the canvas color. Each photo, with any frame from Frame &
