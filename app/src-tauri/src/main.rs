@@ -16,14 +16,25 @@ mod catalog_meta;
 mod catalog_meta_iso;
 mod catalog_meta_tiff;
 mod catalog_meta_xmp;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_cluster;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_cmds;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_culling;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_detect;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_eyes;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_models;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_service;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod people;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_store;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod tags_health;
 mod search_reconcile;
 mod clip_models;
@@ -416,8 +427,6 @@ fn main() {
                     packs::PackEvent::Progress(progress) => { let _ = events.emit("pack-progress", progress); }
                 }));
             }
-            let faces_store = Arc::new(faces_store::FaceStore::open(&runtime.join("faces.sqlite"))
-                .map_err(|e| format!("cannot open faces.sqlite: {e}"))?);
             let faces_emit: faces_service::Emit = {
                 let events = app.handle().clone();
                 Arc::new(move |event| match event {
@@ -425,9 +434,13 @@ fn main() {
                     faces_service::FacesEvent::Changed => { let _ = events.emit("faces-changed", ()); }
                 })
             };
-            let faces_control = faces_service::start(search_cache.clone(), faces_models.clone(), faces_store.clone(), analysis_queue.clone(),
-                engine.tagged(), frame_output.clone(), runtime.clone(), faces_emit);
-            app.manage(pack_cmds::AiState { packs, faces: faces_models, faces_store, faces_service: faces_control,
+            // faces.sqlite and the scan service open on first use, not here (people.rs)
+            let people = people::Lazy::new(runtime.join("faces.sqlite"), {
+                let (cache, models, queue, engine, output, runtime) =
+                    (search_cache.clone(), faces_models.clone(), analysis_queue.clone(), engine.tagged(), frame_output.clone(), runtime.clone());
+                move |store| faces_service::start(cache.clone(), models.clone(), store, queue.clone(), engine.clone(), output.clone(), runtime.clone(), faces_emit.clone())
+            });
+            app.manage(pack_cmds::AiState { packs, faces: faces_models, people,
                 faces_crops: runtime.join("faces-crops"), faces_runtime: runtime.clone(), faces_output: frame_output.clone() });
             let clip_providers = Arc::new(clip_providers::ProbeCache::new());
             // yields to the user's photo work (Tagged::quiet_for); the thread opens the file

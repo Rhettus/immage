@@ -135,7 +135,7 @@ impl EyeCtx {
     pub fn from_app(app: &AppHandle) -> Option<Self> {
         let ai = app.try_state::<AiState>()?;
         let state = app.state::<AppState>();
-        Some(Self { store: ai.faces_store.clone(), models: ai.faces.clone(), runtime: ai.faces_runtime.clone(), output: ai.faces_output.clone(), engine: state.tagged.clone() })
+        Some(Self { store: ai.people.store().ok()?.clone(), models: ai.faces.clone(), runtime: ai.faces_runtime.clone(), output: ai.faces_output.clone(), engine: state.tagged.clone() })
     }
 
     /// Faces is on, so culling may use what it stored.

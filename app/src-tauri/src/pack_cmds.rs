@@ -13,13 +13,15 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::State;
 
+#[allow(dead_code)] // the faces_* fields are read by the dormant People commands
 pub struct AiState {
     pub packs: Arc<PackManager>,
     /// The Faces pack (YuNet, SFace), its switch, store, background service and the places it writes to
     /// (faces_cmds.rs, faces_service.rs).
     pub faces: Arc<crate::faces_models::Models>,
-    pub faces_store: Arc<crate::faces_store::FaceStore>,
-    pub faces_service: crate::faces_service::Control,
+    /// The People side (faces.sqlite and the scan service) is opened on first use, never at start-up: nothing
+    /// in this build asks for it until People ships (see `People`).
+    pub people: crate::people::Lazy,
     pub faces_crops: std::path::PathBuf,
     pub faces_runtime: std::path::PathBuf,
     pub faces_output: Arc<crate::frame_output::FrameOutput>,
@@ -118,7 +120,9 @@ pub async fn pack_remove(
         state.analysis_queue.cancel();
         if !keep_results && analyses.contains(&AnalysisId::Faces) {
             // removing the model keeps the faces and people (Delete all face data is its own command)
-            ai.faces_service.request_analysis();
+            if let Some(service) = ai.people.started() {
+                service.request_analysis();
+            }
         }
     }
     Ok(with_consents(s.info(), &settings))
@@ -204,7 +208,10 @@ pub fn analysis_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> An
     AnalysisStatusAll {
         paused,
         rows: vec![
-            row(AnalysisId::Faces, ai.faces_service.status(paused)),
+            match ai.people.started() {
+                Some(service) => row(AnalysisId::Faces, service.status(paused)),
+                None => AnalysisRow { id: AnalysisId::Faces, enabled: ai.faces.enabled(), installed: ai.faces.installed(), pending: Some(0), running: 0, active: false },
+            },
         ],
     }
 }

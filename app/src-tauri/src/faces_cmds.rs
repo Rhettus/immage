@@ -46,23 +46,23 @@ pub struct FacesStatus {
 }
 
 fn changed(app: &AppHandle, ai: &AiState) {
-    ai.faces_service.request_analysis();
+    if let Ok(service) = ai.people.service() { service.request_analysis(); }
     let _ = app.emit("faces-changed", ());
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn faces_status(ai: State<'_, AiState>) -> Result<FacesStatus, String> {
-    let progress = ai.faces_service.progress();
-    let (infer_ms, _) = ai.faces_service.speed();
-    let health = ai.faces_service.health();
+    let progress = ai.people.service()?.progress();
+    let (infer_ms, _) = ai.people.service()?.speed();
+    let health = ai.people.service()?.health();
     let offline_folders = if ai.faces.enabled() { offline_count(&ai.faces_runtime) } else { 0 };
     Ok(FacesStatus {
         enabled: ai.faces.enabled(),
         recognizer: if ai.faces.recognizer(&ai.faces_runtime) == fm::Recognizer::Arcface { "arcface" } else { "sface" }.to_string(),
         installed: ai.faces.installed(),
         eyes_available: ai.faces.eyes().is_some(),
-        totals: ai.faces_store.totals()?,
+        totals: ai.people.store()?.totals()?,
         scanned: progress.scanned as u32,
         faces_found: progress.faces_found as u32,
         pending: progress.pending,
@@ -72,7 +72,7 @@ pub fn faces_status(ai: State<'_, AiState>) -> Result<FacesStatus, String> {
         infer_ms,
         health: health.state.to_string(),
         failure: health.reason.map(str::to_string),
-        undo: ai.faces_store.can_undo(),
+        undo: ai.people.store()?.can_undo(),
     })
 }
 
@@ -155,7 +155,7 @@ fn scan_folder(ai: &AiState, path: String, subfolders: bool, allow_network: bool
     if !folder.is_dir() {
         return Err("Choose a folder".into());
     }
-    ai.faces_service.scan_folder(folder, subfolders, allow_network);
+    ai.people.service()?.scan_folder(folder, subfolders, allow_network);
     Ok(())
 }
 
@@ -194,8 +194,8 @@ pub fn faces_settings(ai: State<'_, AiState>) -> FacesSettings {
 #[specta::specta]
 pub fn faces_set_recognizer(app: AppHandle, ai: State<'_, AiState>, settings: State<'_, Settings>, kind: String) -> Result<FacesSettings, String> {
     ai.faces.choose_recognizer(&ai.faces_runtime, &settings, &kind)?;
-    ai.faces_service.retry();
-    ai.faces_service.wake();
+    ai.people.service()?.retry();
+    ai.people.service()?.wake();
     changed(&app, &ai);
     Ok(faces_settings(ai))
 }
@@ -208,7 +208,7 @@ pub fn faces_set_detect_size(app: AppHandle, ai: State<'_, AiState>, settings: S
         return Err("Detection size is 1024, 1600 or 2048".into());
     }
     settings.set("faces.detect_size", &size.to_string())?;
-    ai.faces_service.wake();
+    ai.people.service()?.wake();
     let _ = app.emit("faces-changed", ());
     Ok(faces_settings(ai))
 }
@@ -232,9 +232,9 @@ pub fn faces_reprocess(app: AppHandle, ai: State<'_, AiState>) -> Result<u32, St
     if !ai.faces.installed() {
         return Err("Install the Faces model first".into());
     }
-    let marked = ai.faces_store.mark_all_stale()?;
-    ai.faces_service.retry();
-    ai.faces_service.wake();
+    let marked = ai.people.store()?.mark_all_stale()?;
+    ai.people.service()?.retry();
+    ai.people.service()?.wake();
     let _ = app.emit("faces-changed", ());
     Ok(marked)
 }
@@ -242,31 +242,31 @@ pub fn faces_reprocess(app: AppHandle, ai: State<'_, AiState>) -> Result<u32, St
 #[tauri::command]
 #[specta::specta]
 pub fn faces_retry(ai: State<'_, AiState>) {
-    ai.faces_service.retry();
+    if let Ok(service) = ai.people.service() { service.retry(); }
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn faces_people(ai: State<'_, AiState>, include_removed: bool) -> Result<Vec<PersonRow>, String> {
-    ai.faces_store.list_people(include_removed)
+    ai.people.store()?.list_people(include_removed)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn faces_groups(ai: State<'_, AiState>) -> Result<Vec<ClusterRow>, String> {
-    ai.faces_store.list_clusters()
+    ai.people.store()?.list_clusters()
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn faces_list(ai: State<'_, AiState>, filter: FaceFilter, offset: u32, limit: u32) -> Result<Vec<FaceRow>, String> {
-    ai.faces_store.list_faces(&filter, offset, limit.clamp(1, 2000))
+    ai.people.store()?.list_faces(&filter, offset, limit.clamp(1, 2000))
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn faces_person_create(app: AppHandle, ai: State<'_, AiState>, name: String, faces: Vec<i64>) -> Result<i64, String> {
-    let id = ai.faces_store.create_person(&name, &faces)?;
+    let id = ai.people.store()?.create_person(&name, &faces)?;
     changed(&app, &ai);
     Ok(id)
 }
@@ -274,7 +274,7 @@ pub fn faces_person_create(app: AppHandle, ai: State<'_, AiState>, name: String,
 #[tauri::command]
 #[specta::specta]
 pub fn faces_person_rename(app: AppHandle, ai: State<'_, AiState>, id: i64, name: String) -> Result<(), String> {
-    ai.faces_store.rename_person(id, &name)?;
+    ai.people.store()?.rename_person(id, &name)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -282,7 +282,7 @@ pub fn faces_person_rename(app: AppHandle, ai: State<'_, AiState>, id: i64, name
 #[tauri::command]
 #[specta::specta]
 pub fn faces_person_merge(app: AppHandle, ai: State<'_, AiState>, from: i64, into: i64) -> Result<(), String> {
-    ai.faces_store.merge(from, into)?;
+    ai.people.store()?.merge(from, into)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -291,7 +291,7 @@ pub fn faces_person_merge(app: AppHandle, ai: State<'_, AiState>, from: i64, int
 #[tauri::command]
 #[specta::specta]
 pub fn faces_person_remove(app: AppHandle, ai: State<'_, AiState>, id: i64, removed: bool) -> Result<(), String> {
-    ai.faces_store.set_ignored(id, removed)?;
+    ai.people.store()?.set_ignored(id, removed)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -299,7 +299,7 @@ pub fn faces_person_remove(app: AppHandle, ai: State<'_, AiState>, id: i64, remo
 #[tauri::command]
 #[specta::specta]
 pub fn faces_person_cover(app: AppHandle, ai: State<'_, AiState>, id: i64, face: i64) -> Result<(), String> {
-    ai.faces_store.set_cover(id, face)?;
+    ai.people.store()?.set_cover(id, face)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -308,7 +308,7 @@ pub fn faces_person_cover(app: AppHandle, ai: State<'_, AiState>, id: i64, face:
 #[tauri::command]
 #[specta::specta]
 pub fn faces_assign(app: AppHandle, ai: State<'_, AiState>, person: i64, faces: Vec<i64>) -> Result<(), String> {
-    ai.faces_store.assign(person, &faces)?;
+    ai.people.store()?.assign(person, &faces)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -316,7 +316,7 @@ pub fn faces_assign(app: AppHandle, ai: State<'_, AiState>, person: i64, faces: 
 #[tauri::command]
 #[specta::specta]
 pub fn faces_unassign(app: AppHandle, ai: State<'_, AiState>, faces: Vec<i64>) -> Result<(), String> {
-    ai.faces_store.unassign(&faces)?;
+    ai.people.store()?.unassign(&faces)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -325,7 +325,7 @@ pub fn faces_unassign(app: AppHandle, ai: State<'_, AiState>, faces: Vec<i64>) -
 #[tauri::command]
 #[specta::specta]
 pub fn faces_not_person(app: AppHandle, ai: State<'_, AiState>, person: i64, faces: Vec<i64>) -> Result<(), String> {
-    ai.faces_store.reject_for_person(person, &faces)?;
+    ai.people.store()?.reject_for_person(person, &faces)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -334,7 +334,7 @@ pub fn faces_not_person(app: AppHandle, ai: State<'_, AiState>, person: i64, fac
 #[tauri::command]
 #[specta::specta]
 pub fn faces_not_face(app: AppHandle, ai: State<'_, AiState>, faces: Vec<i64>) -> Result<(), String> {
-    ai.faces_store.reject_faces(&faces)?;
+    ai.people.store()?.reject_faces(&faces)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -343,7 +343,7 @@ pub fn faces_not_face(app: AppHandle, ai: State<'_, AiState>, faces: Vec<i64>) -
 #[tauri::command]
 #[specta::specta]
 pub fn faces_unignore(app: AppHandle, ai: State<'_, AiState>, faces: Vec<i64>) -> Result<(), String> {
-    ai.faces_store.unignore_faces(&faces)?;
+    ai.people.store()?.unignore_faces(&faces)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -352,7 +352,7 @@ pub fn faces_unignore(app: AppHandle, ai: State<'_, AiState>, faces: Vec<i64>) -
 #[tauri::command]
 #[specta::specta]
 pub fn faces_failed_photos(ai: State<'_, AiState>, limit: u32) -> Result<Vec<String>, String> {
-    ai.faces_store.failed_photos(limit.clamp(1, 1000))
+    ai.people.store()?.failed_photos(limit.clamp(1, 1000))
 }
 
 /// The merge suggestions for the groups, people and skips in a store (also used by the command line).
@@ -373,7 +373,7 @@ pub fn compute_suggestions(store: &crate::faces_store::FaceStore, runtime: &Path
 #[tauri::command]
 #[specta::specta]
 pub fn faces_merge_groups(app: AppHandle, ai: State<'_, AiState>, from_group: i64, into_group: i64) -> Result<(), String> {
-    ai.faces_store.merge_groups(from_group, into_group)?;
+    ai.people.store()?.merge_groups(from_group, into_group)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -383,7 +383,7 @@ pub fn faces_merge_groups(app: AppHandle, ai: State<'_, AiState>, from_group: i6
 #[tauri::command]
 #[specta::specta]
 pub fn faces_not_same(app: AppHandle, ai: State<'_, AiState>, a: crate::faces_store::Side, b: crate::faces_store::Side) -> Result<(), String> {
-    ai.faces_store.not_same(a, b)?;
+    ai.people.store()?.not_same(a, b)?;
     changed(&app, &ai);
     Ok(())
 }
@@ -394,7 +394,7 @@ pub fn faces_not_same(app: AppHandle, ai: State<'_, AiState>, a: crate::faces_st
 #[specta::specta]
 pub async fn faces_merge_suggestions(ai: State<'_, AiState>) -> Result<Vec<crate::faces_cluster::MergeSuggestion>, String> {
     let r = ai.faces.recognizer(&ai.faces_runtime);
-    let (store, th, runtime) = (ai.faces_store.clone(), fm::thresholds_for(r, fm::wanted_strictness(&ai.faces_runtime)), ai.faces_runtime.clone());
+    let (store, th, runtime) = (ai.people.store()?.clone(), fm::thresholds_for(r, fm::wanted_strictness(&ai.faces_runtime)), ai.faces_runtime.clone());
     tauri::async_runtime::spawn_blocking(move || compute_suggestions(&store, &runtime, r, &th))
     .await
     .map_err(|e| e.to_string())?
@@ -404,14 +404,14 @@ pub async fn faces_merge_suggestions(ai: State<'_, AiState>) -> Result<Vec<crate
 #[tauri::command]
 #[specta::specta]
 pub fn faces_person_photos(ai: State<'_, AiState>, person: i64, offset: u32, limit: u32) -> Result<crate::faces_store::PersonPhotos, String> {
-    ai.faces_store.person_photos(person, offset, limit.clamp(1, 5000))
+    ai.people.store()?.person_photos(person, offset, limit.clamp(1, 5000))
 }
 
 /// The faces of one photo for the editor's overlay (read only, one indexed query).
 #[tauri::command]
 #[specta::specta]
 pub fn faces_photo_faces(ai: State<'_, AiState>, path: String) -> Result<Vec<crate::faces_store::PhotoFace>, String> {
-    ai.faces_store.photo_faces(&path)
+    ai.people.store()?.photo_faces(&path)
 }
 
 /// What a Find People filter allows and denies, as paths, for a grid filtered on the page. Empty while Faces is off.
@@ -428,7 +428,7 @@ pub async fn faces_filter_paths(ai: State<'_, AiState>, people: crate::search_fi
     if !ai.faces.enabled() {
         return Ok(FilterPaths { allow: None, deny: Vec::new() });
     }
-    let store = ai.faces_store.clone();
+    let store = ai.people.store()?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let s = store.filter_paths(&people)?;
         Ok(FilterPaths { allow: s.allow.map(|a| a.into_iter().collect()), deny: s.deny.into_iter().collect() })
@@ -463,7 +463,7 @@ pub fn faces_stats(ai: State<'_, AiState>) -> Result<FacesStats, String> {
     let r = ai.faces.recognizer(&ai.faces_runtime);
     let (crops_bytes, crops_files) = dir_stats(&ai.faces_crops);
     Ok(FacesStats {
-        store: ai.faces_store.stats()?,
+        store: ai.people.store()?.stats()?,
         crops_bytes,
         crops_files,
         recognizer: if r == fm::Recognizer::Arcface { "arcface" } else { "sface" }.to_string(),
@@ -478,7 +478,7 @@ pub fn faces_stats(ai: State<'_, AiState>) -> Result<FacesStats, String> {
 #[tauri::command]
 #[specta::specta]
 pub fn faces_undo(app: AppHandle, ai: State<'_, AiState>) -> Result<Option<String>, String> {
-    let label = ai.faces_store.undo_last()?;
+    let label = ai.people.store()?.undo_last()?;
     if label.is_some() {
         changed(&app, &ai);
     }
@@ -492,7 +492,7 @@ pub async fn faces_delete_all(app: AppHandle, ai: State<'_, AiState>, state: Sta
     ai.faces.enabled_flag().store(false, Ordering::Release);
     settings.set(crate::analysis_settings::enabled_key(crate::analysis_settings::AnalysisId::Faces), "0")?;
     state.analysis_queue.cancel();
-    ai.faces_store.delete_all()?;
+    ai.people.store()?.delete_all()?;
     let dir = ai.faces_crops.clone();
     let _ = tauri::async_runtime::spawn_blocking(move || clear_crops(&dir)).await;
     let _ = app.emit("faces-changed", ());
@@ -573,7 +573,7 @@ pub async fn faces_crop_bytes(ai: State<'_, AiState>, state: State<'_, AppState>
 
 async fn crop_file(ai: &AiState, engine: crate::engine::Tagged, face: i64, size: u32) -> Result<PathBuf, String> {
     let size = size.clamp(32, 512);
-    let row = ai.faces_store.face(face)?.ok_or("No such face")?;
+    let row = ai.people.store()?.face(face)?.ok_or("No such face")?;
     let file = ai.faces_crops.join(format!("{face}-{size}.jpg"));
     if file.is_file() {
         return Ok(file);
@@ -622,8 +622,8 @@ pub struct EyeState {
 pub async fn faces_eye_state(ai: State<'_, AiState>, state: State<'_, AppState>, face: i64) -> Result<EyeState, String> {
     let none = EyeState { available: false, right: None, left: None, verdict: None };
     let Some(eyes_root) = ai.faces.eyes() else { return Ok(none) };
-    let row = ai.faces_store.face(face)?.ok_or("No such face")?;
-    let lm = ai.faces_store.landmarks(face)?.ok_or("No landmarks")?;
+    let row = ai.people.store()?.face(face)?.ok_or("No such face")?;
+    let lm = ai.people.store()?.landmarks(face)?.ok_or("No landmarks")?;
     let (engine, output) = (state.engine("faces_eye").tagged(), ai.faces_output.clone());
     let runtime = ai.faces_runtime.clone();
     tauri::async_runtime::spawn_blocking(move || {

@@ -54,89 +54,6 @@ export const commands = {
 	analysisStatus: () => __TAURI_INVOKE<AnalysisStatusAll>("analysis_status"),
 	/**  The same pause as `search_pause` and the Find icon. */
 	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),
-	facesStatus: () => __TAURI_INVOKE<FacesStatus>("faces_status"),
-	/**  Scans a folder and its subfolders once, whether or not it is in the library. Needs the pack. */
-	facesScanFolder: (path: string) => __TAURI_INVOKE<null>("faces_scan_folder", { path }),
-	/**
-	 *  `faces_scan_folder` with the choice of subfolders (only that folder when `subfolders` is false) and of
-	 *  network shares: a folder on one is refused unless `allow_network` is true.
-	 */
-	facesScanFolderWith: (path: string, subfolders: boolean, allowNetwork: boolean) => __TAURI_INVOKE<null>("faces_scan_folder_with", { path, subfolders, allowNetwork }),
-	/**  Allows (or stops allowing) Faces to scan a library source on a network share. Off for every source until then. */
-	facesNetworkSource: (path: string, allowed: boolean) => __TAURI_INVOKE<string[]>("faces_network_source", { path, allowed }),
-	/**  Takes faces back from "not a face". */
-	facesUnignore: (faces: number[]) => __TAURI_INVOKE<null>("faces_unignore", { faces }),
-	/**  The photos the scan could not read, for the strip's "Show". */
-	facesFailedPhotos: (limit: number) => __TAURI_INVOKE<string[]>("faces_failed_photos", { limit }),
-	/**  `faces_crop` as the JPEG bytes (the page cannot read a path: the CSP has no file scheme), like `thumb_cached`. */
-	facesCropBytes: (face: number, size: number) => __TAURI_INVOKE<ArrayBuffer>("faces_crop_bytes", { face, size }),
-	facesRetry: () => __TAURI_INVOKE<void>("faces_retry"),
-	facesSettings: () => __TAURI_INVOKE<FacesSettings>("faces_settings"),
-	/**  Sets how readily faces are called the same person and regroups at once; nothing is scanned again. */
-	facesSetStrictness: (level: string) => __TAURI_INVOKE<FacesSettings>("faces_set_strictness", { level }),
-	/**
-	 *  Scans every photo again (Catalog, or the folders asked for), keeping people and review decisions: a new face is
-	 *  matched to an old one by where it is in its photo, so a face named Ann stays Ann when another model re-embeds it.
-	 *  Faces the model no longer finds lose their naming; progress comes through `faces-progress` as in any scan.
-	 */
-	facesReprocess: () => __TAURI_INVOKE<number>("faces_reprocess"),
-	/**  Sets the detection size. Photos scanned at another size are scanned again (naming is kept), so the page confirms first. */
-	facesSetDetectSize: (size: number) => __TAURI_INVOKE<FacesSettings>("faces_set_detect_size", { size }),
-	/**
-	 *  Chooses the embedding network: "sface" (default) or "arcface" (needs the local file, refused with the reason otherwise).
-	 *  Photos made by the other network are re-embedded by the running scan (names kept, as with `faces_reprocess`).
-	 */
-	facesSetRecognizer: (kind: string) => __TAURI_INVOKE<FacesSettings>("faces_set_recognizer", { kind }),
-	facesPeople: (includeRemoved: boolean) => __TAURI_INVOKE<PersonRow[]>("faces_people", { includeRemoved }),
-	facesGroups: () => __TAURI_INVOKE<ClusterRow[]>("faces_groups"),
-	facesList: (filter: FaceFilter, offset: number, limit: number) => __TAURI_INVOKE<FaceRow[]>("faces_list", { filter, offset, limit }),
-	facesPersonCreate: (name: string, faces: number[]) => __TAURI_INVOKE<number>("faces_person_create", { name, faces }),
-	facesPersonRename: (id: number, name: string) => __TAURI_INVOKE<null>("faces_person_rename", { id, name }),
-	facesPersonMerge: (from: number, into: number) => __TAURI_INVOKE<null>("faces_person_merge", { from, into }),
-	/**  "Remove person" (hide and exclude from suggestions) or restore. */
-	facesPersonRemove: (id: number, removed: boolean) => __TAURI_INVOKE<null>("faces_person_remove", { id, removed }),
-	facesPersonCover: (id: number, face: number) => __TAURI_INVOKE<null>("faces_person_cover", { id, face }),
-	/**  Names faces after a person: the bulk assign and the confirm of a suggestion. */
-	facesAssign: (person: number, faces: number[]) => __TAURI_INVOKE<null>("faces_assign", { person, faces }),
-	facesUnassign: (faces: number[]) => __TAURI_INVOKE<null>("faces_unassign", { faces }),
-	/**
-	 *  Pairs the page may offer to join: groups that look like one person, a group that looks like a named
-	 *  person (using all their confirmed faces), two people that look alike. Strongest first; only a suggestion.
-	 */
-	facesMergeSuggestions: () => __TAURI_INVOKE<MergeSuggestion[]>("faces_merge_suggestions"),
-	/**  Joins two unnamed groups without naming them (undoable). The analysis keeps them together afterwards. */
-	facesMergeGroups: (fromGroup: number, intoGroup: number) => __TAURI_INVOKE<null>("faces_merge_groups", { fromGroup, intoGroup }),
-	/**  The photos of a person, one page: confirmed first, then those with a suggested face of theirs. */
-	facesPersonPhotos: (person: number, offset: number, limit: number) => __TAURI_INVOKE<PersonPhotos>("faces_person_photos", { person, offset, limit }),
-	facesStats: () => __TAURI_INVOKE<FacesStats>("faces_stats"),
-	/**  The faces of one photo for the editor's overlay (read only, one indexed query). */
-	facesPhotoFaces: (path: string) => __TAURI_INVOKE<PhotoFace[]>("faces_photo_faces", { path }),
-	facesFilterPaths: (people: PeopleFilter) => __TAURI_INVOKE<FilterPaths>("faces_filter_paths", { people }),
-	/**
-	 *  "Not the same" for two groups, two people, or a group and a person; remembered, so the suggestions and the
-	 *  automatic merge leave the pair alone (undoable).
-	 */
-	facesNotSame: (a: Side, b: Side) => __TAURI_INVOKE<null>("faces_not_same", { a, b }),
-	/**  "Not this person": rejects a suggestion or a naming, for good. */
-	facesNotPerson: (person: number, faces: number[]) => __TAURI_INVOKE<null>("faces_not_person", { person, faces }),
-	/**  "Not a face": a false detection. */
-	facesNotFace: (faces: number[]) => __TAURI_INVOKE<null>("faces_not_face", { faces }),
-	/**  Reverses the latest change; returns what it was. */
-	facesUndo: () => __TAURI_INVOKE<string | null>("faces_undo"),
-	/**  Deletes every face, person, group and crop, and turns the switch off so nothing is scanned again unasked. */
-	facesDeleteAll: () => __TAURI_INVOKE<null>("faces_delete_all"),
-	/**
-	 *  A face's picture as a JPEG file in the local cache, made from the source photo the first time it
-	 *  is asked for (`size` 32 to 512). The cache holds no more than a few thousand and is emptied by
-	 *  `faces_delete_all`.
-	 */
-	facesCrop: (face: number, size: number) => __TAURI_INVOKE<string>("faces_crop", { face, size }),
-	facesEyeState: (face: number) => __TAURI_INVOKE<EyeState>("faces_eye_state", { face }),
-	/**
-	 *  The eye verdicts of up to 200 photos, computing the missing ones (see the notes: faces-p4-backend-notes.md).
-	 *  Stops starting photos after about 20 s; the rest come back unknown, so a second call finishes them.
-	 */
-	facesEyesFor: (paths: string[], mode: EyeMode | null) => __TAURI_INVOKE<PhotoEyes[]>("faces_eyes_for", { paths, mode }),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
@@ -692,16 +609,6 @@ export type ChosenFile = {
 
 export type ClipProvider = "morfPhoto" | "immich" | "local";
 
-export type ClusterRow = {
-	id: number,
-	rep_face_id: number,
-	size: number,
-	/**  The photos (shots) the group's faces are in. */
-	photos: number,
-	/**  Up to four faces of the group for a collage, the representative first. */
-	members: number[],
-};
-
 export type ColorProfiles = {
 	input: ([string, number])[],
 	working: ([string, number])[],
@@ -1124,138 +1031,12 @@ export type ExportReply = {
 	album?: string | null,
 };
 
-/**  A face's eye verdict as the page sees it. */
-export type EyeLabel = "open" | "semi" | "closed";
-
-/**  Whose eyes count in a photo with several faces. */
-export type EyeMode = 
-/**  only the primary face decides (default) */
-"mainSubject" | 
-/**  any eligible face with closed eyes counts, at a smaller weight */
-"anyFace";
-
-export type EyePair = {
-	left_open: number | null,
-	right_open: number | null,
-};
-
-export type EyeState = {
-	/**  False when the user has not supplied the eye model: nothing was computed. */
-	available: boolean,
-	/**  Probability each eye is open (0 to 1), the person's right eye first (the left one in the picture). */
-	right: number | null,
-	left: number | null,
-	/**  The worse eye decides. */
-	verdict: EyeVerdict | null,
-};
-
-export type EyeVerdict = "open" | "semiClosed" | "closed";
-
 /**  The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there. */
 export type EyesModelStatus = {
 	installed: boolean,
 	bytes: number,
 	/**  the Faces model (its face detector) is installed: closed-eye checks need both */
 	detector: boolean,
-};
-
-/**  Where a list of faces comes from. */
-export type FaceFilter = { kind: "person"; id: number } | { kind: "cluster"; id: number } | 
-/**  Unreviewed faces suggested for this person. */
-{ kind: "suggested"; id: number } | 
-/**  Unreviewed faces with no suggestion and no group. */
-{ kind: "unknown" } | { kind: "photo"; path: string } | 
-/**  Faces marked "not a face". */
-{ kind: "ignored" };
-
-export type FaceRow = {
-	id: number,
-	path: string,
-	x: number | null,
-	y: number | null,
-	w: number | null,
-	h: number | null,
-	score: number | null,
-	frontal: number | null,
-	person_id: number | null,
-	state: string,
-	suggested_person: number | null,
-	suggested_sim: number | null,
-	cluster_id: number | null,
-};
-
-export type FaceTotals = {
-	photos: number,
-	faces: number,
-	people: number,
-	unreviewed: number,
-	groups: number,
-	suggestions: number,
-	/**  Unreviewed faces nobody is suggested for and no group holds (the loose ones). */
-	unknown: number,
-	/**  Faces marked "not a face" (the Ignored section). */
-	ignored_faces: number,
-	/**  People who were removed and can be restored. */
-	ignored_people: number,
-	/**  Photos the scan gave up on (could not be read). */
-	failed_photos: number,
-};
-
-/**  The settings Preferences > Faces shows. */
-export type FacesSettings = {
-	enabled: boolean,
-	/**  "catalog" or "folder" */
-	scope: string,
-	/**  "loose", "balanced" or "strict" */
-	strictness: string,
-	/**  "sface" or "arcface" */
-	recognizer: string,
-	/**  The long edge photos are decoded at for detection: 1024, 1600 or 2048 (larger also looks at tiles for small faces). */
-	detect_size: number,
-	/**  The local ArcFace file is in place with the right hash (the only thing that lets it be chosen). */
-	arcface_available: boolean,
-};
-
-/**  What Preferences > Faces shows: counts, sizes on disk and the model in use. Read only. */
-export type FacesStats = {
-	store: StoreStats,
-	/**  Bytes in the face picture cache. */
-	crops_bytes: number,
-	crops_files: number,
-	/**  "sface" or "arcface", and the model version new scans store. */
-	recognizer: string,
-	model_version: string,
-	pack_installed: boolean,
-	eyes_available: boolean,
-	arcface_available: boolean,
-};
-
-export type FacesStatus = {
-	/**  The Faces switch (Preferences > AI models). */
-	enabled: boolean,
-	/**  The embedding network in use: "sface" (default) or "arcface" (hidden setting `faces.recognizer`, local file only). */
-	recognizer: string,
-	/**  The YuNet and SFace pack is installed. */
-	installed: boolean,
-	/**  The user has supplied the eye-state model (optional, never downloaded). */
-	eyes_available: boolean,
-	totals: FaceTotals,
-	/**  Photos scanned in this session and the faces found in them. */
-	scanned: number,
-	faces_found: number,
-	/**  Photos still to scan, once counted. */
-	pending: number | null,
-	folders_waiting: number,
-	/**  Library folders that do not answer now (an unplugged drive, a share that is down). */
-	offline_folders: number,
-	/**  Library folders on a network share that Faces does not scan (not allowed for Faces). */
-	skipped_network_sources: number,
-	/**  Milliseconds of the last photo's detection and embedding, once measured. */
-	infer_ms: number | null,
-	/**  "ok", "retrying" or "blocked", with the reason once not ok. */
-	health: string,
-	failure: string | null,
-	undo: string | null,
 };
 
 export type FacetReply = {
@@ -1309,14 +1090,6 @@ export type FilmStocks = {
 	pack: FilmPack | null,
 	stocks: FilmStock[],
 	shipped_presets?: boolean | null,
-};
-
-/**  What a Find People filter allows and denies, as paths, for a grid filtered on the page. Empty while Faces is off. */
-export type FilterPaths = {
-	/**  Only these photos pass; None when the filter has no positive condition. */
-	allow: string[] | null,
-	/**  These photos never pass. */
-	deny: string[],
 };
 
 export type FindFacetsArgs = {
@@ -1674,19 +1447,6 @@ export type MemoryBudget = {
 	thumbMemoryMb: number,
 };
 
-/**  A pair the page may offer to join: two groups, two people, or a group and a person. */
-export type MergeSuggestion = {
-	/**  "groups", "group_person" (a group that looks like a named person) or "people" */
-	kind: string,
-	/**  The first side: a group id, or a person id for "people". For "group_person" it is the group. */
-	a: number,
-	/**  The second side: a group id, or a person id. */
-	b: number,
-	similarity: number | null,
-	/**  "high" (at the merge threshold), "medium" or "low" */
-	confidence: string,
-};
-
 export type MetaExif = {
 	maker: string,
 	model: string,
@@ -1753,11 +1513,6 @@ export type MirrorStatus = {
 	complete: boolean,
 	error: string | null,
 	diskFull: boolean,
-};
-
-export type ModelCount = {
-	model: string,
-	faces: number,
 };
 
 export type ModelStatus = {
@@ -2116,55 +1871,7 @@ export type PeopleFilter = {
 	unnamed?: boolean,
 };
 
-/**  The photos of a person (confirmed first), one page of them and the total. */
-export type PersonPhotos = {
-	paths: string[],
-	total: number,
-};
-
-export type PersonRow = {
-	id: number,
-	name: string,
-	state: string,
-	faces: number,
-	photos: number,
-	cover_face_id: number | null,
-	cover_manual: boolean,
-	/**  Unreviewed faces the analysis suggests for this person. */
-	suggestions: number,
-};
-
 export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
-
-/**  One photo's eye summary for the page. */
-export type PhotoEyes = {
-	path: string,
-	/**  the verdict that counts (see `EyeMode`), None while unknown */
-	state: EyeLabel | null,
-	/**  the face the verdict came from, else the primary face */
-	primaryFace: number | null,
-	/**  faces stored for the photo (not counting "not a face") */
-	faces: number,
-};
-
-/**
- *  A face of one photo for the editor's overlay. The box is in the picture's displayed orientation
- *  (faces are found on the oriented picture) and does not follow crops or rotations made in the editor.
- */
-export type PhotoFace = {
-	face: number,
-	x: number | null,
-	y: number | null,
-	w: number | null,
-	h: number | null,
-	person: number | null,
-	name: string | null,
-	/**  "confirmed", "suggested", "unassigned" or "rejected" */
-	state: string,
-	detector_confidence: number | null,
-	/**  Only with the optional eye model, which this read never runs (`faces_eye_state` does). */
-	eyes: EyePair | null,
-};
 
 export type PickerStats = {
 	min: [number, number, number],
@@ -2521,9 +2228,6 @@ export type SharedImport = {
 	failed: string[],
 };
 
-/**  One side of a suggested pair. */
-export type Side = { kind: "group"; id: number } | { kind: "person"; id: number };
-
 /**
  *  How look-alikes are found. `Hash` compares the picture itself and needs no
  *  capture time. `Layout` and `Clip` also use the capture time, so two different scenes of the
@@ -2593,22 +2297,6 @@ export type Status = {
 	paused: boolean,
 	finished: number,
 	failed: number,
-};
-
-export type StoreStats = {
-	/**  Files scanned, and the photos (shots) they make up. */
-	files: number,
-	photos: number,
-	faces: number,
-	people: number,
-	ignored_people: number,
-	groups: number,
-	unassigned: number,
-	rejected: number,
-	failed: number,
-	db_bytes: number,
-	/**  Faces per model version stored (more than one while a recognizer change is being re-scanned). */
-	models: ModelCount[],
 };
 
 export type SubFolder = {

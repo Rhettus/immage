@@ -417,13 +417,13 @@ fn run_local_query(
     // Find's People row, only while Faces is on
     if let (Some(people), Some(ai)) = (args.filters.people.as_ref(), app.try_state::<crate::pack_cmds::AiState>()) {
         if ai.faces.enabled() {
-            provider.people = Some(ai.faces_store.filter_paths(people)?);
+            provider.people = Some(ai.people.store()?.filter_paths(people)?);
         }
     }
     // Find's Closed eyes flag: only with the eye model, and it narrows what the People row allows
     if let (true, Some(ai)) = (args.filters.closed_eyes, app.try_state::<crate::pack_cmds::AiState>()) {
         if ai.faces.enabled() && ai.faces.eyes().is_some() {
-            let closed = ai.faces_store.closed_eye_paths(crate::faces_culling::EyeMode::MainSubject)?;
+            let closed = ai.people.store()?.closed_eye_paths(crate::faces_culling::EyeMode::MainSubject)?;
             let sets = provider.people.get_or_insert_with(Default::default);
             sets.allow = Some(match sets.allow.take() {
                 Some(allowed) => allowed.intersection(&closed).cloned().collect(),
