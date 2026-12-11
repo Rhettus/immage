@@ -2337,6 +2337,7 @@ dependencies = [
  "image",
  "keyring",
  "libc",
+ "libloading",
  "mockito",
  "nusb",
  "objc2-app-kit",

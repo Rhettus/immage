@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, RefreshCw } from "lucide-react";
-import type { CameraSettings, Setting, SettingChange, SettingKey } from "./bindings";
+import type { CameraSettings, Setting, SettingChange, SettingKey, SettingValue } from "./bindings";
 import { formatNumber, t } from "./i18n";
 
 // the tiles, in order: the icon / caption key, the setting and its label
@@ -79,14 +79,15 @@ const meteringModes: Record<number, string> = {
 
 const signedEv = (v: number) => (v >= 0x8000 ? v - 0x10000 : v);
 
-function formatEv(v: number) {
-  const ev = signedEv(v);
-  if (ev === 0) return formatNumber(0, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return (ev > 0 ? "+" : "") + formatNumber(ev / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+function formatEvLabel(ev: number, minimumFractionDigits = 0) {
+  return (ev > 0 ? "+" : "") + formatNumber(ev, { minimumFractionDigits, maximumFractionDigits: 1 });
 }
 
-// OM codes are decimal numbers, formatted by key
-function display(property: SettingKey, value: number) {
+function display(property: SettingKey, { code, text }: SettingValue) {
+  if (text !== null) return text;
+  // The native OM driver supplies decimal codes whose units depend on the property.
+  const value = Number(code);
+  if (!Number.isFinite(value)) return code;
   switch (property) {
     case "Shutter":
       if (value > 0 && value <= 2_500) {
@@ -109,7 +110,7 @@ function display(property: SettingKey, value: number) {
       if (value === 3) return t("app.omExposure.highResHandheld");
       return formatNumber(value, { useGrouping: false });
     case "Ev":
-      return formatEv(value);
+      return formatEvLabel(signedEv(value) / 1000, 1);
     case "FocusMode":
       return focusModes[value] ? t("app.omExposure.focus." + focusModes[value])
         : formatNumber(value, { useGrouping: false });
@@ -131,11 +132,11 @@ const modeKeys: Record<number, string> = {
   4: "shutterPriority",
 };
 
-type Numeric = { current: number; choices: number[] };
-
-// an OM setting: its codes are decimal numbers
-const numeric = (setting: Setting | undefined): Numeric | null =>
-  setting ? { current: Number(setting.current.code), choices: setting.choices.map(c => Number(c.code)) } : null;
+function displayedChoices({ current, choices }: Setting) {
+  const unique = new Map(choices.map(choice => [choice.code, choice]));
+  unique.set(current.code, current);
+  return [...unique.values()];
+}
 
 export function CameraControls({ disabled, busy, refresh = 0, onUpdate }: {
   disabled: boolean;
@@ -146,13 +147,13 @@ export function CameraControls({ disabled, busy, refresh = 0, onUpdate }: {
 }) {
   const [exposure, setExposure] = useState<CameraSettings>();
   const [error, setError] = useState(false);
-  const initialRead = useRef(false);
+  const seenRefresh = useRef<number | undefined>(undefined);
   const update = useCallback(async (change: SettingChange | null) => {
     setError(false);
     try {
       const result = await onUpdate(change);
       setExposure(result);
-      setError(!result.confirmed || result.settings.length === 0);
+      setError(!result.confirmed);
     } catch {
       setExposure(undefined);
       setError(true);
@@ -160,107 +161,101 @@ export function CameraControls({ disabled, busy, refresh = 0, onUpdate }: {
   }, [onUpdate]);
 
   useEffect(() => {
-    if (disabled || busy || initialRead.current) return;
-    initialRead.current = true;
-    void update(null);
-  }, [disabled, busy, update]);
-
-  const seenRefresh = useRef(refresh);
-  useEffect(() => {
-    if (seenRefresh.current === refresh) return;
+    if (disabled || busy || seenRefresh.current === refresh) return;
     seenRefresh.current = refresh;
     void update(null);
-  }, [refresh, update]);
+  }, [disabled, busy, refresh, update]);
 
   const readLabel = t(busy ? "app.omExposure.reading" : "app.omExposure.read");
   const setting = (key: SettingKey) => exposure?.settings.find(s => s.key === key);
-  const mode = numeric(setting("Mode"))?.current;
-  const modeName = mode == null ? null : modeKeys[mode] ? t("app.omExposure." + modeKeys[mode]) : formatNumber(mode);
-  const modeBadge = mode == null || modeName === null ? null
-    : modeKeys[mode] ? t("app.omExposure.letter." + modeKeys[mode]) : modeName;
+  const mode = setting("Mode")?.current;
+  const modeKey = mode?.text === null ? modeKeys[Number(mode.code)] : undefined;
+  const modeName = modeKey ? t("app.omExposure." + modeKey) : mode && display("Mode", mode);
+  const modeBadge = modeKey ? t("app.omExposure.letter." + modeKey) : modeName;
 
-  const evComp = numeric(setting("Ev"));
-  const evChoices = evComp
-    ? [...new Set(evComp.choices.includes(evComp.current) ? evComp.choices : [evComp.current, ...evComp.choices])]
-      .sort((a, b) => signedEv(a) - signedEv(b))
-    : [];
-  const evIndex = evComp ? Math.max(0, evChoices.indexOf(evComp.current)) : 0;
-  const evLocked = disabled || busy || !evComp?.choices.length;
-  const evMin = evChoices.length > 1 ? signedEv(evChoices[0]) / 1000 : -5;
-  const evMax = evChoices.length > 1 ? signedEv(evChoices[evChoices.length - 1]) / 1000 : 5;
-  const evMinLabel = formatNumber(evMin, { maximumFractionDigits: 1 });
-  const evMaxLabel = (evMax > 0 ? "+" : "") + formatNumber(evMax, { maximumFractionDigits: 1 });
+  const ev = setting("Ev");
+  const evChoices = ev ? displayedChoices(ev) : [];
+  if (ev?.current.text === null) {
+    evChoices.sort((a, b) => signedEv(Number(a.code)) - signedEv(Number(b.code)));
+  }
+  const evIndex = evChoices.findIndex(choice => choice.code === ev?.current.code);
+  const evLabel = ev ? t("app.omExposure.evValue", { value: display("Ev", ev.current) }) : undefined;
+  const evWritable = ev?.writable && evChoices.length > 1 && ev.choices.some(choice => choice.code !== ev.current.code);
+  const updateEv = (index: number) => {
+    const choice = evChoices[index];
+    if (choice && choice.code !== ev?.current.code) void update({ key: "Ev", code: choice.code });
+  };
+  const tiles = properties.flatMap(([key, property, label]) => {
+    const value = setting(property);
+    return value ? [{ key, property, label, value }] : [];
+  });
 
   return <section className="om-exposure" aria-label={t("app.omExposure.legend")} aria-busy={busy}>
     <header className="om-exposure-header">
-      {modeBadge !== null && modeName !== null && <div className="om-exposure-mode" role="img"
+      {modeBadge && modeName && <div className={mode?.text === null ? "om-exposure-mode" : "om-exposure-mode om-exposure-mode-text"} role="img"
         aria-label={t("app.omExposure.mode", { mode: modeName })}
         title={t("app.omExposure.mode", { mode: modeName })}>{modeBadge}</div>}
-      {evComp ? <div className="om-ev-bar" role="group" aria-label={t("app.omExposure.evLabel")}>
+      {ev && (evWritable ? <div className="om-ev-bar" role="group" aria-label={t("app.omExposure.evLabel")}>
         <button type="button" className="tool om-ev-step"
           aria-label={t("app.omExposure.evDecrease")} title={t("app.omExposure.evDecrease")}
-          disabled={evLocked || evIndex <= 0}
-          onClick={() => evIndex > 0 && void update({ key: "Ev", code: String(evChoices[evIndex - 1]) })}>
+          disabled={disabled || busy || evIndex <= 0}
+          onClick={() => updateEv(evIndex - 1)}>
           <Minus size={14} aria-hidden="true" />
         </button>
         <div className="om-ev-track">
           <div className="om-ev-scale">
-            <span aria-hidden="true">{evMinLabel}</span>
-            <span className="om-ev-current" title={t("app.omExposure.evValue", { value: formatEv(evComp.current) })}>
-              {formatEv(evComp.current)}
+            <span aria-hidden="true">{display("Ev", evChoices[0])}</span>
+            <span className="om-ev-current" aria-hidden="true" title={evLabel}>
+              {display("Ev", ev.current)}
             </span>
-            <span aria-hidden="true">{evMaxLabel}</span>
+            <span aria-hidden="true">{display("Ev", evChoices[evChoices.length - 1])}</span>
           </div>
-          <input type="range" min={0} max={Math.max(0, evChoices.length - 1)} step={1} value={evIndex}
+          <input type="range" min={0} max={evChoices.length - 1} step={1} value={evIndex}
             aria-label={t("app.omExposure.evLabel")}
-            aria-valuetext={t("app.omExposure.evValue", { value: formatEv(evComp.current) })}
-            disabled={evLocked || evChoices.length <= 1}
-            onChange={event => {
-              const idx = Number(event.target.value);
-              if (idx >= 0 && idx < evChoices.length && evChoices[idx] !== evComp.current) {
-                void update({ key: "Ev", code: String(evChoices[idx]) });
-              }
-            }} />
+            aria-valuetext={evLabel}
+            disabled={disabled || busy}
+            onChange={event => updateEv(Number(event.target.value))} />
         </div>
         <button type="button" className="tool om-ev-step"
           aria-label={t("app.omExposure.evIncrease")} title={t("app.omExposure.evIncrease")}
-          disabled={evLocked || evIndex >= evChoices.length - 1}
-          onClick={() => evIndex < evChoices.length - 1
-            && void update({ key: "Ev", code: String(evChoices[evIndex + 1]) })}>
+          disabled={disabled || busy || evIndex >= evChoices.length - 1}
+          onClick={() => updateEv(evIndex + 1)}>
           <Plus size={14} aria-hidden="true" />
         </button>
-      </div> : <strong>{t("app.omExposure.legend")}</strong>}
+      </div> : <strong>{evLabel}</strong>)}
+      {!ev && <strong>{t("app.omExposure.legend")}</strong>}
       <button type="button" className={exposure ? "tool om-exposure-read" : "btn om-exposure-read"}
         aria-label={readLabel} title={readLabel} disabled={disabled || busy} onClick={() => void update(null)}>
         {exposure ? <RefreshCw size={15} aria-hidden="true" /> : readLabel}
       </button>
     </header>
     {error && <div role="status">{t("app.omExposure.failed")}</div>}
-    {exposure && <fieldset className="om-exposure-values" aria-label={t("app.omExposure.legend")}
+    {tiles.length > 0 && <fieldset className="om-exposure-values" aria-label={t("app.omExposure.legend")}
       disabled={disabled || busy}>
-      {properties.map(([key, property, label]) => {
-        const setting = numeric(exposure.settings.find(s => s.key === property));
-        if (!setting) return null;
-        const values = setting.choices.includes(setting.current)
-          ? setting.choices : [setting.current, ...setting.choices];
+      {tiles.map(({ key, property, label, value }) => {
+        const selectable = value.writable && value.choices.length > 0;
         const name = t("app.omExposure." + label);
         const icon = icons[key];
-        return <label key={key} className="om-exposure-row">
+        const Tile = selectable ? "label" : "div";
+        return <Tile key={key} className="om-exposure-row">
           {icon
             ? <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"
               strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon}</svg>
             : <span className="om-exposure-caption" aria-hidden="true">
               {t(key === "iso" ? "app.omExposure.isoLabel" : "app.omExposure.wbShort")}
             </span>}
-          <span className="om-exposure-value" aria-hidden="true">{display(property, setting.current)}</span>
-          <select className="om-exposure-select" aria-label={name} value={setting.current}
-            disabled={!setting.choices.length}
+          {!selectable && <span className="sr-only">{name}</span>}
+          <span className="om-exposure-value" aria-hidden={selectable} title={display(property, value.current)}>
+            {display(property, value.current)}
+          </span>
+          {selectable && <select className="om-exposure-select" aria-label={name} value={value.current.code}
             onChange={event => void update({ key: property, code: event.target.value })}>
-            {values.map(value => <option key={value} value={value} disabled={!setting.choices.includes(value)}>
-              {display(property, value)}
+            {displayedChoices(value).map(choice => <option key={choice.code} value={choice.code}
+              disabled={!value.choices.some(option => option.code === choice.code)}>
+              {display(property, choice)}
             </option>)}
-          </select>
-        </label>;
+          </select>}
+        </Tile>;
       })}
     </fieldset>}
   </section>;

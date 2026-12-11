@@ -908,7 +908,24 @@ ul.folders { padding: 0 6px; }
 .shell-head-tools .icon { width: 17px; height: 17px; }
 .shell-head-tools .tool:nth-child(3) .icon { width: 16px; height: 16px; }
 
-/* Tethering (production, from app/src/styles.css): capture options, More settings, live view tools. */
+/* Tethering (production, from app/src/styles.css): camera tiles, capture options, More settings, live view tools. */
+.om-exposure-values {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; min-inline-size: 0;
+  margin: 0; padding: 0; border: 0; border-radius: var(--radius-ctl); overflow: hidden; background: var(--window);
+}
+.om-exposure-row {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-block-size: 52px; padding: 6px 4px; background: var(--inset); color: var(--text);
+}
+label.om-exposure-row { cursor: pointer; }
+.om-exposure-row svg { color: var(--text-2); }
+.om-exposure-caption { color: var(--text-2); font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; line-height: 16px; }
+.om-exposure-value {
+  max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.om-exposure-select { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer; }
+.om-exposure-row:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
 .om-opt-box { position: relative; display: flex; flex: none; }
 .om-opt-button { position: relative; display: grid; place-items: center; inline-size: 48px; block-size: 48px; padding: 0; border-radius: 24px; }
 .om-shutter-badge { position: absolute; inset-block-start: 6px; inset-inline-end: 6px; inline-size: 9px; block-size: 9px; border: 1px solid var(--panel); border-radius: 50%; background: var(--accent); }

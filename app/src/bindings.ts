@@ -63,6 +63,7 @@ export const commands = {
 	omUsbReadSlots: () => __TAURI_INVOKE<OmUsbCamera>("om_usb_read_slots"),
 	omUsbPairSlot: (slot: number, name: string) => __TAURI_INVOKE<OmUsbPairResult>("om_usb_pair_slot", { slot, name }),
 	omUsbClearSlot: (slot: number) => __TAURI_INVOKE<null>("om_usb_clear_slot", { slot }),
+	cameraDiscover: () => __TAURI_INVOKE<GphotoDevice[]>("camera_discover"),
 	cameraCapabilities: (camera: CameraRef) => __TAURI_INVOKE<Capabilities>("camera_capabilities", { camera }),
 	cameraSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<CameraSettings>("camera_settings", { camera, change }),
 	/**
@@ -463,7 +464,7 @@ export type BundleView = {
 export type CameraControl = { kind: "focus"; x: number | null; y: number | null } | { kind: "magnify"; x: number | null; y: number | null } | { kind: "fit" } | { kind: "af_on" } | { kind: "mf_drive"; far: boolean; step: number };
 
 /**  Which camera a command is for. One variant per driver. */
-export type CameraRef = { driver: "Om"; connection: OmConnection };
+export type CameraRef = { driver: "Om"; connection: OmConnection } | { driver: "Gphoto"; model: string; port: string };
 
 export type CameraSettings = {
 	settings: Setting[],
@@ -474,6 +475,7 @@ export type CameraSettings = {
 
 /**  What the page may offer for a camera. */
 export type Capabilities = {
+	capture: boolean,
 	live_view: boolean,
 	af_point_click: boolean,
 	half_press: boolean,
@@ -1109,6 +1111,11 @@ export type GeneratedReply = {
 
 export type GetReply = {
 	modules: { [key in string]: ModuleInfo },
+};
+
+export type GphotoDevice = {
+	model: string,
+	port: string,
 };
 
 export type GpuEditState = {

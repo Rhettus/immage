@@ -9,11 +9,19 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "driver")]
 pub(crate) enum CameraRef {
     Om { connection: OmConnection },
+    Gphoto { model: String, port: String },
+}
+
+#[derive(Clone, Debug, Serialize, specta::Type)]
+pub(crate) struct GphotoDevice {
+    pub model: String,
+    pub port: String,
 }
 
 /// What the page may offer for a camera.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, specta::Type)]
 pub(crate) struct Capabilities {
+    pub capture: bool,
     pub live_view: bool,
     pub af_point_click: bool,
     pub half_press: bool,

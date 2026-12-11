@@ -31,7 +31,9 @@ conf=app/src-tauri/tauri.conf.json
 product=$(sed -n 's/.*"productName": *"\([^"]*\)".*/\1/p' "$conf" | head -1)
 app="app/src-tauri/target/release/bundle/macos/$product.app"
 rm -rf "$app" "$app.tar.gz" "$app.tar.gz.sig"
-(cd app && npm run tauri build -- ${IMMAGE_TAURI_CONFIG:+--config "$IMMAGE_TAURI_CONFIG"})
+sh app/scripts/build_libgphoto2.sh "$root/build/libgphoto2"
+gphoto_config='{"bundle":{"resources":{"../../build/libgphoto2/":"gphoto/"}}}'
+(cd app && npm run tauri build -- --config "$gphoto_config" ${IMMAGE_TAURI_CONFIG:+--config "$IMMAGE_TAURI_CONFIG"})
 
 echo "== disk image"
 version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$conf" | head -1)

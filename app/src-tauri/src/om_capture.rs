@@ -1101,7 +1101,7 @@ pub(crate) struct CaptureNaming {
 }
 
 impl CaptureNaming {
-    fn validate(&self) -> Result<(), &'static str> {
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
         let stem = self.pattern.replacen(SEQUENCE_TOKEN, "", 1);
         if !(1..=MAX_SEQUENCE).contains(&self.sequence)
             || self.pattern.len() > 120
@@ -1218,7 +1218,7 @@ fn staging_suffix(ext: &str) -> String {
     format!(".{}.part", ext.to_ascii_lowercase())
 }
 
-fn first_destination(
+pub(crate) fn first_destination(
     folder: &Path,
     ext: &str,
     naming: Option<&CaptureNaming>,

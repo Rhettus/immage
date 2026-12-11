@@ -3619,6 +3619,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   display: grid; place-items: center; flex: none; box-sizing: border-box; inline-size: 44px; block-size: 44px;
   border-radius: 10px; background: #e8e8e8; color: #111; font-size: 22px; font-weight: 700; line-height: 1;
 }
+.om-exposure-mode-text {
+  display: block; flex: 0 1 auto; min-inline-size: 0; inline-size: auto; max-inline-size: 45%;
+  block-size: auto; padding: 8px; font-size: var(--fs-caption);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .om-exposure-values {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; min-inline-size: 0;
   margin: 0; padding: 0; border: 0; border-radius: var(--radius-ctl); overflow: hidden; background: var(--window);
@@ -3627,6 +3632,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   min-block-size: 52px; padding: 6px 4px; background: var(--inset); color: var(--text); cursor: pointer;
 }
+.tethering-card div.om-exposure-row { cursor: default; }
 .om-exposure-row svg { color: var(--text-2); }
 .om-exposure-caption { color: var(--text-2); font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; line-height: 16px; }
 .om-exposure-value {

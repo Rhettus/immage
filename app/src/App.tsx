@@ -180,8 +180,9 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
+const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
@@ -882,16 +883,55 @@ export default function App() {
   const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
   const [omTransport, setOmTransport] = useState<OmTransport>(() => settings.get("immage.omTransport") === "usb" ? "usb" : "wifi");
   const omCamera = useOmPairing(tethering);
-  const cameraRef = useMemo<CameraRef | null>(() =>
-    omTransport === "usb" ? USB_CAMERA_REF
-      : omCamera.pairing ? { driver: "Om", connection: { kind: "wifi", ...omCamera.pairing } } : null,
-  [omTransport, omCamera.pairing]);
+  const [otherCamerasSupported, setOtherCamerasSupported] = useState(false);
+  const [cameraSource, setCameraSource] = useState<"om" | "gphoto">("om");
+  const [gphotoDevices, setGphotoDevices] = useState<GphotoDevice[]>([]);
+  const [gphotoSelection, setGphotoSelection] = useState("");
+  const [gphotoScan, setGphotoScan] = useState(0);
+  const [gphotoStatus, setGphotoStatus] = useState<"scanning" | "ready" | "error">("scanning");
   const tetherPanel = tethering && rightMode === "tether" && !cropping;
   const tetherPanelRef = useRef(tetherPanel);
   tetherPanelRef.current = tetherPanel;
   // Only tools that work with the grid can open alongside it.
   const rightOpen = layout.right && (!grid || rightMode === "print" || tetherPanel);
-  const activeUsbCamera = tetherPanel && rightOpen && omTransport === "usb" ? USB_CAMERA_REF : null;
+  const cameraPanelVisible = tetherPanel && rightOpen;
+  const gphotoActive = otherCamerasSupported && cameraSource === "gphoto";
+  const gphotoDevice = gphotoStatus === "ready"
+    ? gphotoDevices.find(device => gphotoDeviceKey(device) === gphotoSelection) : undefined;
+  const cameraRef = useMemo<CameraRef | null>(() => {
+    if (gphotoActive) return gphotoDevice ? { driver: "Gphoto", model: gphotoDevice.model, port: gphotoDevice.port } : null;
+    if (omTransport === "usb") return USB_CAMERA_REF;
+    return omCamera.pairing ? { driver: "Om", connection: { kind: "wifi", ...omCamera.pairing } } : null;
+  }, [gphotoActive, gphotoDevice, omTransport, omCamera.pairing]);
+  useEffect(() => {
+    if (!tethering) return;
+    let active = true;
+    // Native USB pairing and libgphoto2 share the macOS/Linux platform gate.
+    void commands.omUsbPairingSupported().then(value => {
+      if (active) setOtherCamerasSupported(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [tethering]);
+  useEffect(() => {
+    if (!cameraPanelVisible || !gphotoActive) {
+      setGphotoStatus("scanning");
+      return;
+    }
+    let active = true;
+    setGphotoStatus("scanning");
+    void commands.cameraDiscover().then(devices => {
+      if (!active) return;
+      setGphotoDevices(devices);
+      setGphotoSelection(previous => previous || (devices.length === 1 ? gphotoDeviceKey(devices[0]) : ""));
+      setGphotoStatus("ready");
+    }).catch(() => {
+      if (!active) return;
+      setGphotoDevices([]);
+      setGphotoStatus("error");
+    });
+    return () => { active = false; };
+  }, [cameraPanelVisible, gphotoActive, gphotoScan]);
+  const activeUsbCamera = cameraPanelVisible && !gphotoActive && omTransport === "usb" ? USB_CAMERA_REF : null;
   useEffect(() => {
     if (!activeUsbCamera) return;
     return () => {
@@ -4085,7 +4125,8 @@ export default function App() {
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
       // a reference frame converts the shot and crops it where the live
       // view guide does not; a calibration from before reference frames does not
-      const reference = entry?.filmScanning && isReference(entry.calibration) ? entry.calibration : undefined;
+      const reference = entry?.filmScanning && fileKind(saved.filename) === "RAW" && isReference(entry.calibration)
+        ? entry.calibration : undefined;
       const shotCrop = crop ?? reference?.crop ?? null;
       if (shotCrop || reference) {
         settings.set(captureEditsKey(destination, saved.filename), JSON.stringify({ crop: shotCrop, calibration: reference }));
@@ -4098,12 +4139,13 @@ export default function App() {
         busy: "app.library.omPreviewBusy",
         recovery: "app.library.omPreviewRecovery",
         destination: "app.library.omDestination",
-        settings: "app.library.omSettings",
+        settings: camera.driver === "Gphoto" ? "app.tethering.gphotoCaptureFailed" : "app.library.omSettings",
         connect: "app.library.omConnect",
         usbMode: "prefs.tethering.usbMode",
         usbPermission: "prefs.tethering.usbPermission",
         usbHeld: "prefs.tethering.usbHeld",
-        unsupported: camera.connection.kind === "usb" ? "prefs.tethering.usbUnsupported" : "app.library.omUnsupported",
+        unsupported: camera.driver === "Gphoto" ? "app.tethering.gphotoCaptureFailed"
+          : camera.connection.kind === "usb" ? "prefs.tethering.usbUnsupported" : "app.library.omUnsupported",
         rawDisabled: "app.library.omRawRequired",
         singleShotRequired: "app.library.omSingleRequired",
         shortExposureRequired: "app.library.omExposureRequired",
@@ -4116,7 +4158,8 @@ export default function App() {
         sequence: "app.shooting.unavailableSequence",
       };
       if (String(error) === "recovery") setOmRecoveryCheck(check => check + 1);
-      throw new Error(t(messages[String(error)] ?? "app.library.omUncertain"));
+      throw new Error(t(messages[String(error)] ?? (camera.driver === "Gphoto"
+        ? "app.tethering.gphotoCaptureFailed" : "app.library.omUncertain")));
     } finally {
       active = false;
       omCaptureProgress.set(null);
@@ -4137,6 +4180,8 @@ export default function App() {
       if (!photo || generation !== openGen.current || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
       if (!hasEdits) {
         publishCaptures.current(captureFolder, [photo]);
+        if (fileKind(filename) !== "RAW" && shootingSessions.active?.filmScanning
+          && isReference(shootingSessions.active.calibration)) return { converted: false };
         return;
       }
       if (!await openFile(photo.path, photo.imgid, false, undefined, undefined, true)) return { converted: false };
@@ -9078,7 +9123,7 @@ export default function App() {
                        }} />
   );
   const matchingDestination = !shootingSessions.active || shootingSessions.active.destination === folder;
-  const omCameraReady = rightOpen && !!folder && captureAvailable && captureFolder === folder
+  const tetherCaptureReady = rightOpen && !!folder && captureAvailable && captureFolder === folder
     && captureReady && matchingDestination && !!cameraRef;
   const captureWatchRow = folder && captureAvailable && matchingDestination
     ? <div className="capture-watch">
@@ -9128,9 +9173,34 @@ export default function App() {
       </p>);
   const renderTetheringCards = (camera: React.ReactNode) => <>
     <TetheringCard title={t("app.library.omCamera")} {...tetheringCard("camera")}>
-      {omTransport === "wifi" && (!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
+      {otherCamerasSupported && <select className="select" aria-label={t("app.tethering.cameraSource")}
+        value={cameraSource} disabled={omShooting}
+        onChange={event => setCameraSource(event.target.value === "gphoto" ? "gphoto" : "om")}>
+        <option value="om">{t("app.tethering.omSource")}</option>
+        <option value="gphoto">{t("app.tethering.gphotoSource")}</option>
+      </select>}
+      {gphotoActive && <>
+        {gphotoDevices.length > 0 && <select className="select" aria-label={t("app.library.omCamera")}
+          value={gphotoDevice ? gphotoSelection : ""} disabled={omShooting || gphotoStatus === "scanning"}
+          onChange={event => setGphotoSelection(event.target.value)}>
+          <option value="" disabled>{t("app.tethering.gphotoChoose")}</option>
+          {gphotoDevices.map(device => <option key={gphotoDeviceKey(device)} value={gphotoDeviceKey(device)}>
+            {gphotoDevices.some(other => other.model === device.model && other.port !== device.port)
+              ? t("app.tethering.gphotoDevice", device) : device.model}
+          </option>)}
+        </select>}
+        <button type="button" className="btn small" disabled={omShooting || gphotoStatus === "scanning"}
+          onClick={() => {
+            setGphotoStatus("scanning");
+            setGphotoScan(scan => scan + 1);
+          }}>{t("app.tethering.gphotoRefresh")}</button>
+        {gphotoStatus === "scanning" && <div role="status">{t("app.tethering.gphotoScanning")}</div>}
+        {gphotoStatus === "ready" && gphotoDevices.length === 0 && <div role="status">{t("app.tethering.gphotoAbsent")}</div>}
+        {gphotoStatus === "error" && <div role="status">{t("app.tethering.gphotoFailed")}</div>}
+      </>}
+      {!gphotoActive && omTransport === "wifi" && (!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
         : !omCamera.pairing && <div>{t("app.tethering.pairingNeeded")}</div>)}
-      {cameraRef && !omCameraReady && <div>{t("app.tethering.captureUnavailable")}</div>}
+      {cameraRef && !tetherCaptureReady && <div>{t("app.tethering.captureUnavailable")}</div>}
       {camera}
     </TetheringCard>
     {filmCard && <TetheringCard title={t("app.tethering.film")} {...tetheringCard("film")}>
@@ -9787,10 +9857,11 @@ export default function App() {
                   setCaptureFolder(null);
                 }} />
             </TetheringCard>
-            {omCameraReady && cameraRef
+            {cameraRef && (tetherCaptureReady || (gphotoActive && cameraPanelVisible))
               ? <OmPreview key={JSON.stringify([captureFolder, cameraRef, shootingSessions.active?.id])}
                   camera={cameraRef}
-                  recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
+                  recoveryCheck={omRecoveryCheck} disabled={!gphotoActive && omCamera.busy}
+                  captureEnabled={tetherCaptureReady}
                   sessionFrames={shootingSessions.active ? sessionFrames : null}
                   capturing={omShooting} reviewSeconds={shootingSessions.active?.reviewSeconds ?? reviewDefault}
                   sessionCrop={shootingSessions.active ? shootingSessions.active.crop ?? null : undefined}
@@ -10259,7 +10330,7 @@ export default function App() {
         )}
         </div>
         {tetherPanel && <div className="right-foot tethering-footer" ref={setTetheringFooter}>
-          {!omCameraReady && <ShutterButton disabled capturing={omShooting} />}
+          {!gphotoActive && !tetherCaptureReady && <ShutterButton disabled capturing={omShooting} />}
         </div>}
         {!tetherPanel && <div className="right-foot">
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping} onClick={() => setCopying(true)}

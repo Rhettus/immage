@@ -49,7 +49,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Update banner | Organism | UpdateBanner.tsx | 1078-1100 | Inferred |
 | Tour | Organism | Tour.tsx | 1817-1868 | Seen |
 | Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Seen |
-| Tethering controls | Molecule/Organism | CaptureOptions.tsx (`CaptureOptionsButton`), ShutterButton.tsx, MoreSettings.tsx (`GroupButton`), OmPreview.tsx (`om-live-tools`, `IconButton`), LiveOverlay.tsx (`OverlayControls`), LiveGrid.tsx, liveViewTransform.ts | `.om-opt-*`, `.om-more-*`, `.om-live-*`, `.om-overlay-*`, `.om-session-frames`, `.om-run-status`, `.om-shutter-*` in styles.css | Source (production) |
+| Tethering controls | Molecule/Organism | CameraControls.tsx, CaptureOptions.tsx (`CaptureOptionsButton`), ShutterButton.tsx, MoreSettings.tsx (`GroupButton`), OmPreview.tsx (`om-live-tools`, `IconButton`), LiveOverlay.tsx (`OverlayControls`), LiveGrid.tsx, liveViewTransform.ts | `.om-exposure-*`, `.om-opt-*`, `.om-more-*`, `.om-live-*`, `.om-overlay-*`, `.om-session-frames`, `.om-run-status`, `.om-shutter-*` in styles.css | Source (production) |
 | Warning banner (.warn-banner) | Atom | new (Edit In, plan v2) | design-system/css/components.css | New |
 | Radio card (.radio-card) | Molecule | new (Edit In, plan v2); builds on FindEditors.tsx .fe-dot | design-system/css/components.css | New |
 
@@ -79,6 +79,7 @@ Light and Grey recolor the filmstrip and toolbar through 29 derived
 
 Production patterns in the Camera card (catalog: Tethering controls). Sources are in the table row above.
 
+- **Camera tiles.** `.om-exposure-values` fills a three-column grid with settings reported by the current camera. The remaining tiles keep their order when a setting is absent. Each tile reuses its icon or caption, and shows a readout when the value cannot be changed. Writable tiles use a native select. Controls disable in place while the camera is busy.
 - **Capture options.** A 48px round `.om-opt-button` beside the shutter opens a `.context-menu.om-opt-menu` popover (`useCardMenu`): `.om-opt-row` label plus a small segmented control (self-timer, bracketing, step) or `NumberField` (shots, interval). A `.om-shutter-badge` dot shows a sequence is set. While one runs, `.om-take-photo.om-stop-run` shows a square icon and stops the run. Use for options that change how the shutter fires, not camera settings.
 - **More settings.** `.om-more-row-icons` holds 40px round `.om-more-button` group icons under the Camera tiles. Each opens an `.om-more-menu` popover: heading, `fieldset.om-more-group` of `.om-more-row` (label + select), and `.om-more-note`. The badge dot marks a group that is on; rows disable while the camera is busy.
 - **Live view tools.** `.om-live-tools` holds `.tool` icon buttons (rotate, flip, Layers overlay, Grid) with `.on` and `aria-pressed`; disabled when no overlay photo or while cropping. Overlay shows `.om-live-overlay-controls` (opacity slider, blend select, split checkbox) and a keyboard-focusable `.om-live-split` handle over the view. Grid draws `.om-live-grid` (white 0.7-opacity lines, drop-shadow) with a grid type select.

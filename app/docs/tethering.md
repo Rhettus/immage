@@ -9,8 +9,29 @@ Tethering is off by default. Under **Preferences → Tethering**, turn on
 the camera icon to open the **Tethering** panel. Turning the preference off
 hides the tool, turns off capture watch, and ends live view.
 
-Direct capture and live view currently support the OM SYSTEM OM-1 Mark II
-over Wi-Fi on all platforms and over USB on macOS and Linux.
+The OM SYSTEM OM-1 Mark II supports direct capture and live view over Wi-Fi
+on all platforms and over USB on macOS and Linux. Those two platforms also
+offer experimental USB still capture and camera settings for other brands.
+
+## Other USB cameras on macOS and Linux
+
+1. Connect your camera over USB and select its tethering or remote-control mode
+   on the camera.
+2. In the **Camera** card, choose **Other USB cameras (experimental)**. Select
+   your model if more than one camera is listed. Use **Scan for cameras** after
+   reconnecting the camera or changing its USB mode.
+3. Adjust the settings shown for your camera. Use the refresh button after
+   changing the shooting mode or settings on the camera body.
+4. Open a local destination folder and turn on **Capture watch**. When the
+   camera supports remote still capture, the shutter appears and each saved
+   shot opens in capture review.
+
+The available controls depend on the camera and its current mode. Still
+capture, the self-timer, and interval shooting are available on cameras
+that support remote still capture. Live view, remote focus, and exposure
+bracketing are currently available through the OM camera option. If the
+camera cannot be opened, quit other tethering software or eject the camera
+from the file manager, then scan again.
 
 ## The Tethering panel
 
