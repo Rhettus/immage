@@ -6684,7 +6684,7 @@
   "aimodels.switch.repair": "Nicht verfügbar, bis das Modell repariert ist.",
   "aimodels.switch.unsupported": "Auf diesem Computer nicht verfügbar.",
   "prefs.card.cullLearn": "Auto Cull",
-  "prefs.row.cullLearn": "Aus meinen Prüfungen lernen",
+  "prefs.row.cullLearn": "Aus meinen Prüfungen lernen (experimentell)",
   "prefs.row.cullLearn.hint": "Wenn Sie einen Satz als geprüft markieren, merkt sich Auto Cull die Messwerte seiner Fotos und welches Sie als bestes belassen haben: nur Zahlen, keine Fotos oder Namen. Mit genug Sätzen, und nur wenn es Ihre Fotos bei ungesehenen Sätzen öfter trifft als die eingebaute Reihenfolge, reiht es die Fotos wie Sie.",
   "prefs.cullLearn.off": "Aus: nichts wird gespeichert und nichts gelernt.",
   "prefs.cullLearn.none": "Noch nichts. Markieren Sie Sätze in der Prüfung von Auto Cull als geprüft.",

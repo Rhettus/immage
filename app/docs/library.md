@@ -1340,10 +1340,11 @@ makes it the best of its set (also the buttons under each frame); the grid under
 the dialog follows. Each decision is one change of yours that Undo takes back,
 and a frame you changed carries the blue **You** tag. **Esc** closes it and returns to the set's button.
 
-**Learning from your reviews.** Marking a set reviewed also teaches Auto Cull
+**Learning from your reviews (experimental).** With **Learn from my
+reviews** turned on (off by default, in **Preferences > General > Auto Cull**,
+see [Preferences](preferences.md)), marking a set reviewed also teaches Auto Cull
 which frame you prefer: it keeps the frames' measurements and the frame you
-left as best, as numbers only (turn this off or forget it in **Preferences >
-General > Auto Cull**, see [Preferences](preferences.md)). Once it has 40 reviewed
+left as best, as numbers only. Once it has 40 reviewed
 sets and proves, on sets it has not seen, that it picks your frame clearly more
 often than the built-in ranking, the next cull ranks the frames of a set that
 way, and each of those frames says so in its **Why** list. Mark a set reviewed

@@ -6685,7 +6685,7 @@
   "aimodels.switch.unsupported": "No disponible en este equipo.",
   "cull.eyes.hint": "Una comprobación aparte en las fotos que nada más ha rechazado: si el rostro principal tiene los ojos cerrados, la foto se rechaza con su propio motivo. Rechazar ojos cerrados solo toma ojos claramente cerrados en un rostro que mira a la cámara. Rechazar ojos cerrados o mirada baja también toma ojos que parecen cerrados solo en parte de la lectura (mirando el móvil, un parpadeo) y un rostro algo más girado: encuentra más, pero también rechaza más ojos abiertos; revise la fila Ojos cerrados de la revisión. Una foto sin un rostro grande (150 px de ancho o más) nunca se rechaza por esto. Necesita el modelo de Rostros y el de los ojos (Preferencias > General > Modelos de IA) y cerca de un segundo por foto; sin ellos se omite.",
   "prefs.card.cullLearn": "Auto Cull",
-  "prefs.row.cullLearn": "Aprender de mis revisiones",
+  "prefs.row.cullLearn": "Aprender de mis revisiones (experimental)",
   "prefs.row.cullLearn.hint": "Cuando marca un grupo como revisado, Auto Cull guarda las medidas de sus fotos y cuál dejó como mejor: solo números, sin fotos ni nombres. Con suficientes grupos, y solo si acierta con sus fotos más a menudo que el orden integrado en grupos que no ha visto, ordena las fotos como usted.",
   "prefs.cullLearn.off": "Desactivado: no se guarda nada y no se aprende nada.",
   "prefs.cullLearn.none": "Todavía nada. Marque grupos como revisados en la revisión de Auto Cull.",

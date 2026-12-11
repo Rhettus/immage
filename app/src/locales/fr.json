@@ -6684,7 +6684,7 @@
   "aimodels.switch.repair": "Indisponible tant que le modèle n’est pas réparé.",
   "aimodels.switch.unsupported": "Indisponible sur cet ordinateur.",
   "prefs.card.cullLearn": "Tri automatique",
-  "prefs.row.cullLearn": "Apprendre de mes révisions",
+  "prefs.row.cullLearn": "Apprendre de mes révisions (expérimental)",
   "prefs.row.cullLearn.hint": "Quand vous marquez un groupe comme révisé, le tri automatique conserve les mesures de ses photos et celle que vous avez laissée comme meilleure : des chiffres uniquement, ni photos ni noms. Avec assez de groupes, et seulement s'il choisit vos photos plus souvent que le classement intégré sur des groupes qu'il n'a pas vus, il classe les photos comme vous.",
   "prefs.cullLearn.off": "Désactivé : rien n'est conservé et rien n'est appris.",
   "prefs.cullLearn.none": "Rien pour l'instant. Marquez des groupes comme révisés dans la révision du tri automatique.",

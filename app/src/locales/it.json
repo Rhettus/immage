@@ -6684,7 +6684,7 @@
   "aimodels.switch.repair": "Non disponibile finché il modello non viene riparato.",
   "aimodels.switch.unsupported": "Non disponibile su questo computer.",
   "prefs.card.cullLearn": "Selezione automatica",
-  "prefs.row.cullLearn": "Impara dalle mie revisioni",
+  "prefs.row.cullLearn": "Impara dalle mie revisioni (sperimentale)",
   "prefs.row.cullLearn.hint": "Quando segni un gruppo come rivisto, la selezione automatica conserva le misure delle sue foto e quale hai lasciato come migliore: solo numeri, nessuna foto né nome. Con abbastanza gruppi, e solo se sceglie le tue foto più spesso della classifica integrata su gruppi che non ha visto, ordina le foto come fai tu.",
   "prefs.cullLearn.off": "Disattivato: non viene conservato né appreso nulla.",
   "prefs.cullLearn.none": "Ancora niente. Segna dei gruppi come rivisti nella revisione della selezione automatica.",

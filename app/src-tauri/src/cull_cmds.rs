@@ -773,9 +773,9 @@ pub(crate) async fn cull_delete_session(state: State<'_, AppState>, session_id: 
     blocking(move || Store::open(&path)?.delete_session(session_id)).await
 }
 
-/// Whether the user's reviews are logged and learned from (Preferences > General > Auto Cull; on unless turned off)
+/// Whether the user's reviews are logged and learned from (Preferences > General > Auto Cull; experimental, so off unless turned on)
 pub(crate) fn learn_on(runtime: &Path) -> bool {
-    !matches!(crate::settings::read_key(runtime, "immage.cullLearn").as_deref(), Some("0" | "false"))
+    matches!(crate::settings::read_key(runtime, "immage.cullLearn").as_deref(), Some("1" | "true"))
 }
 
 fn state_runtime(app: &AppHandle) -> PathBuf {

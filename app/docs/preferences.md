@@ -222,7 +222,7 @@ the space they take (**Show folder** opens it).
 
 **Auto Cull** (below AI models)
 
-- **Learn from my reviews** (on by default): when you mark a set reviewed in
+- **Learn from my reviews** (experimental, off by default): when you mark a set reviewed in
   the Auto Cull review, Auto Cull keeps the measurements of its frames (the
   sharpness numbers, tone and subject size) and which frame you left as best.
   It keeps numbers only, no photos, names or paths, on this computer, and

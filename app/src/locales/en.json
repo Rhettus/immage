@@ -6684,7 +6684,7 @@
   "aimodels.switch.repair": "Not available until the model is repaired.",
   "aimodels.switch.unsupported": "Not available on this computer.",
   "prefs.card.cullLearn": "Auto Cull",
-  "prefs.row.cullLearn": "Learn from my reviews",
+  "prefs.row.cullLearn": "Learn from my reviews (experimental)",
   "prefs.row.cullLearn.hint": "When you mark a set reviewed, Auto Cull keeps the measurements of its frames and which one you left as best: numbers only, no photos or names. With enough sets, and only if it picks your frames more often than the built-in ranking on sets it has not seen, it ranks frames the way you do.",
   "prefs.cullLearn.off": "Off: nothing is kept and nothing is learned.",
   "prefs.cullLearn.none": "Nothing yet. Mark sets reviewed in the Auto Cull review.",
