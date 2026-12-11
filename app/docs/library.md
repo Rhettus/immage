@@ -851,14 +851,16 @@ picture: it opens with the new-photo defaults and is edited like any
 raw, with Exposure, Highlights and Shadows bringing the range in. The
 brackets themselves aren't changed.
 
-HDR DNGs preserve their format identification, color calibration and sensor
-pattern when copying the brackets' EXIF, and retain the camera's orientation
-so portrait and rotated brackets open upright in darktable and other photo
-applications. Like a camera's raw, the DNG carries a preview of the merge as
-it first opens, so its thumbnail appears at once, here and in other apps
-that show previews, even on a slow drive. Editing the merge doesn't change
-that preview: Immage draws an edited photo's thumbnail from the edit.
-Regenerate an older merge if it shows a **?** thumbnail and cannot open.
+HDR DNGs are compressed as 16-bit floating-point files to save disk space
+while keeping the merged dynamic range. They preserve their format
+identification, color calibration and sensor pattern when copying the
+brackets' EXIF, and retain the camera's orientation so portrait and rotated
+brackets open upright in darktable and other photo applications. Like a
+camera's raw, the DNG carries a preview of the merge as it first opens, so
+its thumbnail appears at once, here and in other apps that show previews,
+even on a slow drive. Editing the merge doesn't change that preview: Immage
+draws an edited photo's thumbnail from the edit. Regenerate an older merge if
+it shows a **?** thumbnail and cannot open.
 
 The brackets must be raws from the same camera, of the same size and
 orientation. Anything that moves between them, such as people or

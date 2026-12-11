@@ -10,6 +10,9 @@ Improvements
 - **Italian:** Choose Italiano in Preferences > General > Language.
 - **AI Denoise:** The DNG it writes is compressed without loss, so it takes
   about half the space it did, or less.
+- **HDR Merge:** HDR DNGs are now written as compressed 16-bit floating-point
+  files, taking roughly a third of the disk space they did before while
+  preserving the merged dynamic range.
 - **Tethering:** The OM-1 Mark II now tethers over USB on Linux, with live
   view, capture and camera settings, and can pair a Wi-Fi slot over USB.
   Tether mode is set on the camera; the Tethering guide covers the one-line

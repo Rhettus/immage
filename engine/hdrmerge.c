@@ -30,6 +30,7 @@
 // these with control_jobs.c when taking a new darktable release
 
 #include "hdrmerge.h"
+#include "dng.h"
 #include "strip.h"
 
 #include "common/darktable.h"
@@ -42,7 +43,6 @@
 #include "control/conf.h"
 #include "develop/imageop_math.h"
 #include "imageio/imageio_common.h"
-#include "imageio/imageio_dng.h"
 #include "imageio/imageio_module.h"
 #include "imageio/imageio_rawspeed.h"
 
@@ -457,12 +457,11 @@ static gboolean _hdr_small(const char *path, void *data)
         for(int b = 0; b < k; b++) sum += in[(size_t)(by + a * period) * wd + bx + (size_t)b * period];
       small[(size_t)y * pw + x] = (float)(sum / (k * k));
     }
-  dt_imageio_dng_write_float(path, small, pw, ph, NULL, 0, d->first_filter,
-                             (const uint8_t (*)[6])d->first_xtrans, 1.0f,
-                             (const float (*))d->wb_coeffs, d->adobe_XYZ_to_CAM);
+  const gboolean written = dng_write_cfa_half(path, small, pw, ph, d->first_filter,
+                                            (const uint8_t (*)[6])d->first_xtrans, 1.0f,
+                                            d->wb_coeffs, d->adobe_XYZ_to_CAM, FALSE) == 0;
   dt_free_align(small);
-  return g_file_test(path, G_FILE_TEST_IS_REGULAR)
-    && rendered_metadata(path, s->exif, s->exif_len, FALSE, NULL, 0);
+  return written && rendered_metadata(path, s->exif, s->exif_len, FALSE, NULL, 0);
 }
 
 gchar *hdr_merge(GList *imgids, const gboolean align, hdr_merge_step_t step, void *data,
@@ -587,26 +586,24 @@ gchar *hdr_merge(GList *imgids, const gboolean align, hdr_merge_step_t step, voi
     snprintf(c, free_space, "-hdr_%02d.dng", seq);
 
   // written under another name and renamed once whole, so a folder read
-  // meanwhile never imports half of it, as the engine's AI denoise does.
-  // the writer reports no failure, so the file's being there is the test
+  // meanwhile never imports half of it, as the engine's AI denoise does
   gchar *part = g_strdup_printf("%s.part", pathname);
   _hdr_small_t small = { &d, exif, exif_len };
   gsize thumb_len = 0;
   guint8 *thumb = preview ? preview(_hdr_small, &small, &thumb_len) : NULL;
-  dt_imageio_dng_write_float(part,
-                             d.pixels,
-                             d.wd,
-                             d.ht,
-                             NULL,
-                             0,
-                             d.first_filter,
-                             (const uint8_t (*)[6])d.first_xtrans,
-                             1.0f,
-                             (const float (*))d.wb_coeffs,
-                             d.adobe_XYZ_to_CAM);
+  const gboolean written = dng_write_cfa_half(part,
+                                              d.pixels,
+                                              d.wd,
+                                              d.ht,
+                                              d.first_filter,
+                                              (const uint8_t (*)[6])d.first_xtrans,
+                                              1.0f,
+                                              d.wb_coeffs,
+                                              d.adobe_XYZ_to_CAM,
+                                              TRUE) == 0;
   // Preserve the writer's DNG/CFA tags. It supplies no Make/Model, so
   // copy those from the source rather than protecting them as rendered DNGs do.
-  const gboolean metadata_ok = g_file_test(part, G_FILE_TEST_IS_REGULAR)
+  const gboolean metadata_ok = written
     && rendered_metadata(part, exif, exif_len, FALSE, thumb, thumb_len)
     && dng_orientation_metadata(part, d.orientation);
   g_free(thumb);
