@@ -641,12 +641,12 @@ pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<
                 p.factors.insert(0, eye_factor("eyes", "Closed eyes", "The main face's eyes are closed; frames with closed eyes are rejected at this setting", "reject", &[("numScore", format!("{w:.2}"))]));
                 explained.insert(i);
             }
-            // the frames that lost to the old best now lost to the new one
-            if let Some(old) = old_best_path {
-                for &j in &members {
-                    if planned[j].best_path.as_deref() == Some(old.as_str()) && j != new_best {
-                        planned[j].best_path = Some(new_best_path.clone());
-                    }
+            // the frames that lost to the old best, or to any frame now rejected for its eyes, now lost to the new best
+            let mut gone: Vec<String> = doomed.iter().map(|&i| planned[i].path.clone()).collect();
+            gone.extend(old_best_path);
+            for &j in &members {
+                if j != new_best && !doomed.contains(&j) && planned[j].best_path.as_deref().is_some_and(|b| gone.iter().any(|g| g == b)) {
+                    planned[j].best_path = Some(new_best_path.clone());
                 }
             }
         }
@@ -1138,6 +1138,21 @@ mod tests {
         let none = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Closed(0.0)), None, None]);
         assert_eq!((none[0].proposed, none[0].reason), (CullStatus::Keep, CullReason::BestInGroup));
         assert_eq!(none.iter().filter(|p| p.proposed == CullStatus::Keep).count(), 1);
+    }
+
+    #[test]
+    fn no_duplicate_is_left_pointing_at_a_frame_rejected_for_its_eyes() {
+        // two poses, each with a near copy: b is kept as its own pose and b2 lost to it
+        let inputs = vec![synthetic("/s/a.jpg", 0.9, 100, Some(0.0)), synthetic("/s/a2.jpg", 0.8, 101, Some(0.01)), synthetic("/s/b.jpg", 0.7, 140, Some(0.4)), synthetic("/s/b2.jpg", 0.6, 141, Some(0.41))];
+        let settings = CullSettings { reject_closed_eyes: true, ..settings(DuplicateRatio::Less) };
+        let base = plan_with_eyes(&inputs, &settings, &[]);
+        assert_eq!(by_path(&base, "/s/b2.jpg").best_path.as_deref(), Some("/s/b.jpg"));
+        // b, the second pose, has closed eyes and goes; its copy then lost to the set's best
+        let got = plan_with_eyes(&inputs, &settings, &[Some(EyeFinding::Open(0.9)), None, Some(EyeFinding::Closed(0.0)), None]);
+        assert_eq!((by_path(&got, "/s/b.jpg").proposed, by_path(&got, "/s/b.jpg").reason), (CullStatus::Reject, CullReason::ClosedEyes));
+        let copy = by_path(&got, "/s/b2.jpg");
+        assert_eq!((copy.proposed, copy.reason), (CullStatus::Reject, CullReason::DuplicateOf));
+        assert_eq!(copy.best_path.as_deref(), Some("/s/a.jpg"), "it must not name a frame that is itself rejected");
     }
 
     #[test]
