@@ -153,10 +153,24 @@ fn connect(
 ) -> io::Result<(Camera, String)> {
     let mut camera = Camera::connect(target, deadline)?;
     let info = camera.data(0x1001, &[], 64 * 1024)?;
-    if !supported_model(&info)? {
+    let supported = match supported_model(&info) {
+        Ok(supported) => supported,
+        Err(error) => {
+            camera.close_on_drop();
+            return Err(error);
+        }
+    };
+    if !supported {
+        camera.close_on_drop();
         return Err(protocol());
     }
-    let serial = camera_serial(&info)?;
+    let serial = match camera_serial(&info) {
+        Ok(serial) => serial,
+        Err(error) => {
+            camera.close_on_drop();
+            return Err(error);
+        }
+    };
     // A disconnected preview can leave the camera's logical session open.
     // The vendor-compatible probe recovered by joining and closing it.
     camera.open_session(true)?;
@@ -470,9 +484,13 @@ fn restore(
 ) -> io::Result<()> {
     let deadline = Instant::now() + CLEANUP_TIMEOUT;
     let mut camera = match camera {
-        Some(camera) => camera,
+        Some(mut camera) => {
+            camera.close_on_drop();
+            camera
+        }
         None => {
-            let (camera, serial) = connect(target, deadline)?;
+            let (mut camera, serial) = connect(target, deadline)?;
+            camera.close_on_drop();
             if serial != record.serial {
                 return Err(protocol());
             }
@@ -510,6 +528,7 @@ fn restore(
             if restored {
                 return std::fs::remove_file(path);
             }
+            verifier.close_on_drop();
         }
     }
     Err(protocol())
@@ -555,6 +574,7 @@ pub(super) fn with_direct_capture<T>(
         let restored = if result.is_ok() {
             restore(Some(camera), target, &record, path)
         } else {
+            camera.close_on_drop();
             drop(camera);
             restore(None, target, &record, path)
         };
@@ -638,12 +658,15 @@ fn run(
         }
         Ok(())
     });
+    if result.is_err() {
+        camera.session_open = false;
+        camera.close_on_drop();
+    }
     if record.attempted == 0 {
         std::fs::remove_file(path)?;
         return result;
     }
     if result.is_err() {
-        camera.session_open = false;
         drop(camera);
         restore(None, target, &record, path)?;
     } else {
@@ -677,10 +700,12 @@ pub(crate) async fn discard_om_preview_recovery(
         // Verify the same camera is in its ordinary card-capture state before
         // removing the shutter interlock. Discard never changes its settings.
         if serial != record.serial {
+            camera.close_on_drop();
             return Err("recovery");
         }
         for (prop, expected) in PROPERTIES.into_iter().zip([2, 2, 0]) {
             if current(&mut camera, prop).ok() != Some(expected) {
+                camera.close_on_drop();
                 return Err("recovery");
             }
         }

@@ -78,6 +78,7 @@ export const commands = {
 	cameraPreviewFrame: (id: number, sequence: number) => __TAURI_INVOKE<ArrayBuffer>("camera_preview_frame", { id, sequence }),
 	cameraPreviewControl: (id: number, control: CameraControl) => __TAURI_INVOKE<PreviewFocusFrame | null>("camera_preview_control", { id, control }),
 	cameraWait: (ms: number) => __TAURI_INVOKE<void>("camera_wait", { ms }),
+	cameraRelease: (camera: CameraRef) => __TAURI_INVOKE<void>("camera_release", { camera }),
 	listSubfolders: (path: string) => __TAURI_INVOKE<SubFolder[]>("list_subfolders", { path }),
 	createFolder: (parent: string, name: string) => __TAURI_INVOKE<string>("create_folder", { parent, name }),
 	folderVolumes: (paths: string[]) => __TAURI_INVOKE<Volume[]>("folder_volumes", { paths }),

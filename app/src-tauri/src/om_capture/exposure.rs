@@ -453,7 +453,12 @@ pub(crate) async fn om_exposure(
         let mut camera = Camera::connect(&target, Instant::now() + Duration::from_secs(20))
             .map_err(|e| super::connect_error(&e))?;
         let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
-        if !supported_model(&info).map_err(|_| "connect")? {
+        let Ok(supported) = supported_model(&info) else {
+            camera.close_on_drop();
+            return Err("connect");
+        };
+        if !supported {
+            camera.close_on_drop();
             return Err("unsupported");
         }
         camera.open_session(false).map_err(|_| "connect")?;

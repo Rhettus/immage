@@ -82,7 +82,10 @@ Two things can get in the way:
 - **Another program holds the camera.** Some desktops open a camera in the
   file manager when it is plugged in. If Immage says another app is using the
   camera, eject the camera in the file manager (or close the other app) and
-  try again.
+  try again. While the **Tethering** panel is open on Linux with **USB**
+  selected, Immage keeps the camera claimed across setting reads, setting
+  changes, live view, and captures; it releases the camera when you close the
+  panel, turn tethering off, switch to **Wi-Fi**, or quit Immage.
 
 ### Wi-Fi pairing
 

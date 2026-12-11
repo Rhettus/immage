@@ -179,6 +179,7 @@ import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
 import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value } from "./commands";
+const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
@@ -880,7 +881,7 @@ export default function App() {
   const [omTransport, setOmTransport] = useState<OmTransport>(() => settings.get("immage.omTransport") === "usb" ? "usb" : "wifi");
   const omCamera = useOmPairing(tethering);
   const cameraRef = useMemo<CameraRef | null>(() =>
-    omTransport === "usb" ? { driver: "Om", connection: { kind: "usb" } }
+    omTransport === "usb" ? USB_CAMERA_REF
       : omCamera.pairing ? { driver: "Om", connection: { kind: "wifi", ...omCamera.pairing } } : null,
   [omTransport, omCamera.pairing]);
   const tetherPanel = tethering && rightMode === "tether" && !cropping;
@@ -888,6 +889,13 @@ export default function App() {
   tetherPanelRef.current = tetherPanel;
   // Only tools that work with the grid can open alongside it.
   const rightOpen = layout.right && (!grid || rightMode === "print" || tetherPanel);
+  const activeUsbCamera = tetherPanel && rightOpen && omTransport === "usb" ? USB_CAMERA_REF : null;
+  useEffect(() => {
+    if (!activeUsbCamera) return;
+    return () => {
+      void commands.cameraRelease(activeUsbCamera).catch(() => {});
+    };
+  }, [activeUsbCamera]);
   // in the grid the right-hand column holds Find, locked in place, in the tools' stead
   const findLocked = grid && rightMode !== "print" && !tetherPanel;
   const rightPanel = findLocked ? "find" : "right";
@@ -10392,6 +10400,7 @@ export default function App() {
                          } : null}
                          onTune={current ? () => { setPrefsOpen(false); setTunerOpen(true); } : null}
                          onRelaunch={async () => {
+                           if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
                            await session.current?.close();
                            await commands.engineQuit();
                            await relaunch();
@@ -10400,11 +10409,17 @@ export default function App() {
     )}
     {tunerOpen && <PerformanceTuner run={runGuiBenchmark} photo={current?.path} raw={session.current?.raw} previewArea={viewport()}
       onOverlay={setPerfHud}
-      onRelaunch={async () => { await session.current?.close(); await commands.engineQuit(); await relaunch(); }}
+      onRelaunch={async () => {
+        if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
+        await session.current?.close();
+        await commands.engineQuit();
+        await relaunch();
+      }}
       onClose={() => { setTunerOpen(false); setPrefsOpen("performance"); }} />}
     <UpdateBanner prepare={async () => {
       // the edit saved now, then the engine stopped, before the installer
       // replaces its files
+      if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
       await session.current?.close();
       await commands.engineQuit();
     }} />

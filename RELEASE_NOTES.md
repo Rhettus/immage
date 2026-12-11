@@ -46,6 +46,14 @@ Improvements
   live, and you can zoom in and pan (Space + drag or middle-mouse drag) while
   cropping.
 
+Performance
+
+- **Tethering:** On Linux, USB tethering keeps the camera connection open
+  while the Tethering panel is open, so reading or changing settings,
+  starting live view, and taking photos reuse the open connection instead of
+  reopening the camera each time; the camera is released when you close the
+  panel, turn tethering off, switch to Wi-Fi, or quit Immage.
+
 Bug fixes
 
 - Roll calibration in the Negative panel now keeps the Negative panel open

@@ -251,6 +251,7 @@ mod linux {
         let deadline = Instant::now() + PAIR_TIMEOUT;
         let mut camera =
             Camera::connect(&ConnectionTarget::Usb, deadline).map_err(|e| pair_error(&e))?;
+        camera.close_on_drop();
         let info = camera.data(0x1001, &[], 64 * 1024).map_err(|e| pair_error(&e))?;
         // Only the OM-1 Mark II's slots are known; another OM camera is no match.
         if !supported_model(&info).map_err(|e| pair_error(&e))? {

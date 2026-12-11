@@ -218,3 +218,11 @@ const MAX_WAIT_MS: u32 = 3_600_000;
 pub(crate) async fn camera_wait(ms: u32) {
     tokio::time::sleep(std::time::Duration::from_millis(u64::from(ms.min(MAX_WAIT_MS)))).await;
 }
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_release(camera: CameraRef) {
+    match camera {
+        CameraRef::Om { connection } => crate::om_capture::release(connection).await,
+    }
+}
