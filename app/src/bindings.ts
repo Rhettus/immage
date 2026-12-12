@@ -1687,7 +1687,7 @@ export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
 
 export type PhotoCraftEdit = "copy-with-adjustments" | "copy" | "original";
 
-export type PhotoCraftError = { kind: "missing"; file: string } | { kind: "changed"; file: string } | { kind: "recent"; file: string } | { kind: "read-only"; file: string } | { kind: "space"; file: string; volume: string } | { kind: "copy"; file: string; reason: string } | { kind: "message"; message: string };
+export type PhotoCraftError = { kind: "missing"; file: string } | { kind: "changed"; file: string } | { kind: "recent"; file: string } | { kind: "read-only"; file: string } | { kind: "shared"; file: string } | { kind: "space"; file: string; volume: string } | { kind: "copy"; file: string; reason: string } | { kind: "message"; message: string };
 
 export type PhotoCraftPreflight = {
 	file: string,

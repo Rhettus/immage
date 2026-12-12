@@ -168,9 +168,12 @@ The **Edit in PhotoCraft** chooser offers three actions for a single local TIFF:
   without your Immage edits or masks. The duplicate has the same file size as
   the source. On supported volumes, the copy can initially share disk blocks
   with the source.
-- **Edit Original** opens the TIFF itself. Saving in PhotoCraft replaces the
-  shared file. The dialog warns when other versions use that file. A
-  read-only TIFF cannot be edited in place.
+- **Edit Original** opens the TIFF itself. Saving in PhotoCraft overwrites it.
+  This option is available only when the TIFF is writable and Immage can
+  confirm that no other versions use it. If the option is disabled, its
+  description explains why. Immage checks again before opening the TIFF.
+  If the check fails, the status message explains the refusal and you can
+  reopen the chooser to edit a copy.
 
 For a single local RAW, the chooser offers **Open as Layers with Immage
 Adjustments**. Use the arrow keys to choose, Enter to confirm, or Escape to

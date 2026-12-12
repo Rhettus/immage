@@ -44,6 +44,7 @@ and Linux. **All builds are alpha; bugs are expected.**
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
   Choose how to open a single RAW or TIFF in PhotoCraft, or set a default action.
+  Edit a TIFF in place when Immage can confirm it is writable and unshared.
 - **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
   copy-and-paste settings across many photos.
 - **Make it yours** with eight themes, four languages (English, French,

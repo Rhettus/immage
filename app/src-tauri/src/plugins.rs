@@ -23,7 +23,7 @@ use crate::typed_export::{ExportItem, ExportOptions};
 use crate::AppState;
 
 mod photo_craft;
-use photo_craft::{copy_to_edit, is_tiff, preflight, writable, PhotoCraftEdit, PhotoCraftError, PhotoCraftPreflight, TiffSource};
+use photo_craft::{copy_to_edit, is_tiff, preflight, PhotoCraftEdit, PhotoCraftError, PhotoCraftPreflight, TiffSource};
 
 pub struct Plugins {
     returns_path: PathBuf,
@@ -438,9 +438,9 @@ pub async fn plugin_photo_craft_preflight(
     let photos = plugin_photos(&state, vec![imgid])?;
     folders_answering(&photos).await?;
     let (_, photo) = &photos[0];
-    let versions = state.tagged.known_versions(&photo.path);
     let photo = photo.clone();
-    tauri::async_runtime::spawn_blocking(move || preflight(&photo, versions))
+    let tagged = state.tagged.clone();
+    tauri::async_runtime::spawn_blocking(move || preflight(&photo, || tagged.known_versions(&photo.path)))
         .await.map_err(|e| e.to_string())?
 }
 
@@ -472,12 +472,11 @@ pub async fn plugin_photo_craft(
     let source = PathBuf::from(&first.path);
 
     if edit != PhotoCraftEdit::CopyWithAdjustments {
+        let first = first.clone();
         return tauri::async_runtime::spawn_blocking(move || {
             let tiff = TiffSource::resolve(&source)?;
             if edit == PhotoCraftEdit::Original {
-                if !writable(&tiff.real) {
-                    return Err(PhotoCraftError::ReadOnly { file: tiff.file });
-                }
+                tiff.check_original(&first, || app.state::<AppState>().tagged.known_versions(&first.path))?;
                 open_photocraft(&editor, &tiff.real)?;
                 return Ok(source.to_string_lossy().into_owned());
             }

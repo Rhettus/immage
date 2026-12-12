@@ -773,7 +773,9 @@ on this computer, with warnings and an example). See
 
 Applications a photo can be sent to with right-click › **Edit In**. The
 PhotoCraft card uses the **Raster Editor** preset. Its **Default action**
-controls what happens when you send one RAW or TIFF. See [Edit In](edit-in.md).
+controls what happens when you send one RAW or TIFF. If you save **Edit
+Original**, Immage opens the chooser with an explanation when the TIFF is
+shared or its sharing status is unknown. See [Edit In](edit-in.md).
 
 ## About
 

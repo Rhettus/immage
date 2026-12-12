@@ -317,8 +317,8 @@
         bad = fs.filter(function (f) { return f.shared !== "0"; });
         if (bad.length) {
           if (n === 1) return fs[0].shared === "unknown"
-            ? "Not available: Immage couldn’t check whether other versions use this file. Edit a copy instead."
-            : "Not available: " + (fs[0].shared === "1" ? "1 other version uses" : fs[0].shared + " other versions use") + " this file. Saving over it would change " + (fs[0].shared === "1" ? "that version" : "them") + " too.";
+            ? "Immage couldn’t check whether other versions use this file."
+            : (fs[0].shared === "1" ? "1 other version uses" : fs[0].shared + " other versions use") + " this file.";
           return "Not available: " + bad.length + " of " + n + " selected files " + (bad.length === 1 ? "shares its original" : "share their originals") + " with other versions (" + names(bad) + ").";
         }
       }
@@ -509,7 +509,7 @@
       out.push(banner("warn-banner", "ei-mixed", [names(roFiles) + " " + (roFiles.length === 1 ? "is" : "are") + " on " + roFiles[0].volume + ", a read-only volume, so options that save beside every photo are off. Deselect " + (roFiles.length === 1 ? "it" : "them") + " to use them."]));
     var hasOriginal = list.some(function (m) { return m.id === "original" && (m.rules || []).indexOf("shared") >= 0; });
     var sh = fs.filter(function (f) { return f.shared !== "0"; });
-    if (hasOriginal && sh.length) {
+    if (hasOriginal && sh.length && !(app.id === "photocraft" && n === 1)) {
       var f = sh[0];
       out.push(banner("warn-banner info", "ei-shared", [f.shared === "unknown"
         ? "Immage couldn’t check whether other versions use " + f.name + ", so Edit Original is off. A copy is always safe."

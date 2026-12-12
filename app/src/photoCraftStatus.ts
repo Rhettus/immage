@@ -13,6 +13,7 @@ export function photoCraftErrorText(error: unknown): string {
     case "changed": return t("dialogs.editIn.changed", { file });
     case "recent": return t("dialogs.editIn.changedRecently", { file });
     case "read-only": return t("dialogs.editIn.readOnlyAfterConfirm", { file });
+    case "shared": return t("dialogs.editIn.sharedAfterConfirm", { file });
     case "space": return t("dialogs.editIn.space", { file, volume: "volume" in error ? String(error.volume) : "" });
     case "copy": return t("dialogs.editIn.copyFailed", { file, reason: "reason" in error ? String(error.reason) : "" });
     case "message": return "message" in error ? String(error.message) : String(error);

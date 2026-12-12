@@ -46,13 +46,15 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
   let modes: ChooserMode[];
   if (selection.kind === "TIFF") {
     const { adjustedName, copyName, writable, otherVersions } = selection.photo;
-    if (otherVersions === null) banners.push(t("dialogs.editIn.sharedUnknown"));
-    else if (otherVersions === 1) banners.push(t("dialogs.editIn.virtualCopy.one"));
-    else if (otherVersions > 1) banners.push(t("dialogs.editIn.virtualCopy", { count: formatNumber(otherVersions) }));
+    let originalReason: string | undefined;
+    if (otherVersions == null) originalReason = t("dialogs.editIn.sharedUnknown");
+    else if (otherVersions > 0) {
+      originalReason = t("dialogs.editIn.virtualCopy", { n: otherVersions, count: formatNumber(otherVersions) });
+    } else if (!writable) originalReason = t("dialogs.editIn.readOnly.reason");
     if (!writable) banners.push(t("dialogs.editIn.readOnly", { file }));
     modes = photoCraftModes.map(({ value, label, description }) => ({
       value, label: t(label), description: t(description, { file, newname: value === "copy" ? copyName : adjustedName }),
-      reason: value === "original" && !writable ? t("dialogs.editIn.readOnly.reason") : undefined,
+      reason: value === "original" ? originalReason : undefined,
     }));
   } else {
     modes = [{ value: "copy-with-adjustments", label: t("dialogs.editIn.layers"), description: t("dialogs.editIn.layers.desc") }];

@@ -27,6 +27,7 @@ pub enum PhotoCraftError {
     Changed { file: String },
     Recent { file: String },
     ReadOnly { file: String },
+    Shared { file: String },
     Space { file: String, volume: String },
     Copy { file: String, reason: String },
     Message { message: String },
@@ -100,6 +101,22 @@ impl<'a> TiffSource<'a> {
         })
     }
 
+    pub(super) fn check_original(
+        &self,
+        photo: &Photo,
+        live: impl FnOnce() -> Option<Vec<i64>>,
+    ) -> Result<(), PhotoCraftError> {
+        let writable = writable(&self.real);
+        let names = folder_names(self.folder).ok();
+        if other_versions(names.as_ref(), photo, live()) != Some(0) {
+            return Err(PhotoCraftError::Shared { file: self.file.clone() });
+        }
+        if !writable {
+            return Err(PhotoCraftError::ReadOnly { file: self.file.clone() });
+        }
+        Ok(())
+    }
+
     fn copy_error(&self, error: io::Error) -> PhotoCraftError {
         if error.kind() == io::ErrorKind::StorageFull {
             return PhotoCraftError::Space {
@@ -133,7 +150,7 @@ fn open_regular(path: &Path, write: bool) -> io::Result<File> {
 }
 
 #[cfg(unix)]
-pub(super) fn writable(path: &Path) -> bool {
+fn writable(path: &Path) -> bool {
     writable_with(path, filesystem_stats)
 }
 
@@ -171,7 +188,7 @@ fn writable_with(
 }
 
 #[cfg(not(unix))]
-pub(super) fn writable(path: &Path) -> bool {
+fn writable(path: &Path) -> bool {
     path.metadata().is_ok_and(|m| !m.permissions().readonly()) && open_regular(path, true).is_ok()
 }
 
@@ -220,13 +237,8 @@ fn other_versions(
     photo: &Photo,
     live: Option<Vec<i64>>,
 ) -> Option<usize> {
-    if live.is_none() && names.is_none() {
-        return None;
-    }
-    let mut versions = names
-        .map(|names| named_versions(names, Path::new(&photo.path)))
-        .unwrap_or_default();
-    versions.extend(live.into_iter().flatten());
+    let mut versions = named_versions(names?, Path::new(&photo.path));
+    versions.extend(live?);
     versions.remove(&photo.version);
     Some(versions.len())
 }
@@ -274,11 +286,11 @@ fn candidates<'a>(
 
 pub(super) fn preflight(
     photo: &Photo,
-    live: Option<Vec<i64>>,
+    live: impl FnOnce() -> Option<Vec<i64>>,
 ) -> Result<PhotoCraftPreflight, PhotoCraftError> {
     let source = TiffSource::resolve(Path::new(&photo.path))?;
     let names = folder_names(source.folder).ok();
-    let other_versions = other_versions(names.as_ref(), photo, live);
+    let other_versions = other_versions(names.as_ref(), photo, live());
     let empty = HashSet::new();
     let names = names.as_ref().unwrap_or(&empty);
     let adjusted_name = candidates(names, &source.edit_stem, "tif")
@@ -766,7 +778,7 @@ mod tests {
         let base = ids.advertise(path, 0);
         let photo = ids.lookup(base).unwrap();
         assert_eq!(
-            preflight(&photo, ids.versions(path))
+            preflight(&photo, || ids.versions(path))
                 .unwrap()
                 .other_versions,
             Some(0)
@@ -776,14 +788,14 @@ mod tests {
         ids.reply(&mut duplicate);
         let copy = duplicate["imgid"].as_i64().unwrap();
         assert_eq!(
-            preflight(&photo, ids.versions(path))
+            preflight(&photo, || ids.versions(path))
                 .unwrap()
                 .other_versions,
             Some(1)
         );
         assert!(!folder.path().join("X.TIFF.xmp").exists());
         assert_eq!(
-            preflight(&ids.lookup(copy).unwrap(), ids.versions(path))
+            preflight(&ids.lookup(copy).unwrap(), || ids.versions(path))
                 .unwrap()
                 .other_versions,
             Some(1),
@@ -794,13 +806,13 @@ mod tests {
         fs::write(&copy_path, "edit").unwrap();
         fs::write(folder.path().join("X_02.TIFF.xmp"), "another edit").unwrap();
         assert_eq!(
-            preflight(&photo, ids.versions(path))
+            preflight(&photo, || ids.versions(path))
                 .unwrap()
                 .other_versions,
             Some(2)
         );
         assert_eq!(
-            preflight(&ids.lookup(copy).unwrap(), ids.versions(path))
+            preflight(&ids.lookup(copy).unwrap(), || ids.versions(path))
                 .unwrap()
                 .other_versions,
             Some(2)
@@ -808,7 +820,7 @@ mod tests {
 
         fs::remove_file(copy_path).unwrap();
         assert_eq!(
-            preflight(&photo, ids.versions(path))
+            preflight(&photo, || ids.versions(path))
                 .unwrap()
                 .other_versions,
             Some(2)
@@ -818,11 +830,47 @@ mod tests {
             &serde_json::json!({}),
         );
         assert_eq!(
-            preflight(&photo, ids.versions(path))
+            preflight(&photo, || ids.versions(path))
                 .unwrap()
                 .other_versions,
             Some(1)
         );
+    }
+
+    #[test]
+    fn either_missing_sharing_source_is_unknown() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = layered_source(folder.path());
+        let photo = Photo { path: path.to_str().unwrap().into(), version: 0 };
+        assert_eq!(preflight(&photo, || None).unwrap().other_versions, None);
+        assert_eq!(other_versions(None, &photo, Some(vec![0])), None);
         assert_eq!(other_versions(None, &photo, None), None);
+    }
+
+    #[test]
+    fn original_rechecks_sharing_after_preflight() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = layered_source(folder.path());
+        let photo = Photo { path: path.to_str().unwrap().into(), version: 0 };
+        let source = TiffSource::resolve(&path).unwrap();
+        let unshared = || Some(vec![0]);
+        assert_eq!(preflight(&photo, unshared).unwrap().other_versions, Some(0));
+        assert!(source.check_original(&photo, unshared).is_ok());
+        for live in [Some(vec![0, 1]), None] {
+            assert!(matches!(
+                source.check_original(&photo, || live),
+                Err(PhotoCraftError::Shared { file }) if file == "X.TIFF"
+            ));
+        }
+        fs::write(folder.path().join("X_01.TIFF.xmp"), "edit").unwrap();
+        assert!(matches!(
+            source.check_original(&photo, unshared),
+            Err(PhotoCraftError::Shared { file }) if file == "X.TIFF"
+        ));
+        folder.close().unwrap();
+        assert!(matches!(
+            source.check_original(&photo, unshared),
+            Err(PhotoCraftError::Shared { file }) if file == "X.TIFF"
+        ));
     }
 }

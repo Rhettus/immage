@@ -12,6 +12,13 @@ Improvements
   default is unavailable, the chooser explains why. New TIFFs appear beside
   their source when their capture times match.
 
+Bug fixes
+
+- **PhotoCraft Edit Original:** Shared TIFFs and TIFFs whose sharing status
+  cannot be checked have a disabled Edit Original option with an inline
+  reason. A saved Edit Original default opens the chooser in these cases,
+  and Immage checks again before launching PhotoCraft.
+
 ## 0.50.1
 
 Improvements
