@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ArrowRight, Camera, Check, Flag, SlidersHorizontal, Tag, X } from "lucide-react";
+import { ArrowRight, Camera, Check, CircleHelp, Flag, SlidersHorizontal, Tag, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { easeZoom, ZOOM_EASE } from "./zoom";
 import { loadReadAhead } from "./Preferences";
@@ -114,9 +114,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const setLbView = (v: LightboxView) => { setLbViewState(v); try { settings.set(LIGHTBOX_VIEW_KEY, v); } catch { /* not kept */ } };
   const cv = reviewing && current && !video && !remotePhoto ? compareView(current, images, gridImages, decisions) : null;
   const compareOn = !!cv && lbView === "compare";
+  const compareSet = useSetNumber(compareOn && cv.kind === "set" ? decision?.group : null);
   // the photo P, X and B decide: the right-hand one of a set (the left is its best), else the open photo
   const subject = compareOn && cv.kind === "set" ? cv.right ?? current! : current;
-  const leftSet = useSetNumber(cv?.kind === "set" ? decisions.get(decisionKey(cv.left.path, cv.left.version))?.group : null);
   // while the lightbox is open over a review, its photo is what More, its menus and the set keys act on: the
   // right-hand one, or the strip's frame a right-click opened the menu for, until that menu closes
   const openCullMenu = useCull().menu;
@@ -252,12 +252,12 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       showToast({ text: t("cull.review.confirmedNext"), notes: [], undo: true, error: false });
     } catch (err) { setError(String(err)); }
   };
-  const nextSet = reviewing && reviewGroup !== null && <button type="button" className="culling-next-set"
+  const nextSet = reviewing && reviewGroup !== null && <button type="button" className="culling-set-button"
     aria-label={t("cull.lightbox.reviewedNext")} aria-keyshortcuts={reviewShortcut}
     title={`${t("cull.lightbox.reviewedHint")} (${t(IS_MAC ? "cull.lightbox.reviewedMac" : "cull.lightbox.reviewedCtrl")})`}
     onClick={() => void reviewedNext()}>
-    <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>
-    {t("cull.review.reviewed")} <ArrowRight className="culling-next-arrow" size={15} aria-hidden="true" />
+    {!compareOn && <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>}
+    {t("cull.review.reviewed")} <ArrowRight className="culling-set-arrow" size={15} aria-hidden="true" />
   </button>;
   const decideCull = (d: CullDecision, status: "keep" | "reject") =>
     void overrideDecision(d, status, null, onCullChanges).catch((err) => setError(String(err)));
@@ -657,6 +657,28 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     zoomAnchor.current = null;
     setZoom(zoomRef.current === null ? 1 : null);
   }} />;
+  const lightboxActions = current && (
+    <div className="culling-actions">
+      {cv && <div className="segmented small lbc-switch" role="group" aria-label={t("cull.lightbox.view")}>
+        {(["single", "compare"] as const).map(v => <button key={v} type="button" className={lbView === v ? "active" : ""} aria-pressed={lbView === v}
+          onClick={() => setLbView(v)}>{t(`cull.lightbox.${v}`)}</button>)}
+      </div>}
+      {!video && !remotePhoto && !compareOn && <button type="button" className="tool" aria-pressed={cameraPreviews}
+        aria-label={t("library.culling.cameraPreviews")}
+        title={t("library.culling.cameraPreviewsHint")}
+        onClick={() => setCameraPreviews(value => !value)}><Camera size={16} aria-hidden="true" /></button>}
+      {!remotePhoto && <button type="button" className="tool" aria-label={t("library.culling.keywords")}
+        title={t("library.culling.keywords")} onClick={() => void keywords([current])}><Tag size={16} aria-hidden="true" /></button>}
+      {!video && <button type="button" className="tool" aria-label={t("library.culling.edit")}
+        title={t("library.culling.edit")} onClick={() => onEdit(current)}><SlidersHorizontal size={16} aria-hidden="true" /></button>}
+      {compareOn && <button type="button" className={`tool${inspectorOpen ? " on" : ""}`}
+        aria-expanded={inspectorOpen} aria-label={t(inspectorOpen ? "cull.inspector.collapse" : "cull.inspector.expand")}
+        title={t(inspectorOpen ? "cull.inspector.collapse" : "cull.inspector.expand")}
+        onClick={() => setInspectorOpen(!inspectorOpen)}><CircleHelp size={18} aria-hidden="true" /></button>}
+      <button type="button" className="tool" aria-label={t("library.culling.close")}
+        title={t("library.culling.close")} onClick={() => setPhoto(null)}><X size={16} aria-hidden="true" /></button>
+    </div>
+  );
   const shared = lists.length === targets.length ? (lists[0] ?? []).filter(k => lists.every(l => l.includes(k))) : [];
   return <>
     {current && <div className="modal-backdrop culling-backdrop"
@@ -673,34 +695,20 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       {/* a plain wrapper (display: contents) unless a cull is reviewed, so the lightbox keeps its place either way */}
       <div className={`culling-body${reviewing ? " reviewing" : ""}`} style={reviewing ? fitted : undefined}>
       <div className="culling-lightbox" style={reviewing ? undefined : fitted}>
-        <div className="culling-toolbar">
+        {!compareOn && <div className="culling-toolbar">
           <div className="culling-photo-info">
             <bdi className="culling-filename" title={current.filename}>{current.filename}</bdi>
             <span className="culling-photo-count">{walk && walk.group !== null
               ? t("cull.group.lightboxCount", { n: formatNumber(walk.group), at: formatNumber(images.indexOf(current) + 1), total: formatNumber(images.length) })
               : `${formatNumber(images.indexOf(current) + 1)}/${formatNumber(images.length)}`}</span>
           </div>
-          <div className="culling-actions">
-            {cv && <div className="segmented small lbc-switch" role="group" aria-label={t("cull.lightbox.view")}>
-              {(["single", "compare"] as const).map(v => <button key={v} type="button" className={lbView === v ? "active" : ""} aria-pressed={lbView === v}
-                onClick={() => setLbView(v)}>{t(`cull.lightbox.${v}`)}</button>)}
-            </div>}
-            {!video && !remotePhoto && !compareOn && <button type="button" className="tool" aria-pressed={cameraPreviews}
-              aria-label={t("library.culling.cameraPreviews")}
-              title={t("library.culling.cameraPreviewsHint")}
-              onClick={() => setCameraPreviews(value => !value)}><Camera size={16} aria-hidden="true" /></button>}
-            {!remotePhoto && <button type="button" className="tool" aria-label={t("library.culling.keywords")}
-              title={t("library.culling.keywords")} onClick={() => void keywords([current])}><Tag size={16} aria-hidden="true" /></button>}
-            {!video && <button type="button" className="tool" aria-label={t("library.culling.edit")}
-              title={t("library.culling.edit")} onClick={() => onEdit(current)}><SlidersHorizontal size={16} aria-hidden="true" /></button>}
-            <button type="button" className="tool" aria-label={t("library.culling.close")}
-              title={t("library.culling.close")} onClick={() => setPhoto(null)}><X size={16} aria-hidden="true" /></button>
-          </div>
-        </div>
-        {reviewing && !inspectorOpen && (subject ?? current) && <CullStrip image={subject ?? current} outline={outline} onOutline={setOutline}
+          {lightboxActions}
+        </div>}
+        {!compareOn && reviewing && !inspectorOpen && <CullStrip image={subject ?? current} outline={outline} onOutline={setOutline}
           onOpen={() => setInspectorOpen(true)} />}
         {compareOn && cv ? <LightboxCompare view={cv} current={current} subject={subject ?? null} decisions={decisions} thumbnail={thumbnail} prepare={prepare}
-            outline={outline} setNumber={leftSet} canPrev={walk?.prev != null} busy={false} problem="" note={lbNote}
+            outline={outline} canPrev={walk?.prev != null} busy={false} problem="" note={lbNote}
+            actions={lightboxActions} setNumber={compareSet}
             onOpen={id => { setPhoto(id); }}
             onPrevSet={() => { if (walk?.prev != null) { direction.current = -1; setPhoto(walk.prev); } }}
             zoom={zoom} onZoom={setZoom} space={{ held: spaceHeld, current: space }} fitRef={compareFit}

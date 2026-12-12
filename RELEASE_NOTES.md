@@ -7,6 +7,14 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Auto Cull review:** Browse compact cards showing the Best frame of each
+  set, then zoom in on frames in Culling Preview's Compare view. The filenames
+  share a row with the toolbar, and the question mark opens decision details.
+  The zoom slider sits in the center, and each crispness score sits beside
+  **Keep**, **Reject** and **Make Best**. Compare shows
+  the current set number and how many sets you’ve reviewed beside
+  **Reviewed →**. In Single or Compare, choose **Reviewed →** or press
+  Cmd+Enter on Mac (Ctrl+Enter elsewhere) to mark the set reviewed and move on.
 - **Tethering support bundles:** Include details when a USB camera scan fails.
 - **Simple Blacks:** The Blacks slider now uses exposure by default. Existing
   Blacks edits keep their module, and AgX remains available in Preferences › Modules.

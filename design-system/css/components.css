@@ -961,3 +961,23 @@ label.om-exposure-row { cursor: pointer; }
 .om-live-split:focus-visible { outline: 2px solid var(--focus); }
 .om-live-grid { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; pointer-events: none; overflow: visible; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.55)); }
 .om-live-grid line { stroke: #fff; stroke-opacity: 0.7; stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+/* Auto Cull Compare in Culling Preview */
+.cull-compare-demo .lbc-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min-content, 1fr); align-items: center; gap: 8px; padding-block: 6px; }
+.cull-compare-demo .lbc-header-end, .cull-compare-demo .culling-actions,
+.cull-compare-demo .lbc-nav, .cull-compare-demo .lbc-review,
+.cull-compare-demo .cull-review-row { display: flex; align-items: center; gap: 8px; }
+.cull-compare-demo .culling-actions { margin-inline-start: auto; }
+.cull-compare-demo .lbc-panes, .cull-compare-demo .lbc-pane-decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cull-compare-demo .lbc-pane-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-block: 4px; }
+.cull-compare-demo .lbc-meta { margin-inline-start: auto; color: var(--text-2); font-size: .85em; }
+.cull-compare-demo .lbc-pane { margin: 0; }
+.cull-compare-demo .lbc-name { font-weight: 600; }
+.cull-compare-demo .cull-progress > div { background: #1b7f3b; }
+.cull-compare-demo .photo-fake { height: auto; aspect-ratio: 3 / 2; }
+.cull-compare-demo .lbc-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding-block: 8px; }
+.cull-compare-demo .lbc-review { justify-content: flex-end; flex-wrap: wrap; }
+.cull-compare-demo .culling-set-button { padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text); font: inherit; }
+.cull-compare-demo .cull-review-row { flex: 0 1 18rem; }
+.cull-compare-demo .cull-progress { flex: 1; height: 8px; min-inline-size: 4rem; border-radius: 4px; background: var(--inset); overflow: hidden; }
+.cull-compare-demo .cull-progress > div { height: 100%; }

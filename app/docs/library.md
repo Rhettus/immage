@@ -1353,6 +1353,8 @@ or **Make Best** buttons under the photo you want to change. You can undo
 these decisions. Switch to **Single** to inspect one photo. Double-click a
 frame in the drawer or select it and press **F** to open it directly.
 
+Compare shows the current set number and how many sets you have reviewed
+beside **Reviewed →**.
 In Single or Compare, click **Reviewed →** or press **Cmd+Enter**
 (**Ctrl+Enter** outside macOS) to mark the current set reviewed and open
 the next unreviewed set. Press **Esc** to close Culling Preview.
@@ -1442,15 +1444,17 @@ panes with one zoom and one scroll position, zoomed as in the plain lightbox:
 **Z** or a click switches between Fit and 100% (a click keeps the point under the
 pointer), the wheel and the zoom bar zoom both panes, and dragging pans them
 together. Zooming eases in and out as in the plain lightbox. The zoom stays as you move between photos, so the
-same detail is compared. On the
-left the set's best, tagged "Best of set", on the right the photo you are on,
-tagged "Suggested reject - 2 of 4" or "Keep". On the best itself, the right pane
-shows the first suggested reject. Each pane shows the file name, crispness,
-and **Keep**, **Reject** and **Make best** for that photo. The strip shows the
+same detail is compared. The Best frame appears on the left and the selected
+frame on the right. If the Best frame is selected, the first suggested reject
+appears on the right. The toolbar shares a row with the filenames. Click the
+circled question mark on the right to open or close the decision details. The
+zoom slider is centered below the photos, with **Previous set** on the left
+and **Reviewed →** on the right. Below each photo, the crispness score
+sits beside **Keep**, **Reject** and **Make best**. The strip shows the
 set's frames with Best, Keep and
 Reject badges; click a frame to put it on the right. **Left** and **Right** step
 through the set's suggested rejects, not every photo, and **[** and **]** move
-between sets. **K**, **X**, **B** and **More** (**/** or **Ctrl+K**) act on the
+between sets. **K**, **X**, **B** and the **More** (three dots) menu (**/** or **Ctrl+K**) act on the
 right-hand photo of a set. **Previous set** jumps backward. The **Reviewed →** button sits at the bottom right in both Single and Compare.
 Its tooltip shows the shortcut. A right-click on a frame of
 the strip opens More for that frame. The set keys work here too, on the
