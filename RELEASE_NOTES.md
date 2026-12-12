@@ -7,6 +7,7 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Tethering support bundles:** Include details when a USB camera scan fails.
 - **Simple Blacks:** The Blacks slider now uses exposure by default. Existing
   Blacks edits keep their module, and AgX remains available in Preferences › Modules.
 - **Jump to Advanced module:** Command+click (macOS) or Ctrl+click

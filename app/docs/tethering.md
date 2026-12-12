@@ -35,6 +35,9 @@ view is running. Exposure bracketing is available through the OM camera option.
 If the camera cannot be opened, quit other tethering software or eject it from
 the file manager, then scan again.
 
+If Immage reports that it could not scan for USB cameras, export a support
+bundle after the failed scan. The bundle includes details about the failure.
+
 ## The Tethering panel
 
 The **Tethering** panel has these parts, from top to bottom:

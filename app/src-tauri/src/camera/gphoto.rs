@@ -76,6 +76,11 @@ impl Api {
         let name: ListString = self.function(b"gp_list_get_name\0")?;
         let value: ListString = self.function(b"gp_list_get_value\0")?;
         let count = unsafe { detect(list.handle, context) };
+        if count < 0 {
+            crate::om_capture::trace::note_later(format!(
+                "[gphoto usb] gp_camera_autodetect returned {count}"
+            ));
+        }
         check(count)?;
         let mut devices = Vec::new();
         for index in 0..count {
@@ -133,9 +138,19 @@ fn is_om(model: &str) -> bool {
 /// Detection reads USB descriptors on the blocking pool. No device is opened
 /// for capture here.
 pub(super) async fn discover(directory: PathBuf) -> Result<Vec<GphotoDevice>, String> {
-    tauri::async_runtime::spawn_blocking(move || Api::load(&directory)?.autodetect(ptr::null_mut()))
-        .await
-        .map_err(|error| error.to_string())?
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let api = Api::load(&directory).map_err(|error| format!("loading runtime: {error}"))?;
+        api.autodetect(ptr::null_mut())
+            .map_err(|error| format!("detecting cameras: {error}"))
+    })
+    .await
+    .unwrap_or_else(|error| Err(format!("running scan worker: {error}")));
+    let message = match &result {
+        Ok(devices) => format!("[gphoto usb] scan found {} eligible camera(s)", devices.len()),
+        Err(error) => format!("[gphoto usb] scan failed while {error}"),
+    };
+    crate::om_capture::trace::note_later(message);
+    result
 }
 
 struct Object<'a> {
