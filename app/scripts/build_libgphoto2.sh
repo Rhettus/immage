@@ -103,8 +103,7 @@ PY
     make install
 )
 
-python3 -I - "$work" "$destination" "$version" "$url" <<'PY'
-import ctypes
+python3 -I - "$work" "$destination" "$version" "$url" "$root/app/scripts/check_libgphoto2.py" <<'PY'
 import os
 import platform
 from pathlib import Path
@@ -113,7 +112,7 @@ import subprocess
 import sys
 
 work, destination = map(Path, sys.argv[1:3])
-version, source_url = sys.argv[3:]
+version, source_url, check_runtime = sys.argv[3:]
 source = work / f"libgphoto2-{version}"
 prefix = work / "install"
 stage = work / "runtime"
@@ -233,27 +232,8 @@ else:
         origin = "$ORIGIN" if binary.parent == stage else "$ORIGIN/.."
         run("patchelf", "--set-rpath", origin, binary)
 
-# Exercise the app's default module lookup. No physical camera is needed.
-for name in ("CAMLIBS", "IOLIBS"):
-    os.environ.pop(name, None)
-library = ctypes.CDLL(str(stage / core))
-usb = ctypes.CDLL(str(binaries[3]))
-assert usb.gp_port_library_type() == 4, "USB module did not load"
-abilities, ports = ctypes.c_void_p(), ctypes.c_void_p()
-assert library.gp_abilities_list_new(ctypes.byref(abilities)) >= 0
-try:
-    assert library.gp_abilities_list_load(abilities, None) >= 0
-    assert library.gp_abilities_list_count(abilities) > 0, "PTP camera module did not load"
-finally:
-    library.gp_abilities_list_free(abilities)
-# Headless Linux build hosts can lack the USB device filesystem entirely.
-if mac or Path("/dev/bus/usb").is_dir():
-    assert library.gp_port_info_list_new(ctypes.byref(ports)) >= 0
-    try:
-        assert library.gp_port_info_list_load(ports) >= 0
-        assert library.gp_port_info_list_lookup_path(ports, b"usb:") >= 0, "USB port lookup failed"
-    finally:
-        library.gp_port_info_list_free(ports)
+# Check the staged runtime before publishing it.
+run(sys.executable, "-I", check_runtime, stage)
 
 (licenses / "README.txt").write_text("\n".join(notice) + "\n")
 (stage / ".immage-libgphoto2").write_text(version + "\n")
