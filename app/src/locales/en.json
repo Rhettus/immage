@@ -6426,6 +6426,7 @@
   "cull.factor.eyesCheck.detail.noFace": "Eyes not judged: no face was found",
   "cull.factor.eyesCheck.detail.small": "Eyes not judged: its main face is {numPx} px wide, under the {numMin} px needed to read the eyes",
   "cull.factor.eyesCheck.detail.turned": "Eyes not judged: its main face is turned too far from the camera (frontal {numFrontal})",
+  "cull.factor.eyesCheck.detail.tilted": "Eyes not judged: its main face is tilted too far to read the eyes",
   "cull.factor.eyesCheck.detail.unreadable": "Eyes not judged: the eye model could not read them reliably",
   "cull.factor.eyesCheck.detail.unchecked": "Eyes not checked: the Faces model or the eye model is not downloaded (Preferences > General > AI models)",
   "cull.factor.crispness.detail.subject": "The subject's crispness is {numCrisp}; subjects below {numLimit} are rejected at this setting",

@@ -1183,8 +1183,9 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
   rejected: when the main face of a photo has closed eyes, the photo is rejected
   with its own reason, shown under the **Closed eyes** chip, in a **Closed
   eyes** group of its set, or in **Closed eyes, not in a set** for a photo in no
-  set. The main face is the most frontal and largest one, and it must be 150 px
-  wide or more and look at the camera; a photo without such a face is never
+  set. The check chooses the largest, most frontal face among those at least
+  150 px wide. The face must look at the camera and be upright enough to judge.
+  A photo without such a face is never
   rejected for it. **Reject closed eyes** takes clearly closed eyes. **Reject
   closed or looking down** also takes eyes that look shut in only part of the
   reading (someone looking down at a phone, mid-blink) and a face turned a
@@ -1193,8 +1194,8 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
   the best other frame of the set with open eyes takes its place (up to twelve
   are looked at); a best frame that stays says so in its **Why** list, with how
   many other frames were checked. Every kept photo says what the check found,
-  or why it could not judge (no face, a face too small or turned away, eyes it
-  could not read). It needs the Faces model and the eye model from
+  or why it could not judge (no face, a face too small, turned or tilted, or eyes
+  it could not read). It needs the Faces model and the eye model from
   **Preferences > General > AI models** and takes about a second a photo; without
   them the run goes on without the check, and says so. The run shows an
   **Checking eyes** phase after measuring, with its own time left.

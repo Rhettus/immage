@@ -649,6 +649,7 @@ fn closed_eyes(app: &AppHandle, job: u64, measured: &[Measured], planned: &[cull
             Outcome::NoFace => EyeFinding::NoFace,
             Outcome::Small(px) => EyeFinding::Small(px),
             Outcome::Turned(fr) => EyeFinding::Turned(fr),
+            Outcome::Tilted => EyeFinding::Tilted,
             Outcome::Unreadable => EyeFinding::Unreadable,
             Outcome::Read(r) if r.closed => EyeFinding::Closed(r.worse),
             Outcome::Read(r) => EyeFinding::Open(r.worse),

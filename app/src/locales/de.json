@@ -6426,6 +6426,7 @@
   "cull.factor.eyesCheck.detail.noFace": "Augen nicht beurteilt: Es wurde kein Gesicht gefunden",
   "cull.factor.eyesCheck.detail.small": "Augen nicht beurteilt: Das Hauptgesicht ist {numPx} px breit, unter den {numMin} px, die zum Lesen der Augen nötig sind",
   "cull.factor.eyesCheck.detail.turned": "Augen nicht beurteilt: Das Hauptgesicht ist zu weit von der Kamera abgewandt (frontal {numFrontal})",
+  "cull.factor.eyesCheck.detail.tilted": "Augen nicht beurteilt: Das Hauptgesicht ist zu stark geneigt, um die Augen zu lesen",
   "cull.factor.eyesCheck.detail.unreadable": "Augen nicht beurteilt: Das Augenmodell konnte sie nicht zuverlässig lesen",
   "cull.factor.eyesCheck.detail.unchecked": "Augen nicht geprüft: Das Gesichter- oder das Augenmodell ist nicht heruntergeladen (Einstellungen > Allgemein > KI-Modelle)",
   "cull.factor.crispness.detail.subject": "Die Schärfe des Motivs beträgt {numCrisp}; Motive unter {numLimit} werden bei dieser Einstellung aussortiert",

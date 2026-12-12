@@ -6660,6 +6660,7 @@
   "cull.factor.eyesCheck.detail.open": "Os olhos do rosto principal foram verificados e estão abertos (pontuação de abertura {numScore})",
   "cull.factor.eyesCheck.detail.small": "Olhos não avaliados: o rosto principal tem {numPx} px de largura, abaixo dos {numMin} px necessários para ler os olhos",
   "cull.factor.eyesCheck.detail.turned": "Olhos não avaliados: o rosto principal está virado demais em relação à câmera (frontal {numFrontal})",
+  "cull.factor.eyesCheck.detail.tilted": "Olhos não avaliados: o rosto principal está inclinado demais para avaliar os olhos",
   "cull.factor.eyesCheck.detail.unchecked": "Olhos não verificados: o modelo Faces ou o modelo de olhos não foi baixado (Preferências > Geral > Modelos de IA)",
   "cull.factor.eyesCheck.detail.unreadable": "Olhos não avaliados: o modelo de olhos não conseguiu lê-los com segurança",
   "cull.factor.eyesCheck.label": "Olhos",

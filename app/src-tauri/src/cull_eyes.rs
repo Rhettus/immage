@@ -31,10 +31,12 @@ pub enum Sensitivity {
 pub const ANY_CROP_BELOW: f32 = 0.05;
 pub const MIN_FRONTAL_DOWN: f32 = 0.5;
 
-/// The face whose eyes count: the highest `0.8 * frontal + 0.2 * share of the frame` (faces_culling.rs's primary face).
-pub fn main_face(faces: &[det::Face]) -> Option<&det::Face> {
+/// The largest, most frontal face wide enough for a reliable eye check.
+/// Small background faces must not outrank the portrait the user would consider primary.
+pub fn main_face(faces: &[det::Face], img_w: u32) -> Option<&det::Face> {
     faces
         .iter()
+        .filter(|f| f.w * img_w as f32 >= MIN_FACE_PX)
         .max_by(|a, b| score(a).partial_cmp(&score(b)).unwrap_or(std::cmp::Ordering::Equal))
 }
 fn score(f: &det::Face) -> f32 {
@@ -81,8 +83,10 @@ pub enum Outcome {
     NoFace,
     /// the main face is this many pixels wide, under `MIN_FACE_PX`
     Small(f32),
-    /// the main face is too turned (this frontal score) or too tilted to read its eyes
+    /// the main face is too turned (this frontal score) to read its eyes
     Turned(f32),
+    /// the main face is tilted too far to read its eyes
+    Tilted,
     /// the eye model's crops disagreed too much to read an eye
     Unreadable,
     Read(EyeReading),
@@ -92,10 +96,20 @@ pub enum Outcome {
 pub fn main_face_outcome(engine: &crate::engine::Tagged, runtime: &Path, faces_root: &Path, eyes_root: &Path, img: &image::RgbImage, how: Sensitivity) -> Result<Outcome, String> {
     let (faces, _) = crate::faces_service::detect_faces(engine, runtime, faces_root, img, false)?;
     let (w, h) = (img.width(), img.height());
-    let Some(face) = main_face(&faces) else { return Ok(Outcome::NoFace) };
+    let Some(face) = main_face(&faces, w) else {
+        return Ok(if faces.is_empty() {
+            Outcome::NoFace
+        } else {
+            let px = faces.iter().map(|f| f.w * w as f32).fold(0.0_f32, f32::max);
+            Outcome::Small(px)
+        });
+    };
     if !judgeable(face, w, h, how) {
-        let px = face.w * w as f32;
-        return Ok(if px < MIN_FACE_PX { Outcome::Small(px) } else { Outcome::Turned(det::frontal_score(face)) });
+        let frontal = if how == Sensitivity::LookingDown { MIN_FRONTAL_DOWN } else { MIN_FRONTAL };
+        if det::frontal_score(face) < frontal {
+            return Ok(Outcome::Turned(det::frontal_score(face)));
+        }
+        return Ok(Outcome::Tilted);
     }
     let right = eye_crops(engine, runtime, eyes_root, img, face, true)?;
     let left = eye_crops(engine, runtime, eyes_root, img, face, false)?;
@@ -128,8 +142,28 @@ mod tests {
     #[test]
     fn the_main_face_is_the_largest_frontal_one() {
         let faces = [face(0.1, 0.1, 0.05, 0.07), face(0.4, 0.3, 0.3, 0.4), face(0.8, 0.1, 0.1, 0.12)];
-        assert_eq!(main_face(&faces).map(|f| f.w), Some(0.3));
-        assert!(main_face(&[]).is_none());
+        assert_eq!(main_face(&faces, 2000).map(|f| f.w), Some(0.3));
+        assert!(main_face(&[], 2000).is_none());
+    }
+
+    #[test]
+    fn a_tiny_frontal_background_face_cannot_outrank_the_portrait() {
+        let tiny = face(0.1, 0.1, 0.04, 0.05);
+        let mut portrait = face(0.4, 0.2, 0.2, 0.3);
+        portrait.lm[2].0 += 0.2;
+        assert!(score(&tiny) > score(&portrait), "test fixture makes the tiny face win the old ranking");
+        assert!(main_face(std::slice::from_ref(&tiny), 1024).is_none());
+        let width = portrait.w;
+        assert_eq!(main_face(&[tiny, portrait], 1024).map(|f| f.w), Some(width));
+    }
+
+    #[test]
+    fn tilted_faces_have_a_distinct_no_verdict_reason() {
+        let mut tilted = face(0.3, 0.2, 0.4, 0.5);
+        tilted.lm[1].1 += 0.3;
+        let roll = det::roll_degrees(&tilted, 2000, 1500);
+        assert!(roll > MAX_TILT && roll < 180.0 - MAX_TILT, "roll was {roll}");
+        assert!(!judgeable(&tilted, 2000, 1500, Sensitivity::Obvious));
     }
 
     #[test]
@@ -213,7 +247,7 @@ mod tests {
                     let right = eye_crops(&tagged, &runtime, &eyes_root, &pic.rgb, f, true).unwrap();
                     let left = eye_crops(&tagged, &runtime, &eyes_root, &pic.rgb, f, false).unwrap();
                     println!("detail:   face {:.0}px wide score {:.2} frontal {:.2} roll {:.0} judgeable {} main {} right {:?} left {:?} -> {:?}", f.w * w as f32, f.score, det::frontal_score(f), det::roll_degrees(f, w, h), judgeable(f, w, h, Sensitivity::Obvious),
-                        main_face(&faces).is_some_and(|m| std::ptr::eq(m, f)), right, left, decide([right.as_deref(), left.as_deref()]));
+                        main_face(&faces, w).is_some_and(|m| std::ptr::eq(m, f)), right, left, decide([right.as_deref(), left.as_deref()]));
                 }
             }
             return;
@@ -276,8 +310,8 @@ mod tests {
                 }
                 let name = p.file_name().unwrap().to_string_lossy().to_string();
                 let (faces, _) = match crate::faces_service::detect_faces(&tagged, &runtime, &faces_root, &rgb, false) { Ok(f) => f, Err(e) => panic!("{name}: {e}") };
-                let Some(face) = main_face(&faces) else { csv += &format!("{class},{name},0,,,,,,,,\n"); continue };
                 let (w, h) = (rgb.width(), rgb.height());
+                let Some(face) = main_face(&faces, w) else { csv += &format!("{class},{name},0,,,,,,,,\n"); continue };
                 let right = eye_crops(&tagged, &runtime, &eyes_root, &rgb, face, true).ok().flatten();
                 let left = eye_crops(&tagged, &runtime, &eyes_root, &rgb, face, false).ok().flatten();
                 let crops = |c: &Option<Vec<f32>>| c.as_ref().map_or(String::new(), |v| v.iter().map(|p| format!("{p:.4}")).collect::<Vec<_>>().join(" "));

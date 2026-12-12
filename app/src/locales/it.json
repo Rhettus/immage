@@ -6426,6 +6426,7 @@
   "cull.factor.eyesCheck.detail.noFace": "Occhi non valutati: nessun volto trovato",
   "cull.factor.eyesCheck.detail.small": "Occhi non valutati: il volto principale è largo {numPx} px, meno dei {numMin} px necessari per leggere gli occhi",
   "cull.factor.eyesCheck.detail.turned": "Occhi non valutati: il volto principale è troppo girato rispetto all'obiettivo (frontalità {numFrontal})",
+  "cull.factor.eyesCheck.detail.tilted": "Occhi non valutati: il volto principale è troppo inclinato per leggere gli occhi",
   "cull.factor.eyesCheck.detail.unreadable": "Occhi non valutati: il modello degli occhi non è riuscito a leggerli in modo affidabile",
   "cull.factor.eyesCheck.detail.unchecked": "Occhi non controllati: il modello dei volti o degli occhi non è scaricato (Preferenze > Generale > Modelli IA)",
   "cull.factor.crispness.detail.subject": "La nitidezza del soggetto è {numCrisp}; con questa impostazione i soggetti sotto {numLimit} vengono scartati",

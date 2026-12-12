@@ -6426,6 +6426,7 @@
   "cull.factor.eyesCheck.detail.noFace": "Yeux non jugés : aucun visage trouvé",
   "cull.factor.eyesCheck.detail.small": "Yeux non jugés : son visage principal fait {numPx} px de large, moins que les {numMin} px nécessaires pour lire les yeux",
   "cull.factor.eyesCheck.detail.turned": "Yeux non jugés : son visage principal est trop tourné par rapport à l'appareil (de face {numFrontal})",
+  "cull.factor.eyesCheck.detail.tilted": "Yeux non jugés : son visage principal est trop incliné pour lire les yeux",
   "cull.factor.eyesCheck.detail.unreadable": "Yeux non jugés : le modèle des yeux n'a pas pu les lire de façon fiable",
   "cull.factor.eyesCheck.detail.unchecked": "Yeux non contrôlés : le modèle Visages ou le modèle des yeux n'est pas téléchargé (Préférences > Général > Modèles d'IA)",
   "cull.factor.crispness.detail.subject": "La netteté du sujet est de {numCrisp} ; les sujets sous {numLimit} sont rejetés avec ce réglage",

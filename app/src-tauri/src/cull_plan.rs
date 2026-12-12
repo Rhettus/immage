@@ -246,8 +246,10 @@ pub enum EyeFinding {
     NoFace,
     /// the main face is this many pixels wide, under the least the check reads
     Small(f32),
-    /// the main face is too turned (this frontal score) or tilted to read
+    /// the main face is too turned (this frontal score) to read
     Turned(f32),
+    /// the main face is tilted too far to read
+    Tilted,
     /// the eye model's crops disagreed too much to read an eye
     Unreadable,
     /// the eyes are open; the number is the model's score for the worse eye (or crop)
@@ -672,6 +674,7 @@ pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<
                 EyeFinding::NoFace => ("noFace", "Eyes not judged: no face was found", vec![]),
                 EyeFinding::Small(px) => ("small", "Eyes not judged: its main face is too small to read the eyes", vec![("numPx", format!("{px:.0}")), ("numMin", format!("{:.0}", crate::cull_eyes::MIN_FACE_PX))]),
                 EyeFinding::Turned(fr) => ("turned", "Eyes not judged: its main face is turned too far from the camera", vec![("numFrontal", format!("{fr:.2}"))]),
+                EyeFinding::Tilted => ("tilted", "Eyes not judged: its main face is tilted too far to read the eyes", vec![]),
                 EyeFinding::Unreadable => ("unreadable", "Eyes not judged: the eye model could not read them reliably", vec![]),
                 EyeFinding::Unchecked => ("unchecked", "Eyes not checked: the Faces model or the eye model is not downloaded", vec![]),
                 EyeFinding::Closed(_) => continue,
@@ -1086,8 +1089,8 @@ mod tests {
     #[test]
     fn a_kept_photo_says_why_its_eyes_did_not_reject_it() {
         let settings = CullSettings { group_look_alikes: false, highlight_percent: 0, reject_closed_eyes: true, reject_blurry: false, ..Default::default() };
-        let inputs: Vec<Input> = (0..6).map(|n| input(&format!("/p/{n}.jpg"), features_of(&sharp_scene(320, 240, n)))).collect();
-        let eyes = [Some(EyeFinding::Open(0.91)), Some(EyeFinding::NoFace), Some(EyeFinding::Small(88.0)), Some(EyeFinding::Turned(0.41)), Some(EyeFinding::Unreadable), Some(EyeFinding::Unchecked)];
+        let inputs: Vec<Input> = (0..7).map(|n| input(&format!("/p/{n}.jpg"), features_of(&sharp_scene(320, 240, n)))).collect();
+        let eyes = [Some(EyeFinding::Open(0.91)), Some(EyeFinding::NoFace), Some(EyeFinding::Small(88.0)), Some(EyeFinding::Turned(0.41)), Some(EyeFinding::Tilted), Some(EyeFinding::Unreadable), Some(EyeFinding::Unchecked)];
         let got = plan_with_eyes(&inputs, &settings, &eyes);
         let why: Vec<(String, String)> = got.iter().map(|p| {
             assert_eq!(p.proposed, CullStatus::Keep);
@@ -1096,11 +1099,11 @@ mod tests {
             (f.variant.clone(), f.args.values().cloned().collect::<Vec<_>>().join(","))
         }).collect();
         let variants: Vec<&str> = why.iter().map(|w| w.0.as_str()).collect();
-        assert_eq!(variants, ["open", "noFace", "small", "turned", "unreadable", "unchecked"]);
+        assert_eq!(variants, ["open", "noFace", "small", "turned", "tilted", "unreadable", "unchecked"]);
         assert_eq!(why[0].1, "0.91");
         assert!(why[2].1.contains("88") && why[2].1.contains("150"), "the size it saw and the least it reads: {}", why[2].1);
         // a photo the check was not asked about says nothing about eyes, and the check off says nothing at all
-        let none = plan_with_eyes(&inputs, &settings, &[None, None, None, None, None, None]);
+        let none = plan_with_eyes(&inputs, &settings, &[None, None, None, None, None, None, None]);
         assert!(none.iter().all(|p| p.factors.iter().all(|f| !f.id.starts_with("eyes"))));
         let off = plan_with_eyes(&inputs, &CullSettings { reject_closed_eyes: false, ..settings }, &eyes);
         assert!(off.iter().all(|p| p.factors.iter().all(|f| !f.id.starts_with("eyes"))));

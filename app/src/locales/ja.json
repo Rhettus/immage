@@ -6660,6 +6660,7 @@
   "cull.factor.eyesCheck.detail.open": "主な顔の目を確認し、開いていると判定しました（開き具合 {numScore}）",
   "cull.factor.eyesCheck.detail.small": "目を判定できません：主な顔の幅は{numPx} pxで、目の判定に必要な{numMin} px未満です",
   "cull.factor.eyesCheck.detail.turned": "目を判定できません：主な顔がカメラから離れすぎています（正面度 {numFrontal}）",
+  "cull.factor.eyesCheck.detail.tilted": "目を判定できません：主な顔が傾きすぎていて目を読み取れません",
   "cull.factor.eyesCheck.detail.unchecked": "目は確認されていません：顔モデルまたは目モデルがダウンロードされていません（環境設定 > 一般 > AIモデル）",
   "cull.factor.eyesCheck.detail.unreadable": "目を判定できません：目モデルが信頼できる判定をできませんでした",
   "cull.factor.eyesCheck.label": "目",

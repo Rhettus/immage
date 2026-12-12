@@ -6426,6 +6426,7 @@
   "cull.factor.eyesCheck.detail.noFace": "Ojos sin juzgar: no se encontró ningún rostro",
   "cull.factor.eyesCheck.detail.small": "Ojos sin juzgar: su rostro principal mide {numPx} px de ancho, menos de los {numMin} px necesarios para leer los ojos",
   "cull.factor.eyesCheck.detail.turned": "Ojos sin juzgar: su rostro principal está demasiado girado respecto a la cámara (de frente {numFrontal})",
+  "cull.factor.eyesCheck.detail.tilted": "Ojos sin juzgar: su rostro principal está demasiado inclinado para leer los ojos",
   "cull.factor.eyesCheck.detail.unreadable": "Ojos sin juzgar: el modelo de los ojos no pudo leerlos de forma fiable",
   "cull.factor.eyesCheck.detail.unchecked": "Ojos sin comprobar: el modelo de Caras o el de los ojos no está descargado (Preferencias > General > Modelos de IA)",
   "cull.factor.crispness.detail.subject": "La nitidez del sujeto es {numCrisp}; los sujetos por debajo de {numLimit} se rechazan con este ajuste",
