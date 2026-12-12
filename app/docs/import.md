@@ -1,134 +1,122 @@
 # Import
 
-The importer copies photos from a card, camera or folder into your library,
-verifies every copy, and marks the photos you already have, on disk or in
-Immich. When it is done, the new photos open in Immage.
+Copy photos from a card, camera, or folder into your library. Immage checks each
+copy, marks files already in your library or Immich, and opens the new photos
+when the import finishes. The source is never changed, and existing files are
+never overwritten.
 
-**If you've used another editor:** it is an import dialog that copies.
-The source is never written to, nothing is ever overwritten, and every copy
-is checked byte for byte before it counts.
+Open **Import** on the rail or press **Shift+Command+I**. Import fills the
+window. Select **×** to return to editing. Open Import again, or trigger the
+shortcut while it is open, to refresh the current source.
 
-Open it with **Import** at the top of the rail, or ⇧⌘I (triggering **Import**
-while it is already open refreshes the active card or folder). It fills the
-window; the **×** close button goes back to editing. Reopening Import refreshes
-the current card or folder so newly added photos and thumbnails appear.
-
-![The importer with a card selected and duplicates grayed out](images/import-grid.png)
 <!-- screenshot: Import with an SD card source, some tiles "In library", destination template visible -->
 
 ## 1. Choose a source
 
-- Click a card to import its DCIM folder, or click one folder in its tree.
-  Cards open with their folder tree expanded (such as `DCIM` and `100OMSYS`),
-  and Import starts on the first card's `DCIM` folder automatically so your
-  photos appear right away; **▸** opens or closes a folder.
-- On Linux, connect and turn on a supported USB camera. Immage mounts
-  GVfs/gPhoto2 cameras automatically and shows both GVfs/gPhoto2 cameras and
-  USB mass-storage cameras (such as Panasonic Lumix) with their readable camera
-  name and a camera icon instead of a raw device path like `/dev/sdb1`, complete
-  with card space (used/total) when reported. Select the camera to browse its
-  photos, or click **▸** to browse individual folders.
-- **Choose folder…** imports from any accessible folder.
-- **Include subfolders** (on by default), **Skip _Rejected folders** and
-  **Include videos** narrow what is shown. If you cull in FastRawViewer first,
-  pick its `_Selected` folder.
+1. Select a card to browse its **DCIM** folder, or choose a folder in its tree.
+   Immage opens the first card's DCIM folder automatically. Select **▸** to
+   expand or fold a folder.
+2. To use another folder, select **Choose folder…**.
+3. On Linux, connect and turn on a supported USB camera. Select its name in the
+   source list. Immage shows supported GVfs/gPhoto2 cameras and USB storage
+   cameras, such as Panasonic Lumix, by camera name. Card space appears when
+   the camera reports it.
+4. Set the source options:
 
-When **Include videos** is on, the importer copies videos into the destination
-folder. Play and cull the copied clips in the Library grid after import.
+| Option | What it includes |
+| --- | --- |
+| **Include subfolders** | Photos in folders below the selected folder. On by default. |
+| **Skip _Rejected folders** | Skips folders named `_Rejected`. Useful with FastRawViewer's `_Selected` folder. |
+| **Include videos** | Copies videos too. Play and cull them in the Library after import. |
 
-The grid fills as the card is checked. For photo thumbnails, the importer
-looks for a camera preview near the start of the file and reads farther
-only when needed. A JPEG without a usable embedded preview is decoded
-from the original image. A raw and its JPEG show as one tile.
+The grid fills as Immage checks the source. Camera previews are used for photo
+tiles where possible. A JPEG without a usable preview is read from the image.
+A RAW and its JPEG appear as one tile.
 
 ## 2. Choose what to import
 
-A checked photo will be imported. New photos are checked for you. Photos
-already in your library are grayed out and marked **In library**; with
-Immich set up, ones already on the server are marked **In Immich**.
+New photos are checked automatically. Existing photos are dimmed and labeled
+**In library**. With Immich configured, photos found there are labeled
+**In Immich**.
 
-- Click a photo's checkbox to check or uncheck it. **Check all** and
-  **Uncheck all** change every photo shown.
-- Clicking a photo highlights it; ⇧-click highlights a range and ⌘-click
-  adds or removes one. Checking or unchecking any highlighted photo, or
-  pressing Space, does the same to the whole group.
-- ⌘A highlights every photo shown; ⌘D, Esc or a click on empty space
-  clears the highlight.
-- To skip photos you imported another way, highlight them and right-click a
-  highlighted tile, then choose **Mark as imported**. Marked photos are
-  unchecked and appear under **Duplicates** on later scans. Immage records
-  lightweight file metadata (file name, size, capture metadata, and
-  modification time) locally without reading or hashing full files over USB,
-  so marking large batches finishes immediately without timing out or
-  re-reading files. Existing hash-based marks continue to work. Choose
-  **Clear imported mark** to restore normal duplicate checking. A mark applies
-  to both files in a RAW+JPEG pair.
-- Filter to **All**, **New** or **Duplicates**, or hide duplicates.
-- Sort by capture time, file name or folder.
+- Select a checkbox to include or skip a photo. **Check all** and **Uncheck
+  all** apply to every photo shown.
+- Select a tile to highlight it. Shift-click highlights a range; Command-click
+  adds or removes one photo. Checking a highlighted photo, or pressing Space,
+  changes the whole highlighted group.
+- Press **Command+A** to highlight all shown photos. Press **Command+D**,
+  **Escape**, or select empty space to clear the highlight.
+- To skip photos imported by another program, highlight them, right-click a
+  highlighted tile, and choose **Mark as imported**. Immage remembers the mark
+  for both files in a RAW+JPEG pair. Choose **Clear imported mark** to restore
+  duplicate checking. Marked photos appear under **Duplicates** on later scans.
+- Choose **All**, **New**, or **Duplicates**, or hide duplicates. Sort by
+  capture time, file name, or folder.
 
-## 3. Choose where they go
+An imported mark stores file name, size, capture details, and modification
+time. It does not read or hash the full file. Existing hash-based marks remain
+valid.
 
-- **Destination**: your library's top folder. Choose **Browse…** in the list to
-  pick it; the list keeps the last 16 destinations you chose.
-  The importer reads only from cards, drives and folders you chose, and
-  writes only into a destination you chose.
-  On macOS, you can browse to a writable NAS share mounted in Finder and
-  import directly to it.
-- The folder template sorts photos into dated folders. The default makes
-  `2026/October`. Tokens include `{YYYY}`, `{MMMM}`, `{MM}`, `{DD}`,
-  `{make}`, `{camera}`, `{lens}`, `{focal_length}`, `{aperture}`, `{speed}`,
-  and `{original}`; a `/` makes a subfolder.
-- A file name template can rename the files. A RAW and its JPEG get the
-  same name. Type `{` in either template field to see tokens along with a
-  short description beside each suggestion (including format examples for
-  `{datecaptured}` and `{timecaptured}`). Keep typing to filter the
-  suggestions, use the arrow keys to move through them, and press Enter or Tab
-  to insert one.
-- You can use the Export names `{filename}`, `{year}`, `{month}`, `{day}`,
-  `{datecaptured}`, `{timecaptured}`, EXIF tokens (`{lens}`, `{focal_length}`,
-  `{aperture}`, `{speed}`), and trailing-digit tokens `{999}` and `{9999}`
-  (which keep the last 3 or 4 digits from the original filename, e.g.,
-  `IMG_1234.CR2` gives `1234` or `234`, so `{datecaptured:YYMMDD}_{9999}`
-  produces `261205_1234`). All of these appear in `{` autocomplete. The
-  capture date defaults to `YYYY-MM-DD` and the capture time to `HHmmss`. Set
-  a format inside a token with a pattern like `{datecaptured:YYYYMMDD}`. For
-  numbering, `{seq}` starts at `0001` for each batch in capture order, while
-  `{counter}` keeps a continuous sequence across imports from `0001` to `9999`
-  before wrapping back to `0001`.
-- **Paranoid verification** (on by default) reads the card a second time
-  to check it.
+<a id="3-choose-where-they-go"></a>
+## 3. Choose where the photos go
 
-Dates come from when the photo was taken. If two files would get the same
-name, the second gets `_1`, and so on.
+Set **Destination** to the top folder of your library. Choose **Browse…** to
+select a folder; Immage remembers your 16 most recent destinations. On macOS,
+you can choose a writable NAS share mounted in Finder. Immage reads only from
+the sources you select and writes only to the destination you choose.
 
-## 4. Import
+Use the folder template to sort photos into subfolders. The default creates
+folders by year and month, such as `2026/October`. A slash starts a new folder.
+Available folder tokens include `{YYYY}`, `{MMMM}`, `{MM}`, `{DD}`, `{make}`,
+`{camera}`, `{lens}`, `{focal_length}`, `{aperture}`, `{speed}`, and
+`{original}`.
 
-Each file is copied, flushed to disk, read back and checked against the
-card. A copy that fails is tried again. At the end, a summary shows how
-many were **Imported**, **Already there**, **Skipped** and **Failed**.
+Use the file name template to rename imported files. RAW+JPEG pairs get the
+same name. Type `{` in a template field to find tokens; keep typing to filter
+the list, then use the arrow keys and press Enter or Tab to insert a token.
 
-Click **Show in Immage** to close the importer and open the first new
-photo, in its folder. The destination joins your **Folders** list.
+| Token | Result |
+| --- | --- |
+| `{filename}`, `{year}`, `{month}`, `{day}` | Original name or capture date parts. |
+| `{datecaptured}`, `{timecaptured}` | Capture date and time. Defaults are `YYYY-MM-DD` and `HHmmss`; add a format, such as `{datecaptured:YYYYMMDD}`. |
+| `{lens}`, `{focal_length}`, `{aperture}`, `{speed}` | Exposure details from the photo. |
+| `{999}`, `{9999}` | Last three or four digits of the original name. For `IMG_1234.CR2`, `{9999}` gives `1234`. |
+| `{seq}` | Starts at `0001` for each import batch, in capture order. |
+| `{counter}` | Continues across imports from `0001` to `9999`, then starts again at `0001`. |
+
+If two files would have the same name, Immage adds `_1`, then `_2`, and so
+on. Dates come from when the photo was taken.
+
+**Paranoid verification** is on by default. It reads the card a second time
+to check the copy.
+
+<a id="4-import"></a>
+## 4. Import the photos
+
+Select **Import**. Immage copies each file, flushes it to disk, reads it back,
+and checks it against the source. A failed copy is retried. The summary shows
+the number of photos **Imported**, **Already there**, **Skipped**, and
+**Failed**.
+
+Select **Show in Immage** to close Import and open the first new photo. The
+destination is added to **Folders**.
 
 ## Duplicates
 
-Automatic local duplicate detection confirms an exact content match.
-The importer looks up names and sizes in its local catalog. On larger
-cards it groups ready photos into batches. On cards with 20 photos or
-fewer it checks each photo as soon as it is ready. Capture time can
-narrow down matches, and a file hash confirms duplicates. It reuses library hashes while the recorded file size and
-modification time still match.
+Immage checks local duplicates by exact file contents. It first compares file
+names and sizes, then uses capture time to narrow possible matches. A file
+hash confirms a duplicate. Saved library hashes are reused while file size and
+modification time still match. Immage checks smaller cards photo by photo and
+groups ready photos on larger cards.
 
-Turn on **Use Immich** in **Preferences › Immich** to also look up photos
-on the server by file name, size and capture time. With the switch off,
-card scans use only the local library. An Immich problem never stops an
-import. See [Immich](immich.md) for setup.
+To also check Immich, turn on **Use Immich** in **Preferences → Immich**.
+Immage looks up the file name, size, and capture time. An Immich problem does
+not stop the import. See [Immich](immich.md) to set up the connection.
 
-## Notes
+<a id="notes"></a>
+## Import history
 
-- The importer keeps its own record of what it has imported, apart from
-  the standalone Immporter app if you have that too.
-  Updating Immage preserves this import history; you do not need to import
-  your photos again after an update.
-- Its Immich settings are the same ones as in **Preferences › Immich**, so
-  the same rules for the API key apply (see [Immich](immich.md)).
+Immage keeps its import history separately from the standalone Immporter app.
+Updating Immage preserves that history, so you do not need to import the same
+photos again. Import uses the Immich settings in **Preferences → Immich** and
+the same API key.

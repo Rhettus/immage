@@ -37,6 +37,71 @@ as part of the same change. Describe the final behavior, settings and
 interactions for users, and revise outdated related guides and the project README.
 Documentation updates are required alongside the release notes.
 
+## Write the user guide for photographers
+
+Use [Diátaxis](https://diataxis.fr/) as a writing model. Give each page or
+section one job. Keep the guide navigation familiar to photographers, with
+Getting started, Library, Editing, Sharing, and Reference.
+
+- **Getting started** teaches one complete first edit. Start with a photo,
+  make a visible change, and export a copy. Give the reader one path to follow.
+- **How-to guides** start with a photographic result, such as **Straighten a
+  horizon**. Put the common path first. Add an alternate path where the choice
+  matters, such as straightening a horizon by hand when Auto follows a ridge.
+- **Reference** answers lookup questions. Use short lists or small tables for
+  options, defaults, shortcuts, and supported formats. Link to the relevant
+  entry from the task.
+- **Explanation** helps photographers make a choice, such as when to use a
+  virtual copy. Give it a named section or page that tasks can link to.
+
+### How-to writing rules
+
+- Open with the outcome in one sentence. Mention a prerequisite only when
+  readers need it to begin, such as connecting a camera or selecting photos.
+- Use a numbered list for a sequence. Start each step with an action, use
+  **bold** for exact Immage labels, and describe controls by what readers can
+  see. Name the control before giving an optional shortcut. State what the
+  reader should see after a key step or when the task is complete.
+- Assume readers know photography. Use terms like RAW, shadows, and aspect
+  ratio. Explain Immage-specific terms in plain language where they first
+  matter. Describe defaults, limits, and file changes when they affect the
+  reader's choices. Keep implementation details in `app/docs/dev/`.
+- Write for translation. Use short sentences, common words, and direct
+  verbs. Give each sentence one main idea. Use the same term for the same
+  tool or action throughout the guide. Repeat the name of a control or photo
+  when a pronoun could be unclear. Avoid idioms, slang, and wordplay.
+- Use a current Immage screenshot when control placement is hard to describe,
+  or a before/after pair when the result is easier to see. Crop to the relevant
+  area and write alt text that identifies what to look for. Keep the steps
+  usable without the image.
+- Move long option lists, uncommon cases, and detailed explanations to their
+  own sections. Keep prerequisites and consequences at the step they affect.
+  If a longer page covers several tasks, give each a findable task heading.
+
+### Worked example
+
+This is a how-to section for the existing Crop page. A standalone task uses
+the same structure with a level-one heading.
+
+> ## Straighten a horizon
+>
+> Level a tilted horizon by drawing a line along it.
+>
+> 1. Open your photo and select **Crop** in the tool rail.
+> 2. Click the ruler button in the **Crop** panel. Drag along the horizon
+>    and release. The photo rotates to make that line level.
+> 3. Check the edges of the crop and select **Done** to apply the frame.
+
+### Apply the format as pages change
+
+Start with one common task on an existing page. Move useful details into
+reference or explanation as you edit. Keep existing page URLs and linked
+section anchors working. When adding a page, update the **Contents** list in
+`app/docs/README.md`, which also drives the website sidebar. Check the text
+against the current UI, then verify the links, headings, and image paths.
+
+## Developer documentation
+
 Developer documentation in `app/docs/dev/` is updated in the same change too:
 
 - A new source file gets its line in `code-map.md` and its entry in

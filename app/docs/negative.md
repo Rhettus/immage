@@ -23,42 +23,31 @@ session.
 
 ### Reuse a reference conversion across a roll
 
-Start or resume a named tethered shooting session for the roll with **Film
-scanning** turned on. Take a shot with some unexposed film border and choose
-**Set as reference** in capture review to open it in the **Film scan** card.
-Convert the photo and complete its setup: pick the **Film Border** and **Photo
-Area**, crop the frame to the picture in **Crop & Straighten**, and dial in any
-settings you want (profiles, film type, Film Base, Color, Tone, Adjust, and Fine
-Color).
+Use one converted frame to set the crop and color for later tethered shots.
 
-In the **Film scan** card, select **Use as reference**. Until the open shot is
-converted with a picked film border, a picked photo area, and a crop smaller than
-the full frame, **Use as reference** stays disabled and the card lists what is
-still missing. When you select **Use as reference**, Immage saves the reference
-conversion and crop with the session.
+1. Start or resume a named tethered session and turn on **Film scanning**.
+   Keep camera exposure, white balance and light consistent across the roll.
+2. Capture a frame with unexposed film border. In capture review, select
+   **Set as reference** to open it in **Film scan**.
+3. Pick the **Film Border** and **Photo Area**, crop to the picture in
+   **Crop & Straighten**, then adjust profiles, Film Base, Color, Tone, Adjust
+   and Fine Color as needed.
+4. Select **Use as reference**. The button stays disabled until the border,
+   photo area and a crop smaller than the full frame are set; the card lists
+   what is missing.
+5. Advance the film and capture the next frame. Immage applies the reference
+   settings to new USB or Wi-Fi shots and saves an editable conversion on each
+   RAW.
 
-Immage automatically converts every later tethered shot in that session (over
-USB or Wi-Fi) with the reference frame's exact settings and saves the conversion
-as an editable edit on the RAW. If a crop guide is set in live view, Immage
-uses that guide as the shot's crop; otherwise it uses the reference frame's
-crop. Clear the live-view crop guide if you want shots to use the reference
-crop. Each frame keeps its own editable conversion.
-
-The **Session** card shows the current reference frame with **Open reference**
-to reopen it and **Clear reference** (which asks to confirm) to stop converting
-new shots until you set another reference; shots already converted keep their
-edits. For an earlier capture in the session (or to reapply an updated
-reference), open it in Negative or the **Film scan** card and select **Apply
-roll calibration**. Calibrations saved before reference frames were added still
-work with **Apply roll calibration** on demand, but do not automatically
-convert new shots; replace an older calibration by setting a new reference
-frame.
-
-Keep the camera exposure, white balance, and light source consistent across the
-roll. If the setup or look changes, adjust any converted frame with a picked
-border, photo area, and crop and select **Use as reference** again. Setting a
-new reference leaves earlier conversions as you edited them. For a roll that is
-already scanned as ordinary files, see
+When a live-view crop guide is set, new shots use that crop. Clear the guide to
+use the reference frame's crop. The **Session** card shows the reference, with
+**Open reference** to reopen and adjust it, and **Clear reference** (which asks
+you to confirm) to stop automatic conversion. Clearing it does not change
+shots already converted. Replacing the reference also leaves earlier shots as
+you edited them. Use **Apply roll calibration** to apply the current reference
+to an earlier shot. Older
+saved calibrations still work on demand but do not automatically convert new
+shots. For rolls already scanned as files, see
 [Converting a color negative roll](#converting-a-color-negative-roll).
 
 ## Before you start
@@ -185,28 +174,18 @@ that is already on a profile the menu would hide still shows it, so opening
 a photo never changes its profile. **Advanced** editing mode's Input color
 profile card still lists every profile.
 
-Until you choose a profile in a menu, a conversion sets **linear Rec2020 RGB**
-as Working Profile, and for camera raw scans as Input Profile too: there a
-camera matrix leaves color film with a green or magenta cast that Temp and
-Tint cannot fully correct. A JPEG or TIFF scan keeps its own input profile.
-Immage remembers the last profile you chose in each menu. When Pick Film
-Border converts a photo whose profile is still its default, that profile is
-set first, as part of the same undo step, so a roll scanned with one setup
-needs its profiles chosen only once. A photo with a profile already set
-keeps it, as does any photo you only open or view in Negative. Calibrate roll
-gives every frame the open photo's two profiles, whatever they had. Choosing
-**Default for Photo** is remembered too, and stops the earlier choice being
-applied. A remembered profile that is no longer installed, or that the menu does
-not list, is skipped.
+Until you choose profiles, conversion uses **linear Rec2020 RGB** as the
+Working Profile and, for camera RAW scans, as the Input Profile. A JPEG or
+TIFF scan keeps its input profile. Immage remembers your last choices and
+applies them when converting a photo whose profiles are still at their
+defaults. **Default for Photo** is remembered too. A photo you only view in
+Negative keeps its profiles, and unavailable remembered profiles are skipped.
+**Calibrate roll** applies the open photo's profiles to every selected frame.
 
-Linear Rec2020 in both menus is the default because, on camera raw scans of
-Mission color negatives, it gave the most natural color of every combination
-tried, while the sRGB, Adobe RGB, Rec709 and Display P3 working profiles
-crushed shadows. Users in the
-[Input color profile to use for negatives discussion](https://discuss.pixls.us/t/input-color-profile-to-use-for-negatives/20271)
-and its [comparison thread](https://discuss.pixls.us/t/negatives-and-color-profiles/20293)
-found the same with some scanning lights, while others preferred a camera
-matrix: choose one in the Input Profile menu, and Immage uses it from then on.
+Linear Rec2020 is a useful starting point for camera scans. Curved working
+spaces such as sRGB, Adobe RGB, Rec709 and Display P3 can crush negative
+shadows. Some scanning setups may work better with a camera matrix. Choose a
+profile pair that suits your scan.
 
 There is no single profile pair that suits every scanning setup. Changing
 either profile changes the RGB values measured by the film pickers: pick

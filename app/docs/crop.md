@@ -14,10 +14,28 @@ shows, with the crop on top.
 
 ## Cropping
 
-Drag a corner or edge to resize the crop, or drag inside it to move it. You can
-zoom in while cropping (scroll wheel, pinch, `+`/`-`, Navigator or the zoom bar)
-and pan by holding Space and dragging (or dragging with the middle mouse button)
-to place edges precisely.
+### Frame the photo
+
+1. Drag a corner or edge to resize the crop. Drag inside the frame to move it.
+2. Choose an **Aspect** if you need a fixed print or screen ratio. Choose
+   **Free** to frame without a fixed ratio.
+3. Check the **Cropped** dimensions in the panel, then select **Done**.
+
+Zoom in with the scroll wheel, pinch, `+`/`-`, Navigator or zoom bar. Hold
+Space and drag (or use the middle mouse button) to pan while you place the
+frame.
+
+### Straighten a horizon
+
+Level a tilted horizon by drawing a line along it.
+
+1. Select the ruler button in the **Crop** panel.
+2. Drag along the horizon and release. The signed angle beside the line shows
+   the rotation that will be applied.
+3. Check the crop edges and select **Done**.
+
+If Auto follows a ridge instead of the horizon, draw the line by hand. You can
+also hold ⇧ and drag without selecting the ruler, or adjust **Rotate** directly.
 
 The Crop panel shows both the **Cropped** pixel dimensions (updated as you
 adjust the rectangle) and the **Original** uncropped dimensions. It also holds

@@ -85,6 +85,18 @@ mode.
 
 ## Basic
 
+### Make a first tonal adjustment
+
+1. Open **Adjustments** and expand **Basic**.
+2. Select **Auto** in **Tone** for a starting exposure and tonal range.
+3. Refine **Exposure**, **Highlights**, **Shadows**, **Whites** or **Blacks**
+   while watching the photo. Double-click a slider to reset it.
+4. Set **Treatment** to **B&W** for a monochrome edit, or adjust **Presence**
+   for color, texture and local contrast.
+
+Use the sections below to look up what each control changes and where a tool
+offers an alternate curve or module.
+
 **Profile**: the color look a raw starts with. The first group is AgX's
 own looks, which change how colors brighten toward white and the shape of
 the tone curve: **AgX Default**, **Unmodified Primaries**, **Blender**,
@@ -372,44 +384,28 @@ picks diffuse or sharpen, and each shows its own sliders:
 
 #### AI Denoise
 
-Click **Denoise…**, pick an **Amount** (1-100) and click **Denoise**.
-The dialog previews a piece of the photo at 1:1, starting where you are
-zoomed in. Amount changes it at once. Hold the preview to see it without
-AI Denoise, and drag on the small photo beside it to preview another
-part, which takes a moment.
-Immage writes a new DNG beside the raw, named `<name>_raw-denoise.dng`.
-This takes up to a minute, and the model downloads on first use. It runs
-in the background: you go on editing, this photo or another, while the
-bottom left of the photo shows it under way. Your editing comes first, so
-it takes longer while you work. When it's done, **Open**
-there opens the DNG. The DNG starts with the raw's edit as it was when
-you clicked Denoise, and the first time it opens, Profiled Denoise's
-Luminance and Color go to 0, since the AI took the noise out. It is a
-photo of its own and sits after the raw in the folder; the raw itself
-isn't changed. AI Denoise works on RAWs in a folder on this computer.
-That includes photos opened from Find results and Immich photos
-that open from a mapped external library, whose DNG lands in the library's
-folder, where Immich finds it at its next library scan. An Immich photo
-that was downloaded has no folder to write to, so AI Denoise is not offered
-for it; map the library or download the photo to a folder first.
-To denoise several photos, select them in the Library grid, right-click a
-selected photo and choose **AI Denoise…**. The dialog previews the clicked
-RAW or another eligible RAW in the selection and shows how many photos will
-run. Choose one **Amount** for the selection. Immage processes the RAWs one
-at a time in the background and reports progress and any failures in the
-activity area. Each DNG keeps the edits from its own source photo.
+Choose **Denoise…**, set **Amount** (1–100), and select **Denoise**. The
+dialog previews a 1:1 crop; hold the preview to compare the original, or drag
+the small photo to choose another area. The model downloads on first use.
 
-To try another Amount, run it again on the raw; the next DNG is
-`<name>_raw-denoise_1.dng`.
+Immage creates `<name>_raw-denoise.dng` beside the RAW and runs the job in the
+background. You can keep editing; progress appears at the lower left. Select
+**Open** when it finishes. The new photo uses the RAW's edit from when you
+started, with Profiled Denoise Luminance and Color set to 0. The RAW is not
+changed. Run it again on the RAW to create `<name>_raw-denoise_1.dng`.
 
-The DNG retains its format identification, color calibration, sensor layout
-and the camera's orientation when the source EXIF and denoise marker are added,
-so it opens upright in darktable and other photo applications.
-Its raw data is compressed without loss, so the DNG is usually about the
-size of the raw or smaller. For Fujifilm X-Trans and other sensors without
-a Bayer pattern, the DNG holds the demosaiced photo and is larger than the
-raw.
-Run AI Denoise again to replace an older result that cannot open.
+To denoise a selection, select RAWs in the Library grid, right-click and
+choose **AI Denoise…**. Set one Amount for the selection. Immage processes
+photos one at a time and reports progress and failures; each DNG keeps its
+source photo's edits.
+
+AI Denoise needs a RAW in a local folder. It works with photos in mapped
+Immich libraries, but not downloaded Immich photos without a folder. Map the
+library or download the photo first. The DNG retains raw identification,
+color calibration, sensor layout and camera orientation. Its data is stored
+without loss; X-Trans and other non-Bayer DNGs contain a demosaiced image and
+are larger than the source RAW. Run Denoise again to replace an older result
+that cannot open.
 
 **Profiled Denoise** (darktable's profiled denoise)
 

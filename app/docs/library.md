@@ -1,17 +1,16 @@
 # Library
 
-Immage has no catalog. You add folders, browse them in the filmstrip or the
-grid, and rate, label and keyword photos there. Everything you set is
-written to the photo's XMP sidecar, so it travels with the photo and
-darktable sees it too.
+Browse folders in the grid or filmstrip, then rate, label, keyword, edit, and
+organize photos. Immage does not copy files when you add a folder. Ratings,
+labels, and keywords are saved in XMP sidecars beside writable photos.
 
-**If you've used another editor:** think of it as a folders panel without
-the import step. Adding a folder never copies or moves anything. Collections
-don't exist; [Immich](immich.md) can do that job, and
-[saved filters](#saved-filters) in Find remember a search and its filters, so
-a folder's "smart collection" is one click away.
+Start with [Folders](#folders) to add a location, [Find](#find) to search, or
+[Moving and copying photos](#moving-and-copying-photos) to organize files.
+[Saved filters](#saved-filters) remember a search and its filters. For online
+collections and remote search, connect [Immich](immich.md).
 
-## Videos
+<a id="videos"></a>
+## Work with videos
 
 The Library grid lists supported photos and videos. Supported video extensions
 are MOV, MP4, M4V, MTS, M2TS, AVI, WebM and MKV. Playback depends on the codecs
@@ -37,341 +36,122 @@ On mounted, writable folders, Immage saves these marks in
 `<filename>.<ext>.xmp` beside the video. For Immich-only results or folders that
 cannot be written, marks are kept in Immage's local catalog instead.
 
-## Folders
+<a id="folders"></a>
+## Add and browse folders
 
-Open the **Folders** card in the **Library** panel.
+Add a folder to the **Folders** card with **+ Add folder…**, or drag it from
+Finder or Explorer into Immage. Select a folder to open it; use its arrow to
+show or hide subfolders. **Include subfolders** is off by default. Use the
+refresh button after adding files outside Immage.
 
-- **+ Add folder…** adds a folder to the list and opens it in Grid view.
-  Dragging a folder from Finder or Explorer onto Immage's window does the
-  same.
-- Click a folder in the tree to open it. The arrow beside it shows its
-  subfolders.
-- Right-click a folder for **New Folder…**, **Show in Finder** (Explorer
-  on Windows, the file manager on Linux) and **Remove from List**.
-  **New Folder…** opens the folder and adds a row at the top of its
-  subfolders with the name selected: type a name and press Enter, or press
-  Esc to cancel. The folder is made on disk, and an existing name is
-  refused. You can then drag photos onto it.
-- Hover a folder and click **×** to take it off the list, whether it is
-  one you added or a subfolder inside one. A subfolder taken off the list
-  is left out of **Include subfolders** too. Its files stay where they
-  are; adding or dragging the folder in again brings it back.
-- **Include subfolders** shows the photos in a folder's subfolders too.
-  It is off unless you
-  turn it on. Even a folder with hundreds of thousands of photos stays
-  responsive while it is read: the first photos show at once, and the rest
-  join the grid every second or two until the read finishes.
-- The refresh button reads the folders, and the open folder's photos,
-  again: use it after adding files from outside Immage.
-- The **×** beside a top-level folder takes it off the list. Nothing is
-  deleted.
-- When the open photo is in a folder you aren't browsing, that folder is
-  marked with a dot.
-- When your folders are on more than one drive, each drive is a heading
-  over its folders, so two folders with the same name (a 2026 on your
-  computer and a 2026 on a NAS) are told apart. A network share shows a
-  network icon and its server's name, or its address when the share was
-  connected by address; double-click the name or address to give it a
-  name of your own, and clear it to go back. Click a heading to fold it. A
-  folder on a share that isn't connected stays under its share, dimmed.
-  Hover over a drive heading and click **×**, then choose **Remove from list**
-  in the confirmation to remove all its listed folders at once. This also works when the heading is folded or the
-  drive is offline. Photos and sidecars stay on the drive. Add a folder again
-  to bring it back to the list.
-  A folder inside the local folder set up for Immich or Immage Accelerator is always
-  treated as a network share. If that share isn't mounted, its drive heading
-  gets a red dot and its folders can't be opened or browsed, and nothing in
-  them is changed. The dot turns green and the folders are read again once the
-  share is mounted. With Immage Accelerator and Immage Accelerator on, the folders
-  instead list their photos from Immage's local copy of the Immage Accelerator catalog.
-  Photos on the disconnected share show a small red dot. Enable **Sync
-  thumbnails for offline browsing** in Immage Accelerator preferences to see
-  previously synced previews in these folders. Mount the share to open the
-  originals. See [Offline thumbnail browsing](immage-accelerator.md#offline-thumbnail-browsing).
-- A folder on a slow share fills in gradually. Opening another folder, or a
-  photo from your own drive, doesn't wait for it: the share's reading stops
-  after the file it is on. Photos you opened before appear straight away from
-  Immage's saved copy; the share's files are checked for changes side by side
-  for at most a few seconds, and a file that hasn't answered by then keeps its
-  saved copy until you next open the folder. A folder whose listing doesn't come
-  back within 10 seconds is reported as not answering. While a photo on a slow
-  share is being read, the rest of Immage stays responsive: you can open
-  other folders, and photos from your own drive, and keep editing. The photos
-  you open or scroll to are read first. When a photo Immage has to read in
-  first, such as one from a Immage Accelerator catalog or a search result, takes 5
-  seconds or more on a network share, work you aren't waiting on (Smart
-  search, and thumbnails off screen) leaves that share for a minute, or until
-  a read is quick again; those thumbnails load when you scroll to them.
-- A drive or share that stops answering mid-folder doesn't freeze Immage. A
-  file that doesn't answer within 5 seconds is skipped, and so is the rest of
-  that drive until the stuck file answers or the drive is unplugged, so photos
-  and thumbnails on your other drives still load. Its photos keep their
-  placeholders and are asked for again when you scroll to them or reopen the
-  folder. On your computer's own disk only that file's
-  folder is skipped, for 30 seconds. Open the folder again once the drive is
-  back to read the skipped files.
-- Editing comes first. While you zoom or adjust an open photo, the folder's
-  reading and thumbnails slow down and catch up when you pause.
+Right-click a folder for **New Folder…**, **Show in Finder** (Explorer on
+Windows, the file manager on Linux), or **Remove from List**. New folders are
+created on disk. Hover a folder and select **×** to remove it from the list;
+files remain on disk. Removing a subfolder also excludes it from
+**Include subfolders**. Remove all listed folders on a drive by selecting **×**
+on its heading and confirming. You can rename a network share's heading by
+double-clicking its name or address.
 
-Folders you import into join the list by themselves. The list, the open
-folder and the last photo are remembered when you quit.
-On startup, the grid appears while the folder is read. If you left a photo
-open, Immage switches to it when its first preview is ready. If the photo is
-missing or cannot load, the grid stays available so you can choose another.
-If the last folder is unavailable, Immage tries your other recent folders.
+Drive headings distinguish folders with the same name. Offline folders stay
+listed and dimmed. Folders mapped to Immich or Immage Accelerator count as
+network shares. Without Accelerator, a disconnected share cannot be browsed.
+With Accelerator on, indexed photos can still appear from the local catalog;
+offline thumbnails are available only when synced. Mount the share to open the
+originals. See [offline browsing](immage-accelerator.md#offline-thumbnail-browsing).
+
+Folder reads on a slow or unavailable share can take longer, but other folders,
+local photos, and editing remain available. Immage prioritizes photos you open
+or scroll to. A share that stops responding may leave placeholders until you
+reopen the folder or scroll to a photo again. Editing takes priority over
+background folder reads and thumbnails.
+
+Imported folders join the list automatically. Immage remembers the folder and
+last photo between launches. If the last folder is unavailable, it opens a
+recent folder instead. The grid remains usable if the last photo is missing.
 
 ![The Folders card with one folder added and Include subfolders off](images/library-folders.png)
 <!-- screenshot: Library panel, Folders card open, Include subfolders off, one folder added -->
 
 ### Experimental tethering
 
-Tethering has its own guide: see [Tethering](tethering.md) for camera pairing,
-live view, capture review, shooting sessions, film scanning, and folder watch.
+See [Tethering](tethering.md) for camera pairing, live view, capture review,
+shooting sessions, film scanning, and folder watch.
 
-### Cached folder metadata
+<a id="cached-folder-metadata"></a>
+### Folder details kept between visits
 
-Immage keeps a disposable local metadata cache, separate from darktable’s
-in-memory editing library. Reopening an unchanged folder reuses its ratings,
-labels, keywords and camera metadata. Each original and virtual copy keeps
-its own editing state. Changed files, sidecars, raster-mask data or copy lists
-are read again. An unavailable drive is not treated as an empty folder.
+Immage keeps a rebuildable local copy of folder metadata, ratings, labels,
+keywords, and camera details. It is not the editing library and contains no
+originals or authoritative edits. Changed photos and sidecars are reread;
+folders on disconnected drives are not treated as empty. A failed cache read
+falls back to a normal folder read.
 
-Cached photos enter the editing library when an action needs them: opening,
-rendering a missing thumbnail, changing metadata, exporting or managing files.
-Existing disk thumbnails can appear without that import. The editing engine
-still starts normally; edits and sidecars are read before the action runs.
-Verified moves keep cached identities and reusable analysis when source and
-sidecar fingerprints still match. Copies receive separate identities, including
-when Keep Both changes the filename. Metadata and saved-edit changes invalidate
-stale cached results; deleting an original removes its copies from the cache.
-At startup, a bounded background scan discovers files and checks existing
-records without importing photos into the editor. Metadata for newly discovered
-files is filled when they are read. Offline drives, disconnected nested mounts,
-excluded folders and incomplete scans keep their cached records. When a drive’s
-identity is unknown, browse the folder before missing records can be removed.
-
-A cache failure falls back to reading the folder normally. The cache contains
-no originals or authoritative edits and can be rebuilt from your photos.
-Metadata caching does not download search models or upload photos; any optional
-local analysis model requires an explicit download choice. Downloaded analysis
-packages are checked before use, and local analysis runs on the CPU.
 **Preferences > Performance > Local photo cache** shows cache and drive status,
-pauses background checks, and clears or rebuilds cached records.
-**Preferences > General > Smart search (CLIP)** offers the optional model
-download and CPU model check, and warns that background analysis uses the CPU
-and slows Immage. Clearing preserves model files;
-rebuilds wait while background work is paused.
+pauses background checks, and clears or rebuilds the cache. Background local
+Smart search is optional: choose its model in **Preferences > General > Smart
+search (CLIP)**. It runs on the CPU and can slow Immage. Clearing the photo
+cache does not remove the model. For network shares, [Immage
+Accelerator](immage-accelerator.md) can supply folder listings, filter metadata,
+and previews for unedited originals.
 
-For mapped network shares, [Immage Accelerator (Experimental)](immage-accelerator.md) can
-provide folder listings, metadata for Library filters and Find, and embedded
-previews for visible unedited originals when Immage has no cached thumbnail.
+[Find](#find) searches local metadata without a server. Filename and metadata
+filters do not need a model. Smart search needs the optional model and current
+photo analysis. It searches photos as edited, including virtual copies. Photos
+that cannot be decoded are omitted until they change or Immage is updated.
+When available, **Show more like this** uses the clicked photo and the providers
+that can search it: Accelerator, Immich, then local Smart search. The source
+photo and its virtual copies are excluded. If no source can answer, Immage says
+the photo has not been analyzed.
 
-[Find](#find) searches this cache without an Immich connection. Choose
-**This folder** (respecting Include subfolders) or **All folders** under
-**Search in**. Smart search matches each photo as edited, using its saved edits.
-**Filename** and empty-text searches can use cached metadata without a model.
-Smart text needs a downloaded model and current indexed embeddings. After you
-opt in to the model download, background CPU analysis fills one edited embedding per photo
-for photos whose metadata has been cached by browsing. Analysis starts
-about half a minute after your last browsing or editing and respects Pause; existing results remain searchable.
-Browsing or reading metadata again refreshes invalidated records for analysis.
-After model opt-in, reconciled paths also receive bounded background metadata
-imports before analysis, including unvisited folders. Missing or offline files
-wait for a later pass. A photo Immage cannot decode, such as a DNG in an
-unsupported format, is left out of Smart search until the file changes, Immage
-is updated or a month passes. Photos on a network drive are analyzed only after two
-minutes without opening, editing or browsing photos (reading a folder, or
-loading thumbnails in the grid or lightbox), so reading a large file from the
-drive seldom holds up the photo you open. A read that is already under way
-when you open a photo can still delay it, by up to a minute on a slow drive. Background imports and analysis skip
-removed and excluded folders, including work that was queued before the folder
-selection changed.
-Metadata caching without the optional model still fills
-as you browse.
+<a id="thumbnail-previews"></a>
+### View photo previews
 
-Each source displays results as soon as it finishes. A failure in one source
-leaves the other source's results available, with the error in the status line.
-More results load independently for each source, preserving metadata changes
-and already-opened photos in the displayed results. **Stop** keeps displayed results
-and ignores late replies; blocking Immich work may finish in the background,
-with at most four active requests. Opening a folder leaves search results.
-Combined results use equal reciprocal-rank weighting of each source's order.
-A mapped Immich result merges with a primary local result only when its
-verified local path exactly matches the indexed path. Virtual copies stay
-separate. This identifies the local file path; it does not compare server and
-local file contents. Unmapped or differently spelled paths stay separate.
-Search retains active filters. Ratings, labels, keyword and capture-time changes
-refresh cached search metadata without a folder reload or optional model.
-Local queries wait for pending rating saves, while Immich queries can start
-independently. Saved editing changes and switching photos queue bounded metadata
-refreshes even without an optional model; opening the next photo does not wait
-for the previous photo’s metadata read. These queued refreshes wait while
-background work is paused. Active grid filters update immediately
-when metadata changes. Unknown local edit, reject, label, keyword and
-camera-body fields exclude remote results when those filters are selected.
+The grid and filmstrip use embedded JPEG or TIFF previews when available,
+including TIFF previews inside DNGs. If Immage cannot decode an unedited photo,
+it tries a smaller embedded preview. The preview may look softer and does not
+enable editing an unsupported RAW format. Edited photos need a rendered
+thumbnail that includes their edits.
 
-A photo with only numbered darktable XMP sidecars is indexed under those saved
-versions. Keeping the numbered sidecar preserves its edits and metadata.
+<a id="metadata-reads-and-library-workers"></a>
+### Metadata and worker settings
 
-Local search includes cached originals and saved virtual copies, using only
-current metadata and model-versioned analysis. Temporary previews are not saved
-copy versions. If the photo index changes while a search runs (during
-the first indexing, for instance), Immage restarts that search once on its own;
-if it changes again, the status line asks you to try the search again.
-Selected filters exclude unknown values; capture-date filters do not substitute
-file modification dates. Capture metadata retains the source’s fractional digits
-and UTC offset when recorded. Dates adjusted in Immage take precedence; an
-unknown timezone stays unknown.
-
-In the grid, right-click a photo and choose **Show more like this**
-(offered once Smart search is available: the optional model, Immage Accelerator
-CLIP or an Immich connection).
-The clicked photo supplies the image query, independently of the open editor.
-The query covers all library folders, retains selected filters and uses the
-photo as edited. Each source ranks by the photo in its own way, and the results
-merge like a Smart search by text: the local index uses the photo's analysis;
-an Immage Accelerator share uses the photo's stored analysis on the server (an
-updated server is needed, and its analysis must be of the same model as
-Immage's); Immich uses the photo itself, whether the photo is an Immich result
-or a file in an Immich external library. A source that cannot rank by the photo
-(an older server, or a photo it does not have) is left out of the results; if
-none can, a status message says the photo has not been analyzed yet, rather
-than substituting another photo. Background embeddings require the optional
-model and cached metadata.
-Similarity queries exclude the source photo and its virtual copies. A changed
-cache requires restarting paginated local results. Metadata-only pages stop
-once enough matching photos are found instead of ranking the whole library.
-
-### Thumbnail previews
-
-The grid and filmstrip support embedded JPEG and TIFF previews, including
-TIFF previews inside DNG photos. If an unedited photo cannot be decoded,
-Immage tries a smaller embedded preview before leaving its thumbnail blank.
-This fallback can look softer and does not enable editing an unsupported RAW
-encoding. Edited photos require a thumbnail that includes their edits.
-
-### Metadata reads and library workers
-
-Some raw formats load their metadata quickly while **Reading photos** runs,
-because Immage reads only the start of each file when that is enough. The
-number of metadata tasks prepared at once follows
-**Preferences > Performance > Memory > Library workers**, the same setting that
-sets how many thumbnails are built and photos are moved or copied at once
-(default 2). Metadata is still applied in file order. A photo that does not
-answer within 30 seconds is reported as unanswered.
+**Preferences > Performance > Memory > Library workers** sets how many
+metadata reads, thumbnails, and file transfers run at once (2 by default).
+Metadata is applied in file order. A photo that does not answer within 30
+seconds is reported as unanswered.
 
 ## Moving and copying photos
 
-Drag a thumbnail from the grid or the filmstrip onto a folder in the
-**Folders** card to move the photo there, for example from your computer to
-a NAS. When the photo is part of a selection, the whole selection goes,
-and a RAW+JPEG pair goes together. The folder under the pointer is
-outlined. Rest on a closed folder for a moment and it opens, so you can
-drop into one of its subfolders; this works on the photos' own folder too.
-Press Esc to stop dragging. The photos' own folder, and a folder on a share
-that isn't connected, don't take a drop.
+Drag a thumbnail or selection onto a folder in **Folders** to move it. Hold
+Alt (Option on Mac) to copy instead. A RAW+JPEG pair and all virtual copies
+move together. To choose another or new destination, use **Photo > Move to
+Folder…** or **Photo > Copy to Folder…**, or the same command in the right-click
+menu. Nothing moves until you confirm.
 
-Hold ⌥ (Alt) as you drop to copy instead, keeping the originals where they
-are. You can also choose this in the confirmation.
+The confirmation summarizes the photos, destination, free space, and conflicts.
+Same-name files with different content can be skipped or kept with a new name.
+Tick **Sort into subfolders** to create folders from capture date, camera, lens,
+rating, and your text; `/` separates folder levels. The pattern is remembered.
+**Include the stacked JPEG, HEIF or ORI files** controls whether collapsed
+companions move with RAWs. Each photo travels with its XMP and mask sidecars.
 
-To send photos to a folder that isn't in the **Folders** card, or one that
-doesn't exist yet, choose **Photo > Move to Folder…** or **Photo > Copy to
-Folder…**, or right-click a photo or a selection and choose the same items.
-They act on the selection, or on the open photo when nothing is selected.
-Pick the folder in the system's folder chooser, where **New Folder** makes
-one. The chooser starts in the last folder you picked. The same confirmation
-follows as for a drop.
-
-Nothing happens until you confirm. The confirmation shows the following:
-
-- **The photos.** How many photos go, how much they add up to, and the
-  folder they go to.
-- **Virtual copies.** A photo with virtual copies takes every version with
-  it, since they share its file.
-- **Photos already there.** A photo already in the folder with identical
-  content (checked by checksum) isn't copied again. A move just removes
-  the original, but only when the photo in the folder is a separate copy.
-  When the folder is the photo's own folder under another name (a link,
-  or the same share mounted twice), the photo counts as already in this
-  folder and nothing is removed.
-- **Drives that don't answer.** When a photo's drive or share doesn't
-  answer, the move or copy stops with a message naming its folder, and
-  nothing is moved.
-- **Same name, other content.** These photos are listed, each with
-  **Skip** or **Keep both**. Keep both gives the incoming photo and its
-  sidecars a number (IMG_1000.CR3 arrives as IMG_1000_1.CR3). **Skip all**
-  and **Keep both for all** set the whole list.
-- **Free space.** A warning appears, and the button is off, when the drive
-  doesn't have room.
-- **Sort into subfolders.** Tick it to put each photo in a subfolder of the
-  destination named from its metadata, for example a year/month/day
-  library. The pattern starts as `{year}/{month}/{day}`; each `/` starts a
-  folder inside the one before. Use `{year}`, `{month}`, `{day}`,
-  `{datecaptured:YYYY-MM-DD}` (any mix of YYYY, MM and DD), `{camera}`,
-  `{lens}` or `{rating}`, and any text of your own, as in
-  `Keepers/{year}/{datecaptured:YYYY-MM-DD}`. A part left empty, such as
-  the date of a photo without a capture time, is dropped, so that photo
-  goes one level up. A photo's virtual copies share its file, so they go
-  together into the folder its first version names. The confirmation says
-  how many subfolders the photos go into and names one. Missing folders are made during the transfer, and
-  photos already in their folder, or there with other content, are found in
-  the subfolder. The choice and the pattern are kept for the next move or
-  copy.
-- **Stacked files.** When the photos include collapsed RAW+JPEG stacks,
-  **Include the stacked JPEG, HEIF or ORI files** chooses whether the
-  companions go with their raws. It starts ticked, unless the file-type
-  filter shows only raws, so filtering to RAW and dragging moves or copies
-  just the raws.
-
-Each photo goes with its XMP sidecars, every version's, and its mask
-sidecars, so its edits, ratings, labels and keywords arrive with it.
-
-Several photos can transfer at once, up to **Preferences > Performance >
-Memory > Library workers** (2 by default). Each photo's files stay together;
-its sidecars are not separate transfer jobs. The limit is chosen when the job
-starts, and also applies when copying originals from Immich. More workers
-can help with a NAS or fast disk, but fewer may be quicker on a busy drive.
-
-- **To another drive.** Each file is copied and flushed to the drive. It
-  is then read back and checked against the original's checksum before it
-  takes its name. A move removes the original only once every file of
-  that photo has been verified. A photo whose copy fails or doesn't match
-  stays where it was, with nothing left behind in the destination.
-  On macOS, Immage uses the standard file flush if an SMB share rejects
-  the macOS full flush. This also applies to folder transfers.
-  When a share rejects the no-overwrite rename during a folder transfer,
-  Immage creates each new destination file exclusively, then flushes and
-  verifies it before removing any originals. The final filename can be
-  visible while it is being written. If this step fails, Immage attempts
-  to remove the incomplete file.
-- **On the same drive.** A move renames the files, which is instant.
-
-The work runs in the background, under the photo, with a progress bar and
-**Stop**. Stopping asks active transfers to stop and leaves queued photos
-untouched. Photos already completed stay in the destination. A file operation
-already accepted by a drive may finish before it stops. Photos that
-are moved disappear from the folder at once.
-If any stay behind, the folder is read again to show them. When it's done,
-**Show** opens the destination folder.
-
-A transfer that stops answering for 30 seconds ends the job and stops new
-transfers. Activity on another photo does not hide a stalled transfer.
-Blocked transfers continue to count against the worker cap until they return.
+Moves on the same drive rename files. Copies to another drive are verified
+before the original is removed. If a copy fails, the original stays in place.
+Use the progress bar and **Stop** to manage a transfer; completed photos remain
+at the destination. Select **Show** when it finishes to open the destination.
+Immage uses **Library workers** (2 by default) to transfer multiple photos.
 
 ### Troubleshooting macOS SMB transfers
 
-If a photo or folder transfer fails, quit Immage and launch it from Terminal
-to capture the filesystem operation, path, and OS error. If you installed
-Immage outside Applications, adjust the path in this command.
+If a transfer to an SMB share fails, launch Immage from Terminal and reproduce
+it with a disposable photo or folder to capture the OS error:
 
 ```sh
 /Applications/Immage.app/Contents/MacOS/immage 2>&1 | tee "$TMPDIR/immage-transfer.log"
 ```
 
-Reproduce the failure with a disposable photo or folder on the same share.
-Look for an `immage transfer:` line and include it when reporting the failure,
-along with whether you moved or copied photos or a whole folder. You can redact
-personal parts of paths.
+Include the `immage transfer:` line and say whether you moved or copied photos
+or a folder. You can redact personal path details.
 
 ## Dragging photos into other applications
 
@@ -384,41 +164,19 @@ dragged out, and dropping the photos back onto Immage does nothing.
 
 ## Moving and copying folders
 
-Press and hold the name of a folder in **Folders**, then drag it onto the
-folder that should contain it. Rest on a closed destination to open it, or
-press Esc to cancel the drag. The source, its current parent, its descendants
-and offline folders cannot take the drop. Hold Alt when you drop, or select
-**Keep the originals** in the confirmation, to copy the folder.
+Drag a folder in **Folders** onto its destination. Hold Alt when dropping, or
+choose **Keep the originals**, to copy it. Immage merges folders with the same
+name. For file conflicts, choose **Skip** or **Overwrite**. Skipping a photo
+or sidecar keeps that photo's files together at the source.
 
-The confirmation shows the full destination path, item counts and any conflicts.
-If a folder with the same name already exists there, Immage merges the folders.
-Identical files are reused. For different files with the same name, **Skip**
-keeps both files where they are. Skipping a photo or one of its sidecars also
-keeps that photo’s file set together at the source. Select **Overwrite** to
-replace the destination file after the incoming copy verifies.
+Photos, sidecars, other regular files, hidden files, and empty subfolders are
+included. Symbolic links stay at the source. Copies are verified before a move
+removes originals. If a transfer stops, use **Retry** or drag the folder again.
+On completion, the Folders panel follows the new path. A same-drive move may
+include `.DS_Store` and `Thumbs.db`; copies and cross-drive moves skip them.
 
-The transfer includes photos and their sidecars, other regular files including
-hidden files, and empty subfolders. Symbolic links stay at the source. A move
-keeps the source folder if it still contains links or skipped files.
-
-A move on the same drive can rename the whole folder, including Finder’s
-`.DS_Store` and Windows Explorer’s `Thumbs.db` files. For a copy, a move across
-drives (including from a local disk to a Windows mapped network drive), or a
-merge, Immage skips those files at every level, including uppercase
-and mixed-case spellings of `Thumbs.db`. It copies the other files in parallel using
-**Preferences > Performance > Memory > Library workers** and reads back each
-copy to verify its checksum. A move starts removing originals only after the
-copy phase succeeds. If copying fails or stops, the originals stay, verified
-copies can be reused when you retry, and Immage removes the empty destination
-folders it created when the drive is reachable. If you stop during removal,
-some originals may still be present. Use **Retry** or drag the folder again
-to continue. After a completed move, the Folders panel follows the new path.
-Cached Library thumbnails follow verified photos, including their virtual
-copies. Each virtual copy keeps its own sidecar and can be opened for editing
-at the destination.
-
-
-## The filmstrip and the grid
+<a id="the-filmstrip-and-the-grid"></a>
+## Browse photos in the grid and filmstrip
 
 Click the layout icon in the right-hand Library panel header above Culling
 to switch between **Grid** and **Justified**. The icon shows the current
@@ -509,7 +267,8 @@ Drag the top edge of the filmstrip to make it taller or shorter.
 ![Grid view with ratings and labels showing](images/library-grid.png)
 <!-- screenshot: Grid view of a folder, some photos rated, one rejected, one with a label -->
 
-## Selecting photos
+<a id="selecting-photos"></a>
+## Select photos
 
 - Click a photo to open it.
 - ⌘-click adds a photo to the selection, or takes it out, without opening
@@ -522,7 +281,8 @@ Ratings, labels, rejecting, exporting, virtual copies and Edit In all act
 on the whole selection. In the grid the keys follow the selection even when
 the open photo is not part of it.
 
-## Picks
+<a id="picks"></a>
+## Mark picks
 
 Press **P** or right-click a photo and choose **Pick** to shortlist it for
 editing. The context menu shows **Clear pick** above **Reject** when the
@@ -536,7 +296,8 @@ of star ratings, color labels and rejection. Immage uses the exact XMP
 keyword `Pick` as the flag, so photos already carrying that keyword count
 as picks.
 
-## Rating, rejecting and labels
+<a id="rating-rejecting-and-labels"></a>
+## Rate, reject, and label photos
 
 | Key | Action |
 | --- | --- |
@@ -571,236 +332,88 @@ You can mark photos as soon as their controls appear while the folder
 continues loading. Active filters update as you mark, so a photo can leave
 the grid when it no longer matches.
 
-## Find
+<a id="find"></a>
+## Find photos
 
-Open **Library** to use **Find** in the right-hand panel. Its footer shows how
-many photos are displayed out of the current folder’s total. When the full
-total is unavailable, it shows the current result count. The reset icon in
-Find clears the search words and filters.
+Open **Library** to find photos in the current folder, all folders, Immich, or
+both local and remote libraries. Search by words with **Smart**, or by file
+name with **Filename**. Smart search uses the first available provider for
+each folder: Immage Accelerator, Immich, then local CLIP. Local Smart search
+requires its optional model; filename and metadata searches do not.
 
-- **Search words**: type what to look for. **Smart** searches by what is in
-  the photo using per-folder precedence (**Immage Accelerator**, then **Immich**, then
-  the optional local CLIP model on this computer); **Filename** searches file
-  names. If a server does not answer or has CLIP/Smart Search turned off,
-  Immage falls through immediately to the next provider in that order. Immich
-  is used only while **Use Immich** is on in Preferences > Immich. Until a
-  local CLIP model is downloaded and neither Immage Accelerator CLIP nor Immich is
-  serving, Smart cannot run: Find then shows Filename as the active choice and
-  Smart dimmed (hover it to see why; clicking does nothing), its box says it
-  searches file names, and it matches file names only. Your choice is kept, so
-  Smart returns by itself once a provider is ready, even for a saved filter
-  that asks for it. While the local model is not downloaded and at least one
-  folder relies on local CLIP, a small tip under the search row says so, with
-  **Set up in Preferences**, which opens Preferences > General at the Smart
-  search (CLIP) card, and a close button that dismisses the tip for good. The
-  tip also goes away by itself once the model is installed or all folders are
-  served by Immage Accelerator or Immich. When **All folders** combines remote and
-  local Smart Search, Immage skips reloading the Immage Accelerator catalog for folders
-  already covered by remote search.
-- **Analysis icon**: the icon at the end of the search box shows Smart
-  search's background analysis of your photos, with the number of photos still
-  waiting beside it (the exact number is in its tooltip; from 10,000 it is
-  shortened, for example 12K). A spinning arc means photos are being analyzed.
-  A still arc means photos are waiting but nothing is running just now, for
-  example while you browse or edit photos (analysis resumes about half a minute
-  after you stop, and on a network drive after about two minutes) or between batches.
-  Find checks photo availability in batches, including while analysis is paused.
-  The count excludes folders already served by Immage Accelerator or Immich CLIP, photos
-  found missing or offline, and photos in a folder on an unmounted share (see
-  [Folders](#folders)) until it is mounted again. While Immage Accelerator is set up, it
-  also excludes every photo on a network drive, which Immage never analyzes
-  itself. It includes the others again if the Immich server stops answering or
-  files return. A pause symbol means
-  analysis is paused, and a green check means no photo is waiting. While the
-  count is being worked out the tooltip says so. Click it to pause or resume,
-  the same pause as **Pause / Resume** in Preferences > General > Background
-  work. Before the model is downloaded the icon is dimmed and does nothing; its
-  tooltip says the model is not installed.
-  Browsing photos keeps their existing analysis. Saving edits queues fresh
-  analysis for the edited photo or virtual copy in folders using local CLIP.
-- **Search in**: **This folder** or **All folders**. With Immich set up in
-  Preferences, **Immich** and **Both** are also offered. **This folder** means
-  whichever folder is open.
-- **Immich library**: a picker that appears when Immich is in the search.
-  See [Immich](immich.md).
+### Search and filters
 
-Under the search words, a **Filters** header shows how many filters are on
-(rating with Hide rejected counts as one). The reset icon at the end of Find's
-title bar, in the same place as the Adjustments panel's, clears your search words
-and turns every filter off, keeping where it searches and Smart or Filename. It
-is dimmed when there is nothing to clear.
+Type in Find's search box; results update after a short pause or when you press
+Enter. Set **Search in** to **This folder** or **All folders**. With Immich
+configured, **Immich** and **Both** are also available. Choose a library in the
+**Immich library** picker. The Analysis icon shows local Smart search progress
+and pauses/resumes background analysis.
 
-Below it is one list, in groups, with every filter folded when Find opens. Each
-filter is a row showing what it is set to (**Any** when off). Click a row and its options open directly beneath it; click it
-again, or press Esc, to fold it. Only one filter is open at a time, and setting
-values does not depend on which is open. A filter that is on is brighter, with an
-**✕** at its end that turns just that filter off. In a **Both** search, a row
-warns when it can match only one source: Immich-only fields such as **People**
-hide the photos on this computer, and fields that exist only on this computer,
-such as keywords, flags or **Camera body**, hide Immich results. Rows that exist
-only in Immich carry an **Immich** tag in that search. Long lists (keywords,
-cameras, dates and so on) are limited in height and scroll inside the editor.
+| Group | Filters |
+| --- | --- |
+| **Photo** | Rating & flags, Edit status, File type, Image dimensions, Keywords, Metadata text |
+| **Camera** | Camera, Camera body, Lens, Exposure (ISO, aperture, focal length, shutter speed) |
+| **When & where** | Captured date/time, GPS coordinates, Place |
+| **Immich** | People, Albums, Favorites |
 
-The filters are grouped:
+Select a filter row to open its choices. Active filters apply immediately and
+show **✕** to clear that filter. The reset button clears the words and filters.
+In **Both**, local-only fields (such as Camera body and Exposure) exclude
+Immich results; Immich-only fields (People, Albums, Favorites, Place) exclude
+local results. The row explains when a filter applies to only one source.
 
-- **Photo**: **Rating & flags**, **Edit status**, **File type**, **Image dimensions**,
-  **Keywords**, **Metadata text**.
-- **Camera**: **Camera**, **Camera body**, **Lens**, **Exposure**.
-- **When & where**: **Captured**, **GPS coordinates**, **Place**.
-- **Immich**: **People**, **Albums**, **Favorites**.
+- **Rating & flags** sets a minimum star rating, colors, **Picked**, or rejected
+  status. **Unrated** shows zero-star, non-rejected photos.
+- **File type** lists extensions and includes **All RAW** and **Videos**.
+- **Image dimensions** filters orientation, aspect ratio, pixel size, or
+  megapixels. These use original dimensions before crop or rotation.
+- **Keywords** can match a keyword and its children; **No keywords** finds
+  photos without keywords.
+- **Metadata text** searches title, description, creator, publisher, rights,
+  notes, and version name. Choose one field to narrow the search.
+- **Captured** filters by date or, for local photos, time. When a video has no
+  capture date, date-only filters can use its file date.
+- **GPS coordinates** finds photos with or without GPS data.
+- **Camera, Lens, Camera body, and Exposure** list values in the current
+  search. Camera body can distinguish physical cameras by serial number.
 
-**Camera body** and **Exposure** apply only to photos on this computer.
-**Place**, **People**, **Albums** and **Favorites** appear only when Immich is
-in the search. In an Immich-only search, **Camera**, **Lens** and **Keywords**
-list the server's values.
+Filter lists reflect the search scope and other active filters. In **All
+folders**, counts cover the full library; long lists can be searched. Choices
+apply live. The footer shows the result count, saved filter controls, and
+**Copy**, **Paste**, and **Previous**.
 
-- **Rating & flags**: Click a star to set the minimum rating. Click the same
-  star again to clear it. **Unrated** shows zero-star photos that haven’t been
-  rejected. Choosing a star clears **Unrated**. Choose any combination of color swatches or the
-  dashed **No label** swatch. Below the centered stars and colors, **Picked**
-  shows your shortlist. Click the circle-slash button to choose **All photos**,
-  **Hide rejected**, or **Only rejected**. Each option shows a photo count,
-  and the button shows the active filter. Color labels, Picked, and Rejected
-  apply to local photos and to videos that Immage can mark.
-- **Edit status**: **Any**, **Edited** or **Unedited**, for photos on this
-  computer. A photo counts as edited once it has been changed in the editor,
-  beyond the automatic starting edits.
-- **File type** lists each extension in the search with a count. Choose
-  **All RAW** for all raw files, **Videos** for all videos, or an individual
-  extension such as **ORF**, **MOV**, or **MP4**. Tick several to show any of
-  them. These choices can be saved with the rest of a Find filter. Older saved
-  filters with **RAW** or **JPEG** still match the same photos.
-- **Image dimensions**: choose an orientation or aspect ratio, enter an exact
-  pixel width or height, or enter a megapixel range. These filters use the
-  source pixel dimensions before applying rotation or crop. Aspect ratios apply in both orientations and
-  allow a small tolerance. Photos need known dimensions to match. For photos
-  indexed by Immage Accelerator, dimensions become available as the server updates its
-  catalog with the new fields.
-- **Camera** and **Lens**: tick any to show photos of those. Each lists what
-  the search holds, with how many photos of each.
-- **Camera body**: distinguish physical bodies of the same model by their
-  full serial numbers, even when you swap lenses. Entries show the camera
-  model, serial and photo count; tick several to include any of them. Long
-  lists can be searched by model or serial. **Serial not recorded** selects
-  photos without a usable body serial, which cannot be assigned reliably to a
-  particular body. Serials come from the original file's supported metadata,
-  including recognized camera maker notes; lens serials are never used.
-- **Keywords**: tick one or more to show photos with all of them. A keyword
-  includes those under it, so **Places** shows photos tagged **Places › Norway**
-  too. **No keywords** shows photos without keywords. A Picked flag is
-  independent of this choice.
-- **Metadata text**: search for text anywhere in title, description, creator,
-  publisher, rights, notes or version name. Choose a field to search it alone.
-  The search ignores letter case and checks the metadata of each virtual
-  copy separately. After upgrading Immage, text becomes searchable as existing
-  photos are indexed in the background. An older Immage Accelerator catalog may supply
-  fewer fields. **No metadata text** matches when title, caption, creator,
-  publisher, copyright, and notes are all blank. Camera data and version
-  names are separate. The three missing-information choices apply to local
-  results, including compatible Immage Accelerator catalog entries. If the local
-  catalog copy predates this filter, use **Resync** in Immage Accelerator
-  preferences to refresh which entries have confirmed blank text.
-- **Captured**: photos taken between two dates. Type them, or pick a recent
-  span (**Last 30 days**, **This month**, **Last year** and others), a year,
-  or a month of the year. Add a time to either date to narrow the range to
-  the minute for photos on this computer, including those indexed through
-  Immage Accelerator. Times use the clock recorded with the photo, and the end time
-  includes the full minute. A time bound requires a recorded capture time.
-  Date-only filters can use a video's file date when its capture date is
-  missing. Folder browsing uses the same fallback for photos.
-- **GPS coordinates**: select **With GPS** or **Without GPS**. This applies
-  to photos on this computer, including those indexed through Immage Accelerator.
-- **Exposure**: tabs for ISO, aperture, focal length and shutter speed; a dot
-  marks a tab with values chosen. Tick any values, for example ISO 100 and 200.
+Local metadata changes update filters and results. Results from combined
+searches load independently; an error from one source does not hide successful
+results from another. The grid can load up to 250 results per source page and
+loads more as you scroll. Immich trash items are not shown. A verified mapped
+Immich path can merge with its matching local photo; virtual copies remain
+separate.
 
-Each list counts only the photos your other choices leave: tick a camera, and
-**Lens** lists just the lenses used on it.
-
-With **Search in** set to **All folders**, the lists hold every value in your
-whole library, with how many photos have it, not just the photos on the current
-page of results: file types, keywords (a photo counts once under each level of
-a keyword), cameras, camera bodies, lenses, capture months and the four
-exposure settings. They include photos in the local catalog of an Immage
-Accelerator folder and Immage's own photo index. The lists refresh a moment
-after you change a filter and keep showing the previous values until the new
-ones arrive. **This folder** lists the photos of the folder, as before.
-
-**Camera**, **Camera body**, **Lens** and each **Exposure** tab have a find box
-once they list more than eight values. A list of more than 200 values shows the
-200 most used, plus any you have ticked; type in the find box to search the
-whole list.
-
-A camera or lens has one spelling in the lists, whether Immage read it from the
-file or from your Immage Accelerator server: **Nikon Z 6**, not **NIKON CORPORATION
-NIKON Z 6**. Saved filters that name the other spelling still match.
-
-Everything applies live. A tick works at once; typed words apply when you
-press Enter or after a short pause. The footer is always visible below the list:
-it shows how many photos match, **Load** (saved filters) and **Save filter…**,
-with **Copy…**, **Paste** and **Previous** pinned below it at the bottom of the
-right panel just like in Adjustments. Esc
-folds an open filter and returns to its row.
-Opening another folder browses **This folder** and clears the search words.
-Find remembers the last scope you picked from **Search in**, even after you
-quit Immage. When you reopen Find, it restores that choice. Editing a photo
-and returning to the grid is not reopening Find: the grid stays on the folder
-you opened. Your filters apply
-to each folder you open. A folder can look empty if none of its photos match. Use Find’s reset button to clear all filters
-or the **✕** on a filter row to clear that filter. Immich-specific filters resume
-when you switch back to a search that uses them.
+[Saved filters](#saved-filters) store the words, mode, search scope, and filters.
+A saved Immich search falls back to this computer and reports when Immich is
+unavailable.
 
 ### Where Find appears
 
 ![The Find column in the grid, with a rating and a file type filter on](images/library-find.png)
 
-In the grid, **Culling** and **Find** sit under the **Library** heading in
-the right sidebar. When auto-hide is enabled, the pin in the Library heading
-keeps the whole sidebar open. Press Esc in Find’s search box to leave the
-box, then press Esc again to leave the grid.
-
-The **Library** button opens the grid. In the grid, it returns the right-hand
-column from Print to Library. Use the right-panel icon beside the filmstrip
-button to show or hide the sidebar, and drag its inner edge to resize it.
-Library and Adjustments share a sidebar width and remember their own
-visibility, even after you relaunch Immage. Filters stay active when you
-hide the sidebar or leave the grid.
+Find is in the right-hand **Library** panel in Grid view. The **Library**
+button opens the grid; use the right-panel icon to show or hide the sidebar.
+Filters remain active when you hide the sidebar or leave the grid.
 
 ### Saved filters
 
-**Save filter…** names the whole Find state: the words, the mode, where it
-searches and every filter. A saved filter that says **This folder** follows
-whatever folder is open, so one filter can serve any folder.
+Select **Save filter…** to name the current search. A **This folder** filter
+works in any open folder. In the left sidebar, use **Collections** to open a
+saved filter or Immich album. Select a filter to apply it; double-click its
+name to rename it, or drag it to reorder. Select **×** and confirm to delete.
+You can also load filters from Find's **Load** menu or use Alt+1 to Alt+9
+(Option+1 to Option+9 on Mac). If you change a loaded filter, choose **Update**
+to replace it or **Save as new…** to keep both. Saved filters are included in
+the Preferences & library backup.
 
-The **Collections** card sits above **History** in the left sidebar. It shows
-saved Find filters directly when Immich is unconfigured. When the integration
-is enabled and configured, use the chevrons to expand **Local** or **Immich**.
-**Local** holds your saved Find filters, including searches across local
-folders and Immage Accelerator catalogs.
-Click an album to open its photos and videos in the Library grid across all
-Immich libraries. Opening an album replaces the current Find search and
-filters.
-
-Click a saved filter to apply it, double-click its name to rename it,
-or drag it up or down to reorder the list. Press Enter or click away to save the new name,
-or press Escape to cancel the rename. Click **×** beside a filter and confirm to delete
-it. With the filter name focused, Enter applies it, F2 renames it, and Delete
-opens the confirmation.
-
-You can also apply a saved filter from **Load** ⌄ in Find's footer or with
-Alt+1 to Alt+9 (Option+1 to 9 on a Mac) for the first nine in the current list
-order. The card and menu show a checkmark while Find matches the loaded
-filter. Clearing or editing its settings removes the checkmark when the
-settings differ. Find
-shows the loaded filter's name, with **changed** beside it after you edit,
-and offers **Update** (overwrite it) and **Save as new…**. The **Manage saved
-filters…** dialog in the Load menu also lets you rename, delete, and move
-filters up or down with arrow buttons. Saved filters are included in the
-**Preferences & library** backup component ([Preferences](preferences.md)).
-
-If a saved filter searches Immich and Immich is not available, Find searches
-this computer only and says that Immich was skipped.
-
-## RAW+JPEG pairs
+<a id="rawjpeg-pairs"></a>
+## Browse RAW+JPEG pairs
 
 Turn on **Stack RAW+JPEG pairs as one photo** in **Preferences › General**
 to show a raw and the JPEG, HEIF or OM System `.ORI` of the same name as a
@@ -817,7 +430,8 @@ takes the whole pair; while expanded, each visible file acts independently.
 Moving or copying a collapsed stack can leave its companions behind; see
 [Moving and copying photos](#moving-and-copying-photos).
 
-## Virtual copies
+<a id="virtual-copies"></a>
+## Create virtual copies
 
 A virtual copy is a second edit of the same photo. Press
 ⌘', or right-click and choose **Create Virtual Copy**. The copy starts from
@@ -827,7 +441,8 @@ corner, and opens. Each copy has its own sidecar.
 To remove one, right-click it and choose **Remove Virtual Copy**. Its
 sidecar goes to the Trash; the photo file stays.
 
-## Generated photos
+<a id="generated-photos"></a>
+## Work with generated photos
 
 Generated photos open for editing automatically, including HDR and panorama
 merges. Turn off **Open generated photos** in Preferences › General › Workspace
@@ -933,7 +548,8 @@ the others is left out, and the activity line says so. Stitching runs on OpenCV 
 which has no panorama tool. It takes from half a minute to a few
 minutes, and a lot of memory for many photos.
 
-## Deleting rejected photos
+<a id="deleting-rejected-photos"></a>
+## Delete rejected photos
 
 Immage only deletes photos you have rejected. Reject them with X, select
 them (or show only rejected photos and press ⌘A), then right-click and
@@ -944,7 +560,8 @@ permanently instead; the confirmation says so and offers **Delete**.
 Thumbnails disappear immediately while the files move in the background. If deletion fails, an error appears and the folder refreshes to
 show any files still present.
 
-## The right-click menu
+<a id="the-right-click-menu"></a>
+## Find photo actions in the right-click menu
 
 Right-click a photo, or a selection, for:
 
@@ -989,7 +606,8 @@ Right-click a photo, or a selection, for:
   Immich is not configured or disabled, and on local-only searches)
 - **Delete Rejected Photo…**
 
-## Metadata
+<a id="metadata"></a>
+## Read and change metadata
 
 Long labels wrap within their column, leaving at least half of the available
 column space for the values.
@@ -1003,7 +621,8 @@ The **Metadata** card shows the open photo's:
 - what the camera recorded: capture date, dimensions, focal length,
   aperture, shutter speed, ISO, exposure bias, flash, lens, camera and more
 
-### Adjust capture time
+<a id="adjust-capture-time"></a>
+### Adjust a photo’s capture time
 
 Select photos, then choose **Adjust Capture Time…** in the context menu or
 Metadata panel. Enter the correct time for the reference photo. The dialog
@@ -1012,7 +631,8 @@ same amount, preserving relative timing. Photos without a valid recorded
 time are skipped. Changes go to XMP sidecars; original files stay unchanged.
 The context menu can undo the last batch after confirmation.
 
-### Location
+<a id="location"></a>
+### Set a photo’s location
 
 The Metadata panel's Location section accepts latitude and longitude in decimal
 degrees (latitude first). **Show map** opens a compact map beside the location
@@ -1035,7 +655,8 @@ the pin and choose **Apply** to save a location. Map tiles and manual pin
 placement need an internet connection but no search key. Coordinate editing
 works offline.
 
-## Keywords
+<a id="keywords"></a>
+## Add keywords
 
 The **Keywording** card lists the open photo's keywords; click **×** on one
 to remove it. When the card shows a photo in a multi-photo selection, **×**
@@ -1051,7 +672,8 @@ in export and Preferences. It stays on any photos that already use it.
 Type the full keyword in the **Keywording** card or **Keywords…** dialog and
 press Enter to restore it to suggestions and the recent list.
 
-## Opening a photo or folder from another program
+<a id="opening-a-photo-or-folder-from-another-program"></a>
+## Open a photo or folder from another app
 
 Another application, or a terminal, can hand Immage a photo or a folder:
 
@@ -1074,440 +696,104 @@ Immage.
 
 ### Auto Cull
 
-Auto Cull measures the photos in the grid and proposes which to keep and
-which to reject. It changes nothing until you apply the result, and you can
-undo it.
+Use Auto Cull to review blur and look-alikes in the current folder. It proposes
+keepers and rejects; nothing changes until you apply the result. You can undo
+an applied cull.
 
 ![Auto Cull's result on a burst, arranged by set, with the Culling card open](images/auto-cull.png)
 <!-- screenshot: Auto Cull run on a burst, the grid arranged by set with keep and reject badges, the Culling card open -->
 
-**Start it.** Open **Culling** above Find. Its **Blur detection**,
-**Duplicate detection**, and **Highlights** options are shown right in the card;
-there is no dialog. **Photo > Auto Cull…** opens the Culling card. You can also
-right-click a folder in **Folders** and choose **Auto Cull…**: it opens that
-folder, if it is not already on show, and culls all of its photos whatever is
-selected; the count line names the folder. **Run Auto Cull** and the menu items
-are unavailable until the grid lists photos on this computer (Immich results are
-skipped), and while a cull is running. The card counts what it will cull: the
-selected photos when two or more are selected, otherwise every listed photo.
-A RAW and its JPEG, HEIF or ORI file (same folder, same name apart from
-upper or lower case) count as one photo, whether or not **Stack RAW+JPEG
-pairs as one photo** is on and whether or not the stack is expanded: the RAW
-is measured, the decision, Apply and Undo cover both files, and the options, the
-progress, the Show list and the lightbox count the pair once. When pairs are
-in the scope the card's count line (for example "9 photos in Fixtures") has a **?** that says how many. A selected JPEG stands for its RAW, and
-a RAW's JPEG follows its decision even when it is not selected. Two RAW files
-with the same name (such as .ARW and .RAF), virtual copies and Immich photos
-are not paired.
+#### Run a cull
 
-**Set it up.** Choose a **Preset** at the top of the Culling card.
-Quick cull appears above the shoot types and is selected initially. Immage
-remembers the selected preset and its adjustments.
+1. Open **Culling** above Find. Choose a preset and review its options.
+2. Select **Run Auto Cull**. Immage culls the selection when at least two
+   photos are selected; otherwise it culls all photos in the grid. Immich-only
+   results are not included. A RAW+JPEG, HEIF, or ORI pair counts as one photo;
+   the RAW is measured and the decision applies to both files.
+3. Wait for the activity line to finish. Select **Stop** to end early; no
+   decisions are made from an incomplete run. Measured photos can make a later
+   run faster.
+4. Review the proposed sets and decisions. Use **Apply** to write rejected
+   flags and optional highlight ratings/labels to the photos. Use **Unapply**
+   to restore their previous flags. You can undo your review changes before or
+   after applying.
 
-- **General** uses balanced blur detection and checks subject focus on photos
-  that would otherwise be rejected as blurry. **Closed eyes** starts off.
-- **Portrait** checks subject focus on every photo and turns on **Reject closed eyes**.
-- **Wildlife** uses stricter blur detection, checks subject focus on every
-  photo and defaults to keeping one frame per set of look-alikes.
-- **Landscape** uses gentler whole-photo blur detection and groups look-alikes
-  more loosely. **Subject focus** is hidden here, and **Closed eyes** is hidden
-  for both Landscape and Wildlife.
-- **Quick cull** checks whole-photo sharpness and uses **Accurate** look-alike
-  matching. The blur and grouping sliders can be adjusted for this preset.
+You can also open the card from **Photo > Auto Cull…** or the Folders
+right-click menu. A folder command culls all photos in that folder. The card
+shows the scope and progress. Your review, history, and reviewed-set marks
+return when you reopen the folder with Culling open.
 
-Options that need an AI model are grayed out until the required models are
-installed. **Set up** below Subject focus or Closed eyes opens
-**Preferences > General > AI models**. Subject focus needs **Faces** or
-**Select Subject**. Closed eyes needs both **Faces** and **Eye state**.
-After you install the models and close Preferences, your saved options are
-available again.
+#### Choose a preset and settings
 
-**Run Auto Cull** always checks for blurry photos and look-alikes.
-Select **Quick cull** in **Preset** and click **Run Auto Cull** to start with
-that preset.
-Auto Cull reuses a matching cached analysis preview when it needs to look
-at the photo again.
-**Blur detection** has a **Strictness** slider. **Duplicate detection** has
-**Find look-alikes** (**Fast**, **Accurate** or **Very accurate**),
-**Duplicates to reject** and a **How alike** slider. **Highlights** sits below the checks. When the folder's last
-cull had changes of yours, a note above **Run Auto Cull** says that they are
-kept. While it runs, the progress shows in the activity line at the bottom left. The options are
-remembered between runs. The options carry no explanatory text of their own: each
-has a **?** after its name, and hovering it or moving the keyboard focus to it
-shows a short explanation (Escape closes it). **Find look-alikes** has one
-**?** that explains all three ways.
+Immage remembers the selected preset and its adjustments.
 
-- **Duplicates to reject**: how many frames of a set of look-alikes
-  stay. The best frame of a set always stays. **More** keeps only that frame.
-  **Moderate** also keeps a frame that looks clearly different from every frame
-  already kept (another pose or position, not the next shot of the same
-  moment), and **Less** one that looks only a little different; neither keeps
-  more than about a fifth (Moderate) or a third (Less) of a set. Frames are
-  tried best score first, so a burst of near-identical frames keeps one. Each
-  rejected frame names the kept frame it looks most like, with how alike they
-  are, in its **Why** list.
-- **Find look-alikes**: how photos are compared. Every way works in two
-  steps. First each pair of photos is judged on the pictures alone, never on
-  the clock: how alike their overall colors, their rough shapes and their color
-  mix are, and, with **Very accurate**, whether an AI model (the CLIP model of
-  Smart search) says they show the same thing. Then the capture times adjust
-  that judgment: photos shot in the same second or within five seconds count
-  as much more alike, photos shot minutes apart as less, and photos shot
-  further apart than the slider allows (two minutes at the strictest step, half
-  an hour at the loosest) are never joined. A photo with no capture time gets
-  no adjustment, so a resized copy still joins its original when the pictures
-  match. A set is only formed when every photo in it fits the rest: the weakest
-  pair, the average pair and each photo against the set's most central photo
-  must all be alike enough, so a slow drift from one pose or scene to another
-  cannot chain two different pictures into one set. Two neighboring sets whose
-  touching frames match are then joined. **Fast** compares
-  only a compact fingerprint of each picture's light and dark pattern, so a bird that changes pose can
-  fall out of its burst. **Accurate** uses the overall colors and shapes. **Very accurate** adds CLIP
-  and is the default when the model is installed. Otherwise the default is
-  **Accurate**. If you choose a tier, Auto Cull remembers it for that shoot type.
-  Very accurate reuses matching results from Smart search and previous culls.
-  The **?** beside the option shows how many photos still need CLIP analysis
-  and an estimate of the extra time. When CLIP is unavailable, **Set up**
-  opens Preferences > General > Smart search (CLIP). If a Very accurate run
-  cannot use the model, it falls back to **Accurate** and the review card says
-  so. Photos with no capture time (no EXIF
-  date, such as a resized copy or an export, or a camera clock that was never
-  set or gives every photo the same second) are matched by how they look, with
-  each other and with photos that have a time. The file's modified time is not
-  used, even though it is the only date such a file has.
-- **Highlights**: the share of the kept photos to mark as highlights, from
-  none (0%) to all (100%).
-- **Strictness** (Blur detection): how soft a single photo may be before it is rejected as
-  blurry. Each photo gets a crispness number from how much fine detail it has
-  over the whole frame, discounting what is only noise, and a photo is rejected
-  when it falls under the limit of the chosen step. A rejected photo's **Why**
-  list gives its crispness and the limit, and the **Outline the softest area** switch
-  outlines where it is softest. The same measurement, together with how much
-  of the frame is clipped to pure black or white, gives each photo the
-  technical merit rating that ranks the frames of a set and picks the
-  highlights. Seven named steps, from **Only the worst** through **Balanced** (the
-  default) to **Very strict**; a sentence under the slider says what the
-  chosen step does.
-- **Subject focus** (Blur detection): where the focus is measured. **Whole
-  photo** measures the whole frame, so a sharp bird against a smooth sky can
-  look blurry. **Check likely blur** (the General default) checks the faces,
-  or the main subject when there are no faces, if the whole photo looks blurry.
-  It keeps the photo when the faces or subject are sharp. **Check every photo** does
-  that for every photo, so it also rejects a photo whose faces or subject are
-  out of focus against a sharp background. Faces are found with the Faces
-  model, which takes a fraction of a second a photo. A subject without a face
-  is found with the Select Subject model, which takes several seconds a photo on
-  the CPU. Both models are downloaded in **Preferences > General > AI models**;
-  a cull never downloads one, and without a model that check is skipped and the
-  photo is judged on its whole frame. The activity line and the run summary
-  show which model checks were skipped. A photo judged
-  on its subject says so in its **Why** list and outlines the subject instead of
-  the softest area.
-- **Closed eyes**: **Off** (the default), **Reject closed eyes** or **Reject
-  closed or looking down**. A check of its own on the photos nothing else
-  rejected: when the main face of a photo has closed eyes, the photo is rejected
-  with its own reason, shown under the **Closed eyes** chip, in a **Closed
-  eyes** group of its set, or in **Closed eyes, not in a set** for a photo in no
-  set. The check chooses the largest, most frontal face among those at least
-  150 px wide. The face must look at the camera and be upright enough to judge.
-  A photo without such a face is never
-  rejected for it. **Reject closed eyes** takes clearly closed eyes. **Reject
-  closed or looking down** also takes eyes that look shut in only part of the
-  reading (someone looking down at a phone, mid-blink) and a face turned a
-  little more: it finds more, and rejects more open eyes too, so look over the
-  Closed eyes group in the review. When the best frame of a set has closed eyes,
-  the best other frame of the set with open eyes takes its place (up to twelve
-  are looked at); a best frame that stays says so in its **Why** list, with how
-  many other frames were checked. Every kept photo says what the check found,
-  or why it could not judge (no face, a face too small, turned or tilted, or eyes
-  it could not read). It needs the Faces model and the eye model from
-  **Preferences > General > AI models** and takes about a second a photo; without
-  them the run goes on without the check, and says so. If a photo's volume
-  stops responding, Auto Cull skips its eye check. The **Checking eyes** phase
-  follows measuring and shows its own time left.
-- **How alike**: how much photos must resemble each
-  other to form one set. Seven named steps, from **Loosely alike** at the
-  left through **Similar** (the default) to **Nearly identical only** at the
-  right, again with a sentence for the chosen step. Like the blur slider, moving
-  right is stricter. In the two timed options the step also sets how many
-  seconds apart two photos of one set may be (from 1 s up to 30 s; 5 s at
-  **Similar**); in Very accurate the same step also sets how strict the AI match
-  must be to bridge a longer pause (from 30 s to 10 min of pause, 2 min at
-  **Similar**). The wider steps (Somewhat similar and beyond) have not been
-  tuned on as many photos as the others, so check the sets they form.
+| Preset | Starting behavior |
+| --- | --- |
+| **Quick cull** | Whole-photo sharpness and Accurate look-alikes. Adjust blur and grouping settings here. |
+| **General** | Balanced blur; check subject focus only when a photo looks blurry. Closed eyes off. |
+| **Portrait** | Check subject focus on every photo; reject closed eyes. |
+| **Wildlife** | Stricter blur; check subject focus on every photo; keep fewer look-alikes. |
+| **Landscape** | Gentler whole-photo blur and looser grouping. Subject focus is hidden. Closed eyes is hidden for Landscape and Wildlife. |
 
-Blur and similarity are stepped sliders with a tick for each step and no
-numbers; the Right and Up arrow keys move one step toward stricter (the Left and Down keys toward looser), Home and End go to the ends, and a
-double-click restores the shoot type's default step. Highlights is a slider in percent.
-A setting remembered from before that falls between two steps is shown at the
-nearest one.
+| Option | What it changes |
+| --- | --- |
+| **Strictness** | How much blur is allowed. Seven steps range from **Only the worst** to **Very strict**; **Balanced** is the General default. **Outline the softest area** shows where a rejected photo is soft. |
+| **Subject focus** | **Whole photo** judges the entire frame. **Check likely blur** checks a face or main subject when the frame looks soft. **Check every photo** checks the subject in every frame. Requires **Faces** or **Select Subject** models. |
+| **Closed eyes** | **Off**, **Reject closed eyes**, or **Reject closed or looking down**. Requires **Faces** and **Eye state** models. A missing, small, turned, or unreadable face is not rejected for eyes. |
+| **Find look-alikes** | **Fast** compares light and dark patterns; **Accurate** compares colors and shapes; **Very accurate** also uses CLIP. The default is Very accurate when CLIP is installed, otherwise Accurate. |
+| **How alike** | How similar frames must be to join a set. Seven steps range from **Loosely alike** to **Nearly identical only**; **Similar** is the default. |
+| **Duplicates to reject** | **More** keeps only the best; **Moderate** also keeps clearly different frames; **Less** keeps more variety. The Best frame always stays. |
+| **Highlights** | The share of keepers to mark as highlights, from 0% to 100%. |
 
-Keep limits for every set are set after a run, from the review's **More** menu
-or its search (**Rules for every set**), as one change in the history you can undo.
+AI-dependent settings are unavailable until their models are installed. Use
+**Set up** beside the option to open **Preferences > General > AI models**.
+Auto Cull never downloads models. If a model is unavailable, the run continues
+without that check; the run summary says what was skipped. Very accurate falls
+back to Accurate if CLIP cannot be used. It reuses matching results from Smart
+search and previous culls. Capture time helps group similar frames, but photos
+without a capture time can still be grouped by appearance; file modification
+time is not used.
 
-Press **Run Auto Cull**. Immage remembers your choices for the next cull.
+The **?** beside an option explains it. The blur and similarity sliders use
+named steps; arrow keys move one step, Home and End go to the ends, and a
+double-click restores the preset default. Use **Rules for every set** in the
+review's **More** menu to set keep limits for all sets. These changes can be
+undone.
 
-**Reset.** The reset icon in the Culling card's header clears the cull on show
-for the folder, the note about how the last run ended, and puts the
-options for the selected shoot type back to their defaults. A cull you have not applied is deleted, so it is
-not brought back when the folder reopens. If you have changes of your own in it,
-Immage asks first. Photos already applied keep their flags (use **Unapply** in the
-review first to take them off), and an applied cull is only cleared from the
-panel: it is not shown again until you restart Immage. The icon is dimmed while a
-cull runs and when there is nothing to clear.
+#### Review sets
 
-**While it runs.** In the grid the timeline appears once the run has taken
-more than about 0.4 seconds (a run over photos Immage already measured ends
-first, without the timeline flashing by): the run's photos
-in capture time order, cut into provisional scenes wherever two neighbors are
-more than 10 minutes apart (photos with no capture time make a last scene), each
-labeled **Still measuring** with a dotted dot. A photo not measured yet shows its
-own thumbnail, a little dimmed with a small pulsing dot, and each one becomes
-normal as it is measured (by its full path, so two photos with the same file
-name in different folders are told apart); nothing moves while that happens. There are no decisions
-yet and the review keys are off; when the run ends the scenes become the real
-sets in place, with the photo at the top of the view kept where it was.
+The review card summarizes keepers, rejects, highlights, blur, and duplicates.
+Use **Show** to filter the grid to **All**, **Sets to review**, **Keep**, or
+**Reject** and its reasons. Filters in Find continue to apply.
 
-Run shows progress at once, in one line at the bottom left of the grid with the
-other background work: "Auto Cull: Measuring photos... 120 of 250", a bar,
-about how long is left once a few photos are measured, **Pause** (the analysis
-queue's own switch, shared with Smart search and General > Background work: the
-button shows the real state, so a pause made there shows here within a second),
-**Live** (the grid follows the photos as they are measured) and **Stop**. Click
-the line to show the Culling card. In the editor the activity line under the
-photo names the photo being measured. Stopping keeps nothing, but measured photos are remembered, so
-running again is faster.
+**By set** is the default layout. Sets appear in the order of their first
+photo. Each card shows its Best frame, frame count, time, and review state.
+Open a card to see one drawer with its frames. **Quality** puts the Best frame
+and other keepers first; **Time** follows capture order. Toggle rejects, choose
+**Compare**, or select **Confirm, next set**. Only one drawer is open at a
+time. **Folder order** returns to the normal grid order.
 
-**When it ends.** The result stays until you dismiss it (**×**), open the
-review, start another cull or close the review: "Auto Cull finished: 125 to
-keep, 125 to reject" with **Review** (opens the Culling review card), in the grid's
-progress line and in the Culling card's note. A stopped or failed run says so there too
-(a failure in red), with only the dismiss. If Immage is not the focused window
-when the run ends, the taskbar entry flashes (the dock icon bounces once on
-macOS) and the system shows a notification with the Immage icon: "Auto Cull finished", "Auto Cull
-stopped" or "Auto Cull failed", with "125 to keep, 125 to reject in birds_test"
-(the folder or selection name; a stop or failure names only that). The folder
-name is part of the system notification, so it can appear on a lock screen or
-in the system's notification history. Nothing is
-shown while you are looking at Immage, and there is no setting for it. On macOS
-the system asks once, when you start a cull, whether Immage may send
-notifications; if you decline, only the dock bounce remains. Clicking the
-notification does what your system does with it; Immage does not bring its
-window forward itself.
+Click the hollow dot or press **Ctrl+Enter** (**Cmd+Enter** on Mac) to mark a
+set reviewed and open the next unreviewed set. Changing set membership or its
+Best frame clears that mark. Use **[** and **]** to move between sets. In a
+set, use **K** to keep, **X** to reject or restore a keeper, and **B** to make
+Best. These change the cull suggestion, not the photo's Pick or Reject flags.
 
-While a cull runs, **Photo > Auto Cull...** and the Folders
-right-click item are dimmed with the tip "A cull is already running"; choosing
-Auto Cull from a row then opens the Culling card instead. The grid and editor stay
-usable.
+Select **Compare** or press **C** to inspect a set. The Best frame appears
+beside the selected frame. Zoom and pan together, then choose **Keep**,
+**Reject**, or **Make Best**. In Single or Compare view, **Reviewed →** marks
+the set and opens the next unreviewed one. Press **Esc** to close the preview.
+Use **F** to open a photo, **P** to pick it, and **/** or **Ctrl+K** to open
+**More**. The menu includes set actions such as move, split, merge, and keep
+limits. **?** lists shortcuts.
 
-**Review.** When it finishes, a **Culling review** card opens between Culling
-and Find (Culling and Find fold; reopen either from its title), and the
-Culling card's header shows how many photos are to review. One line
-at the top of the card says "248 photos . 31 sets . found with Accurate"
-(and, if they were, how many photos had no capture time, or that **Very
-accurate** was not available and **Accurate** ran instead), and under **Show** one list filters
-the grid: **All**, **Sets to review** (only while reviewing by set), **Keep** (with **Highlights** under it), **Reject**
-(with **Blurry** and **Duplicates** under it). Each row has its count; a row with no photos cannot be
-chosen, and the rows for something you did not look for are not shown. Click a
-row, or use the arrow keys, Home and End, and the grid shows those photos with
-each set kept together and its best frame first; Find's filters keep working
-with them. Each reviewed photo carries a badge: green **Keep**, red **Reject**
-or amber **Best**, with its set number.
-
-**By set or Folder order.** Under the card's summary, a switch
-chooses how the grid lays the photos out. **By set** is the default after a
-cull and your choice is remembered; **Folder order** is the grid as it always
-was (a set together, its best frame first, in the order of the folder), and
-follows your Library layout. By set always uses equal columns, whatever the
-layout is, so that headings fit between the lines of photos. With no sets in a
-cull (nothing found, or look-alikes were not looked for) only Folder order is
-available, and a line under the buttons says why.
-
-By set lays compact set cards across the available width. Sets follow the
-order of their first frame in the folder. Each card shows the set's Best frame, a stack count, its review
-state, and short time and keep/reject counts. Cards fill the row without wide
-side gutters. **Not in a set** and the folded single-photo reject sections stay
-below the cards.
-
-Click a card to open one full-width drawer directly below its row. The drawer
-keeps all frames in one continuous flow: in **Quality** order the Best frame
-comes first, followed by other keepers and then rejects. In **Time** order,
-frames follow capture order. Rejects are dimmed and carry
-short reason badges. The drawer header offers **Quality** or **Time**, a
-rejects toggle, **Compare**, and **Confirm, next set**. Only one drawer
-is open at a time. **Confirm, next set** marks the set reviewed, closes its drawer
-and opens the next unreviewed set. The review progress and **Sets to review**
-filter remain available in the Culling review card.
-
-Use the arrow keys to move between cards and frames. The usual review shortcuts
-still work, including **]** and **[** to jump between sets and **Ctrl+Enter**
-(**Cmd+Enter** on a Mac) to confirm and move to the next set. Click the hollow
-dot to mark a set reviewed. Changes to the set's membership or Best frame
-clear its reviewed mark.
-
-**Compare set.** Double-click a card, choose **Compare** in its drawer, or
-press **C** to open Culling Preview with the Best frame alongside another
-frame from the set. Use the photo strip to choose the frame to compare.
-Zoom in to inspect photo detail and drag to pan. Use the **Keep**, **Reject**
-or **Make Best** buttons under the photo you want to change. You can undo
-these decisions. Switch to **Single** to inspect one photo. Double-click a
-frame in the drawer or select it and press **F** to open it directly.
-
-Compare shows the current set number and how many sets you have reviewed
-beside **Reviewed →**.
-In Single or Compare, click **Reviewed →** or press **Cmd+Enter**
-(**Ctrl+Enter** outside macOS) to mark the current set reviewed and open
-the next unreviewed set. Press **Esc** to close Culling Preview.
-
-**More** (**/** or **Ctrl+K**, Cmd+K on a Mac, a right-click on a frame, or
-the lightbox's **More** button)
-lists every other operation with its key and a search box: type "merge" or
-"discard" to find one by its name. It holds Flip, Remove from set, Move to a
-set, New set from selection, Split before this frame, Merge with the next or
-previous set or another one, Keep every frame, Keep only the best, Keep at least
-and at most for this set, **Rules for every set** (the same limits for all sets
-in one undoable change; the card has the button too), Compare set, Undo my
-change, Pick up, Confirm, Back to review, Undo, Redo and the list of keys.
-
-You can change:
-
-- **Keep, reject or make best.** **K** (keep), **X** (reject, or keep again if it is
-  rejected) and **B** on the frame, or on the selection (the right-click menu and
-  the buttons do the same). On a selection, **X** rejects every photo in it, or
-  keeps them all again when every one is already rejected. These change Auto Cull's suggestion, not the photo's
-  Pick or Reject flag.
-  Making a frame best turns the old best into a keeper. Rejecting the best
-  promotes the sharpest remaining keeper and says so; if no keeper is left, the
-  set has no best ("No keeper") and Apply warns about it.
-- **Select frames.** Ctrl or Cmd-click, Shift-click, **Shift+Arrows**, and **Space** for
-  the frame at the cursor; a selection is one place only, the frames of one set or the
-  singles. A bar over the grid shows the count with Keep, Reject, Move, New
-  set, Remove from set, Pick up and Clear.
-- **Move frames.** Drag a frame, or the selection, onto a set's header or its
-  frames, onto the section of single photos (it leaves its set and keeps its
-  keep or reject), or onto a set's folded rejects (it is rejected). Or press
-  **V** (or choose **Move to a set...**) and pick the set, "New set from
-  selection" or "No set". Or pick the frames up with **Ctrl+X** (Cmd+X on a Mac),
-  go to any set, and press **Ctrl+V**, or press **Drop 2 here** on a header; a bar shows the
-  photos in hand, and **Esc** puts them back. **E** removes a frame from its set.
-  A set left with one frame dissolves: the frame becomes a single keeper.
-- **Merge and split.** The band between two sets merges them (so does **U** for the
-  next set, **Shift+U** for the previous one, or More); a dialog asks
-  which frame is the best, the sharper one preselected. **N** with the cursor on a
-  frame splits the set before that frame, which
-  starts a new set; **N** with two or more frames selected makes a new set of them.
-- **How many frames a set keeps.** **Keep at least** and **Keep at most**, from More for one set or **Rules for every set** for all of them: the best
-  frame always counts, the sharpest others fill up to the limit and the
-  least sharp are rejected above it. The limits apply when you set them.
-
-Frames you changed carry a blue **You** tag, a set shows "2 edited" and tags
-for a merge or split you made, **Large set** from ten photos, and its limits.
-Every change shows a message with **Undo**. The card's row of your changes
-counts them ("3 changes by you") and has **Undo**, **Redo** and **History**
-buttons (**Ctrl+Z** and **Ctrl+Shift+Z** while the grid has the keyboard; elsewhere they are
-the editor's); History opens a list: click an entry to go back or forward
-to that point. The history keeps the last 500 changes and survives closing the
-folder. **?** lists the keys.
-
-In the culling grid and the culling lightbox, **?** opens the list of keyboard
-shortcuts: Auto Cull's review keys while a cull is under review, otherwise the
-app's Keyboard Shortcuts.
-
-Auto Cull's own numbers for a set (its "Set 7") follow its first frame in time, so a merge or split
-renumbers the sets after it; messages quote the numbers as they were when you
-made the change.
-
-**Changing a verdict from the grid.** Right-click a photo, or a selection, for
-**Keep**, **Reject**, **Make best of its set** and **Undo my change** (which puts
-the frame's decision, set and best mark back to Auto Cull's proposal), and, in
-By set, **Remove from set**, **Move to a set...** and **Pick up**. The photo
-moves to where its new verdict puts it, and the selection goes to the next photo
-in its row. In the culling preview of a set, the arrows stay inside the set (its
-rejects included, folded or not), the count reads "Set 7 · 3/5", **]** and
-**[** go to the next and previous set, **K** keeps, **X** rejects or keeps
-again and **B** makes best (the keywords stay on the tag icon). A rating from
-1 to 5 also keeps a photo the cull had rejected.
-
-Open a photo in the culling preview (**F**) to see one line above it: the
-verdict, its reason, and an **Outline the softest area** switch that draws the
-softest part over the photo. **Why** opens a panel beside the photo with every
-reason in full; its fold button returns it to one line, and the preview
-remembers which you chose. **Keep**, **Reject** and **Make best** in the bottom
-bar overrule the plan for that photo; Make best needs a photo in a set. While a review is shown,
-K and X do the same as Keep and Reject (X toggles), and X does so instead of
-setting the photo's Reject flag; **P** still sets the photo's Pick flag.
-
-**Compare in the lightbox.** While a review is shown, the lightbox's toolbar has a
-**Single | Compare** switch. Compare is shown first; choose Single for the plain
-lightbox and that choice is remembered. On a photo of a set, Compare shows two
-panes with one zoom and one scroll position, zoomed as in the plain lightbox:
-**Z** or a click switches between Fit and 100% (a click keeps the point under the
-pointer), the wheel and the zoom bar zoom both panes, and dragging pans them
-together. Zooming eases in and out as in the plain lightbox. The zoom stays as you move between photos, so the
-same detail is compared. The Best frame appears on the left and the selected
-frame on the right. If the Best frame is selected, the first suggested reject
-appears on the right. The toolbar shares a row with the filenames. Click the
-circled question mark on the right to open or close the decision details. The
-zoom slider is centered below the photos, with **Previous set** on the left
-and **Reviewed →** on the right. Below each photo, the crispness score
-sits beside **Keep**, **Reject** and **Make best**. The strip shows the
-set's frames with Best, Keep and
-Reject badges; click a frame to put it on the right. **Left** and **Right** step
-through the set's suggested rejects, not every photo, and **[** and **]** move
-between sets. **K**, **X**, **B** and the **More** (three dots) menu (**/** or **Ctrl+K**) act on the
-right-hand photo of a set. **Previous set** jumps backward. The **Reviewed →** button sits at the bottom right in both Single and Compare.
-Its tooltip shows the shortcut. A right-click on a frame of
-the strip opens More for that frame. The set keys work here too, on the
-right-hand photo: **N** splits the set before it, **V** moves it, **E** removes
-it from its set, and **U** and **Shift+U** merge with the next and previous set. On a photo rejected as blurry
-and in no set, Compare puts the reject on the left, with the softest area
-outlined (switch it in the Why panel, which you can still open), and the kept
-frame nearest to it by capture time on the right, tagged "Nearest kept frame";
-the strip holds the blur rejects, and the arrows step through them. Compare
-needs a photo with a decision; a photo kept on its own shows the plain lightbox.
-
-**Apply and Unapply.** The footer of the card stays in view while the list
-scrolls. Its status line says what Apply will do, then what it did. When you
-changed something, or sets are still to review, **Apply** first opens a summary: "This
-flags 150 to keep and 185 to reject. Includes 12 changes by you", with your
-changes listed, how many sets are not reviewed yet (Auto Cull's proposal is
-used for them) and any set with no best frame; neither warning stops you. Apply
-writes the decisions as they stand after your changes; sets, merges and splits
-are only a way to review and are never written to your photos. Afterwards the
-status line says "Applied: 23 rejected. Includes 12 changes by you. You can undo
-this." You can still change decisions of an applied cull: each one is written
-to the photo's library entry at once, and Unapplying the cull does not touch your
-list of changes. Open
-**Mark highlights** (the row above the status line shows the current choice,
-such as "4 stars . Purple" or "Off") to give the highlights
-a rating and a color label. **Apply** flags the rejects as rejected in the
-library (nothing is moved or deleted; a rejected photo keeps its stars and
-color labels, so un-rejecting it later brings them back) and gives highlights
-at least that rating and the label; the button then reads Applied. **Unapply** puts every photo
-back as it was; a photo you changed since is left alone and listed. While
-either runs, the status line counts the photos ("Getting photos ready... 120
-of 242", then "Applying... 120 of 242", or "Undoing... ..."), adds the time
-left once it can tell, and a bar under it fills; the buttons stay in place and
-are off until it is done. The counts are the photos that can change (the
-rejects and highlights), not every photo of the cull. It cannot be stopped:
-half an Apply could only be undone. Immage reads the photos it can change into
-the library in the background while you review (and when you reopen a cull to
-undo it), pausing whenever you browse, so Apply and Undo normally only write
-and take seconds; "Getting photos ready" shows only if you press the button
-before that has finished, and then covers the photos still to do. The **×**
-in the card's title ends the review and removes the badges; the lightbox
-closes back to the grid and the Find card opens. The latest cull of
-a folder comes back the next time you show that folder in the grid with the
-Culling card open, so an applied cull can still be undone later, with your
-changes, history and reviewed sets as you left them. **Running Auto Cull again** on a folder you
-changed: your changes always carry over (a note above **Run Auto Cull** says so). Your decisions,
-merges and splits carry over where the same photos still belong together (a
-photo whose file changed since loses its own changes), the card says "Kept 8 of
-your 9 changes from the earlier cull", and one **Undo** removes them all. This works
-for a cull made since Immage started; an older one cannot be carried over.
-The verdicts, your overrules and the measurements live in Immage's own app data, one
-latest review per folder; the ratings, flags and labels Apply writes go to the
-photo's library entry and XMP sidecar like any other change.
+Your changes carry into a later cull of the same folder when the photos still
+match. Each change can be undone; use **History** to review and restore an
+earlier state. **Apply** writes Reject flags and the chosen highlight rating
+and label. It does not move or delete files. A set without a Best frame is
+allowed, with a warning. **Unapply** restores photos that have not been changed
+since the cull. **Reset** clears the current review and restores the selected
+preset's defaults; it asks before discarding your changes.
 
 ### Grid culling shortcuts
 

@@ -13,6 +13,20 @@ Open it with **Heal** on the rail, or Q.
 
 ## Removing a spot
 
+### Remove dust or a blemish
+
+1. Choose **Heal** in the tool rail, or press Q.
+2. Set the brush size with **Size** or the `[` and `]` keys. Click a small
+   spot, or drag along a line such as a wire.
+3. Inspect the source outline. Drag the spot to move the repair, or drag its
+   source to choose a different texture.
+4. Press H to hide the spot pins and judge the result. Press H again to restore
+   the pins.
+
+Heal is the usual choice. Use **Clone** when you need an exact copy of the
+source, **Fill** to replace an area with a flat color, or **Blur** to soften
+it.
+
 The pointer is the brush: its outer circle is the patch's size, the inner
 circle where its feather starts, and the dot its center.
 

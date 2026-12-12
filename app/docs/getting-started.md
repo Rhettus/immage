@@ -1,31 +1,68 @@
 # Getting started
 
-Immage is a photo editor that works the way mainstream raw editors do:
-the familiar panels and slider names, in the usual order. Under it
-runs darktable's raw processing, so every edit is one of darktable's own
-modules, and your edits are saved beside each photo where darktable can
-read them too.
+Open a photo, make a small edit, and export a JPEG. You can use your own
+RAW photo or the photo in **Sample Photos**.
 
-This page takes you from first launch to an exported photo in about five
-minutes.
+## First launch
+
+Download Immage from the [website](https://immage.photo/#download).
+On Windows, run the installer. Choose **Just for me** to install without
+administrator permission. Choose **Everyone on this computer** to install
+for all users. Windows asks for administrator permission for that option.
+If you change the installation scope, Immage keeps your settings and caches.
+If setup cannot remove an older copy, uninstall that copy and run setup again.
+
+Immage opens a sample photo on the first launch. The quick start guide
+points out the main tools. Press the right arrow to continue, or Escape to
+close it. Select **Don't show on startup** to skip it next time. Select the
+**?** at the bottom of the tool rail to open it again.
+
+![The sample photo open with Library on the left and Adjustments on the right](images/first-launch.png)
+
+## The five-minute tour
+
+1. To use your own photo, open **Library › Folders** and select
+   **+ Add folder…**. Choose a folder and double-click a photo in the grid.
+   To use the sample photo, go to step 2.
+2. Open **Adjustments › Basic** on the right. Move **Exposure** to brighten
+   or darken the photo. Double-click the slider to reset it.
+3. Press the backslash key to see the photo before your edits. Press it again
+   to return to the edited photo.
+4. Select **Export** in the tool rail. Choose **Full Size JPEG** or
+   **Web 2048**. Choose a **Destination**, then select **Export**.
+
+Your JPEG appears in the destination folder. Immage keeps the original
+photo and its edit in their folder.
+
+## Where your edits go
+
+Immage saves edits as you work. The XMP file beside the photo holds the
+edit, rating, labels, title, caption, and keywords. For example,
+`P9302114.ORF` has an XMP file named `P9302114.ORF.xmp`.
+
+Keep the photo and its XMP file together when you move or back up a folder.
+If a notice says Immage cannot save, check that you can write to the folder
+and that the disk has free space. The next edit tries to save again.
+
+If you also edit in darktable, read [darktable
+compatibility](darktable.md#compatibility) before sharing edits between
+versions.
 
 ## If you've used another editor
 
 | Elsewhere | In Immage |
 | --- | --- |
-| Catalog | No catalog: you open folders directly, and edits live in an XMP sidecar beside each photo. Immich can be your library. |
-| Import dialog | **Import** (⇧⌘I), the same idea: copy off a card, skip duplicates, verify every copy. See [Import](import.md). |
+| Catalog | Open folders directly. Immage keeps an XMP file beside each photo. You can also connect an Immich library. |
+| Import dialog | **Import** copies photos from a card, skips duplicates, and checks each copy. See [Import](import.md). |
 | Library module | The **Library** panel on the left, the filmstrip and the grid, opened with **Library** on the rail (G). See [Library](library.md). |
-| Develop module | **Adjustments** on the right: Basic, Tone Curve, HSL / Color, Color Grading, Detail, Lens Corrections, Transform and Effects. See [Adjustments](adjustments.md). |
+| Develop module | Use [**Adjustments**](adjustments.md) on the right for tone, color, and detail. |
 | Masking | **Masks**, including AI Subject, Sky, Background, People and Select Object. See [Masks](masks.md). |
 | Spot Removal | **Heal** (Q). See [Heal and clone](heal.md). |
 | Presets and Profiles | **Presets**, with live previews, plus 53 film looks. See [Presets and looks](presets-and-looks.md). |
 | Export | **Export** (⇧⌘E), to a folder or straight into an Immich album. See [Export](export.md). |
 | Edit In | Right-click › **Edit In** to open photos in an external editor. See [Edit In](edit-in.md). |
 
-Most keyboard shortcuts are the familiar ones: G for grid, R for crop, W for the
-white balance picker, \ for before, Y for before / after, X to reject,
-0-5 to rate. The full list is in [Keyboard shortcuts](shortcuts.md).
+See [Keyboard shortcuts](shortcuts.md) for the full list.
 
 ## System requirements
 
@@ -38,88 +75,21 @@ white balance picker, \ for before, Y for before / after, X to reject,
 | Screen | 1280 x 800 | 1920 x 1080 or larger |
 | Storage | 2 GB free for Immage and its caches | an SSD, with room for the AI models and the Immich cache if you use them |
 
-With 8 GB, photos up to about 24 megapixels edit smoothly once other large
-programs are closed; set **Memory** to **Small** in
-[Preferences](preferences.md#performance) if the computer starts to run short.
-Larger photos need more memory while a full-size view or export renders.
-
-## First launch
-
-A small splash shows while the editing engine starts. It shows Immage's
-version and the commit it was built from at once, and darktable's version
-once the engine is up, so a build can be told apart at a glance. The
-first time,
-Immage also:
-
-- adds a **Sample Photos** folder with one photo in it, and opens that
-  photo, so there is something to try the tools on
-- starts the **quick start guide**, a seven-step tour in the order of the
-  work: Import, the Library (adding folders, the grid and Find), Edit,
-  Advanced mode, Export and Print, and Preferences. It points out the stacked-cards button for [Advanced mode](advanced-mode.md).
-  Press → to step through it, or Esc to skip. Tick **Don't show on startup** to
-  keep it from coming back; the **?** button at the bottom of the rail
-  starts it again.
-
-![The Immage window on first launch, with a photo open](images/first-launch.png)
-<!-- screenshot: first launch, sample photo open, tour closed, both side panels showing -->
-
-## The five-minute tour
-
-1. **Add a folder.** In the **Library** panel on the left, open the
-   **Folders** card and click **+ Add folder…**. Choose a folder of
-   photos. It opens in **Grid** view.
-2. **Pick a photo.** Double-click one in the grid. It opens in the viewer,
-   with the rest of the folder in the filmstrip below. The arrow keys step
-   through them; 1-5 rate the open photo and X rejects it.
-   When you switch photos, the viewer clears the previous image and shows
-   the incoming photo's thumbnail if it is already available.
-3. **Edit.** The **Adjustments** panel is on the right. Start with
-   **Basic**: try **Auto**, then move **Exposure**, **Highlights** and
-   **Shadows**. Double-click a slider to reset it. Click the photo to look
-   at 100%, and click again to fit.
-4. **Compare.** Press \ to see the photo before your edits, and \ again to
-   come back. Y steps through side by side and split views.
-5. **Export.** Press ⇧⌘E. Choose **Full Size JPEG** or **Web 2048** on the
-   left, pick a folder under **Destination**, and click **Export**.
-
-You never save. Every change is written to the photo's sidecar a moment
-after you make it, and ⌘Z undoes it.
-
-## Where your edits go
-
-Each photo you edit gets a small file beside it, named like the photo with
-`.xmp` added, for example `P9302114.ORF.xmp`. It holds the whole edit,
-plus your rating, labels, title, caption and keywords. darktable opens the
-same file and renders the photo the same way when its module and mask
-versions are compatible. Immage uses a development version of darktable;
-try copies first if you also use stable darktable. See
-[darktable compatibility](darktable.md#compatibility).
-
-Immage writes the new sidecar beside the old one and puts it in place only
-once it is complete, so a full disk or a crash during a save leaves the
-previous edit's sidecar whole. Saving needs a folder you can create files
-in. If a save fails, a notice over the photo says edits are not being saved,
-names the sidecar and says why, such as a read-only folder or a full disk. It
-stays until a save works, which the next edit tries again.
-
-Immage never changes the photo file itself.
+Larger photos need more memory to render full-size previews and exports.
+If you have 8 GB of memory, close other large programs before editing.
+If the computer runs low on memory, try **Small** under [Preferences
+› Performance](preferences.md#performance).
 
 ## What new photos start with
 
-The first time a photo opens, before you touch it, Immage gives it a
-starting point, most of it set in **Preferences › New Photos**:
-
-- the **AgX** tone mapper
-- the **AgX Default** profile
-- the **Default** preset: lens corrections
-
-Photos that already have an edit, from Immage or darktable, keep their own.
-See [Preferences](preferences.md).
+A photo with no prior edits starts with the **AgX** tone mapper, the
+**AgX Default** profile, and the **Default** preset for lens corrections.
+Change the starting settings in [Preferences › New Photos](preferences.md#new-photos).
+Photos with an existing edit keep their settings.
 
 ## Next
 
-- [The workspace](workspace.md): the parts of the window, zooming, before
-  and after
-- [Library](library.md): folders, rating, Find and saved filters
-- [Adjustments](adjustments.md): every panel and slider
-- [Immich](immich.md): connect your server
+- [Copy photos from a card](import.md)
+- [Browse and rate photos](library.md)
+- [Crop and straighten a photo](crop.md)
+- [Find your way around the workspace](workspace.md)

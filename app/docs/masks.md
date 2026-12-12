@@ -20,6 +20,18 @@ Open it with **Masks** on the rail, or press one of the tool keys.
 
 ## Creating a mask
 
+### Brighten a face or darken a sky
+
+1. Open **Masks** on the rail and select **Create New Mask**.
+2. Choose **Subject** or **Sky** for an automatic selection. For a custom
+   selection, choose **Brush**, **Linear Gradient**, or **Radial Gradient**.
+3. Check the red overlay on the photo. Add or subtract shapes if needed.
+4. Adjust **Exposure** or another local control. The change applies only
+   inside the selected mask.
+
+For a selection based on color, brightness or distance, choose a tool in
+**Ranges**. The reference below describes each mask type and its controls.
+
 Click **Create New Mask** and choose:
 
 | Group | Tools |

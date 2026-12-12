@@ -1,11 +1,7 @@
 # Export
 
-Export writes finished photos to a folder, or uploads them into an Immich
-album, with your choice of size, format, file names, borders and captions.
-
-**If you've used another editor:** it is the usual export dialog with
-presets on the left, plus a watermark and borders built in. Publishing to
-a photo service is done by **Immich album**.
+Export finished photos to a folder or an Immich album. Choose the file size,
+format and name, and add borders or captions when you need them.
 
 Open it with **Export** on the rail, or ⇧⌘E.
 
@@ -184,15 +180,14 @@ The date taken is always included.
 
 ## Which photos
 
-At the bottom: **Current image**, **Selected (N)** when several are
-selected, or **All shown (N)**, every photo the filters leave showing. With
-several selected, the dialog opens on Selected.
+Choose **Current image**, **Selected (N)**, or **All shown (N)** at the bottom.
+With several photos selected, the dialog starts at **Selected**.
 
-Click **Export**. The dialog closes and the export goes on while you
-edit: the bottom left of the photo shows how far it has got, and **Stop**
-ends it after the photo it is on. Your editing comes first, so the export
-slows down while you work on a photo and picks up again when you stop. Each photo is exported as it was when
-you clicked Export, even if you edit it meanwhile. When the export is
-done, the same place says what happened. Like other messages in the
-corners of the photo, it fades after 15 seconds, also when something went
-wrong, unless the pointer is over it. Click it or **OK** to dismiss it at once.
+1. Choose the destination and file options.
+2. Select the photos to export and click **Export**.
+3. Check the progress message at the bottom left of the photo. Choose **Stop**
+   to stop after the current photo. The export uses each photo's edit as it was
+   when you started, even if you keep editing.
+
+When export finishes, the message reports the result. It fades after 15 seconds;
+click it or choose **OK** to dismiss it sooner.
