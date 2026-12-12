@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Edit In settings, programs and processing strategies (PR #111)</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/components.css">
+<link rel="stylesheet" href="../css/site.css">
+<style>
+/* Prototype-only layout. Colours, radii and type sizes come from tokens.css. */
+.pt-main { padding: 16px 32px 32px; max-width: 1440px; margin: 0 auto; box-sizing: border-box; }
+.pt-main * { box-sizing: border-box; }
+.pt-top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.pt-crumbs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--fs-small); color: var(--text-2); }
+.pt-crumbs a { color: var(--text); }
+.pt-xlink { margin-inline-start: 10px; padding: 2px 9px; border-radius: var(--radius-pill); background: var(--inset); text-decoration: none; }
+.pt-xlink:hover { background: var(--hover); }
+.pt-top-tools { display: flex; gap: 10px; align-items: center; }
+.pt-top-tools label { color: var(--text-2); font-size: var(--fs-small); display: flex; gap: 6px; align-items: center; }
+.pt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); gap: 16px; align-items: start; margin-top: 14px; }
+@media (max-width: 1240px) { .pt-grid { grid-template-columns: minmax(0, 1fr); } }
+.pt-prefs-wrap { min-width: 0; }
+.modal.prefs.pt-sheet { position: relative; width: 100%; max-width: none; height: 860px; box-shadow: none; border: 1px solid var(--border); }
+.pt-sheet .prefs-tabs button[aria-disabled="true"] { cursor: default; }
+.pt-sheet .prefs-tabs button[aria-disabled="true"]:hover { background: none; color: var(--text-2); }
+.pt-sheet .pref-label { flex-basis: 200px; }
+.pt-cardhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: var(--sp-6) 0 var(--sp-1); }
+.pt-cardhead h4 { margin: 0 !important; }
+.pt-pill { padding: 0 8px; border-radius: var(--radius-pill); background: var(--inset); color: var(--text-2); font-size: var(--fs-micro); line-height: 18px; white-space: nowrap; }
+.pt-pill.preset { color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+.pt-pill.custom { color: var(--text); box-shadow: inset 0 0 0 1px var(--x-warn); }
+.pt-pill.strategy { background: var(--card); box-shadow: inset 0 0 0 1px var(--hover); }
+.pt-linkbtn { padding: 0 6px; border: 0; border-radius: var(--radius-item); background: none; color: var(--text); font: inherit; font-size: var(--fs-micro); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.pt-linkbtn:focus-visible, .pt-seg button:focus-visible, .pt-applist button:focus-visible, .pref-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pt-cardhead .spacer { flex: 1; }
+.pref-card.pt-target { box-shadow: inset 0 0 0 1px var(--text-2); }
+.pt-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--inset); border-radius: var(--radius-ctl); }
+.pt-seg button { padding: 3px 9px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: var(--fs-small); cursor: pointer; }
+.pt-seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.pt-seg button:hover:not([aria-pressed="true"]) { background: var(--hover); }
+.pref-control .select { width: 100%; }
+.pt-modes { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 10px; }
+.pt-modes label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-small); color: var(--text); }
+.pt-modes .pref-hint { display: block; }
+.pt-rule { color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; text-align: end; }
+.pt-note { margin: 2px 0 8px; padding: 6px 10px; border-left: 3px solid var(--x-warn); background: var(--inset); border-radius: 6px; color: var(--text); font-size: var(--fs-small); }
+.pt-addrow { display: flex; align-items: center; gap: 12px; margin-bottom: var(--sp-6); }
+.pt-add h4 { margin: var(--sp-6) 0 var(--sp-3) !important; }
+.pt-applist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; margin: 4px 0 10px; }
+.pt-applist button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 0; border-radius: var(--radius-ctl); background: var(--inset); color: var(--text); font: inherit; font-size: var(--fs-small); text-align: start; cursor: pointer; }
+.pt-applist button:hover:not(:disabled) { background: var(--hover); }
+.pt-applist button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.pt-applist button:disabled { opacity: .45; cursor: default; }
+.pt-applist small { color: var(--text-2); font-size: var(--fs-micro); }
+.pt-detect { margin: 6px 0 10px; padding: 8px 10px; border-radius: var(--radius-ctl); background: var(--inset); font-size: var(--fs-small); color: var(--text); }
+.pt-add-actions { display: flex; gap: 8px; justify-content: flex-end; padding-bottom: 12px; }
+/* preview */
+.pt-preview { position: sticky; top: 12px; background: var(--panel); border-radius: var(--radius-panel); padding: 14px; min-width: 0; }
+@media (max-width: 1240px) { .pt-preview { position: static; } }
+.pt-preview h2 { margin: 0 0 8px; font-size: var(--fs-card); font-weight: 600; }
+.pt-field { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; margin: 6px 0; font-size: var(--fs-small); color: var(--text-2); }
+.pt-field .select { width: 100%; min-width: 0; }
+.pt-check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0 8px; font-size: var(--fs-small); color: var(--text-2); }
+.pt-check input { margin-top: 2px; }
+kbd { padding: 0 4px; border-radius: 4px; background: var(--inset); color: var(--text); font: inherit; font-size: var(--fs-micro); }
+.pt-strip { display: flex; gap: 6px; overflow-x: auto; margin: 4px 0 10px; }
+.pt-thumb { flex: none; width: 92px; height: 62px; border-radius: 7px; position: relative; color: #f0f0f0; background: linear-gradient(150deg, #4a3428, #b07650 50%, #51657c); }
+.pt-thumb:nth-child(2n) { background: linear-gradient(150deg, #2f3a2a, #7d8a52 50%, #c8a26a); }
+.pt-thumb:nth-child(3n) { background: linear-gradient(150deg, #2a2f3d, #56708f 50%, #d2a074); }
+.pt-thumb .n { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 5px; background: rgba(14,14,14,.75); border-radius: 0 0 7px 7px; font-size: var(--fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-thumb .b { position: absolute; top: 4px; left: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 2px; }
+.pt-thumb .b span { padding: 0 4px; border-radius: 3px; background: rgba(14,14,14,.8); font-size: 9px; line-height: 14px; }
+.pt-thumb .b .w { color: #f5b041; }
+.pt-menu-mini .pt-cap { margin: 0 0 4px; font-size: var(--fs-micro); color: var(--text-2); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
+.pt-menu-mini .context-menu { position: static; min-width: 0; box-shadow: none; margin-bottom: 12px; }
+.pt-menu-mini .context-menu button { display: flex; gap: 10px; cursor: default; }
+.pt-menu-mini .context-menu button .name { flex: 1; }
+.pt-menu-mini .context-menu button .hint { color: var(--text-2); font-size: var(--fs-micro); }
+.pt-menu-mini .context-menu button.cur { background: var(--inset); box-shadow: inset 0 0 0 1px var(--text-2); }
+.pt-menu-mini .context-menu button.off { opacity: .45; }
+.pt-launch { padding: 12px 14px; border-radius: var(--radius-card); background: var(--card); box-shadow: inset 3px 0 0 var(--success); }
+.pt-launch h3, .pt-blocked h3 { margin: 0 0 4px; font-size: var(--fs-body); font-weight: 600; }
+.pt-launch p, .pt-blocked p { margin: 4px 0; color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; }
+.pt-blocked { padding: 12px 14px; border-radius: var(--radius-card); background: var(--card); box-shadow: inset 3px 0 0 var(--x-danger); }
+.pt-payload { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--radius-ctl); background: var(--inset); color: var(--text); white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.5; }
+.pt-preview .modal { position: relative; width: 100%; max-height: none; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.pt-preview .modal-head h2 { font-size: var(--fs-title); }
+.pt-preview .modal-body { overflow: visible; }
+.pt-outcome { margin: 10px 0 0; font-size: var(--fs-small); color: var(--text-2); }
+.warn-banner.info { border-left-color: var(--text-2); }
+.warn-banner.block { border-left-color: var(--x-danger); }
+.warn-banner b { font-weight: 600; }
+.pt-notes { margin-top: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.pt-notes article { background: var(--panel); border-radius: var(--radius-panel); padding: 14px 16px; min-width: 0; }
+.pt-notes h2 { margin: 0 0 6px; font-size: var(--fs-card); font-weight: 600; }
+.pt-notes li, .pt-notes p { color: var(--text-2); font-size: var(--fs-small); line-height: 1.55; }
+.pt-notes ul { padding-inline-start: 18px; margin: 6px 0; }
+.pt-notes strong { color: var(--text); font-weight: 600; }
+.pt-table-wrap { overflow-x: auto; }
+.pt-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.pt-table th, .pt-table td { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; color: var(--text-2); }
+.pt-table th { color: var(--text); font-weight: 600; }
+.pt-list { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pt-listrow { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; border: 0; border-radius: var(--radius-ctl); background: none; color: var(--text); font: inherit; font-size: var(--fs-small); text-align: start; cursor: pointer; }
+.pt-listrow:hover { background: var(--hover); }
+.pt-listrow.cur { background: var(--inset); box-shadow: inset 0 0 0 1px var(--text-2); }
+.pt-listrow:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pt-listname { font-weight: 600; margin-inline-end: 4px; }
+.pt-listdef { margin-inline-start: auto; color: var(--text-2); }
+</style>
+</head>
+<body class="ds">
+<main class="pt-main">
+<div class="pt-top">
+  <nav class="pt-crumbs" aria-label="Prototype navigation"><a href="../index.html">Design system</a><span aria-hidden="true">›</span><span aria-current="page">Edit In settings</span><a class="pt-xlink" id="toDialog" href="edit-in-dialog.html">Open full chooser prototype →</a></nav>
+  <div class="pt-top-tools"><button type="button" class="btn small" id="resetAll">Reset prototype</button><label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label></div>
+</div>
+<h1 class="ds-h1" style="font-size:22px;margin:6px 0 0">Preferences › Plugins: programs and processing strategies</h1>
+<p class="lead" style="max-width:none;margin:6px 0 0">Add a program, then choose how Immage hands photos to it. Known software (PhotoCraft, Helicon Focus, DxO PureRAW, Macro Studio) comes with a preset. Any other app gets a <b>processing strategy</b>: Raster Editor, RAW Preprocessor, Focus Stacker or Generic. The preview on the right runs <b>Edit In ›</b> on a test selection, so you can see each change take effect immediately. Proposed for the <code>Rhettus/immage</code> PR #111 review. All apps, photos and paths are synthetic.</p>
+
+<div class="pt-grid">
+  <section class="pt-prefs-wrap" aria-label="Preferences">
+    <div class="modal prefs pt-sheet" role="region" aria-labelledby="prefs-title"><nav class="prefs-tabs"><h2 id="prefs-title">Preferences</h2><div><button type="button" aria-disabled="true" tabindex="-1" title="Only Plugins is live in this prototype"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2"/></svg><span>General</span></button><button type="button" aria-disabled="true" tabindex="-1" title="Only Plugins is live in this prototype"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 18a9 9 0 1 1 16 0m-8-5 4-5"/></svg><span>Performance</span></button><button type="button" aria-disabled="true" tabindex="-1" title="Only Plugins is live in this prototype"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 17 6-6 4 4 2-2 4 4"/><circle cx="15" cy="8" r="1"/></svg><span>New Photos</span></button><button type="button" aria-disabled="true" tabindex="-1" title="Only Plugins is live in this prototype"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm13 0v6m-3-3h6"/></svg><span>Modules</span></button><button type="button" aria-disabled="true" tabindex="-1" title="Only Plugins is live in this prototype"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7 17.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.5 1.46A3.75 3.75 0 0 1 17.25 17.5zM12 10.5v5M9.8 12.7 12 10.5l2.2 2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Immich</span></button><button type="button" aria-disabled="true" tabindex="-1" title="Only Plugins is live in this prototype"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6h.1m0 11h.1M12 6h5m-5 11h5"/></svg><span>Immage <br>Accelerator</span></button><button type="button" class="on" aria-current="page"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 6h5V4a2 2 0 0 1 4 0v2h5v5h-2a2 2 0 0 0 0 4h2v5h-5v-2a2 2 0 0 0-4 0v2H5z"/></svg><span>Plugins</span></button><button type="button" aria-disabled="true" tabindex="-1" title="Only Plugins is live in this prototype"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/></svg><span>About</span></button></div><div class="prefs-about"><span>Immage 0.49.1</span><span>commit ff277a0ebf</span><span>darktable 5.7.0+2302</span><div class="prefs-links"><button type="button" aria-label="Immage homepage" title="Immage homepage" disabled tabindex="-1"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.900-3.500 8.500c-2.500-2.600-3.500-5.400-3.500-8.500s1-5.900 3.500-8.500z" /></svg></button><button type="button" aria-label="Immage on Discord" title="Immage on Discord" disabled tabindex="-1"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6.500c3-1.300 7-1.300 10 0 1.800 2.700 2.600 5.400 2.500 8.500-1.200.9-2.400 1.400-3.700 1.800l-.9-1.500M7 6.500C5.200 9.200 4.400 11.900 4.500 15c1.200.9 2.400 1.400 3.700 1.800l.9-1.500" /><circle cx="9.500" cy="12" r=".9" /><circle cx="14.500" cy="12" r=".9" /></svg></button><button type="button" aria-label="Immage on GitHub" title="Immage on GitHub" disabled tabindex="-1"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-4 1.200-4-2-6-2.500m12 4.500v-3.100a2.700 2.700 0 0 0-.8-2.100c2.600-.3 5.300-1.300 5.300-5.700a4.400 4.400 0 0 0-1.200-3.100 4.100 4.100 0 0 0-.1-3.100s-1-.3-3.200 1.200a11 11 0 0 0-5.800 0C7.100 3.800 6.100 4.100 6.100 4.100a4.100 4.100 0 0 0-.1 3.100A4.400 4.400 0 0 0 4.800 10.300c0 4.400 2.700 5.400 5.300 5.700a2.700 2.700 0 0 0-.8 2.100V21" /></svg></button></div></div></nav>
+      <div class="prefs-pane">
+        <div class="prefs-scroll" id="prefsScroll">
+          <p class="prefs-lead">Send photos to other programs with right-click › Edit In. Each program has a processing strategy that decides what Edit In offers. Returned files appear beside their photo, ready to edit.</p>
+          <div id="programList"></div>
+          <div class="pt-addrow">
+            <button class="btn small" type="button" id="addBtn" aria-expanded="false" aria-controls="addPanel">+ Add Program <span aria-hidden="true" id="addCaret">▾</span></button>
+            <output id="prefsStatus" class="pref-hint" role="status"></output>
+          </div>
+          <div class="pref-card pt-add" id="addPanel" hidden></div>
+          <div id="programs"></div>
+        </div>
+        <div class="prefs-foot"><span class="prefs-note">changes apply as you make them</span><button class="btn primary" type="button" id="doneBtn">Done</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pt-preview" aria-labelledby="pv-h">
+    <h2 id="pv-h">Live Edit In preview</h2>
+    <div class="pt-field"><label for="pvProgram">Edit In ›</label><select class="select" id="pvProgram"></select></div>
+    <div class="pt-field"><label for="pvScenario">Selection</label><select class="select" id="pvScenario"></select></div>
+    <label class="pt-check"><input type="checkbox" id="pvOption"> <span>Hold <kbd>⌥ Option</kbd> while choosing it (always opens the chooser)</span></label>
+    <div class="pt-strip" id="pvStrip" aria-label="Test selection"></div>
+    <div class="pt-menu-mini" aria-label="Edit In submenu as it would appear"><p class="pt-cap">Edit In submenu</p><div class="context-menu" id="pvMenu" role="presentation"></div></div>
+    <div id="pvResult" aria-live="polite"></div>
+  </section>
+</div>
+
+<div class="pt-notes">
+  <article>
+    <h2>One model: program + processing strategy</h2>
+    <ul>
+      <li><strong>Conceptual model (Norman):</strong> every Edit In entry is a program with a strategy. Presets are strategies Immage already knows how to configure. Custom apps pick one of the same four. There is no separate silo for “integrations” vs “custom editors”.</li>
+      <li><strong>Jakob’s law:</strong> the list works like Lightroom’s External Editing and Capture One’s Open With: add an app, then say how files go to it.</li>
+      <li><strong>Presets keep today’s behavior:</strong> PureRAW still runs immediately (Process Original RAW). Macro Studio’s <em>Send</em> becomes its Default action (Raws), so it is one setting, not two. Helicon Focus and PhotoCraft ask.</li>
+      <li><strong>Customized state:</strong> a <em>Customized</em> pill appears as soon as a preset program differs from its preset, with <em>Reset to preset</em> beside it.</li>
+    </ul>
+  </article>
+  <article>
+    <h2>Default action, with a safe fallback</h2>
+    <ul>
+      <li><strong>Ask every time</strong> or a saved mode, with one select per program. Only modes the strategy can offer are listed: turning off <em>Can save back to original</em> removes Edit Original from both the chooser and the default list.</li>
+      <li><strong>Fallback is a rule, not a setting (Tesler’s law, error prevention):</strong> if the saved default can’t run on the selection, the chooser opens with a banner saying why. Immage never swaps modes on its own and never fails silently.</li>
+      <li><strong>Escape hatch:</strong> holding <kbd>⌥ Option</kbd> while choosing an Edit In entry always opens the chooser, even when a default is saved.</li>
+      <li><strong>Offered modes stay out of the way (Hick’s law):</strong> you can hide modes in a collapsed “Choose what the chooser offers” disclosure. At least one mode always stays on, and a hidden mode can’t be the default.</li>
+    </ul>
+  </article>
+  <article>
+    <h2>Strategies</h2>
+    <div class="pt-table-wrap"><table class="pt-table">
+      <tr><th>Strategy</th><th>Modes</th><th>Options</th></tr>
+      <tr><td>Raster Editor</td><td>Edit a Copy with Immage Adjustments · Edit a Copy · Edit Original*</td><td>Several photos: layers in one document or each separately · copy format · *Can save back to original</td></tr>
+      <tr><td>RAW Preprocessor</td><td>Process Original RAW · Process a RAW Copy*</td><td>*Offer RAW copy · results folder · on return</td></tr>
+      <tr><td>Focus Stacker</td><td>RAWs · 16-bit TIFFs · Auto DNG*</td><td>2+ photos · where TIFFs go · *background DNG (Helicon Focus)</td></tr>
+      <tr><td>Generic</td><td>Edit a Copy with Immage Adjustments · Edit a Copy · Edit Original*</td><td>Sends: original file, 16-bit or 8-bit TIFF, or PSD · several photos: each or together · *Can save back</td></tr>
+    </table></div>
+  </article>
+</div>
+</main>
+
+<script src="../js/themes.js"></script>
+<script src="../js/components.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var $$ = function (s, el) { return [].slice.call((el || document).querySelectorAll(s)); };
+  var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+  var KEY = "immage.pr111.editInPrograms.v1";
+  var RW = "/Volumes/Studio_SSD/2026-04-Session/", RO = "/Volumes/Archive_RO/2026-04-Session/";
+
+  /* ---------- strategies: what each can offer, and the options it keeps ---------- */
+  var STRATEGIES = {
+    raster: { label: "Raster Editor", hint: "Pixel editors such as PhotoCraft, Affinity Photo or Photoshop. Edits a rendered copy, a byte copy, or the original if the app can save back." },
+    raw: { label: "RAW Preprocessor", hint: "Apps such as DxO PureRAW that read a RAW and write a new DNG. The RAW is never changed." },
+    stacker: { label: "Focus Stacker", hint: "Apps such as Helicon Focus, Macro Studio or Zerene Stacker that merge 2+ frames into one new photo." },
+    generic: { label: "Generic", hint: "Any other app. You choose what file it gets, whether it can save back, and how several photos are sent." }
+  };
+  var MODE_LABEL = {
+    adjusted: "Edit a Copy with Immage Adjustments", copy: "Edit a Copy", original: "Edit Original",
+    rawOriginal: "Process Original RAW", rawCopy: "Process a RAW Copy",
+    raws: "RAWs", tiffs: "16-bit TIFFs", autodng: "Auto DNG"
+  };
+  /* modes a strategy can offer with these options (before the user hides any) */
+  function capable(p) {
+    var o = p.opts;
+    if (p.strategy === "raster") return ["adjusted", "copy"].concat(o.saveBack ? ["original"] : []);
+    if (p.strategy === "raw") return ["rawOriginal"].concat(o.rawCopy ? ["rawCopy"] : []);
+    if (p.strategy === "stacker") return ["raws", "tiffs"].concat(o.autoDng ? ["autodng"] : []);
+    return (o.format === "original" ? [] : ["adjusted"]).concat(["copy"]).concat(o.saveBack ? ["original"] : []);
+  }
+  function offered(p) { var c = capable(p); var v = c.filter(function (m) { return p.hidden.indexOf(m) < 0; }); return v.length ? v : c.slice(0, 1); }
+
+  /* ---------- presets for known software ---------- */
+  var PRESETS = {
+    photocraft: { name: "PhotoCraft", app: "/Applications/PhotoCraft.app", strategy: "raster", def: "ask", hidden: [], opts: { saveBack: true, multi: "layers", format: "16tiff" } },
+    helicon: { name: "Helicon Focus", app: "/Applications/HeliconFocus.app", strategy: "stacker", def: "ask", hidden: [], opts: { autoDng: true, tiffWhere: "temp" } },
+    pureraw: { name: "DxO PureRAW", app: "/Applications/DxO PureRAW 4.app", strategy: "raw", def: "rawOriginal", hidden: [], opts: { rawCopy: true, results: "", lens: true, noise: true, sharpen: false } },
+    macro: { name: "Macro Studio", app: "/Applications/Macro Studio.app", strategy: "stacker", def: "raws", hidden: [], opts: { autoDng: false, tiffWhere: "beside", look: "natural" } }
+  };
+  var PRESET_NOTE = {
+    photocraft: "Default stays Ask every time, as PR #111 asks for one TIFF today.",
+    helicon: "Replaces the three Helicon Focus (RAWs / 16-bit TIFFs / Auto DNG) menu entries with one entry and its chooser.",
+    pureraw: "Default is Process Original RAW, so Edit In › DxO PureRAW still runs immediately, as it does today.",
+    macro: "Default action replaces the old Send setting. Raws was the Send default, so Edit In › Macro Studio still runs immediately."
+  };
+  /* apps the simulated picker "finds" in /Applications */
+  var APPS = [
+    { name: "PhotoCraft", path: "/Applications/PhotoCraft.app", preset: "photocraft" },
+    { name: "Helicon Focus", path: "/Applications/HeliconFocus.app", preset: "helicon" },
+    { name: "DxO PureRAW 4", path: "/Applications/DxO PureRAW 4.app", preset: "pureraw" },
+    { name: "Macro Studio", path: "/Applications/Macro Studio.app", preset: "macro" },
+    { name: "Affinity Photo 2", path: "/Applications/Affinity Photo 2.app", suggest: "raster" },
+    { name: "Adobe Photoshop 2026", path: "/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app", suggest: "raster" },
+    { name: "Zerene Stacker", path: "/Applications/ZereneStacker.app", suggest: "stacker" },
+    { name: "GIMP", path: "/Applications/GIMP.app", suggest: "raster" },
+    { name: "Capture One 23", path: "/Applications/Capture One.app", suggest: "generic" }
+  ];
+  var DEFAULT_OPTS = {
+    raster: { saveBack: false, multi: "each", format: "16tiff" },
+    raw: { rawCopy: false, results: "" },
+    stacker: { autoDng: false, tiffWhere: "beside" },
+    generic: { format: "original", saveBack: false, multi: "each" }
+  };
+  var clone = function (o) { return JSON.parse(JSON.stringify(o)); };
+  function fromPreset(key) { var p = clone(PRESETS[key]); p.id = key; p.preset = key; return p; }
+  function custom(app, strategy, id) { return { id: id, preset: null, name: app.name, app: app.path, strategy: strategy, def: "ask", hidden: [], opts: clone(DEFAULT_OPTS[strategy]) }; }
+  function initial() {
+    var a = custom(APPS[4], "raster", "affinity-photo-2");
+    return [fromPreset("photocraft"), fromPreset("helicon"), fromPreset("pureraw"), fromPreset("macro"), a];
+  }
+  var programs;
+  try { programs = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { programs = null; }
+  if (!Array.isArray(programs) || !programs.length) programs = initial();
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(programs)); } catch (e) {} }
+  function customized(p) {
+    if (!p.preset) return false;
+    var b = PRESETS[p.preset];
+    return JSON.stringify([p.name, p.strategy, p.def, p.hidden.slice().sort(), p.opts]) !== JSON.stringify([b.name, b.strategy, b.def, b.hidden.slice().sort(), b.opts]);
+  }
+  var byId = function (id) { return programs.filter(function (p) { return p.id === id; })[0]; };
+
+  /* ---------- test selections ---------- */
+  var SCENARIOS = [
+    { id: "normal", label: "Normal single TIFF", files: [{ n: "DSC04812.TIF" }] },
+    { id: "shared", label: "Shared virtual copy (2 other versions)", files: [{ n: "DSC04812.TIF", shared: 2 }] },
+    { id: "rotiff", label: "Read-only TIFF in writable folder", files: [{ n: "DSC04812.TIF", fileRO: true }] },
+    { id: "romount", label: "Read-only mount", files: [{ n: "DSC04812.TIF", ro: true }] },
+    { id: "raw", label: "Single RAW", files: [{ n: "DSC04812.ARW" }] },
+    { id: "raws", label: "RAW focus bracket (3 frames)", files: [{ n: "DSC04812.ARW" }, { n: "DSC04813.ARW" }, { n: "DSC04814.ARW" }] },
+    { id: "mixed", label: "Mixed RAW + TIFF stack (4 frames)", files: [{ n: "DSC04812.ARW" }, { n: "DSC04813.TIF" }, { n: "DSC04814.ARW" }, { n: "DSC04815.TIF" }] },
+    { id: "psb", label: "Large layered stack (> 2 GiB → .psb)", big: true, files: [{ n: "DSC04812.TIF" }, { n: "DSC04813.TIF" }, { n: "DSC04814.TIF" }, { n: "DSC04815.TIF" }] },
+    { id: "psb1", label: "Large single TIFF (> 2 GiB → .psb)", big: true, files: [{ n: "DSC04812.TIF" }] }
+  ];
+  function isBig(sid) { var s = SCENARIOS.filter(function (x) { return x.id === sid; })[0]; return !!(s && s.big); }
+  function files(sid) {
+    var s = SCENARIOS.filter(function (x) { return x.id === sid; })[0] || SCENARIOS[0];
+    return s.files.map(function (f) {
+      return { name: f.n, stem: f.n.replace(/\.\w+$/, ""), raw: /\.ARW$/.test(f.n), shared: f.shared || 0, fileRO: !!(f.fileRO || f.ro), folderRO: !!f.ro, dir: f.ro ? RO : RW, volume: f.ro ? "Archive_RO" : "Studio_SSD" };
+    });
+  }
+
+  /* ---------- eligibility, shared with the chooser prototype's rules ---------- */
+  function list(fs) { return fs.map(function (f) { return f.name; }).join(", "); }
+  function counted(bad, n, one, verbs) { return n === 1 ? one : bad.length + " of " + n + " selected files " + verbs[bad.length === 1 ? 0 : 1] + " (" + list(bad) + ")."; }
+  function rule(fs, r, p) {
+    var n = fs.length, bad;
+    if (r === "raw") { bad = fs.filter(function (f) { return !f.raw; }); if (bad.length) return counted(bad, n, fs[0].name + " isn’t a RAW file.", ["isn’t a RAW file", "aren’t RAW files"]); }
+    if (r === "tiff") { bad = fs.filter(function (f) { return f.raw; }); if (bad.length) return counted(bad, n, "only TIFFs can be copied as files or edited in place, and " + fs[0].name + " is a RAW.", ["is a RAW", "are RAWs"]); }
+    if (r === "notRaw") { bad = fs.filter(function (f) { return f.raw; }); if (bad.length) return counted(bad, n, fs[0].name + " is a RAW, which can’t be saved back.", ["is a RAW, which can’t be saved back", "are RAWs, which can’t be saved back"]); }
+    if (r === "shared") { bad = fs.filter(function (f) { return f.shared; }); if (bad.length) return n === 1 ? (fs[0].shared === 1 ? "1 other version uses" : fs[0].shared + " other versions use") + " this file. Saving over it would change them too." : counted(bad, n, "", ["shares its original with other versions", "share their originals with other versions"]); }
+    if (r === "fileRW") { bad = fs.filter(function (f) { return f.fileRO; }); if (bad.length) return n === 1 ? (fs[0].folderRO ? "the file is on a read-only volume (" + fs[0].volume + ")." : "the file is read-only.") : counted(bad, n, "", ["is read-only", "are read-only"]); }
+    if (r === "allDirs") { bad = fs.filter(function (f) { return f.folderRO; }); if (bad.length) return n === 1 ? "the folder is read-only (" + fs[0].volume + "), so nothing can be saved beside the photo." : counted(bad, n, "", ["is in a read-only folder", "are in read-only folders"]); }
+    if (r === "firstDir") { if (fs[0].folderRO) return "the result is saved beside " + fs[0].name + ", and its folder is read-only (" + fs[0].volume + ")."; }
+    if (r === "results") { if (!p.opts.results) return rule(fs, "allDirs", p); }
+    return null;
+  }
+  function modeSpec(p, m, fs) {
+    var n = fs.length, f0 = fs[0], o = p.opts, nm = p.name;
+    var fmt = { "16tiff": "16-bit TIFF", "8tiff": "8-bit TIFF", psd: "PSD", original: "original file" }[o.format] || "16-bit TIFF";
+    var ext = o.format === "psd" ? ".psd" : ".tif";
+    var layers = p.strategy === "raster" && o.multi === "layers" && n > 1;
+    var each = p.strategy === "raster" ? o.multi !== "layers" : o.multi !== "together";
+    var S = { id: m, label: MODE_LABEL[m], rules: [], desc: "", writes: "", launch: "" };
+    if (m === "adjusted") {
+      if (layers) { S.label = "Open as Layers with Immage Adjustments"; S.desc = "Renders " + n + " photos with your Immage edits as layers in one " + fmt + " document beside " + f0.name + "."; S.rules = ["firstDir"]; S.writes = f0.dir + f0.stem + "-Edit" + ext; S.launch = "one document, " + n + " layers"; }
+      else { S.desc = "Saves " + (n === 1 ? f0.stem + "-Edit" + ext + " beside this photo" : "a " + fmt + " beside each photo") + " with your Immage edits baked in (" + fmt + ")."; S.rules = ["allDirs"]; S.writes = fs.map(function (f) { return f.dir + f.stem + "-Edit" + ext; }).join("\n        "); }
+    }
+    if (m === "copy") {
+      if (layers) { S.fixed = "Not available for several photos: " + nm + " stacks them as layers in one new document."; }
+      S.desc = "Saves a byte copy " + (n === 1 ? "of " + f0.name + " beside it" : "of each photo beside it") + ", with layers and metadata, without your Immage edits.";
+      S.rules = p.strategy === "raster" ? ["tiff", "allDirs"] : ["allDirs"];
+      S.writes = fs.map(function (f) { return f.dir + f.stem + "-Edit" + f.name.slice(-4); }).join("\n        ");
+    }
+    if (m === "original") {
+      if (layers) { S.fixed = "Not available for several photos: " + nm + " stacks them as layers in one new document."; }
+      S.desc = "Opens " + (n === 1 ? f0.name : "the " + n + " files") + " itself. Saving in " + nm + " overwrites " + (n === 1 ? "it" : "them") + "; your Immage edits stay in Immage.";
+      S.rules = ["notRaw", "shared", "fileRW"]; S.writes = fs.map(function (f) { return f.dir + f.name; }).join("\n        ") + "  (overwritten on save)";
+    }
+    if (m === "rawOriginal" || m === "rawCopy") {
+      var out = o.results ? o.results : null;
+      S.desc = m === "rawOriginal" ? nm + " reads " + (n === 1 ? f0.name : "the " + n + " RAWs") + " and saves a DNG " + (out ? "in " + out : "in a DxO folder beside each") + ". The RAW is never changed."
+        : "Duplicates each RAW beside the original as -1.ARW, then sends the copy. The returned DNG is named after the copy.";
+      S.rules = m === "rawOriginal" ? ["raw", "results"] : ["raw", "allDirs"];
+      S.writes = fs.map(function (f) { return (out || f.dir + "DxO/") + f.stem + (m === "rawCopy" ? "-1" : "") + "-DxO.dng"; }).join("\n        ");
+    }
+    if (m === "raws") { S.desc = "Sends the RAW files as they are. The stack comes back as " + f0.stem + "-stacked.dng beside the first frame, without your Immage edits."; S.rules = ["raw", "firstDir"]; S.writes = f0.dir + f0.stem + "-stacked.dng"; }
+    if (m === "tiffs") { var beside = o.tiffWhere === "beside"; S.desc = "Renders each frame with its Immage edits as a 16-bit TIFF" + (beside ? " beside each photo" : " in a temporary folder") + ", then stacks them. The composite is saved beside the first frame."; S.rules = beside ? ["allDirs"] : ["firstDir"]; S.writes = (beside ? fs.map(function (f) { return f.dir + f.stem + "-Edit.tif"; }).join("\n        ") + "\n        " : "") + f0.dir + f0.stem + "-stacked.tif"; }
+    var sfx = p.preset === "helicon" ? "-Helicon" : "-stacked";
+    if (m === "autodng") { S.desc = "Stacks the RAW files in the background with " + nm + "’s current settings and saves " + f0.stem + sfx + ".dng beside the first frame."; S.rules = ["raw", "firstDir"]; S.writes = f0.dir + f0.stem + sfx + ".dng"; }
+    var psb = p.preset === "photocraft" && isBig(pv.scenario);
+    if (psb && m === "adjusted") {
+      S.psb = true;
+      if (layers) { S.desc = "Renders " + n + " photos with your Immage edits as layers in one document beside " + f0.name + ", saved as " + f0.stem + "-Edit.psb because the layered stack is over 2 GiB. Immage can’t show .psb files yet."; S.writes = f0.dir + f0.stem + "-Edit.psb"; }
+      else { S.desc = "Saves " + (n === 1 ? f0.stem + "-Edit.psb beside this photo" : "a -Edit.psb beside each photo") + " with your Immage edits baked in, because the rendered copy is over 2 GiB. Immage can’t show .psb files yet."; S.writes = fs.map(function (f) { return f.dir + f.stem + "-Edit.psb"; }).join("\n        "); }
+    }
+    if (!S.launch) S.launch = p.strategy === "stacker" ? "one stack of " + n : n === 1 ? "1 file" : each ? n + " launches, one per file" : "one launch with " + n + " files";
+    var why = S.fixed || S.rules.map(function (r) { return rule(fs, r, p); }).filter(Boolean)[0];
+    S.reason = why ? (S.fixed ? why : "Not available: " + why) : null; S.ok = !why;
+    return S;
+  }
+  function menuWhy(p, fs) {
+    if (p.strategy === "stacker" && fs.length < 2) return "select at least 2 photos";
+    if (p.strategy === "raw" && fs.some(function (f) { return !f.raw; })) return "raw files only";
+    return null;
+  }
+
+  /* ---------- Preferences › Plugins ---------- */
+  var ui = { target: null, adding: false, pick: null, strategy: null, notice: {} };
+  function row(label, hint, control, id) {
+    return '<div class="pref-row"' + (id ? ' id="' + id + '"' : "") + '><div class="pref-label"><div class="pref-label-heading">' + label + '</div>' + (hint ? '<span class="pref-hint">' + hint + "</span>" : "") + '</div><div class="pref-control">' + control + "</div></div>";
+  }
+  function seg(pid, key, value, choices, label) {
+    return '<div class="pt-seg" role="group" aria-label="' + esc(label) + '">' + choices.map(function (c) {
+      return '<button type="button" data-p="' + pid + '" data-seg="' + key + '" data-v="' + c[0] + '" aria-pressed="' + (value === c[0]) + '">' + c[1] + "</button>";
+    }).join("") + "</div>";
+  }
+  function sw(pid, key, on, label) { return '<input type="checkbox" class="switch" data-p="' + pid + '" data-opt="' + key + '"' + (on ? " checked" : "") + ' aria-label="' + esc(label) + '">'; }
+  function sel(pid, key, value, choices, label) { return '<select class="select" data-p="' + pid + '" data-sel="' + key + '" aria-label="' + esc(label) + '">' + choices.map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === value ? " selected" : "") + ">" + esc(c[1]) + "</option>"; }).join("") + "</select>"; }
+  function defaultHint(p) {
+    if (p.def === "ask") return "Edit In › " + esc(p.name) + " opens the chooser.";
+    return "Edit In › " + esc(p.name) + " runs " + MODE_LABEL[p.def] + " immediately. Hold ⌥ Option to choose instead.";
+  }
+  function card(p) {
+    var pid = p.id;
+    return cardBody(p, '<div class="pref-card' + (ui.target === pid ? " pt-target" : "") + '" id="card-' + pid + '" data-card="' + pid + '">' + head(p));
+  }
+  function head(p) {
+    var pid = p.id, isPreset = !!p.preset, cust = customized(p);
+    return '<div class="pt-cardhead"><h4>' + esc(p.name || "(no name)") + "</h4>"
+      + (isPreset ? '<span class="pt-pill preset">Preset: ' + esc(PRESETS[p.preset].name) + "</span>" : '<span class="pt-pill custom">Custom program</span>')
+      + '<span class="pt-pill strategy">' + STRATEGIES[p.strategy].label + "</span>"
+      + (cust ? '<span class="pt-pill">Customized</span><button type="button" class="pt-linkbtn" data-reset="' + pid + '">Reset to preset</button>' : "")
+      + '<span class="spacer"></span><button type="button" class="pt-linkbtn" data-preview="' + pid + '">Preview Edit In ›</button></div>';
+  }
+  function cardBody(p, h) {
+    var pid = p.id, o = p.opts, cap = capable(p), off = offered(p), isPreset = !!p.preset, cust = customized(p);
+    if (ui.notice[pid]) h += '<p class="pt-note" role="status">' + ui.notice[pid] + "</p>";
+    h += row("Name", "as the Edit In menu shows it", '<input class="field" type="text" value="' + esc(p.name) + '" data-p="' + pid + '" data-name aria-label="Name of ' + esc(p.name) + '">');
+    h += row("Application", esc(p.app), '<div class="pref-inline"><span class="pref-value">' + esc(p.app.split("/").pop().replace(/\.app$/, "")) + '</span><button class="btn small" type="button" data-choose="' + pid + '">Choose…</button></div>');
+    h += row("Processing strategy", isPreset ? "Set by the " + esc(PRESETS[p.preset].name) + " preset." : STRATEGIES[p.strategy].hint,
+      isPreset ? '<span class="pref-value">' + STRATEGIES[p.strategy].label + "</span>"
+        : sel(pid, "strategy", p.strategy, Object.keys(STRATEGIES).map(function (k) { return [k, STRATEGIES[k].label]; }), "Processing strategy for " + esc(p.name)));
+    if (p.strategy === "raster") {
+      h += row("Several photos", o.multi === "layers" ? "Opens them as layers in one new document." : "Opens each photo in its own window.", seg(pid, "multi", o.multi, [["layers", "Layers in one document"], ["each", "Each separately"]], "Several photos"));
+      h += row("Copy format", "for Edit a Copy with Immage Adjustments" + (p.preset === "photocraft" ? "; outputs over 2 GiB are saved as .psb, which Immage can’t show yet" : ""), sel(pid, "format", o.format, [["16tiff", "16-bit TIFF"], ["8tiff", "8-bit TIFF"], ["psd", "PSD"]], "Copy format"));
+      h += row("Can save back to original", o.saveBack ? "Offers Edit Original for writable, unshared TIFFs." : "Edit Original isn’t offered, so you never see a choice that can’t round-trip.", sw(pid, "saveBack", o.saveBack, "Can save back to original"));
+    }
+    if (p.strategy === "generic") {
+      h += row("Sends", o.format === "original" ? "The original file, as it is. Edit a Copy with Immage Adjustments isn’t offered." : "A rendered copy with your Immage edits, plus a byte copy if you choose Edit a Copy.", sel(pid, "format", o.format, [["original", "Original file"], ["16tiff", "16-bit TIFF"], ["8tiff", "8-bit TIFF"], ["psd", "PSD"]], "Sends"));
+      h += row("Can save back to original", o.saveBack ? "Offers Edit Original for writable, unshared files that aren’t RAWs." : "Edit Original isn’t offered.", sw(pid, "saveBack", o.saveBack, "Can save back to original"));
+      h += row("Several photos", o.multi === "together" ? "One launch with every selected file." : "One launch per file.", seg(pid, "multi", o.multi, [["each", "Each separately"], ["together", "All together"]], "Several photos"));
+    }
+    if (p.strategy === "raw") {
+      h += row("Offer Process a RAW Copy", "duplicates the RAW first, so the returned DNG has its own name", sw(pid, "rawCopy", o.rawCopy, "Offer Process a RAW Copy"));
+      h += row("Results folder", o.results ? "Results go to this folder." : "Empty: a DxO folder beside each photo, so that folder must be writable.", '<div class="pref-inline"><input class="field" type="text" placeholder="Usual place" value="' + esc(o.results) + '" data-p="' + pid + '" data-text="results" aria-label="Results folder"><button class="btn small" type="button" data-results="' + pid + '">Choose…</button></div>');
+      if (p.preset === "pureraw") {
+        h += row("Turn off lens corrections", "PureRAW has corrected the lens already", sw(pid, "lens", o.lens, "Turn off lens corrections"));
+        h += row("Turn off noise reduction", "PureRAW has removed the noise already", sw(pid, "noise", o.noise, "Turn off noise reduction"));
+        h += row("Turn off sharpening", "if PureRAW’s lens sharpness was on", sw(pid, "sharpen", o.sharpen, "Turn off sharpening"));
+      }
+    }
+    if (p.strategy === "stacker") {
+      h += row("Background Auto DNG", p.preset === "helicon" ? "Helicon Focus can stack RAWs in the background." : "Turn on only if the app can stack in the background and write a DNG.", sw(pid, "autoDng", o.autoDng, "Background Auto DNG"));
+      h += row("16-bit TIFFs go", o.tiffWhere === "beside" ? "beside each photo, so every folder must be writable" : "to a temporary folder; only the first photo’s folder must be writable", seg(pid, "tiffWhere", o.tiffWhere, [["beside", "Beside each photo"], ["temp", "Temporary folder"]], "16-bit TIFFs go"));
+      if (p.preset === "macro") h += row("Look", "Macro Studio’s finish on the stack", seg(pid, "look", o.look, [["natural", "Natural"], ["enhanced", "Enhanced"], ["", "Default"]], "Look"));
+    }
+    h += row("Default action", defaultHint(p) + (PRESET_NOTE[p.preset] && !cust ? " " + PRESET_NOTE[p.preset] : ""),
+      sel(pid, "def", p.def, [["ask", "Ask every time"]].concat(off.map(function (m) { return [m, MODE_LABEL[m]]; })), "Default action for " + esc(p.name)), "def-" + pid);
+    h += row("If the default can’t run", "", '<span class="pt-rule">The chooser opens and says why. Immage never switches to another option on its own.' + (p.preset === "photocraft" ? " If the default would be saved as .psb (over 2 GiB), the chooser also opens, with a warning, so the result isn’t missed." : "") + '</span>');
+    h += '<details class="pref-reveal"><summary>Choose what the chooser offers<svg class="pref-reveal-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></summary><div class="pt-modes">'
+      + cap.map(function (m) { var on = off.indexOf(m) >= 0, last = on && off.length === 1; return '<label>' + MODE_LABEL[m] + '<input type="checkbox" class="switch" data-p="' + pid + '" data-mode="' + m + '"' + (on ? " checked" : "") + (last ? ' disabled title="At least one option stays on"' : "") + ' aria-label="Offer ' + MODE_LABEL[m] + '"></label>'; }).join("")
+      + '<span class="pref-hint">At least one option stays on. A hidden option can’t be the default.</span></div></details>';
+    h += row("", "", '<button class="btn small danger" type="button" data-remove="' + pid + '">Remove</button>');
+    return h + "</div>";
+  }
+  /* One list of every Edit In program: what it is, how it works, what Edit In does by default. */
+  function summary() {
+    return '<div class="pref-card pt-summary"><h4>External programs</h4><ul class="pt-list" aria-label="External programs">' + programs.map(function (p) {
+      return '<li><button type="button" class="pt-listrow' + (p.id === ui.target ? " cur" : "") + '" data-jump="' + p.id + '"' + (p.id === ui.target ? ' aria-current="true"' : "") + '><span class="pt-listname">' + esc(p.name || "(no name)") + "</span>"
+        + (p.preset ? '<span class="pt-pill preset">Preset</span>' : '<span class="pt-pill custom">Custom</span>') + '<span class="pt-pill strategy">' + STRATEGIES[p.strategy].label + '</span>' + (customized(p) ? '<span class="pt-pill">Customized</span>' : "")
+        + '<span class="pt-listdef">' + (p.def === "ask" ? "Ask every time" : MODE_LABEL[p.def]) + "</span></button></li>";
+    }).join("") + "</ul></div>";
+  }
+  function renderPrograms() {
+    var open = $$("#programs details[open]").map(function (d) { return d.closest("[data-card]").dataset.card; });
+    var foc = document.activeElement, fk = foc && foc.closest && foc.closest("#programs") ? keyOf(foc) : null;
+    $("#programList").innerHTML = programs.length ? summary() : '<p class="prefs-lead">No programs yet. Add one with + Add Program.</p>';
+    $("#programs").innerHTML = programs.map(card).join("");
+    open.forEach(function (id) { var d = $('#card-' + id + " details"); if (d) d.open = true; });
+    if (fk) { var el = $(fk); if (el) el.focus(); }
+  }
+  function keyOf(el) {
+    var p = el.dataset.p || el.dataset.reset || el.dataset.preview || el.dataset.remove || el.dataset.choose || el.dataset.results;
+    if (!p) return null;
+    var attrs = ["data-seg", "data-v", "data-opt", "data-sel", "data-mode", "data-text", "data-name", "data-reset", "data-preview", "data-remove", "data-choose", "data-results"];
+    var sel = attrs.filter(function (a) { return el.hasAttribute(a); }).map(function (a) { return "[" + a + '="' + el.getAttribute(a) + '"]'; }).join("");
+    return "#card-" + p + " " + sel;
+  }
+  function changed(p, note) {
+    if (offered(p).indexOf(p.def) < 0 && p.def !== "ask") {
+      ui.notice[p.id] = "Default action reset to Ask every time, because " + MODE_LABEL[p.def] + " is no longer offered.";
+      p.def = "ask";
+    } else if (note !== false) delete ui.notice[p.id];
+    save(); renderPrograms(); renderPreview();
+  }
+  var progEl = $("#prefsScroll");
+  progEl.addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.jump) { var c = $("#card-" + b.dataset.jump), sc = $("#prefsScroll"); setTarget(b.dataset.jump, false); renderPrograms(); sc.scrollTop += c.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8; var f = $("#card-" + b.dataset.jump + " [data-name]"); if (f) f.focus({ preventScroll: true }); return; }
+    var p = byId(b.dataset.p || b.dataset.reset || b.dataset.preview || b.dataset.remove || b.dataset.choose || b.dataset.results);
+    if (!p) return;
+    if (b.dataset.seg) { p.opts[b.dataset.seg] = b.dataset.v; changed(p); }
+    else if (b.dataset.reset) { var keep = p.app; var fresh = fromPreset(p.preset); fresh.app = keep; programs[programs.indexOf(p)] = fresh; delete ui.notice[p.id]; save(); renderPrograms(); renderPreview(); status(fresh.name + " reset to its preset."); }
+    else if (b.dataset.preview) { setTarget(p.id, true); }
+    else if (b.dataset.remove) { var i = programs.indexOf(p); programs.splice(i, 1); if (ui.target === p.id) ui.target = programs[0] ? programs[0].id : null; save(); renderPrograms(); renderPreview(); status(p.name + " removed from Edit In."); var nb = programs[Math.min(i, programs.length - 1)]; (nb ? $("#card-" + nb.id + " [data-name]") : $("#addBtn")).focus(); }
+    else if (b.dataset.choose) status("Immage opens your system’s picker to choose the app for " + p.name + ".");
+    else if (b.dataset.results) { p.opts.results = "/Volumes/Studio_SSD/PureRAW-out/"; changed(p); status("Results folder set to /Volumes/Studio_SSD/PureRAW-out/."); }
+  });
+  progEl.addEventListener("change", function (e) {
+    var t = e.target, p = byId(t.dataset.p); if (!p) return;
+    if (t.dataset.opt) { p.opts[t.dataset.opt] = t.checked; changed(p); }
+    else if (t.dataset.sel === "def") { p.def = t.value; delete ui.notice[p.id]; save(); setTarget(p.id, false); renderPrograms(); renderPreview(); }
+    else if (t.dataset.sel === "strategy") { p.strategy = t.value; p.opts = clone(DEFAULT_OPTS[t.value]); p.hidden = []; p.def = "ask"; ui.notice[p.id] = "Strategy changed to " + STRATEGIES[t.value].label + ". Options and the default action start fresh."; save(); renderPrograms(); renderPreview(); }
+    else if (t.dataset.sel) { p.opts[t.dataset.sel] = t.value; changed(p); }
+    else if (t.dataset.mode) {
+      var m = t.dataset.mode;
+      if (t.checked) p.hidden = p.hidden.filter(function (x) { return x !== m; });
+      else if (offered(p).length > 1) p.hidden.push(m);
+      changed(p);
+    }
+  });
+  function refreshHead(p) { var c = $("#card-" + p.id), hd = c && $(".pt-cardhead", c), sm = $("#programList .pt-summary"); if (hd) hd.outerHTML = head(p); if (sm) sm.outerHTML = summary(); }
+  progEl.addEventListener("input", function (e) {
+    var t = e.target, p = byId(t.dataset.p); if (!p) return;
+    if (t.hasAttribute("data-name")) p.name = t.value;
+    else if (t.dataset.text) p.opts[t.dataset.text] = t.value.trim();
+    else return;
+    save(); refreshHead(p); renderPreview();
+  });
+  /* Typed fields never re-render the list on blur, so a click that ends the edit still lands. */
+  progEl.addEventListener("focusout", function (e) {
+    var t = e.target, p = byId(t.dataset.p); if (!p) return;
+    if (t.hasAttribute("data-name") && !t.value.trim()) { p.name = p.preset ? PRESETS[p.preset].name : p.app.split("/").pop().replace(/\.app$/, ""); t.value = p.name; save(); refreshHead(p); renderPreview(); }
+  });
+  function status(t) { $("#prefsStatus").textContent = t; }
+  $("#doneBtn").addEventListener("click", function () { status("Preferences applied."); });
+
+  /* ---------- + Add Program ---------- */
+  function renderAdd() {
+    var panel = $("#addPanel");
+    $("#addBtn").setAttribute("aria-expanded", String(ui.adding)); $("#addCaret").textContent = ui.adding ? "▴" : "▾";
+    panel.hidden = !ui.adding; if (!ui.adding) return;
+    var used = programs.map(function (p) { return p.preset; });
+    var h = '<h4>Add Program</h4><p class="pref-hint" style="margin:0 0 6px">Choose an application. Immage recognizes known software and applies its preset; any other app gets a processing strategy you pick.</p>';
+    h += '<div class="pt-applist" role="group" aria-label="Applications found in /Applications">' + APPS.map(function (a, i) {
+      var dup = a.preset && used.indexOf(a.preset) >= 0;
+      return '<button type="button" data-app="' + i + '" aria-pressed="' + (ui.pick === i) + '"' + (dup ? " disabled" : "") + ">" + esc(a.name) + "<small>" + (a.preset ? (dup ? "Already added" : "Preset: " + esc(PRESETS[a.preset].name)) : "No preset · choose a strategy") + "</small></button>";
+    }).join("") + '<button type="button" data-app="other" aria-pressed="false">Other…<small>Opens the system picker</small></button></div>';
+    if (ui.pick !== null) {
+      var a = APPS[ui.pick];
+      if (a.preset) {
+        var pr = PRESETS[a.preset];
+        h += '<div class="pt-detect" id="detect"><b>Recognized: ' + esc(a.name) + '.</b> Applies the <b>Preset: ' + esc(pr.name) + "</b>, a " + STRATEGIES[pr.strategy].label + " offering " + capable(fromPreset(a.preset)).map(function (m) { return MODE_LABEL[m]; }).join(", ") + ". Default action: " + (pr.def === "ask" ? "Ask every time" : MODE_LABEL[pr.def]) + ". You can change any of it later.</div>";
+      } else {
+        if (!ui.strategy) ui.strategy = a.suggest;
+        h += '<div class="pt-detect" id="detect"><b>No preset for ' + esc(a.name) + ".</b> Choose how Immage hands photos to it" + (a.suggest ? " (suggested: " + STRATEGIES[a.suggest].label + ")" : "") + ".</div>";
+        h += '<div role="radiogroup" aria-label="Processing strategy" id="stratGroup">' + Object.keys(STRATEGIES).map(function (k) {
+          var on = ui.strategy === k;
+          return '<div class="radio-card" role="radio" data-value="' + k + '" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '"><span class="fe-dot"></span><span><span class="radio-card-label">' + STRATEGIES[k].label + (a.suggest === k ? ' <span class="pt-pill">suggested</span>' : "") + '</span><span class="radio-card-desc">' + STRATEGIES[k].hint + "</span></span></div>";
+        }).join("") + "</div>";
+      }
+    }
+    h += '<div class="pt-add-actions"><button class="btn" type="button" id="addCancel">Cancel</button><button class="btn primary" type="button" id="addGo"' + (ui.pick === null ? " disabled" : "") + ">Add " + (ui.pick !== null ? esc(APPS[ui.pick].name) : "Program") + "</button></div>";
+    panel.innerHTML = h;
+  }
+  $("#addBtn").addEventListener("click", function () { ui.adding = !ui.adding; ui.pick = null; ui.strategy = null; renderAdd(); if (ui.adding) { var f = $("#addPanel .pt-applist button:not(:disabled)"); if (f) f.focus(); } });
+  $("#addPanel").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.app === "other") { status("Immage opens your system’s picker. Pick an app, then choose its strategy."); return; }
+    if (b.dataset.app !== undefined) { ui.pick = +b.dataset.app; ui.strategy = null; renderAdd(); var f = $('#addPanel [data-app="' + ui.pick + '"]'); if (f) f.focus(); return; }
+    if (b.id === "addCancel") { ui.adding = false; renderAdd(); $("#addBtn").focus(); return; }
+    if (b.id === "addGo") {
+      var a = APPS[ui.pick], p;
+      if (a.preset) { p = fromPreset(a.preset); }
+      else { var n = 1, base = a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), id = base; while (byId(id)) id = base + "-" + (++n); p = custom(a, ui.strategy || "generic", id); }
+      programs.push(p); ui.adding = false; ui.target = p.id; save(); renderAdd(); renderPrograms(); renderPreview();
+      status(p.name + " added" + (p.preset ? " with the " + PRESETS[p.preset].name + " preset." : " as a " + STRATEGIES[p.strategy].label + "."));
+      var c = $("#card-" + p.id); if (c) { c.scrollIntoView({ block: "nearest" }); $("[data-name]", c).focus(); }
+    }
+  });
+  document.addEventListener("ds:radio", function (e) {
+    if (e.target.id === "stratGroup") { ui.strategy = e.detail.value; }
+    if (e.target.id === "pvGroup") { pv.checked = e.detail.value; var p = byId(ui.target), fs = files(pv.scenario); payload(p, offered(p).map(function (m) { return modeSpec(p, m, fs); }), fs); }
+  });
+
+  /* ---------- live preview ---------- */
+  var pv = { scenario: "normal", option: false, checked: null };
+  function setTarget(id, focusPreview) {
+    ui.target = id; $$("#programs .pref-card[data-card]").forEach(function (c) { c.classList.toggle("pt-target", c.dataset.card === id); });
+    $$("#programList [data-jump]").forEach(function (r) { var on = r.dataset.jump === id; r.classList.toggle("cur", on); if (on) r.setAttribute("aria-current", "true"); else r.removeAttribute("aria-current"); });
+    renderPreview(); if (focusPreview) $("#pvProgram").focus();
+  }
+  function renderPreview() {
+    if (!byId(ui.target)) ui.target = programs[0] ? programs[0].id : null;
+    $("#pvProgram").innerHTML = programs.map(function (p) { return '<option value="' + p.id + '"' + (p.id === ui.target ? " selected" : "") + ">" + esc(p.name) + (p.preset ? "" : " (custom)") + "</option>"; }).join("");
+    $("#pvScenario").innerHTML = SCENARIOS.map(function (s) { return '<option value="' + s.id + '"' + (s.id === pv.scenario ? " selected" : "") + ">" + s.label + "</option>"; }).join("");
+    var fs = files(pv.scenario);
+    $("#pvStrip").innerHTML = fs.map(function (f) {
+      var b = "<span>" + (f.raw ? "ARW" : "TIF") + "</span>" + (f.shared ? '<span class="w">+' + f.shared + " versions</span>" : "") + (f.folderRO ? '<span class="w">read-only volume</span>' : f.fileRO ? '<span class="w">read-only file</span>' : "");
+      return '<div class="pt-thumb"><div class="b">' + b + '</div><div class="n">' + f.name + "</div></div>";
+    }).join("");
+    $("#pvMenu").innerHTML = programs.map(function (p) {
+      var why = menuWhy(p, fs);
+      return '<button type="button" tabindex="-1" class="' + (p.id === ui.target ? "cur" : "") + (why ? " off" : "") + '"><span class="name">' + esc(p.name) + (p.def === "ask" ? "…" : "") + '</span><span class="hint">' + (why || (p.def === "ask" ? "asks" : MODE_LABEL[p.def])) + "</span></button>";
+    }).join("") + '<div class="menu-sep"></div><button type="button" tabindex="-1"><span class="name">Plugins…</span></button>';
+    var dl = { normal: "normal", shared: "shared", rotiff: "rotiff", romount: "romount", raws: "macro", mixed: "helicon", raw: "pureraw", psb: "psb-limit", psb1: "psb-limit" }[pv.scenario];
+    $("#toDialog").href = "edit-in-dialog.html#preset=" + dl + "&open=1";
+    pv.checked = null; renderOutcome();
+  }
+  function renderOutcome() {
+    var p = byId(ui.target), out = $("#pvResult");
+    if (!p) { out.innerHTML = '<p class="pt-outcome">Add a program to preview Edit In.</p>'; return; }
+    var fs = files(pv.scenario), why = menuWhy(p, fs);
+    if (why) { out.innerHTML = '<div class="pt-blocked"><h3>Edit In › ' + esc(p.name) + " is grayed out</h3><p>The menu shows “" + why + "”, as it does today. Nothing opens.</p></div>"; return; }
+    var modes = offered(p).map(function (m) { return modeSpec(p, m, fs); });
+    var def = p.def !== "ask" ? modes.filter(function (m) { return m.id === p.def; })[0] : null;
+    var psbDef = !!(def && def.ok && def.psb);
+    if (def && def.ok && !pv.option && !psbDef) {
+      out.innerHTML = '<div class="pt-launch"><h3>Launches immediately, skipping the chooser</h3><p>Saved default: <b>' + def.label + "</b>. It can run on this selection, so Edit In › " + esc(p.name) + " starts it straight away. Hold ⌥ Option to choose instead.</p>"
+        + '<pre class="pt-payload">program:  ' + esc(p.name) + " (" + esc(p.app) + ")\nstrategy: " + STRATEGIES[p.strategy].label + (p.preset ? " · Preset: " + PRESETS[p.preset].name : "") + "\nmode:     " + def.id + " (" + def.label + ")\nlaunch:   " + def.launch + "\nfiles:    " + fs.map(function (f) { return f.dir + f.name; }).join("\n          ") + "\nwrites:   " + esc(def.writes) + "</pre></div>";
+      return;
+    }
+    var banners = "", okList = modes.filter(function (m) { return m.ok; });
+    var psbMode = modes.filter(function (m) { return m.psb && m.ok; })[0];
+    if (psbDef && !pv.option) banners += '<div class="warn-banner" id="pvPsbDefault"><b>Your default, ' + def.label + ", can run, but it would be saved as .psb.</b> Immage opens the chooser instead of launching straight away, so you see that the result won’t appear in Immage. Edit still starts it with one click.</div>";
+    if (psbMode) {
+      var layered = psbMode.label.indexOf("Layers") >= 0;
+      banners += '<div class="warn-banner" id="pvPsb"><b>' + (layered ? "This layered stack exceeds" : "This rendered copy exceeds") + " the 2 GiB classic TIFF limit (~2.6 GiB estimated),</b> so Immage will hand it to PhotoCraft as a <b>.psb</b> file instead of .tif. Immage can’t display .psb files yet, so the result won’t appear here. To bring the finished image back into Immage, save a flattened 16-bit TIFF from PhotoCraft beside the source" + (layered ? " (e.g. " + fs[0].stem + "-flattened.tif)" : "") + ". You can still launch PhotoCraft.</div>";
+    }
+    if (pv.option && p.def !== "ask") banners += '<div class="warn-banner info">Opened with ⌥ Option. Your default, ' + MODE_LABEL[p.def] + ", is selected" + (def && def.ok ? "" : " if it can run") + ".</div>";
+    else if (def && !def.ok) banners += '<div class="warn-banner" id="pvFallback"><b>Your default, ' + def.label + ", can’t run on this selection.</b> " + esc(def.reason).replace(/^Not available: /, "").replace(/^./, function (c) { return c.toUpperCase(); }) + " Nothing has started. Choose another option, or change the default in Preferences › Plugins.</div>";
+    if (!okList.length) {
+      var ro = fs.every(function (f) { return f.folderRO; });
+      banners += '<div class="warn-banner block"><b>' + (ro ? "Nothing can run on this read-only volume." : "No option can run for this selection.") + "</b> " + (ro ? fs[0].volume + " is mounted read-only. Mount it with write access, or copy the photos to a local folder. Cancel closes this." : "Each option says why. Change the selection, or Cancel.") + "</div>";
+    }
+    if (!pv.checked || !okList.some(function (m) { return m.id === pv.checked; })) pv.checked = (def && def.ok ? def.id : okList[0] ? okList[0].id : null);
+    var verb = p.strategy === "stacker" ? "Stack" : p.strategy === "raw" ? "Process" : "Edit";
+    var lead = fs.length === 1 ? "How do you want to open <b>" + fs[0].name + "</b>?" : p.strategy === "stacker" ? "How should " + esc(p.name) + " get these " + fs.length + " frames?" : "How do you want to send these " + fs.length + " photos?";
+    out.innerHTML = '<p class="pt-outcome" style="margin:0 0 8px">' + (p.def === "ask" ? "Default is Ask every time, so the chooser opens:" : pv.option ? "⌥ Option forces the chooser:" : psbDef ? "The saved default would be saved as .psb, so the chooser opens first:" : "The saved default is blocked, so the chooser opens instead:") + "</p>"
+      + '<div class="modal" role="dialog" aria-label="Chooser preview" id="pvDialog"><div class="modal-head"><h2>' + verb + " in " + esc(p.name) + '</h2></div><div class="modal-body"><p style="color:var(--text);margin-top:4px">' + lead + "</p>" + banners
+      + '<div role="radiogroup" aria-label="Options" id="pvGroup">' + modes.map(function (m) {
+        var on = m.id === pv.checked;
+        return '<div class="radio-card" role="radio" data-value="' + m.id + '" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '"' + (m.ok ? "" : ' aria-disabled="true"') + '><span class="fe-dot"></span><span><span class="radio-card-label">' + m.label + (m.id === p.def ? ' <span class="pt-pill">default</span>' : "") + '</span><span class="radio-card-desc">' + esc(m.desc) + "</span>" + (m.ok ? "" : '<span class="radio-card-reason">' + esc(m.reason) + "</span>") + "</span></div>";
+      }).join("") + '</div></div><div class="modal-foot"><button class="btn" type="button" id="pvCancel">Cancel</button><button class="btn primary" type="button" id="pvGo"' + (pv.checked ? "" : " disabled") + ">" + verb + "</button></div></div>"
+      + '<pre class="pt-payload" id="pvPayload"></pre>';
+    payload(p, modes, fs);
+  }
+  function payload(p, modes, fs) {
+    var m = modes.filter(function (x) { return x.id === pv.checked; })[0], el = $("#pvPayload"); if (!el) return;
+    el.textContent = m ? (m.psb ? "note: .psb won’t appear in Immage until it is exported from PhotoCraft as a flattened 16-bit TIFF beside the source\n" : "") + "on " + (p.strategy === "stacker" ? "Stack" : p.strategy === "raw" ? "Process" : "Edit") + ": " + p.id + "." + m.id + "\nlaunch: " + m.launch + "\nwrites: " + m.writes
+      : "Blocked: nothing can start. The primary button is disabled; Cancel or Esc closes.";
+  }
+  $("#pvResult").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    var p = byId(ui.target);
+    if (b.id === "pvCancel") { $("#pvPayload").textContent = "Cancelled: nothing started, nothing written."; }
+    if (b.id === "pvGo") { $("#pvPayload").textContent = "Launched " + p.id + "." + pv.checked + " → " + p.name + "\n" + $("#pvPayload").textContent.split("\n").slice(1).join("\n"); }
+  });
+  $("#pvResult").addEventListener("keydown", function (e) { if (e.key === "Escape" && e.target.closest("#pvDialog")) { e.preventDefault(); $("#pvCancel").click(); $("#pvCancel").focus(); } });
+  $("#pvProgram").addEventListener("change", function (e) { setTarget(e.target.value, false); });
+  $("#pvScenario").addEventListener("change", function (e) { pv.scenario = e.target.value; renderPreview(); });
+  $("#pvOption").addEventListener("change", function (e) { pv.option = e.target.checked; pv.checked = null; renderOutcome(); });
+  $("#resetAll").addEventListener("click", function () { programs = initial(); ui.notice = {}; ui.target = "photocraft"; save(); renderPrograms(); renderPreview(); status("Prototype reset to the presets and Affinity Photo 2."); });
+
+  /* ---------- shareable links: #plugin=helicon&scenario=mixed ---------- */
+  function applyHash() {
+    var h = location.hash, mp = h.match(/plugin=([\w-]+)/), ms = h.match(/scenario=([\w-]+)/);
+    if (/reset=1/.test(h)) { programs = initial(); ui.notice = {}; save(); }
+    if (mp) { var want = mp[1] === "custom" ? (programs.filter(function (p) { return !p.preset; })[0] || {}).id : mp[1]; if (byId(want)) ui.target = want; }
+    if (ms && SCENARIOS.some(function (s) { return s.id === ms[1]; })) pv.scenario = ms[1];
+    if (/option=1/.test(h)) { pv.option = true; $("#pvOption").checked = true; }
+    renderPrograms(); renderPreview(); renderAdd();
+    if (mp) { var c = $("#card-" + ui.target); if (c) { var sc = $("#prefsScroll"); sc.scrollTop += c.getBoundingClientRect().top - sc.getBoundingClientRect().top - 12; } }
+  }
+  window.addEventListener("hashchange", applyHash);
+  ui.target = "photocraft";
+  applyHash();
+})();
+</script>
+</body>
+</html>

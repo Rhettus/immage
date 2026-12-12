@@ -2,405 +2,636 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Prototype: Edit In › PhotoCraft dialog</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Edit In chooser (PR #111, all integrations)</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../css/tokens.css">
 <link rel="stylesheet" href="../css/components.css">
 <link rel="stylesheet" href="../css/site.css">
 <style>
-.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:8px 14px;margin-bottom:10px;border:1px dashed var(--border);border-radius:10px;font-size:var(--fs-small);color:var(--text-2)}
-.ctl label{display:flex;gap:6px;align-items:center}
-.ctl .beyond-only{display:none}.ctl.beyond .beyond-only{display:flex}
-.shell-status{position:absolute;right:16px;bottom:12px;z-index:5;max-width:min(440px,calc(100% - 32px))}
-.thumb.vcopy .thumb-type{background:var(--inset)}
-.ds-frame .modal-backdrop{align-items:flex-start;padding-top:16px}
+/* Prototype-only layout. Every colour, radius and type size comes from tokens.css. */
+.pt-main { padding: 16px 32px 32px; max-width: 1360px; margin: 0 auto; box-sizing: border-box; }
+.pt-main * { box-sizing: border-box; }
+.pt-top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+.pt-top label { color: var(--text-2); font-size: var(--fs-small); display: flex; gap: 6px; align-items: center; }
+.pt-grid { display: grid; grid-template-columns: minmax(280px, 330px) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 12px; }
+@media (max-width: 980px) { .pt-grid { grid-template-columns: minmax(0, 1fr); } }
+.pt-panel { background: var(--panel); border-radius: var(--radius-panel); padding: 14px; min-width: 0; }
+.pt-panel h2 { margin: 0 0 10px; font-size: var(--fs-card); font-weight: 600; }
+.pt-panel h3 { margin: 14px 0 6px; font-size: var(--fs-caption); font-weight: 600; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-2); }
+.pt-field { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 6px 0; font-size: var(--fs-small); color: var(--text-2); }
+.pt-field .select { width: 100%; min-width: 0; }
+.pt-check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; font-size: var(--fs-small); color: var(--text-2); }
+.pt-check input { margin-top: 2px; }
+.pt-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.pt-seg button { padding: 4px 9px; border: 0; border-radius: var(--radius-7); background: var(--inset); color: var(--text-2); font: inherit; font-size: var(--fs-small); cursor: pointer; }
+.pt-seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.pt-seg button:focus-visible, .pt-presets button:focus-visible, .pt-thumb:focus-visible, .pt-menubar button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pt-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pt-presets button { padding: 6px 8px; border: 0; border-radius: var(--radius-7); background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-small); text-align: start; cursor: pointer; line-height: 1.3; }
+.pt-presets button:hover { background: var(--hover); }
+.pt-presets button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); background: var(--inset); }
+.pt-presets small { display: block; color: var(--text-2); font-size: var(--fs-micro); }
+/* mock app */
+.pt-app { position: relative; display: flex; flex-direction: column; height: 720px; background: var(--window); border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+.pt-app .titlebar { flex: 0 0 34px; }
+.pt-menubar { display: flex; gap: 2px; margin-left: 12px; }
+.pt-menubar button { padding: 2px 8px; border: 0; border-radius: var(--radius-item); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-small); cursor: pointer; }
+.pt-menubar button[aria-expanded="true"] { background: var(--inset); color: var(--text); }
+.pt-stage { position: relative; flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px; min-height: 0; }
+.pt-viewer { flex: 1; min-height: 0; border-radius: var(--radius-card); background: linear-gradient(160deg, #3b2a22 0%, #8a5a3c 35%, #c9875a 55%, #5a6e86 80%, #2b3440 100%); position: relative; }
+.pt-viewer .pt-cap { position: absolute; left: 10px; top: 8px; padding: 2px 8px; border-radius: var(--radius-6); background: rgba(14,14,14,.7); color: #f0f0f0; font-size: var(--fs-small); }
+.pt-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.pt-thumb { position: relative; flex: none; width: 128px; height: 92px; border: 0; padding: 0; border-radius: var(--radius-ctl); cursor: default; font: inherit; color: #f0f0f0; text-align: start; background: linear-gradient(150deg, #4a3428, #b07650 50%, #51657c); }
+.pt-thumb:nth-child(2n) { background: linear-gradient(150deg, #2f3a2a, #7d8a52 50%, #c8a26a); }
+.pt-thumb:nth-child(3n) { background: linear-gradient(150deg, #2a2f3d, #56708f 50%, #d2a074); }
+.pt-thumb[aria-selected="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.pt-thumb .pt-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 6px; border-radius: 0 0 var(--radius-ctl) var(--radius-ctl); background: rgba(14,14,14,.72); font-size: var(--fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-badges { position: absolute; top: 5px; left: 5px; right: 5px; display: flex; gap: 3px; flex-wrap: wrap; }
+.pt-badge { padding: 0 5px; border-radius: 4px; background: rgba(14,14,14,.78); color: #f0f0f0; font-size: var(--fs-micro); line-height: 16px; }
+.pt-badge.warn { color: #f5b041; }
+.pt-hint { margin: 0; color: var(--text-2); font-size: var(--fs-small); }
+.pt-app .context-menu { min-width: 210px; }
+.pt-app .context-menu .submenu { min-width: 300px; }
+.context-menu button.pt-item .name { white-space: nowrap; }
+.context-menu button.pt-item { display: flex; gap: 10px; align-items: baseline; }
+.context-menu button.pt-item .name { flex: 1; }
+.context-menu button.pt-item .hint { color: var(--text-2); font-size: var(--fs-micro); white-space: nowrap; }
+.context-menu button[aria-disabled="true"] { opacity: .45; cursor: default; }
+.context-menu button[aria-disabled="true"] .hint { opacity: 1; }
+.pt-app .modal-backdrop { align-items: flex-start; padding-top: 22px; }
+.pt-app .modal { --dialog-width: 520px; max-height: calc(100% - 40px); }
+.ei-meta { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
+.ei-chip { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--inset); color: var(--text-2); font-size: var(--fs-micro); line-height: 18px; }
+.ei-chip.warn { color: var(--text); box-shadow: inset 0 0 0 1px var(--x-warn); }
+.ei-tag { margin-inline-start: 6px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--card); color: var(--text-2); font-size: var(--fs-micro); font-weight: 500; vertical-align: 1px; }
+.warn-banner.info { border-left-color: var(--text-2); }
+.warn-banner.block { border-left-color: var(--x-danger); }
+.warn-banner b { font-weight: 600; }
+.ei-dest { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-micro); word-break: break-all; }
+/* decision strip */
+.pt-decision { margin-top: 12px; background: var(--panel); border-radius: var(--radius-panel); padding: 12px 14px; }
+.pt-decision h2 { margin: 0 0 6px; font-size: var(--fs-caption); font-weight: 600; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-2); }
+.pt-decision pre { margin: 0; padding: 10px 12px; border-radius: var(--radius-ctl); background: var(--inset); color: var(--text); white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.5; max-height: 220px; overflow: auto; }
+.pt-state { display: inline-block; margin-inline-start: 8px; padding: 0 8px; border-radius: var(--radius-pill); font-size: var(--fs-micro); line-height: 18px; background: var(--inset); color: var(--text); }
+.pt-state.ok { box-shadow: inset 0 0 0 1px var(--success); }
+.pt-state.blocked { box-shadow: inset 0 0 0 1px var(--x-danger); }
+/* notes */
+.pt-notes { margin-top: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.pt-notes article { background: var(--panel); border-radius: var(--radius-panel); padding: 14px 16px; }
+.pt-notes h2 { margin: 0 0 6px; font-size: var(--fs-card); font-weight: 600; }
+.pt-notes p, .pt-notes li { color: var(--text-2); font-size: var(--fs-small); line-height: 1.55; }
+.pt-notes ul { padding-inline-start: 18px; margin: 6px 0; }
+.pt-notes strong { color: var(--text); font-weight: 600; }
+.pt-menus { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pt-menus .context-menu { position: static; min-width: 0; box-shadow: none; }
+.pt-menus .label { margin: 0 0 4px; font-size: var(--fs-micro); color: var(--text-2); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
+.pt-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.pt-table th, .pt-table td { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; color: var(--text-2); }
+.pt-table th { color: var(--text); font-weight: 600; }
+.pt-wide { grid-column: 1 / -1; }
+.pt-table-wrap { overflow-x: auto; }
 </style>
 </head>
 <body class="ds">
 <span id="ds-probe" hidden></span>
-<main style="padding:16px 32px 24px;max-width:1200px">
-<h1 class="ds-h1" style="font-size:22px">Edit In › PhotoCraft: Edit Original or a Copy</h1>
-<p class="lead">Composed from <code>.modal</code>, <code>.radio-card</code> and <code>.warn-banner</code>. Follows <code>edit-in-dialog-spec.md</code> as of 10:04 AM MST, Dec 5, 2026 (plan v2): one local TIFF, three Lightroom-style choices, default Edit a Copy with Immage Adjustments, Enter submits, Esc cancels. DNG, JPEG and multi-select skip the prompt. Don’t ask again, the two-choice fallback and the free-space preview stay under Beyond v1. <a href="../index.html">Back to the design system</a></p>
-
-<div class="ctl" id="ctl" role="group" aria-label="Prototype controls">
-<label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label>
-<label>Selection <select class="select" id="sel" aria-label="Selection">
-  <option value="single">1 TIFF</option>
-  <option value="vcopy">1 TIFF, virtual copy (1 other version)</option>
-  <option value="shared">1 TIFF, shared base (2 other versions)</option>
-  <option value="dng">1 DNG (Helicon)</option>
-  <option value="jpg">1 JPEG</option>
-  <option value="multi">3 photos</option>
-</select></label>
-<label>File <select class="select" id="cond" aria-label="File state">
-  <option value="normal">Normal</option>
-  <option value="ro">Read-only original</option>
-  <option class="beyond-only" value="space">Not enough space (preview)</option>
-</select></label>
-<label>After confirm <select class="select" id="after" aria-label="After confirm">
-  <option value="success">Success</option>
-  <option value="copying">Copying…</option>
-  <option value="missing">File missing</option>
-  <option value="changed">Changed during copy</option>
-  <option value="space">Not enough space</option>
-  <option value="copyfail">Copy failed</option>
-  <option value="recent">Changed recently</option>
-</select></label>
-<label><input type="checkbox" id="beyond"> Beyond v1</label>
-<label class="beyond-only">Choices <select class="select" id="opts" aria-label="Number of choices">
-  <option value="3">3 (spec)</option>
-  <option value="2">2 (fallback)</option>
-</select></label>
-<button class="btn small on" id="openbtn">Edit In › PhotoCraft</button>
-<span>Last result: <b id="result">none</b></span>
+<main class="pt-main">
+<div class="pt-top">
+  <h1 class="ds-h1" style="font-size:22px;margin:0">Edit In: one chooser for every integration</h1>
+  <span class="pt-top-tools" style="display:flex;gap:14px;align-items:center"><a id="toSettings" href="edit-in-settings.html" style="color:var(--text);font-size:var(--fs-small)">Configure in Preferences › Plugins →</a><label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label></span>
 </div>
+<p class="lead" style="max-width:none;margin:6px 0 0">Prototype for <code>Rhettus/immage</code> PR #111, answering the maintainer review: shared originals, read-only destinations, and one shared chooser across PhotoCraft, DxO PureRAW, Macro Studio, Helicon Focus and a proposed generic External Editor. Built from <code>.modal</code>, <code>.radio-card</code>, <code>.warn-banner</code> and <code>.context-menu</code>. All photos and paths are synthetic. <a href="../index.html">Back to the design system</a></p>
 
-<div class="ds-frame tall shell-wrap" style="height:640px">
-  <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span>Immage</div>
-  <div style="position:relative;flex:1;padding:16px;display:flex;flex-direction:column;gap:12px">
-    <p class="note-plain" id="hint">Right-click the photo (or focus it and press Shift+F10), then Edit In › PhotoCraft.</p>
-    <div class="filmstrip" id="strip" style="margin:0;width:max-content"></div>
-    <div class="context-menu" id="ctx" role="menu" hidden>
-      <button type="button" role="menuitem">Rename…</button>
-      <div class="has-sub"><button type="button" role="menuitem" aria-haspopup="menu">Edit In</button>
-        <div class="context-menu submenu" role="menu">
-          <button type="button" role="menuitem">Helicon Focus (RAWs)</button>
-          <button type="button" role="menuitem" id="menu-pc" data-say="photocraft">PhotoCraft</button>
-          <div class="menu-sep"></div>
-          <button type="button" role="menuitem">Plugins…</button>
-        </div>
+<div class="pt-grid">
+  <section class="pt-panel" aria-labelledby="ctl-h">
+    <h2 id="ctl-h">Scenario</h2>
+    <h3>Review presets</h3>
+    <div class="pt-presets" id="presets" role="group" aria-label="Review presets"></div>
+    <h3>Integration</h3>
+    <div class="pt-seg" id="appSeg" role="group" aria-label="Integration"></div>
+    <h3>Selection</h3>
+    <div class="pt-field"><label for="count">Photos</label>
+      <select class="select" id="count"><option value="1">1 photo</option><option value="2">2 photos</option><option value="3">3 photos</option><option value="4">4 photos</option></select></div>
+    <div class="pt-field"><label for="type">File type</label>
+      <select class="select" id="type"><option value="tiff">TIFF</option><option value="raw">RAW (.ARW)</option><option value="mixed">Mixed RAW + TIFF</option></select></div>
+    <div class="pt-field"><label for="shared">Shared original</label>
+      <select class="select" id="shared"><option value="0">Not shared</option><option value="1">1 other version</option><option value="2">2 other versions</option><option value="unknown">Couldn’t check</option></select></div>
+    <label class="pt-check"><input type="checkbox" id="vcsel"> <span>Selection includes a virtual copy of another selected photo</span></label>
+    <h3>Writability</h3>
+    <label class="pt-check"><input type="checkbox" id="srcro"> <span>Source file is read-only (folder still writable)</span></label>
+    <div class="pt-field"><label for="mount">Destination</label>
+      <select class="select" id="mount"><option value="rw">Writable folder</option><option value="ro">Read-only mount (all files)</option><option value="mixed">Mixed: last file on a read-only mount</option></select></div>
+    <h3>Confirmation</h3>
+    <label class="pt-check"><input type="checkbox" id="race"> <span>Before you confirm, another version starts sharing the first file (recheck at launch)</span></label>
+    <h3>Size</h3>
+    <label class="pt-check"><input type="checkbox" id="big"> <span>PhotoCraft output exceeds 2 GiB (e.g. 4 high-res frames, ~2.6 GiB layered stack → .psb)</span></label>
+  </section>
+
+  <section style="min-width:0" aria-label="Prototype">
+    <div class="pt-app" id="app">
+      <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span>Immage
+        <nav class="pt-menubar" aria-label="Menu bar"><button type="button" id="fileBtn" aria-haspopup="menu" aria-expanded="false">File</button><button type="button" tabindex="-1" aria-disabled="true">Edit</button><button type="button" tabindex="-1" aria-disabled="true">Photo</button></nav>
       </div>
-    </div>
-    <div class="modal-backdrop" id="ei" hidden>
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ei-t" aria-describedby="ei-lead ei-banner">
-        <div class="modal-head"><h2 id="ei-t">Edit photo in PhotoCraft</h2></div>
-        <div class="modal-body">
-          <p id="ei-lead" style="color:var(--text)">How do you want to open <b id="ei-file">Mountain trail-Edit.tif</b>?</p>
-          <div class="warn-banner" id="ei-banner" hidden></div>
-          <div role="radiogroup" aria-labelledby="ei-lead" id="ei-group">
-            <div class="radio-card" role="radio" aria-checked="true" data-value="adjusted" aria-describedby="d1" id="r1">
-              <span class="fe-dot"></span>
-              <span><span class="radio-card-label">Edit a Copy with Immage Adjustments</span>
-                <span class="radio-card-desc" id="d1">Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.</span></span>
+      <div class="pt-stage" id="stage">
+        <div class="pt-viewer"><span class="pt-cap" id="viewerCap">DSC04812.TIF</span></div>
+        <p class="pt-hint" id="hint">Open <b>File › Edit In</b>, right-click a selected photo, or focus a photo and press Shift+F10.</p>
+        <div class="pt-strip" id="strip" role="listbox" aria-label="Filmstrip" aria-multiselectable="true"></div>
+
+        <div class="context-menu" id="ctx" role="menu" aria-label="Photo" hidden>
+          <button type="button" role="menuitem" tabindex="-1" data-noop>Rename…</button>
+          <button type="button" role="menuitem" tabindex="-1" data-noop>Show in Finder</button>
+          <div class="menu-sep"></div>
+          <div class="has-sub" id="editInSub"><button type="button" role="menuitem" tabindex="-1" aria-haspopup="menu" aria-expanded="false" id="editInBtn">Edit In</button>
+            <div class="context-menu submenu" role="menu" aria-label="Edit In" id="editInMenu"></div>
+          </div>
+          <div class="menu-sep"></div>
+          <button type="button" role="menuitem" tabindex="-1" data-noop>Move to Folder…</button>
+        </div>
+
+        <div class="modal-backdrop" id="ei" hidden>
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ei-t" aria-describedby="ei-lead ei-banners">
+            <div class="modal-head"><h2 id="ei-t">Edit in PhotoCraft</h2></div>
+            <div class="modal-body">
+              <p id="ei-lead" style="color:var(--text);margin-top:4px">How do you want to open <b>DSC04812.TIF</b>?</p>
+              <div class="ei-meta" id="ei-meta"></div>
+              <div id="ei-banners"></div>
+              <div role="radiogroup" aria-labelledby="ei-lead" id="ei-group"></div>
             </div>
-            <div class="radio-card" role="radio" aria-checked="false" data-value="copy" aria-describedby="d2" id="r2">
-              <span class="fe-dot"></span>
-              <span><span class="radio-card-label">Edit a Copy</span>
-                <span class="radio-card-desc" id="d2">Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.</span></span>
-            </div>
-            <div class="radio-card" role="radio" aria-checked="false" data-value="original" aria-describedby="d3" id="r3">
-              <span class="fe-dot"></span>
-              <span><span class="radio-card-label">Edit Original</span>
-                <span class="radio-card-desc" id="d3">Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made. Your Immage edits stay in Immage, not in the file.</span></span>
+            <div class="modal-foot">
+              <button class="btn" type="button" id="cancel">Cancel</button>
+              <button class="btn primary" type="button" id="go">Edit</button>
             </div>
           </div>
-          <label class="row check" id="remember" hidden><input type="checkbox"> Don’t ask again</label>
-        </div>
-        <div class="modal-foot">
-          <button class="btn" data-close="cancel">Cancel</button>
-          <button class="btn primary" id="go">Edit</button>
         </div>
       </div>
     </div>
-    <div class="shell-status" id="status-wrap" hidden>
-      <div class="activity" id="activity"><span id="status"></span><div class="bar" id="status-bar" hidden><div style="width:40%"></div></div></div>
-    </div>
-  </div>
+
+    <section class="pt-decision" aria-live="polite" aria-labelledby="dec-h">
+      <h2 id="dec-h">Launch payload / decision preview <span class="pt-state" id="decState">idle</span></h2>
+      <pre id="decision">Open the chooser to see what would run.</pre>
+    </section>
+  </section>
 </div>
 
-<h2 class="ds-h2" style="font-size:18px">Keyboard</h2>
-<table class="ds-table ds-kbdtable">
-  <tr><td>Open</td><td>Focus on the checked radio (Edit a Copy with Immage Adjustments). The lead labels the radiogroup; each radio is described by its row and any disabled reason.</td></tr>
-  <tr><td>Arrows / Space</td><td>Move and check the next enabled choice; disabled ones (read-only Original) are skipped. Space checks the focused radio.</td></tr>
-  <tr><td>Enter</td><td>Submits the checked choice once (repeat ignored). On Cancel, cancels.</td></tr>
-  <tr><td>Esc, Cancel, click outside</td><td>Close with no job, no file, no launch. Focus returns to the photo.</td></tr>
-  <tr><td>Tab</td><td>Radios (one stop) → Cancel → Edit, trapped. 2px <code>--focus</code> ring, 2px offset, on rows and buttons.</td></tr>
-</table>
-
-<h2 class="ds-h2" style="font-size:18px">Skip list (plan v2)</h2>
-<p class="lead">The prompt opens only for Edit In › PhotoCraft with exactly one local TIFF. These selections keep today’s flow and never overwrite an original. Try them in the Selection menu.</p>
-<table class="ds-table">
-  <tr><th>Selection</th><th>Dialog?</th><th>What happens</th></tr>
-  <tr><td>1 DNG (including a Helicon composite)</td><td>No</td><td>Existing rendered copy with Immage edits</td></tr>
-  <tr><td>1 JPEG (and other non-TIFFs)</td><td>No</td><td>Existing rendered copy</td></tr>
-  <tr><td>Two or more photos</td><td>No</td><td>Existing stack flow: one new layered document</td></tr>
-</table>
-
-<h2 class="ds-h2" style="font-size:18px">v2 status and failure strings</h2>
-<p class="lead">Pick an “After confirm” value and press Edit to see the line in the shell. Failures use the <code>app.status.pluginFailedName</code> shape (“{name}: {message}”). Volume in the space error is an example.</p>
-<table class="ds-table">
-  <tr><th>ID</th><th>English</th></tr>
-  <tr><td>EI_STATUS_COPYING</td><td>PhotoCraft: copying Mountain trail-Edit.tif</td></tr>
-  <tr><td>EI_BUSY_COPYING</td><td>PhotoCraft is still copying Mountain trail-Edit.tif</td></tr>
-  <tr><td>EI_STATUS opened</td><td>Opened Mountain trail-Edit.tif in PhotoCraft</td></tr>
-  <tr><td>EI_ERR_MISSING</td><td>PhotoCraft: Mountain trail-Edit.tif can’t be found. It may have been moved or deleted. Nothing was opened.</td></tr>
-  <tr><td>EI_ERR_CHANGED</td><td>PhotoCraft: Mountain trail-Edit.tif changed while it was being copied. Wait for PhotoCraft to finish saving, then try again. Nothing was opened.</td></tr>
-  <tr><td>EI_ERR_SPACE</td><td>PhotoCraft: Couldn’t save a copy of Mountain trail-Edit.tif: not enough free space on Scratch. Nothing was opened and the original is unchanged.</td></tr>
-  <tr><td>EI_ERR_COPY</td><td>PhotoCraft: Couldn’t save a copy of Mountain trail-Edit.tif: the disk could not publish the file without replacing another. Nothing was opened and the original is unchanged.</td></tr>
-  <tr><td>EI_ERR_RECENT (v2)</td><td>PhotoCraft: Mountain trail-Edit.tif changed recently. Wait for PhotoCraft to finish saving, then try again. Nothing was opened.</td></tr>
-</table>
+<div class="pt-notes">
+  <article>
+    <h2>1 · Shared originals: disable Edit Original</h2>
+    <p><strong>Recommendation: option A.</strong> Virtual copies exist so edits stay independent. Saving over a TIFF that other versions use would change their pixels without warning them. A warning plus a recheck at confirmation (option B) adds a second confirmation step and a re-confirm loop when the warning changes, and it trains people to click through warnings.</p>
+    <ul>
+      <li><strong>Constraint, not caution (Norman):</strong> Edit Original stays visible but disabled, with the reason inline. The default stays on Edit a Copy with Immage Adjustments.</li>
+      <li><strong>Same rule in the dialog and at launch:</strong> launch rechecks sharing and writability. If a choice became invalid, nothing starts. The dialog stays open with the reason and moves the selection to the safe default. No second “are you sure”.</li>
+      <li><strong>Unknown sharing fails closed:</strong> “Couldn’t check” also disables Edit Original.</li>
+      <li><strong>Several photos:</strong> the reason gives the count and names the file, for example “1 of 3 selected files shares its original with other versions (DSC04813.TIF).”</li>
+    </ul>
+  </article>
+  <article>
+    <h2>2 · Read-only: the file vs the folder</h2>
+    <ul>
+      <li><strong>Read-only TIFF in a writable folder:</strong> only Edit Original is off (“the file is read-only”). Both copy modes stay on, because they save beside the source.</li>
+      <li><strong>Read-only mount:</strong> both copy modes are off (“the folder is read-only”). Edit Original is off too, because the file can’t be written. The options stay visible with their reasons, a banner says why and what to do (mount with write access, or copy the photos to a local folder), Edit is disabled, and Cancel or Esc is the way out.</li>
+      <li><strong>Mixed selection:</strong> “1 of 4 selected files is in a read-only folder,” with the file named in the banner and a fix: deselect it.</li>
+      <li><strong>Outputs follow each integration:</strong> PhotoCraft layer stacks, Macro Studio stacks and Helicon Focus composites need only the <em>first</em> photo’s folder. Per-file copies and Macro Studio’s 16-bit TIFFs need <em>every</em> folder. PureRAW needs its results folder (a “DxO” folder beside the photo by default).</li>
+    </ul>
+  </article>
+  <article>
+    <h2>3 · One chooser, a flat menu</h2>
+    <ul>
+      <li><strong>Hick’s law:</strong> the Edit In submenu has one entry per app. Helicon Focus’s three entries (RAWs, 16-bit TIFFs, Auto DNG) become modes inside its chooser.</li>
+      <li><strong>The menu shows capability, the dialog shows state:</strong> an entry is disabled only for hard mismatches it can say in two words (“select at least 2 photos”, “raw files only”). Sharing and writability need a sentence, so they are explained in the chooser.</li>
+      <li><strong>One anatomy:</strong> title “{verb} in {app}”, a lead naming the file or count, selection chips, banners, radio cards with an inline disabled reason, then Cancel and the verb. Each integration supplies only its modes and rules.</li>
+      <li><strong>Defaults:</strong> PhotoCraft and External Editor default to Edit a Copy with Immage Adjustments. Macro Studio defaults to its Preferences › Plugins › Send choice. Otherwise the default is the first enabled mode.</li>
+    </ul>
+  </article>
+  <article class="pt-wide">
+    <h2>Edit In submenu: today vs proposed</h2>
+    <div class="pt-menus">
+      <div><p class="label">Today (upstream/main)</p><div class="context-menu" role="presentation"><button type="button" tabindex="-1">DxO PureRAW</button><button type="button" tabindex="-1">Macro Studio</button><button type="button" tabindex="-1">Helicon Focus (RAWs)</button><button type="button" tabindex="-1">Helicon Focus (16-bit TIFFs)</button><button type="button" tabindex="-1">Helicon Focus (Auto DNG)</button><button type="button" tabindex="-1">PhotoCraft</button><div class="menu-sep"></div><button type="button" tabindex="-1">Plugins…</button></div></div>
+      <div><p class="label">Proposed</p><div class="context-menu" role="presentation"><button type="button" tabindex="-1">PhotoCraft…</button><button type="button" tabindex="-1">DxO PureRAW…</button><button type="button" tabindex="-1">Macro Studio…</button><button type="button" tabindex="-1">Helicon Focus…</button><button type="button" tabindex="-1">External Editor… <span style="color:var(--text-2);font-size:var(--fs-micro)">(proposed)</span></button><div class="menu-sep"></div><button type="button" tabindex="-1">Plugins…</button></div></div>
+    </div>
+  </article>
+  <article class="pt-wide">
+    <h2>Modes per integration</h2>
+    <div class="pt-table-wrap"><table class="pt-table">
+      <tr><th>Integration</th><th>Modes</th><th>Changes the original?</th><th>Needs writable</th><th>Takes</th></tr>
+      <tr><td>PhotoCraft</td><td>Edit a Copy with Immage Adjustments · Edit a Copy · Edit Original (one TIFF). Several photos or a non-TIFF: Open as Layers with Immage Adjustments only.</td><td>Edit Original only. Off when the file is shared, read-only or on a read-only mount.</td><td>Copies: the source folder. Layers: the first photo’s folder.</td><td>Any; min 1</td></tr>
+      <tr><td>DxO PureRAW</td><td>Process Original RAW · Process a RAW Copy</td><td>Never. PureRAW reads the RAW and writes a DNG.</td><td>The results folder (“DxO” beside the photo by default). A read-only RAW in a writable folder is fine.</td><td>RAW; min 1</td></tr>
+      <tr><td>Macro Studio</td><td>Raws (default from Preferences) · 16-bit TIFFs</td><td>Never. The stack is a new DNG.</td><td>Raws: the first frame’s folder. TIFFs: every folder (“-Edit” TIFFs go beside each photo).</td><td>Raws: RAW; TIFFs: any; min 2</td></tr>
+      <tr><td>Helicon Focus</td><td>RAWs · 16-bit TIFFs · Auto DNG</td><td>Never.</td><td>The first photo’s folder (composite or -Helicon.dng)</td><td>RAWs and Auto DNG: distinct RAW files, no virtual copies; TIFFs: any; min 2</td></tr>
+      <tr><td>External Editor (proposed follow-up)</td><td>Same three as PhotoCraft, for each photo</td><td>Edit Original only, same rules</td><td>Every source folder</td><td>Any; min 1</td></tr>
+    </table></div>
+  </article>
+</div>
 </main>
 <script src="../js/themes.js"></script>
-<script src="../js/components.js"></script>
 <script src="../js/site.js"></script>
 <script>
 (function () {
   "use strict";
-  var $ = function (s) { return document.querySelector(s); };
-  var FILE = "Mountain trail-Edit.tif";
-  var COPY = "Mountain trail-Edit-Edit.tif";
-  var EDITOR = "PhotoCraft";
-  var back = $("#ei"), grp = $("#ei-group"), sent = false, busy = false;
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var $$ = function (s, el) { return [].slice.call((el || document).querySelectorAll(s)); };
+  /* theme picker: same behaviour and storage key as js/components.js, without its demo handlers */
+  (function () {
+    var root = document.documentElement, list = window.IMMAGE_THEMES || [];
+    function get() { try { return localStorage.getItem("ds.theme"); } catch (e) { return null; } }
+    function apply(id) {
+      var th = list.filter(function (t) { return t.id === id; })[0] || list[0]; if (!th) return;
+      Object.keys(th.colors).forEach(function (k) { root.style.setProperty("--" + k, th.colors[k]); });
+      root.dataset.theme = th.id; root.style.setProperty("color-scheme", th.scheme);
+      $$("select[data-theme-select]").forEach(function (sel) { sel.value = th.id; });
+      try { localStorage.setItem("ds.theme", th.id); } catch (e) {}
+    }
+    $$("select[data-theme-select]").forEach(function (sel) {
+      list.forEach(function (t) { var o = document.createElement("option"); o.value = t.id; o.textContent = t.name; sel.appendChild(o); });
+      sel.addEventListener("change", function () { apply(sel.value); });
+    });
+    apply(get() || "dark");
+  })();
+  var RW = "/Volumes/Studio_SSD/2026-04-Session/", RO = "/Volumes/Archive_RO/2026-04-Session/";
 
-  var ERR = {
-    missing: EDITOR + ": " + FILE + " can’t be found. It may have been moved or deleted. Nothing was opened.",
-    changed: EDITOR + ": " + FILE + " changed while it was being copied. Wait for PhotoCraft to finish saving, then try again. Nothing was opened.",
-    space: EDITOR + ": Couldn’t save a copy of " + FILE + ": not enough free space on Scratch. Nothing was opened and the original is unchanged.",
-    copyfail: EDITOR + ": Couldn’t save a copy of " + FILE + ": the disk could not publish the file without replacing another. Nothing was opened and the original is unchanged.",
-    recent: EDITOR + ": " + FILE + " changed recently. Wait for PhotoCraft to finish saving, then try again. Nothing was opened."
-  };
-  var STATUS_COPYING = EDITOR + ": copying " + FILE;
-  var BUSY_COPYING = EDITOR + " is still copying " + FILE;
+  var APPS = [
+    { id: "photocraft", label: "PhotoCraft", verb: "Edit", title: "Edit in PhotoCraft", min: 1 },
+    { id: "pureraw", label: "DxO PureRAW", verb: "Process", title: "Process in DxO PureRAW", min: 1, rawOnly: true },
+    { id: "macro", label: "Macro Studio", verb: "Stack", title: "Stack in Macro Studio", min: 2 },
+    { id: "helicon", label: "Helicon Focus", verb: "Stack", title: "Stack in Helicon Focus", min: 2 },
+    { id: "external", label: "External Editor", verb: "Edit", title: "Edit in External Editor", min: 1, proposed: true }
+  ];
+  var appOf = function (id) { return APPS.filter(function (a) { return a.id === id; })[0]; };
 
-  function showStatus(text, kind) {
-    $("#result").textContent = text;
-    var wrap = $("#status-wrap"), act = $("#activity"), bar = $("#status-bar"), line = $("#status");
-    if (!text || text === "none") { wrap.hidden = true; return; }
-    wrap.hidden = false;
-    line.textContent = text;
-    act.classList.toggle("failed", kind === "fail");
-    bar.hidden = kind !== "copying";
-    if (kind === "copying") bar.classList.add("indeterminate");
+  var S = { app: "photocraft", count: 1, type: "tiff", shared: "0", vcsel: false, srcro: false, mount: "rw", race: false, big: false, pre: null };
+
+  var PRESETS = [
+    { id: "normal", label: "Normal TIFF", sub: "PhotoCraft · 1 TIFF", s: { app: "photocraft", count: 1, type: "tiff" } },
+    { id: "shared", label: "Shared virtual copy", sub: "Edit Original off", s: { app: "photocraft", count: 1, type: "tiff", shared: "2" } },
+    { id: "rotiff", label: "Read-only TIFF", sub: "writable folder", s: { app: "photocraft", count: 1, type: "tiff", srcro: true } },
+    { id: "romount", label: "Read-only mount", sub: "all options unavailable", s: { app: "photocraft", count: 1, type: "tiff", mount: "ro" } },
+    { id: "mixed", label: "Mixed multi-photo", sub: "3 TIFFs, 1 shared", s: { app: "external", count: 3, type: "tiff", shared: "1" } },
+    { id: "mixedmount", label: "Mixed mount", sub: "1 of 4 read-only", s: { app: "external", count: 4, type: "tiff", mount: "mixed" } },
+    { id: "race", label: "Changed before confirm", sub: "recheck at launch", s: { app: "photocraft", count: 1, type: "tiff", race: true, pre: "original" } },
+    { id: "pureraw", label: "DxO PureRAW", sub: "2 RAWs", s: { app: "pureraw", count: 2, type: "raw" } },
+    { id: "macro", label: "Macro Studio stack", sub: "3 RAW frames", s: { app: "macro", count: 3, type: "raw" } },
+    { id: "helicon", label: "Helicon Focus stack", sub: "4 frames, RAW + TIFF", s: { app: "helicon", count: 4, type: "mixed" } },
+    { id: "psb-limit", label: "Large stack (> 2 GiB .psb)", sub: "PhotoCraft · 4 high-res frames · ~2.6 GiB", s: { app: "photocraft", count: 4, type: "tiff", big: true } }
+  ];
+
+  /* ---------- the selection, as Immage would preflight it ---------- */
+  function files(st) {
+    st = st || S;
+    var out = [], n = st.count, idx = n > 1 ? 1 : 0;
+    for (var i = 0; i < n; i++) {
+      var raw = st.type === "raw" || (st.type === "mixed" && i % 2 === 0);
+      var num = 4812 + i, ro = st.mount === "ro" || (st.mount === "mixed" && n > 1 && i === n - 1) || (st.mount === "mixed" && n === 1);
+      out.push({
+        name: "DSC0" + num + (raw ? ".ARW" : ".TIF"), stem: "DSC0" + num, raw: raw,
+        dir: ro ? RO : RW, volume: ro ? "Archive_RO" : "Studio_SSD", folderRO: ro,
+        fileRO: ro || (st.srcro && i === idx),
+        shared: i === idx ? st.shared : "0",
+        vcopy: !!st.vcsel && i === n - 1 && n > 1
+      });
+    }
+    if (st.vcsel && n > 1) { out[n - 1].name = out[0].name; out[n - 1].stem = out[0].stem; out[n - 1].raw = out[0].raw; out[n - 1].dir = out[0].dir; out[n - 1].folderRO = out[0].folderRO; out[n - 1].volume = out[0].volume; }
+    return out;
   }
 
-  function thumbs() {
-    var sel = $("#sel").value;
-    var items;
-    if (sel === "dng") items = [{ id: "photo", name: "Mountain trail-Helicon", type: "DNG", cls: "pic dusk" }];
-    else if (sel === "jpg") items = [{ id: "photo", name: "Mountain trail", type: "JPG", cls: "pic b" }];
-    else if (sel === "multi") items = [
-      { id: "photo", name: "Mountain trail", type: "JPG", cls: "pic b", selected: true },
-      { id: "t2", name: "Mountain trail-Edit", type: "TIF", cls: "pic", selected: true },
-      { id: "t3", name: "Frame 01", type: "ARW", cls: "pic dusk", selected: true }
-    ];
-    else if (sel === "vcopy") items = [
-      { id: "base", name: "Mountain trail-Edit", type: "TIF", cls: "pic" },
-      { id: "photo", name: "Mountain trail-Edit", type: "TIF", cls: "pic", vcopy: true, active: true }
-    ];
-    else if (sel === "shared") items = [
-      { id: "photo", name: "Mountain trail-Edit", type: "TIF", cls: "pic", active: true },
-      { id: "v1", name: "Mountain trail-Edit", type: "TIF", cls: "pic", vcopy: true },
-      { id: "v2", name: "Mountain trail-Edit", type: "TIF", cls: "pic", vcopy: true }
-    ];
-    else items = [{ id: "photo", name: "Mountain trail-Edit", type: "TIF", cls: "pic b", active: true }];
-    var html = items.map(function (it) {
-      var cls = "thumb" + (it.active ? " active" : "") + (it.selected ? " selected" : "") + (it.vcopy ? " vcopy" : "");
-      var label = it.name + "." + it.type.toLowerCase() + (it.vcopy ? " (virtual copy)" : "");
-      var ctx = it.id === "photo" ? " data-context=\"ctx\" aria-haspopup=\"menu\"" : "";
-      return '<button type="button" class="' + cls + '" id="' + it.id + '"' + ctx + ' aria-label="' + label + '">' +
-        '<div class="thumb-head"><span class="thumb-name">' + it.name + '</span><span class="thumb-type">' +
-        (it.vcopy ? "VC" : it.type) + '</span></div>' +
-        '<div class="thumb-image"><div class="' + it.cls + '"></div></div><div class="thumb-foot"></div></button>';
-    }).join("");
-    $("#strip").innerHTML = html;
+  /* ---------- reasons, with counts for several photos ---------- */
+  function names(list) { return list.map(function (f) { return f.name + (f.vcopy ? " (virtual copy)" : ""); }).join(", "); }
+  function countOf(bad, n, oneText, manyVerb) {
+    if (n === 1) return oneText;
+    return bad.length + " of " + n + " selected files " + (bad.length === 1 ? manyVerb[0] : manyVerb[1]) + " (" + names(bad) + ").";
   }
-
-  function skipReason() {
-    var sel = $("#sel").value;
-    if (sel === "dng") return "DNG is a raw file and always opens as a rendered copy with your Immage edits";
-    if (sel === "jpg") return "only a TIFF can be opened as it is";
-    if (sel === "multi") return "more than one photo opens as layers in one new document";
+  function check(fs, rules) {
+    var n = fs.length, bad;
+    for (var r = 0; r < rules.length; r++) {
+      var rule = rules[r];
+      if (rule === "min") continue;
+      if (rule === "raw") { bad = fs.filter(function (f) { return !f.raw; }); if (bad.length) return countOf(bad, n, "Not available: " + fs[0].name + " isn’t a RAW file.", ["isn’t a RAW file", "aren’t RAW files"]).replace(/^(\d)/, "Not available: $1"); }
+      if (rule === "tiff") { bad = fs.filter(function (f) { return f.raw; }); if (bad.length) return countOf(bad, n, "Not available: only TIFFs can be copied as files or edited in place. " + fs[0].name + " is a RAW.", ["is a RAW, not a TIFF", "are RAWs, not TIFFs"]).replace(/^(\d)/, "Not available: $1"); }
+      if (rule === "distinct") { bad = fs.filter(function (f) { return f.vcopy; }); if (bad.length) return "Not available: select distinct RAW files, not virtual copies. " + names(bad) + " uses the same file as another selected photo. Use 16-bit TIFFs to stack virtual copies."; }
+      if (rule === "shared") {
+        bad = fs.filter(function (f) { return f.shared !== "0"; });
+        if (bad.length) {
+          if (n === 1) return fs[0].shared === "unknown"
+            ? "Not available: Immage couldn’t check whether other versions use this file. Edit a copy instead."
+            : "Not available: " + (fs[0].shared === "1" ? "1 other version uses" : fs[0].shared + " other versions use") + " this file. Saving over it would change " + (fs[0].shared === "1" ? "that version" : "them") + " too.";
+          return "Not available: " + bad.length + " of " + n + " selected files " + (bad.length === 1 ? "shares its original" : "share their originals") + " with other versions (" + names(bad) + ").";
+        }
+      }
+      if (rule === "fileRW") { bad = fs.filter(function (f) { return f.fileRO; }); if (bad.length) return n === 1 ? (fs[0].folderRO ? "Not available: the file is on a read-only volume (" + fs[0].volume + ")." : "Not available: the file is read-only.") : "Not available: " + countOf(bad, n, "", ["is read-only", "are read-only"]); }
+      if (rule === "allDirs") { bad = fs.filter(function (f) { return f.folderRO; }); if (bad.length) return n === 1 ? "Not available: the folder is read-only (" + fs[0].volume + "), so a copy can’t be saved beside the photo." : "Not available: " + countOf(bad, n, "", ["is in a read-only folder", "are in read-only folders"]); }
+      if (rule === "firstDir") { if (fs[0].folderRO) return "Not available: the result is saved beside " + fs[0].name + ", and its folder is read-only (" + fs[0].volume + ")."; }
+    }
     return null;
   }
 
-  function sharedCount() {
-    var sel = $("#sel").value;
-    if (sel === "vcopy") return 1;
-    if (sel === "shared") return 2;
-    return 0;
-  }
-
-  function setupDialog() {
-    var cond = $("#cond").value;
-    var two = $("#beyond").checked && $("#opts").value === "2";
-    var r = [$("#r1"), $("#r2"), $("#r3")];
-    r.forEach(function (x) {
-      x.setAttribute("aria-disabled", "false");
-      x.hidden = false;
-      var n = x.querySelector(".radio-card-reason");
-      if (n) n.remove();
-    });
-    r[1].hidden = two;
-    var banner = $("#ei-banner");
-    var notes = [];
-    var others = sharedCount();
-    if (others === 1) notes.push("1 other version uses this file and will change too.");
-    else if (others > 1) notes.push(others + " other versions use this file and will change too.");
-    if (cond === "ro") notes.push(FILE + " is read-only, so it can’t be edited in place.");
-    if (cond === "space") notes.push("Couldn’t save a copy of " + FILE + ": not enough free space on Scratch. Only Edit Original is available.");
-    banner.hidden = notes.length === 0;
-    banner.textContent = notes.join(" ");
-
-    function disable(x, why) {
-      x.setAttribute("aria-disabled", "true");
-      var s = document.createElement("span");
-      s.className = "radio-card-reason";
-      s.id = x.id + "-reason";
-      s.textContent = why;
-      x.lastElementChild.appendChild(s);
-      var ids = (x.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (id) { return id && !/-reason$/.test(id); });
-      ids.push(s.id);
-      x.setAttribute("aria-describedby", ids.join(" "));
+  /* ---------- modes per integration (all share one dialog) ---------- */
+  function modes(appId, fs) {
+    var n = fs.length, f0 = fs[0], one = n === 1;
+    var each = one ? "beside this photo" : "beside each of the " + n + " photos";
+    var oneTiff = one && !f0.raw;
+    var M = [];
+    if (appId === "photocraft" && !oneTiff) {
+      var psbL = S.big;
+      M.push({ id: "layers", label: "Open as Layers with Immage Adjustments", desc: psbL ? "Renders " + (one ? f0.name : n + " photos") + " with your Immage edits into one 16-bit ProPhoto RGB document saved beside " + f0.name + " as " + f0.stem + "-Edit.psb, because the layered stack is over 2 GiB. Immage can’t show .psb files yet." : "Renders " + (one ? f0.name : n + " photos") + " with your Immage edits into one 16-bit ProPhoto RGB document (TIFF, or PSB over 2 GiB) saved beside " + f0.name + ".", rules: ["firstDir"], writes: f0.dir + f0.stem + (psbL ? "-Edit.psb" : "-Edit.tif"), changes: "nothing; new document", psb: psbL, tag: psbL ? ".psb" : null });
+      M.push({ id: "copy", label: "Edit a Copy", desc: "Saves a byte copy of a TIFF with its layers and metadata.", fixed: one ? "Not available: only TIFFs can be copied as files or edited in place. " + f0.name + " is a RAW." : "Not available for several photos: PhotoCraft stacks them as layers in one new document." });
+      M.push({ id: "original", label: "Edit Original", desc: "Opens the file itself; saving overwrites it.", fixed: one ? "Not available: only TIFFs can be edited in place. " + f0.name + " is a RAW." : "Not available for several photos: PhotoCraft stacks them as layers in one new document." });
+      return M;
     }
-    // Fixed default stays on Edit a Copy with Immage Adjustments, even when Original is unavailable.
-    var checked = r[0];
-    if (cond === "ro") disable(r[2], "Not available: the file is read-only.");
-    if (cond === "space") {
-      disable(r[0], "Not available: not enough free space.");
-      disable(r[1], "Not available: not enough free space.");
-      checked = r[2];
+    if (appId === "photocraft" || appId === "external") {
+      var app = appId === "photocraft" ? "PhotoCraft" : "the editor";
+      var psbA = S.big && appId === "photocraft";
+      M.push({ id: "adjusted", label: "Edit a Copy with Immage Adjustments", desc: psbA ? "Saves " + (one ? f0.stem + "-Edit.psb beside this photo" : "a -Edit.psb " + each) + " with your Immage edits baked in, because the rendered copy is over 2 GiB. Immage can’t show .psb files yet." : one ? "Saves " + f0.stem + "-Edit.tif beside this photo with your Immage edits baked in. Layers are merged." : "Saves a -Edit.tif " + each + " with your Immage edits baked in.", rules: ["allDirs"], writes: fs.map(function (f) { return f.dir + f.stem + (psbA ? "-Edit.psb" : "-Edit.tif"); }).join("\n         "), changes: "nothing; new file" + (one ? "" : "s"), psb: psbA, tag: psbA ? ".psb" : null });
+      M.push({ id: "copy", label: "Edit a Copy", desc: one ? "Saves " + f0.stem + "-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits." : "Saves a byte copy " + each + ", with layers and metadata, without your Immage edits.", rules: ["tiff", "allDirs"], writes: fs.map(function (f) { return f.dir + f.stem + "-Edit.tif"; }).join("\n         "), changes: "nothing; new file" + (one ? "" : "s") });
+      M.push({ id: "original", label: "Edit Original", desc: one ? "Opens " + f0.name + " itself. Saving in " + app + " overwrites it; no new file is made. Your Immage edits stay in Immage." : "Opens the " + n + " files themselves. Saving in " + app + " overwrites each one.", rules: ["tiff", "shared", "fileRW"], writes: fs.map(function (f) { return f.dir + f.name; }).join("\n         ") + "  (overwritten on save)", changes: "the original file" + (one ? "" : "s") });
+      return M;
     }
-    r.forEach(function (x) {
-      var on = x === checked;
-      x.setAttribute("aria-checked", on ? "true" : "false");
-      x.classList.toggle("on", on);
-      x.tabIndex = on ? 0 : -1;
-    });
-    $("#go").disabled = !checked;
-    $("#remember").hidden = !$("#beyond").checked;
-    $("#remember input").checked = false;
-    sent = false;
-  }
-
-  function setBusyMenu(on) {
-    busy = on;
-    var item = $("#menu-pc");
-    if (item) {
-      item.disabled = on;
-      item.title = on ? BUSY_COPYING : "";
+    if (appId === "pureraw") {
+      M.push({ id: "original", label: "Process Original RAW", desc: "PureRAW reads " + (one ? f0.name : "the " + n + " RAW files") + " and saves a DNG in a DxO folder " + (one ? "beside it" : "beside each") + ". The RAW is never changed.", rules: ["raw", "allDirs"], writes: fs.map(function (f) { return f.dir + "DxO/" + f.stem + "-DxO.dng"; }).join("\n         "), changes: "nothing; RAW is only read" });
+      M.push({ id: "rawcopy", label: "Process a RAW Copy", desc: "Duplicates " + (one ? f0.name + " as " + f0.stem + "-1" + f0.name.slice(-4) : "each RAW") + " beside the original, then sends the copy. The returned DNG is named after the copy.", rules: ["raw", "allDirs"], writes: fs.map(function (f) { return f.dir + f.stem + "-1.ARW, " + f.dir + "DxO/" + f.stem + "-1-DxO.dng"; }).join("\n         "), changes: "nothing; RAW is only read" });
+      return M;
     }
+    if (appId === "macro") {
+      M.push({ id: "raws", label: "Raws", tag: "Preferences default", desc: "Sends the RAW files as they are, with nothing clipped. The stack comes back as " + f0.stem + "-stacked.dng beside the first frame. Your Immage edits don’t go with them.", rules: ["min", "raw", "firstDir"], writes: f0.dir + f0.stem + "-stacked.dng", changes: "nothing; new stack" });
+      M.push({ id: "tiffs", label: "16-bit TIFFs", desc: "Writes each frame with its edit as a -Edit TIFF beside each photo, then stacks those. Very saturated colors can clip. Takes photos that aren’t RAWs.", rules: ["min", "allDirs"], writes: fs.map(function (f) { return f.dir + f.stem + "-Edit.tif"; }).concat([f0.dir + f0.stem + "-stacked.dng"]).join("\n         "), changes: "nothing; new files" });
+      return M;
+    }
+    if (appId === "helicon") {
+      M.push({ id: "raw", label: "RAWs", desc: "Opens the original RAW files in Helicon Focus to choose a method and adjust the stack. Save as DNG to develop the composite as a RAW. It saves in the first photo’s folder.", rules: ["min", "raw", "distinct", "firstDir"], writes: f0.dir + "(composite you save in Helicon Focus)", changes: "nothing; new composite" });
+      M.push({ id: "tiff", label: "16-bit TIFFs", desc: "Renders the photos in Linear ProPhoto RGB with their Immage edits and opens those TIFFs. Save the composite as a TIFF in the first photo’s folder.", rules: ["min", "firstDir"], writes: f0.dir + "(composite TIFF you save in Helicon Focus)", changes: "nothing; new composite" });
+      M.push({ id: "autodng", label: "Auto DNG", desc: "Stacks the original RAW files in the background with Helicon Focus’s current settings, and saves " + f0.stem + "-Helicon.dng beside the first photo.", rules: ["min", "raw", "distinct", "firstDir"], writes: f0.dir + f0.stem + "-Helicon.dng", changes: "nothing; new DNG" });
+      return M;
+    }
+    return M;
+  }
+  function evaluate(appId, fs) {
+    return modes(appId, fs).map(function (m) { m.reason = m.fixed || check(fs, m.rules || []); m.ok = !m.reason; return m; });
+  }
+  /* the menu only says hard capability mismatches; state is explained in the dialog */
+  function menuWhy(app, fs) {
+    if (fs.length < app.min) return "select at least " + app.min + " photos";
+    if (app.rawOnly && fs.some(function (f) { return !f.raw; })) return "raw files only";
+    return null;
   }
 
-  function openDialog() {
-    setupDialog();
-    window.dsOpenDialog(back, $("#photo"));
-    requestAnimationFrame(function () {
-      if (!back.hidden && !back.contains(document.activeElement)) {
-        var initial = grp.querySelector('[aria-checked="true"]');
-        if (initial) initial.focus();
-      }
-    });
+  /* ---------- controls ---------- */
+  function renderControls() {
+    $("#appSeg").innerHTML = APPS.map(function (a) { return '<button type="button" data-app="' + a.id + '" aria-pressed="' + (S.app === a.id) + '">' + a.label + (a.proposed ? " ✱" : "") + "</button>"; }).join("");
+    $("#count").value = String(S.count); $("#type").value = S.type; $("#shared").value = S.shared;
+    $("#vcsel").checked = S.vcsel; $("#srcro").checked = S.srcro; $("#mount").value = S.mount; $("#race").checked = S.race; $("#big").checked = S.big;
+    $$("#presets button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.preset === activePreset)); });
   }
+  var activePreset = "normal";
+  $("#presets").innerHTML = PRESETS.map(function (p) { return '<button type="button" data-preset="' + p.id + '" aria-pressed="false">' + p.label + "<small>" + p.sub + "</small></button>"; }).join("");
+  function applyPreset(id, open) {
+    var p = PRESETS.filter(function (x) { return x.id === id; })[0]; if (!p) return;
+    S = { app: "photocraft", count: 1, type: "tiff", shared: "0", vcsel: false, srcro: false, mount: "rw", race: false, big: false, pre: null };
+    Object.keys(p.s).forEach(function (k) { S[k] = p.s[k]; });
+    activePreset = id; sync();
+    if (open) openDialog(S.app, $("#strip .pt-thumb"));
+  }
+  $("#presets").addEventListener("click", function (e) { var b = e.target.closest("[data-preset]"); if (b) applyPreset(b.dataset.preset, true); });
+  $("#appSeg").addEventListener("click", function (e) { var b = e.target.closest("[data-app]"); if (!b) return; S.app = b.dataset.app; activePreset = null; sync(); });
+  ["count", "type", "shared", "mount"].forEach(function (id) { $("#" + id).addEventListener("change", function (e) { S[id] = id === "count" ? +e.target.value : e.target.value; S.pre = null; activePreset = null; sync(); }); });
+  ["vcsel", "srcro", "race", "big"].forEach(function (id) { $("#" + id).addEventListener("change", function (e) { S[id] = e.target.checked; S.pre = null; activePreset = null; sync(); }); });
 
-  function invoke() {
-    var photo = $("#photo");
-    if (photo) photo.focus();
-    if (busy) { showStatus(BUSY_COPYING, "fail"); return; }
-    var skip = skipReason();
-    if (skip) {
-      var sel = $("#sel").value;
-      var msg = sel === "multi"
-        ? "sent 3 photos as layers to " + EDITOR + " · " + skip + ", so there is no prompt"
-        : "sent " + (sel === "dng" ? "Mountain trail-Helicon-Edit.tif" : "Mountain trail-Edit.tif") + " to " + EDITOR + " · " + skip + ", so there is no prompt";
-      showStatus(msg, "ok");
+  /* ---------- filmstrip ---------- */
+  function renderStrip() {
+    var fs = files();
+    $("#strip").innerHTML = fs.map(function (f, i) {
+      var b = '<span class="pt-badge">' + (f.raw ? "ARW" : "TIF") + "</span>";
+      if (f.shared === "unknown") b += '<span class="pt-badge warn">versions ?</span>';
+      else if (f.shared !== "0") b += '<span class="pt-badge warn">+' + f.shared + " version" + (f.shared === "1" ? "" : "s") + "</span>";
+      if (f.vcopy) b += '<span class="pt-badge">virtual copy</span>';
+      if (f.folderRO) b += '<span class="pt-badge warn">read-only volume</span>';
+      else if (f.fileRO) b += '<span class="pt-badge warn">read-only file</span>';
+      return '<button type="button" class="pt-thumb" role="option" aria-selected="true" tabindex="' + (i ? -1 : 0) + '" aria-label="' + f.name + ", " + f.volume + '"><span class="pt-badges">' + b + '</span><span class="pt-name">' + f.name + " · " + f.volume + "</span></button>";
+    }).join("") + '<button type="button" class="pt-thumb" role="option" aria-selected="false" tabindex="-1" aria-label="DSC04830.ARW, not selected" style="opacity:.55"><span class="pt-badges"><span class="pt-badge">ARW</span></span><span class="pt-name">DSC04830.ARW</span></button>';
+    $("#viewerCap").textContent = fs[0].name + (fs.length > 1 ? "  ·  " + fs.length + " selected" : "");
+  }
+  $("#strip").addEventListener("keydown", function (e) {
+    var t = e.target.closest(".pt-thumb"); if (!t) return;
+    var all = $$("#strip .pt-thumb"), i = all.indexOf(t);
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); var n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]; all.forEach(function (x) { x.tabIndex = -1; }); n.tabIndex = 0; n.focus(); }
+    if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") { e.preventDefault(); var r = t.getBoundingClientRect(); openMenu(r.left + 20, r.top + 20, t, false); }
+  });
+  $("#strip").addEventListener("contextmenu", function (e) { var t = e.target.closest(".pt-thumb"); if (!t) return; e.preventDefault(); openMenu(e.clientX, e.clientY, t, false); });
+
+  /* ---------- menu: File › Edit In and right-click › Edit In ---------- */
+  var menuInvoker = null;
+  function renderEditInMenu() {
+    var fs = files();
+    $("#editInMenu").innerHTML = APPS.map(function (a) {
+      var why = menuWhy(a, fs), hint = why || (fs.length + " photo" + (fs.length === 1 ? "" : "s"));
+      return '<button type="button" role="menuitem" tabindex="-1" class="pt-item" data-open="' + a.id + '"' + (why ? ' aria-disabled="true" title="' + why + '"' : "") + '><span class="name">' + a.label + "…" + (a.proposed ? ' <span style="color:var(--text-2);font-size:var(--fs-micro)">(proposed)</span>' : "") + '</span><span class="hint">' + hint + "</span></button>";
+    }).join("") + '<div class="menu-sep"></div><button type="button" role="menuitem" tabindex="-1" data-noop>Plugins…</button>';
+  }
+  function openMenu(x, y, invoker, fromFile) {
+    closeMenu(false);
+    renderEditInMenu();
+    var m = $("#ctx"), st = $("#stage").getBoundingClientRect();
+    menuInvoker = invoker;
+    m.hidden = false;
+    var left = Math.max(4, Math.min(x - st.left, st.width - 480)), top = Math.max(4, Math.min(y - st.top, st.height - m.offsetHeight - 8));
+    m.style.left = left + "px"; m.style.top = top + "px";
+    if (fromFile) { $("#fileBtn").setAttribute("aria-expanded", "true"); openSub(true); }
+    else menuItems(m)[0].focus();
+  }
+  function closeMenu(restore) {
+    var m = $("#ctx"); if (m.hidden) return;
+    m.hidden = true; $("#editInSub").classList.remove("open"); $("#editInBtn").setAttribute("aria-expanded", "false"); $("#fileBtn").setAttribute("aria-expanded", "false");
+    if (restore && menuInvoker) menuInvoker.focus();
+  }
+  function menuItems(menu) { return [].slice.call(menu.children).map(function (c) { return c.matches("button") ? c : c.matches(".has-sub") ? c.firstElementChild : null; }).filter(Boolean); }
+  function openSub(focusFirst) { $("#editInSub").classList.add("open"); $("#editInBtn").setAttribute("aria-expanded", "true"); if (focusFirst) { var it = menuItems($("#editInMenu")).filter(function (b) { return b.getAttribute("aria-disabled") !== "true"; })[0] || menuItems($("#editInMenu"))[0]; it.focus(); } }
+  $("#fileBtn").addEventListener("click", function () {
+    if ($("#fileBtn").getAttribute("aria-expanded") === "true") { closeMenu(true); return; }
+    var r = $("#fileBtn").getBoundingClientRect(); openMenu(r.left, r.bottom + 2, $("#fileBtn"), true);
+  });
+  $("#fileBtn").addEventListener("keydown", function (e) { if (e.key === "ArrowDown") { e.preventDefault(); $("#fileBtn").click(); } });
+  $("#ctx").addEventListener("keydown", function (e) {
+    var item = e.target.closest('[role="menuitem"]'); if (!item) return;
+    var menu = item.closest('[role="menu"]'), list = menuItems(menu), i = list.indexOf(item);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); list[(i + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length].focus(); }
+    else if (e.key === "Home" || e.key === "End") { e.preventDefault(); list[e.key === "Home" ? 0 : list.length - 1].focus(); }
+    else if ((e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") && item === $("#editInBtn")) { e.preventDefault(); openSub(true); }
+    else if (e.key === "ArrowLeft" && menu === $("#editInMenu")) { e.preventDefault(); $("#editInSub").classList.remove("open"); $("#editInBtn").setAttribute("aria-expanded", "false"); $("#editInBtn").focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); if (menu === $("#editInMenu") && $("#fileBtn").getAttribute("aria-expanded") !== "true") { $("#editInSub").classList.remove("open"); $("#editInBtn").focus(); } else closeMenu(true); }
+    else if (e.key === "Tab") { closeMenu(false); }
+  });
+  $("#ctx").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b === $("#editInBtn")) { openSub(true); return; }
+    if (b.getAttribute("aria-disabled") === "true") return;
+    if (b.dataset.open) { var inv = menuInvoker; closeMenu(false); openDialog(b.dataset.open, inv); return; }
+    closeMenu(true);
+  });
+  $("#editInSub").addEventListener("mouseenter", function () { openSub(false); });
+  document.addEventListener("mousedown", function (e) { if (!$("#ctx").hidden && !e.target.closest("#ctx") && e.target !== $("#fileBtn")) closeMenu(false); });
+
+  /* ---------- the shared chooser ---------- */
+  var D = { app: null, list: [], checked: null, invoker: null, notice: null, launched: null };
+  function chips(fs, app) {
+    var raw = fs.filter(function (f) { return f.raw; }).length, tif = fs.length - raw, c = [];
+    c.push(fs.length + " photo" + (fs.length === 1 ? "" : "s"));
+    if (raw) c.push(raw + " RAW"); if (tif) c.push(tif + " TIFF");
+    var vols = {}; fs.forEach(function (f) { vols[f.volume] = (vols[f.volume] || 0) + 1; });
+    var out = c.map(function (t) { return '<span class="ei-chip">' + t + "</span>"; });
+    Object.keys(vols).forEach(function (v) { out.push('<span class="ei-chip' + (v === "Archive_RO" ? " warn" : "") + '">' + (v === "Archive_RO" ? "read-only: " : "") + v + (fs.length > 1 ? " ×" + vols[v] : "") + "</span>"); });
+    var sh = fs.filter(function (f) { return f.shared !== "0"; }).length; if (sh) out.push('<span class="ei-chip warn">shared original ×' + sh + "</span>");
+    var ro = fs.filter(function (f) { return f.fileRO && !f.folderRO; }).length; if (ro) out.push('<span class="ei-chip warn">read-only file ×' + ro + "</span>");
+    if (app.proposed) out.push('<span class="ei-chip">proposed integration</span>');
+    return out.join("");
+  }
+  function banners(fs, list, app) {
+    var out = [], n = fs.length, okCount = list.filter(function (m) { return m.ok; }).length;
+    if (D.notice) out.push('<div class="warn-banner" id="ei-notice" role="alert">' + D.notice + "</div>");
+    var roFiles = fs.filter(function (f) { return f.folderRO; });
+    if (!okCount) {
+      if (roFiles.length === n) out.push('<div class="warn-banner block" id="ei-none"><b>Nothing can run on this read-only volume.</b> ' + fs[0].volume + " is mounted read-only, so Immage can’t save anything beside " + (n === 1 ? "this photo" : "these photos") + " or change " + (n === 1 ? "the original" : "the originals") + ". Mount it with write access, or copy the photos to a local folder and open them from there. Cancel closes this.</div>");
+      else if (roFiles.length) out.push('<div class="warn-banner block" id="ei-none"><b>No option can run for this selection.</b> ' + names(roFiles) + " " + (roFiles.length === 1 ? "is" : "are") + " on " + roFiles[0].volume + ", a read-only volume. Deselect " + (roFiles.length === 1 ? "it" : "them") + " to continue with the other " + (n - roFiles.length) + ".</div>");
+      else out.push('<div class="warn-banner block" id="ei-none"><b>No option can run for this selection.</b> Each option says why below. Change the selection, or Cancel.</div>');
+      return out.join("");
+    }
+    if (roFiles.length && roFiles.length < n && list.some(function (m) { return !m.ok && /read-only folder|read-only \(/.test(m.reason); }))
+      out.push('<div class="warn-banner" id="ei-mixed">' + names(roFiles) + " " + (roFiles.length === 1 ? "is" : "are") + " on " + roFiles[0].volume + ", a read-only volume, so options that save beside every photo are off. Deselect " + (roFiles.length === 1 ? "it" : "them") + " to use them.</div>");
+    var hasOriginal = list.some(function (m) { return m.id === "original" && (m.rules || []).indexOf("shared") >= 0; });
+    var sh = fs.filter(function (f) { return f.shared !== "0"; });
+    if (hasOriginal && sh.length) {
+      var f = sh[0];
+      out.push('<div class="warn-banner info" id="ei-shared">' + (f.shared === "unknown"
+        ? "Immage couldn’t check whether other versions use " + f.name + ", so Edit Original is off. A copy is always safe."
+        : f.name + " is shared by " + (f.shared === "1" ? "1 other version" : f.shared + " other versions") + " (virtual copies). Edit Original is off so their edits stay independent. A copy keeps them safe.") + "</div>");
+    }
+    var psbMode = list.filter(function (m) { return m.psb && m.ok; })[0];
+    if (psbMode && app.id === "photocraft") {
+      var layered = psbMode.id === "layers";
+      out.push('<div class="warn-banner" id="ei-psb"><b>' + (layered ? "This layered stack exceeds" : "This rendered copy exceeds") + " the 2 GiB classic TIFF limit (~2.6 GiB estimated),</b> so Immage will hand it to PhotoCraft as a <b>.psb</b> file instead of .tif. Immage can’t display .psb files yet, so the result won’t appear here. To bring the finished image back into Immage, save a flattened 16-bit TIFF from PhotoCraft beside the source"
+        + (layered ? " (e.g. " + fs[0].stem + "-flattened.tif)" : "") + ". You can still launch PhotoCraft.</div>");
+    }
+    var roOnly = fs.filter(function (f) { return f.fileRO && !f.folderRO; });
+    if (hasOriginal && roOnly.length && list.some(function (m) { return m.id !== "original" && m.ok; }))
+      out.push('<div class="warn-banner info" id="ei-ro">' + names(roOnly) + " " + (roOnly.length === 1 ? "is" : "are") + " read-only, so " + (roOnly.length === 1 ? "it" : "they") + " can’t be edited in place. " + (roOnly.length === 1 ? "Its" : "Their") + " folder is writable, so copies work.</div>");
+    return out.join("");
+  }
+  function renderDialog() {
+    var app = appOf(D.app), fs = files(), list = evaluate(D.app, fs);
+    D.list = list;
+    if (!D.checked || !list.some(function (m) { return m.id === D.checked && m.ok; })) {
+      var def = (S.pre && list.filter(function (m) { return m.id === S.pre && m.ok; })[0]) || list.filter(function (m) { return m.ok; })[0];
+      D.checked = def ? def.id : null;
+    }
+    $("#ei-t").textContent = app.title;
+    var stack = app.id === "macro" || app.id === "helicon";
+    $("#ei-lead").innerHTML = fs.length === 1 ? "How do you want to open <b><bdi>" + fs[0].name + "</bdi></b>?"
+      : stack ? "How should " + app.label + " get these " + fs.length + " frames?" : "How do you want to send these " + fs.length + " photos?";
+    $("#ei-meta").innerHTML = chips(fs, app);
+    $("#ei-banners").innerHTML = banners(fs, list, app);
+    $("#ei-group").innerHTML = list.map(function (m) {
+      var on = m.id === D.checked;
+      return '<div class="radio-card" role="radio" id="opt-' + m.id + '" data-value="' + m.id + '" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '"' + (m.ok ? "" : ' aria-disabled="true"') + ' aria-labelledby="lab-' + m.id + '" aria-describedby="desc-' + m.id + (m.ok ? "" : " why-" + m.id) + '">'
+        + '<span class="fe-dot"></span><span><span class="radio-card-label" id="lab-' + m.id + '">' + m.label + (m.tag ? '<span class="ei-tag">' + m.tag + "</span>" : "") + "</span>"
+        + '<span class="radio-card-desc" id="desc-' + m.id + '">' + m.desc + "</span>"
+        + (m.ok ? "" : '<span class="radio-card-reason" id="why-' + m.id + '">' + m.reason + "</span>") + "</span></div>";
+    }).join("");
+    if (!D.checked) { var first = $("#ei-group .radio-card"); if (first) first.tabIndex = -1; }
+    $("#go").textContent = app.verb; $("#go").disabled = !D.checked;
+    renderDecision();
+  }
+  function renderDecision() {
+    var app = appOf(D.app), fs = files(), m = D.list.filter(function (x) { return x.id === D.checked; })[0];
+    var st = $("#decState"), pre = $("#decision");
+    if (D.launched) { st.textContent = "launched"; st.className = "pt-state ok"; pre.textContent = D.launched; return; }
+    if (!m) {
+      st.textContent = "blocked"; st.className = "pt-state blocked";
+      pre.textContent = "Blocked: Edit In › " + app.label + " can't start.\n" + D.list.map(function (x) { return "  - " + x.label + ": " + x.reason.replace(/^Not available: /, ""); }).join("\n") + "\nPrimary button disabled. Cancel / Esc closes; nothing is written.";
       return;
     }
-    openDialog();
+    st.textContent = "ready"; st.className = "pt-state ok";
+    pre.textContent = "integration: " + app.label + (app.proposed ? "  (proposed)" : "") + "\nmode:        " + D.app + "." + m.id + "  (" + m.label + ")\nfiles:       " + fs.map(function (f) { return f.dir + f.name; }).join("\n             ")
+      + "\nwrites:      " + m.writes + "\nchanges:     " + m.changes + (m.psb ? "\nnote:        saved as .psb (over the 2 GiB classic TIFF limit); .psb won’t appear in Immage until it is exported from " + app.label + " as a flattened 16-bit TIFF beside the source" : "") + "\nat launch:   recheck " + ((m.rules || []).filter(function (r) { return r !== "min"; }).join(", ") || "selection") + (S.race && m.id === "original" ? "  ← will fail: sharing changes before confirm" : "");
   }
-
-  function outcomeFor(choice) {
-    var after = $("#after").value;
-    if (after === "copying") {
-      setBusyMenu(true);
-      return { text: STATUS_COPYING, kind: "copying" };
-    }
-    if (after !== "success") return { text: ERR[after], kind: "fail" };
-    if (choice === "original") return { text: "Opened " + FILE + " in " + EDITOR, kind: "ok" };
-    return { text: "sent " + COPY + " to " + EDITOR, kind: "ok" };
+  function openDialog(appId, invoker) {
+    var app = appOf(appId), fs = files();
+    if (menuWhy(app, fs)) { $("#decision").textContent = "Menu entry disabled: " + menuWhy(app, fs) + "."; $("#decState").textContent = "disabled"; $("#decState").className = "pt-state blocked"; return; }
+    D = { app: appId, list: [], checked: null, invoker: invoker || $("#strip .pt-thumb"), notice: null, launched: null };
+    if (S.app !== appId) { S.app = appId; renderControls(); }
+    renderDialog();
+    $("#ei").hidden = false;
+    var c = $('#ei-group [aria-checked="true"]');
+    (c || $("#cancel")).focus();
   }
-
+  function closeDialog(result) {
+    if ($("#ei").hidden) return;
+    $("#ei").hidden = true;
+    if (result === "cancel") { D.launched = null; $("#decState").textContent = "cancelled"; $("#decState").className = "pt-state"; $("#decision").textContent = "Cancelled: nothing started, nothing written."; }
+    var back = D.invoker && document.contains(D.invoker) ? D.invoker : $("#strip .pt-thumb"); if (back) back.focus();
+  }
+  function choose(el) {
+    if (!el || el.getAttribute("aria-disabled") === "true") return;
+    D.checked = el.dataset.value;
+    $$("#ei-group .radio-card").forEach(function (r) { var on = r === el; r.setAttribute("aria-checked", String(on)); r.tabIndex = on ? 0 : -1; });
+    $("#go").disabled = false; renderDecision();
+  }
   function submit() {
-    if (sent) return;
-    var c = grp.querySelector('[aria-checked="true"]');
-    if (!c) return;
-    sent = true;
-    var choice = c.dataset.value;
-    var remembered = $("#beyond").checked && $("#remember input").checked;
-    window.dsCloseDialog(back, "ok");
-    var out = outcomeFor(choice);
-    showStatus(out.text + (remembered ? " · used your saved choice" : ""), out.kind);
+    if (!D.checked) return;
+    var before = D.checked, app = appOf(D.app);
+    if (S.race) {               /* the launch path rechecks the same rules the dialog used */
+      S.race = false; if (S.shared === "0") S.shared = "1"; renderControls(); renderStrip();
+      var still = evaluate(D.app, files()).filter(function (m) { return m.id === before; })[0];
+      if (!still.ok) {
+        var f = files()[files().length > 1 ? 1 : 0];
+        D.notice = "<b>Changed since you opened this.</b> " + f.name + " now shares its file with another version, so " + still.label + " is no longer available. Nothing was started. Choose another option.";
+        D.checked = null; S.pre = null; renderDialog();
+        var c = $('#ei-group [aria-checked="true"]'); (c || $("#cancel")).focus();
+        return;
+      }
+    }
+    var m = D.list.filter(function (x) { return x.id === D.checked; })[0];
+    D.launched = "Launched " + D.app + "." + m.id + " → " + app.label + "\nwrites: " + m.writes + "\nstatus line: " + (m.id === "original" ? app.label + ": opened " + files()[0].name : app.label + ": preparing " + files().length + " file" + (files().length === 1 ? "" : "s") + "…");
+    renderDecision(); closeDialog("ok");
   }
-
-  function syncChrome() {
-    $("#ctl").classList.toggle("beyond", $("#beyond").checked);
-    if (!$("#beyond").checked && $("#cond").value === "space") $("#cond").value = "normal";
-    thumbs();
-    $("#hint").textContent = skipReason()
-      ? "This selection skips the prompt (plan v2 skip list). Edit In › PhotoCraft runs today’s flow."
-      : "Right-click the photo (or focus it and press Shift+F10), then Edit In › PhotoCraft.";
-  }
-
-  $("#openbtn").addEventListener("click", invoke);
-  document.addEventListener("ds:menu", function (e) {
-    if (e.detail.action === "photocraft") invoke();
-  });
-  ["sel", "cond", "beyond", "opts"].forEach(function (id) {
-    var el = $("#" + id);
-    if (el) el.addEventListener("change", syncChrome);
-  });
-  $("#after").addEventListener("change", function () {
-    if ($("#after").value !== "copying") setBusyMenu(false);
-  });
-
-  grp.addEventListener("click", function (e) {
-    var r = e.target.closest('[role="radio"]');
-    if (r && r.getAttribute("aria-disabled") === "true") e.stopImmediatePropagation();
-  }, true);
-  grp.addEventListener("keydown", function (e) {
-    var r = e.target.closest('[role="radio"]');
-    if (!r) return;
-    if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].indexOf(e.key) < 0) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    var list = [].slice.call(grp.querySelectorAll('[role="radio"]')).filter(function (x) {
-      return !x.hidden && x.getAttribute("aria-disabled") !== "true";
-    });
+  $("#ei-group").addEventListener("click", function (e) { choose(e.target.closest(".radio-card")); });
+  $("#ei-group").addEventListener("keydown", function (e) {
+    var r = e.target.closest(".radio-card"); if (!r) return;
+    var list = $$("#ei-group .radio-card").filter(function (x) { return x.getAttribute("aria-disabled") !== "true"; });
     if (!list.length) return;
-    var i = list.indexOf(r);
-    var n = list[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : list.length - 1)) % list.length];
-    window.dsCheckRadio(grp, n);
-    n.focus();
-  }, true);
-
+    var i = list.indexOf(r), n = null;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") n = list[(i + 1) % list.length];
+    else if (e.key === "ArrowUp" || e.key === "ArrowLeft") n = list[(i - 1 + list.length) % list.length];
+    else if (e.key === "Home") n = list[0]; else if (e.key === "End") n = list[list.length - 1];
+    else if (e.key === " ") { e.preventDefault(); choose(r); return; }
+    if (n) { e.preventDefault(); choose(n); n.focus(); }
+  });
   $("#go").addEventListener("click", submit);
-  back.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.target.closest(".btn")) {
-      e.preventDefault();
-      if (!e.repeat) submit();
+  $("#cancel").addEventListener("click", function () { closeDialog("cancel"); });
+  $("#ei").addEventListener("mousedown", function (e) { if (e.target === $("#ei")) closeDialog("cancel"); });
+  $("#ei").addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { e.preventDefault(); closeDialog("cancel"); return; }
+    if (e.key === "Enter" && !e.target.closest(".btn")) { e.preventDefault(); if (!e.repeat) submit(); return; }
+    if (e.key === "Tab") {      /* focus stays in the dialog: checked radio → Cancel → primary */
+      var stops = [$('#ei-group [tabindex="0"]'), $("#cancel"), $("#go")].filter(function (x) { return x && !x.disabled; });
+      var at = stops.indexOf(document.activeElement);
+      e.preventDefault(); stops[e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length].focus();
     }
-  });
-  back.addEventListener("ds:close", function (e) {
-    if (e.detail.result === "cancel") showStatus("Cancelled: nothing started", "ok");
   });
 
-  function applyHash() {
-    var h = location.hash || "";
-    function val(name) {
-      var m = h.match(new RegExp("[#&]" + name + "=([^&]+)"));
-      return m ? decodeURIComponent(m[1]) : null;
-    }
-    var s = val("sel"); if (s) $("#sel").value = s;
-    var c = val("cond"); if (c) $("#cond").value = c;
-    var a = val("after"); if (a) $("#after").value = a;
-    if (/beyond=1/.test(h)) $("#beyond").checked = true;
-    var o = val("opts"); if (o) $("#opts").value = o;
+  function sync() {
+    renderControls(); renderStrip(); renderEditInMenu();
+    $("#hint").innerHTML = "Open <b>File › Edit In</b>, right-click a selected photo, or focus a photo and press Shift+F10. Then choose <b>" + appOf(S.app).label + "…</b>";
+    if (!$("#ei").hidden) { D.checked = null; D.notice = null; D.launched = null; renderDialog(); }
   }
 
-  applyHash();
-  syncChrome();
-  if (/open=1/.test(location.hash || "")) invoke();
-  else $("#openbtn").focus({ preventScroll: true });
+  /* #preset=shared&open=1 makes shareable links for review */
+  var h = location.hash, mp = h.match(/preset=([\w-]+)/);
+  if (mp) applyPreset(mp[1], /open=1/.test(h)); else sync();
+  if (/menu=1/.test(h)) $("#fileBtn").click();
 })();
+</script>
+<script>
+/* Cross-link: open the settings prototype on the matching program and selection. */
+document.getElementById("toSettings").addEventListener("click", function (e) {
+  var m = location.hash.match(/preset=([\w-]+)/), k = m ? m[1] : "";
+  var map = { "psb-limit": "plugin=photocraft&scenario=psb", pureraw: "plugin=pureraw&scenario=raw", macro: "plugin=macro&scenario=raws", helicon: "plugin=helicon&scenario=mixed", shared: "plugin=photocraft&scenario=shared", rotiff: "plugin=photocraft&scenario=rotiff", romount: "plugin=photocraft&scenario=romount", mixed: "plugin=helicon&scenario=mixed", mixedmount: "plugin=helicon&scenario=mixed" };
+  e.currentTarget.href = "edit-in-settings.html#" + (map[k] || "plugin=photocraft&scenario=normal");
+});
 </script>
 </body>
 </html>

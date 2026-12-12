@@ -51,6 +51,8 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Seen |
 | Warning banner (.warn-banner) | Atom | new (Edit In, plan v2) | design-system/css/components.css | New |
 | Radio card (.radio-card) | Molecule | new (Edit In, plan v2); builds on FindEditors.tsx .fe-dot | design-system/css/components.css | New |
+| Edit In chooser (shared dialog, all integrations) | Organism | proposed for PR #111 review; composes .modal, .radio-card, .warn-banner, .context-menu | design-system/prototypes/edit-in-dialog.html | Proposed |
+| Edit In settings (programs + processing strategies, presets, default action, live preview) | Template | proposed for PR #111 review; composes .modal.prefs, .pref-card, .pref-row, .pref-reveal, input.switch, .radio-card, .warn-banner | design-system/prototypes/edit-in-settings.html | Proposed |
 
 ## Audit coverage
 
