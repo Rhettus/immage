@@ -227,3 +227,24 @@ test("rendered-only inputs and TIFF writer fallback can be confirmed without a s
   assert.match(fallback.banners[1].title, /couldn’t save.*layered TIFF/);
   assert.doesNotMatch(fallback.modes[0].description, /over 2 GiB/);
 });
+
+test("Helicon explains selection limits and accepts mixed frames as rendered TIFFs", async () => {
+  const { planHeliconEdit } = await import("../app/src/editInChoice.ts");
+  const first = { file: "Frame01.DNG", path: "/studio/Frame01.DNG", raw: true };
+  const second = { ...first, file: "Frame02.DNG", path: "/studio/Frame02.DNG" };
+  const plan = (frames, writable = true) => planHeliconEdit(frames, writable);
+  const enabled = (spec) => spec.modes.filter(mode => !mode.reason).map(mode => mode.value);
+  assert.deepEqual(enabled(plan([first])), []);
+  assert.match(plan([first]).modes[0].reason, /select at least 2 photos/i);
+  assert.deepEqual(enabled(plan([first, second])), ["raw", "tiff", "auto-dng"]);
+  assert.match(plan([first, second]).modes[2].description, /Frame01-Helicon\.dng/);
+  assert.deepEqual(enabled(plan([first, { ...second, file: "Frame02.TIF", raw: false }])), ["tiff"]);
+  assert.deepEqual(enabled(plan([first, { ...second, copy: true }])), ["tiff"]);
+  assert.deepEqual(enabled(plan([first, first])), ["tiff"]);
+  const gpr = plan([first, { ...second, file: "Frame02.GPR", path: "/studio/Frame02.GPR", raw: false }]);
+  assert.deepEqual(enabled(gpr), ["tiff"]);
+  assert.match(gpr.modes[0].reason, /doesn’t support/i);
+  assert.deepEqual(enabled(plan([first, second], false)), []);
+  assert.equal(plan([first, second], false).banners[0].kind, "block");
+  assert.equal(planHeliconEdit([first, second], false, true).banners[0].kind, "refusal");
+});

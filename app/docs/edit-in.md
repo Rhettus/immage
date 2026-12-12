@@ -63,7 +63,7 @@ They keep that position when you refresh the folder or restart Immage.
 After a PhotoCraft handoff, Immage watches the folder for
 up to three hours and picks up later saves during that time.
 
-## When Edit In is grayed out
+## When an Edit In action is unavailable
 
 | Reason shown | Why |
 | --- | --- |
@@ -130,18 +130,25 @@ Install Helicon Focus on Windows or macOS. [Download Helicon Focus](https://www.
    If Immage doesn't find it, use **Choose…** beside **Application** to select
    the app on macOS or `HeliconFocus.exe` on Windows.
 2. Select at least two photos from one focus bracket. Right-click and choose
-   an option under **Edit In**.
-   - **Helicon Focus (RAWs)** opens the original RAW files in Helicon Focus.
+   **Edit In › Helicon Focus…**. In **Stack in Helicon Focus**, choose how to
+   send the bracket, then click **Stack**.
+   - **RAWs** opens the original RAW files in Helicon Focus.
      Choose a rendering method and adjust the stack there. Save as DNG to
      develop the composite as a RAW in Immage.
-   - **Helicon Focus (16-bit TIFFs)** renders the photos in Linear ProPhoto
+   - **16-bit TIFFs** renders the photos in Linear ProPhoto
      RGB with their Immage edits and opens those TIFFs in Helicon Focus.
      Choose your rendering settings and save the composite as a TIFF.
-   - **Helicon Focus (Auto DNG)** uses Helicon Focus's current settings to
+   - **Auto DNG** uses Helicon Focus's current settings to
      stack the original RAW files in the background. Immage saves the
      result beside the first photo with `-Helicon.dng` in its name.
+   The chooser checks the first photo's folder again when you click
+   **Stack**. Every mode needs that folder to be writable so it can hold the
+   composite. **RAWs** and **Auto DNG** need distinct RAW originals.
+   **16-bit TIFFs** accepts virtual copies and other photo formats. Immage
+   renders the input TIFFs in a temporary folder and keeps the originals intact.
 3. For either interactive option, Helicon Focus defaults to saving in the
-   first photo's folder. Immage lists the composite when you save it.
+   first photo's folder. Immage lists each finished composite beside the first
+   photo in the default capture-time order.
    Quit the Helicon Focus session when you are ready to send another bracket.
    If you save the composite next to the 16-bit TIFFs instead, Immage moves
    it to the first photo's folder when you quit Helicon Focus.

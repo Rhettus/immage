@@ -712,6 +712,26 @@ pub enum HeliconMode {
     AutoDng,
 }
 
+fn helicon_raw(path: &Path) -> bool {
+    let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    crate::immich_search::RAW_EXTENSIONS.contains(&ext.as_str())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn plugin_helicon_preflight(
+    state: State<'_, AppState>, imgids: Vec<i64>,
+) -> Result<(bool, Vec<bool>), String> {
+    let photos = plugin_photos(&state, imgids)?;
+    let first = &photos.first().ok_or("No photo")?.1;
+    let folder = Path::new(&first.path).parent().ok_or("The first photo has no folder")?.to_path_buf();
+    let raw = photos.iter().map(|(_, photo)| helicon_raw(Path::new(&photo.path))).collect();
+    let writable = tauri::async_runtime::spawn_blocking(move || {
+        crate::volumes::answering(&folder) && folder_writable(&folder)
+    }).await.map_err(|e| e.to_string())?;
+    Ok((writable, raw))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_helicon_focus(
@@ -745,26 +765,36 @@ pub async fn plugin_helicon_focus(
     let folder = source.parent().ok_or("The first photo has no folder")?.to_path_buf();
     let name = source.file_stem().ok_or("The first photo has no filename")?.to_string_lossy().into_owned();
     let staging = stack_staging(&folder, ".immage-helicon-").await?;
-    let inputs = if matches!(mode, HeliconMode::Tiff) {
-        render_plugin_tiffs(app.clone(), state, job, &photos, staging.path()).await?
+    let tagged = state.tagged.clone();
+    let rendered_inputs = if matches!(mode, HeliconMode::Tiff) {
+        Some(render_plugin_tiffs(app.clone(), state, job, &photos, staging.path()).await?)
     } else {
-        let mut distinct = HashSet::new();
-        let mut inputs = Vec::with_capacity(photos.len());
-        for (_, photo) in photos {
-            photo_file(&photo.path)?;
-            let ext = Path::new(&photo.path).extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-            if !crate::immich_search::RAW_EXTENSIONS.contains(&ext.as_str()) {
-                return Err("Select RAW files or choose the TIFF handoff".into());
-            }
-            if !distinct.insert(photo.path.clone()) {
-                return Err("Select distinct RAW files".into());
-            }
-            inputs.push(photo.path);
-        }
-        inputs
+        None
     };
-
     tauri::async_runtime::spawn_blocking(move || {
+        let inputs = if let Some(inputs) = rendered_inputs {
+            inputs
+        } else {
+            let mut distinct = HashSet::new();
+            let mut inputs = Vec::with_capacity(photos.len());
+            for (imgid, photo) in photos {
+                photo_file(&photo.path)?;
+                if !helicon_raw(Path::new(&photo.path)) {
+                    return Err("Select RAW files or choose the TIFF handoff".into());
+                }
+                if photo.version != 0 {
+                    let reply = tagged.request(tagged.tag(), json!({"cmd": "meta", "imgid": imgid}))?;
+                    if reply["image"]["copy"].as_bool() != Some(false) {
+                        return Err("Select distinct RAW files".into());
+                    }
+                }
+                if !distinct.insert(photo.path.clone()) {
+                    return Err("Select distinct RAW files".into());
+                }
+                inputs.push(photo.path);
+            }
+            inputs
+        };
         let list = staging.path().join("inputs.txt");
         if inputs.iter().any(|path| path.contains(['\r', '\n'])) {
             return Err("Helicon Focus cannot read a filename containing a line break".to_string());

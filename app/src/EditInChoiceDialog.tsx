@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { PhotoCraftEdit } from "./commands";
 import type { ChooserSpec } from "./editInChoice";
 import { t } from "./i18n";
 
-export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
-  spec: ChooserSpec;
+export function EditInChoiceDialog<Mode extends string>({ spec, busy, onEdit, onClose }: {
+  spec: ChooserSpec<Mode>;
   busy: boolean;
-  onEdit: (choice: PhotoCraftEdit) => void;
+  onEdit: (choice: Mode) => void;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState(spec.defaultMode);

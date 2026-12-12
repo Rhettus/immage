@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { PhotoCraftEdit, PhotoCraftPreflight } from "./commands";
+import type { HeliconMode, PhotoCraftEdit, PhotoCraftPreflight } from "./commands";
 import { formatNumber, t } from "./i18n";
 
 export const photoCraftStrategy = "raster";
@@ -10,17 +10,17 @@ export const photoCraftModes = [
   { value: "original", label: "dialogs.editIn.original", description: "dialogs.editIn.original.desc" },
 ] as const;
 
-type ChooserMode = { value: PhotoCraftEdit; label: string; description: string; reason?: string; tag?: string };
+type ChooserMode<Mode> = { value: Mode; label: string; description: string; reason?: string; tag?: string };
 type ChooserBanner = { text: string; title?: string; emphasis?: string; kind?: "refusal" | "info" | "block" };
 type ChooserChip = { label: string; warning?: boolean };
-export type ChooserSpec = {
+export type ChooserSpec<Mode extends string = PhotoCraftEdit> = {
   title: string;
   verb: string;
   lead: { before: string; file: string; after: string };
   chips: ChooserChip[];
   banners: ChooserBanner[];
-  modes: ChooserMode[];
-  defaultMode: PhotoCraftEdit | null;
+  modes: ChooserMode<Mode>[];
+  defaultMode: Mode | null;
 };
 
 const rawExtensions = new Set([
@@ -101,7 +101,7 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
     if (volume && !multi) chips.push({ label: volume });
     if (folderReadOnly && !multi) banners.push({ text: t("dialogs.editIn.folderDenied") });
   }
-  let modes: ChooserMode[];
+  let modes: ChooserMode<PhotoCraftEdit>[];
   if (selection.kind === "TIFF") {
     const { adjustedName, copyName, writable, otherVersions } = first;
     const shared = otherVersions !== 0 || refusal === "shared";
@@ -194,4 +194,51 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
     banners, modes, defaultMode: runnable?.value ?? modes.find(mode => mode.value !== "original" && !mode.reason)?.value ?? null,
     chips,
   } };
+}
+
+const heliconModes = ["raw", "tiff", "auto-dng"] as const;
+type HeliconFrame = { file: string; path: string; raw: boolean; copy?: boolean; volume?: string };
+
+export function planHeliconEdit(photos: HeliconFrame[], folderWritable: boolean, recheck = false): ChooserSpec<HeliconMode> {
+  const [first] = photos;
+  const { file } = first;
+  const n = photos.length;
+  const count = formatNumber(n);
+  const missingRaw = photos.filter(photo => photoKind(photo.file) !== "RAW");
+  const unsupportedRaw = photos.some(photo => !photo.raw && photoKind(photo.file) === "RAW");
+  const repeated = photos.some(photo => photo.copy) || new Set(photos.map(photo => photo.path)).size < n;
+  const folderReason = folderWritable ? undefined : t("dialogs.editIn.firstFolder", {
+    file, volume: first.volume || t("dialogs.editIn.volume"),
+  });
+  const rawReason = unsupportedRaw ? t("dialogs.editIn.helicon.unsupportedRaw")
+    : missingRaw.length ? t("dialogs.editIn.helicon.rawReason", {
+    n: missingRaw.length, count: formatNumber(missingRaw.length), total: count, files: missingRaw.map(photo => photo.file).join(", "),
+  }) : repeated ? t("plugins.helicon.distinctRaws") : undefined;
+  const modes = heliconModes.map(value => ({
+    value, label: t(`plugins.helicon.mode.${value}`), description: t(`dialogs.editIn.helicon.${value}`, {
+      file: file.replace(/\.[^.]+$/, "") + "-Helicon.dng",
+    }),
+    reason: n < 2 ? t("dialogs.editIn.helicon.min") : (value === "tiff" ? undefined : rawReason) ?? folderReason,
+  }));
+  const defaultMode = modes.find(mode => !mode.reason)?.value ?? null;
+  const banners: ChooserBanner[] = [];
+  if (recheck && folderReason) banners.push({ kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
+    text: t("dialogs.editIn.folderReadOnlyAfterConfirm", { file }) });
+  if (!defaultMode) banners.push({ kind: "block", text: folderReason ?? t("dialogs.editIn.helicon.block") });
+  const chips: ChooserChip[] = [{ label: t("dialogs.editIn.photoCount", { n, count }) }];
+  for (const [kind, key] of [["RAW", "raw"], ["TIFF", "tiff"]] as const) {
+    const total = photos.filter(photo => photoKind(photo.file) === kind).length;
+    if (total) chips.push({ label: t(`dialogs.editIn.${key}`, { count: formatNumber(total) }) });
+  }
+  for (const volume of new Set(photos.map(photo => photo.volume))) {
+    if (!volume) continue;
+    const matching = photos.filter(photo => photo.volume === volume).length;
+    const label = n > 1 ? t("dialogs.editIn.volumeCount", { volume, count: formatNumber(matching) }) : volume;
+    const warning = !folderWritable && volume === first.volume;
+    chips.push({ label: warning ? t("dialogs.editIn.readOnlyVolume", { volume: label }) : label, warning });
+  }
+  const [before, after = ""] = n === 1 ? t("dialogs.editIn.lead", { file: "\u0000" }).split("\u0000")
+    : [t("dialogs.editIn.helicon.lead", { count })];
+  return { title: t("dialogs.editIn.helicon.title"), verb: t("dialogs.editIn.helicon.go"),
+    lead: { before, file: n === 1 ? file : "", after }, chips, banners, modes, defaultMode };
 }

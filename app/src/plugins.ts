@@ -91,7 +91,7 @@ const kinds: PluginKind[] = [
     linearDng: true,
     appHints: { mac: ["HeliconFocus.app", "Helicon Focus*.app"], win: ["Helicon Software/Helicon Focus*/HeliconFocus.exe", "Helicon Focus/HeliconFocus.exe"] },
     onReturn: [],
-    note: "Choose RAW, 16-bit TIFFs, or Auto DNG from Edit In.",
+    note: "Choose how to stack a focus bracket in Edit In.",
   },
   {
     id: "photocraft",
@@ -169,20 +169,16 @@ export const appName = (path: string) => path.split(/[\\/]/).pop()?.replace(/\.(
 
 export type EditInAction = { cfg: PluginConfig; mode?: HeliconMode };
 
-export function unfit({ cfg, mode }: EditInAction, targets: ImageEntry[]): string | null {
+export function unfit({ cfg }: EditInAction, targets: ImageEntry[]): string | null {
   const kind = kindOf(cfg.kind);
   if (!kind) return "unknown plugin";
   if (!cfg.app) return "choose its application in Preferences";
   const local = targets.filter((t) => !t.remote || t.remote.localPath);
   if (local.length < targets.length) return "only photos on this computer";
-  const rawOnly = mode === "raw" || mode === "auto-dng"
-    || kind.accepts === "raw" || (kind.rawOriginals && cfg.send === "original");
+  const rawOnly = kind.accepts === "raw" || (kind.rawOriginals && cfg.send === "original");
   if (rawOnly && targets.some((t) => fileKind(t.filename) !== "RAW")) return "raw files only";
-  // Helicon is handed the raw files themselves, so a virtual copy adds nothing
-  if ((mode === "raw" || mode === "auto-dng")
-      && new Set(targets.map((p) => p.remote?.localPath ?? p.path)).size < targets.length)
-    return t("plugins.helicon.distinctRaws");
-  if (targets.length < kind.minPhotos) return kind.minPhotos > 1 ? `select at least ${kind.minPhotos} photos` : "no photo";
+  if (!targets.length) return "no photo";
+  if (kind.handoff !== "helicon" && targets.length < kind.minPhotos) return `select at least ${kind.minPhotos} photos`;
   if (kind.maxPhotos && targets.length > kind.maxPhotos) return `at most ${kind.maxPhotos} photos`;
   return null;
 }

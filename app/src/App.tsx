@@ -174,14 +174,14 @@ import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } 
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
-import { photoCraftChoiceKind, planPhotoCraftEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal } from "./editInChoice";
+import { photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type OmConnection, type PrintReply, type RenameItem, type Value, type PhotoCraftEdit } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type OmConnection, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit } from "./commands";
 import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
@@ -5204,6 +5204,9 @@ export default function App() {
   } & PhotoCraftChoiceContext | null>(null);
   const closePhotoCraftChoice = (focusId: number) => {
     setPhotoCraftChoice(null);
+    focusEditInSource(focusId);
+  };
+  const focusEditInSource = (focusId: number) => {
     requestAnimationFrame(() => {
       const thumb = document.querySelector<HTMLElement>(`.thumb[data-imgid="${focusId}"]`)
         ?? document.querySelector<HTMLElement>(".filmstrip .thumb.active, .filmstrip .thumb.selected, .filmstrip .thumb[data-imgid]");
@@ -5217,7 +5220,9 @@ export default function App() {
   };
   const chooseEditIn = async (action: EditInAction, targets: ImageEntry[], selectedCount: number,
     focusId: number | null, optionHeld: boolean) => {
-    const kind = photoCraftChoiceKind(kindOf(action.cfg.kind)?.handoff, selectedCount, targets);
+    const handoff = kindOf(action.cfg.kind)?.handoff;
+    if (handoff === "helicon") return chooseHelicon(action, targets, focusId ?? targets[0].imgid);
+    const kind = photoCraftChoiceKind(handoff, selectedCount, targets);
     if (!kind) return editIn(action, targets);
     if (photoCraftBusy || photoCraftChoice || photoCraftPreflighting.current) return;
     const [target] = targets;
@@ -5255,6 +5260,42 @@ export default function App() {
     return editIn(action, targets, choice, context);
   };
   const [heliconBusy, setHeliconBusy] = useState(false);
+  const [heliconChoice, setHeliconChoice] = useState<{
+    action: EditInAction; targets: ImageEntry[]; focusId: number; spec: ChooserSpec<HeliconMode>;
+  } | null>(null);
+  const closeHelicon = (focusId: number) => {
+    setHeliconChoice(null);
+    focusEditInSource(focusId);
+  };
+  const chooseHelicon = async (action: EditInAction, targets: ImageEntry[], focusId: number, mode?: HeliconMode) => {
+    if (heliconBusy || (!mode && heliconChoice)) return;
+    const preparing = t("dialogs.common.preparing");
+    setHeliconBusy(true);
+    setStatus(preparing);
+    try {
+      const [writable, raw] = await commands.pluginHeliconPreflight(targets.map(photo => photo.imgid));
+      if (!mode || !writable) {
+        const folders = targets.map(photo => parentDir(photo.path));
+        const unique = [...new Set(folders)];
+        const mounts = unique.every(folder => volumesRef.current.has(folder))
+          ? unique.map(folder => volumesRef.current.get(folder)) : await commands.folderVolumes(unique).catch(() => []);
+        const frames = targets.map((photo, i) => ({ file: photo.filename, path: photo.path, raw: raw[i],
+          copy: photo.copy, volume: mounts[unique.indexOf(folders[i])]?.name,
+        }));
+        setHeliconChoice({ action, targets, focusId, spec: planHeliconEdit(frames, writable, !!mode) });
+        return;
+      }
+      closeHelicon(focusId);
+    } catch (error) {
+      setStatus(t("app.status.pluginFailedName", { name: action.cfg.name, message: photoCraftErrorText(error) }));
+      return;
+    } finally {
+      setHeliconBusy(false);
+      setStatus(current => current === preparing ? "" : current);
+    }
+    return editIn({ ...action, mode }, targets);
+  };
+
   const editIn = async (action: EditInAction, targets: ImageEntry[], choice: PhotoCraftEdit | null = null,
     context?: PhotoCraftChoiceContext, allowPsb = false) => {
     const { cfg, mode } = action;
@@ -10257,6 +10298,9 @@ export default function App() {
         const allowPsb = !!photoCraftChoice.spec.modes.find(mode => mode.value === choice)?.tag;
         void editIn(photoCraftChoice.action, photoCraftChoice.targets, choice, photoCraftChoice, allowPsb);
       }} />}
+    {heliconChoice && <EditInChoiceDialog spec={heliconChoice.spec} busy={heliconBusy}
+      onClose={() => closeHelicon(heliconChoice.focusId)}
+      onEdit={(mode) => void chooseHelicon(heliconChoice.action, heliconChoice.targets, heliconChoice.focusId, mode)} />}
     {renameGroups && <RenameDialog groups={renameGroups} onApply={applyRename} onClose={() => setRenameGroups(null)} />}
     {captureDialog && <CaptureTimeDialog {...captureDialog} onApply={applyCaptureTimes} onClose={() => setCaptureDialog(null)} />}
     {fileMenu && (() => {
@@ -10328,20 +10372,18 @@ export default function App() {
                   parentFolder={immichItems.parentFolder}
                   onImportParent={importImmichParent}
                   onDelete={() => void deleteRejected(local.filter((i) => i.rejected))}
-                  editIn={hit && localPhoto(hit) ? plugins.flatMap((cfg) => {
+                  editIn={hit && localPhoto(hit) ? plugins.map((cfg) => {
                     const kind = kindOf(cfg.kind);
-                    const choices: EditInAction[] = kind?.handoff === "helicon"
-                      ? [{ cfg, mode: "raw" }, { cfg, mode: "tiff" }, { cfg, mode: "auto-dng" }]
-                      : [{ cfg }];
+                    const action = { cfg };
                     const busy = kind?.handoff === "photocraft" ? photoCraftBusy : null;
                     const busyReason = busy?.choice === "copy" ? t("app.status.pluginBusyCopying", { name: cfg.name, file: busy.file })
                       : busy?.choice === "original" ? t("app.status.pluginOpening", { name: cfg.name, file: busy.file })
                       : busy || (heliconBusy && kind?.handoff === "helicon") ? t("app.status.pluginBusy", { name: cfg.name }) : null;
-                    return choices.map((action) => ({
+                    return {
                       action,
-                      label: action.mode ? t(`plugins.helicon.mode.${action.mode}`, { name: cfg.name }) : cfg.name,
+                      label: kind?.handoff === "helicon" ? t("plugins.helicon.menu") : cfg.name,
                       why: busyReason ?? unfit(action, sources),
-                    }));
+                    };
                   }) : null}
                   onEditIn={(action, optionHeld) => void chooseEditIn(action, sources, fileMenu.selected.length, fileMenu.imgid, optionHeld)} onSetUpPlugins={() => setPrefsOpen("plugins")}
                   onClose={() => setFileMenu(null)} />

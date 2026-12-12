@@ -264,6 +264,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::plugins::plugin_launch,
         crate::plugins::plugin_photo_craft,
         crate::plugins::plugin_photo_craft_preflight,
+        crate::plugins::plugin_helicon_preflight,
         crate::plugins::plugin_helicon_focus,
         crate::plugins::plugin_watch,
         crate::plugins::plugin_cancel,
