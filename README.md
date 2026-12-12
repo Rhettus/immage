@@ -44,10 +44,11 @@ and Linux. **All builds are alpha; bugs are expected.**
   Preferences. Choose General, Portrait, Wildlife or Landscape to recall the
   detection settings for that shoot type.
   With CLIP installed, look-alike matching starts at Very accurate unless you saved a tier.
-  Quick cull checks whole-photo sharpness and groups look-alikes with Accurate.
-  Review sets as compact cards with the Best previews side by side; open one
-  inline drawer to sort by Quality or Time, show rejects, compare, and mark
-  **Reviewed, next** without changing Folder order.
+  Quick cull is the initial preset, shown above the shoot types. Click Run
+  Auto Cull to check whole-photo sharpness and group look-alikes with Accurate.
+  Browse compact set cards and open Compare in Culling Preview for detail zoom
+  and per-photo Keep, Reject and Make Best controls. Use **Reviewed →**
+  or **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.
 - **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.

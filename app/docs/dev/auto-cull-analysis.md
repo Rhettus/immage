@@ -15,8 +15,8 @@ closes, and when a model operation from Preferences completes. While a model-dep
 photo or Off and disables the corresponding options while retaining the
 saved choice. The run still checks availability to handle changes after
 setup.
-Both run actions use the same plan entry point. `quickRunSettings` applies
-Layout, Whole photo and Closed eyes off only to the settings sent for that run.
+The Quick cull preset uses the standard Run Auto Cull action. `runSettings`
+uses Layout matching with whole-photo sharpness and closed-eye detection off.
 
 ## How a run submits work
 

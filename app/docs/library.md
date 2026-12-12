@@ -1100,8 +1100,9 @@ a RAW's JPEG follows its decision even when it is not selected. Two RAW files
 with the same name (such as .ARW and .RAF), virtual copies and Immich photos
 are not paired.
 
-**Set it up.** Choose a **Shoot type** at the top of the Culling card.
-Immage remembers the selected type and any adjustments you make to each type.
+**Set it up.** Choose a **Preset** at the top of the Culling card.
+Quick cull appears above the shoot types and is selected initially. Immage
+remembers the selected preset and its adjustments.
 
 - **General** uses balanced blur detection and checks subject focus on photos
   that would otherwise be rejected as blurry. **Closed eyes** starts off.
@@ -1111,6 +1112,8 @@ Immage remembers the selected type and any adjustments you make to each type.
 - **Landscape** uses gentler whole-photo blur detection and groups look-alikes
   more loosely. **Subject focus** is hidden here, and **Closed eyes** is hidden
   for both Landscape and Wildlife.
+- **Quick cull** checks whole-photo sharpness and uses **Accurate** look-alike
+  matching. The blur and grouping sliders can be adjusted for this preset.
 
 Options that need an AI model are grayed out until the required models are
 installed. **Set up** below Subject focus or Closed eyes opens
@@ -1120,9 +1123,8 @@ After you install the models and close Preferences, your saved options are
 available again.
 
 **Run Auto Cull** always checks for blurry photos and look-alikes.
-Choose **Quick cull** to use **Whole photo** sharpness, **Accurate** look-alike
-matching and **Closed eyes** off for one run. It uses the current photo scope
-and sliders and leaves your saved shoot-type settings as they were.
+Select **Quick cull** in **Preset** and click **Run Auto Cull** to start with
+that preset.
 Auto Cull reuses a matching cached analysis preview when it needs to look
 at the photo again.
 **Blur detection** has a **Strictness** slider. **Duplicate detection** has
@@ -1344,13 +1346,16 @@ dot to mark a set reviewed. Changes to the set's membership or Best frame
 clear its reviewed mark.
 
 **Compare set.** Double-click a card, choose **Compare** in its drawer, or
-press **C** to see frames side by side, Best first. Large sets show the first
-eight frames with a **Show all** button. The wheel zooms every frame together,
-dragging pans them together, and **0** fits them. Pick a frame with a click or
-**1** to **8**, then use **K**, **X** or **B** to keep, toggle rejection or make
-it Best. You can undo these decisions. Press **Esc** to close Compare. To see a
-single frame in the culling lightbox from the drawer, double-click it or select
-it and press **F**.
+press **C** to open Culling Preview with the Best frame alongside another
+frame from the set. Use the photo strip to choose the frame to compare.
+Zoom in to inspect photo detail and drag to pan. Use the **Keep**, **Reject**
+or **Make Best** buttons under the photo you want to change. You can undo
+these decisions. Switch to **Single** to inspect one photo. Double-click a
+frame in the drawer or select it and press **F** to open it directly.
+
+In Single or Compare, click **Reviewed →** or press **Cmd+Enter**
+(**Ctrl+Enter** outside macOS) to mark the current set reviewed and open
+the next unreviewed set. Press **Esc** to close Culling Preview.
 
 **More** (**/** or **Ctrl+K**, Cmd+K on a Mac, a right-click on a frame, or
 the lightbox's **More** button)
@@ -1440,15 +1445,14 @@ together. Zooming eases in and out as in the plain lightbox. The zoom stays as y
 same detail is compared. On the
 left the set's best, tagged "Best of set", on the right the photo you are on,
 tagged "Suggested reject - 2 of 4" or "Keep". On the best itself, the right pane
-shows the first suggested reject. Under each pane are the file name and its
-crispness, and under the panes a strip of the set's frames with Best, Keep and
+shows the first suggested reject. Each pane shows the file name, crispness,
+and **Keep**, **Reject** and **Make best** for that photo. The strip shows the
+set's frames with Best, Keep and
 Reject badges; click a frame to put it on the right. **Left** and **Right** step
 through the set's suggested rejects, not every photo, and **[** and **]** move
-between sets. The buttons below act on the right-hand photo: **Reject** (X, a
-toggle), **Pick** (K keeps it), **Make best** (B), **Previous set** (**[**) and
-**Reviewed, next set** (**Ctrl+Enter**, **Cmd+Enter** on a Mac), which marks the
-set reviewed and opens the next one still to review, and **More** (**/** or
-**Ctrl+K**) with every other change for that photo. A right-click on a frame of
+between sets. **K**, **X**, **B** and **More** (**/** or **Ctrl+K**) act on the
+right-hand photo of a set. **Previous set** jumps backward. The **Reviewed →** button sits at the bottom right in both Single and Compare.
+Its tooltip shows the shortcut. A right-click on a frame of
 the strip opens More for that frame. The set keys work here too, on the
 right-hand photo: **N** splits the set before it, **V** moves it, **E** removes
 it from its set, and **U** and **Shift+U** merge with the next and previous set. On a photo rejected as blurry
@@ -1559,7 +1563,7 @@ Fit uses the largest compatible embedded camera preview for unedited RAWs.
 It scales it down to fit the lightbox. Fit never enlarges a picture past its
 own pixels: a camera preview or photo smaller than the lightbox is shown at its
 own size, centered, and the grid thumbnail shown while the preview loads is
-shown small too. The same holds in Compare and Compare set. For unedited JPEGs, Fit decodes the main image at a size
+shown small too. The same holds in Compare. For unedited JPEGs, Fit decodes the main image at a size
 suitable for the lightbox and applies its orientation. If the camera preview
 is unavailable or a JPEG needs color management, Fit uses the render path.
 Edited photos show previews made with their edits by default. An uncached

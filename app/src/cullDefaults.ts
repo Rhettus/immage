@@ -21,7 +21,11 @@ function readGenreMap(): GenreMap {
 }
 
 export function loadCullDefaults(): CullDefaults {
-  try { return parseDefaults(settings.get(CULL_DEFAULTS_KEY)); } catch { return parseDefaults(null); }
+  try {
+    const saved = settings.get(CULL_DEFAULTS_KEY);
+    if (saved) return parseDefaults(saved);
+  } catch { /* use the initial preset */ }
+  return GENRE_DEFAULTS.quick;
 }
 export function storeCullDefaults(v: CullDefaults) {
   try { settings.set(CULL_DEFAULTS_KEY, JSON.stringify(v)); } catch { /* not kept */ }

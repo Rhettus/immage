@@ -265,7 +265,7 @@
     },
     {
      "type": "arrow",
-     "id": "e_quick_base"
+     "id": "e_quick_run"
     }
    ],
    "updated": 1,
@@ -298,8 +298,8 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "text": "Quick cull \u00b7 for this run only\nWhole photo \u00b7 Accurate \u00b7 Closed eyes off\nUses the current scope and sliders",
-   "originalText": "Quick cull \u00b7 for this run only\nWhole photo \u00b7 Accurate \u00b7 Closed eyes off\nUses the current scope and sliders",
+   "text": "Quick cull \u00b7 default preset\nWhole photo \u00b7 Accurate \u00b7 Closed eyes off\nRemembers its own slider settings",
+   "originalText": "Quick cull \u00b7 default preset\nWhole photo \u00b7 Accurate \u00b7 Closed eyes off\nRemembers its own slider settings",
    "fontSize": 16,
    "fontFamily": 2,
    "textAlign": "center",
@@ -336,6 +336,10 @@
     {
      "type": "text",
      "id": "run_t"
+    },
+    {
+     "type": "arrow",
+     "id": "e_quick_run"
     },
     {
      "type": "arrow",
@@ -419,9 +423,9 @@
   {
    "id": "defaults_t",
    "type": "text",
-   "x": 992.4,
+   "x": 996.8,
    "y": 92.0,
-   "width": 385.3,
+   "width": 376.3,
    "height": 100.0,
    "angle": 0,
    "strokeColor": "#1e1e1e",
@@ -442,8 +446,8 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "text": "Defaults after Reset \u00b7 saved per shoot type\nGeneral: Check likely blur / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)",
-   "originalText": "Defaults after Reset \u00b7 saved per shoot type\nGeneral: Check likely blur / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)",
+   "text": "Defaults after Reset \u00b7 saved per preset\nGeneral: Check likely blur / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)",
+   "originalText": "Defaults after Reset \u00b7 saved per preset\nGeneral: Check likely blur / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)",
    "fontSize": 16,
    "fontFamily": 2,
    "textAlign": "center",
@@ -480,10 +484,6 @@
     {
      "type": "text",
      "id": "base_t"
-    },
-    {
-     "type": "arrow",
-     "id": "e_quick_base"
     },
     {
      "type": "arrow",
@@ -1577,12 +1577,12 @@
    "autoResize": true
   },
   {
-   "id": "e_quick_base",
+   "id": "e_quick_run",
    "type": "arrow",
-   "x": 265.0,
-   "y": 190,
-   "width": 255.0,
-   "height": 119,
+   "x": 460,
+   "y": 143.0,
+   "width": 60,
+   "height": 2.0,
    "angle": 0,
    "strokeColor": "#1e1e1e",
    "backgroundColor": "transparent",
@@ -1604,16 +1604,12 @@
    "locked": false,
    "points": [
     [
-     0.0,
-     0
+     0,
+     0.0
     ],
     [
-     0.0,
-     119
-    ],
-    [
-     255.0,
-     119.0
+     60,
+     2.0
     ]
    ],
    "lastCommittedPoint": null,
@@ -1623,7 +1619,7 @@
     "gap": 4
    },
    "endBinding": {
-    "elementId": "base",
+    "elementId": "run",
     "focus": 0,
     "gap": 4
    },

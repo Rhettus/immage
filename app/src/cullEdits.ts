@@ -13,7 +13,7 @@ import {
   alreadyThere, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
   setsInOrder, undoEntry,
 } from "./cullModel";
-import { applyEdit, cullState, updatePlan, openCheat, openCompare, openDialog, openMenu, openSet, pickUp, putBack, say, setCull, showToast } from "./cullStore";
+import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickUp, putBack, say, setCull, showToast } from "./cullStore";
 import { t } from "./i18n";
 import type { ImageEntry } from "./library";
 
@@ -327,8 +327,10 @@ export function runKey(key: CullKey): boolean {
     case "compare": {
       // a photo of a set opens the set's Compare; any other photo leaves C to the editor's own compare
       const set = cursor?.group ?? ds.find((d) => d.group !== null)?.group ?? s.open;
-      if (set === null || set === undefined) return false;
-      openCompare(set);
+      const d = cursor ?? ds.find((x) => x.group !== null);
+      const imgid = d ? bridge?.imgidOf(d) : null;
+      if (set === null || set === undefined || imgid === null || imgid === undefined) return false;
+      window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid, compare: true } }));
       return true;
     }
     case "keep": if (!ds.length) return false; void decide(ds.map((d) => d.id), "keep"); return true;

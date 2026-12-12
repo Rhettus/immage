@@ -22,7 +22,7 @@ export const SUB_CHIPS: readonly CullChip[] = ["highlights", "blurry", "closedEy
 // a photo as a decision names it: the file and its version (0 for the original)
 export const decisionKey = (path: string, version?: number | null) => `${path}\u0000${version ?? 0}`;
 
-export const SHOOT_TYPES = ["general", "portrait", "wildlife", "landscape"] as const;
+export const SHOOT_TYPES = ["quick", "general", "portrait", "wildlife", "landscape"] as const;
 export type CullGenre = (typeof SHOOT_TYPES)[number];
 export const RATIOS: readonly DuplicateRatio[] = ["more", "moderate", "less"];
 export const SUBJECT_FOCUS: readonly SubjectFocus[] = ["off", "rescue", "all"];
@@ -80,6 +80,7 @@ export const DEFAULT_SETTINGS: CullDefaults = {
 };
 
 export const GENRE_DEFAULTS: Record<CullGenre, CullDefaults> = {
+  quick: { ...DEFAULT_SETTINGS, shootType: "quick", similarityMode: "layout", subjectFocus: "off" },
   general: DEFAULT_SETTINGS,
   portrait: {
     ...DEFAULT_SETTINGS,
@@ -111,6 +112,7 @@ export function genreVisibility(genre: CullGenre): { subjectFocus: boolean; clos
     case "wildlife":
       return { subjectFocus: true, closedEyes: false };
     case "landscape":
+    case "quick":
       return { subjectFocus: false, closedEyes: false };
   }
 }
@@ -147,26 +149,17 @@ export type CullPreset = "blur" | "duplicates" | "both";
 // what one run sends: it always rejects blurry photos and groups look-alikes,
 // and strips detections that are hidden in the active genre
 export const runSettings = (v: CullDefaults, clipReady = false): CullSettings => {
-  const vis = genreVisibility(genreOf(v));
+  const genre = genreOf(v);
+  const vis = genreVisibility(genre);
   return toSettings({
     ...v,
     rejectBlurry: true,
     groupLookAlikes: true,
+    ...(genre === "quick" ? { similarityMode: "layout" as const } : {}),
     ...(!vis.closedEyes ? { rejectClosedEyes: false, eyesDown: false } : {}),
     ...(!vis.subjectFocus ? { subjectFocus: "off" as SubjectFocus } : {}),
   }, clipReady);
 };
-
-// Quick cull is a one-run preset matching the original lightweight pass:
-// whole-photo sharpness, Accurate grouping, and no closed-eye check. It keeps
-// the current scope and slider values and never changes the saved setup.
-export const quickRunSettings = (v: CullDefaults): CullSettings => ({
-  ...runSettings(v, false),
-  similarityMode: "layout",
-  subjectFocus: "off",
-  rejectClosedEyes: false,
-  eyesDown: false,
-});
 
 // the photos a run would look at, as the card shows and sends them
 export type CullAsk = {
@@ -972,15 +965,6 @@ export function lightboxOrder<T extends Item>(items: readonly T[], decisions: Ma
   const byId = new Map(items.map((i) => [i.imgid, i]));
   return displayedIds(arrange(items, decisions, chip, new Set())).map((id) => byId.get(id)!).filter(Boolean);
 }
-
-// the frames Compare shows: Best first, then the keepers, then the rest, at most `cap`
-export function compareFrames<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>, group: number, cap = 8): { shown: T[]; all: T[]; more: number } {
-  const s = setsOf(items, decisions).sets.find((x) => x.group === group);
-  const all = s ? [...s.best, ...s.kept, ...s.dups, ...s.blurry, ...s.eyes] : [];
-  return { shown: all.slice(0, cap), all, more: Math.max(0, all.length - cap) };
-}
-// how many rows Compare uses: one for 2 to 4 frames, two for 5 to 8
-export const compareColumns = (n: number) => (n <= 4 ? Math.max(1, n) : 4);
 
 // the line a collapsed or open band says, shortened as the grid gets narrow (heights never change):
 // "full" under no pressure, "photos" below 480 px, "name" below 360 px

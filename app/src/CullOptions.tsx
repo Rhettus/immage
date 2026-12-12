@@ -90,7 +90,7 @@ export function ScopeLine({ idp, ask }: { idp: string; ask: CullAsk | null }) {
 export function GenreOptions({ idp, genre, onSelect }: {
   idp: string; genre: CullGenre; onSelect: (g: CullGenre) => void;
 }) {
-  const hints = SHOOT_TYPES.map((k) => <span key={k} className="cull-help-line"><b>{t(`cull.genre.${k}`)}</b>{" "}
+  const hints = SHOOT_TYPES.map((k) => <span key={k} className="cull-help-line"><b>{t(k === "quick" ? "cull.dialog.quick" : `cull.genre.${k}`)}</b>{" "}
     {t(`cull.genre.${k}Hint`)}</span>);
   return <div className="cull-field cull-genre-field">
     <Labeled help={<CullHelp id={`${idp}-hint`} label={t("cull.dialog.genre")}>{hints}</CullHelp>}>
@@ -99,7 +99,7 @@ export function GenreOptions({ idp, genre, onSelect }: {
       {SHOOT_TYPES.map((k) => (
         <button key={k} type="button" role="radio" data-genre={k} aria-checked={genre === k}
                 tabIndex={genre === k ? 0 : -1} className={genre === k ? "active" : ""}
-                onClick={() => onSelect(k)}>{t(`cull.genre.${k}`)}</button>
+                onClick={() => onSelect(k)}>{t(k === "quick" ? "cull.dialog.quick" : `cull.genre.${k}`)}</button>
       ))}
     </div>
   </div>;
@@ -166,16 +166,18 @@ export function DuplicateOptions(p: OptionsProps & {
 }) {
   const { idp, v, set, ask, clipReady, clipMissing, onSetUpClip } = p;
   const count = ask?.items.length ?? 0;
+  const quick = genreOf(v) === "quick";
   const tier = effectiveTier(v.similarityMode, clipReady);
   const extra = clipExtra(clipMissing ?? count);
   // one tip for the three ways, each under its name
-  const hints = TIERS.map((k) => <span key={k} className="cull-help-line"><b>{t(`cull.tier.${k}`)}</b>{" "}
+  const hints = (quick ? ["layout"] as const : TIERS).map((k) => <span key={k} className="cull-help-line"><b>{t(`cull.tier.${k}`)}</b>{" "}
     {t(k === "clip" ? clipHintKey(clipMissing) : `cull.tier.${k}Hint`,
       { time: t(`cull.tier.time.${extra.unit}`, { n: extra.n }), n: formatNumber(count), missing: formatNumber(clipMissing ?? count) })}</span>);
   return <div className="cull-options">
     <div className="cull-field">
       <Labeled help={<CullHelp id={`${idp}-tier-hint`} label={t("cull.dialog.tier")}>{hints}</CullHelp>}>
         <span id={`${idp}-tier-label`} className="cull-label">{t("cull.dialog.tier")}</span></Labeled>
+      {quick ? <p className="cull-note">{t("cull.tier.layout")}</p> : <>
       <div className="segmented cull-tier" role="radiogroup" aria-labelledby={`${idp}-tier-label`} onKeyDown={radioKeys}>
         {TIERS.map((k) => {
           const blocked = k === "clip" && !clipReady;
@@ -186,6 +188,7 @@ export function DuplicateOptions(p: OptionsProps & {
         })}
       </div>
       {!clipReady && <ModelSetup id={`${idp}-tier-need`} message={t("cull.tier.needModel")} onSetUp={onSetUpClip} />}
+      </>}
     </div>
     <div className="cull-field">
       <Labeled help={<CullHelp id={`${idp}-ratio-hint`} label={t("cull.dialog.ratio")}>{t(`cull.ratio.${v.duplicateRatio}Hint`)}</CullHelp>}>

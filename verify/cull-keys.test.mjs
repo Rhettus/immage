@@ -126,7 +126,6 @@ test('letter keys work on a layout of non-Latin letters, by the physical key', (
   assert.equal(press('т', 'KeyN'), 'split');
   assert.equal(press('г', 'KeyU'), 'mergeNext');
   assert.equal(press('я', 'KeyZ', { ctrlKey: true }), 'undoEdit', 'a chord too');
-  assert.equal(K.compareKey({ key: 'л', code: 'KeyK', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false }), 'keep');
   // a Latin letter is the letter typed, whatever key it is on (Dvorak's K is the V key); symbols are as typed
   assert.equal(press('k', 'KeyV'), 'keep');
   assert.equal(press('r', 'KeyK'), null);

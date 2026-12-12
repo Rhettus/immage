@@ -19,8 +19,6 @@ export type CullState = {
   view: CullView;
   // the keys of the folded rows of By set (set:N, rej:N, sec:blurry), reset when a plan opens
   collapsed: Set<string>;
-  // the set whose frames Compare shows
-  compare: number | null;
   running: boolean;   // a cull is being measured: one at a time
   progress: CullProgress | null;   // while running
   applying: ApplyProgress | null;   // while an Apply or Undo runs
@@ -70,7 +68,7 @@ export type CullMenu = { kind: "move" | "frame" | "set" | "more"; x: number; y: 
 export type Toast = { id: number; text: string; notes: string[]; undo: boolean; error: boolean };
 export const NO_HISTORY: CullHistory = { entries: [], cursor: 0 };
 
-let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "set", collapsed: new Set(), compare: null, running: false, progress: null, applying: null, notice: null,
+let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "set", collapsed: new Set(), running: false, progress: null, applying: null, notice: null,
   sets: new Map(), numbers: new Map(), open: null, show: "all", sel: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null };
 const listeners = new Set<() => void>();
 export const cullState = () => state;
@@ -83,7 +81,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 // a plan to review, or none (closing the review)
 export function showPlan(plan: CullPlan | null) {
   clearFillTimer();
-  setCull({ plan, ...derive(plan), chip: "all", compare: null, open: null, show: "all", sel: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null,
+  setCull({ plan, ...derive(plan), chip: "all", open: null, show: "all", sel: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null,
     view: parseView(readView()), collapsed: defaultCollapsed(plan?.decisions ?? []), ...(plan ? {} : { notice: finishAfter(state.notice, "plan-closed") }) });
 }
 // what the page keeps beside a plan: the decisions by photo, the sets by id, their numbers and the history
@@ -99,7 +97,6 @@ export function setView(view: CullView) {
 }
 export const toggleFold = (key: string) => setCull({ collapsed: toggleCollapsed(state.collapsed, key) });
 export const setFolds = (collapsed: Set<string>) => setCull({ collapsed });
-export const openCompare = (group: number | null) => setCull({ compare: group });
 
 // the same session with a decision or two changed (an override, an apply)
 export function updatePlan(plan: CullPlan) {

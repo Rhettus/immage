@@ -80,16 +80,18 @@ Improvements
   General starts with **Check likely blur**, which checks subject focus when
   the whole photo looks blurry. Options that need a model are grayed out
   until it is installed. **Set up** opens the model settings.
-- **Quick cull:** Run a whole-photo sharpness check with Accurate look-alike
-  matching and Closed eyes off, using the current scope and sliders.
+- **Quick cull:** The preset above the shoot types is selected by default.
+  Click **Run Auto Cull** for whole-photo sharpness and Accurate look-alike
+  matching.
 - **Auto Cull:** Reuses matching cached previews when a photo needs additional
   analysis.
 - **Auto Cull look-alikes:** With the CLIP model installed, a shoot type without
   a saved matching tier starts at **Very accurate**. Saved choices are remembered.
-- **Auto Cull set review:** By set now uses compact cards with the Best previews
-  side by side. Open one inline drawer below a card to flow through frames,
-  switch between Quality and Time, show rejects, compare frames, or confirm a
-  set and move to the next.
+- **Auto Cull set review:** Browse compact cards showing the Best frame from
+  each set, then open Compare in Culling Preview to zoom into photo detail.
+  Use **Keep**, **Reject** or **Make Best** on each displayed photo. In Single
+  or Compare, select **Reviewed →** or press **Cmd+Enter** on Mac
+  (**Ctrl+Enter** elsewhere) to mark the set reviewed and open the next one.
 - **Auto Cull closed eyes:** A new **Closed eyes** option rejects a photo whose
   main face has closed eyes. Portrait enables it by default. A second level
   also catches someone looking down. It runs on photos that passed the other

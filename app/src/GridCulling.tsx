@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Camera, Flag, SlidersHorizontal, Tag, X } from "lucide-react";
+import { ArrowRight, Camera, Check, Flag, SlidersHorizontal, Tag, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { easeZoom, ZOOM_EASE } from "./zoom";
 import { loadReadAhead } from "./Preferences";
@@ -20,6 +20,7 @@ import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
 import { formatNumber, t } from "./i18n";
+import { IS_MAC } from "./keys";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { settings } from "./settings";
 import { fetchImmichThumb, isRemote } from "./immich";
@@ -30,6 +31,7 @@ import { starMeta } from "./starRating";
 // and this many more rendered into the disk cache (culling.ts, cullingReadAhead)
 const CULL_MEMORY_AHEAD = 3;
 const CULL_DISK_AHEAD = 12;
+const reviewShortcut = IS_MAC ? "Meta+Enter" : "Control+Enter";
 
 export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null, closeSignal = 0 }: {
   images: ImageEntry[]; allImages: ImageEntry[]; selection: Set<number>; anchor: number | null;
@@ -209,8 +211,12 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       if (document.querySelector(".modal-backdrop")) return;
       // the button and the menu always open something: with no photo hovered or
       // selected, the first one
-      const target = cullingTarget((event as CustomEvent<{ imgid?: number }>).detail?.imgid) ?? images[0];
+      const detail = (event as CustomEvent<{ imgid?: number; compare?: boolean }>).detail;
+      const target = cullingTarget(detail?.imgid) ?? images[0];
       if (!target) return;
+      // Compare is an explicit request from the culling set UI; do not let the
+      // user's last lightbox choice turn that request into Single.
+      if (detail?.compare) setLbView("compare");
       direction.current = 1; setPhoto(target.imgid);
     };
     window.addEventListener("grid-culling-open", open);
@@ -220,27 +226,39 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   // Ctrl+Enter: the set is reviewed, and the next one that is not opens, as in the grid (cullEdits confirmNext)
   // what Reviewed, next set did, said in the lightbox; cleared after a while
   const [lbNote, setLbNote] = useState("");
+  const reviewGroup = decision?.group ?? null;
   useEffect(() => {
     if (!lbNote) return;
     const id = window.setTimeout(() => setLbNote(""), 5000);
     return () => window.clearTimeout(id);
   }, [lbNote]);
   const reviewedNext = async () => {
-    const group = cv?.kind === "set" ? cullState().decisions.get(decisionKey(cv.left.path, cv.left.version))?.group ?? null : null;
+    const group = reviewGroup;
     if (group === null || !cullState().plan) return;
     try {
       if (!cullState().sets.get(group)?.reviewed && !(await markReviewed([group], true))) return;
       const plan = cullState().plan;
       if (!plan) return;
-      const next = nextToReview(setsInOrder(plan.decisions, plan.sets), group);
+      const byPhoto = new Map(gridImages.map(i => [decisionKey(i.path, i.version), i]));
+      const visibleGroups = new Set(gridImages.map(i => cullState().decisions.get(decisionKey(i.path, i.version))?.group));
+      const ordered = setsInOrder(plan.decisions, plan.sets).filter(set => visibleGroups.has(set.id));
+      const next = nextToReview(ordered, group);
       if (next === null) { setLbNote(t("cull.review.allDone")); showToast({ text: t("cull.review.allDone"), notes: [], undo: true, error: false }); return; }
-      const lead = bestOf(next) ?? membersOf(next)[0];
-      const to = lead && allImages.find(i => i.path === lead.path && (i.version ?? 0) === lead.version);
-      if (to) { direction.current = 1; setPhoto(to.imgid); }
+      const to = [bestOf(next), ...membersOf(next)].find(lead => lead && byPhoto.has(decisionKey(lead.path, lead.version)));
+      const entry = to && byPhoto.get(decisionKey(to.path, to.version));
+      if (!entry) return;
+      direction.current = 1; setPhoto(entry.imgid);
       setLbNote(t("cull.review.confirmedNext"));
       showToast({ text: t("cull.review.confirmedNext"), notes: [], undo: true, error: false });
     } catch (err) { setError(String(err)); }
   };
+  const nextSet = reviewing && reviewGroup !== null && <button type="button" className="culling-next-set"
+    aria-label={t("cull.lightbox.reviewedNext")} aria-keyshortcuts={reviewShortcut}
+    title={`${t("cull.lightbox.reviewedHint")} (${t(IS_MAC ? "cull.lightbox.reviewedMac" : "cull.lightbox.reviewedCtrl")})`}
+    onClick={() => void reviewedNext()}>
+    <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>
+    {t("cull.review.reviewed")} <ArrowRight className="culling-next-arrow" size={15} aria-hidden="true" />
+  </button>;
   const decideCull = (d: CullDecision, status: "keep" | "reject") =>
     void overrideDecision(d, status, null, onCullChanges).catch((err) => setError(String(err)));
   useEffect(() => {
@@ -341,7 +359,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         else runKey(rk);
         return;
       }
-      if (compareOn && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat && e.code === "Enter"
+      const command = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (lightboxOpen && reviewing && reviewGroup !== null && targets.length === 0
+          && command && !e.altKey && !e.shiftKey && !e.repeat && e.code === "Enter"
           && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]')) {
         e.preventDefault(); e.stopImmediatePropagation(); void reviewedNext(); return;
       }
@@ -682,13 +702,9 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         {compareOn && cv ? <LightboxCompare view={cv} current={current} subject={subject ?? null} decisions={decisions} thumbnail={thumbnail} prepare={prepare}
             outline={outline} setNumber={leftSet} canPrev={walk?.prev != null} busy={false} problem="" note={lbNote}
             onOpen={id => { setPhoto(id); }}
-            onReject={() => { const d = reviewDecision(); if (d) decideCull(d, d.status === "reject" ? "keep" : "reject"); }}
-            onPick={() => { const d = reviewDecision(); if (d && d.status !== "keep") decideCull(d, "keep"); }}
-            onBest={() => { const d = reviewDecision(); if (d && !d.best) void overrideDecision(d, "keep", true, onCullChanges).catch(err => setError(String(err))); }}
             onPrevSet={() => { if (walk?.prev != null) { direction.current = -1; setPhoto(walk.prev); } }}
-            onNextSet={() => void reviewedNext()}
             zoom={zoom} onZoom={setZoom} space={{ held: spaceHeld, current: space }} fitRef={compareFit}
-            zoomBar={zoomBar} onMore={more} /> : <>
+            zoomBar={zoomBar} nextSet={nextSet} onMore={more} onChanges={onCullChanges} /> : <>
         {video ? <div ref={viewport} className="culling-video-viewport">
           <CullingVideo key={current.imgid} entry={current} suspended={targets.length > 0} />
         </div> : <div ref={viewport} style={{ flex: 1, overflow: "auto", minHeight: 0,
@@ -758,7 +774,8 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           {!video && !remotePhoto && zoomBar}
           <div className="culling-bar-end">
             {reviewing && <CullDecide image={current} onChanges={onCullChanges} />}
-            <span className="culling-status" role="status">{busy ? t("library.culling.loading") : ""}</span>
+            <span className="culling-status" role="status">{lbNote || (busy ? t("library.culling.loading") : "")}</span>
+            {nextSet}
           </div>
         </div></>}
         {error && <div role="alert">{error}<button onClick={() => setRetry(n => n + 1)}>{t("library.culling.retry")}</button></div>}

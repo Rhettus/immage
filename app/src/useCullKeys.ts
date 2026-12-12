@@ -22,7 +22,7 @@ const AREA = "[data-cull-area]";
 let armed = true;
 
 // a field, a menu, a dialog or the lightbox has the keyboard
-const MODAL = ".modal-backdrop, .cc-backdrop, .context-menu, [role='menu'], [role='dialog'], .culling-lightbox, [data-grid-keywords-dialog]";
+const MODAL = ".modal-backdrop, .context-menu, [role='menu'], [role='dialog'], .culling-lightbox, [data-grid-keywords-dialog]";
 const isField = (el: Element | null) => !!el && (el as HTMLElement).isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName ?? "");
 
 export const inArea = (): boolean => {

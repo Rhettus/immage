@@ -351,17 +351,6 @@ test('cullKey: nothing while typing, in a dialog, applying, outside the area or 
   assert.equal(ck(ev('Escape'), { selected: 1, tray: 0 }), null);
 });
 
-test('Compare\'s keys: K keeps, X toggles reject and keep, B makes best; the rest are its own', () => {
-  const c = (key, o) => K.compareKey(ev(key, o));
-  assert.deepEqual(['k', 'K'].map((k) => c(k)), ['keep', 'keep']);
-  assert.deepEqual(['x', 'X'].map((k) => c(k)), ['toggle', 'toggle']);
-  assert.equal(c('b'), 'best');
-  for (const key of ['1', '8', '0', 'Escape', 'ArrowLeft', 'y', 'n', 'a', 'd', 'p', ' ']) assert.equal(c(key), null);
-  assert.equal(c('k', { ctrlKey: true }), null);
-  assert.equal(c('x', { metaKey: true }), null);
-  assert.equal(c('x', { altKey: true }), null);
-});
-
 // ---- cullEdits against a scripted backend ----------------------------------------------------------------------
 function world(extra = {}) {
   const f = fixture();

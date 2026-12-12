@@ -134,13 +134,6 @@ export function frameStep(e: Pick<KeyEvent, "key" | "ctrlKey" | "metaKey" | "alt
   return null;
 }
 
-// Compare's keys: K keeps, X toggles reject and keep, B makes best; digits and arrows, 0 and Esc are the dialog's own
-export function compareKey(e: Pick<KeyEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): "keep" | "toggle" | "best" | null {
-  if (e.ctrlKey || e.metaKey || e.altKey) return null;
-  const k = letterOf(e);
-  return k === "k" ? "keep" : k === "x" ? "toggle" : k === "b" ? "best" : null;
-}
-
 // the cheat sheet, one row per key: [keys as written on a Mac, locale key of its meaning]; the page
 // writes them for the platform with keys() (keys.ts)
 export type KeyRow = readonly [string, string];

@@ -10,10 +10,10 @@ import { MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PAN_SLOP, wheelZoom } from "./culling";
 import { easeZoom } from "./zoom";
-import type { CullDecision } from "./commands";
+import type { CullChange, CullDecision } from "./commands";
 import { badgeOf, decisionKey } from "./cullModel";
 import { paneSize, type CompareView, type Size } from "./cullLightbox";
-import { CullOverlay } from "./CullInspector";
+import { CullDecide, CullOverlay } from "./CullInspector";
 import { fetchCachedThumb, fetchThumb, fileKind, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 
@@ -227,7 +227,7 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
 }
 
 export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, setNumber, canPrev, busy, problem, note,
-  zoom, onZoom, space, fitRef, zoomBar, onOpen, onReject, onPick, onBest, onPrevSet, onNextSet, onMore }: {
+  zoom, onZoom, space, fitRef, zoomBar, nextSet, onOpen, onPrevSet, onMore, onChanges }: {
   view: CompareView<ImageEntry>; current: ImageEntry; subject: ImageEntry | null; decisions: Map<string, CullDecision>;
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
   outline: boolean; setNumber: number | null; canPrev: boolean; busy: boolean; problem: string;
@@ -236,9 +236,11 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
   space: { held: boolean; current: React.RefObject<boolean> }; // Space held: a drag pans
   fitRef: React.RefObject<() => number>;                       // filled here: the Fit scale, for the zoom bar
   zoomBar: React.ReactNode;
-  onOpen: (id: number) => void; onReject: () => void; onPick: () => void; onBest: () => void; onPrevSet: () => void; onNextSet: () => void;
+  nextSet: React.ReactNode;
+  onOpen: (id: number) => void; onPrevSet: () => void;
   // every other operation of the review (cullActions.ts) at a point, for a frame of the strip or the right-hand photo
   onMore: (at: { x: number; y: number; opener: HTMLElement | null }, id?: number) => void;
+  onChanges: (changes: CullChange[]) => void;
 }) {
   const panes = useRef<(HTMLDivElement | null)[]>([null, null]);
   const sizes = useRef<(() => Size | null)[]>([() => null, () => null]);
@@ -277,6 +279,10 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
             zoom={zoom} anchor={anchor} onZoom={zoomTo} space={space} thumbnail={thumbnail} prepare={prepare}
             register={(el, size) => { panes.current[1] = el; sizes.current[1] = size; }} onScroll={sync} outline={false} />
     </div>
+    <div className="lbc-pane-decisions">
+      {view.left && <CullDecide image={view.left} onChanges={onChanges} />}
+      {view.right && <CullDecide image={view.right} onChanges={onChanges} />}
+    </div>
     <div className="lbc-strip" role="list" aria-label={t("cull.lightbox.strip")}>
       {view.strip.map((i) => {
         const x = d(i);
@@ -292,21 +298,14 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
     </div>
     {problem && <p role="alert" className="lbc-problem">{problem}</p>}
     <div className="lbc-actions">
-      <button type="button" className="btn" aria-pressed={sd?.status === "reject"} disabled={!sd || busy} title={t("cull.lightbox.rejectHint")}
-              onClick={onReject}>{t("cull.inspector.reject")}</button>
-      <button type="button" className="btn" aria-pressed={sd?.status === "keep"} disabled={!sd || busy || sd.status === "keep"}
-              title={t("cull.lightbox.pickHint")} onClick={onPick}>{t("cull.lightbox.pick")}</button>
-      {isSet && <button type="button" className="btn" disabled={!sd || busy || sd.best} title={t("cull.inspector.bestHint")}
-              onClick={onBest}>{t("cull.inspector.best")}</button>}
       {isSet && <button type="button" className="btn" disabled={!canPrev} title={t("cull.lightbox.prevSetHint")}
               onClick={onPrevSet}>{t("cull.lightbox.prevSet")}</button>}
-      {isSet && <button type="button" className="btn primary" disabled={busy} title={t("cull.lightbox.reviewedHint")}
-              onClick={onNextSet}>{t("cull.lightbox.reviewedNext")}</button>}
       <button type="button" className="btn lbc-more" aria-haspopup="menu" aria-keyshortcuts="/" disabled={!sd || busy} title={t("cull.lightbox.moreHint")}
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMore({ x: r.left, y: r.top - 8, opener: e.currentTarget }); }}>
         <MoreHorizontal size={16} aria-hidden="true" />{t("cull.viewer.more")}</button>
       <span className="lbc-note" role="status">{note}</span>
       {zoomBar}
+      {nextSet}
     </div>
   </div>;
 }

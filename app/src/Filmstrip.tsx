@@ -387,7 +387,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       const t = e.target as HTMLElement | null;
       if (!a || !geo || !root || !at || e.ctrlKey || e.metaKey || e.altKey) return;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (document.querySelector(".modal-backdrop, .cc-backdrop, .culling-lightbox")) return;
+      if (document.querySelector(".modal-backdrop, .culling-lightbox")) return;
       const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-band]");
       if (a.compact && !e.shiftKey) {
         const cards = geo.rows.flatMap((r, row) => r.kind === "cards" ? r.cards.map((card) => ({ ...card, row })) : []);

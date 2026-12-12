@@ -440,9 +440,9 @@ def auto_cull():
     for kind, label, y, h in lanes:
         els.append(("zone", "cull_" + kind, 40, y, 1380, h, label, kind))
     boxes = [
-        ("quick", 70, 96, 390, 94, "Quick cull · for this run only\nWhole photo · Accurate · Closed eyes off\nUses the current scope and sliders", UI),
+        ("quick", 70, 96, 390, 94, "Quick cull · default preset\nWhole photo · Accurate · Closed eyes off\nRemembers its own slider settings", UI),
         ("run", 520, 105, 420, 80, "Run Auto Cull\nSelected photos or folder scope", UI),
-        ("defaults", 980, 90, 410, 104, "Defaults after Reset · saved per shoot type\nGeneral: Check likely blur / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)", NOTE),
+        ("defaults", 980, 90, 410, 104, "Defaults after Reset · saved per preset\nGeneral: Check likely blur / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)", NOTE),
         ("base", 520, 270, 420, 78, "Reuse measurements or measure a preview\nLocal cache → camera JPEG → original render\nSharpness, exposure, layout, hash, time", RUST),
         ("subject", 520, 395, 420, 100, "New Subject focus reading needed?\nWhole photo or cached reading → skip\nCheck likely blur → below blur limit\nCheck every photo → all uncached subjects", NOTE),
         ("subject_models", 980, 408, 410, 74, "Needs Faces or Select Subject installed\nOtherwise disable options and use Whole photo", STORE),
@@ -461,7 +461,7 @@ def auto_cull():
     for box in boxes:
         els.append(("box", *box))
     edges = [
-        ("quick", "base", "", {"fa": (0.5, 1), "fb": (0, 0.5), "via": [(265, 309)]}),
+        ("quick", "run", "", {"fa": (1, 0.5), "fb": (0, 0.5)}),
         ("run", "base", "", {}),
         ("base", "subject", "", {}),
         ("subject", "yunet", "Yes", {}),

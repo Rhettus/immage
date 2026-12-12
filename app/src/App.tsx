@@ -79,13 +79,12 @@ import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullCard } from "./CullCard";
 import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
-import { clearedSessions, cullState, startFill, openCompare, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { clearedSessions, cullState, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
 import { ReviewOverlays } from "./CullTray";
-import { CullCompare } from "./CullCompare";
 import type { Arranged } from "./CullGroups";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
@@ -243,8 +242,8 @@ const storeMoveSubfolders = (pattern: string | null) => {
 const photoOnly = (item: ImageEntry) => !isVideo(item);
 const localPhoto = (item: ImageEntry) => photoOnly(item) && !isRemote(item);
 const canMark = (item: ImageEntry) => !isRemote(item) || isVideo(item);
-const openCulling = (imgid: number) =>
-  window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid } }));
+const openCulling = (imgid: number, compare = false) =>
+  window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid, ...(compare ? { compare: true } : {}) } }));
 // <input> types with no text to copy or paste: the web view's menu is blocked on them
 const NO_TEXT_INPUTS = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
 
@@ -8609,12 +8608,13 @@ export default function App() {
         toggleFold(key);
       },
       onFoldAll: (fold) => setFolds(setAll(cullState().collapsed, groups, fold)),
-      onCompare: (g) => openCompare(g),
-      onCompareOf: (id) => {
-        const e = shownRef.current.find((i) => i.imgid === id);
-        const g = e && cullState().decisions.get(decisionKey(e.path, e.version))?.group;
-        if (g !== null && g !== undefined) openCompare(g);
+      onCompare: (g) => {
+        const e = shownRef.current.find((i) => cullState().decisions.get(decisionKey(i.path, i.version))?.group === g
+          && cullState().decisions.get(decisionKey(i.path, i.version))?.best)
+          ?? shownRef.current.find((i) => cullState().decisions.get(decisionKey(i.path, i.version))?.group === g);
+        if (e) openCulling(e.imgid, true);
       },
+      onCompareOf: (id) => openCulling(id, true),
       onSelect: (ids, add) => { if (ids.length) pickAnchor.current = ids[0]; setSelection((old) => new Set(add ? [...old, ...ids] : ids)); },
       onFocusPhoto: (id) => { keyboardFocus.current = id; pickAnchor.current = id; setSelection(new Set([id])); },
       onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
@@ -9265,8 +9265,6 @@ export default function App() {
       onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} closeSignal={lightboxClose} />}
     {grid && cull.plan && <CullMenus />}
     {grid && cull.plan && <CullDialogs />}
-    {grid && cull.plan && cull.compare !== null && <CullCompare group={cull.compare} photos={reviewList ?? shown} onChanges={applyCullChanges}
-      onClose={() => { openCompare(null); window.setTimeout(() => document.querySelector<HTMLElement>(`[data-band="set:${cull.compare}:compare"]`)?.focus(), 0); }} />}
     {/* the window's title bar is hidden (tauri.conf.json); this strip moves
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}

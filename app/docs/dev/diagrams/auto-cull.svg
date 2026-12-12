@@ -7,7 +7,7 @@
 <text x="54.0" y="246.0" font-size="17" fill="#e8590c" text-anchor="start" dominant-baseline="middle" font-weight="600">Measuring · for each photo on the shared analysis queue</text>
 <rect x="40" y="938" width="1380" height="558" rx="12" fill="#e5dbff" fill-opacity="0.6" stroke="#6741d9" stroke-width="1"/>
 <text x="54.0" y="956.0" font-size="17" fill="#6741d9" text-anchor="start" dominant-baseline="middle" font-weight="600">Grouping and optional Closed eyes pass</text>
-<polyline points="265.0,190.0 265.0,309.0 520.0,309.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="460.0,143.0 520.0,145.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
 <polyline points="730.0,185.0 730.0,270.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
 <polyline points="730.0,348.0 730.0,395.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
 <polyline points="520.0,445.0 390.0,446.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
@@ -28,14 +28,14 @@
 <polyline points="980.0,1390.0 940.0,1390.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
 <text x="40.0" y="14.0" font-size="28" fill="#1e1e1e" text-anchor="start" dominant-baseline="middle" font-weight="600">Immage: Auto Cull model decisions</text>
 <rect x="70" y="96" width="390" height="94" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
-<text x="265.0" y="125.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Quick cull · for this run only</text>
+<text x="265.0" y="125.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Quick cull · default preset</text>
 <text x="265.0" y="143.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Whole photo · Accurate · Closed eyes off</text>
-<text x="265.0" y="160.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Uses the current scope and sliders</text>
+<text x="265.0" y="160.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Remembers its own slider settings</text>
 <rect x="520" y="105" width="420" height="80" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
 <text x="730.0" y="136.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run Auto Cull</text>
 <text x="730.0" y="153.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Selected photos or folder scope</text>
 <rect x="980" y="90" width="410" height="104" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
-<text x="1185.0" y="107.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Defaults after Reset · saved per shoot type</text>
+<text x="1185.0" y="107.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Defaults after Reset · saved per preset</text>
 <text x="1185.0" y="124.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">General: Check likely blur / eyes off</text>
 <text x="1185.0" y="142.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Portrait: every photo / eyes on</text>
 <text x="1185.0" y="159.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Wildlife: every photo / eyes off (hidden)</text>
