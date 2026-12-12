@@ -4141,6 +4141,7 @@ export default function App() {
         settings: camera.driver === "Gphoto" ? "app.tethering.gphotoCaptureFailed" : "app.library.omSettings",
         connect: "app.library.omConnect",
         usbMode: "prefs.tethering.usbMode",
+        usbDriver: "prefs.tethering.usbDriver",
         usbPermission: "prefs.tethering.usbPermission",
         usbHeld: "prefs.tethering.usbHeld",
         unsupported: camera.driver === "Gphoto" ? "app.tethering.gphotoCaptureFailed"

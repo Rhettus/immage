@@ -86,6 +86,7 @@ export const commands = {
 	loadOmPairing: () => __TAURI_INVOKE<OmPairing | null>("load_om_pairing"),
 	saveOmPairing: (pairing: OmPairing | null) => __TAURI_INVOKE<null>("save_om_pairing", { pairing }),
 	omUsbPairingSupported: () => __TAURI_INVOKE<boolean>("om_usb_pairing_supported"),
+	omUsbTetheringSupported: () => __TAURI_INVOKE<boolean>("om_usb_tethering_supported"),
 	omUsbReadSlots: () => __TAURI_INVOKE<OmUsbCamera>("om_usb_read_slots"),
 	omUsbPairSlot: (slot: number, name: string) => __TAURI_INVOKE<OmUsbPairResult>("om_usb_pair_slot", { slot, name }),
 	omUsbClearSlot: (slot: number) => __TAURI_INVOKE<null>("om_usb_clear_slot", { slot }),

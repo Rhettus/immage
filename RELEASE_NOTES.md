@@ -37,6 +37,8 @@ Improvements
   tether mode on the camera; the Tethering guide covers the one-line setup for
   systems that need it. Support bundles also include camera logs to help
   troubleshoot settings issues.
+- **Windows USB tethering (experimental):** Select **USB** for the OM-1 Mark II
+  on Windows 11 with WinUSB. Camera hardware validation is pending.
 - **Tethering live view overlays and framing:** Turn on composition grids with
   edge rulers (thirds, golden ratio, 4 x 4, diagonals or a center cross),
   rotate live view in quarter turns or flip it, and overlay a library photo

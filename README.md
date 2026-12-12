@@ -100,7 +100,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
-- [Experimental tethering](app/docs/tethering.md) with OM live view, autofocus, High Res RAW capture and film-scanning reference frames. On macOS and Linux, other USB cameras can use the live view, focus, settings and remote capture controls their camera supports.
+- [Experimental tethering](app/docs/tethering.md) with OM live view, autofocus, High Res RAW capture and film-scanning reference frames. The OM-1 Mark II also has an unvalidated Windows 11 USB prototype that requires WinUSB. On macOS and Linux, other USB cameras can use the live view, focus, settings and remote capture controls their camera supports.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Design system](design-system/index.html): offline component examples and theme previews.

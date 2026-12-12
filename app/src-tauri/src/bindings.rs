@@ -75,6 +75,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::om_capture::load_om_pairing,
         crate::om_capture::save_om_pairing,
         crate::om_capture::usb_pair::om_usb_pairing_supported,
+        crate::om_capture::om_usb_tethering_supported,
         crate::om_capture::usb_pair::om_usb_read_slots,
         crate::om_capture::usb_pair::om_usb_pair_slot,
         crate::om_capture::usb_pair::om_usb_clear_slot,

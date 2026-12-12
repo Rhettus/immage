@@ -39,6 +39,12 @@ impl ConnectionTarget {
     }
 }
 
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn om_usb_tethering_supported() -> bool {
+    cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows"))
+}
+
 pub(super) fn parse_connection(connection: OmConnection) -> Result<ConnectionTarget, &'static str> {
     match connection {
         OmConnection::Wifi { address, name, guid } => {
@@ -46,7 +52,7 @@ pub(super) fn parse_connection(connection: OmConnection) -> Result<ConnectionTar
             Ok(ConnectionTarget::Wifi { address, name, guid })
         }
         OmConnection::Usb => {
-            if cfg!(any(target_os = "macos", target_os = "linux")) {
+            if om_usb_tethering_supported() {
                 Ok(ConnectionTarget::Usb)
             } else {
                 Err("unsupported")
@@ -851,22 +857,22 @@ static CAMERA_CLOSING: AtomicBool = AtomicBool::new(false);
 static RELEASE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static OWNER_EPOCH: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(super) fn is_closing() -> bool {
     CAMERA_CLOSING.load(Ordering::Acquire)
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(super) fn release_epoch() -> u64 {
     RELEASE_EPOCH.load(Ordering::SeqCst)
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(super) fn owner_epoch() -> u64 {
     OWNER_EPOCH.load(Ordering::Acquire)
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(super) fn bump_release_epoch() -> u64 {
     RELEASE_EPOCH.fetch_add(1, Ordering::SeqCst) + 1
 }

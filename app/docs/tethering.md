@@ -10,8 +10,11 @@ the camera icon to open the **Tethering** panel. Turning the preference off
 hides the tool, turns off capture watch, and ends live view.
 
 The OM SYSTEM OM-1 Mark II supports direct capture and live view over Wi-Fi
-on all platforms and over USB on macOS and Linux. Those two platforms also
-offer experimental USB still capture and camera settings for other brands.
+on all platforms and over USB on macOS and Linux. Experimental direct USB
+tethering is also available on Windows 11 for the OM-1 Mark II when its
+tether-mode USB interface uses the WinUSB driver. This Windows prototype has
+not yet been validated with camera hardware. USB pairing for Wi-Fi and
+**Other USB cameras** remain available on macOS and Linux only.
 
 ## Other USB cameras on macOS and Linux
 
@@ -112,6 +115,13 @@ Two things can get in the way:
   selected, Immage keeps the camera claimed across setting reads, setting
   changes, live view, and captures; it releases the camera when you close the
   panel, turn tethering off, switch to **Wi-Fi**, or quit Immage.
+
+### Windows USB tethering (experimental)
+
+With WinUSB already bound to the camera's tether-mode interface, select
+**PC Remote (RAW/Control)** on the camera and **USB** in **Preferences →
+Tethering**. Hardware validation on Windows 11 is pending. Changing the
+camera's driver binding can affect other software that uses the camera.
 
 ### Wi-Fi pairing
 

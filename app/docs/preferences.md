@@ -765,7 +765,9 @@ The **OM SYSTEM** card configures the connection and Wi-Fi pairing for the OM-1
 Mark II:
 
 - **Connection:** Choose **Wi-Fi** (supported on all platforms) or **USB**
-  (supported on macOS and Linux). With **USB** selected, connect the
+  (supported on macOS and Linux, with an experimental Windows 11 prototype
+  for the OM-1 Mark II that requires WinUSB). Hardware validation on Windows
+  is pending. With **USB** selected, connect the
   camera over USB with **USB Mode** set to **PC Remote** (**PC Remote
   (RAW/Control)** / Tether); no Wi-Fi pairing is needed.
 - **Pair over USB (macOS and Linux):** When setting up Wi-Fi, connect the camera over USB

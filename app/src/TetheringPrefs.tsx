@@ -6,6 +6,7 @@ import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 
 const emptyPairing = { address: "", name: "", guid: "" };
 const utf8 = new TextEncoder();
+const isWindows = navigator.userAgent.includes("Windows");
 
 function usbErrorKey(error: unknown): string {
   const code = error instanceof Error ? error.message : String(error);
@@ -80,7 +81,8 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
   const [draft, setDraft] = useState(camera.pairing ?? emptyPairing);
   useEffect(camera.requestLoad, [camera.requestLoad]);
   useEffect(() => { setDraft(camera.pairing ?? emptyPairing); }, [camera.pairing]);
-  const [usbSupported, setUsbSupported] = useState<boolean | null>(null);
+  const [usbTetheringSupported, setUsbTetheringSupported] = useState<boolean | null>(null);
+  const [usbPairingSupported, setUsbPairingSupported] = useState<boolean | null>(null);
   const [usbCamera, setUsbCamera] = useState<OmUsbCamera | null>(null);
   const [usbName, setUsbName] = useState("Immage");
   const [usbBusy, setUsbBusy] = useState<"scan" | "pair" | "clear" | null>(null);
@@ -89,9 +91,12 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
 
   useEffect(() => {
     let active = true;
+    void commands.omUsbTetheringSupported()
+      .then(supported => { if (active) setUsbTetheringSupported(supported); })
+      .catch(() => { if (active) setUsbTetheringSupported(false); });
     void commands.omUsbPairingSupported()
-      .then(supported => { if (active) setUsbSupported(supported); })
-      .catch(() => { if (active) setUsbSupported(false); });
+      .then(supported => { if (active) setUsbPairingSupported(supported); })
+      .catch(() => { if (active) setUsbPairingSupported(false); });
     return () => { active = false; };
   }, []);
 
@@ -158,6 +163,9 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
   const value = { address: draft.address.trim(), name: draft.name, guid: draft.guid.trim() };
   const valid = !!value.address && !!value.name && /^[a-f\d]{32}$/i.test(value.guid);
   const disabled = !camera.ready || camera.busy;
+  const usbTetherHint = usbTetheringSupported === false
+    ? "prefs.tethering.usbTetherUnsupportedHint"
+    : isWindows ? "prefs.tethering.usbTetherWindowsHint" : "prefs.tethering.usbTetherHint";
 
   return <>
     <PrefCard title={t("prefs.tab.tethering")}>
@@ -169,9 +177,7 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
       <PrefRow
         id="OM connection"
         label={t("prefs.tethering.connection")}
-        hint={t(transport === "usb"
-          ? (usbSupported === false ? "prefs.tethering.usbTetherUnsupportedHint" : "prefs.tethering.usbTetherHint")
-          : "prefs.tethering.wifiTetherHint")}
+        hint={t(transport === "usb" ? usbTetherHint : "prefs.tethering.wifiTetherHint")}
       >
         <select
           className="field"
@@ -181,16 +187,16 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
           onChange={event => onTransport(event.target.value === "usb" ? "usb" : "wifi")}
         >
           <option value="wifi">{t("prefs.tethering.connectionWifi")}</option>
-          <option value="usb" disabled={usbSupported === false}>{t("prefs.tethering.connectionUsb")}</option>
+          <option value="usb" disabled={usbTetheringSupported !== true}>{t("prefs.tethering.connectionUsb")}</option>
         </select>
       </PrefRow>
       {transport === "wifi" && <>
-      {usbSupported === false && (
+      {usbPairingSupported === false && (
         <PrefRow label={t("prefs.tethering.usbPair")} hint={t("prefs.tethering.usbUnsupportedHint")}>
           {null}
         </PrefRow>
       )}
-      {usbSupported === true && <>
+      {usbPairingSupported === true && <>
         <PrefRow label={t("prefs.tethering.usbPair")} hint={t("prefs.tethering.usbPairHint")}>
           <button type="button" className="btn" disabled={!!usbBusy} onClick={() => void scanUsb()}>
             {usbBusy === "scan" ? t("prefs.tethering.usbScanning") : t("prefs.tethering.usbScan")}
