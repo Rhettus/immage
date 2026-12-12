@@ -105,7 +105,15 @@ static void _sf_follow_pack(void)
   session_changed(DT_DEV_PIPE_SYNCH);
 }
 
-// the installed spektrafilm data pack, the one a new edit renders with, and
+void film_spektra_stamp(dt_iop_module_t *mod)
+{
+  if(strcmp(mod->op, "spektrafilm") || !mod->so->module) return;
+  void (*stamp)(dt_iop_module_t *) = NULL;
+  if(g_module_symbol(mod->so->module, "immage_spektra_stamp", (gpointer *)&stamp))
+    stamp(mod);
+}
+
+// the installed spektrafilm data pack that renders the current edit, and
 // its films and papers, read as the module reads them (spektrafilm.c,
 // _scan_profiles()): { pack: { dir, lut_id, lut_hash, hand_installed } or
 // null, stocks: [{ hash, stock, name, printing, positive, bw,
@@ -115,7 +123,16 @@ void film_spektra_stocks(JsonBuilder *b)
   _sf_follow_pack();
   char dir[1024];
   gboolean exact = FALSE;
-  const gboolean found = sf_fetch_resolve_pack_dir(0, dir, sizeof dir, &exact);
+  dt_iop_module_t *mod = _s.open ? dt_iop_get_module_by_op_priority(_s.dev.iop, "spektrafilm", 0) : NULL;
+  gboolean (*edit_pack)(dt_iop_module_t *, char *, size_t) = NULL;
+  const gboolean have_resolver = mod && mod->so->module
+    && g_module_symbol(mod->so->module, "immage_spektra_edit_pack", (gpointer *)&edit_pack);
+  const gboolean found = have_resolver ? edit_pack(mod, dir, sizeof dir)
+    : sf_fetch_resolve_pack_dir(0, dir, sizeof dir, &exact);
+  gboolean (*presets_published)(void) = NULL;
+  if(mod && mod->so->module
+     && g_module_symbol(mod->so->module, "immage_spektra_presets_published", (gpointer *)&presets_published))
+    engine_add_bool(b, "shipped_presets", presets_published());
   json_builder_set_member_name(b, "pack");
   GList *list = NULL;
   if(!found)
@@ -200,14 +217,27 @@ void film_spektra_stocks(JsonBuilder *b)
   g_list_free_full(list, g_free);
 }
 
-// the data pack's download, on spektra_fetch.c's own thread: `action`
-// "start" (the repository's default pack), "cancel" or "status". replies
-// { state: idle, running, done or failed, message, progress (0..1, or -1
-// when unknown), started (for start) }. none of them waits for the network
+// Upstream keeps the last checked pack in memory after installing it.
+static uint32_t _sf_available_update(void)
+{
+  const uint32_t available = sf_fetch_available_pack();
+  char installed[1024];
+  return available && !sf_fetch_pack_dir_for_pack_hash(available, installed, sizeof installed)
+    ? available : 0;
+}
+
+// Drive upstream's asynchronous check or download and report its status.
 gboolean film_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *action = json_object_get_string_member_with_default(req, "action", "status");
-  if(!g_strcmp0(action, "start"))
+  if(!g_strcmp0(action, "check"))
+    engine_add_bool(b, "started", sf_fetch_check_start());
+  else if(!g_strcmp0(action, "update"))
+  {
+    const uint32_t available = _sf_available_update();
+    engine_add_bool(b, "started", available && sf_fetch_start(0u, available));
+  }
+  else if(!g_strcmp0(action, "start"))
   {
     json_builder_set_member_name(b, "started");
     json_builder_add_boolean_value(b, sf_fetch_start(0u, 0u));
@@ -227,6 +257,12 @@ gboolean film_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err)
   engine_add_string(b, "message", msg);
   json_builder_set_member_name(b, "progress");
   json_builder_add_double_value(b, progress);
+  if(state != SF_FETCH_RUNNING && _sf_available_update())
+  {
+    char version[32];
+    sf_fetch_available_version(version, sizeof version);
+    engine_add_string(b, "available_version", version);
+  }
   if(state == SF_FETCH_DONE) _sf_follow_pack();
   return TRUE;
 }

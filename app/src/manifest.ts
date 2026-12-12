@@ -13,7 +13,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import { Contrast, Sun } from "lucide-react";
-import { localIlluminant, readLocalIlluminant, readWB, writeWB, ILLUMINANT_CUSTOM, TEMP_MAX, TEMP_MIN } from "./wb";
+import { localIlluminant, readLocalIlluminant, readWB, writeWB, ILLUMINANT_CUSTOM, TEMP_MAX, TEMP_MIN, NEGATIVE_WB_RANGE } from "./wb";
 import { channelPointsFromLinear, channelPointsToLinear, fromParams as readCurve, isIdentity, MAX_NODES,
          nodeFields, paramsToPoints, pointsToParams, toParams as writeCurve, type Parametric,
          type Point } from "./tonecurve";
@@ -22,7 +22,7 @@ import { CZ_CATMULL_ROM, CZ_HUE, CZ_MAX_NODES, czDefaultPoints, czMinNodes, type
 import { fromNodes, toNodes } from "./colorequal";
 import { cbHueTrack, displayHue } from "./colorgrading";
 import { FILM_BW, FILM_COLOR, NEG_RANGES } from "./negadoctor";
-import { DIFFUSION_FILTERS, SF_FIELDS, sfId } from "./spektrafilm";
+import { DIFFUSION_FILTERS, filmPackValues, SF_FIELDS, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import { PLACE_BOOST, PLACE_FIELDS, PLACE_FIRST, PLACE_MAX, PLACEMENT_OP, ROMAN, ZONE_GRAY,
          placeIds } from "./zones";
 
@@ -99,6 +99,9 @@ export type ModuleMap = {
   // the maps ahead of this one
   read: (p: Params, defaults: Params, ctx: ImageContext, v?: Values) => Values;
   write: (v: Values, defaults: Params, ctx: ImageContext) => Params;
+  // a switch control (a conversion's flag) that turns this module on or
+  // off: the module is written again when it changes
+  gate?: string;
   // overrides "on while moved", for a switch such as Enable Profile Corrections
   enabled?: (v: Values) => boolean;
   // one of a tool's modules (MODULE_CHOICES): on only while the photo's
@@ -1651,6 +1654,55 @@ export const modules: ModuleMap[] = [
     }),
     enabled: (v) => v.neg_on === 1,
   },
+  // the Negative panel's white balance (Adjust): a second color calibration
+  // placed after negadoctor, so it adapts the positive, as a mask's does
+  // (localMaps). the one ahead of negadoctor is off on a converted negative
+  // (NEG_OFF). on only while the photo is converted; turning the conversion
+  // off keeps the settings, switched off (`gate`, Session.conversionChanged)
+  {
+    op: "channelmixerrgb#negative", keepOn: false, after: "negadoctor", gate: "neg_on",
+    controls: ["neg_temp", "neg_tint"],
+    fields: ["illuminant", "x", "y"],
+    read: (p) => {
+      if (p.illuminant !== ILLUMINANT_CUSTOM) return { neg_temp: 0, neg_tint: 0 };
+      const wb = readLocalIlluminant(p.x, p.y);
+      return { neg_temp: wb.temp, neg_tint: wb.tint };
+    },
+    write: (v) => {
+      const [x, y] = localIlluminant(v.neg_temp, v.neg_tint);
+      return { illuminant: ILLUMINANT_CUSTOM, x, y };
+    },
+    enabled: (v) => v.neg_on === 1 && (v.neg_temp !== 0 || v.neg_tint !== 0),
+  },
+  // the Negative panel's Dehaze (Adjust): a haze removal instance after the
+  // white balance's, so it estimates the haze on the balanced print. the one
+  // ahead of negadoctor would work on the film (NEG_OFF). on only while the
+  // photo is converted; turning the conversion off keeps the setting,
+  // switched off (`gate`). `after` lists the white balance first, so the
+  // order is the same whichever instance the photo gets first
+  {
+    op: "hazeremoval#negative", keepOn: false, after: "channelmixerrgb#negative,negadoctor", gate: "neg_on",
+    controls: ["neg_dehaze"],
+    fields: ["strength"],
+    read: (p) => ({ neg_dehaze: p.strength / 0.01 }),
+    write: (v): Params => ({ strength: v.neg_dehaze * 0.01 }),
+    enabled: (v) => v.neg_on === 1 && v.neg_dehaze !== 0,
+  },
+  // the Negative panel's Whites (Adjust): highlights brilliance at the mask's
+  // scale on a color balance rgb instance of its own, after the white
+  // balance's, as a converted negative has no tone mapper for Basic's Whites.
+  // the instance is separate so Basic's Whites keeps its own module and
+  // setting. on only while the photo is converted; turning the conversion
+  // off keeps the setting, switched off (`gate`)
+  {
+    op: "colorbalancergb#negative", keepOn: false, after: "hazeremoval#negative,channelmixerrgb#negative,negadoctor",
+    gate: "neg_on",
+    controls: ["neg_whites"],
+    fields: ["brilliance_highlights"],
+    read: (p) => ({ neg_whites: p.brilliance_highlights / LOCAL_WHITES_BRILLIANCE }),
+    write: (v): Params => ({ brilliance_highlights: v.neg_whites * LOCAL_WHITES_BRILLIANCE }),
+    enabled: (v) => v.neg_on === 1 && v.neg_whites !== 0,
+  },
   // the Film Simulation panel's spektrafilm (FilmPanel.tsx, spektrafilm.ts),
   // each control one param; a simulated photo has the modules of SF_OFF off
   {
@@ -1660,6 +1712,14 @@ export const modules: ModuleMap[] = [
     read: (p) => ({ sf_on: 1, ...Object.fromEntries(SF_FIELDS.map((x) => [sfId(x.field), p[x.field]])) }),
     write: (v) => Object.fromEntries(SF_FIELDS.map((x) => [x.field, v[sfId(x.field)]])),
     enabled: (v) => v.sf_on === 1,
+  },
+  // Read the pack identity even when Film Simulation is off.
+  {
+    op: "spektrafilm", keepOn: false, gate: "sf_on",
+    controls: SF_PACK_FIELDS.map(sfId), fields: [...SF_PACK_FIELDS],
+    read: filmPackValues,
+    write: (v) => Object.fromEntries(SF_PACK_FIELDS.map((field) => [field, v[sfId(field)]])),
+    enabled: () => false,
   },
   transformMap,
   flipMap,
@@ -1680,7 +1740,11 @@ export const NEG_OFF = new Set(["channelmixerrgb", "exposure", "exposure#compens
 export const NEG_OFF_UNMAPPED = new Set(["filmicrgb", "basecurve"]);
 // Basic's sliders on those modules, greyed on a negative; Contrast,
 // Saturation, Highlights and Shadows move to modules after it (NEG_CHOICES)
-export const NEG_GREYED = new Set(["temp", "tint", "exposure", "blacks", "whites", "dehaze", "profile"]);
+export const NEG_GREYED = new Set(["exposure", "blacks", "profile"]);
+// Basic's Temp, Tint, Whites and Dehaze edit the negative's own controls while the photo is
+// converted (the Negative panel's Adjust step): same labels, the negative control's range and format
+export const NEG_ROUTED: Record<string, string> = { temp: "neg_temp", tint: "neg_tint", whites: "neg_whites",
+                                                    dehaze: "neg_dehaze" };
 
 // a film simulation turns off the tone mappers, whose part spektrafilm's
 // print and scan take; exposure and color calibration stay, as the film
@@ -2134,6 +2198,13 @@ export const panels: Panel[] = [
         { id: "neg_gloss", label: "Highlight Roll-off", min: NEG_RANGES.gloss[0], max: NEG_RANGES.gloss[1], step: 0.0001,
           format: (v) => `${(v * 100).toFixed(0)}%`,
           note: "where the brightest tones start to compress: lower is gentler (darktable: paper gloss)" },
+        // the white balance of the print, a color calibration after negadoctor
+        { ...lr("neg_temp", "Temp", { min: -NEGATIVE_WB_RANGE, max: NEGATIVE_WB_RANGE }), track: "linear-gradient(90deg, #4f7fd6, #e8e3d0, #e0a640)" },
+        { ...lr("neg_tint", "Tint", { min: -NEGATIVE_WB_RANGE, max: NEGATIVE_WB_RANGE }), track: "linear-gradient(90deg, #4caf50, #e8e3d0, #d05fd0)" },
+        // Basic's Whites on a converted negative has no tone mapper to drive
+        lr("neg_whites", "Whites"),
+        // Basic's Dehaze on a converted negative: the one before negadoctor works on the film
+        lr("neg_dehaze", "Dehaze"),
       ],
     }],
   },
@@ -2157,6 +2228,9 @@ export const panels: Panel[] = [
           : { id: sfId(x.field), label: x.label, min: x.min, max: x.max, step: x.step, note: x.note,
               readsPast: x.soft || x.field.endsWith("_hash"),
               format: (x.signed ? signed : plain)(x.digits, x.unit ?? "") }),
+        ...SF_PACK_FIELDS.map((field): Control => ({
+          id: sfId(field), label: field, min: 0, max: 0xffffffff, step: 1, neutral: 0, format: plain(0),
+        })),
       ],
     }],
   },
@@ -2179,11 +2253,38 @@ export const allControls = panels.flatMap((p) => p.sections.flatMap((s) => s.con
 export const controlById = new Map(allControls.map((c) => [c.id, c]));
 export const mapOf = new Map(modules.flatMap((m) => m.controls.map((id) => [id, m] as const)));
 
+// converting resets Basic's Whites: it runs after the conversion (color balance
+// rgb brilliance), so a value set earlier would keep applying unseen, stacked on
+// the negative's own Whites. The share (whites_brilliance) has no effect at 0
+export const NEG_CONVERT_RESETS: [string, number][] = [["whites", 0]];
+
+// A photo that ends up converted takes Basic's Temp, Tint, Whites and Dehaze as
+// the negative's own: Kelvin Temp and Tint mean nothing there and are dropped,
+// Whites and Dehaze move to neg_whites and neg_dehaze unless the clip carries them. Converting by paste also resets
+// the base Whites, which would stack unseen on the negative's (NEG_CONVERT_RESETS).
+export function routeForNegative(values: Values, wasConverted: boolean): Values {
+  const converted = (values.neg_on ?? (wasConverted ? 1 : 0)) === 1;
+  if (!converted) return values;
+  const out = { ...values };
+  if ("whites" in out && !("neg_whites" in out)) out.neg_whites = out.whites;
+  if ("dehaze" in out && !("neg_dehaze" in out)) out.neg_dehaze = out.dehaze;
+  delete out.temp; delete out.tint; delete out.whites; delete out.whites_brilliance; delete out.dehaze;
+  if (!wasConverted) for (const [id, v] of NEG_CONVERT_RESETS) out[id] = v;
+  return out;
+}
+
+// the control a Basic row shows and edits: the negative's own while converted
+export const routedControl = (c: Control, values: Values): Control => {
+  const id = values.neg_on === 1 ? NEG_ROUTED[c.id] : undefined;
+  const r = id ? controlById.get(id) : undefined;
+  return r ? { ...r, label: c.label } : c;
+};
+
 // whether a control can be edited for this photo: a converted negative or a
 // film simulation owns some, the session maps others, rawOnly ones need a raw
 export const controlUsable = (c: Control, values: Values, raw: boolean | undefined) =>
   !((values.neg_on === 1 && NEG_GREYED.has(c.id)) || (values.sf_on === 1 && SF_GREYED.has(c.id)))
-  && mapOf.has(c.id) && !(c.rawOnly && !raw);
+  && mapOf.has(routedControl(c, values).id) && !(routedControl(c, values).rawOnly && !raw);
 export const mapsFor = (op: string) => modules.filter((m) => m.op === op);
 // every map a control drives: most drive one, the tone mapper's two
 export const mapsWith = (id: string) => modules.filter((m) => m.controls.includes(id));

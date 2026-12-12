@@ -1071,6 +1071,23 @@ static gboolean _cmd_spots_fill(JsonObject *req, JsonBuilder *b, char **err)
   return masks_fill_set(req, b, err);
 }
 
+static gboolean _cmd_hsl_custom(JsonObject *req, JsonBuilder *b, char **err)
+{
+  const gboolean has_colors = json_object_has_member(req, "colors") && !json_object_get_null_member(req, "colors");
+  const gboolean has_bw = json_object_has_member(req, "bwMode") && !json_object_get_null_member(req, "bwMode");
+  const gboolean writing = has_colors || has_bw;
+  if(writing)
+  {
+    if(!masks_hsl_custom_set(req, b, err)) return FALSE;
+    _s.unsaved = TRUE;
+    return TRUE;
+  }
+  const char *mask = json_object_has_member(req, "mask") && !json_object_get_null_member(req, "mask")
+    ? json_object_get_string_member(req, "mask") : NULL;
+  json_builder_set_member_name(b, "colors");
+  return masks_hsl_custom_json(mask, b, err);
+}
+
 static gboolean _cmd_spot_source(JsonObject *req, JsonBuilder *b, char **err)
 {
   JsonObject *spot = json_object_has_member(req, "spot") ? json_object_get_object_member(req, "spot") : NULL;
@@ -1093,15 +1110,21 @@ static gboolean _cmd_masks(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_sample(JsonObject *req, JsonBuilder *b, char **err)
 {
-  masks_retouch_layer(json_object_get_int_member_with_default(req, "layer", 0));
+  const int layer = json_object_get_int_member_with_default(req, "layer", 0);
+  const char *mask = json_object_has_member(req, "mask") && !json_object_get_null_member(req, "mask")
+    ? json_object_get_string_member(req, "mask") : NULL;
+  const char *st = json_object_get_string_member_with_default(req, "stage", NULL);
+  masks_retouch_layer(layer);
+  masks_hsl_stage(mask, layer);
   if(!masks_sample(json_object_get_double_member_with_default(req, "x", 0.5),
               json_object_get_double_member_with_default(req, "y", 0.5),
               json_object_has_member(req, "box") && !json_object_get_null_member(req, "box")
                 ? json_object_get_array_member(req, "box") : NULL,
-              !g_strcmp0(json_object_get_string_member_with_default(req, "stage", NULL), "negadoctor") ? _STAGE_NEGADOCTOR
-                : !g_strcmp0(json_object_get_string_member_with_default(req, "stage", NULL), "temperature") ? _STAGE_TEMPERATURE
-                : !g_strcmp0(json_object_get_string_member_with_default(req, "stage", NULL), "retouch") ? _STAGE_RETOUCH
-                : !g_strcmp0(json_object_get_string_member_with_default(req, "stage", NULL), "retouch_in") ? _STAGE_RETOUCH_IN
+              !g_strcmp0(st, "negadoctor") ? _STAGE_NEGADOCTOR
+                : !g_strcmp0(st, "temperature") ? _STAGE_TEMPERATURE
+                : !g_strcmp0(st, "retouch") ? _STAGE_RETOUCH
+                : !g_strcmp0(st, "retouch_in") ? _STAGE_RETOUCH_IN
+                : !g_strcmp0(st, "hsl_in") ? _STAGE_HSL_IN
                 : _STAGE_ANCHOR,
               b, err))
     return FALSE;
@@ -1217,10 +1240,16 @@ static gboolean _cmd_range_map(JsonObject *req, JsonBuilder *b, char **err)
   const char *dest = json_object_get_string_member_with_default(req, "out", NULL);
   const int w = json_object_get_int_member_with_default(req, "width", 320);
   const int h = json_object_get_int_member_with_default(req, "height", 213);
-  const _stage_t stage = json_object_get_boolean_member_with_default(req, "retouchInput", FALSE)
-    ? _STAGE_RETOUCH_IN : _STAGE_ANCHOR;
-  masks_retouch_layer(json_object_get_int_member_with_default(req, "layer", 0));
-  if(!dest || !masks_range_map(ranges, w, h, stage, dest, err)) return FALSE;
+  const int layer = json_object_get_int_member_with_default(req, "layer", 0);
+  const char *mask = json_object_has_member(req, "mask") && !json_object_get_null_member(req, "mask")
+    ? json_object_get_string_member(req, "mask") : NULL;
+  const char *st = json_object_get_string_member_with_default(req, "stage", NULL);
+  const _stage_t stage = !g_strcmp0(st, "hsl_in") ? _STAGE_HSL_IN
+    : (!g_strcmp0(st, "retouch_in") || json_object_get_boolean_member_with_default(req, "retouchInput", FALSE))
+      ? _STAGE_RETOUCH_IN : _STAGE_ANCHOR;
+  masks_retouch_layer(layer);
+  masks_hsl_stage(mask, layer);
+  if(!dest || !masks_range_map(ranges, w, h, stage, mask, dest, err)) return FALSE;
   json_builder_set_member_name(b, "width");
   json_builder_add_int_value(b, w);
   json_builder_set_member_name(b, "height");
@@ -1444,6 +1473,7 @@ static const eng_cmd_t _commands[] =
   { "spots", _cmd_spots, _CMD_NEEDS_OPEN | _CMD_EDITS },
   { "spots_enable", _cmd_spots_enable, _CMD_NEEDS_OPEN | _CMD_EDITS },
   { "spots_fill", _cmd_spots_fill, _CMD_NEEDS_OPEN | _CMD_EDITS },
+  { "hsl_custom", _cmd_hsl_custom, _CMD_NEEDS_OPEN },
   { "spot_source", _cmd_spot_source, _CMD_NEEDS_OPEN },
   { "masks", _cmd_masks, _CMD_NEEDS_OPEN },
   { "sample", _cmd_sample, _CMD_NEEDS_OPEN },
@@ -1852,6 +1882,11 @@ int main(int argc, char **argv)
   // thumbnail cache on disk, keyed by id, would show another run's images
   dt_conf_set_bool("cache_disk_backend", FALSE);
   dt_conf_set_bool("cache_disk_backend_full", FALSE);
+  // darktable's cache_color_managed defaults to TRUE, which renders mipmap
+  // thumbnails in Adobe RGB (mipmap_cache.c, dt_mipmap_cache_get_colorspace).
+  // Immage displays and caches thumbnails as sRGB, so keep the thumbnail pipe
+  // on DT_COLORSPACE_DISPLAY, which in this headless engine is sRGB.
+  dt_conf_set_bool("cache_color_managed", FALSE);
   // Lightroom imports unrated; darktable's default gives every image a star
   dt_conf_set_int("ui_last/import_initial_rating", 0);
   // imports run with sidecar writing muted, and darktable then imports a

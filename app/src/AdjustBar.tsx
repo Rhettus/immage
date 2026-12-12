@@ -3,14 +3,15 @@
 import { ADJUST_KEYS, adjustLetter, trackFraction } from "./adjustMode";
 import { fieldText } from "./fieldText";
 import { t } from "./i18n";
-import { controlById } from "./manifest";
+import { controlById, routedControl, type Values } from "./manifest";
 
 // the bar at the bottom edge of the photo while adjust mode is on: the picked
 // slider's label, value and a read-only track, or the letter map when none is
-export function AdjustBar({ id, value, typed, usable }: {
-  id: string | null; value: number; typed: string | null; usable: boolean;
+export function AdjustBar({ id, value, typed, usable, values }: {
+  id: string | null; value: number; typed: string | null; usable: boolean; values: Values;
 }) {
-  const c = id ? controlById.get(id) : undefined;
+  const c0 = id ? controlById.get(id) : undefined;
+  const c = c0 && routedControl(c0, values);
   return (
     <div className="adjust-bar" role="status" aria-label={t("app.adjustMode.bar")}>
       {c ? <>

@@ -51,9 +51,11 @@ import, the destination joins Immage's folder list and the new photos
 open. Its source is cloned into `immporter/` (ignored by this
 repository's git); `app/immporter.rev` pins the commit Immage builds
 against. `app/scripts/fetch_immporter.sh` checks out that commit and applies
-[`patches/immporter-scan.patch`](../../../patches/immporter-scan.patch).
-When bumping the pin, rebase the patch or remove it and its build step once
-the changes ship upstream.
+[`patches/immporter-scan.patch`](../../../patches/immporter-scan.patch)
+followed by
+[`patches/immporter-workflow.patch`](../../../patches/immporter-workflow.patch).
+When bumping the pin, rebase the patches or remove those whose changes
+have shipped upstream.
 Immage uses only Immporter's plugin and its `embed`, `api` and
 `immich-form` modules, so check those for changes when updating the pin.
 The importer's grid, selection and source tree come with it unchanged; the

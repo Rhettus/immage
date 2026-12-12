@@ -20,6 +20,7 @@
 // the library: folders, import, thumbnails, prefetch, metadata, keywords, capture times, copies and sidecars
 
 #include "engine.h"
+#include "common/colorspaces.h"
 #include "common/exif.h"
 #include "develop/imageop_math.h"
 #include "imageio/imageio_jpeg.h"
@@ -689,9 +690,11 @@ void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean f
   dt_image_full_path(imgid, path, sizeof(path), &from_cache);
   engine_add_string(b, "path", path);
   engine_add_string(b, "filename", img->filename);
-  // the reject flag sits beside the stars in the same field (image.h)
+  // the reject flag sits beside the stars in the same field (image.h) and
+  // keeps them: a rejected photo reports the stars it will have again when
+  // un-rejected, and callers that mean "no stars" check `rejected` first
   json_builder_set_member_name(b, "rating");
-  json_builder_add_int_value(b, img->flags & DT_IMAGE_REJECTED ? 0 : (img->flags & 0x7));
+  json_builder_add_int_value(b, img->flags & DT_VIEW_RATINGS_MASK);
   json_builder_set_member_name(b, "rejected");
   json_builder_add_boolean_value(b, (img->flags & DT_IMAGE_REJECTED) != 0);
   json_builder_set_member_name(b, "width");
@@ -1986,6 +1989,33 @@ static gboolean _source_preview(const dt_imgid_t imgid, const int size, const gb
   return TRUE;
 }
 
+// Convert a non-sRGB thumbnail (such as an embedded Adobe RGB preview) into
+// sRGB in place; the webview and disk thumbnail cache expect sRGB bytes.
+static gboolean _thumb_to_srgb(uint8_t *rgba, const int width, const int height,
+                               const dt_colorspaces_color_profile_type_t color_space)
+{
+  dt_colorspaces_t *cp = darktable.color_profiles;
+  if(!cp) return FALSE;
+  pthread_rwlock_rdlock(&cp->xprofile_lock);
+  const dt_colorspaces_color_profile_t *in
+    = dt_colorspaces_get_profile(color_space, "", DT_PROFILE_DIRECTION_ANY);
+  const dt_colorspaces_color_profile_t *srgb
+    = dt_colorspaces_get_profile(DT_COLORSPACE_SRGB, "", DT_PROFILE_DIRECTION_ANY);
+  cmsHTRANSFORM xform = in && srgb
+    ? cmsCreateTransform(in->profile, TYPE_RGBA_8, srgb->profile, TYPE_RGBA_8,
+                         INTENT_PERCEPTUAL, cmsFLAGS_BLACKPOINTCOMPENSATION)
+    : NULL;
+  pthread_rwlock_unlock(&cp->xprofile_lock);
+  if(!xform) return FALSE;
+  for(int y = 0; y < height; y++)
+  {
+    uint8_t *row = rgba + (size_t)4 * width * y;
+    cmsDoTransform(xform, row, row, width);
+  }
+  cmsDeleteTransform(xform);
+  return TRUE;
+}
+
 // The thumbnail buffer is 8-bit RGBA; report its color space.
 gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean proof,
                        const gboolean prefer_source, const gboolean camera_preview, const char *out,
@@ -2058,20 +2088,26 @@ gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean pr
     preview = oriented;
   }
   const uint8_t *pixels = cached ? buf.buf : preview;
-  // the print sheet's cells, shown as the soft proof does: a copy, as the
-  // cache's buffer is shared; sRGB once proofed
+  // soft proofing and non-sRGB embedded thumbnails (e.g. Adobe RGB) need a
+  // writable copy, as the mipmap cache's buffer is shared; output is sRGB
+  const gboolean needs_srgb = !proof
+    && color_space != DT_COLORSPACE_SRGB
+    && color_space != DT_COLORSPACE_DISPLAY
+    && color_space != DT_COLORSPACE_NONE;
   const size_t bytes = (size_t)4 * width * height;
-  uint8_t *copy = proof ? g_try_malloc(bytes) : NULL;
+  uint8_t *copy = (proof || needs_srgb) ? g_try_malloc(bytes) : NULL;
   if(copy) memcpy(copy, pixels, bytes);
-  const gboolean proofed = copy && print_proof_pixels(copy, width, height, color_space);
-  const gboolean ok = engine_transient_write(out, proofed ? copy : pixels, bytes, NULL, 0);
+  const gboolean converted = copy
+    && (proof ? print_proof_pixels(copy, width, height, color_space)
+              : _thumb_to_srgb(copy, width, height, color_space));
+  const gboolean ok = engine_transient_write(out, converted ? copy : pixels, bytes, NULL, 0);
   g_free(copy);
   json_builder_set_member_name(b, "width");
   json_builder_add_int_value(b, width);
   json_builder_set_member_name(b, "height");
   json_builder_add_int_value(b, height);
   json_builder_set_member_name(b, "color_space");
-  json_builder_add_int_value(b, proofed ? DT_COLORSPACE_SRGB : color_space);
+  json_builder_add_int_value(b, converted ? DT_COLORSPACE_SRGB : color_space);
   if(cached) dt_mipmap_cache_release(&buf);
   dt_free_align(preview);
   if(!ok) *err = g_strdup_printf("could not write '%s'", out);
@@ -2295,9 +2331,21 @@ gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
     dt_ratings_apply_on_image(imgid, DT_VIEW_REJECT, FALSE, FALSE, FALSE);
   else if(json_object_has_member(req, "rating") || json_object_has_member(req, "rejected"))
   {
-    const int r = json_object_has_member(req, "rating")
-      ? CLAMP(json_object_get_int_member(req, "rating"), 0, 5) : dt_ratings_get(imgid);
-    dt_ratings_apply_on_image(imgid, r == DT_VIEW_REJECT ? 0 : r, FALSE, FALSE, FALSE);
+    int r = 0;
+    if(json_object_has_member(req, "rating"))
+      r = CLAMP(json_object_get_int_member(req, "rating"), 0, 5);
+    else
+    {
+      // un-reject alone: dt_ratings_get() answers "rejected" for a rejected
+      // photo, which would write 0 stars; keep the ones the flag sits beside
+      dt_image_t *img = dt_image_cache_get(imgid, 'r');
+      if(img)
+      {
+        r = img->flags & DT_VIEW_RATINGS_MASK;
+        dt_image_cache_read_release(img);
+      }
+    }
+    dt_ratings_apply_on_image(imgid, r, FALSE, FALSE, FALSE);
   }
   if(json_object_has_member(req, "labels"))
   {

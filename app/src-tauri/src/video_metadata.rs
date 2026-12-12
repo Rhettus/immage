@@ -9,7 +9,7 @@ use quick_xml::{NsReader, Writer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use specta::Type;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, LazyLock};
@@ -453,7 +453,7 @@ fn persist(temp: tempfile::NamedTempFile, path: &Path, replace: bool) -> io::Res
         temp.persist_noclobber(path).map_err(|e| e.error)?;
     }
     #[cfg(unix)]
-    File::open(path.parent().unwrap_or(Path::new(".")))
+    fs::File::open(path.parent().unwrap_or(Path::new(".")))
         .and_then(|dir| dir.sync_all())
         .ok();
     Ok(())

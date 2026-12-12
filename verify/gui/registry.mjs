@@ -1,4 +1,7 @@
 import { editInChoice } from './specs/edit-in-choice.mjs';
+import { clippingMode } from './specs/clipping-mode.mjs';
+import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
+import { metadataLabels } from './specs/metadata-labels.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
 import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
@@ -11,7 +14,10 @@ import { maskHiddenEdit } from './specs/mask-hidden-edit.mjs';
 import { maskMenu } from './specs/mask-menu.mjs';
 import { maskInvertRange } from './specs/mask-invert-range.mjs';
 import { negativeProfileMemory } from './specs/negative-profile-memory.mjs';
+import { negativeSteps } from './specs/negative-steps.mjs';
+import { negativeRoll } from './specs/negative-roll.mjs';
 import { agxPresets } from './specs/agx-presets.mjs';
+import { resetAllProfile } from './specs/reset-all-profile.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { photoMarks } from './specs/photo-marks.mjs';
 import { startup, exposure, splash } from './specs/smoke.mjs';
@@ -98,14 +104,21 @@ import { wheelUndo } from './specs/wheel-undo.mjs';
 import { adjustMode } from './specs/adjust-mode.mjs';
 import { historyPaint, historyRowActions } from './specs/history-paint.mjs';
 import { libraryVideo } from './specs/library-video.mjs';
+import { shootingSessions } from './specs/shooting-sessions.mjs';
+import { tetheringPreferences } from './specs/tethering-preferences.mjs';
+import { captureFolderWatch } from './specs/capture-folder-watch.mjs';
 import { cullingPanel } from './specs/culling-panel.mjs';
+import { autoCull } from './specs/auto-cull.mjs';
+import { autoCullApply } from './specs/auto-cull-apply.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
+import { hslCustom } from './specs/hsl-custom.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
   'batch-denoise': batchDenoise,
   'edit-in-choice': editInChoice,
+  'metadata-labels': metadataLabels,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,
   'history-paint': historyPaint,
@@ -119,10 +132,15 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'recent-keywords': recentKeywords,
   'grid-culling': gridCulling,
   'library-video': libraryVideo,
+  'capture-folder-watch': captureFolderWatch,
+  'tethering-preferences': tetheringPreferences,
+  'shooting-sessions': shootingSessions,
   'justified-layout': justifiedLayout,
   'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,
   'culling-panel': cullingPanel,
+  'auto-cull': autoCull,
+  'auto-cull-apply': autoCullApply,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
   'edited-culling-preview': editedCullingPreview,
@@ -163,6 +181,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'morfphoto-mirror': morfphotoMirror,
   'detail-group': detailGroup,
   'agx-presets': agxPresets,
+  'reset-all-profile': resetAllProfile,
   'color-profiles': colorProfiles,
   'mask-fold': maskFold,
   'mask-hidden-edit': maskHiddenEdit,
@@ -174,6 +193,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'overlay-overshoot': overlayOvershoot,
   'mask-invert-range': maskInvertRange,
   'negative-profile-memory': negativeProfileMemory,
+  'negative-steps': negativeSteps,
+  'negative-roll': negativeRoll,
   'gui-benchmark': guiBenchmark,
   'gui-benchmark-screen': t => guiBenchmark(t, true),
   'gui-benchmark-whole': t => guiBenchmark(t, false),
@@ -181,8 +202,11 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'native-reset':workflows.nativeReset,curves:workflows.curves,wheels:workflows.wheels,equalizer:workflows.equalizer,
   'saturation-curve':workflows.saturationCurve,
   masks:workflows.masks,heal:workflows.heal,negative:workflows.negative,film:workflows.film,zones:workflows.zones,print:workflows.print,
-  'preferences-matrix':dialogs.preferencesMatrix,'slider-wheel':dialogs.sliderWheel,'export-options':dialogs.exportOptions,
+  'preferences-matrix':dialogs.preferencesMatrix,'slider-wheel':dialogs.sliderWheel,'export-options':dialogs.exportOptions,'export-destination':dialogs.exportDestination,
   filters:dialogs.filters,presets:dialogs.presets,shortcuts:dialogs.shortcuts,
+  'clipping-mode': clippingMode,
+  'slider-right-click': sliderRightClick,
+  'slider-right-drag': sliderRightDrag,
   'histogram-endpoints':regressions.histogramEndpoints,'preview-alignment':regressions.previewAlignment,
   'loupe-grid':regressions.loupeGrid,'mask-loupe':regressions.maskLoupe,'grain-hover':regressions.grainHover,'presets-hover-release':regressions.presetsHoverRelease,'detail-without-loupe':regressions.detailWithoutLoupe,'detail-fit-drag':regressions.detailFitDrag,'camera-body':regressions.cameraBody,
   'rejected-deletion':regressions.rejectedDeletion,'folder-race':regressions.folderRace,panorama,'immich-workflow':immichWorkflow,
@@ -232,6 +256,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'export-tokens': exportTokens,
   'keyword-selection': keywordSelection,
   'find-missing': findMissing,
+  'hsl-custom': hslCustom,
 };
 for(const [name,definition] of Object.entries(cases)) if(definition.kind)
   implementations[name] = t => ({range:rangeContract,choice:choiceContract,module:moduleOutput}[definition.kind])(t,definition);

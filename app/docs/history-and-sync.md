@@ -99,8 +99,8 @@ New Photos preset gave it (a raw's lens corrections, with the Default
 preset), and turns Capture Sharpening off. Each tool goes back to the
 module **Preferences › Modules** picks, even one the photo used a
 different module for. It is one step, so ⌘Z brings everything back.
-Reset all keeps the profile, tone mapper, exposure compensation,
-orientation, and modules added in darktable. To remove those too, use
+Reset all keeps the tone mapper, exposure compensation, orientation, and
+modules added in darktable. To remove those too, use
 [Start over](#start-over) in the History card.
 
 ## Copying settings to other photos
@@ -133,9 +133,15 @@ accept Color Balance RGB profiles.
 Under **White Balance**, check **Auto on Paste** to calculate
 temperature and tint from each destination photo before applying the copied
 edits. This works with **Paste** and **Previous**. It skips destinations
-already set to black and white or in negative conversion, and keeps the
-existing white balance when the photo has no usable colors. Leave the option
-unchecked to copy the source photo’s temperature and tint.
+already set to black and white, and keeps the existing white balance when the
+photo has no usable colors. Leave the option unchecked to copy the source
+photo’s temperature and tint.
+
+With **Negative** ticked on a converted negative, the same checkbox balances
+each destination's Temp and Tint of the converted picture instead of copying
+the source's. Each photo is balanced after the paste, on its cropped result, so
+paste a crop with it or crop the frames first: an uncropped negative is left as
+it is, and the status line says how many were skipped.
 
 Only the groups ticked in Copy Settings change; other edits stay as they
 were. **Look**, ticked by default, includes the film style's own module
@@ -181,7 +187,10 @@ part of the current photo's editing history; switching photos or compressing
 history clears it, as with other editing steps. Previous remains a single-photo
 action. Paste requires an open photo and is unavailable while cropping.
 
-A progress overlay prevents editing or navigation during a batch. Immage saves
+During a batch, a progress bar at the bottom left of the photo or grid counts
+the photos done, and the window takes no clicks or keys until it finishes; a
+reset, Discard History and undoing or redoing a paste show theirs there too.
+Immage saves
 each target's XMP sidecar and refreshes its thumbnail. If a target fails, the
 batch attempts to restore all targets. If recovery cannot write a sidecar,
 the status reports it and Undo can retry recovery once the problem is fixed.

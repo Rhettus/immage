@@ -22,7 +22,8 @@ python3 -I verify/run.py --skip-engine-scripts   # leave out the headless engine
 
 Between the harness and the timing check, `run.py` runs the headless engine
 scripts below: `export-output.py`, `paths.py`, `hostile-inputs.py --count 5`,
-`memory.py --compare`, `export-metadata.py` and `sidecar-safety.py`, each with
+`memory.py --compare`, `export-metadata.py`, `sidecar-safety.py` and
+`reject-stars.py`, each with
 the same `--engine`, its output in `engine-<name>.log` beside the report and
 a row in the report's Engine scripts table. `--extended` adds `stress.py`.
 `--accept` also re-records `verify/memory-baseline.json` (`memory.py --record`).
@@ -99,11 +100,13 @@ Advanced mask checks use copied photos and isolated engine state, without a
 GUI. The engine check covers ownership, local versus unmapped parameters,
 module removal and restoration, XMP reopening and darktable-cli export parity.
 The Session check also exercises card edits, hide and Before, duplication,
-Copy Settings and undo through the app's model:
+Copy Settings and undo through the app's model. The custom HSL check confirms
+that a mask's eye and the Before view switch its picked colors off and back:
 
 ```bash
 python3 -I verify/advanced-masks-engine.py
 node verify/advanced-mask-session.test.mjs
+node verify/custom-hsl-mask-session.test.mjs
 node verify/mask-modules.test.mjs
 node verify/mask-module-flags.test.mjs
 ```

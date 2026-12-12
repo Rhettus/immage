@@ -8,6 +8,7 @@ const commands = [];
 globalThis.__perfCommands = commands;
 registerHooks({ resolve(spec, ctx, next) {
   if (spec === '@tauri-apps/api/core') return { shortCircuit:true, url:'data:text/javascript,' + encodeURIComponent(
+    'export class Channel {}\n' +
     'export function invoke(command,args){globalThis.__perfCommands.push({command,args});if(command==="perf_trace_stop"&&globalThis.__perfBlockStop)return globalThis.__perfBlockStop;return Promise.resolve(command==="perf_modules"?[]:{});}') };
   if (spec.startsWith('./')) {
     const url = new URL(spec + '.ts', ctx.parentURL);

@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Edit In › PhotoCraft dialog</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/components.css">
+<link rel="stylesheet" href="../css/site.css">
+<style>
+.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:8px 14px;margin-bottom:10px;border:1px dashed var(--border);border-radius:10px;font-size:var(--fs-small);color:var(--text-2)}
+.ctl label{display:flex;gap:6px;align-items:center}
+.ctl .beyond-only{display:none}.ctl.beyond .beyond-only{display:flex}
+.shell-status{position:absolute;right:16px;bottom:12px;z-index:5;max-width:min(440px,calc(100% - 32px))}
+.thumb.vcopy .thumb-type{background:var(--inset)}
+.ds-frame .modal-backdrop{align-items:flex-start;padding-top:16px}
+</style>
+</head>
+<body class="ds">
+<span id="ds-probe" hidden></span>
+<main style="padding:16px 32px 24px;max-width:1200px">
+<h1 class="ds-h1" style="font-size:22px">Edit In › PhotoCraft: Edit Original or a Copy</h1>
+<p class="lead">Composed from <code>.modal</code>, <code>.radio-card</code> and <code>.warn-banner</code>. Follows <code>edit-in-dialog-spec.md</code> as of 10:04 AM MST, Dec 5, 2026 (plan v2): one local TIFF, three Lightroom-style choices, default Edit a Copy with Immage Adjustments, Enter submits, Esc cancels. DNG, JPEG and multi-select skip the prompt. Don’t ask again, the two-choice fallback and the free-space preview stay under Beyond v1. <a href="../index.html">Back to the design system</a></p>
+
+<div class="ctl" id="ctl" role="group" aria-label="Prototype controls">
+<label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label>
+<label>Selection <select class="select" id="sel" aria-label="Selection">
+  <option value="single">1 TIFF</option>
+  <option value="vcopy">1 TIFF, virtual copy (1 other version)</option>
+  <option value="shared">1 TIFF, shared base (2 other versions)</option>
+  <option value="dng">1 DNG (Helicon)</option>
+  <option value="jpg">1 JPEG</option>
+  <option value="multi">3 photos</option>
+</select></label>
+<label>File <select class="select" id="cond" aria-label="File state">
+  <option value="normal">Normal</option>
+  <option value="ro">Read-only original</option>
+  <option class="beyond-only" value="space">Not enough space (preview)</option>
+</select></label>
+<label>After confirm <select class="select" id="after" aria-label="After confirm">
+  <option value="success">Success</option>
+  <option value="copying">Copying…</option>
+  <option value="missing">File missing</option>
+  <option value="changed">Changed during copy</option>
+  <option value="space">Not enough space</option>
+  <option value="copyfail">Copy failed</option>
+  <option value="recent">Changed recently</option>
+</select></label>
+<label><input type="checkbox" id="beyond"> Beyond v1</label>
+<label class="beyond-only">Choices <select class="select" id="opts" aria-label="Number of choices">
+  <option value="3">3 (spec)</option>
+  <option value="2">2 (fallback)</option>
+</select></label>
+<button class="btn small on" id="openbtn">Edit In › PhotoCraft</button>
+<span>Last result: <b id="result">none</b></span>
+</div>
+
+<div class="ds-frame tall shell-wrap" style="height:640px">
+  <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span>Immage</div>
+  <div style="position:relative;flex:1;padding:16px;display:flex;flex-direction:column;gap:12px">
+    <p class="note-plain" id="hint">Right-click the photo (or focus it and press Shift+F10), then Edit In › PhotoCraft.</p>
+    <div class="filmstrip" id="strip" style="margin:0;width:max-content"></div>
+    <div class="context-menu" id="ctx" role="menu" hidden>
+      <button type="button" role="menuitem">Rename…</button>
+      <div class="has-sub"><button type="button" role="menuitem" aria-haspopup="menu">Edit In</button>
+        <div class="context-menu submenu" role="menu">
+          <button type="button" role="menuitem">Helicon Focus (RAWs)</button>
+          <button type="button" role="menuitem" id="menu-pc" data-say="photocraft">PhotoCraft</button>
+          <div class="menu-sep"></div>
+          <button type="button" role="menuitem">Plugins…</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-backdrop" id="ei" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ei-t" aria-describedby="ei-lead ei-banner">
+        <div class="modal-head"><h2 id="ei-t">Edit photo in PhotoCraft</h2></div>
+        <div class="modal-body">
+          <p id="ei-lead" style="color:var(--text)">How do you want to open <b id="ei-file">Mountain trail-Edit.tif</b>?</p>
+          <div class="warn-banner" id="ei-banner" hidden></div>
+          <div role="radiogroup" aria-labelledby="ei-lead" id="ei-group">
+            <div class="radio-card" role="radio" aria-checked="true" data-value="adjusted" aria-describedby="d1" id="r1">
+              <span class="fe-dot"></span>
+              <span><span class="radio-card-label">Edit a Copy with Immage Adjustments</span>
+                <span class="radio-card-desc" id="d1">Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.</span></span>
+            </div>
+            <div class="radio-card" role="radio" aria-checked="false" data-value="copy" aria-describedby="d2" id="r2">
+              <span class="fe-dot"></span>
+              <span><span class="radio-card-label">Edit a Copy</span>
+                <span class="radio-card-desc" id="d2">Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.</span></span>
+            </div>
+            <div class="radio-card" role="radio" aria-checked="false" data-value="original" aria-describedby="d3" id="r3">
+              <span class="fe-dot"></span>
+              <span><span class="radio-card-label">Edit Original</span>
+                <span class="radio-card-desc" id="d3">Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made. Your Immage edits stay in Immage, not in the file.</span></span>
+            </div>
+          </div>
+          <label class="row check" id="remember" hidden><input type="checkbox"> Don’t ask again</label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" data-close="cancel">Cancel</button>
+          <button class="btn primary" id="go">Edit</button>
+        </div>
+      </div>
+    </div>
+    <div class="shell-status" id="status-wrap" hidden>
+      <div class="activity" id="activity"><span id="status"></span><div class="bar" id="status-bar" hidden><div style="width:40%"></div></div></div>
+    </div>
+  </div>
+</div>
+
+<h2 class="ds-h2" style="font-size:18px">Keyboard</h2>
+<table class="ds-table ds-kbdtable">
+  <tr><td>Open</td><td>Focus on the checked radio (Edit a Copy with Immage Adjustments). The lead labels the radiogroup; each radio is described by its row and any disabled reason.</td></tr>
+  <tr><td>Arrows / Space</td><td>Move and check the next enabled choice; disabled ones (read-only Original) are skipped. Space checks the focused radio.</td></tr>
+  <tr><td>Enter</td><td>Submits the checked choice once (repeat ignored). On Cancel, cancels.</td></tr>
+  <tr><td>Esc, Cancel, click outside</td><td>Close with no job, no file, no launch. Focus returns to the photo.</td></tr>
+  <tr><td>Tab</td><td>Radios (one stop) → Cancel → Edit, trapped. 2px <code>--focus</code> ring, 2px offset, on rows and buttons.</td></tr>
+</table>
+
+<h2 class="ds-h2" style="font-size:18px">Skip list (plan v2)</h2>
+<p class="lead">The prompt opens only for Edit In › PhotoCraft with exactly one local TIFF. These selections keep today’s flow and never overwrite an original. Try them in the Selection menu.</p>
+<table class="ds-table">
+  <tr><th>Selection</th><th>Dialog?</th><th>What happens</th></tr>
+  <tr><td>1 DNG (including a Helicon composite)</td><td>No</td><td>Existing rendered copy with Immage edits</td></tr>
+  <tr><td>1 JPEG (and other non-TIFFs)</td><td>No</td><td>Existing rendered copy</td></tr>
+  <tr><td>Two or more photos</td><td>No</td><td>Existing stack flow: one new layered document</td></tr>
+</table>
+
+<h2 class="ds-h2" style="font-size:18px">v2 status and failure strings</h2>
+<p class="lead">Pick an “After confirm” value and press Edit to see the line in the shell. Failures use the <code>app.status.pluginFailedName</code> shape (“{name}: {message}”). Volume in the space error is an example.</p>
+<table class="ds-table">
+  <tr><th>ID</th><th>English</th></tr>
+  <tr><td>EI_STATUS_COPYING</td><td>PhotoCraft: copying Mountain trail-Edit.tif</td></tr>
+  <tr><td>EI_BUSY_COPYING</td><td>PhotoCraft is still copying Mountain trail-Edit.tif</td></tr>
+  <tr><td>EI_STATUS opened</td><td>Opened Mountain trail-Edit.tif in PhotoCraft</td></tr>
+  <tr><td>EI_ERR_MISSING</td><td>PhotoCraft: Mountain trail-Edit.tif can’t be found. It may have been moved or deleted. Nothing was opened.</td></tr>
+  <tr><td>EI_ERR_CHANGED</td><td>PhotoCraft: Mountain trail-Edit.tif changed while it was being copied. Wait for PhotoCraft to finish saving, then try again. Nothing was opened.</td></tr>
+  <tr><td>EI_ERR_SPACE</td><td>PhotoCraft: Couldn’t save a copy of Mountain trail-Edit.tif: not enough free space on Scratch. Nothing was opened and the original is unchanged.</td></tr>
+  <tr><td>EI_ERR_COPY</td><td>PhotoCraft: Couldn’t save a copy of Mountain trail-Edit.tif: the disk could not publish the file without replacing another. Nothing was opened and the original is unchanged.</td></tr>
+  <tr><td>EI_ERR_RECENT (v2)</td><td>PhotoCraft: Mountain trail-Edit.tif changed recently. Wait for PhotoCraft to finish saving, then try again. Nothing was opened.</td></tr>
+</table>
+</main>
+<script src="../js/themes.js"></script>
+<script src="../js/components.js"></script>
+<script src="../js/site.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (s) { return document.querySelector(s); };
+  var FILE = "Mountain trail-Edit.tif";
+  var COPY = "Mountain trail-Edit-Edit.tif";
+  var EDITOR = "PhotoCraft";
+  var back = $("#ei"), grp = $("#ei-group"), sent = false, busy = false;
+
+  var ERR = {
+    missing: EDITOR + ": " + FILE + " can’t be found. It may have been moved or deleted. Nothing was opened.",
+    changed: EDITOR + ": " + FILE + " changed while it was being copied. Wait for PhotoCraft to finish saving, then try again. Nothing was opened.",
+    space: EDITOR + ": Couldn’t save a copy of " + FILE + ": not enough free space on Scratch. Nothing was opened and the original is unchanged.",
+    copyfail: EDITOR + ": Couldn’t save a copy of " + FILE + ": the disk could not publish the file without replacing another. Nothing was opened and the original is unchanged.",
+    recent: EDITOR + ": " + FILE + " changed recently. Wait for PhotoCraft to finish saving, then try again. Nothing was opened."
+  };
+  var STATUS_COPYING = EDITOR + ": copying " + FILE;
+  var BUSY_COPYING = EDITOR + " is still copying " + FILE;
+
+  function showStatus(text, kind) {
+    $("#result").textContent = text;
+    var wrap = $("#status-wrap"), act = $("#activity"), bar = $("#status-bar"), line = $("#status");
+    if (!text || text === "none") { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    line.textContent = text;
+    act.classList.toggle("failed", kind === "fail");
+    bar.hidden = kind !== "copying";
+    if (kind === "copying") bar.classList.add("indeterminate");
+  }
+
+  function thumbs() {
+    var sel = $("#sel").value;
+    var items;
+    if (sel === "dng") items = [{ id: "photo", name: "Mountain trail-Helicon", type: "DNG", cls: "pic dusk" }];
+    else if (sel === "jpg") items = [{ id: "photo", name: "Mountain trail", type: "JPG", cls: "pic b" }];
+    else if (sel === "multi") items = [
+      { id: "photo", name: "Mountain trail", type: "JPG", cls: "pic b", selected: true },
+      { id: "t2", name: "Mountain trail-Edit", type: "TIF", cls: "pic", selected: true },
+      { id: "t3", name: "Frame 01", type: "ARW", cls: "pic dusk", selected: true }
+    ];
+    else if (sel === "vcopy") items = [
+      { id: "base", name: "Mountain trail-Edit", type: "TIF", cls: "pic" },
+      { id: "photo", name: "Mountain trail-Edit", type: "TIF", cls: "pic", vcopy: true, active: true }
+    ];
+    else if (sel === "shared") items = [
+      { id: "photo", name: "Mountain trail-Edit", type: "TIF", cls: "pic", active: true },
+      { id: "v1", name: "Mountain trail-Edit", type: "TIF", cls: "pic", vcopy: true },
+      { id: "v2", name: "Mountain trail-Edit", type: "TIF", cls: "pic", vcopy: true }
+    ];
+    else items = [{ id: "photo", name: "Mountain trail-Edit", type: "TIF", cls: "pic b", active: true }];
+    var html = items.map(function (it) {
+      var cls = "thumb" + (it.active ? " active" : "") + (it.selected ? " selected" : "") + (it.vcopy ? " vcopy" : "");
+      var label = it.name + "." + it.type.toLowerCase() + (it.vcopy ? " (virtual copy)" : "");
+      var ctx = it.id === "photo" ? " data-context=\"ctx\" aria-haspopup=\"menu\"" : "";
+      return '<button type="button" class="' + cls + '" id="' + it.id + '"' + ctx + ' aria-label="' + label + '">' +
+        '<div class="thumb-head"><span class="thumb-name">' + it.name + '</span><span class="thumb-type">' +
+        (it.vcopy ? "VC" : it.type) + '</span></div>' +
+        '<div class="thumb-image"><div class="' + it.cls + '"></div></div><div class="thumb-foot"></div></button>';
+    }).join("");
+    $("#strip").innerHTML = html;
+  }
+
+  function skipReason() {
+    var sel = $("#sel").value;
+    if (sel === "dng") return "DNG is a raw file and always opens as a rendered copy with your Immage edits";
+    if (sel === "jpg") return "only a TIFF can be opened as it is";
+    if (sel === "multi") return "more than one photo opens as layers in one new document";
+    return null;
+  }
+
+  function sharedCount() {
+    var sel = $("#sel").value;
+    if (sel === "vcopy") return 1;
+    if (sel === "shared") return 2;
+    return 0;
+  }
+
+  function setupDialog() {
+    var cond = $("#cond").value;
+    var two = $("#beyond").checked && $("#opts").value === "2";
+    var r = [$("#r1"), $("#r2"), $("#r3")];
+    r.forEach(function (x) {
+      x.setAttribute("aria-disabled", "false");
+      x.hidden = false;
+      var n = x.querySelector(".radio-card-reason");
+      if (n) n.remove();
+    });
+    r[1].hidden = two;
+    var banner = $("#ei-banner");
+    var notes = [];
+    var others = sharedCount();
+    if (others === 1) notes.push("1 other version uses this file and will change too.");
+    else if (others > 1) notes.push(others + " other versions use this file and will change too.");
+    if (cond === "ro") notes.push(FILE + " is read-only, so it can’t be edited in place.");
+    if (cond === "space") notes.push("Couldn’t save a copy of " + FILE + ": not enough free space on Scratch. Only Edit Original is available.");
+    banner.hidden = notes.length === 0;
+    banner.textContent = notes.join(" ");
+
+    function disable(x, why) {
+      x.setAttribute("aria-disabled", "true");
+      var s = document.createElement("span");
+      s.className = "radio-card-reason";
+      s.id = x.id + "-reason";
+      s.textContent = why;
+      x.lastElementChild.appendChild(s);
+      var ids = (x.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (id) { return id && !/-reason$/.test(id); });
+      ids.push(s.id);
+      x.setAttribute("aria-describedby", ids.join(" "));
+    }
+    // Fixed default stays on Edit a Copy with Immage Adjustments, even when Original is unavailable.
+    var checked = r[0];
+    if (cond === "ro") disable(r[2], "Not available: the file is read-only.");
+    if (cond === "space") {
+      disable(r[0], "Not available: not enough free space.");
+      disable(r[1], "Not available: not enough free space.");
+      checked = r[2];
+    }
+    r.forEach(function (x) {
+      var on = x === checked;
+      x.setAttribute("aria-checked", on ? "true" : "false");
+      x.classList.toggle("on", on);
+      x.tabIndex = on ? 0 : -1;
+    });
+    $("#go").disabled = !checked;
+    $("#remember").hidden = !$("#beyond").checked;
+    $("#remember input").checked = false;
+    sent = false;
+  }
+
+  function setBusyMenu(on) {
+    busy = on;
+    var item = $("#menu-pc");
+    if (item) {
+      item.disabled = on;
+      item.title = on ? BUSY_COPYING : "";
+    }
+  }
+
+  function openDialog() {
+    setupDialog();
+    window.dsOpenDialog(back, $("#photo"));
+    requestAnimationFrame(function () {
+      if (!back.hidden && !back.contains(document.activeElement)) {
+        var initial = grp.querySelector('[aria-checked="true"]');
+        if (initial) initial.focus();
+      }
+    });
+  }
+
+  function invoke() {
+    var photo = $("#photo");
+    if (photo) photo.focus();
+    if (busy) { showStatus(BUSY_COPYING, "fail"); return; }
+    var skip = skipReason();
+    if (skip) {
+      var sel = $("#sel").value;
+      var msg = sel === "multi"
+        ? "sent 3 photos as layers to " + EDITOR + " · " + skip + ", so there is no prompt"
+        : "sent " + (sel === "dng" ? "Mountain trail-Helicon-Edit.tif" : "Mountain trail-Edit.tif") + " to " + EDITOR + " · " + skip + ", so there is no prompt";
+      showStatus(msg, "ok");
+      return;
+    }
+    openDialog();
+  }
+
+  function outcomeFor(choice) {
+    var after = $("#after").value;
+    if (after === "copying") {
+      setBusyMenu(true);
+      return { text: STATUS_COPYING, kind: "copying" };
+    }
+    if (after !== "success") return { text: ERR[after], kind: "fail" };
+    if (choice === "original") return { text: "Opened " + FILE + " in " + EDITOR, kind: "ok" };
+    return { text: "sent " + COPY + " to " + EDITOR, kind: "ok" };
+  }
+
+  function submit() {
+    if (sent) return;
+    var c = grp.querySelector('[aria-checked="true"]');
+    if (!c) return;
+    sent = true;
+    var choice = c.dataset.value;
+    var remembered = $("#beyond").checked && $("#remember input").checked;
+    window.dsCloseDialog(back, "ok");
+    var out = outcomeFor(choice);
+    showStatus(out.text + (remembered ? " · used your saved choice" : ""), out.kind);
+  }
+
+  function syncChrome() {
+    $("#ctl").classList.toggle("beyond", $("#beyond").checked);
+    if (!$("#beyond").checked && $("#cond").value === "space") $("#cond").value = "normal";
+    thumbs();
+    $("#hint").textContent = skipReason()
+      ? "This selection skips the prompt (plan v2 skip list). Edit In › PhotoCraft runs today’s flow."
+      : "Right-click the photo (or focus it and press Shift+F10), then Edit In › PhotoCraft.";
+  }
+
+  $("#openbtn").addEventListener("click", invoke);
+  document.addEventListener("ds:menu", function (e) {
+    if (e.detail.action === "photocraft") invoke();
+  });
+  ["sel", "cond", "beyond", "opts"].forEach(function (id) {
+    var el = $("#" + id);
+    if (el) el.addEventListener("change", syncChrome);
+  });
+  $("#after").addEventListener("change", function () {
+    if ($("#after").value !== "copying") setBusyMenu(false);
+  });
+
+  grp.addEventListener("click", function (e) {
+    var r = e.target.closest('[role="radio"]');
+    if (r && r.getAttribute("aria-disabled") === "true") e.stopImmediatePropagation();
+  }, true);
+  grp.addEventListener("keydown", function (e) {
+    var r = e.target.closest('[role="radio"]');
+    if (!r) return;
+    if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].indexOf(e.key) < 0) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    var list = [].slice.call(grp.querySelectorAll('[role="radio"]')).filter(function (x) {
+      return !x.hidden && x.getAttribute("aria-disabled") !== "true";
+    });
+    if (!list.length) return;
+    var i = list.indexOf(r);
+    var n = list[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : list.length - 1)) % list.length];
+    window.dsCheckRadio(grp, n);
+    n.focus();
+  }, true);
+
+  $("#go").addEventListener("click", submit);
+  back.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.target.closest(".btn")) {
+      e.preventDefault();
+      if (!e.repeat) submit();
+    }
+  });
+  back.addEventListener("ds:close", function (e) {
+    if (e.detail.result === "cancel") showStatus("Cancelled: nothing started", "ok");
+  });
+
+  function applyHash() {
+    var h = location.hash || "";
+    function val(name) {
+      var m = h.match(new RegExp("[#&]" + name + "=([^&]+)"));
+      return m ? decodeURIComponent(m[1]) : null;
+    }
+    var s = val("sel"); if (s) $("#sel").value = s;
+    var c = val("cond"); if (c) $("#cond").value = c;
+    var a = val("after"); if (a) $("#after").value = a;
+    if (/beyond=1/.test(h)) $("#beyond").checked = true;
+    var o = val("opts"); if (o) $("#opts").value = o;
+  }
+
+  applyHash();
+  syncChrome();
+  if (/open=1/.test(location.hash || "")) invoke();
+  else $("#openbtn").focus({ preventScroll: true });
+})();
+</script>
+</body>
+</html>

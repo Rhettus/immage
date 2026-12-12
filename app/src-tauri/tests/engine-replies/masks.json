@@ -4,6 +4,7 @@
   "reply": {
    "masks": [
     {
+     "customHsl": [],
      "instances": {},
      "invert": false,
      "merged_in": [
@@ -31,6 +32,7 @@
      ]
     },
     {
+     "customHsl": [],
      "instances": {},
      "invert": false,
      "merged_in": [],
@@ -54,6 +56,7 @@
   "reply": {
    "masks": [
     {
+     "customHsl": [],
      "instances": {
       "exposure": {
        "enabled": true,
@@ -94,6 +97,7 @@
      ]
     },
     {
+     "customHsl": [],
      "instances": {},
      "invert": false,
      "merged_in": [],

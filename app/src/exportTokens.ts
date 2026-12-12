@@ -5,6 +5,7 @@
 // text an export draws on its frame (LRMogrify's token names)
 import type { ImageEntry } from "./library";
 import { t } from "./i18n";
+import { shownRating } from "./starRating";
 
 export type Meta = { title: string; description: string; creator: string; rights: string };
 
@@ -56,7 +57,7 @@ function values(i: ImageEntry, meta: Meta, seq: number, total: number, dateForma
     year: d?.[1] ?? "", month: d?.[2] ?? "", day: d?.[3] ?? "",
     camera: i.exif.model, lens: i.exif.lens === "n/a" ? "" : i.exif.lens,
     iso: i.exif.iso > 0 ? String(Math.round(i.exif.iso)) : "",
-    rating: String(i.rating),
+    rating: String(shownRating(i)),
     seq: String(seq).padStart(Math.max(3, String(total).length), "0"),
   };
 }
@@ -120,7 +121,7 @@ export function expandText(text: string, i: ImageEntry, meta: Meta): string {
     isoSpeedRating: e.iso > 0 ? `ISO ${Math.round(e.iso)}` : "",
     exposureBias: e.exposure_bias ? `${e.exposure_bias > 0 ? "+" : ""}${round(e.exposure_bias, 1)} EV` : "",
     subjectDistance: e.focus_distance > 0 ? `${e.focus_distance.toFixed(2)} m` : "",
-    rating: i.rating > 0 ? "★".repeat(i.rating) : "",
+    rating: shownRating(i) > 0 ? "★".repeat(shownRating(i)) : "",
   };
   vals.shootingInfo = [vals.focalLength, vals.aperture, vals.shutterSpeed, vals.isoSpeedRating]
     .filter(Boolean).join(" · ");

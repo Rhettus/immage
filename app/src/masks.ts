@@ -5,6 +5,7 @@
 // own adjustment sliders. shapes live in the shown image's units (0-1
 // across its width and height; radii and brush sizes as fractions of its
 // width), which the engine turns into darktable's drawn masks
+import type { CustomHslColor } from "./bindings";
 import type { ModuleState, Refine } from "./commands";
 import { LOCAL_CONTROLS, type Params, type Values } from "./manifest";
 
@@ -133,7 +134,8 @@ export type Mask = { name: string; shapes: Shape[]; invert: boolean; opacity?: n
                      refine?: Refine; values: Values; extra?: string[]; disabledModules?: string[];
                      enabledModules?: string[]; moduleStates?: Record<string, ModuleState>;
                      // Local field writes newer than the native snapshots, also carried by undo.
-                     moduleEdits?: Record<string, Params> };
+                     moduleEdits?: Record<string, Params>;
+                     customHsl?: CustomHslColor[] };
 
 export const neutralLocal = (): Values => Object.fromEntries(LOCAL_CONTROLS.map((c) => [c.id, c.neutral ?? 0]));
 

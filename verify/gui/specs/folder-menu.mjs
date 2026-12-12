@@ -58,14 +58,14 @@ export async function folderMenu(t) {
   if (!root) throw new Blocked('no fixture folder');
   await foldersCard(t);
 
-  // the menu: its three items, Show offered for a connected folder; Esc closes it
+  // the menu: its four items, Show offered for a connected folder; Esc closes it
   const items = await openMenu(t, root);
   t.measure({ name: 'menu', items });
   await t.evidence('menu');
   assert.deepEqual(items.map((i) => i.text.replace(/^Show in .*/, 'Show in')),
-                   ['New Folder…', 'Show in', 'Remove from List'], `the menu items (${JSON.stringify(items)})`);
+                   ['New Folder…', 'Auto Cull…', 'Show in', 'Remove from List'], `the menu items (${JSON.stringify(items)})`);
   assert(items.every((i) => !i.disabled), 'all items enabled on a connected folder');
-  assert(/^Show in (Finder|Explorer|File Manager)$/.test(items[1].text), `names the file manager (${items[1].text})`);
+  assert(/^Show in (Finder|Explorer|File Manager)$/.test(items[2].text), `names the file manager (${items[2].text})`);
   await t.driver.keys(ESC);
   await until(() => present(t, menu).then((p) => !p), 'Esc closes the menu');
 

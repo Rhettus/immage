@@ -19,7 +19,10 @@ const strip = () => {
   if (!root) return null;
   const r = root.getBoundingClientRect();
   const cells = root.querySelectorAll(':scope > .thumb');
-  const centre = document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(r.height / 2, 120))?.closest('.thumb');
+  // a point can fall in the gap between two rows (4000 px of wheel puts one there
+  // at 120 px from the top: the rows are 206 px apart), so try a few heights
+  const centre = [120, 150, 90].map((dy) => document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(r.height / 2, dy))?.closest('.thumb'))
+    .find((e) => e && root.contains(e));
   const active = root.querySelector('.thumb.active')?.getBoundingClientRect();
   return {
     grid: root.classList.contains('grid'), drawn: cells.length,
@@ -75,7 +78,9 @@ export async function largeFolder(t) {
   for (let i = 0; i < 12; i++) {
     await t.driver.wheel(s.box.x + s.box.width / 2, s.box.y + s.box.height / 2, 4000);
     await pause(150);
-    const now = await t.driver.observe(strip);
+    let now = await t.driver.observe(strip);
+    // the window of cells is redrawn a frame or two after a long jump
+    for (let k = 0; k < 10 && !now.centreIsCell; k++) { await pause(150); now = await t.driver.observe(strip); }
     scrolls.push({ scrollTop: now.scrollTop, drawn: now.drawn, centreIsCell: now.centreIsCell });
   }
   t.measure({ name: 'grid-scroll', scrolls });

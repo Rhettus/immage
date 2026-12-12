@@ -125,8 +125,13 @@ jobs:
             verify/chord-actions.test.mjs \
             verify/color-range.test.mjs \
             verify/locales.test.mjs \
+            verify/negative-roll.test.mjs \
             verify/field-text.test.mjs \
             verify/contrast-equalizer.test.mjs \
+            verify/cull-model.test.mjs \
+            verify/cull-edit.test.mjs \
+            verify/cull-keys.test.mjs \
+            verify/cull-strings.test.mjs \
             verify/culling.test.mjs \
             verify/selection-identity.test.mjs \
             verify/culling-zoom.test.mjs \
@@ -188,6 +193,11 @@ jobs:
             verify/upgrade-paths.test.mjs
       - run: npm audit --omit=dev --audit-level=high
         working-directory: app
+      # Caches are saved by pushes and dispatched builds, not by pull requests (except
+      # the WebKitGTK build, see there): a
+      # PR's entries are readable only by that PR, and Dependabot's PRs helped push the
+      # repository past its 10 GB, evicting the WebKitGTK build (a multi-hour rebuild).
+      # A PR still restores what its base branch and main saved.
       # rust-cache saves nothing after an exact hit, so an entry saved before
       # `cargo test` joined this job (clippy's output only) was restored and
       # kept forever, and the tests compiled from cold every run (~9 min).
@@ -195,6 +205,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}
           key: clippy-test
       - name: cargo clippy
         working-directory: app/src-tauri
@@ -241,6 +252,7 @@ jobs:
         run: brew bundle install --file .github/Brewfile
       - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
         with:
+          save: ${{ github.event_name != 'pull_request' }}
           key: macos-arm64
           max-size: 2G
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -251,6 +263,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: npm ci
         working-directory: app
       - run: sh scripts/build.sh
@@ -323,6 +336,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}
       # the engine, in MSYS2's shell, which does not see Windows' Node: the
       # node packages are installed from PowerShell below
       - run: sh scripts/build.sh
@@ -333,7 +347,7 @@ jobs:
         if: always()
         shell: msys2 {0}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ always() }}
+        if: ${{ always() && github.event_name != 'pull_request' }}
         with:
           path: .ccache
           key: ccache-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
@@ -420,12 +434,15 @@ jobs:
       - name: build WebKitGTK 2.54.2
         run: sh app/scripts/build_webkitgtk.sh
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # a pull request still saves its WebKitGTK build: a release PR cannot read its
+        # branch's entry, and a rerun after a fix would rebuild it for hours
         if: ${{ steps.webkit-cache.outputs.cache-hit != 'true' }}
         with:
           path: build/webkitgtk/install
           key: webkitgtk-2.54.2-ubuntu22-${{ matrix.arch }}-${{ matrix.cc }}-${{ hashFiles('app/scripts/build_webkitgtk.sh', 'patches/webkitgtk-*.patch') }}
       - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
         with:
+          save: ${{ github.event_name != 'pull_request' }}
           key: linux-ubuntu22-webkit254-${{ matrix.arch }}
           max-size: 2G
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -436,6 +453,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
+          save-if: ${{ github.event_name != 'pull_request' }}
           key: linux-ubuntu22-webkit254-${{ matrix.arch }}
       - run: npm ci
         working-directory: app
@@ -464,6 +482,9 @@ jobs:
           trap 'rm -rf "$extracted"' EXIT
           (cd "$extracted" && "$image" --appimage-extract > /dev/null)
           python3 -I app/scripts/check_engine_private_runtimes.py "$extracted/squashfs-root" --bundled
+          # The bundled engine must start: a library bundled at the wrong
+          # version fails only at load time (exit 127, symbol lookup error).
+          timeout 300 "$extracted/squashfs-root/usr/lib/Immage/darktable/bin/darktable-engine" < /dev/null > /dev/null
       - name: diagnostic build identity and instructions
         if: ${{ inputs.diagnostic_x64 }}
         working-directory: app/src-tauri/target/release/bundle/appimage

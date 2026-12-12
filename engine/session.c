@@ -29,8 +29,15 @@ static void _follow(dt_engine_follower_t *f, const dt_dev_pixelpipe_change_t fla
   f->pending = f->pending ? f->pending | flags | DT_DEV_PIPE_SYNCH : flags;
 }
 
-void session_changed(const dt_dev_pixelpipe_change_t flags)
+void session_changed(dt_dev_pixelpipe_change_t flags)
 {
+  // a conversion turned on or off, by a set, an undo or a paste, takes the
+  // masks' Dehaze across negadoctor with it
+  if(masks_place_haze())
+  {
+    _s.iop_gen++;
+    flags |= DT_DEV_PIPE_REMOVE;
+  }
   if(!_s.pipeless)
   {
     _s.pipe.changed |= flags;
@@ -222,12 +229,28 @@ static gboolean _held_for_mode(const char *op)
   return FALSE;
 }
 
+// whether the instance `multi_name` of `op` is one Immage's panels own and
+// keep switched off with its settings: a tool that works only while a
+// conversion is on (manifest.ts, `gate`: the Negative panel's white balance
+// on a color calibration after negadoctor), so Turn Off Conversion and a
+// save do not lose what it holds. on a JPEG or TIFF the module is not on by
+// default, so _prune_off() would drop its off entries
+static gboolean _holds_named_instance(const char *op, const char *multi_name)
+{
+  static const struct { const char *op; const char *name; } held[] = {
+    { "channelmixerrgb", "negative" }, { "hazeremoval", "negative" }, { "colorbalancergb", "negative" },
+  };
+  for(size_t k = 0; k < G_N_ELEMENTS(held); k++)
+    if(!g_strcmp0(op, held[k].op) && !g_strcmp0(multi_name, held[k].name)) return TRUE;
+  return FALSE;
+}
+
 // drops the entries of modules switched off that darktable does not start
 // switched on: they do nothing, and a deleted mask leaves its instances so.
 // the shapes of masks all deleted go too. a mask's own instances that hold
 // its settings stay (_holds_mask_settings()), or a hidden or sharing mask
 // would come back without them, as do those a negative or a film simulation
-// holds (_held_for_mode()).
+// holds (_held_for_mode()) and the named instances of _holds_named_instance().
 // one darktable starts on keeps its entry, or replaying the history would
 // switch it back on. needs the image open, for each module's default.
 // returns whether anything went
@@ -252,7 +275,10 @@ static gboolean _prune_off(const dt_imgid_t imgid)
     while(sqlite3_step(stmt) == SQLITE_ROW)
     {
       const int num = sqlite3_column_int(stmt, 0);
-      if(!_holds_mask_settings(m->op, (const char *)sqlite3_column_text(stmt, 1))) g_array_append_val(drop, num);
+      const char *name = (const char *)sqlite3_column_text(stmt, 1);
+      if(!_holds_mask_settings(m->op, name) && !_holds_named_instance(m->op, name)
+         && !masks_holds_hsl_settings(m->op, name))
+        g_array_append_val(drop, num);
     }
     sqlite3_finalize(stmt);
     DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
@@ -532,6 +558,8 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   masks_repair_brushes();
   // load_image reads the history but does not replay it into module params
   dt_dev_pop_history_items_ext(&_s.dev, _s.dev.history_end);
+  // an edit saved before a converted negative's mask Dehaze ran on the print
+  masks_place_haze();
   if(pipeless)
   {
     dt_ioppr_resync_modules_order(&_s.dev);
@@ -1105,6 +1133,11 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
                             || !memcmp(&was_blend, mod->blend_params, sizeof(was_blend)));
   g_free(was);
   if(same) return TRUE;
+  // A supplied triplet is a complete copy of the source's native identity.
+  // It can explicitly be unbound, as in a shipped look or an older edit.
+  const gboolean explicit_film_pack = params && json_object_has_member(params, "lut_hash")
+    && json_object_has_member(params, "pack_hash") && json_object_has_member(params, "upsampling_hash");
+  if(mod->enabled && !explicit_film_pack) film_spektra_stamp(mod);
   // with a mask, the history item carries the shapes too
   if(mask) dt_dev_add_masks_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
   else dt_dev_add_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
@@ -2006,9 +2039,11 @@ void session_instances(JsonBuilder *b)
     // photo: an auto-applied module left alone is not an edit
     engine_add_bool(b, "changed", m->enabled != m->default_enabled
                     || (m->params_size && memcmp(m->params, m->default_params, m->params_size)));
-    // darktable's copy of history leaves it out (dt_history_module_skip_copy:
-    // per-camera, hidden or deprecated modules), so Copy Settings does too
-    engine_add_bool(b, "copyable", !dt_history_module_skip_copy(m->flags()));
+    // A Copy Settings clip can be pasted onto arbitrary targets. Leave out
+    // modules whose raw parameters require a destination sensor check.
+    const int flags = m->flags();
+    engine_add_bool(b, "copyable", !dt_history_module_skip_copy(flags)
+                                   && !(flags & IOP_FLAGS_INPUT_SPECIFIC_COPY));
     // a drawn mask's shapes belong to this photo
     engine_add_bool(b, "masked", m->blend_params && m->blend_params->mask_id > 0);
     // darktable hides the switch of a module that cannot apply to this
@@ -2861,6 +2896,12 @@ gboolean session_color_profiles(JsonBuilder *b, char **err)
       g_free(label);
     }
     json_builder_end_array(b);
+    // what "Default for Photo" resolves to for this photo, as a menu id, so
+    // the page can name it
+    double def;
+    if(!_read_profile(mod, TRUE, work, &def, err)) return FALSE;
+    json_builder_set_member_name(b, work ? "working_default" : "input_default");
+    json_builder_add_int_value(b, (gint64)def);
   }
   return TRUE;
 }

@@ -134,7 +134,9 @@ export async function batchPaste(t) {
   const targets=beforeWB.filter(s=>s.file.startsWith('batch-target-'));
   assert.equal(targets.length,2);
   // Paste and undo both advance the change timestamp.
-  const withoutTimestamp=text=>text.replace(/darktable:change_timestamp="[^"]*"/,'');
+  // darktable's mask_manager history item is an empty placeholder: undo rewrites it with its params and blend data, which is not an edit.
+  const withoutTimestamp=text=>text.replace(/darktable:change_timestamp="[^"]*"/,'')
+    .replace(/<rdf:li\s+darktable:num="\d+"\s+darktable:operation="mask_manager"[^>]*\/>/,'');
   for(const {file,text} of targets) {
     const pasted=afterWB.find(s=>s.file===file);
     assert(pasted,file);

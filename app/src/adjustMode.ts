@@ -5,6 +5,8 @@
 // picks a slider and the wheel or arrow keys move it. The pure parts live
 // here (the key table, step math, typed values); App wires them to `change`.
 
+import { NEG_ROUTED } from "./manifest";
+
 // the letters, in the order the bar and the Shortcuts dialog list them; the
 // ids are Simple controls (manifest.ts). `step` is one wheel notch or arrow
 // press, in the slider's own units, or its track positions when it has a
@@ -55,7 +57,8 @@ type Stepped = {
 // evenly as dragging it does
 export function adjustStep(c: Stepped, value: number, dir: 1 | -1, mult = 1): number {
   const unit = c.slider?.step ?? c.step;
-  const base = ADJUST_KEYS.find((k) => k.id === c.id)?.step ?? unit;
+  // a converted negative's own control steps as the Basic one it stands in for
+  const base = ADJUST_KEYS.find((k) => k.id === c.id || NEG_ROUTED[k.id] === c.id)?.step ?? unit;
   const step = Math.max(unit, base * mult);
   const places = Math.min(10, decimals(unit) + 1);
   if (c.slider) {

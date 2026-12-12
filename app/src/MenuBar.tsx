@@ -4,6 +4,8 @@
 // the File/Edit/Photo/View/Help menu bar drawn in the title strip on Windows
 // and Linux; macOS uses the system menu
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cullState } from "./cullStore";
+import { t } from "./i18n";
 import { keys } from "./keys";
 import type { ActionId, Menu, MenuItem } from "./menu";
 
@@ -60,6 +62,7 @@ function Dropdown({ items, path, depth, setPath, run, disabled }: {
         }
         return (
           <button key={i} type="button" role="menuitem" className={on ? "on" : ""} data-menu-item={it.id} disabled={disabled.has(it.id)}
+            title={it.id === "auto-cull" && disabled.has(it.id) && cullState().running ? t("library.folders.cullRunning") : undefined}
             onPointerEnter={() => setPath([...here, i])} onClick={() => run(it.id)}>
             <span>{it.label}</span>
             {it.shortcut && <span className="menubar-keys">{keys(it.shortcut)}</span>}

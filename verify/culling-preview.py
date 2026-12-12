@@ -65,9 +65,22 @@ with tempfile.TemporaryDirectory(prefix="immage-culling-") as tmp:
         e.ask(cmd="baseline_end")
         e.ask(cmd="set", op="exposure", enabled=True, params={"exposure": 1.0})
         assert e.ask(cmd="save").get("ok")
+        editor_out = work / "editor.rgba"
+        rendered = e.ask(cmd="render", width=800, height=800, rgba=str(editor_out))
+        assert rendered.get("ok"), rendered
         e.ask(cmd="close")
         fit = e.ask(cmd="thumb", imgid=rawid, size=800, prefer_source=True, out=str(output))
         assert fit.get("ok") and fit.get("source") != "embedded", fit
+        # Rendered thumbnails/Fit previews must be sRGB (DT_COLORSPACE_SRGB=1 or
+        # headless DT_COLORSPACE_DISPLAY=8), not Adobe RGB (2), and match the editor.
+        assert fit.get("color_space") in (1, 8), fit
+        def channel_means(path):
+            data = path.read_bytes()
+            n = len(data) // 4
+            return tuple(sum(data[c::4]) / n for c in range(3))
+        ed_rgb = channel_means(editor_out)
+        fit_rgb = channel_means(output)
+        assert all(abs(x - y) < 3.0 for x, y in zip(ed_rgb, fit_rgb)), (ed_rgb, fit_rgb)
         fit = e.ask(cmd="thumb", imgid=rawid, size=800, camera_preview=True, out=str(output))
         assert fit.get("ok") and fit.get("source") == "embedded", fit
         assert max(fit["width"], fit["height"]) == 800, fit

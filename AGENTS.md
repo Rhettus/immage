@@ -37,3 +37,55 @@ Documentation updates are required alongside the release notes.
 Keep agent implementation notes, status, verification run notes and handoffs in
 the gitignored `notes/` directory. Do not add these to `app/docs/`; that directory
 is reserved for user-facing documentation.
+
+# Languages in every feature
+
+Immage ships several interface languages (catalogs in `app/src/locales/`; rules in
+`app/docs/dev/i18n.md`). Every feature or change that adds or alters user-visible
+text must be translated in the same commit:
+
+- Put all interface text through `t()`; no literal strings in components, status
+  messages, titles, aria labels or placeholders.
+- Add each new key to `en.json` and to every other catalog in `app/src/locales/`,
+  with real translations, not English copies. Counts use plural keys
+  (`_one`/`_other`); remove keys the change makes dead from every catalog.
+- Format dates and numbers with the i18n helpers (`formatDate`, `formatNumber`),
+  match shortcuts by `e.code` rather than the typed character, and prefer logical
+  CSS properties (`inset-inline-*`, `margin-inline-*`) so right-to-left can mirror.
+- Run `node --test verify/locales.test.mjs` before committing. When briefing an
+  agent on a feature, include this rule in its brief.
+
+# Threads and blocking
+
+The window's event loop runs every non-async Tauri command: those may only
+read or set in-memory state. File, network, keyring and SQLite work goes in
+`spawn_blocking` or a worker queue. A path that may be on a share is touched
+only behind `volumes::answering` or a deadline. Hold no lock across file or
+database work, and never two locks without writing their order down. On a
+path the user waits on (folder read, photo open, preview, search), send the
+visible result first; cache and index afterwards. In the page, paint feedback
+before the first `await`. New background work says what it yields to.
+
+Anything with a lock, a queue or a cancellation gets an Opus design note
+first (the locks, their order, what the user-facing path waits on) and an
+Opus review before it is pushed. One fix per commit; no checkpoint commits.
+Run `node --test verify/blocking-commands.test.mjs` before committing, once
+that check exists. When briefing an agent on Rust commands, `App.tsx` or
+`session.ts`, include this section in its brief.
+
+# UI consistency
+
+When adding or changing UI, consult the
+[design system inventory](design-system/inventory.md) for existing patterns and
+their source locations. Open the offline catalog at
+[design-system/index.html](design-system/index.html) to compare layouts,
+control states, and themes.
+
+Reuse the production app’s components, styles, and theme tokens where possible.
+Follow the production code when it differs from the catalog. Examples marked
+as proposed or illustrative are design ideas.
+
+When a UI change alters a documented pattern, update the affected catalog
+example and inventory entry in the same PR. Regenerate
+`design-system/index.html` with `python3 design-system/tools/build.py` after
+editing its definitions.

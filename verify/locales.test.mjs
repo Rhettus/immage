@@ -145,3 +145,45 @@ for (const f of readdirSync(dir).filter(f => f.endsWith('.json') && f !== 'en.js
     }
   });
 }
+
+// every key a source file passes to t("...") exists in en.json (a plural key by its _other form), so a typo or a
+// key written without its _one/_other forms shows as a test failure, not as the raw key on screen
+import { readdirSync as listDir } from 'node:fs';
+test('every literal t() key in app/src exists in en.json', () => {
+  const src = new URL('../app/src/', import.meta.url);
+  const files = (function walk(u) {
+    return listDir(u, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(new URL(`${e.name}/`, u)) : /\.tsx?$/.test(e.name) ? [new URL(e.name, u)] : []);
+  })(src);
+  const missing = [];
+  for (const f of files) {
+    const text = readFileSync(f, 'utf8');
+    for (const m of text.matchAll(/(?<![\w.$])t\(\s*(["'`])([a-z][\w.-]*(?:\$\{[^}]*\}[\w.-]*)*)\1/g)) {
+      const key = m[2];
+      // t("a.b." + name) builds its key like a template does: only its prefix is literal
+      const joined = /^\s*\+/.test(text.slice(m.index + m[0].length));
+      if (key.includes('${') || joined) {
+        const prefix = key.split('${')[0];
+        if (!Object.keys(en).some((k) => k.startsWith(prefix))) missing.push(`${f.pathname.split('/src/')[1]}: ${key}`);
+      } else if (key.includes('.') && !own(en, key) && !own(en, `${key}_other`)) missing.push(`${f.pathname.split('/src/')[1]}: ${key}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+// a key that exists only in plural forms is picked by the numeric variable `n` (i18nCore.ts), so its call must pass one
+test('plural-only keys are called with n', () => {
+  const src = new URL('../app/src/', import.meta.url);
+  const files = (function walk(u) {
+    return listDir(u, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(new URL(`${e.name}/`, u)) : /\.tsx?$/.test(e.name) ? [new URL(e.name, u)] : []);
+  })(src);
+  const bad = [];
+  for (const f of files) {
+    const text = readFileSync(f, 'utf8');
+    for (const m of text.matchAll(/(?<![\w.$])t\(\s*"([a-z][\w.-]*)"\s*(?:,\s*\{([^}]*)\})?/g)) {
+      const key = m[1];
+      if (own(en, key) || !own(en, `${key}_other`)) continue;
+      if (!m[2] || !/(^|[\s,{])n\s*(:\s*(?![\s]*formatNumber)|,|$)/.test(m[2])) bad.push(`${f.pathname.split('/src/')[1]}: ${key}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});

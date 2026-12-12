@@ -13,7 +13,10 @@ is no process version to choose: the tone mapper, AgX, plays that part.
 ## Working with sliders
 
 - **Drag** a slider, or click on its track to jump it there; the photo
-  follows either way.
+  follows either way. Hold **Shift** while dragging for fine adjustments at a
+  tenth of normal speed, or turn on **Right-click slow drag** in
+  **Preferences › General** to fine-tune by dragging with the right mouse
+  button.
 - **Double-click** the slider or its name to reset it.
 - **Double-click the number** to type a value; Enter sets it, Esc cancels.
 - **Scroll** over a slider to nudge it, if **Scroll adjusts sliders** is
@@ -273,11 +276,23 @@ note; moving a slider replaces it.
 
 ## HSL / Color
 
-**Hue**, **Saturation** and **Luminance** tabs, each with eight bands:
-**Red**, **Orange**, **Yellow**, **Green**, **Aqua**, **Blue**, **Purple**
-and **Magenta**. Hue moves each band up to 30° either way. Saturation at
--100 turns its color gray. Luminance changes vivid colors the most and
-leaves pale ones nearly as they were.
+**Hue**, **Saturation**, **Luminance**, and **Custom** tabs.
+
+- **Hue**, **Saturation**, and **Luminance** tabs, each with eight bands:
+  **Red**, **Orange**, **Yellow**, **Green**, **Aqua**, **Blue**, **Purple**
+  and **Magenta**. Hue moves each band up to 30° either way. Saturation at
+  -100 turns its color gray. Luminance changes vivid colors the most and
+  leaves pale ones nearly as they were.
+- **Custom** tab: Click **+** to pick any number of colors directly from the
+  photo by clicking a point or dragging a box to average an area. Each picked
+  color has independent controls for **Hue** (±30° fine control),
+  **Saturation**, **Lightness**, and **Uniformity** (which smooths hue and
+  tonal variation within the color range, such as uneven sky blues or skin
+  tones). Each picked color includes a **Range** section with a **Re-pick**
+  eyedropper and a live yellow range overlay (hover over Range, click the eye
+  icon, or press `Shift+O`), supporting Color mode (Hue, Hue Range, Minimum
+  Chroma, and Smoothness sliders) or Custom parametric channels. Picked
+  colors can be temporarily hidden for comparison, reset, or removed.
 
 Each band acts most on its own color and fades out toward the bands
 either side. Blue and Purple sit close together, so each
@@ -286,7 +301,9 @@ also reaches part of the other's colors.
 A photo whose HSL was set in darktable, or in Immage before 0.37.0, can
 open with a band's setting spread over its neighbors' sliders, or past
 the end of a slider. It looks as it did; moving a slider carries on from
-there.
+there. Custom colors are saved compatibly with darktable, included in
+Undo/Redo, Copy/Paste Settings (under HSL and Masks), and Develop Presets,
+and are automatically disabled in B&W mode.
 
 Hover over the photo: the panel's title shows the color under the pointer,
 and its band's sliders glow. Uses darktable's color equalizer.

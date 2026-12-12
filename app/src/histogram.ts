@@ -14,6 +14,8 @@ export type Histogram = {
   // share of sampled pixels with any channel at 0 or 255
   shadowsClipped: number;
   highlightsClipped: number;
+  luminanceShadowsClipped: number;
+  luminanceHighlightsClipped: number;
   // the frame, scaled down, for the scopes that need where a pixel is or
   // all of its channels at once
   small: { px: Uint8ClampedArray; width: number; height: number };
@@ -38,20 +40,43 @@ function shrink(px: Uint8ClampedArray, width: number, height: number) {
   return { px: out, width: w, height: h };
 }
 
+export type ClipMode = "rgb" | "luminance";
+
+function linearSrgb(code: number): number {
+  const value = code / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+const linearCodes = Float64Array.from({ length: 256 }, (_, code) => linearSrgb(code));
+// Half-code boundaries where luminance would round to black or white in 8-bit sRGB.
+const BLACK_LUMINANCE = linearSrgb(0.5);
+const WHITE_LUMINANCE = linearSrgb(254.5);
+
+function luminance(r: number, g: number, b: number): number {
+  return 0.2126 * linearCodes[r] + 0.7152 * linearCodes[g] + 0.0722 * linearCodes[b];
+}
+
 export function computeHistogram(px: Uint8ClampedArray, width: number, height: number): Histogram {
   const bins: [Uint32Array, Uint32Array, Uint32Array] =
     [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   const n = width * height;
   const stride = Math.max(1, Math.floor(n / MAX_SAMPLES));
-  let samples = 0, low = 0, high = 0;
+  let samples = 0, low = 0, high = 0, luminanceLow = 0, luminanceHigh = 0;
   for (let i = 0; i < n; i += stride) {
     const r = px[4 * i], g = px[4 * i + 1], b = px[4 * i + 2];
     bins[0][r]++; bins[1][g]++; bins[2][b]++;
-    if (r === 0 || g === 0 || b === 0) low++;
-    if (r === 255 || g === 255 || b === 255) high++;
+    if (r === 0 || g === 0 || b === 0) {
+      low++;
+      if (luminance(r, g, b) < BLACK_LUMINANCE) luminanceLow++;
+    }
+    if (r === 255 || g === 255 || b === 255) {
+      high++;
+      if (luminance(r, g, b) >= WHITE_LUMINANCE) luminanceHigh++;
+    }
     samples++;
   }
   return { bins, samples, shadowsClipped: low / samples, highlightsClipped: high / samples,
+           luminanceShadowsClipped: luminanceLow / samples, luminanceHighlightsClipped: luminanceHigh / samples,
            small: shrink(px, width, height) };
 }
 
@@ -61,8 +86,12 @@ export const CLIP_SHARE = 0.0005;
 // a clipping triangle's color, as Lightroom's: the channels that clip
 // there mixed (red, yellow, cyan...), white when all three do, null when
 // none does
-export function clipColor(h: Histogram | null, end: "low" | "high"): string | null {
+export function clipColor(h: Histogram | null, end: "low" | "high", mode: ClipMode = "rgb"): string | null {
   if (!h) return null;
+  if (mode === "luminance") {
+    const share = end === "low" ? h.luminanceShadowsClipped : h.luminanceHighlightsClipped;
+    return share > CLIP_SHARE ? "rgb(242, 242, 242)" : null;
+  }
   const at = end === "low" ? 0 : 255;
   const on = h.bins.map((b) => b[at] / h.samples > CLIP_SHARE);
   if (!on.some(Boolean)) return null;
@@ -71,25 +100,28 @@ export function clipColor(h: Histogram | null, end: "low" | "high"): string | nu
 
 export type ClipShow = { low: boolean; high: boolean };
 
-// paints dst, sized as src, with Lightroom's clipping overlay of src's
-// pixels: blue where any channel is 0, red where any is 255
-export function paintClipping(src: HTMLCanvasElement, dst: HTMLCanvasElement, show: ClipShow) {
+export function clippingPixels(px: Uint8ClampedArray, show?: ClipShow, mode: ClipMode = "rgb") {
+  const out = new Uint8ClampedArray(px.length);
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i], g = px[i + 1], b = px[i + 2];
+    if (show?.high && (r === 255 || g === 255 || b === 255)
+        && (mode !== "luminance" || luminance(r, g, b) >= WHITE_LUMINANCE)) {
+      out[i] = 255; out[i + 3] = 255;
+    } else if (show?.low && (r === 0 || g === 0 || b === 0)
+        && (mode !== "luminance" || luminance(r, g, b) < BLACK_LUMINANCE)) {
+      out[i + 1] = 64; out[i + 2] = 255; out[i + 3] = 255;
+    }
+  }
+  return out;
+}
+
+export function paintClipping(src: HTMLCanvasElement, dst: HTMLCanvasElement, show: ClipShow, mode: ClipMode = "rgb") {
   if (dst.width !== src.width || dst.height !== src.height) { dst.width = src.width; dst.height = src.height; }
   const out = dst.getContext("2d")!;
   out.clearRect(0, 0, dst.width, dst.height);
   if (!src.width || !src.height || (!show.low && !show.high)) return;
   const px = src.getContext("2d")!.getImageData(0, 0, src.width, src.height).data;
-  const img = out.createImageData(src.width, src.height);
-  const d = img.data;
-  for (let i = 0; i < px.length; i += 4) {
-    const r = px[i], g = px[i + 1], b = px[i + 2];
-    if (show.high && (r === 255 || g === 255 || b === 255)) {
-      d[i] = 255; d[i + 3] = 255;
-    } else if (show.low && (r === 0 || g === 0 || b === 0)) {
-      d[i + 1] = 64; d[i + 2] = 255; d[i + 3] = 255;
-    }
-  }
-  out.putImageData(img, 0, 0);
+  out.putImageData(new ImageData(clippingPixels(px, show, mode), src.width, src.height), 0, 0);
 }
 
 const COLORS = ["rgba(225, 70, 70, 0.9)", "rgba(80, 200, 90, 0.9)", "rgba(80, 120, 235, 0.9)"];
@@ -117,6 +149,7 @@ export const HARMONY_WIDTHS: [string, number][] =
 
 export type ScopeSettings = {
   mode: ScopeMode;
+  clipMode: ClipMode;
   log: boolean;                // histogram scale
   vertical: boolean;           // waveform and parade orientation
   space: VecSpace;
@@ -128,7 +161,7 @@ export type ScopeSettings = {
 };
 
 export const DEFAULT_SCOPE: ScopeSettings = {
-  mode: "histogram", log: false, vertical: false, space: "luv", vecLog: true,
+  mode: "histogram", clipMode: "rgb", log: false, vertical: false, space: "luv", vecLog: true,
   harmony: 0, harmonyWidth: 0, harmonyAngle: 0, channels: [true, true, true],
 };
 

@@ -4,9 +4,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { easeZoom, ZOOM_EASE } from "./zoom";
 import { loadReadAhead } from "./Preferences";
 import { BanIcon, StarIcon } from "./icons";
-import { commands } from "./commands";
-import { cullingKey, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, previewNeighbors, PreviewQueue, wheelZoom } from "./culling";
-import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, type ImageEntry } from "./library";
+import { commands, type CullChange } from "./commands";
+import { CullDecide, CullOverlay, CullSide, CullStrip, overrideDecision } from "./CullInspector";
+import type { LightboxScope } from "./cullModel";
+import { reviewTakes } from "./useCullKeys";
+import { cullState, openCheat, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
+import { comparePreviewSize, LightboxCompare } from "./LightboxCompare";
+import { compareView, INSPECTOR_OPEN_KEY, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
+import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
+import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
+import type { CullDecision } from "./commands";
+import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
+import { PAN_SLOP, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
+import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
 import { formatNumber, t } from "./i18n";
@@ -14,8 +24,14 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { settings } from "./settings";
 import { fetchImmichThumb, isRemote } from "./immich";
 import { CullingVideo, videoIdentity } from "./VideoMedia";
+import { starMeta } from "./starRating";
 
-export function GridCulling({ images, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords }: {
+// Culling reads further ahead than the editor's Read ahead setting: at least this many photos decoded and held,
+// and this many more rendered into the disk cache (culling.ts, cullingReadAhead)
+const CULL_MEMORY_AHEAD = 3;
+const CULL_DISK_AHEAD = 12;
+
+export function GridCulling({ images: gridImages, allImages, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null }: {
   images: ImageEntry[]; allImages: ImageEntry[]; selection: Set<number>; anchor: number | null;
   thumbnail: (id: number) => ImageBitmap | undefined;
   activeEditorId?: number;
@@ -27,6 +43,13 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
   onMeta: (image: ImageEntry, fields: Partial<ImageEntry>) => void;
   onTogglePick: (image: ImageEntry) => void;
   onKeywords: (id: number, keywords: string[]) => void;
+  // library entries an Auto Cull override rewrote
+  onCullChanges: (changes: CullChange[]) => void;
+  // opens the app's Keyboard Shortcuts list (?, when no Auto Cull is under review)
+  onShortcuts: () => void;
+  // By set: the photos the lightbox walks from this one (its set, rejects included) and the Best frames
+  // of the sets either side; `images` is then every photo, so a folded reject can open
+  scope?: ((id: number) => LightboxScope<ImageEntry> | null) | null;
 }) {
   const zoomAnchor = useRef<{ix: number; iy: number; sx: number; sy: number} | null>(null);
   const space = useRef(false);
@@ -63,10 +86,43 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
   const setZoom = (value: number | null) => { zoomRef.current = value; setZoomState(value); };
   const detailed = zoom !== null;
   const cameraFit = cameraPreviews && !detailed;
-  const current = images.find(i => i.imgid === photo);
+  const current = gridImages.find(i => i.imgid === photo);
   const video = !!current && isVideo(current);
   const remotePhoto = !!current && isRemote(current) && !video;
   const lightboxOpen = !!current;
+  // the photos the arrows walk: the set's, when By set gives one, else the grid's
+  const walk = current && scope ? scope(current.imgid) : null;
+  const images = walk?.list ?? gridImages;
+  const walkRef = useRef(walk);
+  walkRef.current = walk;
+  // an Auto Cull under review: the inspector beside the photo, the softest area outlined over it
+  const reviewing = useReviewing();
+  const decision = useDecision(current?.path ?? "", current?.version);
+  const [outline, setOutline] = useState(false);
+  // the inspector's column is folded to one line over the photo until it is opened; the choice is kept
+  const [inspectorOpen, setInspectorOpenState] = useState(() => { try { return settings.get(INSPECTOR_OPEN_KEY) === "1"; } catch { return false; } });
+  const setInspectorOpen = (on: boolean) => { setInspectorOpenState(on); try { settings.set(INSPECTOR_OPEN_KEY, on ? "1" : "0"); } catch { /* not kept */ } };
+  // Compare: the set's best beside the suggested reject, or a blur reject beside the nearest kept frame
+  const decisions = useDecisions();
+  const [lbView, setLbViewState] = useState<LightboxView>(() => { try { return parseLightboxView(settings.get(LIGHTBOX_VIEW_KEY)); } catch { return "compare"; } });
+  const setLbView = (v: LightboxView) => { setLbViewState(v); try { settings.set(LIGHTBOX_VIEW_KEY, v); } catch { /* not kept */ } };
+  const cv = reviewing && current && !video && !remotePhoto ? compareView(current, images, gridImages, decisions) : null;
+  const compareOn = !!cv && lbView === "compare";
+  // the photo P, X and B decide: the right-hand one of a set (the left is its best), else the open photo
+  const subject = compareOn && cv.kind === "set" ? cv.right ?? current! : current;
+  const leftSet = useSetNumber(cv?.kind === "set" ? decisions.get(decisionKey(cv.left.path, cv.left.version))?.group : null);
+  // while the lightbox is open over a review, its photo is what More, its menus and the set keys act on: the
+  // right-hand one, or the strip's frame a right-click opened the menu for, until that menu closes
+  const openCullMenu = useCull().menu;
+  const [menuFor, setMenuFor] = useState<number | null>(null);
+  useEffect(() => { if (!openCullMenu) setMenuFor(null); }, [openCullMenu]);
+  const held = reviewing && subject ? menuFor ?? subject.imgid : null;
+  useEffect(() => { holdTarget(held); }, [held]);
+  useEffect(() => () => holdTarget(null), []);
+  const more = (at: { x: number; y: number; opener: HTMLElement | null }, id?: number) => {
+    if (id !== undefined) { setMenuFor(id); holdTarget(id); }
+    openMenu({ kind: "more", ...at });
+  };
   useLayoutEffect(() => {
     if (lightboxOpen) window.dispatchEvent(new Event("grid-video-hover-stop"));
   }, [lightboxOpen]);
@@ -77,13 +133,19 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
   // dimensions, so swapping photos and zooming never moves the toolbar.
   const fitted = fitLightbox(windowSize.width, windowSize.height);
   const zoomShow = useRef<(scale: number, isFit: boolean) => void>(() => {});
+  const compareFit = useRef<() => number>(() => 1);
+  const fullSize = () => {
+    const known = current && current.width > 0 && current.height > 0 ? { w: current.width, h: current.height } : null;
+    return paneSize(paintSize, known, detail);
+  };
   const fitScale = () => {
+    if (compareOn) return compareFit.current();
     const box = viewport.current;
     if (!box || !current) return 1;
     const dpr = window.devicePixelRatio || 1;
-    const width = (detail ? paintSize.width : current.width || paintSize.width) / dpr;
-    const height = (detail ? paintSize.height : current.height || paintSize.height) / dpr;
-    return Math.min(box.clientWidth / Math.max(1, width), box.clientHeight / Math.max(1, height));
+    const s = fullSize();
+    // never past the drawn bitmap's own pixels: a preview smaller than the frame is not upscaled
+    return Math.min(box.clientWidth / Math.max(1, s.w / dpr), box.clientHeight / Math.max(1, s.h / dpr), paintSize.width / Math.max(1, s.w));
   };
   useLayoutEffect(() => {
     zoomShow.current(zoom ?? fitScale(), zoom === null);
@@ -111,7 +173,7 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [current?.imgid, current?.width, current?.height, detail, paintSize, video, remotePhoto]);
+  }, [current?.imgid, current?.width, current?.height, detail, paintSize, video, remotePhoto, compareOn]);
   const previousIndex = useRef(0);
   useEffect(() => { if (current) previousIndex.current = images.indexOf(current); else if (photo !== null) setPhoto(fallbackPhoto(images, previousIndex.current)); }, [images, photo]);
   const keywords = async (items: ImageEntry[]) => {
@@ -150,8 +212,52 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     window.addEventListener("grid-culling-open", open);
     return () => window.removeEventListener("grid-culling-open", open);
   });
+  const reviewDecision = () => cullState().decisions.get(decisionKey(subject?.path ?? "", subject?.version));
+  // Ctrl+Enter: the set is reviewed, and the next one that is not opens, as in the grid (cullEdits confirmNext)
+  // what Reviewed, next set did, said in the lightbox; cleared after a while
+  const [lbNote, setLbNote] = useState("");
+  useEffect(() => {
+    if (!lbNote) return;
+    const id = window.setTimeout(() => setLbNote(""), 5000);
+    return () => window.clearTimeout(id);
+  }, [lbNote]);
+  const reviewedNext = async () => {
+    const group = cv?.kind === "set" ? cullState().decisions.get(decisionKey(cv.left.path, cv.left.version))?.group ?? null : null;
+    if (group === null || !cullState().plan) return;
+    try {
+      if (!cullState().sets.get(group)?.reviewed && !(await markReviewed([group], true))) return;
+      const plan = cullState().plan;
+      if (!plan) return;
+      const next = nextToReview(setsInOrder(plan.decisions, plan.sets), group);
+      if (next === null) { setLbNote(t("cull.review.allDone")); showToast({ text: t("cull.review.allDone"), notes: [], undo: true, error: false }); return; }
+      const lead = bestOf(next) ?? membersOf(next)[0];
+      const to = lead && allImages.find(i => i.path === lead.path && (i.version ?? 0) === lead.version);
+      if (to) { direction.current = 1; setPhoto(to.imgid); }
+      setLbNote(t("cull.review.confirmedNext"));
+      showToast({ text: t("cull.review.confirmedNext"), notes: [], undo: true, error: false });
+    } catch (err) { setError(String(err)); }
+  };
+  const decideCull = (d: CullDecision, status: "keep" | "reject") =>
+    void overrideDecision(d, status, null, onCullChanges).catch((err) => setError(String(err)));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // the review's menus and dialogs open over the lightbox and take the keys while they are open, as does the
+      // Keyboard Shortcuts list
+      if (document.querySelector(".cg-menu, .cull-dialog-backdrop, .shortcuts-backdrop")) return;
+      // ? lists the keys: the review's own while an Auto Cull is under review, else the app's
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && targets.length === 0
+          && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]')
+          && (photo !== null || !document.querySelector(".modal-backdrop"))) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!e.repeat) { if (cullState().plan) openCheat(true); else onShortcuts(); }
+        return;
+      }
+      // B, [ and ] and the set keys are Auto Cull's (its listener below): this table swallows keys it does not know, and runs first
+      // in the By-set grid K keeps (useCullKeys.ts), so it does not open keywords there
+      if (reviewing && photo === null && reviewTakes(e)) return;
+      // K keeps a photo the cull decided on, instead of opening its keywords
+      if (reviewing && photo !== null && (letterOf(e) === "b" || e.key === "[" || e.key === "]" || reviewKey(e)
+        || (letterOf(e) === "k" && !e.shiftKey && !!reviewDecision()))) return;
       const k = e.code === "KeyP"
         ? (e.shiftKey || e.repeat ? "" : "pick")
         : e.key.toLowerCase();
@@ -187,16 +293,68 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
         case "keywords": if (!remotePhoto) void keywords(current ? [current] : keywordTargets(allImages, selection, target?.imgid)); break;
         case "toggleZoom": if (video || remotePhoto) break; zoomAnchor.current = null; setZoom(zoomRef.current === null ? 1 : null); break;
         case "step": {
+          if (compareOn && cv && subject) {
+            // Compare steps through the suggested rejects, not every photo
+            const to = rejectStep(cv.rejects, subject, action.by);
+            if (to) { direction.current = action.by; setPhoto(to.imgid); }
+            break;
+          }
           direction.current = action.by;
           const next = images[images.indexOf(current!) + direction.current];
           if (next) setPhoto(next.imgid);
           break;
         }
-        case "rate": if (!remotePhoto) onMeta(current!, { rating: action.value, rejected: false }); break;
+        case "rate": if (!remotePhoto) {
+          onMeta(current!, { rating: action.value, rejected: false });
+          // a rating is a keep: it takes a photo the cull proposed to reject off the reject list
+          const d = reviewing ? reviewDecision() : undefined;
+          if (d?.status === "reject" && action.value >= 1) decideCull(d, "keep");
+        } break;
         case "label": if (!remotePhoto) onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); break;
         case "togglePick": if (!remotePhoto) onTogglePick(current!); break;
-        case "toggleReject": if (!remotePhoto) onMeta(current!, { rejected: !current!.rejected }); break;
+        // during a review X decides the cull's proposal (written on Apply, undoable in its history), not the library flag
+        case "toggleReject": {
+          const d = reviewing ? reviewDecision() : undefined;
+          if (d) decideCull(d, d.status === "reject" ? "keep" : "reject");
+          else if (!remotePhoto) onMeta(current!, { rejected: !current!.rejected });
+          break;
+        }
       }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  });
+  // Auto Cull: ] and [ move to the next and previous set, K keeps the open photo and B makes it the best (X and the
+  // ratings decide it in the lightbox's own table above). Its own listener, so that table stays as it was
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (document.querySelector(".cg-menu, .cull-dialog-backdrop, .shortcuts-backdrop")) return;
+      const rk = reviewing && photo !== null && !document.querySelector("[data-grid-keywords-dialog]")
+        && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]') ? reviewKey(e) : null;
+      if (rk) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (rk === "more") { const r = document.querySelector(".lbc-more")?.getBoundingClientRect(); openMenu({ kind: "more", x: r?.left ?? 120, y: (r?.top ?? 128) - 8, opener: document.activeElement as HTMLElement | null }); }
+        else runKey(rk);
+        return;
+      }
+      if (compareOn && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat && e.code === "Enter"
+          && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]')) {
+        e.preventDefault(); e.stopImmediatePropagation(); void reviewedNext(); return;
+      }
+      if (photo === null || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.shiftKey || document.querySelector("[data-grid-keywords-dialog]")
+          || (e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]')) return;
+      const w = walkRef.current;
+      const to = e.key === "]" ? w?.next : e.key === "[" ? w?.prev : undefined;
+      if (to != null) { e.preventDefault(); e.stopImmediatePropagation(); direction.current = e.key === "]" ? 1 : -1; setPhoto(to); return; }
+      const d = reviewDecision();
+      if (letterOf(e) === "k" && d && reviewing) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (d.status !== "keep") decideCull(d, "keep");
+        return;
+      }
+      if (letterOf(e) !== "b" || !d || !reviewing) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!(d.best && d.status === "keep" || d.group === null)) void overrideDecision(d, "keep", true, onCullChanges).catch((err) => setError(String(err)));
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -212,22 +370,57 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     if (state) cancelAnimationFrame(state.frame);
     animation.current = null;
   }, [photo]);
+  // the photo the canvas holds (its identity and long edge), whatever the size it was asked at
+  const shown = useRef<{ id: string; long: number } | null>(null);
+  // the decoded previews read-ahead holds: eviction passes over these
+  const keep = useRef(new Set<string>());
+  // the disk-cache entries read-ahead has made sure of in this lightbox, so a step back does not ask again
+  const warmed = useRef(new Set<string>());
+  const photoId = (e: ImageEntry) => JSON.stringify([e.imgid, e.path, e.version, e.edited, revisionOf?.(e.imgid) ?? 0]);
+  // what comes after the photo: the rest of the walk in the direction of travel, then the next set's photos
+  const aheadOf = (entry: ImageEntry) => {
+    const { count, both } = loadReadAhead();
+    const w = walkRef.current;
+    const nextSet = w ? (direction.current > 0 ? w.next : w.prev) : null;
+    const after = nextSet != null && scope ? scope(nextSet)?.list ?? [] : [];
+    return cullingReadAhead(images.filter(i => !isVideo(i)), entry.imgid, direction.current, after.filter(i => !isVideo(i)),
+      { memory: Math.max(count, CULL_MEMORY_AHEAD), behind: both ? Math.max(count, 1) : 0, disk: CULL_DISK_AHEAD });
+  };
+  // read-ahead's far half: previews rendered into the disk cache at background priority, never decoded here
+  const warmAhead = (list: ImageEntry[], size: number, compare: boolean) => {
+    for (const entry of list) {
+      if (entry.imgid === activeEditorId || refreshPending?.(entry.imgid)) continue;
+      const kind = fileKind(entry.filename);
+      // the same cache entry the lightbox (or Compare's panes) will look for
+      const cameraPreview = !compare && cameraPreviews && entry.edited && kind === "RAW";
+      const preferSource = !entry.edited && (kind === "RAW" || kind === "JPEG");
+      const editedPreview = entry.edited && !cameraPreview;
+      const id = JSON.stringify([photoId(entry), size, compare, cameraPreview]);
+      if (warmed.current.has(id)) continue;
+      void queue.current.enqueue(async () => {
+        await warmThumb(entry, size, preferSource, cameraPreview, editedPreview);
+        if (warmed.current.size > 4000) warmed.current.clear();
+        warmed.current.add(id);
+      }).catch(() => {});
+    }
+  };
   // Retarget the active animation when better pixels arrive; do not restart it
   // from the current rectangle. That restart made previews visibly bounce.
-  const targetWidth = detailed ? (detail ? paintSize.width : current?.width || paintSize.width) / devicePixelRatio * zoom! : paintSize.width;
-  const targetHeight = detailed ? (detail ? paintSize.height : current?.height || paintSize.height) / devicePixelRatio * zoom! : paintSize.height;
+  const oriented = fullSize();
+  const targetWidth = detailed ? oriented.w / devicePixelRatio * zoom! : paintSize.width;
+  const targetHeight = detailed ? oriented.h / devicePixelRatio * zoom! : paintSize.height;
   const box = viewport.current;
   const factor = detailed ? 1 : box
-    ? Math.min(box.clientWidth / Math.max(1, targetWidth), box.clientHeight / Math.max(1, targetHeight)) : 1;
+    ? fitNoUpscale(box.clientWidth, box.clientHeight, targetWidth, targetHeight, devicePixelRatio) : 1;
   targetSize.current = { width: Math.max(1, targetWidth * factor), height: Math.max(1, targetHeight * factor) };
   zooming.current = detailed;
   useEffect(() => {
     const image = canvas.current, viewportBox = viewport.current;
     if (!image || !viewportBox || !current) return;
-    const w = detailed ? (detail ? paintSize.width : current.width || paintSize.width) / devicePixelRatio * zoom! : paintSize.width;
-    const h = detailed ? (detail ? paintSize.height : current.height || paintSize.height) / devicePixelRatio * zoom! : paintSize.height;
-    const scale = detailed ? 1 : Math.min(viewportBox.clientWidth / Math.max(1, w),
-      viewportBox.clientHeight / Math.max(1, h));
+    const s = fullSize();
+    const w = detailed ? s.w / devicePixelRatio * zoom! : paintSize.width;
+    const h = detailed ? s.h / devicePixelRatio * zoom! : paintSize.height;
+    const scale = detailed ? 1 : fitNoUpscale(viewportBox.clientWidth, viewportBox.clientHeight, w, h, devicePixelRatio);
     targetSize.current = { width: Math.max(1, w * scale), height: Math.max(1, h * scale) };
     if (animation.current) return;
     const rect = image.getBoundingClientRect();
@@ -250,26 +443,39 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
       else animation.current = null;
     };
     animation.current.frame = requestAnimationFrame(step);
-  }, [zoom, detail, paintSize, fitted.width, fitted.height, photo]);
+  }, [zoom, detail, paintSize, fitted.width, fitted.height, photo, reviewing, inspectorOpen]);
   useLayoutEffect(() => {
-    if (!current || video) {
+    if (!current || video || compareOn) {
       setDetail(false); setBusy(false); setError("");
       ++previewEpoch.current;
       pendingPreviews.current.clear();
       for (const bitmap of previews.current.values()) bitmap.close();
       previews.current.clear();
-      return;
+      shown.current = null;
+      if (!current) warmed.current.clear();
+      // Compare draws its own panes from the disk cache: read ahead into it at their size
+      const paneSize = comparePreviewSize();
+      if (!current || video || remotePhoto || !(paneSize > 0)) return;
+      const plan = aheadOf(current);
+      const later = setTimeout(() => warmAhead([...plan.memory, ...plan.disk], paneSize, true), 400);
+      return () => { clearTimeout(later); queue.current.replace(); };
     }
     let stale = false;
     const epoch = previewEpoch.current;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const q = queue.current;
     q.replace();
-    setDetail(false); setBusy(true); setError("");
-    if (!detailed && canvas.current) canvas.current.getContext("2d")?.clearRect(0, 0, canvas.current.width, canvas.current.height);
     const box = viewport.current;
     const size = detailed ? 0 : Math.ceil(Math.max(box?.clientWidth ?? window.innerWidth * .86,
       box?.clientHeight ?? window.innerHeight * .86) * devicePixelRatio);
+    const id = photoId(current);
+    // back to Fit from a zoom: the canvas still holds this photo at full size (or its Fit preview, when the full
+    // one had not come), so it stays, and the zoom eases out of it; drawing the grid's small thumbnail first made
+    // the photo shrink to that and grow again
+    const kept = !detailed && shown.current?.id === id && shown.current.long >= size;
+    setDetail(false); setBusy(!kept); setError("");
+    if (!detailed && !kept && canvas.current) { canvas.current.getContext("2d")?.clearRect(0, 0, canvas.current.width, canvas.current.height); shown.current = null; }
+    keep.current = new Set();
 
     // what render-ahead uses after an edit, so it matches what culling asks for
     if (!detailed && size > 0) {
@@ -278,27 +484,29 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
     const draw = (bitmap: ImageBitmap) => {
       if (!stale && canvas.current) {
         if (!detailed && viewport.current && canvas.current) {
-          const scale = Math.min(viewport.current.clientWidth / bitmap.width, viewport.current.clientHeight / bitmap.height);
+          const scale = fitNoUpscale(viewport.current.clientWidth, viewport.current.clientHeight, bitmap.width, bitmap.height, devicePixelRatio);
           canvas.current.style.width = bitmap.width * scale + "px";
           canvas.current.style.height = bitmap.height * scale + "px";
         }
         setPaintSize({width: bitmap.width, height: bitmap.height});
         canvas.current.width = bitmap.width; canvas.current.height = bitmap.height;
         canvas.current.getContext("2d")?.drawImage(bitmap, 0, 0);
+        shown.current = { id, long: Math.max(bitmap.width, bitmap.height) };
       }
     };
     // Borrow the grid bitmap only for this synchronous draw; its loader owns it.
     // A virtual copy is looked up by imgid, never by the shared original path.
-    const small = thumbnail(current.imgid);
+    const small = kept ? undefined : thumbnail(current.imgid);
     if (!detailed && small && canvas.current) {
       if (!detailed && viewport.current && canvas.current) {
-        const scale = Math.min(viewport.current.clientWidth / small.width, viewport.current.clientHeight / small.height);
+        const scale = fitNoUpscale(viewport.current.clientWidth, viewport.current.clientHeight, small.width, small.height, devicePixelRatio);
         canvas.current.style.width = small.width * scale + "px";
         canvas.current.style.height = small.height * scale + "px";
       }
       setPaintSize({width: small.width, height: small.height});
       canvas.current.width = small.width; canvas.current.height = small.height;
       canvas.current.getContext("2d")?.drawImage(small, 0, 0);
+      shown.current = { id, long: Math.max(small.width, small.height) };
     }
     const cameraPreviewFor = (entry: ImageEntry, requested: number) =>
       cameraFit && requested > 0 && entry.edited && fileKind(entry.filename) === "RAW";
@@ -336,8 +544,10 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
         // filled this key. Retire its bitmap before taking ownership.
         previews.current.get(id)?.close();
         previews.current.set(id, bitmap);
-        while (previews.current.size > 8) {
-          const oldest = previews.current.keys().next().value!;
+        // the oldest go first, but never the photo shown or one read ahead for it
+        while (previews.current.size > Math.max(8, keep.current.size + 2)) {
+          const keys = [...previews.current.keys()];
+          const oldest = keys.find(k => !keep.current.has(k)) ?? keys[0];
           previews.current.get(oldest)!.close(); previews.current.delete(oldest);
         }
         return bitmap;
@@ -350,7 +560,23 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
         if (pending.get(id) === request) pending.delete(id);
       }
     };
+    // the next photos (and sets) decoded and held, and more rendered into the disk cache, once the shown one is ready
+    const ahead = () => {
+      const plan = aheadOf(current);
+      keep.current = new Set([key(current, size), ...plan.memory.map(n => key(n, size))]);
+      if (!plan.memory.length && !plan.disk.length) return;
+      const next = images[images.indexOf(current) + direction.current];
+      // Give the next edited photo the full viewing time to render, once
+      // the current Fit preview is ready. Keep the timer cancellable.
+      timer = setTimeout(() => {
+        for (const neighbor of plan.memory) {
+          void q.enqueue(async () => { await load(neighbor, size); }).catch(() => {});
+        }
+        warmAhead(plan.disk, size, false);
+      }, next?.edited ? 0 : 180);
+    };
     const show = async () => {
+      if (kept) { ahead(); return; }
       if (remotePhoto) {
         const bitmap = await fetchImmichThumb(current.imgid);
         if (!stale) { draw(bitmap); setBusy(false); }
@@ -371,22 +597,13 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
       if (stale) return;
       setDetail(detailed); setBusy(false);
       if (detailed) return;
-      const { count, both } = loadReadAhead();
-      const neighbors = previewNeighbors(images, current.imgid, direction.current, count, both).filter(i => !isVideo(i));
-      if (!neighbors.length) return;
-      const next = images[images.indexOf(current) + direction.current];
-      // Give the next edited photo the full viewing time to render, once
-      // the current Fit preview is ready. Keep the timer cancellable.
-      timer = setTimeout(() => {
-        for (const neighbor of neighbors) {
-          void q.enqueue(async () => { await load(neighbor, size); }).catch(() => {});
-        }
-      }, next?.edited ? 0 : 180);
+      ahead();
     };
     void show().catch(e => { if (!stale) { setError(String(e)); setBusy(false); } });
     return () => { stale = true; clearTimeout(timer); q.replace(); };
-  }, [current?.imgid, current?.path, current?.version, current?.edited, current && revisionOf?.(current.imgid), activeEditorId, detailed, cameraFit, retry, video, remotePhoto]);
-  useEffect(() => { setZoom(null); }, [photo]);
+  }, [current?.imgid, current?.path, current?.version, current?.edited, current && revisionOf?.(current.imgid), activeEditorId, detailed, cameraFit, retry, video, remotePhoto, compareOn]);
+  // Compare keeps its zoom from one reject to the next, so the same detail is compared; one photo starts at Fit
+  useEffect(() => { if (!compareOn) setZoom(null); }, [photo]);
   useEffect(() => () => { queue.current.replace(); ++previewEpoch.current; pendingPreviews.current.clear(); for (const bitmap of previews.current.values()) bitmap.close(); previews.current.clear(); ++keywordGeneration.current; }, []);
   useEffect(() => {
     if (targets.length && lists.length === targets.length)
@@ -406,6 +623,16 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
       if (result.some(r => r.status === "rejected")) setError(t("library.culling.updateError"));
     } finally { setWriting(false); }
   };
+  const zoomBar = <ZoomBar disabled={false} register={show => {
+    zoomShow.current = show;
+    show(zoomRef.current ?? fitScale(), zoomRef.current === null);
+  }} fit={fitScale} onZoom={value => {
+    zoomAnchor.current = null;
+    setZoom(typeof value === "number" ? value : null);
+  }} onToggle={() => {
+    zoomAnchor.current = null;
+    setZoom(zoomRef.current === null ? 1 : null);
+  }} />;
   const shared = lists.length === targets.length ? (lists[0] ?? []).filter(k => lists.every(l => l.includes(k))) : [];
   return <>
     {current && <div className="modal-backdrop culling-backdrop"
@@ -419,14 +646,22 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
           title={t(dir < 0 ? "library.culling.previous" : "library.culling.next")}
           onClick={() => { if (next) { direction.current = dir; setPhoto(next.imgid); } }} />;
       })}
-      <div className="culling-lightbox" style={fitted}>
+      {/* a plain wrapper (display: contents) unless a cull is reviewed, so the lightbox keeps its place either way */}
+      <div className={`culling-body${reviewing ? " reviewing" : ""}`} style={reviewing ? fitted : undefined}>
+      <div className="culling-lightbox" style={reviewing ? undefined : fitted}>
         <div className="culling-toolbar">
           <div className="culling-photo-info">
             <bdi className="culling-filename" title={current.filename}>{current.filename}</bdi>
-            <span className="culling-photo-count">{formatNumber(images.indexOf(current) + 1)}/{formatNumber(images.length)}</span>
+            <span className="culling-photo-count">{walk && walk.group !== null
+              ? t("cull.group.lightboxCount", { n: formatNumber(walk.group), at: formatNumber(images.indexOf(current) + 1), total: formatNumber(images.length) })
+              : `${formatNumber(images.indexOf(current) + 1)}/${formatNumber(images.length)}`}</span>
           </div>
           <div className="culling-actions">
-            {!video && !remotePhoto && <button type="button" className="tool" aria-pressed={cameraPreviews}
+            {cv && <div className="segmented small lbc-switch" role="group" aria-label={t("cull.lightbox.view")}>
+              {(["single", "compare"] as const).map(v => <button key={v} type="button" className={lbView === v ? "active" : ""} aria-pressed={lbView === v}
+                onClick={() => setLbView(v)}>{t(`cull.lightbox.${v}`)}</button>)}
+            </div>}
+            {!video && !remotePhoto && !compareOn && <button type="button" className="tool" aria-pressed={cameraPreviews}
               aria-label={t("library.culling.cameraPreviews")}
               title={t("library.culling.cameraPreviewsHint")}
               onClick={() => setCameraPreviews(value => !value)}><Camera size={16} aria-hidden="true" /></button>}
@@ -438,10 +673,22 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
               title={t("library.culling.close")} onClick={() => setPhoto(null)}><X size={16} aria-hidden="true" /></button>
           </div>
         </div>
+        {reviewing && !inspectorOpen && (subject ?? current) && <CullStrip image={subject ?? current} outline={outline} onOutline={setOutline}
+          onOpen={() => setInspectorOpen(true)} />}
+        {compareOn && cv ? <LightboxCompare view={cv} current={current} subject={subject ?? null} decisions={decisions} thumbnail={thumbnail} prepare={prepare}
+            outline={outline} setNumber={leftSet} canPrev={walk?.prev != null} busy={false} problem="" note={lbNote}
+            onOpen={id => { setPhoto(id); }}
+            onReject={() => { const d = reviewDecision(); if (d) decideCull(d, d.status === "reject" ? "keep" : "reject"); }}
+            onPick={() => { const d = reviewDecision(); if (d && d.status !== "keep") decideCull(d, "keep"); }}
+            onBest={() => { const d = reviewDecision(); if (d && !d.best) void overrideDecision(d, "keep", true, onCullChanges).catch(err => setError(String(err))); }}
+            onPrevSet={() => { if (walk?.prev != null) { direction.current = -1; setPhoto(walk.prev); } }}
+            onNextSet={() => void reviewedNext()}
+            zoom={zoom} onZoom={setZoom} space={{ held: spaceHeld, current: space }} fitRef={compareFit}
+            zoomBar={zoomBar} onMore={more} /> : <>
         {video ? <div ref={viewport} className="culling-video-viewport">
           <CullingVideo key={current.imgid} entry={current} suspended={targets.length > 0} />
         </div> : <div ref={viewport} style={{ flex: 1, overflow: "auto", minHeight: 0,
-          cursor: remotePhoto ? "default" : detailed && spaceHeld ? (panning ? "grabbing" : "grab") : detailed ? "zoom-out" : "zoom-in" }}
+          cursor: remotePhoto ? "default" : detailed ? (panning ? "grabbing" : "grab") : "zoom-in" }}
           onClick={e => {
             if (remotePhoto) return;
             if (panClick.current || space.current) { panClick.current = false; return; }
@@ -459,16 +706,25 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
           onDoubleClick={() => { if (!panClick.current && !space.current) onEdit(current); }}
           onPointerDown={e => {
             panClick.current = false;
-            if (!detailed || !space.current || e.button !== 0) return;
-            panClick.current = true; setPanning(true);
+            // a drag pans the zoomed photo; a press that hardly moves stays a click, which zooms
+            if (!detailed || e.button !== 0) return;
             const el = e.currentTarget; el.setPointerCapture(e.pointerId);
             const x = e.clientX, y = e.clientY, left = el.scrollLeft, top = el.scrollTop;
-            const move = (event: PointerEvent) => { el.scrollLeft = left + x - event.clientX; el.scrollTop = top + y - event.clientY; };
+            const move = (event: PointerEvent) => {
+              if (!panClick.current) {
+                if (!space.current && Math.hypot(event.clientX - x, event.clientY - y) < PAN_SLOP) return;
+                panClick.current = true; setPanning(true);
+              }
+              el.scrollLeft = left + x - event.clientX; el.scrollTop = top + y - event.clientY;
+            };
             const end = () => { setPanning(false); el.removeEventListener("pointermove", move); el.removeEventListener("lostpointercapture", end); };
             el.addEventListener("pointermove", move); el.addEventListener("lostpointercapture", end);
           }}>
           <div style={{ minWidth: "100%", minHeight: "100%", width: "max-content", height: "max-content", display: "grid", placeItems: "center" }}>
-            <canvas ref={canvas} style={{ maxWidth: "none", flexShrink: 0 }} />
+            <div style={{ position: "relative", display: "grid", width: "max-content", height: "max-content" }}>
+              <canvas ref={canvas} style={{ maxWidth: "none", flexShrink: 0 }} />
+              {reviewing && <CullOverlay decision={decision} show={outline} />}
+            </div>
           </div>
         </div>}
         <div className="culling-bottom-bar">
@@ -479,7 +735,7 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
               {[1, 2, 3, 4, 5].map(n => <button key={n} className="tool"
                 aria-label={t("library.culling.stars", { count: n })} aria-pressed={!current.rejected && current.rating >= n}
                 title={t("library.culling.starsClear", { count: n })}
-                onClick={() => onMeta(current, { rating: current.rating === n ? 0 : n, rejected: false })}>
+                onClick={() => onMeta(current, starMeta(current, n))}>
                 <StarIcon filled={!current.rejected && current.rating >= n} />
               </button>)}
             </span>
@@ -495,19 +751,15 @@ export function GridCulling({ images, allImages, selection, anchor, thumbnail, a
             {video && <button className="tool" aria-label={t("library.filters.picked")} title={t("library.filters.picked")}
               aria-pressed={isPicked(current)} onClick={() => onTogglePick(current)}><Flag size={16} aria-hidden="true" /></button>}
           </div>}
-          {!video && !remotePhoto && <ZoomBar disabled={false} register={show => {
-            zoomShow.current = show;
-            show(zoomRef.current ?? fitScale(), zoomRef.current === null);
-          }} fit={fitScale} onZoom={value => {
-            zoomAnchor.current = null;
-            setZoom(typeof value === "number" ? value : null);
-          }} onToggle={() => {
-            zoomAnchor.current = null;
-            setZoom(zoomRef.current === null ? 1 : null);
-          }} />}
-          <span className="culling-status" role="status">{busy ? t("library.culling.loading") : ""}</span>
-        </div>
+          {!video && !remotePhoto && zoomBar}
+          <div className="culling-bar-end">
+            {reviewing && <CullDecide image={current} onChanges={onCullChanges} />}
+            <span className="culling-status" role="status">{busy ? t("library.culling.loading") : ""}</span>
+          </div>
+        </div></>}
         {error && <div role="alert">{error}<button onClick={() => setRetry(n => n + 1)}>{t("library.culling.retry")}</button></div>}
+      </div>
+      {reviewing && inspectorOpen && <CullSide image={subject ?? current} outline={outline} onOutline={setOutline} onClose={() => setInspectorOpen(false)} />}
       </div>
     </div>}
     {!!targets.length && <div className="modal-backdrop" data-grid-keywords-dialog role="dialog"

@@ -13,8 +13,14 @@ export function inspect(selector, text) {
   let clip = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, scroll, scrollX;
   // A modal dialog is in the top layer, outside its DOM ancestors' clipping.
   const clipBoundary = e.closest('dialog:modal')?.parentElement;
+  // A position: fixed element (a modal backdrop drawn inside a card) is not clipped by its ancestors' overflow
+  // either, unless one of them is its containing block (a transform, filter, perspective or paint containment)
+  const holds = st => st.transform !== 'none' || st.filter !== 'none' || st.perspective !== 'none' || /paint|layout|strict|content/.test(st.contain);
+  let fixed = s.position === 'fixed';
   for (let p = e.parentElement; p && p !== clipBoundary; p = p.parentElement) {
     const ps = getComputedStyle(p), pr = p.getBoundingClientRect();
+    if (fixed && !holds(ps)) continue;
+    fixed = ps.position === 'fixed';
     if (/(auto|scroll|hidden|clip)/.test(ps.overflowY)) {
       clip.top = Math.max(clip.top, pr.top); clip.bottom = Math.min(clip.bottom, pr.bottom);
     }

@@ -31,6 +31,16 @@ cp /ucrt64/etc/ssl/certs/ca-bundle.crt "$dst/share/curl/curl-ca-bundle.crt"
 python3 -I "$root/app/scripts/fetch_lensfun_db.py" "$root/build/lensfun-db"
 cp -r "$root/build/lensfun-db" "$dst/share/lensfun"
 
+# darktable loads a module only if it finds dt_module_dt_version in it
+# (src/common/module_api.h) and skips it silently otherwise. one dllexport in
+# a module's source stops MinGW exporting the rest of its functions, which
+# left 0.50.0 without spektrafilm and unable to open photos (#125)
+unexported=""
+for f in $(find "$dst/lib/darktable/plugins" -iname '*.dll'); do
+  objdump -p "$f" | tr -d '\r' | grep -q '[[:space:]]dt_module_dt_version$' || unexported="$unexported $(basename "$f")"
+done
+[ -z "$unexported" ] || { echo "darktable modules that export no dt_module_dt_version:$unexported"; exit 1; }
+
 # where a needed DLL may come from, after the bundle itself
 dirs="/ucrt64/bin $(find "$root/build" -iname 'onnxruntime*.dll' -exec dirname {} \; 2>/dev/null | sort -u | tr '\n' ' ')"
 queue=$(mktemp -p "$root/build"); next=$(mktemp -p "$root/build"); missing=$(mktemp -p "$root/build")

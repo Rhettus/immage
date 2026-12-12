@@ -251,7 +251,7 @@ export async function findLive(t) {
   // the Culling panel action opens the culling lightbox without changing Find's selection
   const lightbox = '.modal-backdrop[aria-label="Culling preview"]';
   // nothing is selected or hovered here: it opens the first photo
-  await click(t, 'button[data-tour="culling"]');
+  await click(t, '.library-right-panels .culling-card .panel-title-toggle[aria-expanded="false"]');
   await until(() => present(t, '.right .culling-action:not(:disabled)'), 'Culling panel action is available');
   await click(t, '.right .culling-action:not(:disabled)');
   await until(() => present(t, lightbox), 'the Culling panel opens the culling preview');

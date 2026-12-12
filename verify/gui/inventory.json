@@ -5434,6 +5434,50 @@
               "step": 0.0001,
               "nonlinear": false,
               "status": "pending"
+            },
+            {
+              "id": "neg_temp",
+              "label": "Temp",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -150,
+              "max": 150,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "neg_tint",
+              "label": "Tint",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -150,
+              "max": 150,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "neg_whites",
+              "label": "Whites",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "neg_dehaze",
+              "label": "Dehaze",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
             }
           ]
         }

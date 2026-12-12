@@ -57,6 +57,8 @@ mod typed_library;
 mod typed_session;
 mod session_cmds;
 mod library_cmds;
+mod capture_orf;
+mod om_capture;
 mod export_cmds;
 mod move_cmds;
 mod immich_cmds;
@@ -66,6 +68,16 @@ mod morf_photo_cmds;
 mod print_cmds;
 mod edit_cmds;
 mod ai_cmds;
+mod cull_measure;
+mod cull_features;
+mod cull_group;
+mod cull_plan;
+mod cull_review;
+mod cull_store;
+mod cull_apply;
+mod cull_prepare;
+mod cull_queue;
+mod cull_cmds;
 mod app_cmds;
 mod video;
 mod video_metadata;
@@ -287,6 +299,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin({
             let updater = tauri_plugin_updater::Builder::new();
             // NSIS /D must be last and unquoted, including paths with spaces.
@@ -315,6 +328,9 @@ fn main() {
         .plugin(tauri_plugin_immporter::init(tauri_plugin_immporter::Config {
             data_subdir: Some("immporter".into()),
             keychain_from: None,
+            source_answering: Some(volumes::answering),
+            #[cfg(target_os = "linux")]
+            start_camera_monitor: Some(volumes::start_camera_monitor),
         }))
         .manage(Launch(Mutex::new(arg)))
         // custom items reach the page by id; predefined ones act natively
@@ -462,7 +478,44 @@ fn main() {
         .invoke_handler(bindings::handler())
         .build(context)
         .expect("error while running Immage");
-    app.run(|_app, _event| {
+    static PREVIEW_EXIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    app.run(move |_app, _event| {
+        use std::sync::atomic::Ordering;
+        let close_after_preview = || {
+            om_capture::begin_shutdown();
+            om_capture::preview::request_stop();
+            if PREVIEW_EXIT.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                let app = _app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                    while om_capture::active() && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    PREVIEW_EXIT.store(2, Ordering::Release);
+                    app.exit(0);
+                });
+            }
+        };
+        if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
+            if om_capture::preview::active() && PREVIEW_EXIT.load(Ordering::Acquire) != 2 {
+                api.prevent_exit();
+                close_after_preview();
+            } else if om_capture::active() && PREVIEW_EXIT.load(Ordering::Acquire) != 2 {
+                api.prevent_exit();
+            }
+        }
+        if let tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } = &_event {
+            if label == "main" && om_capture::active() {
+                api.prevent_close();
+                if om_capture::preview::active() {
+                    close_after_preview();
+                }
+            }
+        }
         if matches!(_event, tauri::RunEvent::Exit) {
             _app.state::<AppState>().search_analysis.stop();
             _app.state::<AppState>().mirror.stop();
@@ -481,6 +534,8 @@ fn main() {
     });
 }
 
+#[cfg(test)]
+mod cull_e2e_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -48,6 +48,7 @@ const BIT_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16];
 
 export type Settings = {
   dir: string;
+  sourceFolder: boolean;
   useSubfolder: boolean;
   subfolder: string;
   naming: "original" | "custom" | "template";
@@ -92,7 +93,7 @@ export type Settings = {
 };
 
 export const DEFAULTS: Settings = {
-  dir: "", useSubfolder: false, subfolder: "Export", naming: "original", customName: "",
+  dir: "", sourceFolder: false, useSubfolder: false, subfolder: "Export", naming: "original", customName: "",
   template: "{caption}-{datecaptured}",
   format: "jpeg", quality: 90, bpp: 8, colorSpace: "srgb", resize: false, longEdge: 2048, upscale: 0,
   canvas: false, canvasW: 1638, canvasH: 2048, canvasColor: "#ffffff", canvasFlip: false,
@@ -243,7 +244,7 @@ export const sharedFile = (p: ExportPreset) => ({
   presets: [{
     name: p.name,
     ...(p.icon ? { icon: p.icon } : {}),
-    settings: Object.fromEntries(Object.entries(p.settings).filter(([k]) => !PERSONAL_KEYS.includes(k as keyof Settings))),
+    settings: Object.fromEntries(Object.entries(p.settings).filter(([k, v]) => !PERSONAL_KEYS.includes(k as keyof Settings) && (k !== "sourceFolder" || v === true))),
   }],
 });
 

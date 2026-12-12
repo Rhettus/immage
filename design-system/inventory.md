@@ -1,0 +1,75 @@
+# Immage component inventory (main @ 30d9d123, v0.49.1)
+
+Framework: Tauri 2 + React 19 + TypeScript, zustand state, lucide-react icons plus custom SVGs in icons.tsx. Styling: one global stylesheet `app/src/styles.css` (3,392 lines) with CSS custom properties; themes in `themes.ts` and `themes/*.json` (18 tokens). Tailwind is a dev dependency but the UI uses plain CSS classes. Font: Poppins via @fontsource (boot.tsx). Strings: `locales/en.json` (5,485 keys; also de, es, fr).
+
+Seen means visible in the Immage 0.49.1 audit captures. Inferred means the capture set did not show that component or state.
+
+| Component | Level | Source files | CSS (styles.css lines) | Seen? |
+|---|---|---|---|---|
+| Button (.btn, primary, danger, small) | Atom | used everywhere; e.g. ResetPhotosDialog.tsx | 1066-1077, 1350, 1655, 2511 | Seen |
+| Icon button (.tool, rail tool) | Atom | App.tsx, Toolbar.tsx, icons.tsx | 805-844, 1238-1240 | Seen |
+| Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx, Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
+| Number field / value edit | Atom | NumberField.tsx, Controls.tsx:162 | 1941-1944 | Inferred |
+| Select (native, styled) and SelectMenu | Atom/Molecule | SelectMenu.tsx, LensPicker.tsx | 2942, 2965-2983 | Seen |
+| Slider + labeled row | Atom/Molecule | Controls.tsx (SliderWidget), PanelView.tsx | 445-531 | Seen |
+| Switch | Atom | PrefsUI.tsx (PrefSwitch) | 543-569 | Seen |
+| Checkbox row | Atom | ResetPhotosDialog.tsx, App.tsx:9064, ExportDialog.tsx:886 | 1039, 1064 | Seen |
+| Radio group (custom) | Atom | FindEditors.tsx:360, HealPanel.tsx:235 | 2290-2299 | Seen |
+| Segmented control | Atom | FindPanel.tsx:196, Preferences.tsx, ColorZonesCurve.tsx:38 | 421-443, 1354 | Seen |
+| Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
+| Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
+| Kbd | Atom | Shortcuts.tsx | 1556 | Seen |
+| Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | 3033-3035 | Seen |
+| Edit-mode tooltip, find tip | Atom | App.tsx, FindPanel.tsx | 823, 2317 | Inferred |
+| Spinner / working / progress | Atom | App.tsx, AnalysisStatus.tsx, PanoDialog.tsx | 232-248, 389, 1059, 2313 | Seen |
+| Chevron + Collapse | Atom/Molecule | Collapse.tsx | 331-351, 1566-1575 | Seen |
+| Group label / caption | Atom | App.tsx, PrefsUI.tsx | 110, 1874, 2481 | Seen |
+| Panel head / panel card | Molecule | App.tsx, PanelView.tsx | 89-103, 290-293 | Seen |
+| Module card | Molecule | ModuleCard.tsx, AdvancedPanel.tsx, InstanceMenu.tsx, ModuleSwitch.tsx | 3134-3168 | Inferred |
+| Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx | 2480-2498 | Seen |
+| Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx | 2099-2123 | Seen |
+| Menubar (Windows/Linux) | Organism | MenuBar.tsx, menu.ts | 2077-2098 | Inferred |
+| Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
+| Histogram | Molecule | HistogramView.tsx, histogram.ts | 256-289 | Seen |
+| Point and parametric curves | Molecule | PointCurve.tsx, ModuleCurves.tsx, ColorZonesCurve.tsx, SaturationCurve.tsx | 570-589, 1208-1212 | Seen (RGB channels inferred) |
+| Color wheel | Molecule | ColorWheel.tsx | — | Inferred |
+| Navigator | Molecule | Navigator.tsx | 151-185 | Seen |
+| Filmstrip thumbnail | Molecule | Filmstrip.tsx, useJustifiedFilmstrip.ts | 590-750 | Seen |
+| Preset / film tiles | Molecule | Presets.tsx, FilmPanel.tsx | 1620-1628, 1956-1971 | Inferred |
+| Status pill / activity | Molecule | ActivityBar.tsx, App.tsx | 220, 2144-2165, 3090 | Seen |
+| Folder tree | Molecule | FolderTree.tsx | 133-149, 1325 | Seen |
+| Find panel and filters | Organism | FindPanel.tsx, FindFilters.tsx, FindEditors.tsx, SavedFilterMenus.tsx | 2184-2357 | Seen |
+| App shell (titlebar, 3 panels, rail) | Organism | App.tsx, boot.tsx | 60-105, 1226-1243 | Seen |
+| Bottom toolbar | Organism | App.tsx, PhotoMarkControls.tsx, LibraryLayoutToggle.tsx | 753-805, 1715-1734 | Seen |
+| Filmstrip / grid / floating drawer | Organism | Filmstrip.tsx, GridCulling.tsx | 590, 1398-1470 | Seen (filmstrip and grid culling) |
+| Dialog (modal) | Organism | RenameDialog, ResetPhotosDialog, MoveDialog, FolderMoveDialog, CaptureTimeDialog, BackupDialog, AgxPresetDialog, HdrDialog, PanoDialog, DenoiseDialog, ModuleOrderDialog, SupportBundleDialog, CopySettings, PerformanceTuner, App.tsx:9058-9110 | 1009-1065 | Seen |
+| Export dialog | Organism | ExportDialog.tsx, ExportFrame.tsx, ExportFilenamePattern.tsx | 2563-2692 | Seen |
+| Preferences sheet | Organism | Preferences.tsx, PrefsUI.tsx, ThemePrefs, PluginPrefs, CachePrefs, SearchPrefs, ImmichPrefs, MorfPhotoPrefs, ModulePrefs, MapSearchPrefs | 2062-2079, 2462-2518 | Seen (all eight tabs) |
+| Masks / Heal / Crop / Zone / Film / Negative / Print panels | Organism | MasksPanel, MaskOverlay, HealPanel, SpotOverlay, CropTool, ZoneSystem, FilmPanel, NegativePanel, PrintPanel, GuidedSteps | various | Seen (Film Simulation controls inferred beyond loading) |
+| Update banner | Organism | UpdateBanner.tsx | 1078-1100 | Inferred |
+| Tour | Organism | Tour.tsx | 1817-1868 | Seen |
+| Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Seen |
+| Warning banner (.warn-banner) | Atom | new (Edit In, plan v2) | design-system/css/components.css | New |
+| Radio card (.radio-card) | Molecule | new (Edit In, plan v2); builds on FindEditors.tsx .fe-dot | design-system/css/components.css | New |
+
+## Audit coverage
+
+- **Seen.** Navigator zoom, accordion actions, folder tree and add-folder row,
+  grid tile ratings, grouped mask picker, Preferences help and connection
+  actions, Find and Culling drawers, Collections empty state, Metadata,
+  History, the Advanced stack, the tour spotlight, and viewer and thumbnail
+  status strips.
+- **Seen dialogs.** Export, Copy Settings, Keyboard Shortcuts, Support Bundle,
+  Backup, Rename, Capture Time, HDR Merge, Panorama Merge, Module Order,
+  Performance tuner, Denoise, and Film Negative warning. The captured Move
+  picker uses an operating system window outside the browser examples.
+- **Inferred.** Update banner, Film Simulation controls beyond loading, Reset
+  Photos confirmation, expanded Keywording, toasts, toolbar tooltips,
+  per-control focus states, individual module cards, Windows menubar, number
+  field, color wheel, keyword chips, curve RGB channels, and preset and film
+  tiles.
+
+Light and Grey recolor the filmstrip and toolbar through 29 derived
+`--ui-*` aliases. Only `--ui-locked-row` keeps its fallback across themes.
+
+- **Selected day-folder plus (item 22).** Seen-not-sourced in the owner’s Negative panel reference. The demo shows the icon on the selected row and makes it reachable with Tab. Its label and demo action are illustrative.

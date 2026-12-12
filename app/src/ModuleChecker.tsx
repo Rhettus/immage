@@ -231,7 +231,11 @@ function CheckerCard({ priority, state, settle, onFields }: Parameters<typeof Mo
               </tr>)}</tbody>
             </table>
           </>}
-          <div>{t("fields.checker.normalization", { exposure: display(report[6]), black: formatNumber(report[7], { maximumFractionDigits: 4 }) })}</div>
+          <div>{reply.normalization_unavailable === "upstream_exposure"
+            ? t("fields.checker.normalizationExposure")
+            : reply.normalization_unavailable === "bad_fit"
+              ? t("fields.checker.normalizationFit")
+              : t("fields.checker.normalization", { exposure: display(report[6]), black: formatNumber(report[7], { maximumFractionDigits: 4 }) })}</div>
         </>}
       </div>
       {host && state.enabled && <CheckerOverlay host={host} box={box} scale={scale}

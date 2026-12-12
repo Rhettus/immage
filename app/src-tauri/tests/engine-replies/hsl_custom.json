@@ -1,0 +1,47 @@
+[
+ {
+  "label": "3 open / hsl_custom read empty",
+  "reply": {
+   "colors": [],
+   "ms": 0.0,
+   "ok": true
+  }
+ },
+ {
+  "label": "3 open / hsl_custom set global",
+  "reply": {
+   "colors": [
+    {
+     "fulcrum": 0.18449999392032623,
+     "hidden": false,
+     "hue": 10.0,
+     "id": 1,
+     "lightness": -5.000000074505806,
+     "range": {
+      "chroma": 0.009999999776482582,
+      "feather": 0.03999999165534973,
+      "hue": 0.5,
+      "type": "color",
+      "width": 0.050000011920928955
+     },
+     "saturation": 20.000000298023224,
+     "ucsHue": 0.5,
+     "uniformity": 15.000000596046448
+    },
+    {
+     "fulcrum": 0.18449999392032623,
+     "hidden": false,
+     "hue": 0.0,
+     "id": 2,
+     "lightness": 0.0,
+     "range": null,
+     "saturation": 0.0,
+     "ucsHue": 0.0,
+     "uniformity": 0.0
+    }
+   ],
+   "ms": 0.0,
+   "ok": true
+  }
+ }
+]

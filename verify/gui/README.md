@@ -77,14 +77,25 @@ the test app so it gets sufficient space. Workspace switching and maximization
 are outside the runner's app-only boundary; prepare them externally. Pass
 `--viewport WIDTHxHEIGHT` when the run needs a particular logical viewport.
 The runner waits for that size after launch and before its first test input, and
-records the observed geometry. The runner leaves compositor configuration
-untouched.
+records the observed geometry. For a variable monitor size, an external
+launcher can set `IMMAGE_GUI_NATIVE_GATE` to a JSON readiness file that it
+publishes after maximizing the dedicated app. The runner waits for that
+file and records the observed geometry without requiring an exact size.
+The runner leaves compositor configuration untouched.
 
 A kernel `flock` keyed by user and display serializes runs across worktrees.
 Missing tools/display/config or a busy lock yield a blocked report and exit 1.
 Failed assertions also exit 1. Signals clean up only the run's own process group;
 reports and copied fixtures remain available. No automatic retries or reference
 acceptance are provided.
+
+## Metadata layout case
+
+Run `--case metadata-labels` on its own with a JPEG fixture and `exiftool`
+available. The runner adds focal length tags to the disposable copy and starts
+the isolated profile in French. It opens Metadata and checks that the French
+35 mm equivalent focal length label wraps and the value has at least as much
+column space as the label.
 
 ## Video playback case
 
@@ -93,6 +104,74 @@ generates a short H.264 MP4 in the copied fixture folder. The case checks muted
 hover playback and cleanup, single-click selection, double-click playback
 controls, rating persistence in a video sidecar, and navigation to a photo in
 the same lightbox.
+
+## Tethering preferences case
+
+Run `--case tethering-preferences` on its own. The runner starts a private
+D-Bus session and keychain, saves synthetic pairing values through the
+Tethering tab, and restarts Immage to check that it reloads and forgets
+them. It also checks the preference and rail button. No camera is needed.
+
+## Shooting sessions case
+
+Run `--case shooting-sessions` on its own. The case saves a named session
+with the copied fixture's folder as its destination, restarts Immage,
+resumes the watch, and checks the restored settings and the original
+fixture's contents. It also checks that using a saved session as a preset
+copies the setup and starts a new sequence. No camera is needed.
+
+## OM Capture folder watch case
+
+The case enables **Experimental tethering** under **Preferences → Tethering**
+and opens the Tethering panel from the right rail.
+
+To verify Immage's own **Take photo** button, set
+`IMMAGE_GUI_NATIVE_CAPTURE=1` and supply `IMMAGE_CAMERA_ADDRESS`,
+`IMMAGE_CAMERA_NAME`, and `IMMAGE_CAMERA_GUID` through the local environment.
+Use a paired OM-1 Mark II in PC Connection mode with RAW and single-shot
+drive enabled, and obtain approval for the visible run and its one shutter
+release. The case enters the pairing in Preferences for the current session
+without logging the values or writing the system keychain. It triggers one
+capture and verifies that one ORF reaches the filmstrip and is reviewed in
+the main viewer while the original photo remains active.
+
+To verify the reported exposure mode, shutter speed, aperture, and ISO without
+releasing the shutter, set `IMMAGE_GUI_NATIVE_EXPOSURE=1` and provide the same
+pairing fields. This check reads settings, verifies the three-column layout,
+and can be combined with preview. Add `IMMAGE_GUI_NATIVE_EXPOSURE_WRITE=1`
+to confirm one change per setting and restore each original value. With
+`IMMAGE_GUI_NATIVE_PREVIEW=1`, add `IMMAGE_GUI_NATIVE_EXPOSURE_RESUME=1`
+to verify that a shutter speed change keeps the last frame visible and
+automatically resumes live view, then restore the original speed.
+
+For a preview-only run, set `IMMAGE_GUI_NATIVE_PREVIEW=1` and supply the
+same local pairing fields. Obtain approval for the visible run. The case
+starts live view, checks that the camera image updates in the main viewer, then stops and
+waits for the controls to report readiness again. It leaves the shutter
+untouched. Set both native flags to take one photo while live view is
+running. The case checks that **Take photo** is the final panel control,
+the last frame remains visible during capture, one RAW reaches the
+filmstrip and capture review, and live view resumes with updating frames.
+It then stops live view and verifies camera settings cleanup. That run
+requires approval for the visible run and its one shutter release.
+
+With both native capture and preview enabled, add
+`IMMAGE_GUI_NATIVE_NEGATIVE=1` to open the review in Negative, pick a border,
+and verify that live view stops. For a representative film conversion,
+place an unexposed film border near the upper-left corner of the camera frame.
+
+For a real Wi-Fi capture run, set `IMMAGE_GUI_WIFI_CAPTURE=1` and run the
+case on its own. After the watch finishes taking its baseline, the case
+creates `.wifi-watch-ready` in that run's isolated `fixtures` directory.
+Use the separately operated camera client to download one fresh ORF and
+atomically publish it there as `wifi-arrival.ORF`. The case waits up to
+90 seconds and checks that one tile appears and the open photo stays active.
+
+Run `--case capture-folder-watch` on its own with a complete OM-1 Mark II
+ORF from OM Capture as the configured fixture. The runner stages a partial
+copy beside the open photo, finishes the write, and checks that the new
+capture appears once while the original stays open. It checks that another
+ORF arriving after Stop stays outside the filmstrip.
 
 ## Local search and Find cases
 
@@ -527,6 +606,31 @@ and verifies that Undo restores the previous render and sidecar edits.
 Inspection is read-only and limited to the app and this run's fixture sidecars.
 The case uses only controls in the Immage webview.
 
+## Calibrate roll
+
+`--case negative-roll` (run alone) checks the Negative panel's "Calibrate roll"
+button on a real roll. It needs camera-scanned color negative RAWs: set the
+optional key `negativeRoll` in `verify/gui/local.json` to an absolute folder
+holding at least five (see `local.example.json`). The runner copies five of them,
+spread across the sorted list, without sidecars into its own fixture folder as
+`roll-1` to `roll-5` and launches with `roll-1`; the originals are never opened.
+Without the key or the files the case is blocked.
+
+```sh
+# GUI command: obtain fresh approval first.
+node verify/gui/run.mjs --config verify/gui/local.json --case negative-roll
+```
+
+The case drags a box along the film's outer edge, outside the sprocket holes
+(image-relative x 0.40-0.60, y 0.075-0.095 of the uncropped frame) and over the photo area (x 0.22-0.78,
+y 0.23-0.78), selects all five photos with guarded modifier clicks, checks the
+"Calibrate roll (5 photos)" button, clicks it, and checks the activity bar with
+Stop and the "Calibrated 5 frames" status. It then reads the five sidecars (the
+run's own copies only): each must carry an enabled negadoctor entry with the same
+parameters. One Undo must return `roll-1` to its own conversion and the others to
+unconverted. The box coordinates fit one roll's border position; adjust them in
+`specs/negative-roll.mjs` for another.
+
 ## Moving photos by drag
 
 `--case move-photos,move-copy` works with any fixture. Before launch the runner
@@ -615,6 +719,43 @@ the system WebKit driver. `library-workers` checks the 2-worker default, saves
 6→2→6, then the following move-copy case passes with six workers selected.
 The headless DNG verifier covers all EXIF orientations and edited-photo
 behavior; the GUI DNG case verifies the visible fallback thumbnail only.
+
+`culling-panel` also checks the Culling card's layout: Blur and Duplicate
+detection are always-visible option groups (`[data-cull-section]`, not
+`.culling-action` rows) and the card header has a Reset button, disabled at start.
+`auto-cull` drives the Auto Cull UI in that card. The runner copies the fixture to
+`cull-sharp-01..03` and blurs it with ffmpeg (`gblur=sigma=12`, one copy flipped and one inverted so neither joins a set of look-alikes) into
+`cull-soft-01..02.jpg` (blocked when ffmpeg cannot read the fixture; use a JPEG,
+PNG or TIFF fixture then). The case checks that both option groups are visible
+together and stay inside the card unclipped; that
+Very accurate is `aria-disabled` but focusable, the line under the tier control names
+the missing model with a Set up button, and clicking it does not select it (the isolated
+profile has no CLIP model). It uses the card's one Run (blur and duplicates together)
+and requires the blurred copies to be suggested rejects, opens one in the lightbox's Compare view (soft
+reject with the softest-area outline beside the nearest kept frame, both panes
+drawn), and checks that X and P change only the cull decision and never the
+library reject flag. Reset must ask first (changes exist), Escape cancels, and
+confirming clears the plan, the badges and the options. A second Fast run
+must group the sharp copies into one set; Compare shows the best beside a
+suggested reject, B makes the opened photo best and Ctrl+Enter marks the set
+reviewed; a final Reset clears again. Detection waits up to 180 s per run.
+Passed live with culling-panel in run 2026-12-09T04-27-57.484Z_e4e80db9_156cd49f.
+
+`auto-cull-apply` uses the same copies and adds two RAW+JPEG pairs (`cull-pair-01`/`02`: a corpus RAW from
+`benchmarking/corpus/` with a `.JPG` of the same name, blocked without one), which form a set. After a run it makes review changes the way a user does (K in the
+lightbox on a blurred reject and on a frame of the set, X on a kept frame in the By-set grid), applies (the
+dialog asks first and names the rejects), and requires every photo's library reject mark to equal its applied
+decision three times: right after Apply, after the review is closed, and after `t.restart()` relaunches the app
+and reads the folder again. Apply must report every reject and skip no photo. It checks Linux only; the engine
+half of the same write is in `verify/reject-stars.py`.
+Passed live in run 2026-12-09T19-35-21.770Z_5938ecd3_bc8d2373 (with the pairs).
+
+`slider-right-click` and `slider-right-drag` check that a right-press on a slider
+never leaves the web view's own menu (Reload) unblocked: with Right-click slow
+drag off a right-click leaves Exposure unchanged, with it on a right-drag moves
+Exposure. WebKit's menu is native, so a listener added after the app's reads
+whether each `contextmenu` event ended prevented. Run each in a launch of its
+own: WebKitWebDriver drops later presses after a right-button action.
 
 `edited-culling-preview` checks the render-ahead of an edited RAW's culling
 preview. The feature is RAW-only, so the runner ignores the configured fixture
@@ -814,7 +955,7 @@ another case in the same launch is an ordering effect, so rerun it alone:
 
 - `menus` makes a virtual copy and leaves it open, so run it last or alone
   (`color-range` restarts the app on the original file and then finds no mask).
-- `negative` and `negative-profile-memory` each leave the negative photo
+- `negative`, `negative-steps` and `negative-profile-memory` each leave the negative photo
   converted, so whichever runs second in a launch fails: give them a launch each.
 - `panel-scroll` needs a launch of its own (it asserts Presets opens at its
   top the first time); `native-reset` must not follow `module-options`, which

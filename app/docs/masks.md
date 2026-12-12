@@ -119,7 +119,8 @@ works the same way.
 - The selected mask opens to its shapes and its **Add** and **Subtract**
   buttons. The chevron at the start of a row folds them away or opens them
   again; on another mask it selects that mask open. Each mask keeps its fold.
-- The eye shows or hides the mask's adjustments.
+- The eye shows or hides the mask's adjustments, its **HSL › Custom** colors
+  included.
 - Hover over a name for a moment to see that mask in red.
 - Double-click a name to rename it.
 - The **…** menu has **Duplicate Mask**, **Duplicate Mask Only**,
@@ -191,8 +192,8 @@ In Simple mode, the selected mask's sliders sit below its settings, in six group
 - **Presence**: **Texture**, **Clarity**, **Dehaze**, **Hue**,
   **Saturation**; with **Detail loupe** on in Preferences, the 100% loupe
   sits at the top, sharing the main panel's area and point picker
-- **HSL**: **Hue**, **Saturation** and **Luminance** tabs, each with the
-  eight color bands
+- **HSL**: **Hue**, **Saturation**, **Luminance**, and **Custom** tabs,
+  including custom picked colors with independent adjustments and range settings
 - **Color Grading**: **3-Way**, **Global** or **Sliders**, for shadows,
   midtones, highlights and global. One Undo restores the hue and saturation
   from before a wheel drag.
@@ -258,7 +259,9 @@ identifies settings Simple cannot display. Copying or duplicating a mask with
 its adjustments includes those edits too.
 
 Modules that need an earlier processing stage, including noise reduction and
-haze removal, keep their normal position in darktable's pipeline. Other
+haze removal, keep their normal position in darktable's pipeline. On a
+converted negative, a mask's Dehaze runs after the conversion instead, on the
+positive picture, and moves back when the conversion is turned off. Other
 eligible modules use the mask's adjustment position; modules later in the
 pipeline keep their later position.
 

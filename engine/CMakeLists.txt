@@ -16,6 +16,12 @@ if(IMMAGE_STYLE_BLEND_READER)
   target_compile_definitions(darktable-engine PRIVATE IMMAGE_STYLE_BLEND_READER)
 endif()
 
+file(STRINGS "${CMAKE_SOURCE_DIR}/src/develop/pixelpipe_hb.h" IMMAGE_PIPE_LINEAR_EXPOSURE
+     REGEX "dt_dev_pixelpipe_linear_t linear;")
+if(IMMAGE_PIPE_LINEAR_EXPOSURE)
+  target_compile_definitions(darktable-engine PRIVATE IMMAGE_PIPE_LINEAR_EXPOSURE)
+endif()
+
 # strip.cc calls exiv2, darktable's own (src/CMakeLists.txt finds it), so
 # the engine links it and the C++ runtime. dng.c uses darktable's libtiff.
 set_target_properties(darktable-engine PROPERTIES LINKER_LANGUAGE CXX)

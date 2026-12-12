@@ -4,6 +4,8 @@ import { useAgxProfiles } from "./agxProfiles";
 
 // the app's preferences, behind the rail's gear (⌘,): settings that belong
 // to the app rather than to any photo, a tab per subject
+import { TetheringPrefs, type OmTransport, type useOmPairing } from "./TetheringPrefs";
+import { Camera } from "lucide-react";
 import { useEffect, useState } from "react";
 import { currentMemoryBudget, refreshMemoryBudget } from "./memoryBudget";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -246,6 +248,15 @@ export function loadSliderScrollStep(): number {
 function storeSliderScrollStep(v: number) {
   try { settings.set(SLIDER_SCROLL_STEP_KEY, String(v)); } catch { /* not kept */ }
 }
+// right-clicking and dragging a slider moves it at a tenth of normal speed,
+// like darktable, alongside Shift-drag; off by default
+const SLIDER_RIGHT_CLICK_KEY = "immage.sliderRightClick";
+export function loadSliderRightClick(): boolean {
+  try { return settings.get(SLIDER_RIGHT_CLICK_KEY) === "1"; } catch { return false; }
+}
+export function storeSliderRightClick(on: boolean) {
+  try { settings.set(SLIDER_RIGHT_CLICK_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}
 
 // how much the photo gives up while it is being edited, for speed. a profile
 // is a set of defaults for a class of machine: Quality drags at full size,
@@ -424,7 +435,7 @@ export function storeAccel(v: AccelChoice) {
   try { settings.set(ACCEL_KEY, JSON.stringify(v)); } catch { /* not kept */ }
 }
 
-export type PrefsTab = "photos" | "modules" | "immich" | "morfphoto" | "plugins" | "general" | "performance" | "about";
+export type PrefsTab = "photos" | "modules" | "immich" | "morfphoto" | "plugins" | "general" | "performance" | "tethering" | "about";
 type Tab = PrefsTab;
 
 const svg = (body: React.ReactNode) => (
@@ -442,6 +453,7 @@ const TABS: [Tab, string, React.ReactNode][] = [
     <path d="M12 10.5v5M9.8 12.7 12 10.5l2.2 2.2" /></>)],
   ["morfphoto", t("prefs.tab.morfphoto"), svg(<><rect x="4" y="4" width="16" height="7" rx="1.5" />
     <rect x="4" y="13" width="16" height="7" rx="1.5" /><path d="M7.5 7.5h.1M7.5 16.5h.1M12 7.5h4.5M12 16.5h4.5" /></>)],
+  ["tethering", t("prefs.tab.tethering"), <Camera className="icon" size={24} strokeWidth={1.7} />],
   ["plugins", t("prefs.tab.plugins"), svg(<path d="M9.5 4.5a2 2 0 0 1 4 0V6H17a1 1 0 0 1 1 1v3.5h-1.5a2 2 0 0 0 0 4H18V18a1 1 0 0 1-1 1h-3.5v-1.5a2 2 0 0 0-4 0V19H6a1 1 0 0 1-1-1v-3.5h1.5a2 2 0 0 0 0-4H5V7a1 1 0 0 1 1-1h3.5z" />)],
   ["about", t("prefs.tab.about"), svg(<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 7.6v.2" /></>)],
 ];
@@ -503,7 +515,7 @@ function rendererName(active: string): string {
 }
 
 export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurrent, focus, card, canvas, onCanvas, overlayColor, onOverlayColor, guideColor, onGuideColor,
-                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs,
+                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering, omCamera, omTransport, onOmTransport,
                                     accel, plugins, onPlugins, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose }: {
   presets: Preset[];
   focus?: Tab;                           // a tab to open at
@@ -527,6 +539,11 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   onEditMode: (v: EditMode) => void;
   autoHide: boolean;
   onAutoHide: (on: boolean) => void;
+  omCamera: ReturnType<typeof useOmPairing>;
+  omTransport: OmTransport;
+  onOmTransport: (transport: OmTransport) => void;
+  tethering: boolean;
+  onTethering: (enabled: boolean) => void;
   stackPairs: boolean;
   onStackPairs: (on: boolean) => void;
   accel: AccelProvider[] | null;         // null until the engine has said
@@ -594,6 +611,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   useEffect(() => { commands.keywords().then(setKnownKeywords).catch(() => {}); }, []);
   const [sliderScroll, setSliderScroll] = useState(loadSliderScroll);
   const [scrollStep, setScrollStep] = useState(loadSliderScrollStep);
+  const [sliderRightClick, setSliderRightClick] = useState(loadSliderRightClick);
   const [preview, setPreview] = useState(loadPreview);
   const [balancedSize, setBalancedSize] = useState(loadBalancedPreviewSize);
   const [sharedFrames, setSharedFrames] = useState(loadSharedFrames);
@@ -795,9 +813,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefCard>
               </>
             )}
-            {tab === "modules" && <ModulePrefs focusMode={focusMode} />}
+            {tab === "modules" && <ModulePrefs focusMode={focusMode} initialFold={card === "advanced-modules" ? "advanced" : undefined} />}
             {tab === "immich" && <ImmichPrefs />}
             {tab === "morfphoto" && <MorfPhotoPrefs />}
+            {tab === "tethering" && <TetheringPrefs enabled={tethering} onEnabled={onTethering} camera={omCamera} transport={omTransport} onTransport={onOmTransport} />}
             {tab === "plugins" && <PluginPrefs plugins={plugins} onPlugins={onPlugins} />}
             {tab === "general" && (
               <>
@@ -890,6 +909,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                            onChange={(e) => { const v = SCROLL_STEPS[Number(e.target.value)]; setScrollStep(v); storeSliderScrollStep(v); }} />
                   </PrefRow>
                 )}
+                <PrefRow id="Right-click slow drag" label={t("prefs.row.rightclickdrag")} summary={t("prefs.row.rightclickdrag.summary")}
+                         hint={keys(t("prefs.row.rightclickdrag.hint"))}>
+                  <PrefSwitch checked={sliderRightClick} onChange={(on) => { setSliderRightClick(on); storeSliderRightClick(on); }} />
+                </PrefRow>
                 <PrefRow id="Open generated photos" label={t("prefs.row.opengen")} summary={t("prefs.row.opengen.summary")} hint={t("prefs.row.opengen.hint")}>
                   <PrefSwitch checked={openGenerated} onChange={onOpenGenerated} />
                 </PrefRow>

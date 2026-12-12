@@ -10,13 +10,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FileDown, Plus, Save, Share, Trash } from "lucide-react";
 import { blacksFromLinear, controlById, panels, SF_CHOICES, type Values } from "./manifest";
 import { commands, type Value } from "./commands";
+import type { CustomHslColor } from "./bindings";
 import type { Frame } from "./session";
 import { settings } from "./settings";
 import { t } from "./i18n";
 
 // rawOnly: applied to raw files only, as Lightroom's import defaults are
-export type Preset = { id: string; name: string; group: string; values: Values; builtin?: boolean;
+export type Preset = { id: string; name: string; group: string; values: Values; customHsl?: CustomHslColor[]; builtin?: boolean;
                        rawOnly?: boolean };
+
+export const presetHasHsl = (p: Pick<Preset, "values" | "customHsl">): boolean =>
+  p.customHsl !== undefined || Object.keys(p.values).some((id) => id.startsWith("hsl_"));
 // user: imported, kept in the runtime folder, and deletable
 export type Look = { name: string; group: string; path: string; user?: boolean };
 
@@ -62,8 +66,42 @@ export const loadLooks = (): Promise<Look[]> => commands.looksList() as Promise<
 // (exportSettings.ts): its version says which scale the values are on
 export const sharedPresets = (list: Preset[]) => ({
   immage: "presets", version: PRESETS_VERSION,
-  presets: list.map((p) => ({ name: p.name, group: p.group, values: p.values, ...(p.rawOnly ? { rawOnly: true } : {}) })),
+  presets: list.map((p) => ({
+    name: p.name, group: p.group, values: p.values,
+    ...(p.customHsl?.length ? { customHsl: p.customHsl } : {}),
+    ...(p.rawOnly ? { rawOnly: true } : {}),
+  })),
 });
+
+function sanitizeCustomHsl(raw: unknown): CustomHslColor[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: CustomHslColor[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const c = item as Record<string, unknown>;
+    if (typeof c.id !== "number" || !Number.isFinite(c.id)
+        || typeof c.ucsHue !== "number" || !Number.isFinite(c.ucsHue)
+        || typeof c.fulcrum !== "number" || !Number.isFinite(c.fulcrum)
+        || typeof c.hue !== "number" || !Number.isFinite(c.hue)
+        || typeof c.saturation !== "number" || !Number.isFinite(c.saturation)
+        || typeof c.lightness !== "number" || !Number.isFinite(c.lightness)
+        || typeof c.uniformity !== "number" || !Number.isFinite(c.uniformity)) {
+      continue;
+    }
+    out.push({
+      id: c.id,
+      ucsHue: c.ucsHue,
+      fulcrum: c.fulcrum,
+      hue: c.hue,
+      saturation: c.saturation,
+      lightness: c.lightness,
+      uniformity: c.uniformity,
+      hidden: !!c.hidden,
+      range: (c.range ?? null) as Value,
+    });
+  }
+  return out;
+}
 
 // the presets in a shared file, brought to this version's scale, renamed
 // where their group has the name already. controls this version lacks are
@@ -75,18 +113,20 @@ export function readSharedPresets(file: unknown, taken: Preset[]): Preset[] {
   let version = f.version as number;
   if (version > PRESETS_VERSION) throw new Error("this preset is from a newer Immage");
   let list = f.presets.flatMap((raw): Preset[] => {
-    const r = raw as { name?: unknown; group?: unknown; values?: unknown; rawOnly?: unknown };
+    const r = raw as { name?: unknown; group?: unknown; values?: unknown; customHsl?: unknown; rawOnly?: unknown };
     if (typeof r?.name !== "string" || !r.values || typeof r.values !== "object" || Array.isArray(r.values)) return [];
     const values = Object.fromEntries(Object.entries(r.values).filter(([, v]) => typeof v === "number" && Number.isFinite(v)));
     const group = typeof r.group === "string" && r.group.trim() ? r.group.trim() : DEFAULT_GROUP;
+    const customHsl = sanitizeCustomHsl(r.customHsl);
     return [{ id: crypto.randomUUID(), name: r.name.trim() || "Imported preset", group, values,
+              ...(customHsl !== undefined ? { customHsl } : {}),
               ...(r.rawOnly === true ? { rawOnly: true } : {}) }];
   });
   for (; version < PRESETS_VERSION; version++) list = MIGRATIONS[version](list);
   const names = new Set(taken.map((p) => `${p.group}\n${p.name}`));
   return list.flatMap((p) => {
     const values = Object.fromEntries(Object.entries(p.values).filter(([id]) => controlById.has(id)));
-    if (!Object.keys(values).length) return [];
+    if (!Object.keys(values).length && !p.customHsl?.length) return [];
     let name = p.name;
     for (let n = 2; names.has(`${p.group}\n${name}`); n++) name = `${p.name} (${n})`;
     names.add(`${p.group}\n${name}`);
@@ -482,8 +522,8 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
 
 // Lightroom's New Develop Preset dialog: a name, a group, and which
 // settings to take from the open image
-export function NewPresetDialog({ values, groups, forNewPhotos = false, onSave, onClose }: {
-  values: Values; groups: string[];
+export function NewPresetDialog({ values, customHsl = [], groups, forNewPhotos = false, onSave, onClose }: {
+  values: Values; customHsl?: CustomHslColor[]; groups: string[];
   forNewPhotos?: boolean;                // "use for new photos" starts ticked
   onSave: (p: Preset, forNewPhotos: boolean) => void; onClose: () => void;
 }) {
@@ -500,7 +540,13 @@ export function NewPresetDialog({ values, groups, forNewPhotos = false, onSave, 
       if (!on.has(part.id)) continue;
       for (const id of part.controls) if (values[id] !== undefined) picked[id] = values[id];
     }
-    onSave({ id: crypto.randomUUID(), name: name.trim(), group: group.trim() || DEFAULT_GROUP, values: picked }, forNew);
+    onSave({
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      group: group.trim() || DEFAULT_GROUP,
+      values: picked,
+      ...(on.has("hsl") ? { customHsl: structuredClone(customHsl) } : {}),
+    }, forNew);
   };
   const ok = name.trim().length > 0 && on.size > 0;
 

@@ -1,0 +1,157 @@
+/* Immage design system: foundations
+   Pinned to Rhettus/immage main @ 30d9d123 (v0.49.1).
+   Every value below is copied from source; the comment says where.
+   S = app/src/styles.css, T = app/src/themes.ts (+ app/src/themes/*.json), L = app/src/library.ts */
+
+/* Poppins is bundled by the app (@fontsource/poppins 400/500/600/700, boot.tsx:15-18).
+   SIL Open Font License 1.1, which allows redistribution: see fonts/OFL-Poppins.txt. Latin subset only. */
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/poppins-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 500; font-display: swap; src: url("../fonts/poppins-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 600; font-display: swap; src: url("../fonts/poppins-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 700; font-display: swap; src: url("../fonts/poppins-latin-700-normal.woff2") format("woff2"); }
+
+:root {
+  /* ---- Theme colors: the 18 tokens a theme may set (T: THEME_TOKENS, "Dark" built-in).
+     S :root declares only the first 12; the rest arrive from applyTheme() at runtime. */
+  --window: #0e0e0e;      /* window background, behind the floating panels */
+  --panel: #181818;       /* the three panels, dialogs, menus */
+  --card: #1f1f1f;        /* cards inside a panel: modules, pref cards */
+  --inset: #262626;       /* fields, buttons, selected rows */
+  --hover: #2a2a2a;       /* hover fill; also pref-row dividers */
+  --text: #f0f0f0;        /* primary text */
+  --text-2: #a3a3a3;      /* labels, secondary text */
+  --text-3: #6b6b6b;      /* hints, disabled, shortcut hints (fails AA as body text: see cleanup #2) */
+  --track: #2e2e2e;       /* slider track, switch off */
+  --thumb: #f5f5f5;       /* slider thumb ring */
+  --accent: #ffffff;      /* primary button, active segment, switch on, curve line */
+  --border: #333333;      /* menu borders, separators */
+  --on-accent: #111111;   /* text on --accent */
+  --focus: #a3a3a3;       /* focused field border and some focus rings */
+  --error: #ef7777;
+  --success: #78bb87;
+  --graph-bg: #181818;
+  --graph-grid: #262626;
+  --guide: 255, 255, 255; /* S: overlay guides over the photo, as r, g, b */
+
+  /* ---- Hard-coded semantic colors (not theme tokens; they do not change with the theme) */
+  --x-danger: #ff6b6b;    /* S: .btn.danger, .context-menu .danger, .tool.reject.on, .activity .failed (17 uses) */
+  --x-warn: #f5b041;      /* S: .prefs-status.warn, .pref-hint .warn, .note-plain.warn */
+  --x-note: #d1ad62;      /* S: .note, .export-presets .tool.dirty::after */
+  --x-good: #7fd18b;      /* S: .pref-hint .good */
+  --x-select-blue: rgba(64, 128, 255, 0.9); /* S: selection rectangles */
+  --label-red: #e5484d; --label-yellow: #f5c518; --label-green: #46a758; --label-blue: #3e7bfa; --label-purple: #9b5de5; /* L:68 LABEL_COLORS */
+  --ch-r: #ff6b6b; --ch-g: #5fd068; --ch-b: #6b9bff; /* S: .curve .line.ch0-2 */
+  --scrim: rgba(0, 0, 0, 0.55); /* S: .modal-backdrop, dialog::backdrop */
+
+  /* ---- Type (S :root "the type scale: every text's size is one of these") */
+  --font: "Poppins", -apple-system, "Helvetica Neue", sans-serif; /* S body */
+  --fs-title: 18px;   /* panel and dialog titles, 700 */
+  --fs-card: 15px;    /* card titles, 600 */
+  --fs-body: 13px;    /* body, labels, tabs, menus; headings at 600 */
+  --fs-small: 12px;   /* notes, hints, dense lists, small buttons */
+  --fs-caption: 11px; /* uppercase group labels, 600, 0.06em */
+  --fs-micro: 10px;   /* badges, tags, compact readouts */
+  --lh-body: 1.4;     /* S body */
+  --fw-body: 500;     /* S body: the app's default weight is Medium, not Regular */
+  --tracking-caps: 0.06em;
+
+  /* ---- Radius (S :root defines 3; 10 more literal values are in use, see cleanup #4) */
+  --radius-panel: 14px;
+  --radius-card: 12px;
+  --radius-ctl: 9px;
+  --radius-7: 7px;    /* literal: .segmented button, .tool, fields in dialogs, .btn.small (20 uses) */
+  --radius-6: 6px;    /* literal: most-used radius in S (38 uses) */
+  --radius-menu: 8px; /* literal: .context-menu, .menubar-menu */
+  --radius-item: 5px; /* literal: menu items, kbd */
+  --radius-pill: 999px;
+
+  /* ---- Spacing: S has no spacing tokens. Observed scale (gap counts in S):
+     6px x56, 8px x51, 4px x27, 2px x24, 10px x14, 5px x12, 3px x10, 12px x7, 16px x3.
+     Proposed 2/4/6/8/10/12/16/24 named below; odd values are listed in cleanup #5. */
+  --sp-1: 2px; --sp-2: 4px; --sp-3: 6px; --sp-4: 8px; --sp-5: 10px; --sp-6: 12px; --sp-7: 16px; --sp-8: 24px;
+
+  --pref-label-gap: 3px;
+  --pref-sheet-top: 22px;
+  --pref-sheet-bottom: 18px;
+  --pref-row-min-height: 52px;
+
+  /* ---- Elevation (S box-shadow values, grouped) */
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.5);    /* .context-menu, .menubar-menu (4 uses) */
+  --shadow-banner: 0 12px 40px rgba(0, 0, 0, 0.5); /* .update-banner */
+  --shadow-dialog: 0 20px 60px rgba(0, 0, 0, 0.6); /* .modal */
+  --shadow-tour: 0 18px 50px rgba(0, 0, 0, 0.6);   /* .tour-card */
+  --shadow-drawer: 0 -8px 30px rgba(0, 0, 0, 0.55);/* .strip-slot.floating .filmstrip */
+  --shadow-tip: 0 4px 16px #0006;                   /* .pref-help-tip */
+  --shadow-thumb: 0 0 2px rgba(0, 0, 0, 0.6);       /* slider thumb */
+
+  /* ---- Motion (S transitions and animations) */
+  --dur-instant: 0.1s;  /* swatch hover scale */
+  --dur-fast: 0.12s;    /* outline, background on buttons */
+  --dur-base: 0.15s;    /* chevron rotate, switch, opacity */
+  --dur-fade: 0.18s;    /* collapse opacity */
+  --dur-slide: 0.22s;   /* collapse, floating filmstrip, panel grid */
+  --dur-tour: 0.5s;     /* tour spotlight move */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);   /* collapse, drawers (6 uses) */
+  --ease-tour: cubic-bezier(0.22, 1, 0.36, 1);  /* tour spotlight */
+  --spin: 0.8s;         /* working-spin, find-spin */
+
+  /* ---- Z-index layers (S; 23 distinct values, grouped by role) */
+  --z-overlay: 5;      /* .working, .status over the viewer */
+  --z-tooltip-local: 10; /* .edit-mode-tooltip */
+  --z-drawer: 30;      /* .strip-slot.floating */
+  --z-chrome: 40;      /* .toolbar, .rail */
+  --z-menu: 60;        /* .context-menu, .menubar-menu, .update-banner */
+  --z-modal: 70;       /* .modal-backdrop */
+  --z-tour: 100;
+  --z-drop: 110;       /* .drop-target */
+  --z-select: 1000;    /* .select-menu, culling backdrop */
+  --z-tip: 10000;      /* .pref-help-tip */
+
+  /* ---- Layout (S .app grid; no @media breakpoints exist, only container queries) */
+  --col-left: 300px; --col-right: 360px; --gutter: 8px; --titlebar: 34px; --modal-w: 520px;
+  --modal-w-export: 1240px;
+  --modal-w-wide: 860px;
+  --modal-w-panorama: 800px;
+  --modal-w-shortcuts: 760px;
+  --modal-w-tuner: 740px;
+  --modal-w-backup: 716px;
+  --modal-w-order: 660px;
+  --modal-w-rename: 560px;
+  --modal-w-hdr: 540px;
+  /* container queries: .navigator <=220px; bottom-toolbar <=1020 / <=775 / <=550px */
+
+  color-scheme: dark;
+}
+
+/* Non-Dark themes derive the editor chrome from their palette. */
+:root[data-theme]:not([data-theme="dark"]) {
+  --ui-foreground: var(--text);
+  --ui-accent-e6e6e6: var(--accent);
+  --ui-border-000000: var(--border);
+  --ui-border-3a3a3a: var(--border);
+  --ui-border-444444: var(--border);
+  --ui-border-4a4a4a: var(--border);
+  --ui-border-8a8a8a: var(--border);
+  --ui-focus-9a9a9a: var(--focus);
+  --ui-focus-f2f2f2: var(--focus);
+  --ui-focus-f5f5f5: var(--focus);
+  --ui-hover-5a5a5a: var(--hover);
+  --ui-hover-9a9a9a: var(--hover);
+  --ui-inset-242424: var(--inset);
+  --ui-inset-282828: var(--inset);
+  --ui-inset-2c2c2c: var(--inset);
+  --ui-inset-303030: var(--inset);
+  --ui-inset-353535: var(--inset);
+  --ui-inset-3a3a3a: var(--inset);
+  --ui-panel-1c1c1c: var(--panel);
+  --ui-text-2-bbbbbb: var(--text-2);
+  --ui-text-3-3c3c3c: var(--text-3);
+  --ui-text-3-4a4a4a: var(--text-3);
+  --ui-text-3-4e4e4e: var(--text-3);
+  --ui-text-3-5e5e5e: var(--text-3);
+  --ui-text-dddddd: var(--text);
+  --ui-text-e8e8e8: var(--text);
+  --ui-window-141414: var(--window);
+  --ui-window-161616: var(--window);
+  --ui-window-171717: var(--window);
+}

@@ -47,6 +47,15 @@ check the result.
   `data.db.lock`; the patch also accepts `darktable-engine.exe`, so a
   second Immage's engine finds the lock held, as it does on Linux and
   macOS, instead of taking it over and sharing the first one's database.
+  Distorting a details or raster mask through the geometric modules
+  (`dt_dev_distort_detail_mask`, `dt_dev_get_raster_mask`) checks with
+  `_mask_input_fits` that each module's `processed_roi_in` fits the
+  buffer the previous one wrote, and gives up the mask for that render
+  otherwise. Upstream sets those rois only when a module processes, so
+  after a pipe cache hit they can be an older render's, and Lens
+  Corrections' `_distort_mask_md` then read past the buffer and crashed.
+  The check changes nothing when the rois fit. Drop it once upstream
+  keeps the rois current.
   [scripts/patch_darktable.sh](../../../scripts/patch_darktable.sh) applies
   it once (`scripts/build.sh` calls it), and `.gitmodules` sets
   `ignore = dirty`, so the patched submodule does not show as changed.
@@ -200,6 +209,16 @@ These break silently, and are the reason this page has a checklist:
   `ImageFactory::open(path)` reading a photo in exif.cc, or a new
   `TIFFOpen` without `m`, maps the file again. The `fixes` check "a
   dropped share's photo" fails then.
+- **A module is missing on Windows only.** A function the patch adds to
+  a module for the engine to find with `g_module_symbol` (spektrafilm's
+  `immage_spektra_*`, used by `engine/film.c`) must be exported inside
+  `#pragma GCC visibility push(default)`, as `src/iop/iop_api.h` exports
+  the module API, never with `G_MODULE_EXPORT`. On Windows that is a
+  `dllexport`, and one of them stops MinGW exporting the rest of the DLL,
+  so darktable finds no `dt_module_dt_version` and skips the module
+  without a word. Every photo then fails to open with "module '...' not in
+  the pipe" (#125). `app/scripts/bundle_engine_windows.sh` now fails the
+  Windows build when a module exports no `dt_module_dt_version`.
 - **Old edits load differently.** A newer darktable reads older params
   through each module's `legacy_params()`, so this direction is usually
   safe. Check migrations and compare with target upstream; investigate old/new

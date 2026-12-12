@@ -116,3 +116,14 @@ test('existing Pick filters appear under Rating & flags and clear independently 
   const immich = { ...find, search: withSearchIn(find.search, 'immich') };
   assert.equal(chips(immich, true).some(({ key }) => key === 'rating'), false);
 });
+
+test('a click on a star reads a rejected photo as unrated, so the same star as its kept one rates it', async () => {
+  const { shownRating, starMeta } = await import('../app/src/starRating.ts');
+  const kept = { rating: 3, rejected: false };
+  const rejected = { rating: 3, rejected: true };
+  assert.equal(shownRating(rejected), 0);
+  assert.deepEqual(starMeta(kept, 3), { rating: 0, rejected: false }, 'the same star clears');
+  assert.deepEqual(starMeta(rejected, 3), { rating: 3, rejected: false }, 'a rejected photo: star 3 rates it 3 and un-rejects');
+  assert.deepEqual(starMeta(rejected, 2), { rating: 2, rejected: false });
+  assert.equal(rejected.rating === 3 ? 0 : 3, 0, 'negative control: the old comparison cleared the stars of a rejected 3-star photo');
+});

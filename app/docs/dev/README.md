@@ -33,6 +33,9 @@ the headless darktable engine. The photographer's guide is
   conventions, their encodings, and the darktable compatibility contract.
 - [Print and soft proofing](print.md): the Print panel on darktable's
   soft proof and print code, run by the engine without darktable's GUI.
+- [OM-1 Mark II tethering protocol](om1-ptp-protocol.md): what the camera
+  does over USB and Wi-Fi PTP: pairing, sessions and command order, live
+  view, capture, focus, and its properties and values.
 - [GUI performance tracing](performance-tracing.md): diagnostic events, scheduling flow and slow-frame analysis.
 - [GUI verification architecture](gui-verification.md): observation hooks, expanded
   control inventory, commit-linked coverage and non-GUI checks.

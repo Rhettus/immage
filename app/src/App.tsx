@@ -20,6 +20,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 
 import { filterValuesForPhoto, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, type PasteUpdate } from "./batchPaste";
+import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
 import { ResetPhotosDialog } from "./ResetPhotosDialog";
 import { FolderMoveDialog } from "./FolderMoveDialog";
@@ -29,26 +30,28 @@ import { draggingOut, finishDragOut, pressPhoto } from "./photoDrag";
 import { captureMillis, type CaptureTimeEntry } from "./captureTime";
 import { Fragment, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { Channel } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { controlById, controlUsable, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
 import { NegativePanel, negAdvancedIds, type NegPick } from "./NegativePanel";
 import { FilmPanel, filmAdvancedIds } from "./FilmPanel";
 
 import { PrintPanel } from "./PrintPanel";
-import { CullingPanel } from "./CullingPanel";
+import { CullPill, CullingPanel } from "./CullingPanel";
 import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_POINTS, layout as printLayout,
          loadPrintSettings, NO_PROOF, PDF, PDF_PAPERS, printerInfo, printRequest, sheetPages, sheetRequest,
          storePrintSettings, type Paper, type Printer, type PrinterInfo, type PrintSettings, type Profile, type Proof,
          type SheetPhoto } from "./print";
 import { PositiveFooter } from "./PositiveFooter";
-import { filmChanges, paperChanges, presetValues as sfPresetValues, SF_PRESETS, type FetchStatus,
+import { filmChanges, paperChanges, presetValues as sfPresetValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
          type Stocks } from "./spektrafilm";
-import { ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
+import { Camera, ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
 import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
 import { AdjustBar } from "./AdjustBar";
 
@@ -71,10 +74,21 @@ import { VignetteOverlay } from "./VignetteOverlay";
 import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
-import { nextJobId, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { CullCard } from "./CullCard";
+import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
+import { clearedSessions, cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
+import { useCullReview } from "./useCullReview";
+import { CullMenus } from "./CullMenus";
+import { CullDialogs } from "./CullEditDialogs";
+import { ReviewOverlays } from "./CullTray";
+import { CullCompare } from "./CullCompare";
+import type { Arranged } from "./CullGroups";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
-import { anchored, neutralize, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
+import { NEG_DEFAULT_PROFILE, negativeProfiles } from "./negProfiles";
+import { anchored, neutralize, neutralizeNegative, whitePatch, type WB, pickedCoefficients, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
 
 
 
@@ -88,7 +102,7 @@ import { UpdateBanner } from "./UpdateBanner";
 import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
-import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
+import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderRightClick, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { kindOf, loadPlugins, loadReturns, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
@@ -109,10 +123,12 @@ import { DEFAULT_TRANSITION, loadZoneOverlay, offsetsOf, overlayRgb, paintRange,
 import { SpotOverlay, type ShowSpots, type SpotTool } from "./SpotOverlay";
 import { DEFAULT_FILL, FILL_LAYERS, anchorOf, hasSource, layerFor, type FillSettings, type NewSpot, type Spot } from "./spots";
 import { aiRefine, type Backdrop, channelActive, flipMode, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
-         type BlendifChannel, type ChannelRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
+         type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
+import type { CustomHslColor } from "./bindings";
+import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
-import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, PresetsPanel, PreviewCache,
+import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, presetHasHsl, PresetsPanel, PreviewCache,
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, type Aspect, type CropRect } from "./CropTool";
@@ -154,18 +170,24 @@ import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes
 import { Layout, Library, PanelKey, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
 import { GridZoomBar, ResetAll, Splitter, Toolbar, ZoomBar } from "./Toolbar";
 import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode, pairedRaws } from "./Filmstrip";
-import { ActivityBar, JobActivity, Notice, keepPointer } from "./ActivityBar";
+import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
 import { asksHowToEdit } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
-import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackedImagesIcon, ZonesIcon } from "./icons";
+import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type PrintReply, type RenameItem, type Value, type PhotoCraftEdit, type PhotoCraftPreflight } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type OmConnection, type PrintReply, type RenameItem, type Value, type PhotoCraftEdit, type PhotoCraftPreflight } from "./commands";
+import { OmPreview } from "./OmPreview";
+import { ShutterButton } from "./ShutterButton";
+import { TetheringCard, type TetheringSection } from "./TetheringCard";
+import { useOmPairing, type OmTransport } from "./TetheringPrefs";
+import { defaultReviewDuration, saveDefaultReviewDuration, ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
+import { buildRollCalibration, calibrationApplyPlan } from "./rollCalibration";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
 
@@ -222,6 +244,8 @@ const localPhoto = (item: ImageEntry) => photoOnly(item) && !isRemote(item);
 const canMark = (item: ImageEntry) => !isRemote(item) || isVideo(item);
 const openCulling = (imgid: number) =>
   window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid } }));
+// <input> types with no text to copy or paste: the web view's menu is blocked on them
+const NO_TEXT_INPUTS = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
 
 export default function App() {
   useAgxProfiles();
@@ -371,6 +395,9 @@ export default function App() {
   // engine restarts, and just after, that goes to the console: the restart
   // has its own words (engineEvent)
   const quietUntil = useRef(0);
+  // a batch's result, set as its photo reopens, is kept a while: the reopened
+  // photo's first frames clear the status, which would wipe it unread
+  const keepStatusUntil = useRef(0);
   const setStatus = useCallback((s: React.SetStateAction<string>) => {
     if (typeof s === "string" && isEngineExit(s) && performance.now() < quietUntil.current) {
       console.warn(s);
@@ -406,7 +433,21 @@ export default function App() {
                                            known: Known[] } | null>(null);
   const readingRef = useRef(reading);
   readingRef.current = reading;
-  const [openPanels, setOpenPanels] = useState<Set<string>>(new Set(["basic"]));
+  const [openPanels, setOpenPanels] = useState<Set<string>>(() => {
+    try {
+      const raw = settings.get("immage.openPanels");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return new Set(parsed.filter((k): k is string => typeof k === "string" && !!k));
+      }
+    } catch { /* default */ }
+    return new Set(["basic"]);
+  });
+  const openPanelsInit = useRef(false);
+  useEffect(() => {
+    if (!openPanelsInit.current) { openPanelsInit.current = true; return; }
+    try { settings.set("immage.openPanels", JSON.stringify([...openPanels].sort())); } catch { /* not kept */ }
+  }, [openPanels]);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const setLayout = (f: (l: Layout) => Layout) =>
     setLayoutState((l) => { const n = f(l); saveLayout(n); return n; });
@@ -445,24 +486,18 @@ export default function App() {
   const inspectedRef = useRef<ImageEntry | null>(null);
   // a rail button: switch the right-hand panel to its mode, or, already
   // showing it, slide the panel shut
-  const showRight = (mode: RightMode, alt = false) => {
-    if (mode !== "culling" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
+  const showRight = (mode: RightMode, forceOpen = false) => {
+    if (mode !== "tether" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
     // leaving the crop tool for the mode it was opened over is not a second click
     const wasCropping = croppingRef.current;
     if (wasCropping) leaveCrop(true);
-    if (gridRef.current && mode === "culling") {
-      setRightMode(mode);
-      setCullingExpanded(true);
-      if (focusMode && !alt) setFindPanelExpanded(false);
-      setLayout((l) => l.find ? l : { ...l, find: true });
-      return;
-    }
-    // in the grid, a tool other than Print leaves it for the selected or open photo
-    const leaving = gridRef.current && mode !== "print" && mode !== "culling";
+    // Photo editing tools leave the grid for the selected or open photo.
+    const leaving = gridRef.current && mode !== "print" && mode !== "tether";
     if (leaving) leaveGridRef.current();
-    if (layout.right && rightMode === mode && !wasCropping && !leaving) { toggleSide("right"); return; }
+    const rightVisible = layoutRef.current.right;
+    if (!forceOpen && rightVisible && rightMode === mode && !wasCropping && !leaving) { toggleSide("right"); return; }
     setRightMode(mode);
-    if (!layout.right && !(leaving && mode === "adjust")) toggleSide("right");
+    if (!rightVisible && !(leaving && mode === "adjust")) toggleSide("right");
   };
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [metaText, setMetaText] = useState<TextFields | null>(null);
@@ -613,7 +648,10 @@ export default function App() {
   // the filmstrip's selection, by image: ratings, labels and rejects apply
   // to all of it, as in Lightroom; the open photo is the active one
   const [selection, setSelection] = useState<Set<number>>(new Set());
-  const [pasting, setPasting] = useState<string | null>(null);
+  // a batch paste, reset or undo of one: its line under the photo, while the
+  // window takes no input
+  const [pasting, setPasting] = useState<{ label: string; done: number; total: number; onStop?: () => void } | null>(null);
+  const rollCancelRef = useRef(false);
   const pastingRef = useRef(false);
   const menuActionsRef = useRef<Partial<Record<ActionId, () => void>>>({});
   const [supportBundle, setSupportBundle] = useState<SupportValues | null>(null);
@@ -754,14 +792,15 @@ export default function App() {
   const [focusMode, setFocusMode] = useState(loadFocusMode);
   const [cullingExpanded, setCullingExpanded] = useState(false);
   const [findPanelExpanded, setFindPanelExpanded] = useState(true);
-  const toggleLibraryPanel = (panel: "culling" | "find", alt: boolean) => {
-    const opening = panel === "culling" ? !cullingExpanded : !findPanelExpanded;
-    if (panel === "culling") setCullingExpanded(opening);
-    else setFindPanelExpanded(opening);
-    if (opening && focusMode && !alt) {
-      if (panel === "culling") setFindPanelExpanded(false);
-      else setCullingExpanded(false);
-    }
+  // the Auto Cull review card between Culling and Find
+  const [cullCardExpanded, setCullCardExpanded] = useState(true);
+  // Culling, the Auto Cull review card and Find share the column: Focus mode keeps one open, and Alt does
+  // the reverse, as the editing panels do
+  const toggleLibraryPanel = (panel: "culling" | "cullCard" | "find", alt: boolean) => {
+    const open = { culling: cullingExpanded, cullCard: cullCardExpanded, find: findPanelExpanded };
+    const solo = focusMode ? !alt && !open[panel] : alt;
+    const next = solo ? { culling: false, cullCard: false, find: false, [panel]: !open[panel] } : { ...open, [panel]: !open[panel] };
+    setCullingExpanded(next.culling); setCullCardExpanded(next.cullCard); setFindPanelExpanded(next.find);
   };
   const [editMode, setEditMode] = useState(loadEditMode);
   // the Adjustments header's mode button and Preferences > General share this
@@ -831,13 +870,25 @@ export default function App() {
     setLayout((l) => ({ ...l, left: true, right: true, strip: true }));
     setRightMode("adjust");
   }, [touring]);
+  // the crop tool: while it is open the crop module is bypassed, so the
+  // whole image shows under the rectangle, which is applied on Done
+  const [cropping, setCropping] = useState(false);
   // what the right-hand panel shows: the adjustments, or the presets
   const [rightMode, setRightMode] = useState<RightMode>("adjust");
-  // the grid hides the right-hand panel: its tools work on the open photo,
-  // which the grid covers. Print stays, as the grid picks its sheet's photos
-  const rightOpen = layout.right && (!grid || rightMode === "print" || rightMode === "culling");
+  const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
+  const [omTransport, setOmTransport] = useState<OmTransport>(() => settings.get("immage.omTransport") === "usb" ? "usb" : "wifi");
+  const omCamera = useOmPairing(tethering);
+  const omConnection = useMemo<OmConnection | null>(() =>
+    omTransport === "usb" ? { kind: "usb" }
+      : omCamera.pairing ? { kind: "wifi", ...omCamera.pairing } : null,
+  [omTransport, omCamera.pairing]);
+  const tetherPanel = tethering && rightMode === "tether" && !cropping;
+  const tetherPanelRef = useRef(tetherPanel);
+  tetherPanelRef.current = tetherPanel;
+  // Only tools that work with the grid can open alongside it.
+  const rightOpen = layout.right && (!grid || rightMode === "print" || tetherPanel);
   // in the grid the right-hand column holds Find, locked in place, in the tools' stead
-  const findLocked = grid && rightMode !== "print";
+  const findLocked = grid && rightMode !== "print" && !tetherPanel;
   const rightPanel = findLocked ? "find" : "right";
   const rightWidth = layout.rightWidth;
   const rightPanelOpen = layout[rightPanel];
@@ -939,6 +990,27 @@ export default function App() {
     if (!spotRangeAvailable) setSpotRangePinned(false);
   }, [spotRangeAvailable]);
   const [spotPick, setSpotPick] = useState<"color" | "range" | null>(null);
+  const [customHsl, setCustomHsl] = useState<CustomHslColor[]>([]);
+  const [customHslIndex, setCustomHslIndex] = useState(0);
+  const [maskHslIndices, setMaskHslIndices] = useState<Record<string, number>>({});
+  const [hslPick, setHslPick] = useState<{ scope: "global" | "mask"; mode: CustomHslPickMode; index?: number } | null>(null);
+  const hslPickRef = useRef(hslPick);
+  hslPickRef.current = hslPick;
+  const hslRangeKeyRef = useRef<(toggle: boolean) => boolean>(() => false);
+  const [hslCustomTabOpen, setHslCustomTabOpen] = useState(false);
+  const [maskHslCustomTabOpen, setMaskHslCustomTabOpen] = useState(false);
+  const [hslRangeHover, setHslRangeHover] = useState(false);
+  const [hslRangePinned, setHslRangePinned] = useState(false);
+  const [hslRangeMuted, setHslRangeMuted] = useState(false);
+  const hslRangePreview = hslRangePinned || (hslRangeHover && !hslRangeMuted);
+  const toggleHslRange = (on = !hslRangePreview) => {
+    setHslRangePinned(on);
+    setHslRangeMuted(!on && hslRangeHover);
+  };
+  const hoverHslRange = useCallback((on: boolean) => {
+    setHslRangeHover(on);
+    if (!on) setHslRangeMuted(false);
+  }, []);
   const [visualize, setVisualize] = useState<number | null>(null);
   // Show Spots, remembered; H hides the spots and brings back the choice before
   const [showSpots, setShowSpotsState] = useState<ShowSpots>(() => {
@@ -986,6 +1058,8 @@ export default function App() {
   const zoneCanvas = useRef<HTMLCanvasElement>(null);
   const spotRangeBox = useRef<HTMLDivElement>(null);
   const spotRangeCanvas = useRef<HTMLCanvasElement>(null);
+  const hslRangeBox = useRef<HTMLDivElement>(null);
+  const hslRangeCanvas = useRef<HTMLCanvasElement>(null);
   // ⌥-dragging a detail slider: the module's mask in black and white, or
   // the photo in grayscale (Control.optionPreview)
   const [optPreview, setOptPreview] = useState<OptionPreview | null>(null);
@@ -1018,11 +1092,14 @@ export default function App() {
     return () => window.removeEventListener("focus", back);
   }, []);
   // the web view's own context menu (Reload, Inspect Element) is no part of
-  // the app; text fields keep theirs, for copy and paste
+  // the app; text fields keep theirs, for copy and paste. A slider, checkbox or
+  // button is an <input> too but has no text, so it gets no menu (a right-press
+  // on a slider, or a trackpad's two-finger press, showed Reload)
   useEffect(() => {
     const block = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, [contenteditable]")) return;
+      const field = t?.closest("input, textarea, [contenteditable]");
+      if (field && !(field instanceof HTMLInputElement && NO_TEXT_INPUTS.has(field.type))) return;
       e.preventDefault();
     };
     window.addEventListener("contextmenu", block);
@@ -1146,7 +1223,7 @@ export default function App() {
             const ry = spot.type === "circle" && full.current ? spot.r * full.current.w / full.current.h : 0;
             const box = spot.type === "circle"
               ? [Math.max(0, x - spot.r), Math.max(0, y - ry), Math.min(1, x + spot.r), Math.min(1, y + ry)] : null;
-            color = (await commands.sample(x, y, box, "retouch", layer)).picker?.mean ?? null;
+            color = (await commands.sample(x, y, box, "retouch", layer, null)).picker?.mean ?? null;
           }
           made = { ...spot, fill_mode: t.fill_mode, fill_color: color, fill_brightness: t.fill_brightness, layer } as Spot;
         }
@@ -1215,7 +1292,7 @@ export default function App() {
     try {
       if (kind === "color") {
         const targets = new Set(spotSelection.map((i) => s.spots[i]));
-        const color = (await commands.sample(x, y, box, "retouch", activeLayer)).picker?.mean;
+        const color = (await commands.sample(x, y, box, "retouch", activeLayer, null)).picker?.mean;
         if (!color || session.current !== s) return;
         setSpotTool((tl) => ({ ...tl, fill_color: color }));
         editSpots(s.spots.map((spot) => targets.has(spot) && spot.mode === "fill"
@@ -1223,11 +1300,87 @@ export default function App() {
         return;
       }
       // the range reads the photo as the fill instance receives it
-      const v = await commands.sample(x, y, null, "retouch_in", activeLayer);
+      const v = await commands.sample(x, y, null, "retouch_in", activeLayer, null);
       if (session.current !== s) return;
       const r: Range = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
       const custom = ((s.layers[activeLayer] ?? DEFAULT_FILL).ranges as unknown as Range[]).some((q) => q.type === "parametric");
       editFill({ ranges: [custom ? { type: "parametric", channels: rangeChannels(r) } : r] as unknown as FillSettings["ranges"] });
+    } catch (e) {
+      setStatus(t("app.status.sampleError", { error: e }));
+    }
+  };
+  const editCustomHsl = (next: CustomHslColor[], mask?: string | null, explicit?: { key: string; label: string }) => {
+    const s = session.current;
+    if (!s) return;
+    const prev = mask ? (s.masks.find((m) => m.name === mask)?.customHsl ?? []) : s.customHsl;
+    const step = customHslUndoStep(prev, next, mask, explicit);
+    if (!step) return;
+    leaveBefore();
+    setBaMode("off");
+    setAmount(null);
+    baseStale.current = true;
+    record([step.id], step.label);
+    s.setCustomHsl(next, mask, dragging.current);
+    if (mask) syncMasks();
+    else setCustomHsl([...s.customHsl]);
+  };
+  const startHslPick = (scope: "global" | "mask", mode: CustomHslPickMode | null, index?: number) => {
+    if (!mode) { setHslPick(null); return; }
+    setMaskTool(null);
+    setPicking(false);
+    setLoupePicking(false);
+    setHslPick({ scope, mode, ...(index !== undefined ? { index } : {}) });
+  };
+  const pickHslPoint = async (x: number, y: number, box: [number, number, number, number] | null = null) => {
+    const s = session.current, pick = hslPick;
+    if (!s || !pick) return;
+    setHslPick(null);
+    const maskName = pick.scope === "mask" ? maskSel : null;
+    if (pick.scope === "mask" && !maskName) return;
+    const currentColors = pick.scope === "mask" ? (s.masks.find((m) => m.name === maskName)?.customHsl ?? []) : s.customHsl;
+    const layer = pick.mode === "repick" ? (pick.index ?? 0) : currentColors.length;
+    try {
+      const v = await commands.sample(x, y, box, "hsl_in", layer, maskName);
+      if (session.current !== s) return;
+      const baseRange: ColorRange = { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
+      const ucsHue = v.ucsHue ?? v.hue;
+      const fulcrum = Math.max(0.01, Math.min(1, v.luminance || 0.1845));
+      if (pick.mode === "add") {
+        const nextId = currentColors.reduce((max, c) => Math.max(max, c.id), 0) + 1;
+        const nextColor: CustomHslColor = {
+          id: nextId,
+          ucsHue,
+          fulcrum,
+          hue: 0,
+          saturation: 0,
+          lightness: 0,
+          uniformity: 0,
+          hidden: false,
+          range: baseRange as unknown as Value,
+        };
+        const nextColors = [...currentColors, nextColor];
+        if (pick.scope === "mask" && maskName) {
+          setMaskHslIndices((prev) => ({ ...prev, [maskName]: nextColors.length - 1 }));
+          editCustomHsl(nextColors, maskName);
+        } else {
+          setCustomHslIndex(nextColors.length - 1);
+          editCustomHsl(nextColors);
+        }
+      } else {
+        const idx = Math.min(pick.index ?? 0, Math.max(0, currentColors.length - 1));
+        const existing = currentColors[idx];
+        if (!existing) return;
+        const existingRange = existing.range as Range | null | undefined;
+        const isParametric = existingRange?.type === "parametric";
+        const nextRange: Range = isParametric ? { type: "parametric", channels: rangeChannels(baseRange) } : baseRange;
+        const nextColors = currentColors.map((c, k) => k === idx ? {
+          ...c,
+          ucsHue,
+          fulcrum,
+          range: nextRange as unknown as Value,
+        } : c);
+        editCustomHsl(nextColors, maskName, { key: `${existing.id}:repick:${performance.now()}`, label: t("fields.history.customHslRepick") });
+      }
     } catch (e) {
       setStatus(t("app.status.sampleError", { error: e }));
     }
@@ -1246,7 +1399,7 @@ export default function App() {
     if (tool === "depth") { pickDepth(x, y); return; }
     if (!s || (tool !== "color" && tool !== "luminance")) return;
     try {
-      const v = await commands.sample(x, y, null, null, null);
+      const v = await commands.sample(x, y, null, null, null, null);
       const r: Range = tool === "luminance"
         ? { type: "luminance", lo: v.ev - 1, hi: v.ev + 1, feather: 1 }
         : { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
@@ -1312,7 +1465,7 @@ export default function App() {
     const k = m?.shapes.findIndex((q) => q.type === "parametric") ?? -1;
     if (!m || k < 0) return;
     try {
-      const v = await commands.sample(x, y, area, null, null);
+      const v = await commands.sample(x, y, area, null, null, null);
       const r = v.channels[pickChan];
       const par = m.shapes[k] as ParametricRange;
       if (!r) return;
@@ -1345,7 +1498,7 @@ export default function App() {
       try {
         while (hoverAt.current) {
           const [x, y] = hoverAt.current;
-          const v = await commands.sample(x, y, null, null, null);
+          const v = await commands.sample(x, y, null, null, null, null);
           if (hoverAt.current) setPicked(v.channels);
           if (hoverAt.current && hoverAt.current[0] === x && hoverAt.current[1] === y) break;
         }
@@ -1693,6 +1846,8 @@ export default function App() {
     record([`mask:reset:${name}`], "Reset Mask Adjustments");
     s.resetMaskAdjustments(name);
     syncMasks();
+    setMaskHslIndices((prev) => ({ ...prev, [name]: 0 }));
+    if (hslPick?.scope === "mask" && maskSel === name) setHslPick(null);
   };
   // K and M pick a tool from anywhere, as in Lightroom
   const pickMaskTool = (t: MaskTool) => {
@@ -1723,20 +1878,25 @@ export default function App() {
       // Capture native state before any reset slider writes, so undo has
       // the pre-reset conversion and profiles as well as unexposed params.
       s.resetModules();
-      // the profile, tone mapper and exposure compensation are the photo's
-      // own, not adjustments; the orientation stays too, as in Lightroom.
-      // each tool goes back to the module Preferences picks
-      changeMany([...Object.entries(s.neutral).filter(([id]) => !isModuleSetting(id) && id !== "profile"
+      // the tone mapper and exposure compensation are the photo's own, not
+      // adjustments; the orientation stays too, as in Lightroom. each tool
+      // goes back to the module Preferences picks
+      changeMany([...Object.entries(s.neutral).filter(([id]) => !isModuleSetting(id)
                                                              && id !== "exp_comp" && id !== "orient"),
                   ...s.preferredModules()]);
       if (s.look) applyLook(null);
       for (const m of s.masks) s.deleteMask(m.name);
       if (s.spots.length) s.setSpots([]);
+      if (s.customHsl.length) s.setCustomHsl([], null);
     } finally {
       holdRecord.current = false;
     }
     syncMasks();
     syncSpots();
+    setCustomHsl([...s.customHsl]);
+    setCustomHslIndex(0);
+    setMaskHslIndices({});
+    setHslPick(null);
     setSpotSel(null);
     setMaskSel(null);
     setMaskTool(null);
@@ -1807,6 +1967,7 @@ export default function App() {
   // does a film or paper stock, a hash no amount between two can blend
   const [amount, setAmount] = useState<{
     name: string; value: number; before: Values; preset: Values; filmDisabled: HistoryItem[];
+    customHsl?: { before: CustomHslColor[]; preset: CustomHslColor[] };
   } | null>(null);
   const isStepped = (id: string) => {
     const c = controlById.get(id);
@@ -1817,7 +1978,7 @@ export default function App() {
   // Simulation panel does: on, it turns off a converted negative, asking
   // first; off, its tools go back to the modules Preferences picks
   const resolvedPresetValues = (preset: Preset, s: Session) => {
-    const values = filterValuesForPhoto(presetValues(preset), s.toneMappable);
+    const values = filterValuesForPhoto(presetValues(preset), s.toneMappable, s.lensEmbedded);
     if (values.sf_on === 1 && s.values.neg_on === 1) {
       Object.assign(values, Object.fromEntries(negOffEntries(s)), SF_CHOICES);
     }
@@ -1836,21 +1997,73 @@ export default function App() {
       return;
     }
     const before = Object.fromEntries(Object.keys(values).map((id) => [id, s.values[id]]));
-    changeMany(Object.entries(values), `Preset: ${preset.name}`);
+    const entries = Object.entries(values);
+    const hasHsl = presetHasHsl(preset);
+    const beforeCustomHsl = structuredClone(s.customHsl);
+    const nextCustomHsl = hasHsl ? structuredClone(preset.customHsl ?? []) : null;
+    const valuesChanged = entries.some(([id, v]) => s.values[id] !== v);
+    const customHslChanged = nextCustomHsl !== null && JSON.stringify(nextCustomHsl) !== JSON.stringify(s.customHsl);
+    if (valuesChanged || customHslChanged) {
+      record(entries.length ? entries.map(([id]) => id) : ["custom_hsl"], `Preset: ${preset.name}`);
+    }
+    holdRecord.current = true;
+    try {
+      changeMany(entries, `Preset: ${preset.name}`);
+      if (nextCustomHsl !== null && customHslChanged) {
+        baseStale.current = true;
+        s.setCustomHsl(nextCustomHsl, null);
+        setCustomHsl([...s.customHsl]);
+        setCustomHslIndex(0);
+        setHslPick(null);
+      }
+    } finally {
+      holdRecord.current = false;
+    }
     const filmDisabled = filmOn ? offUnmapped(s, SF_OFF, SF_OFF_UNMAPPED) : [];
-    setAmount({ name: preset.name, value: 100, before, preset: values, filmDisabled });
+    setAmount({
+      name: preset.name, value: 100, before, preset: values, filmDisabled,
+      ...(nextCustomHsl !== null ? { customHsl: { before: beforeCustomHsl, preset: nextCustomHsl } } : {}),
+    });
   };
   const changeAmount = (v: number) => {
     if (!amount) return;
+    const s = session.current;
     const a = v / 100;
-    changeMany(Object.entries(amount.preset).map(([id, pv]) => {
+    const entries = Object.entries(amount.preset).map(([id, pv]): [string, number] => {
       const b = amount.before[id] ?? pv;
       if (isStepped(id)) return [id, a > 0 ? pv : b];
       const c = controlById.get(id)!;
       return [id, Math.min(c.max, Math.max(c.min, b + (pv - b) * a))];
-    }), `Preset: ${amount.name}`);
+    });
+    const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+    const nextCustomHsl = amount.customHsl
+      ? (a === 0 ? structuredClone(amount.customHsl.before)
+        : amount.customHsl.preset.length === 0 ? []
+        : amount.customHsl.preset.map((c) => ({
+          ...c,
+          hue: clamp(Math.round(c.hue * a), -100, 100),
+          saturation: clamp(Math.round(c.saturation * a), -100, 100),
+          lightness: clamp(Math.round(c.lightness * a), -100, 100),
+          uniformity: clamp(Math.round(c.uniformity * a), 0, 100),
+        })))
+      : null;
+    const valuesChanged = entries.some(([id, val]) => s?.values[id] !== val);
+    const customHslChanged = !!s && nextCustomHsl !== null && JSON.stringify(nextCustomHsl) !== JSON.stringify(s.customHsl);
+    if (valuesChanged || customHslChanged) {
+      record(entries.length ? entries.map(([id]) => id) : ["custom_hsl"], `Preset: ${amount.name}`);
+    }
+    holdRecord.current = true;
+    try {
+      changeMany(entries, `Preset: ${amount.name}`);
+      if (s && nextCustomHsl !== null && customHslChanged) {
+        baseStale.current = true;
+        s.setCustomHsl(nextCustomHsl, null, dragging.current);
+        setCustomHsl([...s.customHsl]);
+      }
+    } finally {
+      holdRecord.current = false;
+    }
     if ((v > 0) !== (amount.value > 0)) {
-      const s = session.current;
       for (const h of amount.filmDisabled) s?.setModuleState(h, { enabled: v === 0 });
       if (amount.filmDisabled.length) setHistoryRev((n) => n + 1);
     }
@@ -1935,9 +2148,6 @@ export default function App() {
     if (done.length || failed.length)
       setStatus([done.length && t("app.status.importedSummary", { items: done.join(t("app.status.conjunction")) }), ...failed].filter(Boolean).join("; "));
   };
-  // the crop tool: while it is open the crop module is bypassed, so the
-  // whole image shows under the rectangle, which is applied on Done
-  const [cropping, setCropping] = useState(false);
   useEffect(() => {
     if (!healMode || !rightOpen || !current || cropping) return;
     const s = session.current;
@@ -2116,7 +2326,7 @@ export default function App() {
       }
       const width = 320, height = Math.max(1, Math.round((width * f.h) / f.w));
       try {
-        const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null));
+        const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null, null, null));
         if (!stale) {
           setRangeMap({ width, height, data: new Uint8Array(buf, 8) });
           setRangeFor(target!.name);
@@ -2204,7 +2414,7 @@ export default function App() {
         if (stale) return;
         const ranges = m.shapes.filter(isRange), width = 64, height = Math.max(1, Math.round((width * f.h) / f.w));
         try {
-          const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null));
+          const buf = await track(commands.rangeMap(ranges as unknown as Value[], width, height, null, null, null, null));
           if (stale) return;
           thumbKeys.current[m.name] = JSON.stringify(ranges);
           setThumbMaps((o) => ({ ...o, [m.name]: { width, height, data: new Uint8Array(buf, 8) } }));
@@ -2436,8 +2646,8 @@ export default function App() {
   }), []);
   const [clipPeek, setClipPeek] = useState<"low" | "high" | null>(null);
   const clipShown: ClipShow = { low: clipOn.low || clipPeek === "low", high: clipOn.high || clipPeek === "high" };
-  const clipRef = useRef(clipShown);
-  clipRef.current = clipShown;
+  const clipRef = useRef({ ...clipShown, mode: scope.clipMode });
+  clipRef.current = { ...clipShown, mode: scope.clipMode };
   const invalidateClip = (layer: "base" | "sharp") => {
     frameGenerations[layer].next();
     pixelWorker.current?.cancel(layer === "base" ? "clipBase" : "clipSharp");
@@ -2455,19 +2665,20 @@ export default function App() {
       const generation = sourceGeneration.capture();
       if (dst.width !== src.width || dst.height !== src.height) { dst.width = src.width; dst.height = src.height; }
       dst.getContext("2d")!.clearRect(0, 0, dst.width, dst.height);
-      const show = { ...clipRef.current }, width = src.width, height = src.height, owner = session.current;
+      const { mode: clipMode, ...show } = clipRef.current;
+      const width = src.width, height = src.height, owner = session.current;
       if (!width || !height || (!show.low && !show.high)) continue;
       const pixels = frame?.pixels ?? perf.time("pixels.canvasReadback", () => src.getContext("2d")!.getImageData(0, 0, width, height).data);
-      pixelsWorker().submit(key, { kind: "clipping", pixels, width, height, show }, result => {
+      pixelsWorker().submit(key, { kind: "clipping", pixels, width, height, show, clipMode }, result => {
         if (session.current !== owner || !sourceGeneration.matches(generation) || src.width !== width || src.height !== height
-            || show.low !== clipRef.current.low || show.high !== clipRef.current.high) return;
+            || show.low !== clipRef.current.low || show.high !== clipRef.current.high || clipMode !== clipRef.current.mode) return;
         perf.time("pixels.clippingUpload", () => dst.getContext("2d")!.putImageData(new ImageData(result as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0));
       });
     }
   };
   useEffect(() => {
     paintClip("both");
-  }, [clipShown.low, clipShown.high]);
+  }, [clipShown.low, clipShown.high, scope.clipMode]);
   const baseMeta = useRef<Placed | null>(null);
   // a control in the panels, the histogram or the mask editor held down (or
   // a wheel turning one): frames are drafts until it lets go, and then one
@@ -2523,7 +2734,9 @@ export default function App() {
       if ((e.target as Element).closest?.("select")) return;
       // a panel's eye held is a look, not a drag: its frames are final ones
       if ((e.target as Element).closest?.("[data-panel-peek]")) return;
-      if (e.button === 0 && (e.target as Element).closest?.(DRAG_AREAS)) dragging.current = true;
+      const target = e.target as Element;
+      const rightSlider = e.button === 2 && loadSliderRightClick() && !!target.closest?.('.slider input[type="range"]');
+      if ((e.button === 0 || rightSlider) && target.closest?.(DRAG_AREAS)) dragging.current = true;
     };
     const wheel = (e: WheelEvent) => {
       if (!(e.target as Element).closest?.(".panels, .histogram") || !loadSliderScroll()) return;
@@ -2945,7 +3158,7 @@ export default function App() {
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
     // the mask editor and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current]) {
+    for (const mb of [maskBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -3078,7 +3291,7 @@ export default function App() {
       scheduleBase(300);
     }
     if (!f.before) scheduleCopy(600);
-    setStatus("");
+    if (performance.now() >= keepStatusUntil.current) setStatus("");
   }, []);
   // timed for the performance overlay
   const drawFrame = useCallback((f: Frame) => {
@@ -3313,7 +3526,8 @@ export default function App() {
   // new whole-image frame refines it until the change is too small to see.
   // `anchor` is the camera's own setting when the camera balanced the photo
   // itself; Auto then only nudges it toward the estimate (anchored())
-  const wbTarget = useRef<{ at: { ix: number; iy: number } | null; round: number; anchor: WB | null } | null>(null);
+  const wbTarget = useRef<{ at: { ix: number; iy: number } | null; round: number; anchor: WB | null;
+                           box?: [number, number, number, number] | null; quiet?: boolean } | null>(null);
   const [picking, setPickingState] = useState(false);
   const pickingRef = useRef(false);
   const setPicking = (on: boolean) => { pickingRef.current = on; setPickingState(on); };
@@ -3329,38 +3543,54 @@ export default function App() {
     // a frame rendered before the last correction landed would be read
     // against the new values; the next one will do
     if (!t || !s || s.pending) return;
-    const rgb = t.at ? sampleSpot(px, width, height, t.at.ix, t.at.iy) : whitePatch(px, width, height);
-    const cur: WB = { temp: s.values.temp, tint: s.values.tint };
-    const next = rgb && neutralize(cur, rgb);
-    const settled = !!next && wbConverged(cur, next);
-    if (!next || settled || t.round >= WB_REFINEMENTS) {
+    // a balance the app starts itself joins the step that caused it
+    const write = (f: () => void) => (t.quiet ? quietly(f) : f());
+    const rgb = t.at ? sampleSpot(px, width, height, t.at.ix, t.at.iy) : whitePatch(px, width, height, t.box);
+    // a converted negative's white balance is its own pair (neg_temp,
+    // neg_tint), D50-relative and with no camera anchor to keep
+    const neg = s.values.neg_on === 1;
+    const ids = neg ? ["neg_temp", "neg_tint"] : ["temp", "tint"];
+    const cur: WB = { temp: s.values[ids[0]], tint: s.values[ids[1]] };
+    const next = rgb && (neg ? neutralizeNegative(cur, rgb) : neutralize(cur, rgb));
+    const settled = !!next && (neg ? Math.abs(next.temp - cur.temp) <= 1 && Math.abs(next.tint - cur.tint) <= 1
+                                   : wbConverged(cur, next));
+    if (!next || settled || t.round >= (neg ? NEGATIVE_WB_REFINEMENTS : WB_REFINEMENTS)) {
       wbTarget.current = null;
       if (!next && t.round === 0) {
         setStatus(t.at ? translate("app.status.pickLighterSpot") : translate("app.status.noUsableColors"));
         return;
       }
-      if (t.anchor) {
+      if (t.anchor && !neg) {
         const a = anchored(t.anchor, next ?? cur);
-        changeMany([["temp", a.temp], ["tint", a.tint]]);
+        write(() => changeMany([["temp", a.temp], ["tint", a.tint]]));
       }
       return;
     }
     t.round++;
-    changeMany([["temp", next.temp], ["tint", next.tint]]);
+    write(() => changeMany([[ids[0], next.temp], [ids[1], next.tint]]));
   };
 
-  const startWB = async (at: { ix: number; iy: number } | null) => {
+  const startWB = async (at: { ix: number; iy: number } | null, quiet = false) => {
     const bc = baseCanvas.current, s = session.current;
     if (!bc || !bc.width || !s) return;
     let anchor: WB | null = null;
-    if (!at) {
+    if (!at && s.values.neg_on !== 1) {
       // "Auto", "AUTO1", "Auto (white priority)": the camera judged the light
       const m = await commands.meta(s.imgid)
         .catch(() => null);
       if (session.current !== s) return;
       if (cameraUsedAutoWB(m?.image.exif?.white_balance)) anchor = { temp: s.neutral.temp, tint: s.neutral.tint };
     }
-    wbTarget.current = { at, round: 0, anchor };
+    // an uncropped negative shows the sprocket holes and the film border, bare
+    // light that Auto would balance to: read the picked photo area instead
+    // (the frame is the crop's input, as the area was picked on), or say to
+    // crop first. the photo's own starting crop (a raw's camera aspect crop,
+    // which still shows the strip) counts as uncropped
+    let box: [number, number, number, number] | null = null;
+    if (!at && s.values.neg_on === 1 && s.uncropped()) {
+      if (negArea) box = negArea; else setStatus(translate("app.status.negAutoCropFirst"));
+    }
+    wbTarget.current = { at, round: 0, anchor, box, quiet };
     const img = bc.getContext("2d")!.getImageData(0, 0, bc.width, bc.height);
     refineWB(img.data, img.width, img.height);
   };
@@ -3508,6 +3738,21 @@ export default function App() {
   // Refreshes must not restore thumbnails while their Trash job runs.
   const pendingDeletes = useRef(new Set<(image: ImageEntry) => boolean>());
   const folderEdits = useRef(new Set<FolderEdits<ImageEntry>>());
+  const activeFolderRead = useRef<{ dir: string; edits: FolderEdits<ImageEntry> } | null>(null);
+  const shootingSessions = useShootingSessions();
+  const [reviewDefault, setReviewDefault] = useState(defaultReviewDuration);
+  const [tetheringOpen, setTetheringOpen] = useState(() =>
+    new Set<TetheringSection>(["session", "camera", "film"]));
+  const [tetheringHistogramHost, setTetheringHistogramHost] = useState<HTMLDivElement | null>(null);
+  const [tetheringFooter, setTetheringFooter] = useState<HTMLDivElement | null>(null);
+  const [resumingShooting, setResumingShooting] = useState(false);
+  const [captureFolder, setCaptureFolder] = useState<string | null>(null);
+  const [captureReady, setCaptureReady] = useState(false);
+  const capturePollInFlight = useRef(false);
+  const [omRecoveryCheck, setOmRecoveryCheck] = useState(0);
+  const [omShooting, setOmShooting] = useState(false);
+  const [omCaptureProgress] = useState(() => new Snapshot<CaptureProgress | null>(null));
+  const omShotInFlight = useRef(false);
   const updateImages = (next: ImageEntry[]) => {
     next = next.filter((image) => ![...pendingDeletes.current].some((gone) => gone(image)));
     imagesRef.current = next;
@@ -3561,6 +3806,7 @@ export default function App() {
     window.clearTimeout(immichTimer.current);
     setImmich(null);
     combined.current?.cancel();
+    folderRef.current = dir;
     setFolder(dir);
     saveLibrary({ current: dir });
     if (!again) {
@@ -3608,6 +3854,8 @@ export default function App() {
       requestAnimationFrame(() => { shownAt = performance.now(); cost = shownAt - start; });
     };
     const edits = new FolderEdits<ImageEntry>();
+    const activeRead = { dir, edits };
+    activeFolderRead.current = activeRead;
     folderEdits.current.add(edits);
     try {
       setReading({ done: 0, total: 0, files, listed, known });
@@ -3674,6 +3922,180 @@ export default function App() {
       window.clearTimeout(timer);
       folderEdits.current.delete(edits);
       if (readingById.current === reading) readingById.current = null;
+      if (activeFolderRead.current === activeRead) activeFolderRead.current = null;
+    }
+  };
+
+  const publishCaptures = useRef<(dir: string, batch: ImageEntry[]) => void>(() => {});
+  publishCaptures.current = (dir, batch) => {
+    if (folderRef.current !== dir || immichRef.current) return;
+    const existing = new Set(imagesRef.current.map((image) => image.imgid));
+    const reading = activeFolderRead.current;
+    if (reading?.dir === dir) reading.edits.addArrivals(batch);
+    const added = batch.filter((image) => !existing.has(image.imgid));
+    if (added.length) {
+      updateImages(byCaptureTime([...imagesRef.current, ...added]));
+      loader.current!.request(added.map((image) => image.imgid));
+    }
+  };
+  const captureAvailable = !immich && !folderSource;
+  useEffect(() => {
+    if (!captureFolder) return;
+    if (folder !== captureFolder || !captureAvailable) {
+      setCaptureFolder(null);
+      setCaptureReady(false);
+      return;
+    }
+    let stopped = false;
+    let timer = 0;
+    let seen: Set<string> | null = null;
+    const pending = new Set<string>();
+    const active = () => !stopped && folderRef.current === captureFolder
+      && !immichRef.current && !folderSourceRef.current;
+    const poll = async () => {
+      if (!active()) return;
+      if (capturePollInFlight.current) {
+        timer = window.setTimeout(poll, 1000);
+        return;
+      }
+      capturePollInFlight.current = true;
+      let delay = 1000;
+      const batch: ImageEntry[] = [];
+      try {
+        const paths = await commands.captureCandidates(captureFolder);
+        if (!active()) return;
+        if (!seen) {
+          seen = new Set(paths);
+          setCaptureReady(true);
+          return;
+        }
+        const present = new Set(paths);
+        for (const path of pending) if (!present.has(path)) pending.delete(path);
+        for (const path of paths) if (!seen.has(path)) pending.add(path);
+        // Rotate incomplete files through the bounded batch so they cannot
+        // prevent later files from being checked.
+        for (const path of [...pending].slice(0, 8)) {
+          pending.delete(path);
+          pending.add(path);
+          const { images } = await commands.registerCapture(path, true);
+          if (!active()) return;
+          if (!images.length) continue;
+          pending.delete(path);
+          seen.add(path);
+          batch.push(...images);
+        }
+      } catch (error) {
+        if (!active()) return;
+        console.warn("Capture folder watch", error);
+        setStatus(t("app.library.captureWatchFailed"));
+        delay = 5000;
+      } finally {
+        capturePollInFlight.current = false;
+        if (active()) {
+          if (batch.length) publishCaptures.current(captureFolder, batch);
+          timer = window.setTimeout(poll, delay);
+        }
+      }
+    };
+    timer = window.setTimeout(poll, 0);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [captureFolder, folder, captureAvailable]);
+
+  const resumeShooting = async (entry: ShootingSession) => {
+    shootingSessions.activate(entry);
+    if (captureReady && captureFolder === entry.destination && folder === entry.destination && captureAvailable) return;
+    setCaptureReady(false);
+    setCaptureFolder(null);
+    setResumingShooting(true);
+    try {
+      const listed = folder !== entry.destination || !captureAvailable
+        ? await showFolder(entry.destination) : [];
+      if (listed && folderRef.current === entry.destination && !immichRef.current && !folderSourceRef.current) {
+        setCaptureFolder(entry.destination);
+      }
+    } finally {
+      setResumingShooting(false);
+    }
+  };
+
+  const captureEditsKey = (folder: string, filename: string) =>
+    `immage.captureEdits:${folder.replaceAll("\\", "/").replace(/\/+$/, "")}/${filename}`;
+  const takeOmPhoto = async (crop: CropRect | null) => {
+    if (omShotInFlight.current || !captureReady || !captureAvailable
+      || !captureFolder || folderRef.current !== captureFolder || immichRef.current || folderSourceRef.current) return;
+    const entry = shootingSessions.active;
+    if (!shootingSessions.isCurrent(entry) || (entry && entry.destination !== captureFolder)) return;
+    const connection = omConnection;
+    if (!connection) return;
+    const destination = captureFolder;
+    omShotInFlight.current = true;
+    setOmShooting(true);
+    omCaptureProgress.set(null);
+    let active = true;
+    try {
+      const progress = new Channel<CaptureProgress>();
+      progress.onmessage = event => { if (active) omCaptureProgress.set(event); };
+      const saved = await commands.takeOmPhoto(destination, connection,
+        entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
+      if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
+      if (crop || entry?.calibration) {
+        settings.set(captureEditsKey(destination, saved.filename), JSON.stringify({ crop, calibration: entry?.calibration }));
+        await settings.flush();
+      }
+      setStatus(t("app.library.omSaved", { folder: destination }));
+      return saved.filename;
+    } catch (error) {
+      const messages: Record<string, string> = {
+        busy: "app.library.omPreviewBusy",
+        recovery: "app.library.omPreviewRecovery",
+        destination: "app.library.omDestination",
+        settings: "app.library.omSettings",
+        connect: "app.library.omConnect",
+        unsupported: connection.kind === "usb" ? "prefs.tethering.usbUnsupported" : "app.library.omUnsupported",
+        rawDisabled: "app.library.omRawRequired",
+        singleShotRequired: "app.library.omSingleRequired",
+        shortExposureRequired: "app.library.omExposureRequired",
+        noRaw: "app.library.omNoRaw",
+        pendingTransfer: "app.library.omPendingTransfer",
+        ambiguous: "app.library.omAmbiguous",
+        releaseUnconfirmed: "app.library.omReleaseUnconfirmed",
+        save: "app.library.omSaveFailed",
+        naming: "app.shooting.invalidNaming",
+        sequence: "app.shooting.unavailableSequence",
+      };
+      if (String(error) === "recovery") setOmRecoveryCheck(check => check + 1);
+      throw new Error(t(messages[String(error)] ?? "app.library.omUncertain"));
+    } finally {
+      active = false;
+      omCaptureProgress.set(null);
+      omShotInFlight.current = false;
+      setOmShooting(false);
+    }
+  };
+
+  const prepareOmCapture = async (filename: string) => {
+    if (!captureFolder || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
+    const key = captureEditsKey(captureFolder, filename);
+    const hasEdits = Boolean(settings.get(key));
+    const generation = openGen.current;
+    try {
+      const path = `${captureFolder.replace(/[\\/]+$/, "")}/${filename}`;
+      const existing = imagesRef.current.find(image => image.filename === filename && !image.version);
+      const photo = existing ?? (await commands.registerCapture(path, false)).images.find(image => !image.version);
+      if (!photo || generation !== openGen.current || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
+      if (!hasEdits) {
+        publishCaptures.current(captureFolder, [photo]);
+        return;
+      }
+      if (!await openFile(photo.path, photo.imgid, false, undefined, undefined, true)) return;
+      // Publish after saving so capture review can render the edited image.
+      const updated = (await commands.meta(photo.imgid)).image;
+      publishCaptures.current(captureFolder, [updated]);
+    } catch (error) {
+      setStatus(t("app.status.error", { error }));
     }
   };
 
@@ -4987,16 +5409,16 @@ export default function App() {
   const openChain = useRef<Promise<unknown>>(Promise.resolve());
   type RemoteOpen = { previewId: number; resolvePath: () => Promise<string> };
   const openFile = (path: string, imgid: number | null = null, reload = false,
-                    onFirstFrame?: () => void, remote?: RemoteOpen): Promise<boolean> => {
+                    onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
     if (fileKind(path) === "VIDEO") return Promise.resolve(false);
     const gen = ++openGen.current;
     const run = openChain.current.then(() => gen !== openGen.current && !reload
-      ? false : openFileNow(path, imgid, reload, onFirstFrame, remote));
+      ? false : openFileNow(path, imgid, reload, onFirstFrame, remote, keepTethering));
     openChain.current = run.catch(() => false);
     return run;
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
-                             onFirstFrame?: () => void, remote?: RemoteOpen): Promise<boolean> => {
+                             onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
     if (pastingRef.current && !reload) return false;
     const originalId = (path: string) => imgid ?? imagesRef.current.find((i) => i.path === path && !i.copy)?.imgid ?? null;
     const cur = currentRef.current;
@@ -5055,8 +5477,9 @@ export default function App() {
         // engine read on the way to the next photo
         const advanced = loadCopyGroups().has("advanced") ? await o.copyAdvanced().catch(() => undefined) : undefined;
         if (o.masks.length) await o.refreshMaskStates();
+        await o.refreshFilmPackIdentity().catch(() => undefined);
         previous.current = { values: { ...o.values }, look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
-                             masks: structuredClone(o.masks), advanced };
+                             masks: structuredClone(o.masks), customHsl: structuredClone(o.customHsl), advanced };
         await o.close();
         closed = true;
         // the save is on disk: render its culling preview ahead, behind everything else
@@ -5070,7 +5493,7 @@ export default function App() {
       // a photo opened (not a reload, paste or undo) starts on Adjust with only
       // Basic open; presets stay, for applying one photo after another
       if (reload) setRightMode((m) => (m === "presets" ? m : "adjust"));
-      else { setRightMode("adjust"); setOpenPanels(new Set(["basic"])); }
+      else if (!keepTethering) { setRightMode("adjust"); setOpenPanels(new Set(["basic"])); }
       // a new image opens fitted, as in Lightroom, with both layers cleared
       const zoomAnimation = anim.current;
       if (zoomAnimation.raf !== null) cancelAnimationFrame(zoomAnimation.raf);
@@ -5194,6 +5617,10 @@ export default function App() {
       session.current = s;
       s.lookPath = looksRef.current.find((l) => l.name === s.look)?.path ?? null;
       setMasks(s.masks);
+      setCustomHsl(s.customHsl);
+      setCustomHslIndex(0);
+      setMaskHslIndices({});
+      setHslPick(null);
       setSpots(s.spots);
       setSpotSel(null);
       setMaskSel(s.masks[0]?.name ?? null);
@@ -5265,6 +5692,10 @@ export default function App() {
         ? newPhotoPresetValues(presetValues(preset), raw, loadNewPhotosNonRaw(), toneMappable) : null;
       if (preset && presetVals) {
         s.setMany(Object.entries({ ...presetVals, ...plugin?.values }));
+        if (preset.customHsl?.length) {
+          s.setCustomHsl(structuredClone(preset.customHsl), null);
+          setCustomHsl([...s.customHsl]);
+        }
         setStatus(t("app.status.newPhotoPreset", { name: preset.name }));
         base.push({ op: "preset", name: preset.name, label: "new photos preset", enabled: true });
       } else if (plugin && Object.keys(plugin.values).length) {
@@ -5294,11 +5725,14 @@ export default function App() {
         }
       }
       // and Auto, when Preferences asks for it, once the photo has rendered
-      const autoNew = !s.wasEdited && raw && loadAutoToneNew();
+      const captureKey = captureEditsKey(parentDir(path), baseName(path));
+      const captureEdits = !s.wasEdited && s.raw && !entry.version && settings.get(captureKey);
+      const autoNew = !captureEdits && !s.wasEdited && raw && loadAutoToneNew();
       if (autoNew) base.push({ op: "autotone", name: "auto tone", label: "auto tone", enabled: true });
       setHistoryBase(base);
       setValues({ ...s.values });
-      if (autoNew) void runAutoTone(true);
+      if (captureEdits) await applyCaptureEdits(s, captureKey, captureEdits);
+      else if (autoNew) void runAutoTone(true);
       // and without the noise reduction its model did, the first time it
       // opens, as an undo step
       if (back && denoised && session.current === s) {
@@ -5335,7 +5769,7 @@ export default function App() {
   // alike. a run of changes to the same thing (a slider drag, a curve or
   // shape drag, the white balance picker settling) is one step
   // `label` names the change that follows the state, for the History panel
-  type Snap = { values: Values; masks: Mask[]; spots: Spot[]; layers: FillSettings[]; look: { name: string | null; path: string | null };
+  type Snap = { values: Values; masks: Mask[]; customHsl: CustomHslColor[]; spots: Spot[]; layers: FillSettings[]; look: { name: string | null; path: string | null };
                 lookAmount: number; label: string;
                 // the History panel's switched instances, and those deleted
                 modules: Map<string, ModuleState>; deleted: Set<string>; batch?: { token: number; recovery: boolean };
@@ -5343,7 +5777,7 @@ export default function App() {
                 // user's instances (null before Advanced mode listed them)
                 advanced: Map<string, AdvancedState>; customAgx: boolean; colorBalance: ReturnType<Session["historyColorBalance"]>; instances: InstanceEntry[] | null };
   const snapshot = (s: Session, label = ""): Snap => ({
-    values: { ...s.values }, masks: structuredClone(s.masks), spots: structuredClone(s.spots),
+    values: { ...s.values }, masks: structuredClone(s.masks), customHsl: structuredClone(s.customHsl), spots: structuredClone(s.spots),
     layers: structuredClone(s.layers), look: { name: s.look, path: s.lookPath }, lookAmount: s.lookAmount, label,
     modules: new Map(s.moduleStates), deleted: new Set(s.deleted), advanced: new Map(s.advanced),
     customAgx: s.hasUnmappedAgxProfile(), colorBalance: s.historyColorBalance(), instances: s.instanceLayout(),
@@ -5413,6 +5847,12 @@ export default function App() {
     if (target.lookAmount !== s.lookAmount) s.setLookAmount(target.lookAmount);
     setLookAmount(target.lookAmount);
     setMasksTo(target.masks);
+    if (JSON.stringify(target.customHsl) !== JSON.stringify(s.customHsl)) {
+      s.setCustomHsl(structuredClone(target.customHsl), null);
+    }
+    setCustomHsl([...s.customHsl]);
+    setCustomHslIndex((idx) => (s.customHsl.length ? Math.min(idx, s.customHsl.length - 1) : 0));
+    setHslPick(null);
     // the instances themselves, which the pump makes or deletes before it
     // sends any state for them
     s.restoreInstances(target.instances);
@@ -5463,6 +5903,14 @@ export default function App() {
     if (!s) return;
     replaceMasks(s, target);
     syncMasks();
+    setMaskHslIndices((prev) => {
+      const next: Record<string, number> = {};
+      for (const m of s.masks) {
+        const len = m.customHsl?.length ?? 0;
+        if (len > 0 && prev[m.name] !== undefined) next[m.name] = Math.min(prev[m.name], len - 1);
+      }
+      return next;
+    });
     if (!target.some((t) => t.name === maskSel)) setMaskSel(target[0]?.name ?? null);
   };
   const copySettings = async (on: Set<string>) => {
@@ -5477,7 +5925,7 @@ export default function App() {
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
         const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
         if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
-        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced);
+        clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl);
         setHasClip(true);
         setStatus(t("app.status.settingsCopied"));
       } catch (e) {
@@ -5493,10 +5941,11 @@ export default function App() {
     try {
       advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
       if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
+      if (on.has("film")) await s.refreshFilmPackIdentity();
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
     if (session.current !== s) return;
-    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced);
+    clip.current = makeClip(on, s.values, { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl);
     setHasClip(true);
     setStatus(t("app.status.settingsCopied"));
   };
@@ -5527,7 +5976,7 @@ export default function App() {
   const newPhotoDefaults = () => {
     const preset = [...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current);
     return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), auto: loadAutoToneNew(),
-      preset: preset ? { values: presetValues(preset), rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
+      preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
   };
   const pasteSettings = async (previousClip?: Clip) => {
     const c = previousClip ?? clip.current, active = currentRef.current;
@@ -5542,12 +5991,12 @@ export default function App() {
     const hadSession = !!session.current && !!active;
     const before = hadSession ? snapshot(session.current!, `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`) : null;
     pastingRef.current = true;
-    setPasting(t("app.status.pastePreparing"));
+    setPasting({ label: t("app.status.pastePreparing"), done: 0, total: 0 });
     let message = "";
     try {
       if (hadSession) await pauseForPaste();
       const result = await runPaste(targets, frozen,
-        (done, total) => setPasting(t("app.status.pasteProgress", { done, total })), pasteSaved, s => preparePastePhoto(s, defaults));
+        (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
       if (result.token !== null) {
         if (before) {
           discardPastes(undo.current.future);
@@ -5560,8 +6009,10 @@ export default function App() {
           void commands.pasteBatch("release", result.token, null).catch(() => {});
         }
       }
+      const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
       message = result.error ? t("app.status.pasteError", { error: result.error })
-        : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" });
+        : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
+          + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
     } catch (e) { message = t("app.status.pasteError", { error: e }); }
     finally {
       // No normal navigation: preserve selection and both undo stacks.
@@ -5573,11 +6024,86 @@ export default function App() {
       setStatus(message);
     }
   };
+  // Auto-calibrate the selected photos as one roll (rollAuto.ts): one negadoctor
+  // set and one balance for all: the open photo's film base and hand-set
+  // fields, the rest from each frame's photo area. A batch like a paste, with
+  // a Stop that restores every photo
+  const calibrateRoll = async () => {
+    const active = currentRef.current, open = session.current;
+    if (!open || !active || croppingRef.current || pastingRef.current || aiBusy) return;
+    if (open.values.neg_on !== 1) { setStatus(t("app.status.rollNeedsBorder")); return; }
+    const entry = imagesRef.current.find(i => isOpen(i, active)) ?? openCell;
+    const picked = pasteTargets(imagesRef.current, selectionRef.current, entry, (i) => !localPhoto(i)).targets;
+    // the open photo is always one of them
+    const targets = picked.some(i => i.imgid === active.imgid) ? picked
+      : [...picked, ...imagesRef.current.filter(i => isOpen(i, active) && localPhoto(i))];
+    if (targets.length < 2) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
+    // the box is in the uncropped frame; a crop on the open photo is the
+    // photo area, as it is for the panel's own conversion
+    const v = open.values, film = v.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
+    const area: [number, number, number, number] = !open.uncropped()
+      ? [v.crop_l, v.crop_t, v.crop_r, v.crop_b] : negAreaRef.current ?? NEG_AREA;
+    // every frame takes the open photo's profiles, whatever it had: the roll
+    // is one conversion, measured as the photo it was set up on
+    const profiles = (["neg_input_profile", "neg_working_profile"] as const)
+      .map((id): [string, number] => [id, v[id]]);
+    const defaults = newPhotoDefaults();
+    const before = snapshot(open, `Calibrate roll on ${targets.length} photos`);
+    pastingRef.current = true;
+    rollCancelRef.current = false;
+    const stop = () => {
+      rollCancelRef.current = true;
+      setPasting(p => p && { ...p, label: t("library.activity.stopping"), onStop: undefined });
+    };
+    // painted before the first await
+    setPasting({ label: t("app.status.rollPreparing"), done: 0, total: 0, onStop: stop });
+    let message = "";
+    try {
+      await pauseForPaste();
+      const result = await runRollCalibration(targets, {
+        reference: fromValues(v), area,
+        convert: async (s) => {
+          s.setMany(negConversionEntries(s, profiles.filter(([id, p]) => s.values[id] !== p),
+                                         toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
+          offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
+        },
+        prepare: s => preparePastePhoto(s, defaults),
+        progress: (phase, done, total) => {
+          if (rollCancelRef.current) return;
+          const key = phase === "measure" ? "app.status.rollMeasuring" : phase === "balance" ? "app.status.rollBalancing" : "app.status.rollApplying";
+          setPasting({ label: t(key, { done: Math.min(done + 1, total), total }), done, total, onStop: stop });
+        },
+        saved: pasteSaved, canceled: () => rollCancelRef.current,
+      });
+      if (result.token !== null) {
+        discardPastes(undo.current.future);
+        undo.current.future = [];
+        undo.current.key = "";
+        before.batch = { token: result.token, recovery: result.recovery };
+        undo.current.past.push(before);
+        if (undo.current.past.length > 200) discardPastes(undo.current.past.splice(0, 1));
+      }
+      message = result.canceled && !result.error ? t("app.status.rollCanceled")
+        : result.tooFew && !result.error ? t("app.status.rollTooFew")
+        : result.error ? t("app.status.rollError", { error: result.error })
+        : t("app.status.rollDone", { n: targets.length })
+          + (result.dropped ? t("app.status.rollLeftOut", { n: result.dropped }) : "");
+    } catch (e) { message = t("app.status.rollError", { error: e }); }
+    finally {
+      if (!session.current && !await openFile(active.path, active.imgid, true))
+        message += t("app.status.pasteReopenError");
+      pastingRef.current = false;
+      setPasting(null);
+      setHistoryRev(n => n + 1);
+      keepStatusUntil.current = performance.now() + 10000;
+      setStatus(message);
+    }
+  };
   // Lightroom's Previous: the last photo's settings, the parts Copy Settings
   // has ticked
   const pastePrevious = () => {
     const p = previous.current;
-    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced));
+    if (p) void pasteSettings(makeClip(loadCopyGroups(), p.values, p.look, p.masks ?? [], p.advanced, p.customHsl));
   };
   // darktable's reset of its history module: the photo's whole history goes
   // and it starts again as a new photo, with Preferences' defaults. one undo
@@ -5591,7 +6117,7 @@ export default function App() {
     const defaults = newPhotoDefaults();
     const before = snapshot(session.current, "Discard history");
     pastingRef.current = true;
-    setPasting(t("app.status.discardHistoryProgress"));
+    setPasting({ label: t("app.status.discardHistoryProgress"), done: 0, total: 0 });
     let message = "";
     try {
       await pauseForPaste();
@@ -5634,12 +6160,12 @@ export default function App() {
     const hadSession = !!session.current && !!active;
     const before = hadSession ? snapshot(session.current!, targets.length === 1 ? "Reset photo" : `Reset ${targets.length} photos`) : null;
     pastingRef.current = true;
-    setPasting(t("app.status.resetProgress", { done: 0, total: targets.length }));
+    setPasting({ label: t("app.status.resetProgress", { done: 0, total: targets.length }), done: 0, total: targets.length });
     let message = "";
     try {
       if (hadSession) await pauseForPaste();
       else await commands.closeImage();
-      const result = await runReset(targets, (done, total) => setPasting(t("app.status.resetProgress", { done, total })), pasteSaved);
+      const result = await runReset(targets, (done, total) => setPasting({ label: t("app.status.resetProgress", { done, total }), done, total }), pasteSaved);
       if (result.token !== null) {
         if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
         else void commands.pasteBatch("release", result.token, null).catch(() => {});
@@ -5676,7 +6202,7 @@ export default function App() {
       if (target.batch) {
         const active = currentRef.current!;
         pastingRef.current = true;
-        setPasting(t(back ? "app.status.undoing" : "app.status.redoing", { label: target.label }));
+        setPasting({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: target.label }), done: 0, total: 0 });
         let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: target.label });
         let ok = false;
         try {
@@ -5815,14 +6341,31 @@ export default function App() {
   const [negPick, setNegPick] = useState<NegPick | null>(null);
   const negPickRef = useRef<NegPick | null>(null);
   negPickRef.current = negPick;
-  const [negArea, setNegArea] = useState<[number, number, number, number] | null>(null);
+  const [negArea, setNegAreaState] = useState<[number, number, number, number] | null>(null);
+  const negAreaRef = useRef<[number, number, number, number] | null>(null);
+  const setNegArea = (box: [number, number, number, number] | null) => {
+    negAreaRef.current = box; setNegAreaState(box);
+  };
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
+  const [rollFrame, setRollFrame] = useState<{ photo: Opened; sessionId: string } | null>(null);
+  const sameFolder = (a: string, b: string) =>
+    a.replaceAll("\\", "/").replace(/\/+$/, "") === b.replaceAll("\\", "/").replace(/\/+$/, "");
+  const rollSession = shootingSessions.active && current && (
+    (rollFrame?.photo === current && shootingSessions.active.id === rollFrame.sessionId)
+    || sameFolder(parentDir(current.path), shootingSessions.active.destination)
+  ) ? shootingSessions.active : undefined;
+  const currentCalibration = rollSession && current ? buildRollCalibration(values, current.path) : null;
   const [negWarning, setNegWarning] = useState(false);
   const [negNoWarn, setNegNoWarn] = useState(false);
-  const negView = !!current && layout.right && rightMode === "negative";
+  const filmCard = tetherPanel && shootingSessions.filmScanning && !!current;
+  const negInTether = filmCard && tetheringOpen.has("film");
+  const negWarnStay = useRef(false);
+  const negView = !!current && layout.right && (rightMode === "negative" || negInTether);
   useEffect(() => { setNegPick(null); setNegArea(null); setNegNote(null); }, [current]);
   useEffect(() => { if (!negView) setNegPick(null); }, [negView]);
+  // a negative's own picker takes over from the white balance picker
+  useEffect(() => { if (negPick) setPicking(false); }, [negPick]);   // eslint-disable-line react-hooks/exhaustive-deps
   // its layer may come without the others, which place it otherwise
   useEffect(() => { if (negView) placeLayers(); }, [negView, negPick, negArea]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the whole frame while a box is picked and read, as the crop tool shows
@@ -5835,14 +6378,35 @@ export default function App() {
     s.bypass("crop", true);
     return () => { if (!croppingRef.current) s.bypass("crop", false); };
   }, [negWhole, cropping, current]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const openNegative = () => {
+  const openNegative = (forceOpen = false) => {
     const shown = rightOpen && rightMode === "negative" && !croppingRef.current;
-    if (!shown && session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
+    if ((forceOpen || !shown) && session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
       setNegNoWarn(false);
+      negWarnStay.current = false;
       setNegWarning(true);
       return;
     }
-    showRight("negative");
+    showRight("negative", forceOpen);
+  };
+  const openTetheredCapture = async (photo: ImageEntry, negative: boolean) => {
+    const inTether = tetherPanelRef.current;
+    const sessionId = shootingSessions.active?.id;
+    // a scan stays in Tethering, where its Film scan card converts it
+    const opening = negative && inTether && !isRemote(photo)
+      ? openFile(photo.path, photo.imgid, false, undefined, undefined, true) : openEntry(photo);
+    const generation = openGen.current;
+    if (await opening && negative && openGen.current === generation
+        && currentRef.current?.path === photo.path) {
+      setRollFrame(sessionId ? { photo: currentRef.current, sessionId } : null);
+      if (inTether) {
+        setTetheringOpen(old => new Set<TetheringSection>([...old, "film"]));
+        if (session.current && session.current.values.neg_on !== 1 && loadNegWarn()) {
+          setNegNoWarn(false);
+          negWarnStay.current = true;
+          setNegWarning(true);
+        }
+      } else openNegative(true);
+    } else if (!negative && currentRef.current?.path === photo.path) showRight("adjust", true);
   };
   // what a box holds at negadoctor's input, once the edits ahead of it are in
   const negSample = async (box: [number, number, number, number], stage = "negadoctor"): Promise<Stats> => {
@@ -5853,7 +6417,7 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 30));
     }
     try {
-      return (await commands.sample((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box, stage, null)).picker!;
+      return (await commands.sample((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box, stage, null, null)).picker!;
     } finally {
       if (stopped) resumeBase();
     }
@@ -5893,60 +6457,113 @@ export default function App() {
   // the photo is still on its default and the profile is still installed
   const negRemembered = async (s: Session): Promise<[string, number][]> => {
     const last = loadNegProfiles();
-    if (last.input === undefined && last.working === undefined) return [];
     const available = await colorProfiles().catch(() => null);
     if (!available) return [];
     return (["input", "working"] as const).flatMap((role): [string, number][] => {
-      const id = `neg_${role}_profile`, v = last[role];
-      return v !== undefined && v !== 0 && s.values[id] === s.neutral[id] && s.values[id] !== v
-        && available[role].some(([, p]) => p === v) ? [[id, v]] : [];
+      // a rendered scan already says its color space; only raw input defaults
+      const id = `neg_${role}_profile`, v = last[role] ?? (role === "working" || s.raw ? NEG_DEFAULT_PROFILE : 0);
+      return v !== 0 && s.values[id] === s.neutral[id] && s.values[id] !== v
+        && negativeProfiles(role, available[role], s.raw).some(([, p]) => p === v) ? [[id, v]] : [];
     });
   };
+  // what converting a photo as a negative sets: the Negative panel's own
+  // conversion and the roll calibration's (rollAuto.ts) share it. the caller
+  // then switches off the modules no slider covers (offUnmapped)
+  const negConversionEntries = (s: Session, profiles: [string, number][], negEntries: [string, number][],
+                                adjustEntries: [string, number][], bw: number | null): [string, number][] => [
+    ...(s.values.sf_on === 1 ? sfOffEntries(s) : []), ...profiles,
+    ["neg_on", 1], ...negEntries, ...Object.entries(NEG_CHOICES), ...NEG_CONVERT_RESETS,
+    ...adjustEntries, ...(bw === null ? [] : [["bw_mode", bw] as [string, number]])];
   // a box picked for the panel. the first film border converts the photo:
   // the modules a negative turns off go off first, as negadoctor's input is
   // read without them, then the border and the photo area set its params,
   // all one undo step
-  const negPicked = async (kind: NegPick, box: [number, number, number, number], swap = false) => {
+  const negPicked = async (kind: NegPick, box: [number, number, number, number], swap = false,
+                           calibration?: RollCalibration, captureArea?: [number, number, number, number]) => {
     const s = session.current;
     setNegPick(null);
     if (!s) return;
-    if (kind === "area") setNegArea(box);
-    const converting = kind === "border" && s.values.neg_on !== 1;
+    if (kind === "area") { setNegArea(box); setNegNote(null); }
+    const converting = kind === "border" && (s.values.neg_on !== 1 || !!calibration || !!captureArea);
+    if (calibration && !converting) return;
     // before the conversion the photo area is only kept, for it
     if (!converting && s.values.neg_on !== 1) return;
     // a photo is a film simulation or a converted negative, not both
     if (converting && s.values.sf_on === 1 && !swap) {
-      setExclusive({ title: "Convert Negative",
-                     body: "Converting the negative turns off this photo's film simulation, which works on a positive.",
-                     go: () => void negPicked(kind, box, true) });
+      setExclusive({ title: t("app.negative.convertTitle"),
+                     body: t("app.negative.convertBody"),
+                     go: () => { if (session.current === s) void negPicked(kind, box, true, calibration); } });
       return;
     }
     setNegBusy(true);
     setNegNote(null);
     try {
+      let fullCalibration = false;
       if (converting) {
-        const film = s.values.neg_film === FILM_BW ? FILM_BW : FILM_COLOR;
-        const profiles = await negRemembered(s);
+        const film = calibration?.film ?? (s.values.neg_film === FILM_BW ? FILM_BW : FILM_COLOR);
+        let profiles: [string, number][];
+        if (calibration) {
+          const available = await colorProfiles().catch(() => null);
+          if (!available || !(["input", "working"] as const).every(role => calibration[role] === 0
+            || negativeProfiles(role, available[role], s.raw).some(([, id]) => id === calibration[role]))) {
+            if (session.current === s) setNegNote(t("app.shooting.calibrationProfileMissing"));
+            return;
+          }
+          profiles = [["neg_input_profile", calibration.input], ["neg_working_profile", calibration.working]];
+        } else profiles = await negRemembered(s);
         if (session.current !== s) return;
-        changeMany([...(s.values.sf_on === 1 ? sfOffEntries(s) : []), ...profiles,
-                    ["neg_on", 1], ...toValues(PRESETS[film]), ...Object.entries(NEG_CHOICES),
-                    ...(film === FILM_BW ? [["bw_mode", 1] as [string, number]] : [])], "Negative conversion");
+        const plan = calibration ? calibrationApplyPlan(calibration) : null;
+        fullCalibration = plan?.hasFullParams ?? false;
+        const negEntries = plan ? plan.negEntries : toValues(PRESETS[film]);
+        const adjustEntries = plan ? plan.adjustEntries : [];
+        changeMany(negConversionEntries(s, profiles, negEntries, adjustEntries,
+                                        film === FILM_BW || calibration ? Number(film === FILM_BW) : null), "Negative conversion");
         offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
       }
+      if (fullCalibration) return;
       let p = fromValues(s.values);
       if (kind === "border") {
-        const border = await negSample(box);
-        p = autoArea(autoDmin(p, border), await negSample(negArea ?? NEG_AREA));
+        p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await robustBorder((b) => negSample(b), box));
+        if (session.current !== s) return;
+        p = autoArea(p, await negSample(captureArea ?? negAreaRef.current ?? NEG_AREA));
       } else if (kind === "area") p = autoArea(p, await negSample(box));
       else p = NEG_AUTO[kind as keyof typeof NEG_AUTO](p, await negSample(box));
       if (session.current !== s) return;
       const entries = toValues(p).filter(([id, v]) => s.values[id] !== v);
-      if (converting) quietly(() => changeMany(entries));
-      else if (entries.length) changeMany(entries, NEG_PICK_LABELS[kind]);
+      if (converting) {
+        quietly(() => changeMany(entries));
+        // the conversion reads the default area, sprocket holes included, until
+        // the photo is cropped or its area picked
+        if (!captureArea && !negAreaRef.current) setNegNote(t("app.negative.cropOrAreaFirst"));
+      } else if (entries.length) changeMany(entries, NEG_PICK_LABELS[kind]);
     } catch (e) {
       setNegNote(`${e}`);
     } finally {
       setNegBusy(false);
+    }
+  };
+  const applyCaptureEdits = async (s: Session, key: string, serialized: string) => {
+    try {
+      const { crop, calibration } = JSON.parse(serialized) as { crop: CropRect | null; calibration?: RollCalibration };
+      if (calibration) {
+        const area: [number, number, number, number] = crop ? [crop.l, crop.t, crop.r, crop.b] : NEG_AREA;
+        s.bypass("crop", true);
+        try {
+          await negPicked("border", area, true, calibration, area);
+        } finally {
+          s.bypass("crop", false);
+        }
+      }
+      if (crop) changeMany([
+        ["crop_l", crop.l], ["crop_t", crop.t], ["crop_r", crop.r], ["crop_b", crop.b],
+        ["crop_rd", 0], ["crop_rn", 0],
+      ], "Crop");
+      await s.saveForPreview();
+      settings.remove(key);
+      await settings.flush();
+      if (calibration && s.values.neg_on !== 1) setStatus(t("app.shooting.calibrationProfileMissing"));
+    } catch (error) {
+      setStatus(t("app.status.error", { error }));
     }
   };
   // black and white film is shown in black and white, as Treatment does it
@@ -5954,7 +6571,7 @@ export default function App() {
     const s = session.current;
     if (!s || v === s.values.neg_film) return;
     changeMany([["neg_film", v], ["bw_mode", v === FILM_BW ? 1 : 0]], "Film Type");
-    if (s.values.neg_on === 1) setNegNote("pick the film border again for this film type");
+    if (s.values.neg_on === 1) setNegNote(t("app.negative.pickBorderForFilm"));
   };
   const negTurnOff = () => {
     const s = session.current;
@@ -5966,26 +6583,46 @@ export default function App() {
   // papers, read when the panel opens, and its download, followed while it
   // runs. a photo is a film simulation or a converted negative, not both;
   // switching asks first
-  const [sfStocks, setSfStocks] = useState<Stocks | null>(null);
+  const sfPackKey = SF_PACK_FIELDS.map((field) => values[sfId(field)] ?? 0).join("/");
+  const [sfStockList, setSfStockList] = useState<{ photo: Opened; packKey: string; stocks: Stocks } | null>(null);
+  const sfStocks = sfStockList?.photo === current && sfStockList.packKey === sfPackKey ? sfStockList.stocks : null;
   sfStocksRef.current = sfStocks;
   const [sfFetch, setSfFetch] = useState<FetchStatus | null>(null);
+  const [sfChecking, setSfChecking] = useState(false);
   const [exclusive, setExclusive] = useState<{ title: string; body: string; go: () => void } | null>(null);
   const [tmWarning, setTmWarning] = useState<ToneMapperGuardRequest | null>(null);
   // Advanced mode's Module order dialog, closed with the photo it was opened on
   const [orderOpen, setOrderOpen] = useState(false);
   useEffect(() => { setOrderOpen(false); }, [current]);
   const filmView = !!current && layout.right && rightMode === "film";
+  const sfDownloadDone = sfFetch?.state === "done";
+  const sfEnabled = values.sf_on === 1;
   useEffect(() => {
-    if (!filmView || sfStocks?.pack) return;
-    void commands.spektraStocks().then(setSfStocks).catch((e) => setStatus(t("app.status.filmDataError", { error: e })));
-  }, [filmView]);   // eslint-disable-line react-hooks/exhaustive-deps
+    if (!filmView || !current) return;
+    const s = session.current;
+    if (!s) return;
+    let active = true;
+    void s.settled().then(async () => {
+      if (!active || session.current !== s) return;
+      const stocks = await commands.spektraStocks();
+      if (active && session.current === s) setSfStockList({ photo: current, packKey: sfPackKey, stocks });
+    }).catch((e) => {
+      if (active) setStatus(t("app.status.filmDataError", { error: e }));
+    });
+    return () => { active = false; };
+  }, [current, filmView, sfDownloadDone, sfEnabled, sfPackKey, t]);
+  const sfPackDir = sfStocks?.pack?.dir;
+  useEffect(() => {
+    if (!filmView || !sfPackDir) return;
+    previews.current!.invalidate();
+    requestTiles();
+  }, [filmView, sfPackDir]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (sfFetch?.state !== "running") return;
     const t = window.setTimeout(() => {
       void commands.spektraFetch("status").then((f) => {
         setSfFetch(f);
         if (f.state === "done") {
-          void commands.spektraStocks().then(setSfStocks);
           // the module renders with the pack from its next frame
           session.current?.requestRender();
         }
@@ -5993,11 +6630,16 @@ export default function App() {
     }, 400);
     return () => window.clearTimeout(t);
   }, [sfFetch]);
-  const sfDownload = () => void commands.spektraFetch("start").then((f) =>
-    setSfFetch(f.started === false && f.state !== "running"
-      ? { ...f, state: "failed", message: f.message || "downloads are turned off in darktable's settings" } : f))
-    .catch((e) => setSfFetch({ state: "failed", message: `${e}`, progress: -1 }));
-  const sfCancel = () => void commands.spektraFetch("cancel").then(setSfFetch);
+  const sfFetchAction = (action: "check" | "start" | "update") => {
+    setSfChecking(action === "check");
+    setSfFetch({ state: "running", message: "", progress: -1 });
+    void commands.spektraFetch(action).then((f) =>
+      setSfFetch(f.started === false && f.state !== "running"
+        ? { ...f, state: "failed", message: t("fields.film.dataRequestUnavailable") } : f))
+      .catch((e) => setSfFetch({ state: "failed", message: `${e}`, progress: -1 }));
+  };
+  const sfCancel = () => void commands.spektraFetch("cancel").then(setSfFetch)
+    .catch((e) => setStatus(t("app.status.filmDataError", { error: e })));
   // turning a film simulation off: its tools back on the modules
   // Preferences picks
   const sfOffEntries = (s: Session): [string, number][] =>
@@ -6005,21 +6647,27 @@ export default function App() {
   const negOffEntries = (s: Session): [string, number][] =>
     [["neg_on", 0], ...Object.keys(NEG_CHOICES).map((id): [string, number] => [id, s.neutral[id]])];
   // on, with the module's defaults or a preset's settings, as one undo step
-  const sfTurnOn = (preset?: string, swap = false) => {
+  const sfTurnOn = async (preset?: string, swap = false) => {
     const s = session.current;
     if (!s) return;
     if (s.values.neg_on === 1 && !swap) {
       setExclusive({ title: "Film Simulation",
                      body: "Film simulation turns off this photo's negative conversion: the film is exposed from "
                        + "the photo as a positive.",
-                     go: () => sfTurnOn(preset, true) });
+                     go: () => { if (session.current === s) void sfTurnOn(preset, true); } });
       return;
     }
     // without a preset, the settings it had when last turned off
     const p = SF_PRESETS.find((x) => x.name === preset);
+    if (p) {
+      try { await s.refreshFilmPackIdentity(); }
+      catch (e) { if (session.current === s) setStatus(t("app.status.filmDataError", { error: e })); return; }
+      if (session.current !== s) return;
+    }
     const settings = p ? sfPresetValues(p) : [];
     changeMany([...(s.values.neg_on === 1 ? negOffEntries(s) : []), ["sf_on", 1], ...settings,
-                ...Object.entries(SF_CHOICES)], p ? `Film Simulation: ${p.name.split("|").pop()}` : "Film Simulation");
+                ...Object.entries(SF_CHOICES)], p ? `Film Simulation: ${p.name.split("|").pop()}` : "Film Simulation",
+                undefined, !!p);
     offUnmapped(s, SF_OFF, SF_OFF_UNMAPPED);
   };
   const sfFilm = (hash: number) => {
@@ -6072,7 +6720,7 @@ export default function App() {
       const width = Math.max(1, Math.round(spotRangeWidth * scale));
       const height = Math.max(1, Math.round(spotRangeHeight * scale));
       try {
-        const buf = await track(commands.rangeMap(spotRanges, width, height, true, activeLayer));
+        const buf = await track(commands.rangeMap(spotRanges, width, height, true, activeLayer, null, null));
         if (!stale && session.current === s)
           setSpotRangeMap({ photo: current, size: spotRangeSize, map: { width, height, data: new Uint8Array(buf, 8) } });
       } catch (e) {
@@ -6102,6 +6750,90 @@ export default function App() {
     c.getContext("2d")!.putImageData(img, 0, 0);
     placeLayers();
   }, [spotTint]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const globalCustomHslActive = rightMode === "adjust" && rightOpen && !cropping && !preview && baMode === "off"
+    && values.bw_mode !== 1 && openPanels.has("hsl") && hslCustomTabOpen;
+  const maskCustomHslActive = rightMode === "masks" && rightOpen && !cropping && !preview && baMode === "off"
+    && values.bw_mode !== 1 && maskHslCustomTabOpen && !!selMask;
+  const activeHslScopeColors = maskCustomHslActive ? (selMask?.customHsl ?? []) : globalCustomHslActive ? customHsl : [];
+  const rawHslIndex = maskCustomHslActive ? ((maskSel ? maskHslIndices[maskSel] : 0) ?? 0) : customHslIndex;
+  const activeHslIndex = activeHslScopeColors.length ? Math.min(Math.max(0, rawHslIndex), activeHslScopeColors.length - 1) : 0;
+  const activeHslColor = activeHslScopeColors[activeHslIndex] ?? null;
+  const activeHslRange = activeHslColor?.range as Range | null | undefined;
+  const activeHslMaskName = maskCustomHslActive ? (selMask?.name ?? null) : null;
+  const hslRangeAvailable = !!activeHslRange && (activeHslRange.type !== "parametric" || Object.values(activeHslRange.channels).some(channelActive));
+  useEffect(() => {
+    setHslPick(null);
+  }, [current, rightMode, rightOpen, cropping, values.bw_mode === 1, hslCustomTabOpen, maskHslCustomTabOpen, maskSel]);
+  useEffect(() => {
+    if (maskTool || picking || loupePicking || zoneBoxing || negPick || spotPick) setHslPick(null);
+  }, [maskTool, picking, loupePicking, zoneBoxing, negPick, spotPick]);
+  useEffect(() => {
+    setHslRangePinned(false);
+    setHslRangeMuted(false);
+    setHslRangeHover(false);
+  }, [current, globalCustomHslActive, maskCustomHslActive, activeHslMaskName]);
+  useEffect(() => {
+    if (!hslRangeAvailable) setHslRangePinned(false);
+  }, [hslRangeAvailable]);
+  hslRangeKeyRef.current = (toggle) => {
+    if ((!globalCustomHslActive && !maskCustomHslActive) || !hslRangeAvailable) return false;
+    if (toggle) toggleHslRange();
+    return true;
+  };
+  const [hslRangeMap, setHslRangeMap] = useState<{ photo: Opened; map: RangeMap; size: string } | null>(null);
+  const hslRangeShown = (globalCustomHslActive || maskCustomHslActive) && hslRangeAvailable && hslRangePreview;
+  const hslRangeWidth = placement?.fullWidth ?? 0, hslRangeHeight = placement?.fullHeight ?? 0;
+  const hslRangeSize = `${hslRangeWidth}x${hslRangeHeight}`;
+  useEffect(() => {
+    const s = session.current;
+    if (!s || !current || !hslRangeShown || !activeHslRange || !hslRangeWidth || !hslRangeHeight) {
+      setHslRangeMap(null);
+      return;
+    }
+    let stale = false;
+    let timer = window.setTimeout(async function readRange() {
+      if (stale || session.current !== s) return;
+      if (!s.idle) {
+        timer = window.setTimeout(readRange, 50);
+        return;
+      }
+      const scale = Math.min(1, 480 / Math.max(hslRangeWidth, hslRangeHeight));
+      const width = Math.max(1, Math.round(hslRangeWidth * scale));
+      const height = Math.max(1, Math.round(hslRangeHeight * scale));
+      try {
+        const buf = await track(commands.rangeMap([activeHslRange as unknown as Value], width, height, null, activeHslIndex, "hsl_in", activeHslMaskName));
+        if (!stale && session.current === s)
+          setHslRangeMap({ photo: current, size: hslRangeSize, map: { width, height, data: new Uint8Array(buf, 8) } });
+      } catch (e) {
+        if (!stale && session.current === s) {
+          setHslRangeMap(null);
+          setStatus(t("app.status.rangeMapError", { error: e }));
+        }
+      }
+    }, 80);
+    return () => { stale = true; window.clearTimeout(timer); };
+  }, [current, hslRangeShown, hslRangeSize, hslRangeWidth, hslRangeHeight, activeHslRange, activeHslIndex, activeHslMaskName, values, look, lookAmount, masks, customHsl]);
+  const hslTint = hslRangeShown && activeHslRange && hslRangeMap?.photo === current
+    && hslRangeMap.size === hslRangeSize ? hslRangeMap.map : null;
+  useEffect(() => {
+    const c = hslRangeCanvas.current;
+    if (!c || !hslTint) return;
+    const { width, height, data } = hslTint;
+    const img = new ImageData(width, height);
+    for (let i = 0; i < data.length; i++) {
+      img.data[4 * i] = 255;
+      img.data[4 * i + 1] = 220;
+      img.data[4 * i + 3] = Math.round(data[i] * 0.55);
+    }
+    c.width = width;
+    c.height = height;
+    c.getContext("2d")!.putImageData(img, 0, 0);
+    placeLayers();
+  }, [hslTint]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (hslPick || hslTint) placeLayers();
+  }, [hslPick, hslTint]); // eslint-disable-line react-hooks/exhaustive-deps
   const [splitPos, setSplitPos] = useState(0.5);
   const [holding, setHolding] = useState(false);
   const [modeFlash, setModeFlash] = useState<string | null>(null);
@@ -6483,7 +7215,7 @@ export default function App() {
   pastePreviousRef.current = () => pastePrevious();
   startOverRef.current = () => void startOver();
 
-  const changeMany = (entries: [string, number][], label?: string, gesture?: number) => {
+  const changeMany = (entries: [string, number][], label?: string, gesture?: number, explicitFilmPack = false) => {
     const s = session.current;
     entries = [...new Map(entries)];
     if (!entries.length || entries.every(([id, v]) => s?.values[id] === v)) return;
@@ -6499,7 +7231,7 @@ export default function App() {
     record(entries.map(([id]) => id), label, gesture);
     baseStale.current = true;
     setValues((old) => ({ ...old, ...Object.fromEntries(entries) }));
-    session.current?.setMany(entries, dragging.current);
+    session.current?.setMany(entries, dragging.current, undefined, explicitFilmPack);
   };
 
   const change = (c: Control, v: number) => perf.time("slider.handler", () => {
@@ -6561,14 +7293,19 @@ export default function App() {
     const s = session.current, c = controlById.get(id);
     return !!s && !!c && controlUsable(c, s.values, s.raw);
   };
+  // the control a letter edits: a converted negative's own Temp, Tint or Whites
+  const adjustControl = (id: string | null) => {
+    const s = session.current, c = id ? controlById.get(id) : undefined;
+    return c && s ? routedControl(c, s.values) : c;
+  };
   const adjustNudge = (dir: 1 | -1, mult: number) => {
-    const id = adjustRef.current.id, s = session.current, c = id ? controlById.get(id) : undefined;
+    const id = adjustRef.current.id, s = session.current, c = adjustControl(id);
     if (!id || !s || !c || !adjustUsable(id)) return;
     dragging.current = true;
     window.clearTimeout(adjustNudgeTimer.current);
     adjustNudgeTimer.current = window.setTimeout(() => endDragRef.current(), 250);
     if (adjustRef.current.typed !== null) setAdjust({ ...adjustRef.current, typed: null });
-    change(c, adjustStep(c, s.values[id] ?? c.neutral ?? 0, dir, mult));
+    change(c, adjustStep(c, s.values[c.id] ?? c.neutral ?? 0, dir, mult));
   };
   const adjustKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
   adjustKeyRef.current = (e) => {
@@ -6587,7 +7324,7 @@ export default function App() {
     }
     const pick = !e.shiftKey ? adjustIdForCode(e.code) : null;
     if (pick) { setAdjust({ ...a, id: pick, typed: null }); return true; }
-    const id = a.id, c = id ? controlById.get(id) : undefined;
+    const id = a.id, c = adjustControl(id);
     if (!id || !c) return false;
     const usable = adjustUsable(id);
     if (e.key === "ArrowUp" || e.key === "ArrowDown") { adjustNudge(e.key === "ArrowUp" ? 1 : -1, e.shiftKey ? FINE_FACTOR : 1); return true; }
@@ -6596,7 +7333,7 @@ export default function App() {
     if (isTypedKey(e.key)) { setAdjust({ ...a, typed: typedAfter(a.typed, e.key) }); return true; }
     if (e.key === "Backspace") {
       if (a.typed !== null) setAdjust({ ...a, typed: typedAfter(a.typed, "Backspace") });
-      else change(c, session.current?.neutral[id] ?? c.neutral ?? 0);
+      else change(c, session.current?.neutral[c.id] ?? c.neutral ?? 0);
       return true;
     }
     if (e.key === "Enter" && a.typed !== null) {
@@ -6626,8 +7363,8 @@ export default function App() {
   // the picked slider shows in the panel, when the panel is open
   useEffect(() => {
     if (!adjust.on || !adjust.id) return;
-    document.querySelector(`.panels [data-control-id="${adjust.id}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [adjust.on, adjust.id]);
+    document.querySelector(`.panels [data-control-id="${adjustControl(adjust.id)?.id ?? adjust.id}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [adjust.on, adjust.id, values.neg_on]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const benchRunning = useRef(false);
   const benchCtx = (): BenchContext => ({ session, benchRunning, zoomRef, currentRef, dragging, draftShown,
@@ -6685,11 +7422,12 @@ export default function App() {
   const searchPicked = (nonce: number) => setPick((p) => p?.nonce === nonce ? null : p);
   const [maskGroupsOpen, setMaskGroupsOpen] = useState(true);
   const [maskFold, setMaskFold] = useState({ open: true, n: 0 });
-  const canFoldPanels = !cropping && ["adjust", "presets", "masks"].includes(rightMode);
-  const anyOpen = rightMode === "presets" ? presetGroupsOpen
+  const canFoldPanels = tetherPanel || (!cropping && ["adjust", "presets", "masks"].includes(rightMode));
+  const anyOpen = tetherPanel ? tetheringOpen.size > 0 : rightMode === "presets" ? presetGroupsOpen
     : rightMode === "masks" ? maskGroupsOpen : rightMode === "adjust" && !cropping && openPanels.size > 0;
   const toggleAllPanels = () => {
-    if (rightMode === "masks") setMaskFold((f) => ({ open: !maskGroupsOpen, n: f.n + 1 }));
+    if (tetherPanel) setTetheringOpen(old => old.size ? new Set() : new Set(["session", "camera", "film"]));
+    else if (rightMode === "masks") setMaskFold((f) => ({ open: !maskGroupsOpen, n: f.n + 1 }));
     else if (rightMode === "presets") setPresetFold((f) => ({ open: !presetGroupsOpen, n: f.n + 1 }));
     else setOpenPanels(openPanels.size ? new Set() : new Set([...panels.filter((p) => !p.hidden).map((p) => p.id), ...(editMode === "advanced" ? [TECHNICAL_ID] : [])]));
   };
@@ -6927,7 +7665,7 @@ export default function App() {
     const onWheel = (e: WheelEvent) => {
       if (!session.current || !full.current || !viewZ.current || croppingRef.current) return;
       e.preventDefault();
-      if ((e.target as Element).closest(".cand-pane")) return;
+      if ((e.target as Element).closest(".cand-pane, .om-viewer-overlay")) return;
       if (adjustWheelRef.current(e)) return;
       if (brushWheelRef.current(e)) return;
       const a = anim.current;
@@ -7027,6 +7765,7 @@ export default function App() {
   const leaveCrop = (apply: boolean) => {
     const s = session.current;
     if (!s || !croppingRef.current) return;
+    let areaBox: [number, number, number, number] | null = null;
     prepareCropView();
     croppingRef.current = false;
     setCropping(false);
@@ -7049,9 +7788,48 @@ export default function App() {
       if (entries.length) {
         setAmount(null);
         changeMany(entries, "Crop");
+        // a crop on a converted negative whose photo area was never picked is
+        // the picture: its frame is the area (crop_* and the pickers' boxes are
+        // both in the uncropped frame the pickers show)
+        // (the photo's own starting crop is no crop)
+        if (s.values.neg_on === 1 && !negAreaRef.current && !s.uncropped(rect) && entries.some(([id]) => /^crop_[ltrb]$/.test(id)))
+          areaBox = [rect.l, rect.t, rect.r, rect.b];
       }
     }
     s.bypass("crop", false);
+    if (areaBox) void negAreaFromCrop(s, areaBox);
+  };
+  // the cropped picture as the photo area: read uncropped, like a picked box,
+  // and its auto values go into the crop's undo step
+  const negAreaFromCrop = async (s: Session, box: [number, number, number, number]) => {
+    setNegBusy(true);
+    s.bypass("crop", true);
+    let balance = false;
+    try {
+      await s.settled();
+      const stats = await negSample(box);
+      if (session.current !== s || negAreaRef.current) return;
+      const entries = toValues(autoArea(fromValues(s.values), stats)).filter(([id, v]) => s.values[id] !== v);
+      quietly(() => changeMany(entries));
+      setNegArea(box);
+      setNegNote(t("app.negative.areaFromCrop"));
+      // Temp and Tint the user has not set are balanced once on the cropped
+      // picture, whose frame the next lines wait for
+      balance = !s.values.neg_temp && !s.values.neg_tint;
+    } catch (e) {
+      setNegNote(`${e}`);
+    } finally {
+      if (session.current === s && !croppingRef.current && negPickRef.current === null) s.bypass("crop", false);
+      setNegBusy(false);
+    }
+    if (!balance) return;
+    try {
+      await s.settled();
+      if (session.current === s && s.values.neg_on === 1 && !croppingRef.current && !s.values.neg_temp && !s.values.neg_tint)
+        await startWB(null, true);
+    } catch (e) {
+      setStatus(t("app.status.autoError", { error: e }));
+    }
   };
 
   // Lightroom's Rotate Left and Right (⌘[ and ⌘]), Flip Horizontal and
@@ -7226,6 +8004,7 @@ export default function App() {
         else if (session.current) setPreview(true);
       },
       "culling-preview": () => { if (gridRef.current) window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} })); },
+      "auto-cull": () => { window.dispatchEvent(new CustomEvent("auto-cull-open", { detail: { preset: "both" } })); },
       "info-overlay": () => { if (session.current) setInfoMode((m) => (m + 1) % 3); },
       "canvas": () => {
         if (!session.current) return;
@@ -7240,7 +8019,7 @@ export default function App() {
       "before-after": () => { if (!croppingRef.current) cycleBaModeRef.current(); },
       "compare": () => { if (!croppingRef.current) toggleCompareRef.current(); },
       "wb-picker": () => {
-        if (session.current && session.current.values.neg_on !== 1) setPicking(!pickingRef.current);
+        if (session.current) setPicking(!pickingRef.current);
       },
       "next-scope": () => {
         if (!session.current) return;
@@ -7366,8 +8145,9 @@ export default function App() {
       }
       if (wbPickingRef.current && e.key === "Escape") { wbDrag.current = null; setWbBox(null); setWbPicking(false); return; }
       if (pickingRef.current && e.key === "Escape") { setPicking(false); return; }
+      if (hslPickRef.current && e.key === "Escape") { setHslPick(null); return; }
       // W picks white balance from the image, as in Lightroom
-      if ((e.key === "w" || e.key === "W") && session.current && session.current.values.neg_on !== 1) {
+      if ((e.key === "w" || e.key === "W") && session.current) {
         run("wb-picker");
         return;
       }
@@ -7381,12 +8161,17 @@ export default function App() {
       }
       if (masksModeRef.current) {
         if (e.key === "Escape") { setMaskTool(null); return; }
-        if (e.code === "KeyO") { if (!e.repeat) maskToggleRef.current(); return; }
+        if (e.code === "KeyO") {
+          if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
+          if (!e.repeat) maskToggleRef.current();
+          return;
+        }
         if (e.key === "[" || e.key === "]") {
           setBrush((b) => ({ ...b, size: Math.min(0.4, Math.max(0.005, b.size * (e.key === "]" ? 1.15 : 1 / 1.15))) }));
           return;
         }
       }
+      if (e.code === "KeyO" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && hslRangeKeyRef.current(!e.repeat)) return;
       if (e.shiftKey && (e.key === "j" || e.key === "J")) { pickToolRef.current("color"); return; }
       // H steps the scope as its corner menu lists them, ⇧H back
       if ((e.key === "h" || e.key === "H") && !cmd(e) && !e.altKey && session.current) {
@@ -7518,7 +8303,14 @@ export default function App() {
     };
   }, [reading, stackPairs]);
   const { knownPaths, listedPaths } = readingSets;
-  const { shown, collapsedPartners: partners, badges: stackBadges, allCells } = useMemo(() => {
+  // an Auto Cull under review: the chip's photos only, a set's together with its best first
+  const cull = useCull();
+  const reviewing = grid && cull.plan !== null;
+  // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
+  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
+  // By set: the plan's sets as sections (cullModel.ts arrange), whatever the Library layout is
+  const bySet = reviewing && viewFor(cull.view, cull.plan) === "set";
+  const { shown, collapsedPartners: partners, badges: stackBadges, allCells, blocks, reviewList } = useMemo(() => {
     const readPaths = knownPaths && new Set(images.map((i) => i.path));
     const unread = !readPaths ? []
       : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
@@ -7528,9 +8320,34 @@ export default function App() {
     const view = buildStackView(passing, allPartners, expandedStacks, stacked);
     const passingRaws = stackPairs ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
     const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
+    if (filling) {
+      const base = view.shown.filter((i) => cull.fill!.ids.has(i.imgid));
+      const blocks = arrangeProvisional(base, (i) => exifSeconds(i.exif?.datetime));
+      const byId = new Map(base.map((i) => [i.imgid, i]));
+      const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
+      return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: null as ImageEntry[] | null };
+    }
+    if (reviewing) {
+      // a RAW's JPEG is one photo with it: its twin is not listed as an undecided cell
+      const twins = new Set<number>();
+      for (const [head, list] of pairPartners(images.filter((i) => !i.remote))) {
+        const h = images.find((i) => i.imgid === head);
+        if (h && cull.decisions.has(decisionKey(h.path, h.version))) for (const c of list) twins.add(c.imgid);
+      }
+      const base = view.shown.filter((i) => !twins.has(i.imgid));
+      if (bySet) {
+        const blocks = arrange(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
+          { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers });
+        const byId = new Map(base.map((i) => [i.imgid, i]));
+        const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
+        return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
+      }
+      const ordered = reviewOrder(base, cull.decisions, cull.chip);
+      return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks: null as Row[] | null, reviewList: base };
+    }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
-    return { ...view, allCells };
-  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks]);
+    return { ...view, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
+  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -7540,11 +8357,209 @@ export default function App() {
     }
     setExpandedStacks((prev) => toggleStackKey(prev, badge.key));
   };
+  // Auto Cull reviewed by set: what the grid is given to draw it, and what the lightbox walks
+  const [cullAnnounce, setCullAnnounce] = useState("");
+  const reviewListRef = useRef<ImageEntry[] | null>(null);
+  reviewListRef.current = reviewList;
+  const blocksRef = useRef<Row[] | null>(null);
+  blocksRef.current = blocks;
+  const lightboxScope = useMemo(() => (bySet && reviewList ? lightboxScopes(reviewList, cull.decisions) : null), [bySet, reviewList, cull.decisions]);
+  // every photo of the arrangement, folded rejects included, so a set's lightbox can open them
+  const lightboxList = useMemo(() => {
+    if (!bySet || !reviewList) return null;
+    const byId = new Map(reviewList.map((i) => [i.imgid, i]));
+    return displayedIds(arrange(reviewList, cull.decisions, cull.chip, new Set())).map((id) => byId.get(id)!).filter(Boolean);
+  }, [bySet, reviewList, cull.decisions, cull.chip]);
+  // Auto Cull's review by set reaches the grid through one door (useCullReview.ts, cullEdits.ts): the selection and
+  // the cursor, the photos of the arrangement, and the library entries an edit on an applied cull rewrote
+  const shownRef = useRef<ImageEntry[]>([]);
+  const cullChangesRef = useRef<(c: CullChange[]) => void>(() => {});
+  useCullReview({
+    bySet, reviewList, blocks, selection, setSelection: (s) => setSelection(s), selectionRef, keyboardFocus, pickAnchor, shownRef,
+    onChanges: (c) => cullChangesRef.current(c),
+  });
+  // the user's call on photos from the grid's menu: the plan keeps it (Apply and Undo stay whole-plan), the
+  // photo moves between its set's rows, and the selection goes to the next photo of its row
+  const cullDecide = async (targets: ImageEntry[], status: "keep" | "reject" | "proposed", makeBest: boolean | null) => {
+    const first = targets[0];
+    const run = blocksRef.current?.find((r) => r.kind === "photos" && first && r.ids.includes(first.imgid));
+    const near = run && run.kind === "photos" && first ? (() => {
+      const left = new Set(targets.map((i) => i.imgid));
+      const at = run.ids.indexOf(first.imgid);
+      return [...run.ids.slice(at + 1), ...run.ids.slice(0, at).reverse()].find((id) => !left.has(id)) ?? null;
+    })() : null;
+    const ds = targets.flatMap((i) => { const d = cullState().decisions.get(decisionKey(i.path, i.version)); return d ? [d] : []; });
+    if (!ds.length) return;
+    // one review edit for the whole selection, so one Undo takes it back (a failure shows in the review's toast)
+    const ids = ds.map((d) => d.id);
+    if (status === "proposed") await revertEdits(ids);
+    else if (makeBest === true && ds.length === 1 && ds[0].group !== null) await makeBestEdit(ids[0]);
+    else await decideEdits(ids, status);
+    if (status === "reject" && first) {
+      const g = cullState().decisions.get(decisionKey(first.path, first.version))?.group;
+      if (g !== null && g !== undefined) setCullAnnounce(t("cull.group.moved", { n: formatNumber(setNumberOf(g)) }));
+      if (bySet && near !== null) { keyboardFocus.current = near; pickAnchor.current = near; setSelection(new Set([near])); }
+    }
+  };
+  const arranged = useMemo<Arranged | null>(() => {
+    if ((!bySet && !filling) || !blocks) return null;
+    const groups = blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : []));
+    return {
+      blocks, announce: cullAnnounce,
+      onToggle: (key) => {
+        const row = blocks.find((r) => r.kind === "header" && r.rejects?.key === key);
+        if (row?.kind === "header" && row.rejects) setCullAnnounce(row.rejects.open ? t("cull.group.rejectsHidden", { set: formatNumber(row.set!) })
+          : t("cull.group.rejectsShown", { set: formatNumber(row.set!), n: row.counts.rejected }));
+        toggleFold(key);
+      },
+      onFoldAll: (fold) => setFolds(setAll(cullState().collapsed, groups, fold)),
+      onCompare: (g) => openCompare(g),
+      onCompareOf: (id) => {
+        const e = shownRef.current.find((i) => i.imgid === id);
+        const g = e && cullState().decisions.get(decisionKey(e.path, e.version))?.group;
+        if (g !== null && g !== undefined) openCompare(g);
+      },
+      onSelect: (ids, add) => { if (ids.length) pickAnchor.current = ids[0]; setSelection((old) => new Set(add ? [...old, ...ids] : ids)); },
+      onFocusPhoto: (id) => { keyboardFocus.current = id; pickAnchor.current = id; setSelection(new Set([id])); },
+      onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
+    };
+  }, [bySet, filling, blocks, cullAnnounce, cull.chip]);
   const hasCullingPhotos = grid && shown.length > 0;
+  // Auto Cull measures the photos on this computer, one cull at a time
+  const canCull = grid && shown.some((i) => !isRemote(i));
+  // Auto Cull: the options in the Culling card over the selection, else the listed photos, then the
+  // analysis as a background job and, when it is done, the review in the Culling card
+  const [cullAsk, setCullAsk] = useState<CullAsk | null>(null);
+  // a folder's menu pins the scope to that whole folder, ignoring the selection, while it is the one on show
+  const cullFolderPin = useRef<string | null>(null);
+  // the Culling card opens, where the run's options are
+  const showCullRun = () => {
+    revealRightPanel(); setCullingExpanded(true);
+    if (focusMode) { setFindPanelExpanded(false); setCullCardExpanded(false); }
+  };
+  const showCullRunRef = useRef(showCullRun);
+  showCullRunRef.current = showCullRun;
+  // the photos a run would look at now, and the folder's last cull when it has changes of the user's to keep
+  const cullScope = async (folder?: string): Promise<CullAsk | null> => {
+    if (!folder && !gridRef.current) return null;
+    // a RAW and its JPEG are one photo for the cull, stacked or not
+    const local = imagesRef.current.filter((i) => !i.remote);
+    const { items, selected, pairs } = scopeFor(scopeSource(shownRef.current, reviewListRef.current), folder ? new Set() : selectionRef.current, partnersRef.current, pairPartners(local), local);
+    if (!items.length || (folder && folderRef.current !== folder)) return null;
+    const dir = folder ?? folderRef.current;
+    const shownPlan = cullState().plan;
+    const earlier = shownPlan && dir && planIsOf(shownPlan, dir) ? shownPlan.session
+      : dir ? restorable(await commands.cullSessions().catch(() => []), dir) : null;
+    const carryFrom = earlier && ((earlier.editCount ?? 0) > 0 || (earlier.reviewedCount ?? 0) > 0) ? earlier.id : null;
+    return { items, selected, pairs, key: scopeKey(dir ?? null, selected, items), label: selected ? t("cull.scope.selection") : dir ? baseName(dir) : t("cull.scope.listed"), carryFrom };
+  };
+  const pinnedFolder = () => {
+    const pin = cullFolderPin.current;
+    if (pin && !immichRef.current && folderRef.current === pin) return pin;
+    cullFolderPin.current = null;
+    return undefined;
+  };
+  const refreshCullScope = async () => {
+    if (cullState().running) return null;
+    const ask = await cullScope(pinnedFolder());
+    setCullAsk(ask);
+    return ask;
+  };
+  // `folder` (the folder tree's menu) scopes the cull to that whole folder: it is opened first when it is
+  // not the one on show, as a click on it would
+  const openCullDialog = async (folder?: string) => {
+    if (cullState().running) { showCullRun(); return; }
+    if (folder) {
+      setGrid(true);
+      if (immichRef.current || folderRef.current !== folder) {
+        if (!(await showFolderRef.current(folder))) return;
+        // the listing is on show and its RAW and JPEG partners are paired a render later
+        await new Promise((r) => window.setTimeout(r, 100));
+      }
+    } else if (!gridRef.current) return;
+    cullFolderPin.current = folder ?? null;
+    showCullRun();
+    void refreshCullScope();
+  };
+  const refreshCullScopeRef = useRef(refreshCullScope);
+  refreshCullScopeRef.current = refreshCullScope;
+  // how many of the scope's photos still need their own CLIP embedding (the time estimate of Very accurate)
+  const [cullMissing, setCullMissing] = useState<number | null>(null);
+  useEffect(() => {
+    setCullMissing(null);
+    if (!cullAsk || !clipReady) return;
+    let live = true;
+    commands.cullClipMissing(scopeOf(cullAsk.label, cullAsk.items, cullAsk.key).items).then((n) => { if (live) setCullMissing(n); }, () => {});
+    return () => { live = false; };
+  }, [cullAsk?.key, clipReady]);
+  const openCullDialogRef = useRef(openCullDialog);
+  openCullDialogRef.current = openCullDialog;
+  useEffect(() => {
+    const open = (e: Event) => {
+      if (document.querySelector(".modal-backdrop")) return;
+      const d = (e as CustomEvent<{ folder?: string }>).detail;
+      void openCullDialogRef.current(d?.folder);
+    };
+    window.addEventListener("auto-cull-open", open);
+    return () => window.removeEventListener("auto-cull-open", open);
+  }, []);
+  // a finished cull opens the review card and folds Culling and Find
+  const showCullingRef = useRef(() => {});
+  showCullingRef.current = () => {
+    revealRightPanel();
+    // the review card opens and the other two fold, as Focus mode folds a neighbor; each can be reopened
+    setCullCardExpanded(true); setCullingExpanded(false); setFindPanelExpanded(false);
+  };
+  const runCullFor = async (settings: CullSettings, keepMine: boolean) => {
+    // the selection may have changed since the options were shown
+    const ask = await cullScope(pinnedFolder());
+    if (!ask) { setCullAsk(null); return; }
+    setCullAsk(ask);
+    showCullRun();
+    // the timeline of the run's photos is drawn now, from the library's metadata; the events tick them in
+    const scope = new Set(ask.items.map((i) => i.path));
+    startFill(imagesRef.current.filter((i) => scope.has(i.path)));
+    void runCull(t("cull.job.title"), scopeOf(ask.label, ask.items, ask.key), settings, t("cull.stage.grouping"),
+      (plan) => {
+        showPlan(plan);
+        // the carried changes, when the folder's last cull had some
+        if (keepMine && ask.carryFrom !== null) void carryOver(ask.carryFrom, plan.session.id);
+        showCullingRef.current();
+        return { text: t("cull.job.done", { total: formatNumber(plan.session.totalCount), reject: formatNumber(plan.session.rejectCount) }), ok: true };
+      }, t("cull.job.failed"), t("cull.job.stopped"));
+  };
+  // photos a cull wrote to the library (Apply, Undo, an override after Apply)
+  const applyCullChanges = (changes: CullChange[]) => {
+    for (const c of changes) {
+      const hit = imagesRef.current.find((i) => i.path === c.target.path && (i.version ?? 0) === (c.target.version ?? 0));
+      if (hit) patchImage(hit.imgid, { rating: c.state.rating, rejected: c.state.rejected, labels: c.state.labels });
+    }
+  };
+  cullChangesRef.current = applyCullChanges;
+  // another folder is another shoot: the review ends with the folder it was of
+  const cullRestoreTried = useRef<string | null>(null);
+  useEffect(() => {
+    cullRestoreTried.current = null;
+    if (cullState().plan) showPlan(null);
+  }, [folder]);
+  // a folder that was culled before gets its latest cull back, once, when the grid shows it with
+  // the Culling card open (closing the review does not bring it back)
+  useEffect(() => {
+    const dir = folder;
+    if (!dir || !grid || !cullingExpanded || immichRef.current || cullRestoreTried.current === dir) return;
+    cullRestoreTried.current = dir;
+    void (async () => {
+      try {
+        const earlier = restorable(await commands.cullSessions(), dir);
+        const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
+        if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) { showPlan(plan); setCullCardExpanded(true); }
+      } catch { /* no earlier cull to show */ }
+    })();
+  }, [folder, grid, cullingExpanded]);
   const hasPhoto = current !== null;
   const disabledMenuActions = useMemo(
-    () => disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview),
-    [grid, hasPhoto, hasCullingPhotos, cropping, preview],
+    () => disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }),
+    [grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running],
   );
   disabledMenuActionsRef.current = disabledMenuActions;
   useEffect(() => {
@@ -7560,7 +8575,6 @@ export default function App() {
         .filter((p) => !knownPaths?.has(p))
         // a raw's companions, stacked behind it
         .filter((p) => !rawNames?.has(pairKey(p)) || !isCompanion(p)), [reading, filter, grid, knownPaths, rawNames]);
-  const shownRef = useRef<ImageEntry[]>([]);
   shownRef.current = shown;
   // the open photo's cell in the filmstrip, if the filmstrip shows it, and
   // its entry whichever folder is shown
@@ -7789,7 +8803,19 @@ export default function App() {
     <div className="library-right-panels">
       <CullingPanel disabled={!hasCullingPhotos}
         onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))}
-        expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)} />
+        expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)}
+        autoCull={{
+          enabled: canCull, onReview: () => showCullingRef.current(),
+          ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); },
+          watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
+          clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
+          onRun: (st, keep) => { void runCullFor(st, keep); },
+        }} />
+      {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={(alt) => toggleLibraryPanel("cullCard", alt)} onChanges={applyCullChanges}
+        onClose={() => {
+          showPlan(null);
+          window.setTimeout(() => document.querySelector<HTMLElement>(".culling-card .cull-go")?.focus(), 0);
+        }} />}
       <FindPanel state={find} onChange={changeFindFromPanel} images={images} immichAvailable={!!immichBase}
                 smart={smartAvailable(clipReady, !!immichBase, remoteClip)}
                 clipTip={clipTipVisible(clipKnown, clipReady, clipTipGone, allRemoteClip) ? {
@@ -7848,16 +8874,107 @@ export default function App() {
     setExpandedTo(new Set([...open, ...want]));
   }, [photoDir]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const tetheringCard = (id: TetheringSection) => ({
+    open: tetheringOpen.has(id),
+    onToggle: (alt: boolean) => setTetheringOpen(old => {
+      const solo = focusMode ? !alt && !old.has(id) : alt;
+      if (solo) return new Set<TetheringSection>(old.has(id) && old.size === 1 ? [] : [id]);
+      const next = new Set(old);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    }),
+  });
+  const negativePanelEl = (
+        <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
+                       onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
+                       rollControls={rollSession && (rollSession.calibration || currentCalibration) && <>
+                         {rollSession.calibration && <p className="note-plain">{t("app.shooting.calibrationReference", {
+                           name: baseName(rollSession.calibration.reference),
+                         })}</p>}
+                         <div className="neg-step">
+                           {rollSession.calibration && <button className="btn small"
+                             disabled={negBusy || !!negPick} onClick={() => {
+                               if (rollSession.calibration) void negPicked("border", NEG_AREA, false, rollSession.calibration);
+                             }}>{t("app.shooting.applyCalibration")}</button>}
+                           {currentCalibration && <button className="btn small" disabled={negBusy || !!negPick}
+                             onClick={() => shootingSessions.calibrate(rollSession.id, currentCalibration)}>
+                             {t("app.shooting.saveCalibration")}
+                           </button>}
+                         </div>
+                       </>}
+                       footer={<PositiveFooter format={positiveFormat} exporting={positiveExporting} disabled={negBusy || !!negPick}
+                                 onFormat={(f) => { setPositiveFormat(f); storeNegativeExportFormat(f); }}
+                                 onExport={() => exportPositive("negative")} onTurnOff={negTurnOff}
+                                 turnOffLabel="Turn Off Conversion"
+                                 turnOffTitle="the photo back as a negative, with Basic's tools as they were" />} photo={session.current} values={values} disabled={!current} converted={values.neg_on === 1} picking={negPick}
+                       busy={negBusy} hasArea={!!negArea} note={negNote} onPick={setNegPick}
+                       onResetColor={() => changeMany(["wbl", "wbh"].flatMap((k) => ["r", "g", "b"]
+                         .map((c): [string, number] => [`neg_${k}_${c}`, 1])), "Reset Color")}
+                       renderControl={(id, options) => {
+                         const c = { ...controlById.get(id)!, ...(options ? { options } : {}) };
+                         const profile = id === "neg_input_profile" || id === "neg_working_profile";
+                         const props = { control: c, value: values[id] ?? c.neutral ?? 0,
+                                         neutral: session.current?.neutral[id] ?? c.neutral ?? 0,
+                                         disabled: !current || negBusy || (profile ? !options?.length : id !== "neg_film" && values.neg_on !== 1),
+                                         values, onChange: (v: number) => {
+                                           if (id === "neg_film") negFilm(v);
+                                           else {
+                                             change(c, v);
+                                             if (profile) {
+                                               storeNegProfile(id === "neg_input_profile" ? "input" : "working", v);
+                                               setNegPick(null); setNegArea(null);
+                                               setNegNote(t("app.negative.profileChanged"));
+                                             }
+                                           }
+                                         } };
+                         return c.kind === "choice" ? <Choice key={id} {...props} /> : <Slider key={id} {...props} />;
+                       }} />
+  );
+  const matchingDestination = !shootingSessions.active || shootingSessions.active.destination === folder;
+  const omCameraReady = rightOpen && !!folder && captureAvailable && captureFolder === folder
+    && captureReady && matchingDestination && !!omConnection;
+  const captureWatchRow = folder && captureAvailable && matchingDestination
+    ? <div className="capture-watch">
+        <span className={`capture-watch-dot${captureFolder && captureReady ? " on" : ""}`} aria-hidden="true" />
+        <div className="capture-watch-text">
+          <div className="capture-watch-title" role="status">{t(captureFolder
+            ? captureReady ? "app.tethering.watchOn" : "app.tethering.watchStarting"
+            : "app.tethering.watchOff")}</div>
+          <div className="tethering-destination">{t(captureFolder ? "app.tethering.watchOnHint" : "app.tethering.watchOffHint")}</div>
+        </div>
+        <button className="btn" data-capture-watch
+          aria-label={t(captureFolder ? "app.tethering.watchTurnOffLabel" : "app.tethering.watchTurnOnLabel")}
+          disabled={omShooting || resumingShooting}
+          onClick={() => {
+            setCaptureReady(false);
+            setCaptureFolder(captureFolder ? null : folder);
+          }}>
+          {t(captureFolder ? "app.tethering.watchTurnOff" : "app.tethering.watchTurnOn")}
+        </button>
+      </div>
+    : <div>{t(matchingDestination ? "app.library.tetheringFolder" : "app.tethering.resumeDestination")}</div>;
+  const renderTetheringCards = (camera: React.ReactNode) => <>
+    <TetheringCard title={t("app.library.omCamera")} {...tetheringCard("camera")}>
+      {omTransport === "wifi" && (!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
+        : !omCamera.pairing && <div>{t("app.tethering.pairingNeeded")}</div>)}
+      {omConnection && !omCameraReady && <div>{t("app.tethering.captureUnavailable")}</div>}
+      {camera}
+    </TetheringCard>
+    {filmCard && <TetheringCard title={t("app.tethering.film")} {...tetheringCard("film")}>
+      {negativePanelEl}
+    </TetheringCard>}
+  </>;
+
   return (
     <CheckerViewer.Provider value={{ host: current && !grid && !cropping && !preview && !before && !holding
       && !sheet && !cellsPage && baMode === "off" && compare === null ? checkerHost : null,
       active: checkerActive, setActive: setCheckerActive, photo: current }}>
     <div className={`window${preview ? " preview" : ""}`} data-module-choices={JSON.stringify(Object.fromEntries(Object.entries(values).filter(([id]) => id.startsWith("mod_"))))}>
-    {pasting && <div className="modal-backdrop" data-batch-paste="busy" role="dialog" aria-modal="true" aria-label={t("app.action.pasting")}
-      onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()}>
-      <div className="modal"><div className="modal-head"><h2>{pasting}</h2></div></div>
-    </div>}
-    {grid && <GridCulling key={folder ?? "remote"} images={shown} allImages={images} selection={selection}
+    {/* the photos are being written: nothing is clicked or typed meanwhile,
+        and the progress is the activity line under the photo */}
+    {pasting && <div className="batch-busy" data-batch-paste="busy" aria-busy="true" aria-label={t("app.action.pasting")}
+      onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()} />}
+    {grid && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}
       activeEditorId={session.current?.imgid}
@@ -7866,7 +8983,12 @@ export default function App() {
       prepare={async id => { if (session.current?.imgid === id) await session.current.saveForPreview(); }}
       onEdit={(i) => { setGrid(false); void openEntry(i); }} onMeta={(i, fields) => void setMeta(i.imgid, fields)}
       onTogglePick={(photo) => void togglePick([photo])}
-      onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }} />}
+      onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }}
+      onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} />}
+    {grid && cull.plan && <CullMenus />}
+    {grid && cull.plan && <CullDialogs />}
+    {grid && cull.plan && cull.compare !== null && <CullCompare group={cull.compare} photos={reviewList ?? shown} onChanges={applyCullChanges}
+      onClose={() => { openCompare(null); window.setTimeout(() => document.querySelector<HTMLElement>(`[data-band="set:${cull.compare}:compare"]`)?.focus(), 0); }} />}
     {/* the window's title bar is hidden (tauri.conf.json); this strip moves
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}
@@ -7993,13 +9115,16 @@ export default function App() {
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={grid ? "center library-grid" : "center"}>
         <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
-              onPointerDownCapture={(e) => { if (onSpacePanDown(e)) return; if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e); }}
+              onPointerDownCapture={(e) => {
+                if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
+                if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e);
+              }}
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
               onPointerLeave={leaveProbe}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
-          {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjust.id] ?? controlById.get(adjust.id)?.neutral ?? 0 : 0}
+          {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjustControl(adjust.id)?.id ?? adjust.id] ?? adjustControl(adjust.id)?.neutral ?? 0 : 0} values={values}
                                                      typed={adjust.typed} usable={!!adjust.id && adjustUsable(adjust.id)} />}
-          {adjust.on && adjust.id && <style>{`.panels [data-control-id="${adjust.id}"] { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }`}</style>}
+          {adjust.on && adjust.id && <style>{`.panels [data-control-id="${adjustControl(adjust.id)?.id ?? adjust.id}"] { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }`}</style>}
           {sheet && (
             <div className="print-sheet" data-print-page={`${printPage!.page.width}x${printPage!.page.height}`}
                  style={sheet.page}>
@@ -8107,6 +9232,19 @@ export default function App() {
             {spotTint && (
               <div className="mask-box" ref={spotRangeBox} aria-hidden="true">
                 <canvas ref={spotRangeCanvas} className="mask-tint" />
+              </div>
+            )}
+            {(hslTint || (hslPick && !cropping && !preview && full.current)) && (
+              <div className="mask-box" ref={hslRangeBox} aria-hidden={!hslPick}>
+                {hslTint && <canvas ref={hslRangeCanvas} className="mask-tint" />}
+                {hslPick && <ObjectBox onPrompt={({ box, points }) => {
+                  if (box && box[0] < box[2] && box[1] < box[3]) {
+                    void pickHslPoint((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box);
+                  } else {
+                    const [x, y] = points?.[0] ?? (box ? [box[0], box[1]] : [0.5, 0.5]);
+                    void pickHslPoint(x, y, null);
+                  }
+                }} />}
               </div>
             )}
             <div className="mask-box checker-box" ref={setCheckerBox} />
@@ -8257,8 +9395,13 @@ export default function App() {
           <Notice className="status" stamp={statusStamp} active={status !== ""} onDone={() => setStatusRaw("")}>
             {status}{isEngineExit(status) && <button className="status-action"
             onClick={() => void openSupportBundleRef.current()}>{t("app.status.supportBundle")}</button>}</Notice>
-          <div className="activities">
-          {backgroundJobs.map((j) => <JobActivity key={j.id} job={j} />)}
+          <div className={`activities${omShooting ? " camera-capture-active" : ""}${pasting?.onStop ? " stoppable" : ""}`}>
+          {omShooting && <CameraCaptureActivity updates={omCaptureProgress} />}
+          {pasting && <ActivityBar what={t("app.action.pasting")} label={pasting.label} done={pasting.done} total={pasting.total}
+            indeterminate={!pasting.total} onStop={pasting.onStop} />}
+          {/* in the grid the cull's own line, with Pause, Live and Review, stands for its job line */}
+          {grid && <CullPill onShow={() => showCullRunRef.current()} onReview={() => showCullingRef.current()} />}
+          {backgroundJobs.filter((j) => !(grid && j.cancel === "cull")).map((j) => <JobActivity key={j.id} job={j} />)}
           {morfPhotoCoverage && (
             <Notice className="activity waiting" stamp={morfPhotoCoverage} onDone={() => setMorfPhotoCoverage(null)} role="status">
               <span>{t("morfphoto.coverage", {
@@ -8318,21 +9461,26 @@ export default function App() {
              } : floating.strip ? { bottom: toolbarSpace } : undefined}
              className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
-          <div>
+          <div data-cull-area={arranged ? "" : undefined}>
             {(cells.length > 0 || pending.length > 0) && !grid && (
               <Splitter axis="y" value={layout.stripHeight} min={90} max={300} invert hidden={!layout.strip}
                         onChange={(v) => setLayout((l) => ({ ...l, stripHeight: v }))} />
             )}
             <Filmstrip images={cells} stackBadges={stackBadges} onToggleStack={toggleStack} pending={pending}
-                       empty={immich ? (immich.busy ? "searching photos…" : "no photos match the search")
+                       empty={reviewing ? t("cull.group.nothing") : immich ? (immich.busy ? "searching photos…" : "no photos match the search")
                               : reading ? "reading the folder…"
                               : images.length ? "no photos match the filters"
                               : folder ? `no photos in this folder${includeSub ? "" : " (Include subfolders shows its subfolders' photos)"}`
                               : "add a folder to start"} current={inspectedEntry?.imgid ?? null} currentKey={inspectedEntry ? knownKey(inspectedEntry) : null} loader={loader.current!} onMenu={showFileMenu}
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
-                       libraryLayout={libraryLayout} navigation={libraryNavigation}
+                       libraryLayout={libraryLayout} navigation={libraryNavigation} arranged={arranged}
                        revealThumb={thumbRevealKey} source={folderSource}
                        onPress={(i, e) => pressPhoto(e, {
+                         // By set, a set's header or tiles, the singles or a set's rejects take the drop
+                         zone: bySet ? (value) => {
+                           const sel = selectionRef.current;
+                           void dropOn(value, sel.size > 1 && sel.has(i.imgid) ? [...sel] : [i.imgid]);
+                         } : undefined,
                          count: () => dragSet(i).filter(photoOnly).length,
                          from: () => [...new Set(dragSet(i).filter(localPhoto).map((p) => parentDir(p.path)))],
                          paths: () => dragSet(i).filter(localPhoto).map((p) => p.path),
@@ -8340,7 +9488,8 @@ export default function App() {
                        })}
                        candidate={compare}
                        onDouble={(i) => {
-                         if (isVideo(i)) { openCulling(i.imgid); return; }
+                         // during a review a photo opens in the lightbox, where Compare shows it beside its set's best
+                         if (isVideo(i) || reviewing) { openCulling(i.imgid); return; }
                          setCompare(null); void openEntry(i); setGrid(false);
                        }}
                        onOpenKnown={(k, double) => {
@@ -8364,9 +9513,10 @@ export default function App() {
                          const entry = imagesRef.current.find((i) => i.imgid === photo.imgid);
                          if (entry) applyMark(markTargets([entry], partnersRef.current), mark);
                        }} />
+            {arranged && <ReviewOverlays />}
           </div>
         </div>
-        <Toolbar rightPanel={rightPanel} rightPanelTitle={rightMode === "culling" ? t("library.toolbar.cullingPanel") : undefined}
+        <Toolbar rightPanel={rightPanel}
                  marking={<MarkSelection summary={summarizeMarks(selectedMarkTargets)}
                    onMark={(mark) => applyMark(selectedMarkTargets, mark)} />}
                  layout={layout} ref={toolbar} pin={pinButton("strip")}
@@ -8408,7 +9558,7 @@ export default function App() {
         <div className="panel-head"><h1>{cropping ? t("app.panel.crop") : RIGHT_TITLES[rightMode]}</h1>
           <div className="head-tools">
             {pinButton("right")}
-            {rightMode !== "culling" && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
+            {!tetherPanel && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
                       onClick={() => chooseEditMode(editMode === "advanced" ? "simple" : "advanced")}
                       data-tour="advanced-mode"
                       aria-label={modeLabel}
@@ -8428,23 +9578,51 @@ export default function App() {
                   </span>
                 </>}
             </button>}
-            {rightMode !== "culling" && <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
-                      title={anyOpen ? keys(t("app.panels.collapseAll")) : t("app.panels.expandAll")}>
-                <FoldIcon open={anyOpen} /></button>}
-            {rightMode !== "culling" && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
+            <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
+                    title={anyOpen ? keys(t("app.panels.collapseAll")) : t("app.panels.expandAll")}>
+              <FoldIcon open={anyOpen} />
+            </button>
+            {!tetherPanel && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
                       disabled={!adjust.on && adjustBlocked} aria-pressed={adjust.on} aria-label={t("app.adjustMode.toggleLabel")}
                       title={t("app.adjustMode.toggle")}
                       onClick={() => setAdjust({ ...adjust, on: !adjust.on, typed: null })}><SlidersHorizontal size={16} /></button>}
-            {rightMode !== "culling" && <ResetAll disabled={!current} onReset={requestResetAll} />}
+            {!tetherPanel && <ResetAll disabled={!current} onReset={requestResetAll} />}
           </div></div>
-        <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current} exif={currentEntry?.exif ?? null}
+        {!tetherPanel && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current} exif={currentEntry?.exif ?? null}
                        neutral={(id) => session.current?.neutral[id] ?? controlById.get(id)?.neutral ?? 0}
                        onChange={change} clip={clipOn} onClip={(end) => setClipOn((o) => ({ ...o, [end]: !o[end] }))}
-                       onClipPeek={setClipPeek} scope={scope} onScope={setScope} /></Profiler>
+                       onClipPeek={setClipPeek} scope={scope} onScope={setScope} /></Profiler>}
+        {tetherPanel && <div ref={setTetheringHistogramHost} />}
         <div className="panels" data-tour="panels" ref={panelsRef}
              onScroll={(e) => panelScroll.current.set(shownKey.current, e.currentTarget.scrollTop)}>
-          {rightMode === "culling" && !cropping && <CullingPanel disabled={!hasCullingPhotos}
-            onPreview={() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: {} }))} showHeader={false} />}
+          {tetherPanel && <div className="om-capture">
+            <TetheringCard title={t("app.shooting.title")} {...tetheringCard("session")}>
+              <ShootingSessions sessions={shootingSessions} folder={folder}
+                busy={omShooting || resumingShooting} onResume={entry => void resumeShooting(entry)}
+                captureWatch={captureWatchRow} reviewDefault={reviewDefault}
+                onReviewDefault={seconds => { setReviewDefault(seconds); saveDefaultReviewDuration(seconds); }}
+                onClose={() => {
+                  shootingSessions.activate(null);
+                  setCaptureReady(false);
+                  setCaptureFolder(null);
+                }} />
+            </TetheringCard>
+            {omCameraReady && omConnection
+              ? <OmPreview key={JSON.stringify([captureFolder, omConnection, shootingSessions.active?.id])}
+                  connection={omConnection}
+                  recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
+                  capturing={omShooting} reviewSeconds={shootingSessions.active?.reviewSeconds ?? reviewDefault}
+                  sessionCrop={shootingSessions.active ? shootingSessions.active.crop ?? null : undefined}
+                  onSessionCrop={shootingSessions.active
+                    ? rect => shootingSessions.setCrop(shootingSessions.active!, rect) : undefined}
+                  filmScanning={shootingSessions.filmScanning} histogramHost={tetheringHistogramHost}
+                  clip={clipOn} clipMode={scope.clipMode}
+                  onClip={end => setClipOn(previous => ({ ...previous, [end]: !previous[end] }))}
+                  footer={tetheringFooter} renderCards={renderTetheringCards} onCapture={takeOmPhoto} onPrepareCapture={prepareOmCapture} images={images}
+                  onOpenCapture={(photo, negative) => void openTetheredCapture(photo, negative)}
+                  showViewer={() => setGrid(false)} viewer={viewer} />
+              : renderTetheringCards(null)}
+          </div>}
           {masksMode && !cropping && (
             <MasksPanel fold={maskFold} onAnyOpen={setMaskGroupsOpen} masks={masks} selected={maskSel} shape={shapeSel} tool={maskTool} target={toolTarget}
                         advancedMode={editMode === "advanced"} session={session.current} sessionRevision={historyRev}
@@ -8528,6 +9706,25 @@ export default function App() {
                         onPickSet={(c) => {
                           if (c) { setPickChan(c); setMaskTool("picker"); setToolTarget("add"); }
                           else setMaskTool(null);
+                        }}
+                        customHsl={{
+                          activeIndex: selMask ? (maskHslIndices[selMask.name] ?? 0) : 0,
+                          picking: hslPick?.scope === "mask" ? hslPick.mode : null,
+                          rangePreviewPinned: maskCustomHslActive && hslRangePinned,
+                          onSelectIndex: (idx) => {
+                            if (selMask) setMaskHslIndices((prev) => ({ ...prev, [selMask.name]: idx }));
+                          },
+                          onChange: (colors) => {
+                            if (selMask) editCustomHsl(colors, selMask.name);
+                          },
+                          onPick: (mode) => {
+                            if (!selMask) return;
+                            const curIdx = Math.min(maskHslIndices[selMask.name] ?? 0, Math.max(0, (selMask.customHsl?.length ?? 0) - 1));
+                            startHslPick("mask", mode, mode === "repick" ? curIdx : undefined);
+                          },
+                          onPreviewToggle: toggleHslRange,
+                          onRangeHover: hoverHslRange,
+                          onTabActive: setMaskHslCustomTabOpen,
                         }} />
           )}
           {healMode && !cropping && (
@@ -8619,40 +9816,12 @@ export default function App() {
               )}
             </div>
           )}
-          {rightMode === "negative" && !cropping && (
-            <NegativePanel fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
-                           footer={<PositiveFooter format={positiveFormat} exporting={positiveExporting} disabled={negBusy || !!negPick}
-                                     onFormat={(f) => { setPositiveFormat(f); storeNegativeExportFormat(f); }}
-                                     onExport={() => exportPositive("negative")} onTurnOff={negTurnOff}
-                                     turnOffLabel="Turn Off Conversion"
-                                     turnOffTitle="the photo back as a negative, with Basic's tools as they were" />} photo={session.current} values={values} disabled={!current} converted={values.neg_on === 1} picking={negPick}
-                           busy={negBusy} hasArea={!!negArea} note={negNote} onPick={setNegPick}
-                           onResetColor={() => changeMany(["wbl", "wbh"].flatMap((k) => ["r", "g", "b"]
-                             .map((c): [string, number] => [`neg_${k}_${c}`, 1])), "Reset Color")}
-                           renderControl={(id, options) => {
-                             const c = { ...controlById.get(id)!, ...(options ? { options } : {}) };
-                             const profile = id === "neg_input_profile" || id === "neg_working_profile";
-                             const props = { control: c, value: values[id] ?? c.neutral ?? 0,
-                                             neutral: session.current?.neutral[id] ?? c.neutral ?? 0,
-                                             disabled: !current || negBusy || (profile ? !options?.length : id !== "neg_film" && values.neg_on !== 1),
-                                             values, onChange: (v: number) => {
-                                               if (id === "neg_film") negFilm(v);
-                                               else {
-                                                 change(c, v);
-                                                 if (profile) {
-                                                   storeNegProfile(id === "neg_input_profile" ? "input" : "working", v);
-                                                   setNegPick(null); setNegArea(null);
-                                                   setNegNote("Profile changed: pick the film border and photo area again.");
-                                                 }
-                                               }
-                                             } };
-                             return c.kind === "choice" ? <Choice key={id} {...props} /> : <Slider key={id} {...props} />;
-                           }} />
-          )}
+          {rightMode === "negative" && !cropping && negativePanelEl}
           {rightMode === "film" && !cropping && (
             <FilmPanel darkroomChanged={advancedEdited(filmAdvancedIds(values), values, session.current?.neutral ?? {})} values={values} disabled={!current} on={values.sf_on === 1} stocks={sfStocks} fetch={sfFetch}
-                       onDownload={sfDownload} onCancel={sfCancel} onTurnOn={() => sfTurnOn()}
-                       onPreset={(name) => sfTurnOn(name)} onFilm={sfFilm} onPaper={sfPaper}
+                       checking={sfChecking} onCheck={() => sfFetchAction("check")} onUpdate={() => sfFetchAction("update")}
+                       onDownload={() => sfFetchAction("start")} onCancel={sfCancel} onTurnOn={() => void sfTurnOn()}
+                       onPreset={(name) => void sfTurnOn(name)} onFilm={sfFilm} onPaper={sfPaper}
                        preview={(key) => previews.current!.get(key)}
                        onWant={(keys) => { wantedTiles.current = keys; requestTiles(); }} onHover={hoverTile}
                        renderControl={(id, override, onChange, value) => {
@@ -8693,8 +9862,10 @@ export default function App() {
                           onRename={(p, name) => storePresets(presets.map((q) => (q.id === p.id ? { ...q, name } : q)))}
                           onUpdate={(p) => {
                             const now = session.current?.values ?? values;
+                            const nowCustomHsl = session.current?.customHsl ?? customHsl;
                             storePresets(presets.map((q) => (q.id === p.id ? { ...q,
-                              values: Object.fromEntries(Object.keys(q.values).map((id) => [id, now[id] ?? q.values[id]])) } : q)));
+                              values: Object.fromEntries(Object.keys(q.values).map((id) => [id, now[id] ?? q.values[id]])),
+                              ...(presetHasHsl(p) ? { customHsl: structuredClone(nowCustomHsl) } : {}) } : q)));
                             setStatus(t("app.status.presetUpdated", { name: p.name }));
                           }}
                           onCreate={() => setNewPreset("plain")}
@@ -8771,6 +9942,7 @@ export default function App() {
           )}
           {rightMode === "adjust" && !cropping && editMode === "advanced" && (
             <AdvancedSearch photo={!!current} onPick={searchPick} onOrder={() => setOrderOpen(true)}
+                            onCustomize={() => { setPrefsCard("advanced-modules"); setPrefsOpen("modules"); }}
                             applicable={(op) => {
                               if (TONE_MAPPER_OPS.has(op) && !session.current?.toneMappable) return false;
                               const i = session.current?.instances.find((x) => x.op === op && x.priority === 0);
@@ -8841,12 +10013,27 @@ export default function App() {
                        wbTools={p.id === "basic" ? (
                          <WBTools values={values} asShot={session.current
                                     ? { temp: session.current.neutral.temp, tint: session.current.neutral.tint } : null}
-                                  picking={picking} disabled={!current || values.bw_mode === 1 || values.neg_on === 1}
+                                  picking={picking} disabled={!current || values.bw_mode === 1} negative={values.neg_on === 1}
                                   onPick={() => setPicking(!pickingRef.current)}
                                   onAuto={() => void startWB(null)}
                                   onPreset={(wb) => changeMany([["temp", wb.temp], ["tint", wb.tint]])} />
                        ) : undefined}
                        onOptionPreview={setOptPreview}
+                       customHsl={p.id === "hsl" ? {
+                         colors: customHsl,
+                         activeIndex: customHslIndex,
+                         picking: hslPick?.scope === "global" ? hslPick.mode : null,
+                         rangePreviewPinned: globalCustomHslActive && hslRangePinned,
+                         onSelectIndex: setCustomHslIndex,
+                         onChange: (colors) => editCustomHsl(colors),
+                         onPick: (mode) => {
+                           const curIdx = Math.min(customHslIndex, Math.max(0, customHsl.length - 1));
+                           startHslPick("global", mode, mode === "repick" ? curIdx : undefined);
+                         },
+                         onPreviewToggle: toggleHslRange,
+                         onRangeHover: hoverHslRange,
+                         onTabActive: setHslCustomTabOpen,
+                       } : undefined}
                        onAuto={p.id === "bw" ? () => {
                          if (!session.current || autoPending.current) return;
                          autoPending.current = true;
@@ -8867,14 +10054,17 @@ export default function App() {
                           turnOffTitle={t("app.film.turnOffTitle")} />
         )}
         </div>
-        <div className="right-foot">
+        {tetherPanel && <div className="right-foot tethering-footer" ref={setTetheringFooter}>
+          {!omCameraReady && <ShutterButton disabled capturing={omShooting} />}
+        </div>}
+        {!tetherPanel && <div className="right-foot">
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping} onClick={() => setCopying(true)}
                   data-action="copy-settings" title={keys(t("app.action.copyHint"))}>{t("app.action.copy")}</button>
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping || !hasClip} onClick={() => void pasteSettings()}
                   data-action="paste-settings" title={keys(t("app.action.pasteHint"))}>{t("app.action.paste")}</button>
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping || !previous.current} onClick={pastePrevious}
                   data-action="paste-previous" title={keys(t("app.action.previousHint"))}>{t("app.action.previous")}</button>
-        </div>
+        </div>}
       </aside>
       </div>
       {/* the gap before the rail's column */}
@@ -8916,12 +10106,15 @@ export default function App() {
         <button className={`tool${rightOpen && !cropping && rightMode === "film" ? " on" : ""}`}
                 title={t("app.rail.filmSimulation")} data-tour="film" disabled={videoSelected || !current} onClick={() => showRight("film")}><FilmSimIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "negative" ? " on" : ""}`}
-                title={t("app.rail.filmNegative")} data-tour="negative" disabled={videoSelected || !current} onClick={openNegative}><FilmIcon /></button>
+                title={t("app.rail.filmNegative")} data-tour="negative" disabled={videoSelected || !current} onClick={() => openNegative()}><FilmIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("app.rail.presets")} data-tour="presets" disabled={videoSelected}
                 onClick={() => showRight("presets")}><PresetsIcon /></button>
-        <button className={`tool${(grid ? rightPanelOpen : rightOpen) && rightMode === "culling" ? " on" : ""}`} title={t("app.rail.culling")} data-tour="culling"
-                onClick={(e) => showRight("culling", e.altKey)}><StackedImagesIcon /></button>
         </div>
+        {tethering && <button className={`tool${rightOpen && tetherPanel ? " on" : ""}`}
+          title={t("app.rail.tethering")} aria-label={t("app.rail.tethering")}
+          aria-pressed={rightOpen && tetherPanel} data-tool="tethering" onClick={() => showRight("tether")}>
+          <Camera size={18} />
+        </button>}
         <div className="rail-sep" />
         <div className="rail-group" data-tour="send-out">
         <button className="tool" title={keys(t("app.rail.export"))} data-tour="export" disabled={videoSelected} onClick={() => setExporting(true)}><ExportIcon /></button>
@@ -8979,6 +10172,24 @@ export default function App() {
       const immichItems = immichMenuState({ immichBase, immichSearch: immich?.search, hit, photoUrl, searchUrl });
       return (
         <FileMenu x={fileMenu.x} y={fileMenu.y}
+                  cull={(() => {
+                    // an Auto Cull under review: its verdict on the photos, shown only where it would change one
+                    if (!reviewing) return null;
+                    const ds = fileMenu.selected.map((i) => ({ i, d: cull.decisions.get(decisionKey(i.path, i.version)) })).filter((x) => x.d);
+                    if (!ds.length) return null;
+                    const list = ds.map((x) => x.i);
+                    return {
+                      keep: ds.some((x) => x.d!.status !== "keep") ? () => void cullDecide(list, "keep", null) : undefined,
+                      reject: ds.some((x) => x.d!.status !== "reject") ? () => void cullDecide(list, "reject", null) : undefined,
+                      best: ds.length === 1 && ds[0].d!.group !== null && !(ds[0].d!.best && ds[0].d!.status === "keep") ? () => void cullDecide(list, "keep", true) : undefined,
+                      // "Undo my change": the photos whose status, set or best mark differs from the proposal
+                      undo: ds.some((x) => x.d!.edited) ? () => void cullDecide(list.filter((i) => !!cull.decisions.get(decisionKey(i.path, i.version))?.edited), "proposed", null) : undefined,
+                      // By set, the frames can leave their set, move to another or be picked up
+                      remove: bySet && ds.some((x) => x.d!.group !== null) ? () => void removeFromSet(ds.map((x) => x.d!)) : undefined,
+                      move: bySet ? () => openMenu({ kind: "move", x: fileMenu.x, y: fileMenu.y, ids: list.map((i) => i.imgid) }) : undefined,
+                      pickUp: bySet ? () => pickUp(list.map((i) => i.imgid)) : undefined,
+                    };
+                  })()}
                   onSimilar={grid && hit && photoOnly(hit) && smartAvailable(clipReady, !!immichBase, remoteClip) ? () => void showSimilar(hit) : undefined}
                   rate={hit && canMark(hit) && markable.length ? {
                     rating: markable.every((i) => i.rating === markable[0].rating && !i.rejected) ? markable[0].rating : null,
@@ -9036,7 +10247,18 @@ export default function App() {
     })()}
     <AgxPresetLoader ready={!!current} onPick={(v) => change(controlById.get("profile")!, v)} />
     {prefsOpen && (
-      <PreferencesDialog openGenerated={openGenerated} onOpenGenerated={(on) => { storeOpenGenerated(on); setOpenGenerated(on); }} loupe={loupeEnabled} onLoupe={(on) => { storeLoupe(on); setLoupeEnabled(on); loupeEnabledRef.current = on; setLoupePicking(false); setLoupeShown(false); if (on && !gridRef.current) session.current?.requestLoupe(); }} presets={[...BUILTIN_PRESETS, ...presets]} newPhotos={newPhotos}
+      <PreferencesDialog tethering={tethering} omCamera={omCamera}
+                         omTransport={omTransport}
+                         onOmTransport={(next) => { settings.set("immage.omTransport", next); setOmTransport(next); }}
+                         onTethering={(enabled) => {
+        settings.set("immage.tethering", enabled ? "1" : "0");
+        setTethering(enabled);
+        if (!enabled) {
+          setCaptureFolder(null);
+          setCaptureReady(false);
+          if (rightMode === "tether") setRightMode("adjust");
+        }
+      }} openGenerated={openGenerated} onOpenGenerated={(on) => { storeOpenGenerated(on); setOpenGenerated(on); }} loupe={loupeEnabled} onLoupe={(on) => { storeLoupe(on); setLoupeEnabled(on); loupeEnabledRef.current = on; setLoupePicking(false); setLoupeShown(false); if (on && !gridRef.current) session.current?.requestLoupe(); }} presets={[...BUILTIN_PRESETS, ...presets]} newPhotos={newPhotos}
                          onNewPhotos={(id) => { setNewPhotos(id); storeNewPhotosPreset(id); }}
                          onSaveCurrent={current ? () => setNewPreset("newPhotos") : null}
                          focus={prefsOpen === true ? undefined : prefsOpen} card={prefsCard}
@@ -9079,7 +10301,7 @@ export default function App() {
       await commands.engineQuit();
     }} />
     {newPreset && (
-      <NewPresetDialog values={values} groups={[...new Set(presets.map((p) => p.group))].sort()}
+      <NewPresetDialog values={values} customHsl={customHsl} groups={[...new Set(presets.map((p) => p.group))].sort()}
                        forNewPhotos={newPreset === "newPhotos"}
                        onClose={() => setNewPreset(false)}
                        onSave={(p, forNew) => {
@@ -9120,11 +10342,12 @@ export default function App() {
             </label>
           </div>
           <div className="modal-foot">
-            <button className="btn" onClick={() => setNegWarning(false)}>{t("app.action.cancel")}</button>
+            <button className="btn" onClick={() => { negWarnStay.current = false; setNegWarning(false); }}>{t("app.action.cancel")}</button>
             <button className="btn primary" autoFocus onClick={() => {
               if (negNoWarn) storeNegWarn(false);
               setNegWarning(false);
-              showRight("negative");
+              if (negWarnStay.current) negWarnStay.current = false;
+              else showRight("negative", true);
             }}>{t("app.action.continue")}</button>
           </div>
         </div>
@@ -9174,7 +10397,7 @@ type Opened = { path: string; imgid: number | null };
 
 
 
-type RightMode = "adjust" | "presets" | "masks" | "heal" | "zones" | "film" | "negative" | "print" | "culling";
+type RightMode = "adjust" | "presets" | "masks" | "heal" | "zones" | "film" | "negative" | "print" | "tether";
 // the photo area a film border pick reads before one is picked: darktable's
 // default picker box
 const NEG_AREA: [number, number, number, number] = [0.02, 0.02, 0.98, 0.98];
@@ -9191,5 +10414,5 @@ const LEFT_CARDS = ["metadata", "keywording", "folders", "savedFilters", "histor
 type LeftCard = typeof LEFT_CARDS[number];
 const RIGHT_TITLES: Record<RightMode, string> = { adjust: t("app.panel.adjustments"), presets: t("app.panel.presets"), masks: t("app.panel.masks"), heal: t("app.panel.heal"),
                                                   zones: t("app.panel.zoneSystem"), film: t("app.panel.filmSimulation"), negative: t("app.panel.negative"),
-                                                  print: t("app.panel.print"), culling: t("app.panel.culling") };
+                                                  print: t("app.panel.print"), tether: t("app.rail.tethering") };
 
