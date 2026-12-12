@@ -2611,8 +2611,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .pref-inline { display: flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-end; }
 [data-pref-card="helicon-focus"] .pref-label { flex-basis: 200px; }
 [data-pref-card="helicon-focus"] .pref-control > select { min-height: 26px; padding-block: 2px; }
-.helicon-destination { display: inline-flex; flex-wrap: wrap; }
-.helicon-destination button { flex: auto; padding: 3px 9px; font: inherit; font-size: var(--fs-small); }
+.helicon-destination { display: inline-flex; }
+.helicon-destination button { flex: auto; padding: 3px 8px; font: inherit; font-size: var(--fs-small); }
 .helicon-destination button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .helicon-fallback { color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; text-align: end; }
 .pref-inline .field { flex: 1; min-width: 0; }
