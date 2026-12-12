@@ -6453,7 +6453,9 @@ export default function App() {
     crop: values.crop_l === undefined ? null
       : { l: values.crop_l, t: values.crop_t ?? 0, r: values.crop_r ?? 1, b: values.crop_b ?? 1 },
   };
-  const currentCalibration = rollSession && current ? buildRollCalibration(values, current.path, negFrame) : null;
+  const canSetReference = shootingSessions.filmScanning && values.neg_on === 1;
+  const currentCalibration = canSetReference && rollSession && current
+    ? buildRollCalibration(values, current.path, negFrame) : null;
   const referenceNeeds = currentCalibration ? referenceMissing(values, negFrame) : [];
   const [negWarning, setNegWarning] = useState(false);
   const [negNoWarn, setNegNoWarn] = useState(false);
@@ -9085,12 +9087,12 @@ export default function App() {
   const negativePanelEl = (
         <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                        onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
-                       rollControls={rollSession && (rollSession.calibration || values.neg_on === 1) && <>
+                       rollControls={rollSession && (rollSession.calibration || canSetReference) && <>
                          {rollSession.calibration && <p className="note-plain">{t(isReference(rollSession.calibration)
                            ? "app.shooting.referenceFrame" : "app.shooting.calibrationReference", {
                            name: baseName(rollSession.calibration.reference),
                          })}</p>}
-                         {values.neg_on === 1 && referenceNeeds.length > 0 && <div className="note-plain" data-reference-needs>
+                         {referenceNeeds.length > 0 && <div className="note-plain" data-reference-needs>
                            {t("app.shooting.referenceNeeds")}
                            <ul>{referenceNeeds.map((need) => <li key={need}>{t(need === "border" ? "app.shooting.referenceNeedsBorder"
                              : need === "area" ? "app.shooting.referenceNeedsArea" : "app.shooting.referenceNeedsCrop")}</li>)}</ul>
@@ -9101,7 +9103,7 @@ export default function App() {
                                const cal = rollSession.calibration;
                                if (cal) void negPicked("border", cal.border ?? NEG_AREA, false, cal, cal.area);
                              }}>{t("app.shooting.applyCalibration")}</button>}
-                           {values.neg_on === 1 && <button className="btn small"
+                           {canSetReference && <button className="btn small"
                              disabled={negBusy || !!negPick || !currentCalibration || referenceNeeds.length > 0}
                              onClick={() => { if (currentCalibration) shootingSessions.calibrate(rollSession.id, currentCalibration); }}>
                              {t("app.shooting.useAsReference")}

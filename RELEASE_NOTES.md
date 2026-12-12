@@ -108,6 +108,8 @@ Bug fixes
   into right rectangles (#131).
 - Grid thumbnails now reflect each rotation or flip, including when you
   rotate a photo back to its original orientation.
+- **Tethering:** Setting a film reference frame requires **Film scanning** to
+  be on.
 - Roll calibration in the Negative panel now keeps the Negative panel open
   instead of switching to Adjustments.
 - Preferences > Modules and the Export dialog (including built-in preset names

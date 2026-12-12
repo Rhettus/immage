@@ -337,7 +337,7 @@ Every frame of a timer, interval or bracketing sequence counts; a failed or
 cancelled capture does not. The counter starts again at 0 each time you start
 or resume the session and is not saved.
 
-For film scanning, a named session can set a
+With **Film scanning** on, a named session can set a
 [reference frame](negative.md#reuse-a-reference-conversion-across-a-roll) (a
 converted, cropped shot with a picked film border and photo area) so every later
 tethered shot in the session arrives converted and cropped. The **Session** card
