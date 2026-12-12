@@ -6673,7 +6673,7 @@
   "aimodels.remove.body": "Libera {size}. {analysis} smette di funzionare finché non scarichi di nuovo il modello.",
   "cull.subject.off": "Foto intera",
   "cull.subject.offHint": "Giudica la messa a fuoco sull'intero fotogramma, quindi un soggetto nitido su uno sfondo uniforme può sembrare sfocato.",
-  "cull.subject.rescue": "Controlla le foto scartate",
+  "cull.subject.rescue": "Verifica possibile sfocatura",
   "cull.subject.rescueHint": "Guarda i volti di una foto che verrebbe scartata, o il suo soggetto principale se non ne ha, e la tiene se sono nitidi. I volti usano il modello dei volti e richiedono una frazione di secondo; gli altri soggetti usano il modello Seleziona soggetto e richiedono alcuni secondi. Entrambi si scaricano in Preferenze > Generale > Modelli IA; senza uno dei due, quel controllo viene saltato.",
   "cull.subject.all": "Controlla ogni foto",
   "cull.subject.allHint": "Scarta anche le foto i cui volti o il cui soggetto sono sfocati su uno sfondo nitido. Più lento per le foto senza volti: alcuni secondi ciascuna. Usa i modelli dei volti e Seleziona soggetto di Preferenze > Generale > Modelli IA; senza uno dei due, quel controllo viene saltato.",

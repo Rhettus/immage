@@ -6673,7 +6673,7 @@
   "aimodels.remove.body": "Cela libère {size}. {analysis} ne fonctionne plus tant que vous ne téléchargez pas le modèle de nouveau.",
   "cull.subject.off": "Photo entière",
   "cull.subject.offHint": "Juge la mise au point sur tout le cadre : un sujet net devant un fond lisse peut paraître flou.",
-  "cull.subject.rescue": "Vérifier les photos rejetées",
+  "cull.subject.rescue": "Vérifier le flou probable",
   "cull.subject.rescueHint": "Examine les visages d’une photo qui serait rejetée, ou son sujet principal s’il n’y en a pas, et la garde s’ils sont nets. Les visages utilisent le modèle Visages et prennent une fraction de seconde ; les autres sujets utilisent le modèle Sélection du sujet et prennent plusieurs secondes. Les deux se téléchargent dans Préférences > Général > Modèles d’IA ; sans l’un d’eux, cette vérification est ignorée.",
   "cull.subject.all": "Vérifier chaque photo",
   "cull.subject.allHint": "Rejette aussi les photos dont les visages ou le sujet sont flous sur un arrière-plan net. Le plus lent pour les photos sans visage : plusieurs secondes chacune. Utilise les modèles Visages et Sélection du sujet de Préférences > Général > Modèles d’IA ; sans l’un d’eux, cette vérification est ignorée.",

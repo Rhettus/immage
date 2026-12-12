@@ -1181,9 +1181,9 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
   chosen step does.
 - **Subject focus** (Blur detection): where the focus is measured. **Whole
   photo** measures the whole frame, so a sharp bird against a smooth sky can
-  look blurry. **Check rejected photos** (the General default) looks again at a photo
-  that would be rejected: at the faces in it, or at its main subject when it has
-  no face, and keeps the photo when they are sharp. **Check every photo** does
+  look blurry. **Check likely blur** (the General default) checks the faces,
+  or the main subject when there are no faces, if the whole photo looks blurry.
+  It keeps the photo when the faces or subject are sharp. **Check every photo** does
   that for every photo, so it also rejects a photo whose faces or subject are
   out of focus against a sharp background. Faces are found with the Faces
   model, which takes a fraction of a second a photo. A subject without a face

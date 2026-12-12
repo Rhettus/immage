@@ -6673,7 +6673,7 @@
   "aimodels.remove.body": "This frees {size}. {analysis} stops working until you download the model again.",
   "cull.subject.off": "Whole photo",
   "cull.subject.offHint": "Judges focus on the whole frame, so a sharp subject against a smooth background can look blurry.",
-  "cull.subject.rescue": "Check rejected photos",
+  "cull.subject.rescue": "Check likely blur",
   "cull.subject.rescueHint": "Looks at the faces of a photo that would be rejected, or at its main subject when it has none, and keeps the photo when they are sharp. Faces use the Faces model and take a fraction of a second; other subjects use the Select Subject model and take several seconds. Both are downloaded in Preferences > General > AI models; without one, that check is skipped.",
   "cull.subject.all": "Check every photo",
   "cull.subject.allHint": "Also rejects photos whose faces or subject are out of focus against a sharp background. Slowest for photos without faces: several seconds each. Uses the Faces and Select Subject models from Preferences > General > AI models; without one, that check is skipped.",

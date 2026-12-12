@@ -6682,7 +6682,7 @@
   "cull.subject.allHint": "写真全体ではなく被写体の鮮明度で写真を評価します。",
   "cull.subject.off": "オフ",
   "cull.subject.offHint": "写真全体の鮮明度で写真を評価します。",
-  "cull.subject.rescue": "救済",
+  "cull.subject.rescue": "ぼけの疑いを確認",
   "cull.subject.rescueHint": "写真全体がぼけていても、鮮明な被写体の写真を保持します。",
   "cull.dialog.genre": "撮影ジャンル",
   "cull.genre.general": "一般",

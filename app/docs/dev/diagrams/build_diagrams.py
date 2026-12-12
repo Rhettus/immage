@@ -444,7 +444,7 @@ def auto_cull():
         ("run", 520, 105, 420, 80, "Run Auto Cull\nSelected photos or folder scope", UI),
         ("defaults", 980, 90, 410, 104, "Defaults after Reset · saved per shoot type\nGeneral: rejected photos / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)", NOTE),
         ("base", 520, 270, 420, 78, "Reuse measurements or measure a preview\nLocal cache → camera JPEG → original render\nSharpness, exposure, layout, hash, time", RUST),
-        ("subject", 520, 395, 420, 100, "New Subject focus reading needed?\nWhole photo or cached reading → skip\nCheck rejected photos → below blur limit\nCheck every photo → all uncached subjects", NOTE),
+        ("subject", 520, 395, 420, 100, "New Subject focus reading needed?\nWhole photo or cached reading → skip\nCheck likely blur → below blur limit\nCheck every photo → all uncached subjects", NOTE),
         ("subject_models", 980, 408, 410, 74, "Needs Faces or Select Subject installed\nWith neither, use Whole photo for the run", STORE),
         ("yunet", 70, 407, 320, 78, "Try YuNet (Faces) if available\nUse faces with readable detail", ENGINE),
         ("mask", 70, 560, 320, 94, "Try BiRefNet (Select Subject)\nUse mask sharpness when available\nOtherwise judge the whole frame", ENGINE),

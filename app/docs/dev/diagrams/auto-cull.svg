@@ -47,7 +47,7 @@
 <rect x="520" y="395" width="420" height="100" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
 <text x="730.0" y="418.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">New Subject focus reading needed?</text>
 <text x="730.0" y="436.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Whole photo or cached reading → skip</text>
-<text x="730.0" y="453.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Check rejected photos → below blur limit</text>
+<text x="730.0" y="453.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Check likely blur → below blur limit</text>
 <text x="730.0" y="471.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Check every photo → all uncached subjects</text>
 <rect x="980" y="408" width="410" height="74" rx="10" fill="#c3fae8" stroke="#0c8599" stroke-width="2"/>
 <text x="1185.0" y="436.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Needs Faces or Select Subject installed</text>

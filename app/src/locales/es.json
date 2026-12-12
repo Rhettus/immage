@@ -6673,7 +6673,7 @@
   "aimodels.remove.body": "Esto libera {size}. {analysis} deja de funcionar hasta que vuelvas a descargar el modelo.",
   "cull.subject.off": "Foto completa",
   "cull.subject.offHint": "Juzga el enfoque en todo el encuadre, así que un sujeto nítido sobre un fondo liso puede parecer desenfocado.",
-  "cull.subject.rescue": "Revisar las fotos rechazadas",
+  "cull.subject.rescue": "Revisar posible desenfoque",
   "cull.subject.rescueHint": "Mira las caras de una foto que se rechazaría, o su sujeto principal si no tiene, y la conserva si están nítidas. Las caras usan el modelo de Caras y tardan una fracción de segundo; otros sujetos usan el modelo Seleccionar sujeto y tardan varios segundos. Ambos se descargan en Preferencias > General > Modelos de IA; sin uno de ellos, esa comprobación se omite.",
   "cull.subject.all": "Revisar todas las fotos",
   "cull.subject.allHint": "También rechaza las fotos cuyas caras o sujeto están desenfocados sobre un fondo nítido. Lo más lento para fotos sin caras: varios segundos cada una. Usa los modelos de Caras y Seleccionar sujeto de Preferencias > General > Modelos de IA; sin uno de ellos, esa comprobación se omite.",
