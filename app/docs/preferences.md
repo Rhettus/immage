@@ -212,7 +212,8 @@ the space they take (**Show folder** opens it).
   and license; the files are checked against known checksums. A pack can be
   **Cancel**led and **Resume**d, **Check files**d, **Repair**ed (only the failing
   files download again) or **Remove**d. Removing the model keeps your existing
-  cull results. Auto Cull uses the model for **Subject focus**
+  cull results. In the Faces download and removal dialogs, Tab stays in the
+  dialog and Escape closes it. Auto Cull uses the model for **Subject focus**
   on faces and as the first step of **Closed eyes**.
 - **Select Subject (BiRefNet lite)** (about 224 MB, MIT): outlines the main
   subject. It is the model of the editor's Select Subject and Select Background

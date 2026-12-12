@@ -59,7 +59,8 @@ Improvements
   checked, repaired and removed. The **Select Subject** model and the new
   **Eye state** model (OCEC, about 0.5 MB) have their own cards, each saying
   what it does and that nothing is uploaded. Nothing downloads until you press
-  Download. Removing the Faces model keeps existing cull results.
+  Download. Removing the Faces model keeps existing cull results. The Faces
+  download and removal dialogs keep keyboard focus while open.
 - **Auto Cull subject focus:** A sharp bird against a smooth sky is no longer
   rejected as blurry, and a portrait is judged on its faces. **Subject focus**,
   under Blur detection, measures focus on the faces in a photo, or on the

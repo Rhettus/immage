@@ -11,20 +11,42 @@ import { sizeLabel, uiFmt } from "./aiPacks";
 import { t } from "./i18n";
 
 function Dialog({ title, onClose, children, foot, label }: { title: string; onClose: () => void; children: ReactNode; foot: ReactNode; label: string }) {
-  const first = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   // the page re-renders while a pack downloads, and a new onClose each time must not move the focus again
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
-    first.current?.querySelector<HTMLButtonElement>("button[data-first]")?.focus();
-    // Escape closes this dialog and not Preferences behind it
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close.current(); } };
+    const previous = document.activeElement as HTMLElement | null;
+    box.current?.querySelector<HTMLButtonElement>("button[data-first]")?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        e.preventDefault();
+        close.current();
+        return;
+      }
+      if (e.key !== "Tab" || !box.current) return;
+      const focusable = Array.from(box.current.querySelectorAll<HTMLElement>(
+        "button:not(:disabled), [tabindex='0']",
+      ));
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (!box.current.contains(active) || active === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    };
     document.addEventListener("keydown", key, true);
-    return () => document.removeEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      previous?.focus();
+    };
   }, []);
   return createPortal(
     <div className="modal-backdrop pack-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal pack-dialog" role="dialog" aria-modal="true" aria-label={label} ref={first}>
+      <div className="modal pack-dialog" role="dialog" aria-modal="true" aria-label={label} ref={box}>
         <div className="modal-head"><h2>{title}</h2></div>
         <div className="modal-body">{children}</div>
         <div className="modal-foot">{foot}</div>
