@@ -1175,7 +1175,8 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
   is found with the Select Subject model, which takes several seconds a photo on
   the CPU. Both models are downloaded in **Preferences > General > AI models**;
   a cull never downloads one, and without a model that check is skipped and the
-  photo is judged on its whole frame (the activity line says so). A photo judged
+  photo is judged on its whole frame. The activity line and the run summary
+  show which model checks were skipped. A photo judged
   on its subject says so in its **Why** list and outlines the subject instead of
   the softest area.
 - **Closed eyes**: **Off** (the default), **Reject closed eyes** or **Reject

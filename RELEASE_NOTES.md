@@ -65,7 +65,8 @@ Improvements
   under Blur detection, measures focus on the faces in a photo, or on the
   subject found by the Select Subject model when there are none (several
   seconds per photo). A photo judged this way says so in its Why list. A cull
-  never downloads a model, and skips a check whose model is not there.
+  never downloads a model. If a model is missing, the activity line and run
+  summary show which checks were skipped.
 - **Auto Cull closed eyes:** A new **Closed eyes** option (off by default, with
   a second level that also takes someone looking down) rejects a photo whose
   main face has a closed eye, as a check of its own on the photos nothing else

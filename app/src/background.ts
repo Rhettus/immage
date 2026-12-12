@@ -163,6 +163,12 @@ export async function runMove<R>(what: string, total: number, run: (job: number)
 }
 
 let culling: Promise<unknown> | null = null;
+const cullWarnings = new Map<number, string[]>();
+
+const cullWarningStage = (job: number, stage: string | null) => {
+  const warnings = cullWarnings.get(job) ?? [];
+  return [...warnings, stage].filter(Boolean).join(" · ") || null;
+};
 
 // the app's window and notifications for notifyCullEnded; the permissions are in capabilities/default.json
 const notifyApi = (): NotifyApi => {
@@ -187,7 +193,8 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
     (e) => {
       const { job, stage, done, total, file, path } = e.payload;
       if (stage === "analyzing" && file) markMeasured(file, path, job);
-      update(job, { done, total, stage: stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : stage === "eyes" ? t("cull.stage.eyes", { file }) : file || null });
+      const current = stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : stage === "eyes" ? t("cull.stage.eyes", { file }) : file || null;
+      update(job, { done, total, stage: cullWarningStage(job, current) });
       const p = cullState().progress;
       if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping", eyes: stage === "eyes" ? p.eyes ?? Date.now() : p.eyes } });
     });
@@ -199,6 +206,7 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
   try {
     try { await culling; } catch { /* no live counts; the run still goes */ }
     id = start(what, scope.items.length, "cull");
+    cullWarnings.set(id, []);
     const p = cullState().progress;
     if (p) setCull({ progress: { ...p, job: id } });
     setFillJob(id);
@@ -214,7 +222,8 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
         ]);
         if (!mask && !faces) {
           run = { ...run, subjectFocus: "off" };
-          update(id, { stage: t("cull.stage.noModel") });
+          cullWarnings.get(id)?.push(t("cull.stage.noModel"));
+          update(id, { stage: cullWarningStage(id, null) });
         }
       }
       // closed eyes need the Faces model and the eye model: without them the run goes on without that check, and says so
@@ -222,7 +231,8 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
         const have = await commands.eyesModelStatus().then((m) => m.installed && m.detector, () => false);
         if (!have) {
           run = { ...run, rejectClosedEyes: false };
-          update(id, { stage: t("cull.stage.noEyes") });
+          cullWarnings.get(id)?.push(t("cull.stage.noEyes"));
+          update(id, { stage: cullWarningStage(id, null) });
         }
       }
       try { return await commands.cullPlan(id, scope, run); }
@@ -232,9 +242,12 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
   } finally {
     // never left running: a stop, an error or a dropped event all end here
     endFill();
+    const warnings = cullWarnings.get(id) ?? [];
     const j = jobs.find((x) => x.id === id);
+    const summary = warnings.length && j?.summary ? [...warnings, j.summary].join(" · ") : j?.summary;
+    if (summary !== j?.summary) update(id, { summary });
     const kind: FinishKind = plan ? "done" : j?.failed ? "failed" : "stopped";
-    setCull({ running: false, progress: null, notice: j?.summary ? finishOf(kind, j.summary, plan, Date.now()) : null });
+    setCull({ running: false, progress: null, notice: summary ? finishOf(kind, summary, plan, Date.now()) : null });
     // the result stays in the progress line and the card's note; a window in the background is also flashed and notified
     if (j?.summary) {
       const body = kind === "done" && plan
@@ -242,6 +255,7 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
         : t(`cull.notify.body.${kind}`, { scope: scope.label });
       void notifyCullEnded(notifyApi(), t(`cull.notify.title.${kind}`), body);
     }
+    cullWarnings.delete(id);
   }
 }
 
