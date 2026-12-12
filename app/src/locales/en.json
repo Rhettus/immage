@@ -6668,8 +6668,6 @@
   "aimodels.consent.download": "Download {size}",
   "aimodels.remove.title": "Remove the {pack} model?",
   "aimodels.remove.body": "This frees {size}. {analysis} stops working until you download the model again.",
-  "aimodels.remove.keep": "Remove model, keep results",
-  "aimodels.remove.all": "Remove model and results",
   "cull.subject.off": "Whole photo",
   "cull.subject.offHint": "Judges focus on the whole frame, so a sharp subject against a smooth background can look blurry.",
   "cull.subject.rescue": "Check rejected photos",

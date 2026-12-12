@@ -6668,8 +6668,6 @@
   "aimodels.consent.download": "Télécharger {size}",
   "aimodels.remove.title": "Supprimer le modèle {pack} ?",
   "aimodels.remove.body": "Cela libère {size}. {analysis} ne fonctionne plus tant que vous ne téléchargez pas le modèle de nouveau.",
-  "aimodels.remove.keep": "Supprimer le modèle, garder les résultats",
-  "aimodels.remove.all": "Supprimer le modèle et les résultats",
   "cull.subject.off": "Photo entière",
   "cull.subject.offHint": "Juge la mise au point sur tout le cadre : un sujet net devant un fond lisse peut paraître flou.",
   "cull.subject.rescue": "Vérifier les photos rejetées",

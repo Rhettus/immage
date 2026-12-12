@@ -39,10 +39,10 @@ export const commands = {
 	packVerify: (id: PackId) => __TAURI_INVOKE<PackCheck>("pack_verify", { id }),
 	/**
 	 *  Removes the installed model and its kept partial files (or only the partial
-	 *  files). Removing an installed model turns its analyses off; the results
-	 *  stay unless `keep_results` is false.
+	 *  files). Removing an installed model turns its analyses off and keeps
+	 *  existing results.
 	 */
-	packRemove: (id: PackId, keepResults: boolean, partialOnly: boolean) => __TAURI_INVOKE<PackInfo>("pack_remove", { id, keepResults, partialOnly }),
+	packRemove: (id: PackId, partialOnly: boolean) => __TAURI_INVOKE<PackInfo>("pack_remove", { id, partialOnly }),
 	packLicense: (id: PackId) => __TAURI_INVOKE<string>("pack_license", { id }),
 	analysisGet: () => __TAURI_INVOKE<AnalysisSettings[]>("analysis_get"),
 	/**

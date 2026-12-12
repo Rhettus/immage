@@ -76,14 +76,13 @@ export function PackConsentDialog({ info, name, what, license, onConfirm, onClos
 
 export function PackRemoveDialog({ info, name, analysis, onConfirm, onClose }: {
   info: PackInfo; name: string; analysis: string;
-  onConfirm: (keepResults: boolean) => void; onClose: () => void;
+  onConfirm: () => void; onClose: () => void;
 }) {
   return (
     <Dialog title={t("aimodels.remove.title", { pack: name })} label={t("aimodels.remove.title", { pack: name })} onClose={onClose}
       foot={<>
         <button className="btn" data-first onClick={onClose}>{t("aimodels.act.cancel")}</button>
-        <button className="btn" onClick={() => onConfirm(true)}>{t("aimodels.remove.keep")}</button>
-        <button className="btn primary" onClick={() => onConfirm(false)}>{t("aimodels.remove.all")}</button>
+        <button type="button" className="btn primary" onClick={onConfirm}>{t("aimodels.act.remove")}</button>
       </>}>
       <p className="pack-lead">{t("aimodels.remove.body", { size: sizeLabel(info.bytes_on_disk, uiFmt), analysis })}</p>
     </Dialog>

@@ -90,8 +90,8 @@ pub async fn pack_verify(ai: State<'_, AiState>, id: PackId) -> Result<PackCheck
 }
 
 /// Removes the installed model and its kept partial files (or only the partial
-/// files). Removing an installed model turns its analyses off; the results
-/// stay unless `keep_results` is false.
+/// files). Removing an installed model turns its analyses off and keeps
+/// existing results.
 #[tauri::command]
 #[specta::specta]
 pub async fn pack_remove(
@@ -99,7 +99,6 @@ pub async fn pack_remove(
     state: State<'_, AppState>,
     settings: State<'_, Settings>,
     id: PackId,
-    keep_results: bool,
     partial_only: bool,
 ) -> Result<PackInfo, String> {
     let s = store(&ai, id)?.clone();
@@ -118,12 +117,6 @@ pub async fn pack_remove(
             }
         }
         state.analysis_queue.cancel();
-        if !keep_results && analyses.contains(&AnalysisId::Faces) {
-            // removing the model keeps the faces and people (Delete all face data is its own command)
-            if let Some(service) = ai.people.started() {
-                service.request_analysis();
-            }
-        }
     }
     Ok(with_consents(s.info(), &settings))
 }

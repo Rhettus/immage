@@ -6668,8 +6668,6 @@
   "aimodels.consent.download": "Descargar {size}",
   "aimodels.remove.title": "¿Quitar el modelo {pack}?",
   "aimodels.remove.body": "Esto libera {size}. {analysis} deja de funcionar hasta que vuelvas a descargar el modelo.",
-  "aimodels.remove.keep": "Quitar el modelo, conservar los resultados",
-  "aimodels.remove.all": "Quitar el modelo y los resultados",
   "cull.subject.off": "Foto completa",
   "cull.subject.offHint": "Juzga el enfoque en todo el encuadre, así que un sujeto nítido sobre un fondo liso puede parecer desenfocado.",
   "cull.subject.rescue": "Revisar las fotos rechazadas",

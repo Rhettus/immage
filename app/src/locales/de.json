@@ -6668,8 +6668,6 @@
   "aimodels.consent.download": "{size} herunterladen",
   "aimodels.remove.title": "Das Modell {pack} entfernen?",
   "aimodels.remove.body": "Das gibt {size} frei. {analysis} funktioniert nicht mehr, bis Sie das Modell erneut herunterladen.",
-  "aimodels.remove.keep": "Modell entfernen, Ergebnisse behalten",
-  "aimodels.remove.all": "Modell und Ergebnisse entfernen",
   "cull.subject.off": "Ganzes Foto",
   "cull.subject.offHint": "Beurteilt die Schärfe am ganzen Bild; ein scharfes Motiv vor glattem Hintergrund kann daher unscharf wirken.",
   "cull.subject.rescue": "Abgelehnte Fotos prüfen",

@@ -6668,8 +6668,6 @@
   "aimodels.consent.download": "Scarica {size}",
   "aimodels.remove.title": "Rimuovere il modello {pack}?",
   "aimodels.remove.body": "Libera {size}. {analysis} smette di funzionare finché non scarichi di nuovo il modello.",
-  "aimodels.remove.keep": "Rimuovi il modello, tieni i risultati",
-  "aimodels.remove.all": "Rimuovi il modello e i risultati",
   "cull.subject.off": "Foto intera",
   "cull.subject.offHint": "Giudica la messa a fuoco sull'intero fotogramma, quindi un soggetto nitido su uno sfondo uniforme può sembrare sfocato.",
   "cull.subject.rescue": "Controlla le foto scartate",
