@@ -43,6 +43,7 @@ and Linux. **All builds are alpha; bugs are expected.**
   for fast browsing of network shares.
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
+  TIFF and DNG results stay beside their original in the default local folder order.
   Immage picks up saved TIFF changes and new photos from the handoff.
   Choose how to open a single RAW or TIFF in PhotoCraft, or set a default action.
   Edit a TIFF in place when Immage can confirm it is writable and unshared.

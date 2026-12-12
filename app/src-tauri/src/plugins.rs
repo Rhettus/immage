@@ -191,7 +191,7 @@ impl Plugins {
     // (PureRAW's DxO subfolder). results deleted since are forgotten, of
     // this folder's originals only: a result on a share that has gone away
     // blocks its stat in the kernel for good, and every folder after it
-    pub fn beside_originals(&self, files: &mut Vec<PathBuf>) {
+    pub fn beside_originals(&self, files: &mut Vec<PathBuf>) -> Vec<Return> {
         let _io = self.io.lock().unwrap();
         let mut returns = self.load();
         let before = returns.len();
@@ -213,6 +213,7 @@ impl Plugins {
             }
             files.insert(at, result.to_path_buf());
         }
+        returns
     }
 }
 

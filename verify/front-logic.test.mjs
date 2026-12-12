@@ -239,6 +239,38 @@ test('byCaptureTime and withKnown ordering', () => {
   assert.equal(L.takenAt({ exif: { datetime: '', file_datetime: 'f' } }), 'f');
 });
 
+test('Edit In TIFFs and DNGs follow their original in default folder order', () => {
+  const photo = (imgid, name, year, fields = {}) => img({
+    imgid, filename: name, path: '/p/' + name, exif: { datetime: year + ':01:01 00:00:00' }, ...fields,
+  });
+  const early = photo(1, 'Early.tif', 2022);
+  const source = photo(2, 'Source.orf', 2023);
+  const copy = { ...source, imgid: 3, version: 1, copy: true };
+  const tied = photo(4, 'Tied.tif', 2023);
+  const late = photo(5, 'Late.tif', 2024);
+  const dng = photo(6, 'Source-DxO.dng', 2025, { derived_from: source.path });
+  const tiff = photo(7, 'Source-Edit.tif', 2026, { derived_from: source.path });
+  const orphan = photo(8, 'Other-Edit.tif', 2025, { derived_from: '/p/Other.orf' });
+  const ids = (photos) => photos.map(p => p.imgid);
+  const reordered = { ...dng, exif: { datetime: '' } };
+  const earlierCopy = { ...copy, exif: { datetime: '2021:01:01 00:00:00' } };
+  assert.deepEqual(ids(L.byCaptureTime([tiff, early, source, copy, tied, dng, late, orphan])), [1, 2, 3, 6, 7, 4, 5, 8]);
+  assert.deepEqual(ids(L.byCaptureTime([tiff, early, source, earlierCopy, dng, late])), [3, 1, 2, 6, 7, 5]);
+  assert.deepEqual(ids(L.withKnown([late, source], [tiff, reordered, early])), [1, 2, 6, 7, 5]);
+  assert.deepEqual(ids(L.byCaptureTime([dng, late, orphan])), [5, 6, 8]);
+  assert.equal(L.takenAt(dng), '2025:01:01 00:00:00');
+});
+
+test('a same-folder PhotoCraft Save As TIFF follows its matching TIFF', () => {
+  const source = img({ path: '/p/Source.tif', exif: { datetime: '2023:01:01 00:00:00' } });
+  const late = img({ path: '/p/Late.tif', exif: { datetime: '2024:01:01 00:00:00' } });
+  const saved = img({ path: '/p/Source-Edit.tif', exif: { datetime: '', file_datetime: '2025:01:01 00:00:00' } });
+  const elsewhere = { ...saved, path: '/other/Source-Edit.tif' };
+  assert.deepEqual(L.byCaptureTime([late, saved, source, elsewhere]), [source, saved, late, elsewhere]);
+  const recorded = { ...saved, derived_from: late.path };
+  assert.deepEqual(L.byCaptureTime([recorded, late, source]), [source, late, recorded]);
+});
+
 // ---- filter
 const NF = F.NO_FILTER;
 const f = (o) => ({ ...NF, ...o });

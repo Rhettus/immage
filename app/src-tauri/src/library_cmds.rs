@@ -315,7 +315,11 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     }
     let listed_cache = std::sync::Arc::new(Mutex::new(listed));
     app.state::<plugins::Plugins>().drain_jobs();
-    app.state::<plugins::Plugins>().beside_originals(&mut files);
+    let originals: std::collections::HashMap<_, _> = app.state::<plugins::Plugins>()
+        .beside_originals(&mut files).into_iter()
+        .filter(|r| matches!(Path::new(&r.result).extension().and_then(|ext| ext.to_str()),
+                              Some(ext) if ["tif", "tiff", "dng"].iter().any(|kind| ext.eq_ignore_ascii_case(kind))))
+        .map(|r| (r.result, r.original)).collect();
     let total = files.len();
     let supplied_count = supplied_files.len();
     supplied_files.extend(files.iter().map(|p| p.to_string_lossy().into_owned()));
@@ -423,6 +427,11 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         // above then finds, or which is resent
         let through = cached_files + reply["done"].as_u64().map_or(requested, |n| (n as usize).min(requested));
         got.append(&mut cached);
+        for image in &mut got {
+            if let Some(original) = image["path"].as_str().and_then(|path| originals.get(path)) {
+                image["derived_from"] = json!(original);
+            }
+        }
         // a batch of about IMPORT_TARGET, however long a file takes to read
         if through > 0 && through < batch_len {
             size = through.max(IMPORT_BATCH.1);

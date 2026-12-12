@@ -55,7 +55,12 @@ and refresh the folder to update its thumbnail.
 
 After an external editor finishes writing a photo beside the source, Immage
 adds it to the Library and filmstrip. The result uses its own thumbnail and
-photo information. After a PhotoCraft handoff, Immage watches the folder for
+photo information. In the default folder order, TIFF and DNG results that
+Immage tracks from Edit In appear after their original in a consistent order
+in local folders. A PhotoCraft Save As TIFF also groups with its source
+when you add `-Edit` to the filename and keep the same folder and extension.
+They keep that position when you refresh the folder or restart Immage.
+After a PhotoCraft handoff, Immage watches the folder for
 up to three hours and picks up later saves during that time.
 
 ## When Edit In is grayed out

@@ -1190,6 +1190,7 @@ export type LibraryImage = {
 	video_fingerprint?: string | null,
 	path: string,
 	filename: string,
+	derived_from?: string | null,
 	rating: number,
 	rejected: boolean,
 	labels: number,

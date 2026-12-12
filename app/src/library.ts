@@ -35,6 +35,7 @@ export type ImageEntry = {
   location?: { latitude: number; longitude: number } | null;
   path: string;
   filename: string;
+  derived_from?: string | null;
   rating: number;     // 0-5
   rejected: boolean;
   labels: number;     // bits: red 1, yellow 2, green 4, blue 8, purple 16
@@ -112,11 +113,64 @@ export async function openFolder(path: string, recursive = false, skip: string[]
 // engine's "YYYY:MM:DD HH:MM:SS" sorts as text; a photo without one goes by
 // its file's time (takenAt), photos with neither go last, and ties keep the
 // name order the folder was read in
+const editSource = (path: string) => path.replace(/-Edit(?=\.tiff?$)/i, "");
+
 export function byCaptureTime<T extends Known>(images: T[]): T[] {
-  return [...images].sort((a, b) => {
+  const sorted = [...images].sort((a, b) => {
     const p = takenAt(a), q = takenAt(b);
     return !p || !q ? Number(!p) - Number(!q) : p < q ? -1 : p > q ? 1 : 0;
   });
+  if (!sorted.some(image => image.derived_from || editSource(image.path) !== image.path)) return sorted;
+
+  const photos = new Map<string, T[]>();
+  for (const image of sorted) {
+    if (!photos.has(image.path)) photos.set(image.path, []);
+    photos.get(image.path)!.push(image);
+  }
+  const derived = new Set<string>();
+  const children = new Map<string, string[]>();
+  for (const [path, versions] of photos) {
+    const source = versions.find(image => image.derived_from)?.derived_from ?? editSource(path);
+    if (source === path || !photos.has(source)) continue;
+    derived.add(path);
+    if (!children.has(source)) children.set(source, []);
+    children.get(source)!.push(path);
+  }
+  for (const paths of children.values()) paths.sort().reverse();
+
+  const anchors = new Map<string, T>();
+  for (const path of children.keys()) {
+    if (derived.has(path)) continue;
+    const versions = photos.get(path)!;
+    anchors.set(path, versions.find(image => !image.copy) ?? versions[0]);
+  }
+  const result: T[] = [];
+  for (const image of sorted) {
+    if (derived.has(image.path)) continue;
+    const anchor = anchors.get(image.path);
+    if (!anchor || takenAt(image) !== takenAt(anchor)) {
+      result.push(image);
+      continue;
+    }
+    if (image !== anchor) continue;
+    result.push(anchor);
+    for (const copy of photos.get(image.path)!) {
+      if (copy !== anchor && takenAt(copy) === takenAt(anchor)) result.push(copy);
+    }
+    const pending = [...children.get(image.path)!];
+    while (pending.length) {
+      const path = pending.pop()!;
+      const versions = photos.get(path);
+      if (!versions) continue;
+      photos.delete(path);
+      for (const version of versions) result.push(version);
+      for (const child of children.get(path) ?? []) pending.push(child);
+    }
+  }
+  for (const image of sorted) {
+    if (derived.has(image.path) && photos.has(image.path)) result.push(image);
+  }
+  return result;
 }
 
 // the photos read so far and the known ones not yet read, in the order the

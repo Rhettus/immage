@@ -744,6 +744,7 @@ fn asset_to_library_image(local_path: &str, a: &Asset) -> crate::typed_library::
         video_fingerprint: None,
         path: local_path.to_string(),
         filename,
+        derived_from: None,
         rating: a.rating.clamp(0, 5) as u8,
         rejected: false,
         labels: 0,
