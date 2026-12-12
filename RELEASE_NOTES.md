@@ -50,8 +50,11 @@ Improvements
   **Transform** to rotate clockwise, rotate counter-clockwise, flip
   horizontal, or flip vertical across all selected photos in one batch.
 - **Crop:** The Crop panel now shows the cropped and original pixel dimensions
-  live, and you can zoom in and pan (Space + drag or middle-mouse drag) while
-  cropping.
+  live, lets you zoom in and pan (Space + drag or middle-mouse drag) while
+  cropping, adds a **Constrain crop** toggle so you can view the complete
+  transformed image after Upright or perspective corrections and crop it
+  manually, and hides the crop guide while straightening or dragging the Rotate
+  and perspective sliders.
 - **AI models:** Preferences > General has an AI models group for the
   optional models Auto Cull's focus and eye checks use. The **Faces** model
   (YuNet detector and SFace recognizer, about 39 MB) is a download with a

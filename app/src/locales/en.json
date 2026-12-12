@@ -3013,6 +3013,7 @@
   "fields.text.composite.8e3588": "Composite",
   "fields.text.compress.033fc0": "Compress",
   "fields.text.concavity.43fdf1": "Concavity",
+  "fields.text.constrain.crop": "Constrain crop",
   "fields.text.contrast.08795b": "Contrast",
   "fields.text.contrast.texture.1db0a6": "Contrast & texture",
   "fields.text.contrast.boost.b293ae": "Contrast boost",

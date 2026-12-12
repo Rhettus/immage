@@ -21,8 +21,11 @@ to place edges precisely.
 
 The Crop panel shows both the **Cropped** pixel dimensions (updated as you
 adjust the rectangle) and the **Original** uncropped dimensions. It also holds
-Transform: **Upright** and the **Vertical**, **Horizontal** and **Aspect**
-corrections are below Rotate and Flip. Use Lens Corrections in Adjustments
+Transform: **Upright**, the **Vertical**, **Horizontal** and **Aspect**
+corrections, and **Constrain crop** are below Rotate and Flip. Leave
+**Constrain crop** on to automatically trim empty edges after rotation or
+perspective correction, or turn it off to display the complete transformed
+result so you can frame the crop yourself. Use Lens Corrections in Adjustments
 for lens profiles and chromatic aberration.
 
 **Aspect**: **Free**, **Original**, **1 × 1**, **4 × 5 / 8 × 10**,
@@ -49,7 +52,9 @@ and aspect ratio.
   note instead. Auto weighs every straight line it finds, so on a landscape
   where slopes and ridges outnumber the horizon it can miss; draw a
   straighten line along the horizon instead.
-- Or use the **Rotate** slider. The **Upright** and perspective controls
+- Or use the **Rotate** slider. While straightening or dragging the Rotate or
+  perspective sliders, the crop guide hides so you can align against the grid
+  clearly. The **Upright** and perspective controls
   are available here too; see [Transform](adjustments.md#transform) for what
   each Upright mode and manual correction does.
 

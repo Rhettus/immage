@@ -523,10 +523,13 @@ photo region; a photo without enough straight lines may still need Guided.
 - **Vertical** and **Horizontal**: correct converging lines.
 - **Rotate**: -45° to +45°.
 - **Aspect**: stretches the photo wider or taller, 0.5× to 2×.
+- **Constrain crop**: on by default, automatically trims empty edges pulled in
+  by rotation or perspective correction. Turn it off to see the complete
+  transformed image with black borders and crop it manually.
 
 A grid shows over the photo while a Transform slider moves or Guided is
-on. The edges the correction pulls in are cropped automatically. Reset in the
-Crop panel restores the camera orientation and clears these corrections and
+on, and the crop guide hides while straightening or dragging a slider. Reset in
+the Crop panel restores the camera orientation and clears these corrections and
 guides along with the crop.
 
 **Straighten**: press its button in Crop, then drag along a line that should

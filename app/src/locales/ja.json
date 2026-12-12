@@ -3013,6 +3013,7 @@
   "fields.text.composite.8e3588": "合成",
   "fields.text.compress.033fc0": "圧縮",
   "fields.text.concavity.43fdf1": "凹性",
+  "fields.text.constrain.crop": "切り抜きを制限",
   "fields.text.contrast.08795b": "コントラスト",
   "fields.text.contrast.texture.1db0a6": "コントラストとテクスチャ",
   "fields.text.contrast.boost.b293ae": "コントラストブースト",

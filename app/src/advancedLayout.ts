@@ -1149,7 +1149,9 @@ export const LAYOUTS: ModuleLayout[] = [
     // crop box and drawn lines. Simple's Transform panel drives the module
     op: "ashift", group: "transform", title: "Rotate and perspective",
     touch: { set: [["mode", 1], ["f_length", 28], ["crop_factor", 1], ["orthocorr", 0]] },
-    derive: (p, size) => autoCrop(p.rotation, p.lensshift_v, p.lensshift_h, size.width, size.height, p.aspect, p.shear),
+    derive: (p, size) => p.cropmode === 0
+      ? { cl: 0, cr: 1, ct: 0, cb: 1 }
+      : autoCrop(p.rotation, p.lensshift_v, p.lensshift_h, size.width, size.height, p.aspect, p.shear),
     fields: [
       { path: "rotation", label: "Rotation", soft: [-10, 10], factor: -1, unit: "°" },
       { path: "lensshift_v", label: "Lens shift (vertical)", section: "Manual perspective", soft: [-1, 1], digits: 3 },

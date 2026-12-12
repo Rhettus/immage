@@ -7337,7 +7337,7 @@ export default function App() {
       setGrainLast(false);
       if (entries.some(([id]) => id.startsWith("vig_") && id !== "vig_amount")) vigMoved();
     }
-    if (entries.some(([id]) => id.startsWith("tf_"))) tfMoved();
+    if (label !== "Crop" && entries.some(([id]) => id.startsWith("tf_") && id !== "tf_constrain")) tfMoved();
     if (gesture !== undefined) setAmount(null);
     record(entries.map(([id]) => id), label, gesture);
     baseStale.current = true;
@@ -7374,7 +7374,7 @@ export default function App() {
     setBaMode("off");
     if (c.id.startsWith("grain_")) setGrainLast(true);
     else if (c.id.startsWith("vig_")) { setGrainLast(false); if (c.id !== "vig_amount") vigMoved(); }
-    if (c.id.startsWith("tf_")) tfMoved();
+    if (c.id.startsWith("tf_") && c.id !== "tf_constrain") tfMoved();
     setAmount(null);
     record([c.id]);
     baseStale.current = true;
@@ -7909,7 +7909,7 @@ export default function App() {
     const entries: [string, number][] = [
       ...turned, ["crop_l", 0], ["crop_t", 0], ["crop_r", 1], ["crop_b", 1],
       ["crop_rd", 0], ["crop_rn", 0],
-      ...mapsFor("ashift").flatMap((m) => m.controls.map((id): [string, number] => [id, 0])),
+      ...mapsFor("ashift").flatMap((m) => m.controls.map((id): [string, number] => [id, s.neutral[id] ?? 0])),
     ];
     setAmount(null);
     changeMany(entries, "Crop");
@@ -8054,7 +8054,7 @@ export default function App() {
   }, [cropping, placement]);
   useLayoutEffect(() => {
     if (cropReady) placeLayers();
-  }, [cropReady, guiding]);
+  }, [cropReady, guiding, tfSliding, straightening]);
 
   // a floating panel comes in at its edge of the window (on the right, the
   // rail), and goes a moment after the pointer leaves it; never while a
@@ -9616,7 +9616,7 @@ export default function App() {
               </>
             );
           })()}
-          {cropping && cropReady && !preview && !guiding && (
+          {cropping && cropReady && !preview && !guiding && !tfSliding && !straightening && (
             <CropOverlay rect={cropRect} overlayRef={cropOverlayBox} frame={frameSize()} onChange={setCropRect}
                          onOrient={setCropPortrait}
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())} />
@@ -10238,6 +10238,13 @@ export default function App() {
                   </div>
                   <div className="row-label">{fieldText("Manual")}</div>
                   {["tf_vertical", "tf_horizontal", "tf_aspect"].map(cropTransformSlider)}
+                  {(() => {
+                    const c = controlById.get("tf_constrain")!;
+                    const s = session.current;
+                    return <Toggle control={c} value={values.tf_constrain ?? c.neutral ?? 1} neutral={s?.neutral.tf_constrain ?? c.neutral ?? 1}
+                                   disabled={!current || !controlUsable(c, values, s?.raw)} values={values}
+                                   onChange={(v) => change(c, v)} />;
+                  })()}
                 </div>
                 <div className="crop-buttons">
                   <button className="btn" disabled={uprightBusy} onClick={resetCrop}>{t("app.action.reset")}</button>
