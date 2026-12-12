@@ -1112,6 +1112,13 @@ Immage remembers the selected type and any adjustments you make to each type.
   more loosely. **Subject focus** is hidden here, and **Closed eyes** is hidden
   for both Landscape and Wildlife.
 
+Options that need an AI model are grayed out until the required models are
+installed. **Set up** below Subject focus or Closed eyes opens
+**Preferences > General > AI models**. Subject focus needs **Faces** or
+**Select Subject**. Closed eyes needs both **Faces** and **Eye state**.
+After you install the models and close Preferences, your saved options are
+available again.
+
 **Run Auto Cull** always checks for blurry photos and look-alikes.
 Choose **Quick cull** to use **Whole photo** sharpness, **Accurate** look-alike
 matching and **Closed eyes** off for one run. It uses the current photo scope

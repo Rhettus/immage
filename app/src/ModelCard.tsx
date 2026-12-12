@@ -96,7 +96,11 @@ export function EyesModel() {
   const [error, setError] = useState("");
   const refresh = useCallback(() => commands.eyesModelStatus().then((r) => { setDetector(r.detector); setStatus({ installed: r.installed, bytes: r.bytes, download_bytes: 0 }); }).catch((e) => setError(String(e))), []);
   useEffect(() => { void refresh(); }, [refresh]);
-  const done = () => { setPhase("idle"); void refresh(); };
+  const done = () => {
+    setPhase("idle");
+    void refresh();
+    window.dispatchEvent(new Event("ai-models-changed"));
+  };
   return <SubjectModelCard kind="eyes" detector={detector} status={status} phase={phase} error={error} license={() => commands.eyesModelLicense()}
     onDownload={() => { setError(""); setPhase("confirm"); }}
     onCancel={() => setPhase("idle")}
@@ -115,9 +119,14 @@ export function SubjectModel() {
     const un = listen<{ id: string; stage: string }>("ai-model", (e) => { if (e.payload.id === SUBJECT_MODEL && e.payload.stage === "ready") void refresh(); });
     return () => { void un.then((f) => f()); };
   }, [refresh]);
+  const done = () => {
+    setPhase("idle");
+    void refresh();
+    window.dispatchEvent(new Event("ai-models-changed"));
+  };
   return <SubjectModelCard status={status} phase={phase} error={error}
     onDownload={() => { setError(""); setPhase("confirm"); }}
     onCancel={() => setPhase("idle")}
-    onConfirm={() => { setPhase("downloading"); setError(""); void commands.aiModelEnsure(SUBJECT_MODEL).catch((e) => setError(String(e))).finally(() => { setPhase("idle"); void refresh(); }); }}
-    onRemove={() => { setPhase("removing"); setError(""); void commands.aiModelRemove(SUBJECT_MODEL).catch((e) => setError(String(e))).finally(() => { setPhase("idle"); void refresh(); }); }} />;
+    onConfirm={() => { setPhase("downloading"); setError(""); void commands.aiModelEnsure(SUBJECT_MODEL).catch((e) => setError(String(e))).finally(done); }}
+    onRemove={() => { setPhase("removing"); setError(""); void commands.aiModelRemove(SUBJECT_MODEL).catch((e) => setError(String(e))).finally(done); }} />;
 }

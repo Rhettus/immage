@@ -78,7 +78,8 @@ Improvements
   **Landscape** for detection settings suited to the shoot. Immage remembers
   your adjustments for each type, and Reset restores the selected type's defaults.
   General starts with **Check likely blur**, which checks subject focus when
-  the whole photo looks blurry.
+  the whole photo looks blurry. Options that need a model are grayed out
+  until it is installed. **Set up** opens the model settings.
 - **Quick cull:** Run a whole-photo sharpness check with Accurate look-alike
   matching and Closed eyes off, using the current scope and sliders.
 - **Auto Cull:** Reuses matching cached previews when a photo needs additional

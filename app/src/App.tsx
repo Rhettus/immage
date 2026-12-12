@@ -8679,6 +8679,23 @@ export default function App() {
   };
   const refreshCullScopeRef = useRef(refreshCullScope);
   refreshCullScopeRef.current = refreshCullScope;
+  const [cullModels, setCullModels] = useState<{ subject: boolean; eyes: boolean } | null>(null);
+  useEffect(() => {
+    if (!cullingExpanded || prefsOpen) return;
+    let request = 0;
+    const refresh = () => {
+      const id = ++request;
+      void Promise.all([
+        commands.aiModelStatus("mask-subject-birefnet-lite").then((m) => m.installed, () => false),
+        commands.eyesModelStatus().catch(() => null),
+      ]).then(([subject, eyes]) => {
+        if (id === request) setCullModels({ subject: subject || !!eyes?.detector, eyes: !!(eyes?.detector && eyes.installed) });
+      });
+    };
+    window.addEventListener("ai-models-changed", refresh);
+    refresh();
+    return () => { request++; window.removeEventListener("ai-models-changed", refresh); };
+  }, [cullingExpanded, prefsOpen]);
   // how many of the scope's photos still need their own CLIP embedding (the time estimate of Very accurate)
   const [cullMissing, setCullMissing] = useState<number | null>(null);
   useEffect(() => {
@@ -9005,6 +9022,8 @@ export default function App() {
           ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); },
           watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
+          subjectReady: cullModels?.subject ?? null, eyesReady: cullModels?.eyes ?? null,
+          onSetUpModels: () => { setPrefsCard("ai-models"); setPrefsOpen("general"); },
           onRun: (st, keep) => { void runCullFor(st, keep); },
         }} />
       {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={(alt) => toggleLibraryPanel("cullCard", alt)} onChanges={applyCullChanges}

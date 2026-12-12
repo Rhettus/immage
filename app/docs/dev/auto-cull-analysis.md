@@ -10,6 +10,11 @@ for one photo is `gather` in [cull_cmds.rs](../../src-tauri/src/cull_cmds.rs).
 
 The [model decision tree](diagrams/auto-cull.svg) ([editable Excalidraw scene](diagrams/auto-cull.excalidraw))
 shows which settings ask for each model and what happens when it is unavailable.
+The setup panel checks model availability when it opens, when Preferences
+closes, and when a model operation from Preferences completes. While a model-dependent choice is unavailable, the panel shows Whole
+photo or Off and disables the corresponding options while retaining the
+saved choice. The run still checks availability to handle changes after
+setup.
 Both run actions use the same plan entry point. `quickRunSettings` applies
 Layout, Whole photo and Closed eyes off only to the settings sent for that run.
 

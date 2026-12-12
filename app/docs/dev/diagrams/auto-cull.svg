@@ -36,7 +36,7 @@
 <text x="730.0" y="153.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Selected photos or folder scope</text>
 <rect x="980" y="90" width="410" height="104" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
 <text x="1185.0" y="107.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Defaults after Reset · saved per shoot type</text>
-<text x="1185.0" y="124.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">General: rejected photos / eyes off</text>
+<text x="1185.0" y="124.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">General: Check likely blur / eyes off</text>
 <text x="1185.0" y="142.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Portrait: every photo / eyes on</text>
 <text x="1185.0" y="159.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Wildlife: every photo / eyes off (hidden)</text>
 <text x="1185.0" y="177.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Landscape: whole photo / eyes off (hidden)</text>
@@ -51,7 +51,7 @@
 <text x="730.0" y="471.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Check every photo → all uncached subjects</text>
 <rect x="980" y="408" width="410" height="74" rx="10" fill="#c3fae8" stroke="#0c8599" stroke-width="2"/>
 <text x="1185.0" y="436.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Needs Faces or Select Subject installed</text>
-<text x="1185.0" y="453.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">With neither, use Whole photo for the run</text>
+<text x="1185.0" y="453.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Otherwise disable options and use Whole photo</text>
 <rect x="70" y="407" width="320" height="78" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
 <text x="230.0" y="437.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Try YuNet (Faces) if available</text>
 <text x="230.0" y="454.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Use faces with readable detail</text>
@@ -74,7 +74,7 @@
 <text x="730.0" y="1025.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Propose keeps, rejects and highlights</text>
 <rect x="520" y="1100" width="420" height="72" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
 <text x="730.0" y="1127.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Closed eyes on and both models installed?</text>
-<text x="730.0" y="1144.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Needs Faces (YuNet) and Closed Eyes (OCEC)</text>
+<text x="730.0" y="1144.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Needs Faces (YuNet) and Eye state (OCEC)</text>
 <rect x="980" y="1100" width="410" height="72" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
 <text x="1185.0" y="1127.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run YuNet on proposed keepers</text>
 <text x="1185.0" y="1144.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Is there an eligible main face?</text>

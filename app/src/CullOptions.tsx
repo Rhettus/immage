@@ -110,35 +110,53 @@ export const Highlights = ({ idp, v, set }: OptionsProps) =>
           shown={formatNumber(v.highlightPercent / 100, { style: "percent" })} help={t("cull.dialog.highlightsHelp")}
           onChange={(n) => set({ highlightPercent: n })} onReset={() => set({ highlightPercent: GENRE_DEFAULTS[genreOf(v)].highlightPercent })} />;
 
-export function BlurOptions({ idp, v, set }: OptionsProps) {
+type ModelOptionProps = OptionsProps & {
+  ready: boolean | null;
+  onSetUp?: () => void;
+};
+
+function ModelSetup({ id, message, onSetUp }: { id: string; message: string; onSetUp?: () => void }) {
+  return <p id={id} className="cull-note cull-tier-need">
+    <span>{message}</span>
+    {onSetUp && <button type="button" className="btn small cull-radio-setup" onClick={onSetUp}>{t("cull.tier.setUp")}</button>}
+  </p>;
+}
+
+export function BlurOptions({ idp, v, set, ready, onSetUp }: ModelOptionProps) {
   const genre = genreOf(v);
   const vis = genreVisibility(genre);
+  const subject = ready ? v.subjectFocus : "off";
+  const needId = `${idp}-subject-need`;
   return <div className="cull-options">
     <StepSlider id={`${idp}-blur`} label={t("cull.options.strictness")} prefix="cull.blur" names={BLUR_NAMES}
                 step={stepIndex(v.blurStep)} onChange={(i) => set({ blurStep: stepValue(i) })}
                 onReset={() => set({ blurStep: GENRE_DEFAULTS[genre].blurStep })} />
     {vis.subjectFocus && <div className="cull-field">
-      <Labeled help={<CullHelp id={`${idp}-subject-hint`} label={t("cull.dialog.subject")}>{t(`cull.subject.${v.subjectFocus}Hint`)}</CullHelp>}>
+      <Labeled help={<CullHelp id={`${idp}-subject-hint`} label={t("cull.dialog.subject")}>{t(`cull.subject.${subject}Hint`)}</CullHelp>}>
         <label htmlFor={`${idp}-subject`} className="cull-label">{t("cull.dialog.subject")}</label></Labeled>
-      <select id={`${idp}-subject`} value={v.subjectFocus}
+      <select id={`${idp}-subject`} value={subject} aria-describedby={ready === false ? needId : undefined}
               onChange={(e) => set({ subjectFocus: e.target.value as CullDefaults["subjectFocus"] })}>
-        {SUBJECT_FOCUS.map((k) => <option key={k} value={k}>{t(`cull.subject.${k}`)}</option>)}
+        {SUBJECT_FOCUS.map((k) => <option key={k} value={k} disabled={!ready && k !== "off"}>{t(`cull.subject.${k}`)}</option>)}
       </select>
+      {ready === false && <ModelSetup id={needId} message={t("cull.subject.needModel")} onSetUp={onSetUp} />}
     </div>}
   </div>;
 }
 
-export function EyesOptions({ idp, v, set }: OptionsProps) {
+export function EyesOptions({ idp, v, set, ready, onSetUp }: ModelOptionProps) {
+  const needId = `${idp}-eyes-need`;
   return <div className="cull-options">
     <div className="cull-field">
       <Labeled help={<CullHelp id={`${idp}-eyes-hint`} label={t("cull.dialog.eyes")}>{t("cull.eyes.hint")}</CullHelp>}>
         <label htmlFor={`${idp}-eyes`} className="cull-label">{t("cull.dialog.eyes")}</label></Labeled>
-      <select id={`${idp}-eyes`} value={!v.rejectClosedEyes ? "off" : v.eyesDown ? "down" : "on"}
+      <select id={`${idp}-eyes`} value={!ready || !v.rejectClosedEyes ? "off" : v.eyesDown ? "down" : "on"}
+              aria-describedby={ready === false ? needId : undefined}
               onChange={(e) => set({ rejectClosedEyes: e.target.value !== "off", eyesDown: e.target.value === "down" })}>
         <option value="off">{t("cull.eyes.off")}</option>
-        <option value="on">{t("cull.eyes.on")}</option>
-        <option value="down">{t("cull.eyes.down")}</option>
+        <option value="on" disabled={!ready}>{t("cull.eyes.on")}</option>
+        <option value="down" disabled={!ready}>{t("cull.eyes.down")}</option>
       </select>
+      {ready === false && <ModelSetup id={needId} message={t("cull.eyes.needModel")} onSetUp={onSetUp} />}
     </div>
   </div>;
 }
@@ -167,9 +185,7 @@ export function DuplicateOptions(p: OptionsProps & {
                          onClick={() => { if (!blocked) set({ similarityMode: k }); }}>{t(`cull.tier.${k}`)}</button>;
         })}
       </div>
-      {!clipReady && <p id={`${idp}-tier-need`} className="cull-note cull-tier-need">
-        <span>{t("cull.tier.needModel")}</span>
-        <button type="button" className="btn small cull-radio-setup" onClick={onSetUpClip}>{t("cull.tier.setUp")}</button></p>}
+      {!clipReady && <ModelSetup id={`${idp}-tier-need`} message={t("cull.tier.needModel")} onSetUp={onSetUpClip} />}
     </div>
     <div className="cull-field">
       <Labeled help={<CullHelp id={`${idp}-ratio-hint`} label={t("cull.dialog.ratio")}>{t(`cull.ratio.${v.duplicateRatio}Hint`)}</CullHelp>}>

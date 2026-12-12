@@ -42,7 +42,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Find panel and filters | Organism | FindPanel.tsx, FindFilters.tsx, FindEditors.tsx, SavedFilterMenus.tsx | 2184-2357 | Seen |
 | App shell (titlebar, 3 panels, rail) | Organism | App.tsx, boot.tsx | 60-105, 1226-1243 | Seen |
 | Bottom toolbar | Organism | App.tsx, PhotoMarkControls.tsx, LibraryLayoutToggle.tsx | 753-805, 1715-1734 | Seen |
-| Culling drawer | Organism | CullingPanel.tsx, CullOptions.tsx | Culling | Run Auto Cull and Quick cull, shoot type and setup controls |
+| Culling drawer | Organism | CullingPanel.tsx, CullOptions.tsx | Culling | Run Auto Cull and Quick cull, shoot type, and model setup for unavailable options |
 | Filmstrip / grid / floating drawer | Organism | Filmstrip.tsx, GridCulling.tsx | 590, 1398-1470 | Seen (filmstrip and grid culling) |
 | Dialog (modal) | Organism | RenameDialog, ResetPhotosDialog, MoveDialog, FolderMoveDialog, CaptureTimeDialog, BackupDialog, AgxPresetDialog, HdrDialog, PanoDialog, DenoiseDialog, ModuleOrderDialog, SupportBundleDialog, CopySettings, PerformanceTuner, App.tsx:9058-9110 | 1009-1065 | Seen |
 | Export dialog | Organism | ExportDialog.tsx, ExportFrame.tsx, ExportFilenamePattern.tsx | 2563-2692 | Seen |

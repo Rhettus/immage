@@ -96,7 +96,11 @@ export function AiModelsPrefs() {
   };
   const guard = useCallback(async (job: () => Promise<void>) => {
     setBusy(true); setError("");
-    try { await job(); } catch (e) { setError(String(e)); } finally { setBusy(false); void refresh(); }
+    try { await job(); } catch (e) { setError(String(e)); } finally {
+      setBusy(false);
+      void refresh();
+      window.dispatchEvent(new Event("ai-models-changed"));
+    }
   }, [refresh]);
 
   const onAction = (id: PackId, action: ActionId) => {

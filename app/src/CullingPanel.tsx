@@ -23,6 +23,7 @@ export type AutoCullHooks = {
   refresh: () => void;                       // read them again (the panel opened, the selection changed)
   watch: string;                             // changes when the photos a run would look at may have
   clipReady: boolean; clipMissing: number | null; onSetUpClip: () => void;
+  subjectReady: boolean | null; eyesReady: boolean | null; onSetUpModels: () => void;
   onRun: (settings: CullSettings, keepMine: boolean) => void;
 };
 
@@ -208,7 +209,7 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     </div>
     <section data-cull-section="blur" className="cull-section">
       <h3 className="cull-section-head">{t("app.culling.blur")}</h3>
-      <BlurOptions {...common("blur")} />
+      <BlurOptions {...common("blur")} ready={autoCull?.subjectReady ?? null} onSetUp={autoCull?.onSetUpModels} />
     </section>
     <section data-cull-section="duplicates" className="cull-section">
       <h3 className="cull-section-head">{t("app.culling.duplicates")}</h3>
@@ -217,7 +218,7 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     </section>
     {vis.closedEyes && <section data-cull-section="eyes" className="cull-section">
       <h3 className="cull-section-head">{t("app.culling.eyes")}</h3>
-      <EyesOptions {...common("eyes")} />
+      <EyesOptions {...common("eyes")} ready={autoCull?.eyesReady ?? null} onSetUp={autoCull?.onSetUpModels} />
     </section>}
     <div className="cull-highlights"><Highlights {...common("blur")} idp="cull" /></div>
     {carry && <p className="cull-note cull-carry">{t("cull.summary.editsValue")}</p>}
