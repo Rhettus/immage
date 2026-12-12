@@ -28,13 +28,13 @@ test("chooser spec uses the same anatomy for RAW and TIFF", () => {
   assert.equal(spec.title, "Edit in PhotoCraft");
   assert.equal(spec.verb, "Edit");
   assert.equal(spec.lead.before + spec.lead.file + spec.lead.after, "How do you want to open Sample.DNG?");
-  assert.deepEqual(spec.chips, ["RAW"]);
+  assert.deepEqual(spec.chips.map(chip => chip.label), ["1 photo", "1 RAW"]);
   assert.deepEqual(spec.banners, []);
   assert.deepEqual(spec.modes.map(({ label }) => label), ["Open as Layers with Immage Adjustments"]);
   assert.equal(spec.defaultMode, "copy-with-adjustments");
 
   const tiffSpec = plan(tiff).spec;
-  assert.deepEqual(tiffSpec.chips, ["TIFF"]);
+  assert.deepEqual(tiffSpec.chips.map(chip => chip.label), ["1 photo", "1 TIFF"]);
   assert.deepEqual(tiffSpec.modes.map(({ value }) => value), ["copy-with-adjustments", "copy", "original"]);
   assert.match(tiffSpec.modes[1].description, /Sample-Edit\.TIFF/);
   assert.deepEqual(tiffSpec.banners, []);
@@ -46,7 +46,9 @@ test("an applicable default launches, while Option opens the chooser with that m
   assert.deepEqual(plan(raw, "copy-with-adjustments"), { launch: "copy-with-adjustments" });
   for (const mode of ["copy-with-adjustments", "copy", "original"]) {
     assert.deepEqual(plan(tiff, mode), { launch: mode });
-    assert.equal(plan(tiff, mode, true).spec.defaultMode, mode);
+    const { spec } = plan(tiff, mode, true);
+    assert.equal(spec.defaultMode, mode);
+    assert.match(spec.banners[0].text, /Opened with ⌥ Option/);
   }
   assert.equal(plan(raw, "copy-with-adjustments", true).spec.defaultMode, "copy-with-adjustments");
   assert.ok(plan(tiff, "unknown").spec, "an unrecognized setting asks");
@@ -57,8 +59,8 @@ test("an incompatible default opens a chooser with a reason and never starts a h
     for (const [mode, label] of [["original", "Edit Original"], ["copy", "Edit a Copy"]]) {
       const { spec, launch } = plan(raw, mode, option);
       assert.equal(launch, undefined);
-      assert.ok(spec.banners[0].includes(`Your default, ${label}, can’t run on this photo.`));
-      assert.match(spec.banners[0], /requires a TIFF/);
+      assert.equal(spec.banners[0].title, `Your default, ${label}, can’t run on this selection.`);
+      assert.match(spec.banners[0].text, /requires a TIFF/);
       assert.equal(spec.defaultMode, "copy-with-adjustments");
       assert.equal(spec.modes.length, 1);
     }
@@ -66,7 +68,8 @@ test("an incompatible default opens a chooser with a reason and never starts a h
   const readOnly = { ...tiff, photo: { ...tiff.photo, writable: false } };
   const { spec, launch } = plan(readOnly, "original");
   assert.equal(launch, undefined);
-  assert.match(spec.banners[0], /Edit Original.*read-only/);
+  assert.match(spec.banners[0].title, /Edit Original/);
+  assert.match(spec.banners[0].text, /read-only/);
   assert.match(spec.modes[2].reason, /read-only/);
   assert.deepEqual(plan(readOnly, "copy"), { launch: "copy" });
 });
@@ -83,7 +86,12 @@ test("shared and unknown-sharing TIFFs disable Original and block its saved defa
       assert.equal(launch, undefined);
       assert.equal(spec.defaultMode, "copy-with-adjustments");
       assert.equal(spec.modes.find(mode => mode.value === "original").reason, reason);
-      assert.deepEqual(spec.banners, saved ? [`Your default, Edit Original, can’t run on this photo. ${reason}`] : []);
+      assert.deepEqual(spec.chips.at(-1), { label: "shared original ×1", warning: true });
+      if (saved) {
+        assert.equal(spec.banners[0].title, "Your default, Edit Original, can’t run on this selection.");
+        assert.ok(spec.banners[0].text.startsWith(reason));
+        assert.match(spec.banners[0].text, /Nothing has started\. Choose another option/);
+      } else assert.deepEqual(spec.banners, []);
     }
     for (const mode of ["copy-with-adjustments", "copy"]) {
       assert.deepEqual(plan(photo, mode), { launch: mode });
@@ -91,10 +99,25 @@ test("shared and unknown-sharing TIFFs disable Original and block its saved defa
   }
 });
 
-test("a sharing refusal names the TIFF and offers a copy option", () => {
-  const message = photoCraftErrorText({ kind: "shared", file: "Sample.TIFF" });
-  assert.match(message, /PhotoCraft didn’t open Sample\.TIFF/);
-  assert.match(message, /Choose a copy option/);
+test("launch refusal opens the chooser with a focused copy default and an inline alert", () => {
+  for (const otherVersions of [1, null, 0]) {
+    const photo = { ...tiff, photo: { ...tiff.photo, otherVersions } };
+    const { spec, launch } = planPhotoCraftEdit(photo, "PhotoCraft", "original", false, {
+      volume: "Studio_SSD", refusal: true,
+    });
+    assert.equal(launch, undefined);
+    assert.equal(spec.defaultMode, "copy-with-adjustments");
+    assert.ok(spec.modes[2].reason);
+    assert.deepEqual(spec.chips.map(chip => chip.label), ["1 photo", "1 TIFF", "Studio_SSD", "shared original ×1"]);
+    assert.deepEqual(spec.banners, [{
+      kind: "refusal",
+      title: "Changed since you opened this.",
+      text: otherVersions
+        ? "Sample.TIFF now shares its file with another version, so Edit Original is no longer available. Nothing was started. Choose another option."
+        : "Immage couldn’t check whether other versions use Sample.TIFF. Nothing was started. Choose another option.",
+    }]);
+  }
+  assert.match(photoCraftErrorText({ kind: "shared", file: "Sample.TIFF" }), /Sample\.TIFF.*Choose another option/);
 });
 
 test("rendered TIFF waits for an explicit Open, even with auto-open enabled", () => {

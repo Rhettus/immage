@@ -49,9 +49,9 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Update banner | Organism | UpdateBanner.tsx | 1078-1100 | Inferred |
 | Tour | Organism | Tour.tsx | 1817-1868 | Seen |
 | Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Seen |
-| Warning banner | Atom | EditInChoiceDialog.tsx | styles.css, .edit-in-warning | Unavailable PhotoCraft defaults and read-only TIFFs |
-| Radio card | Molecule | EditInChoiceDialog.tsx | styles.css, .edit-in-option | PhotoCraft shows disabled reasons inline, including known and unknown TIFF sharing. |
-| Edit In chooser | Organism | EditInChoiceDialog.tsx, editInChoice.ts | design-system/prototypes/edit-in-dialog.html | Single RAW and TIFF in PhotoCraft. Other integrations in the prototype are proposed. |
+| Warning banner | Atom | EditInChoiceDialog.tsx | styles.css, .edit-in-warning | Unavailable defaults and launch refusals have a bold heading. A refusal is announced in the chooser. |
+| Radio card | Molecule | EditInChoiceDialog.tsx | styles.css, .edit-in-option | Disabled titles fade while inline reasons stay readable. Arrows, Home, and End move between enabled options. |
+| Edit In chooser | Organism | EditInChoiceDialog.tsx, editInChoice.ts | design-system/prototypes/edit-in-dialog.html | Single RAW and TIFF in PhotoCraft. A sharing refusal leaves a copy option focused. Other integrations in the prototype are proposed. |
 | PhotoCraft preset card | Molecule | PluginPrefs.tsx, PrefsUI.tsx | design-system/prototypes/edit-in-settings.html | Raster Editor and Default action. The live preview is a prototype. |
 
 ## Audit coverage

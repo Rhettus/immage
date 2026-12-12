@@ -45,6 +45,7 @@ and Linux. **All builds are alpha; bugs are expected.**
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
   Choose how to open a single RAW or TIFF in PhotoCraft, or set a default action.
   Edit a TIFF in place when Immage can confirm it is writable and unshared.
+  If sharing changes before launch, choose a copy or cancel in the chooser.
 - **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
   copy-and-paste settings across many photos.
 - **Make it yours** with eight themes, four languages (English, French,

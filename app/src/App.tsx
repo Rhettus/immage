@@ -174,7 +174,7 @@ import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } 
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
-import { photoCraftChoiceKind, planPhotoCraftEdit, type ChooserSpec } from "./editInChoice";
+import { photoCraftChoiceKind, planPhotoCraftEdit, type ChoicePhoto, type ChooserSpec } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
@@ -5161,9 +5161,10 @@ export default function App() {
   waitingRef.current = waiting;
   const [photoCraftBusy, setPhotoCraftBusy] = useState<{ choice: PhotoCraftEdit | null; file: string } | null>(null);
   const photoCraftPreflighting = useRef(false);
+  type PhotoCraftChoiceContext = { selection: ChoicePhoto; focusId: number; volume?: string };
   const [photoCraftChoice, setPhotoCraftChoice] = useState<{
-    action: EditInAction; spec: ChooserSpec; target: ImageEntry; focusId: number;
-  } | null>(null);
+    action: EditInAction; spec: ChooserSpec; target: ImageEntry;
+  } & PhotoCraftChoiceContext | null>(null);
   const closePhotoCraftChoice = (focusId: number) => {
     setPhotoCraftChoice(null);
     requestAnimationFrame(() => {
@@ -5184,15 +5185,23 @@ export default function App() {
     if (photoCraftBusy || photoCraftChoice || photoCraftPreflighting.current) return;
     const [target] = targets;
     let choice: PhotoCraftEdit;
+    let context: PhotoCraftChoiceContext;
+    const preparing = t("dialogs.common.preparing");
     photoCraftPreflighting.current = true;
+    setStatus(preparing);
     try {
-      const plan = planPhotoCraftEdit(
-        kind === "TIFF" ? { kind, photo: await commands.pluginPhotoCraftPreflight(target.imgid) }
-          : { kind, file: target.filename },
-        action.cfg.name, action.cfg.defaultAction, optionHeld,
-      );
+      const folder = parentDir(target.path);
+      const known = volumesRef.current.get(folder);
+      const [photo, volume] = await Promise.all([
+        kind === "TIFF" ? commands.pluginPhotoCraftPreflight(target.imgid) : null,
+        known?.name || commands.folderVolumes([folder]).then(([volume]) => volume?.name || undefined, () => undefined),
+      ]);
+      const selection: ChoicePhoto = photo ? { kind: "TIFF", photo } : { kind: "RAW", file: target.filename };
+      context = { selection, focusId: focusId ?? target.imgid, volume };
+      const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, { volume });
+      setStatus(current => current === preparing ? "" : current);
       if ("spec" in plan) {
-        setPhotoCraftChoice({ action, spec: plan.spec, target, focusId: focusId ?? target.imgid });
+        setPhotoCraftChoice({ action, spec: plan.spec, target, ...context });
         return;
       }
       choice = plan.launch;
@@ -5202,10 +5211,12 @@ export default function App() {
     } finally {
       photoCraftPreflighting.current = false;
     }
-    return editIn(action, targets, choice);
+    return editIn(action, targets, choice, context);
   };
   const [heliconBusy, setHeliconBusy] = useState(false);
-  const editIn = async ({ cfg, mode }: EditInAction, targets: ImageEntry[], choice: PhotoCraftEdit | null = null) => {
+  const editIn = async (action: EditInAction, targets: ImageEntry[], choice: PhotoCraftEdit | null = null,
+    context?: PhotoCraftChoiceContext) => {
+    const { cfg, mode } = action;
     const kind = kindOf(cfg.kind);
     if (!kind) return;
     const settleSelectedEdit = async () => {
@@ -5225,11 +5236,16 @@ export default function App() {
             try {
               return await commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid), choice);
             } catch (error) {
+              if (choice === "original" && context?.selection.kind === "TIFF" &&
+                  error && typeof error === "object" && "kind" in error && error.kind === "shared") {
+                return { sharingRefused: true } as const;
+              }
               throw photoCraftErrorText(error);
             }
           };
-          const summarize = (result: string) => summarizePhotoCraft(result, cfg.name, choice, generatedAction);
-          const path = choice === "copy" || choice === "original"
+          const summarize = (result: Awaited<ReturnType<typeof run>>) =>
+            typeof result === "string" ? summarizePhotoCraft(result, cfg.name, choice, generatedAction) : null;
+          const result = choice === "copy" || choice === "original"
             ? await runInBackground(t(choice === "copy" ? "app.status.pluginCopying" : "app.status.pluginOpening",
               { name: cfg.name, file }), () => run(nextJobId()), summarize, cfg.name)
             : await runRenderedEditIn(t("app.status.pluginRendering", { name: cfg.name }), targets.length,
@@ -5237,6 +5253,20 @@ export default function App() {
                 await settleSelectedEdit();
                 return run(job);
               }, summarize, cfg.name);
+          if (result && typeof result !== "string" && context?.selection.kind === "TIFF") {
+            const [target] = targets;
+            const previous = context.selection.photo;
+            const photo = await commands.pluginPhotoCraftPreflight(target.imgid)
+              .catch(() => ({ ...previous, otherVersions: null }));
+            const selection = { kind: "TIFF", photo } as const;
+            const plan = planPhotoCraftEdit(selection, cfg.name, undefined, false, { volume: context.volume, refusal: true });
+            if ("spec" in plan) {
+              setPhotoCraftChoice({ ...context, selection, action, target, spec: plan.spec });
+              return;
+            }
+          }
+          if (choice === "original" && photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
+          const path = typeof result === "string" ? result : null;
           const folder = folderRef.current;
           if (choice !== "original" && path && /\.tiff?$/i.test(path) && folder && !immichRef.current &&
               (parentDir(path) === folder || (includeSubRef.current && within(path, folder)))) {
@@ -10160,11 +10190,11 @@ export default function App() {
     {orderOpen && current && session.current && <ModuleOrderDialog session={session.current}
       onBeforeApply={() => record([`order:${performance.now()}`], t("dialogs.moduleOrder.title"))}
       onClose={() => setOrderOpen(false)} />}
-    {photoCraftChoice && <EditInChoiceDialog spec={photoCraftChoice.spec}
+    {photoCraftChoice && <EditInChoiceDialog spec={photoCraftChoice.spec} busy={!!photoCraftBusy}
       onClose={() => closePhotoCraftChoice(photoCraftChoice.focusId)}
       onEdit={(choice) => {
-        closePhotoCraftChoice(photoCraftChoice.focusId);
-        void editIn(photoCraftChoice.action, [photoCraftChoice.target], choice);
+        if (choice !== "original") closePhotoCraftChoice(photoCraftChoice.focusId);
+        void editIn(photoCraftChoice.action, [photoCraftChoice.target], choice, photoCraftChoice);
       }} />}
     {renameGroups && <RenameDialog groups={renameGroups} onApply={applyRename} onClose={() => setRenameGroups(null)} />}
     {captureDialog && <CaptureTimeDialog {...captureDialog} onApply={applyCaptureTimes} onClose={() => setCaptureDialog(null)} />}

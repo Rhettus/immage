@@ -24,7 +24,7 @@ async function openChoice(t, name) {
   await until(() => exists(t, dialog), "PhotoCraft choice dialog");
 }
 
-const checked = (t) => t.driver.observe(s => document.querySelector(`${s} input:checked`)?.value, dialog);
+const checked = (t) => t.driver.observe(s => document.querySelector(`${s} [aria-checked="true"]`)?.dataset.value, dialog);
 
 export async function editInChoice(t) {
   const first = "layered.tif";
@@ -32,7 +32,7 @@ export async function editInChoice(t) {
   const outputs = () => readdir(t.fixtureDir);
   await openChoice(t, first);
   assert.equal(await checked(t), "copy-with-adjustments");
-  assert.equal(await t.driver.observe(() => document.activeElement?.value), "copy-with-adjustments");
+  assert.equal(await t.driver.observe(() => document.activeElement?.dataset.value), "copy-with-adjustments");
   assert.ok(await t.driver.observe(s => {
     const group = document.querySelector(`${s} [role="radiogroup"]`);
     return document.getElementById(group.getAttribute("aria-labelledby"))?.textContent.includes("layered.tif");
@@ -40,7 +40,7 @@ export async function editInChoice(t) {
   const before = await outputs();
   await t.driver.keys("\uE015");
   assert.equal(await checked(t), "copy");
-  assert.ok(await t.driver.observe(() => getComputedStyle(document.activeElement.closest("label")).outlineWidth === "2px"));
+  assert.ok(await t.driver.observe(() => getComputedStyle(document.activeElement).outlineWidth === "2px"));
   await t.driver.keys("\uE00C");
   await until(async () => !await exists(t, dialog), "Escape closes the choice");
   await until(() => t.driver.observe(s => document.activeElement.matches(s), thumb(first)), "focus returns to source");
@@ -49,7 +49,7 @@ export async function editInChoice(t) {
 
   await openChoice(t, "read-only.TIFF");
   assert.equal(await checked(t), "copy-with-adjustments");
-  assert.ok(await exists(t, `${dialog} input[value="original"]:disabled`));
+  assert.ok(await exists(t, `${dialog} [data-value="original"][aria-disabled="true"]`));
   await t.driver.keys("\uE015", "\uE015");
   assert.equal(await checked(t), "copy-with-adjustments", "arrow skips disabled Original");
   await t.driver.keys("\uE004", "\uE007");

@@ -1,81 +1,119 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PhotoCraftEdit } from "./commands";
 import type { ChooserSpec } from "./editInChoice";
 import { t } from "./i18n";
 
-export function EditInChoiceDialog({ spec, onEdit, onClose }: {
+export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
   spec: ChooserSpec;
+  busy: boolean;
   onEdit: (choice: PhotoCraftEdit) => void;
   onClose: () => void;
 }) {
-  const [checked, setChecked] = useState(spec.defaultMode);
+  const [selected, setSelected] = useState(spec.defaultMode);
+  const dialog = useRef<HTMLDivElement>(null);
   const radioGroup = useRef<HTMLDivElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
-  const dismissed = useRef(false);
-  const selectedRadio = () => radioGroup.current?.querySelector<HTMLInputElement>("input:checked");
-  useEffect(() => {
-    radioGroup.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
+  const selectedRadio = () => radioGroup.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+  const { title, verb, lead, chips, banners, modes } = spec;
+  const checked = modes.some(mode => mode.value === selected && !mode.reason) ? selected : spec.defaultMode;
+
+  useLayoutEffect(() => {
+    setSelected(spec.defaultMode);
+    selectedRadio()?.focus();
+  }, [spec]);
+  useLayoutEffect(() => {
+    const keepFocus = (e: FocusEvent) => {
+      if (e.target instanceof Node && dialog.current && !dialog.current.contains(e.target)) {
+        selectedRadio()?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("focusin", keepFocus);
+    return () => document.removeEventListener("focusin", keepFocus);
   }, []);
 
-  const dismiss = (choice?: PhotoCraftEdit) => {
-    if (dismissed.current) return;
-    dismissed.current = true;
-    if (choice) onEdit(choice);
-    else onClose();
+  const handleKeys = (e: KeyboardEvent) => {
+    e.stopPropagation();
+    if (busy) {
+      e.preventDefault();
+    } else if (e.code === "Escape") {
+      e.preventDefault();
+      onClose();
+    } else if ((e.code === "Enter" || e.code === "NumpadEnter") && !(e.target as HTMLElement).closest(".btn")) {
+      e.preventDefault();
+      if (!e.repeat) onEdit(checked);
+    } else if (e.code === "Tab") {
+      const stops = [selectedRadio(), cancelButton.current, editButton.current];
+      const at = stops.findIndex(stop => stop === document.activeElement);
+      const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
+      e.preventDefault();
+      stops[next]?.focus();
+    }
   };
-  const { title, verb, lead, chips, banners, modes } = spec;
+
   return (
-    <div className="modal-backdrop" onPointerDown={(e) => {
-      if (e.target === e.currentTarget) dismiss();
-    }} onKeyDown={(e) => {
-      e.stopPropagation();
-      if (e.key === "Escape") {
-        e.preventDefault();
-        dismiss();
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        if (e.target === cancelButton.current) dismiss();
-        else dismiss(checked);
-      } else if (e.key === "Tab") {
-        const stops = [selectedRadio(), cancelButton.current, editButton.current];
-        const at = stops.findIndex((stop) => stop === document.activeElement);
-        const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
-        e.preventDefault();
-        stops[next]?.focus();
-      }
-    }}>
-      <div className="modal edit-in-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-in-title"
-        aria-describedby={["edit-in-lead", "edit-in-chips", ...banners.map((_, i) => `edit-in-banner-${i}`)].join(" ")}>
+    <div className="modal-backdrop edit-in-backdrop" onMouseDown={e => {
+      if (!busy && e.target === e.currentTarget) onClose();
+    }} onKeyDown={handleKeys}>
+      <div ref={dialog} className="modal edit-in-dialog" role="dialog" aria-modal="true" aria-busy={busy || undefined}
+        aria-labelledby="edit-in-title" aria-describedby="edit-in-lead edit-in-banners">
         <div className="modal-head"><h2 id="edit-in-title">{title}</h2></div>
         <div className="modal-body">
-          <p id="edit-in-lead" className="edit-in-lead">{lead.before}<bdi><strong>{lead.file}</strong></bdi>{lead.after}</p>
-          <div className="edit-in-chips" id="edit-in-chips">
-            {chips.map((chip) => <span key={chip}>{chip}</span>)}
+          <p id="edit-in-lead" className="edit-in-lead">{lead.before}<b><bdi>{lead.file}</bdi></b>{lead.after}</p>
+          <div className="edit-in-chips">
+            {chips.map(({ label, warning }, i) => (
+              <span className={warning ? "edit-in-chip warning" : "edit-in-chip"} key={i}>{label}</span>
+            ))}
           </div>
-          {banners.map((banner, i) => <p className="edit-in-warning" id={`edit-in-banner-${i}`} key={banner}>{banner}</p>)}
-          <div className="edit-in-options" ref={radioGroup} role="radiogroup" aria-labelledby="edit-in-lead">
+          <div id="edit-in-banners">
+            {banners.map(({ title, text, kind }) => (
+              <div className={kind === "info" ? "edit-in-warning info" : "edit-in-warning"}
+                key={text} role={kind === "refusal" ? "alert" : undefined}>
+                {title && <><b>{title}</b>{" "}</>}{text}
+              </div>
+            ))}
+          </div>
+          <div ref={radioGroup} role="radiogroup" aria-labelledby="edit-in-lead">
             {modes.map(({ value, label, description, reason }) => {
               const id = `edit-in-${value}`;
+              const on = checked === value;
               return (
-                <label className="edit-in-option" key={value}>
-                  <input type="radio" name="edit-in-mode" value={value} checked={checked === value}
-                    disabled={!!reason} onChange={() => setChecked(value)}
-                    aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} />
-                  <span>
-                    <strong id={`${id}-label`}>{label}</strong>
-                    <span id={`${id}-description`}>{description}{reason && <span>{reason}</span>}</span>
+                <div className="edit-in-option" key={value} role="radio" data-value={value}
+                  tabIndex={on ? 0 : -1} aria-checked={on} aria-disabled={reason ? true : undefined}
+                  aria-labelledby={`${id}-label`} aria-describedby={`${id}-description${reason ? ` ${id}-reason` : ""}`}
+                  onClick={() => { if (!busy && !reason) setSelected(value); }}
+                  onKeyDown={e => {
+                    if (busy || reason) return;
+                    const enabled = modes.filter(mode => !mode.reason);
+                    const at = enabled.findIndex(mode => mode.value === value);
+                    const count = enabled.length;
+                    const index = ["ArrowDown", "ArrowRight"].includes(e.code) ? (at + 1) % count
+                      : ["ArrowUp", "ArrowLeft"].includes(e.code) ? (at - 1 + count) % count
+                      : e.code === "Home" ? 0 : e.code === "End" ? count - 1 : e.code === "Space" ? at : -1;
+                    if (index < 0) return;
+                    e.preventDefault();
+                    const next = enabled[index].value;
+                    setSelected(next);
+                    radioGroup.current?.querySelector<HTMLElement>(`[data-value="${next}"]`)?.focus();
+                  }}>
+                  <span className="edit-in-dot" aria-hidden="true" />
+                  <span className="edit-in-option-copy">
+                    <span className="edit-in-label" id={`${id}-label`}>{label}</span>
+                    <span className="edit-in-description" id={`${id}-description`}>{description}</span>
+                    {reason && <span className="edit-in-reason" id={`${id}-reason`}>{reason}</span>}
                   </span>
-                </label>
+                </div>
               );
             })}
           </div>
         </div>
         <div className="modal-foot">
-          <button className="btn" ref={cancelButton} onClick={() => dismiss()}>{t("dialogs.common.cancel")}</button>
-          <button className="btn primary" ref={editButton} onClick={() => dismiss(checked)}>{verb}</button>
+          <button type="button" className="btn" ref={cancelButton} aria-disabled={busy || undefined}
+            onClick={() => { if (!busy) onClose(); }}>{t("dialogs.common.cancel")}</button>
+          <button type="button" className="btn primary" ref={editButton} aria-disabled={busy || undefined}
+            onClick={() => { if (!busy) onEdit(checked); }}>{verb}</button>
         </div>
       </div>
     </div>

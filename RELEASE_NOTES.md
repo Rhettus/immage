@@ -16,8 +16,9 @@ Bug fixes
 
 - **PhotoCraft Edit Original:** Shared TIFFs and TIFFs whose sharing status
   cannot be checked have a disabled Edit Original option with an inline
-  reason. A saved Edit Original default opens the chooser in these cases,
-  and Immage checks again before launching PhotoCraft.
+  reason. A saved Edit Original default opens the chooser with a banner.
+  If sharing blocks the launch, the chooser explains what changed and
+  focuses the first copy option.
 
 ## 0.50.1
 

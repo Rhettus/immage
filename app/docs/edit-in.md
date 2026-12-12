@@ -172,12 +172,15 @@ The **Edit in PhotoCraft** chooser offers three actions for a single local TIFF:
   This option is available only when the TIFF is writable and Immage can
   confirm that no other versions use it. If the option is disabled, its
   description explains why. Immage checks again before opening the TIFF.
-  If the check fails, the status message explains the refusal and you can
-  reopen the chooser to edit a copy.
+  The chooser marks a shared original or an unknown sharing status with a
+  badge. If the launch check refuses **Edit Original**, the chooser shows an
+  alert, disables that option, and focuses **Edit a Copy with Immage
+  Adjustments**. You can choose a copy or cancel.
 
 For a single local RAW, the chooser offers **Open as Layers with Immage
-Adjustments**. Use the arrow keys to choose, Enter to confirm, or Escape to
-cancel.
+Adjustments**. Use the arrow keys to move through enabled choices. Home and
+End jump to the first or last enabled choice. Tab moves between the selected
+choice, **Cancel**, and **Edit**. Press Enter to confirm or Escape to cancel.
 
 Set **Default action** on the PhotoCraft card to run an action immediately
 when it can run on the photo. **Ask every time** opens the chooser with
