@@ -80,10 +80,9 @@ Improvements
 - **Auto Cull learns from your reviews (experimental, off by default):** With
   it on, marking a set reviewed also teaches Auto Cull which frame you prefer,
   as numbers only (no photos or names), on this computer. After 40 reviewed
-  sets it ranks the frames of a set
-  the way you do, but only if on sets it has not seen it picks your frame
-  clearly more often than the built-in ranking; a frame ranked this way says so
-  in its Why list. Preferences > General > Auto Cull turns it on, shows where
+  sets it ranks the frames of a set the way you do, but only if on sets it has
+  not seen it picks your frame clearly more often than the built-in ranking; a
+  frame ranked this way says so in its Why list. Preferences > General > Auto Cull turns it on, shows where
   it stands and forgets it.
 
 Performance
