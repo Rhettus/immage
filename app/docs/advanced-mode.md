@@ -5,7 +5,10 @@ the **Advanced mode** button (stacked cards) at the top of any right-hand rail p
 expand/collapse all; it is highlighted while Advanced is on, and clicking it
 again goes back to **Simple**. [Preferences](preferences.md#general) > General
 > **Editing mode** sets the same choice. Switching does not change the photo or
-its edits.
+its edits. To inspect a control in Advanced, Command-click (macOS) or
+Ctrl-click (Windows/Linux) its active slider row in Adjustments or Masks.
+Immage opens and highlights the matching module card. Hover over a slider to
+see whether it links to a module.
 
 Edits made in Advanced that Simple's sliders cannot show, such as a second
 instance of a module or a module Simple has no sliders for, keep rendering in
@@ -31,6 +34,17 @@ In Advanced, the **Adjustments** panel looks like this:
 - No **More controls** sliders icon; that icon is only in Simple.
 
 ## Search modules
+
+### Find and open a module
+
+1. Select **Advanced mode** in the right-hand panel.
+2. Type at least two characters in **Search modules**. Search by module name
+   or by a setting, such as `lowpass` or `radius`.
+3. Select a result. Immage opens its group and scrolls to the module card. If
+   the photo does not use that module yet, selecting it adds the module.
+
+Use the module order control when you need to change how enabled modules run.
+The sections below are a reference to layout, cards and the available modules.
 
 Type two or more characters to list the modules whose name matches, then
 those with a setting whose name matches (for example `lowpass`, or `radius`
@@ -225,19 +239,16 @@ Besides exposure, the Basic group has these darktable modules:
     already enabled (including from the History panel) opens a warning dialog
     offering to **Switch to** the new tone mapper, **Enable anyway** or
     **Cancel**.
-  - AgX: tabs **Settings** (input exposure range, basic and advanced curve
-    settings, look) and **Primaries** (before and after tone mapping). Its curve
-    graph and pickers are not on the card yet.
+  - AgX: **Settings** (input exposure range, curve settings and look) and
+    **Primaries** (before and after tone mapping).
   - Sigmoid: contrast, skew, color processing and preserve hue, then the
     **Primaries** and **Display luminance** sections.
-  - Filmic rgb: tabs **Scene**, **Reconstruct**, **Look**, **Display** and
-    **Options**. Its curve graph and pickers are not on the card yet.
-  - Base curve: **Preserve colors** and exposure **Fusion**. The curve itself
-    needs a curve editor and is not on the card yet.
+  - Filmic rgb: **Scene**, **Reconstruct**, **Look**, **Display** and
+    **Options**. Base curve has **Preserve colors** and exposure **Fusion**.
 - **Contrast & texture**: **Base detail level**, **Highlights** and
   **Shadows**, then **Coarse**, **Medium** and **Fine details** under Local
   contrast and **Halo control** and **Noise bias** under Filter settings. The
-  detail mask preview buttons are not on the card yet.
+
 - **Local contrast**: **Mode** (bilateral grid or local laplacian filter) and
   **Detail**, then **Coarseness** and **Contrast** for the bilateral grid, or
   **Highlights**, **Shadows** and **Midtone range** for the local laplacian
@@ -258,9 +269,7 @@ Besides exposure, the Basic group has these darktable modules:
   double-click it to set chroma to 0. The wheel's edge is the end of the
   chroma slider, and a larger chroma typed in shows at the edge. Masks has the **Saturation
   formula**, the shadows and highlights fall-off, the mask and contrast gray
-  fulcrums and the **White fulcrum**. The luminance range graph, mask previews,
-  color pickers and mask preview settings are not on the card yet.
-
+  fulcrums and the **White fulcrum**.
 ## Tone Curve modules
 
 The Tone Curve group has these darktable modules:
@@ -286,8 +295,7 @@ The Tone Curve group has these darktable modules:
   white carries gray along, they stay a small distance apart, and gray stays
   between them. Double-click puts the channel's handles back. In independent
   mode **R**, **G** and **B** tabs pick the channel. The graph shows no
-  histogram. The pickers, auto levels and select region are not on the card
-  yet.
+  histogram.
 - **Tone equalizer**: tabs **Simple** (the nine bands, -8 EV to +0 EV),
   **Advanced** (mask exposure and contrast compensation) and **Masking** (the
   luminance estimator, preserve details and, with a filter chosen, its
@@ -330,11 +338,10 @@ The HSL / Color group has these darktable modules:
 - **Color harmonizer**: **Harmony rule** (and **Nodes** for a custom rule),
   **Pull strength**, **Pull width**, **Neutral color protection** and
   **Smoothing**, then a saturation slider for each of the rule's hues. The
-  anchor and custom hues and the swatches are not on the card yet.
+
 - **RGB primaries**: hue (in degrees) and purity of red, green and blue,
   then **Tint hue** and **Tint purity**.
-- **Color correction**: **Saturation**. Its color grid is not on the card
-  yet.
+- **Color correction**: **Saturation**.
 - **Color look up table**: on/off, reset and darktable's presets (such as
   its film emulations), and the patch grid. The grid shows the module's
   patches (24 in a 6 by 4 grid, more in 7 by 7) in the colors they match
@@ -389,8 +396,7 @@ The B&W group has these darktable modules:
   with **Brightness** first, since Simple's B&W Mix sliders set its
   brightness. A change on one card shows on the other.
 - **Monochrome**: **Highlights**, how much to keep the highlights. The color
-  filter graph, which sets the filter's color and size, is not on the card
-  yet.
+  filter graph is not available in the card.
 
 ## Color Grading modules
 
@@ -404,12 +410,10 @@ The Color Grading group has these darktable modules:
   in ProPhoto RGB, or lift, gamma, gain in sRGB), then **Master**, with input
   and output saturation, the contrast fulcrum and contrast (not in the sRGB
   mode), and a factor with red, green and blue for shadows, mid-tones and
-  highlights. darktable's hue and saturation sliders for each range, which it
-  shows instead of red, green and blue by default, and the auto optimizers
-  are not on the card yet.
+  highlights. darktable shows hue and saturation sliders instead of red,
+  green and blue by default.
 - **Split-toning**: a hue and saturation for the shadows and for the
-  highlights, then **Balance** and **Compress**. darktable's color buttons
-  beside each are not on the card yet.
+  highlights, then **Balance** and **Compress**.
 - **Colorize**: **Hue**, **Saturation**, **Lightness** and **Source mix**,
   how much of the photo's own lightness to keep.
 
@@ -471,8 +475,8 @@ The Lens Corrections group has these darktable modules:
   vignette correction** works under every method. With the Lensfun method the
   card has Simple's **Lens** picker (Auto, the lens matched from the file, or
   a search of Lensfun's lenses), which sets that instance's lens. Simple's
-  Lens Corrections uses the first instance, shows its **Correction method**
-  when the photo has embedded correction data, and its Remove Chromatic
+  Lens Corrections uses the first instance, shows its **Correction method**,
+  and its Remove Chromatic
   Aberration sets **Corrections**; the card has no camera, focal length,
   aperture or distance menus. darktable offers embedded metadata only for a
   photo that has it. The card shows darktable's own method until Simple's Lens
@@ -525,11 +529,9 @@ The Effects group has these darktable modules:
   **Diaphragm blades**, **Concavity**, **Linearity** and **Rotation**; a
   motion blur adds **Direction**, **Curvature** and **Offset**; a gaussian
   blur has no more settings. The card has no preview of the blur's shape.
-- **Lowlight vision**: **Blue shift**. The card does not yet have
-  darktable's curve of how much each brightness level is affected.
+- **Lowlight vision**: **Blue shift**.
 - **Graduated density**: **Density**, **Hardness**, **Rotation**, **Hue** and
-  **Saturation**. The card cannot yet move the filter's line on the photo,
-  so the line stays through the center.
+  **Saturation**. The filter line stays through the photo's center.
 - **Censorize**: **Input blur radius**, **Pixelization radius**, **Output
   blur radius** and **Noise level**. Use it with a mask to hide part of a
   photo.
@@ -539,8 +541,7 @@ The Effects group has these darktable modules:
   color** and **Frame line color**, each a color button that opens the color
   chooser. The frame line settings are grayed out, with the reason as a
   tooltip, until the border is wide enough and the photo sits inside it, as in
-  darktable. The card does not yet have darktable's aspect and position
-  presets or the pickers that take a color from the photo. **Aspect ratio**
+  darktable. **Aspect ratio**
   sets a custom ratio; by default the framed photo keeps its own.
 - **Watermark**: **Marker** (a menu and a refresh button), **Color** (a
   color button, used by the marker's color tag), **Opacity**, then under
@@ -550,10 +551,8 @@ The Effects group has these darktable modules:
   png files in darktable's watermarks folder and in the watermarks folder of
   Immage's settings (its tooltip names both); the refresh button reads them
   again after you add one. The photo keeps the marker's file name.
-  **Alignment** is a grid of nine buttons: the marker sits in the corner,
-  edge or center of the photo you pick, and the offsets move it from there
-  (the middle button is the default). The card cannot yet edit the marker's
-  text or font.
+  **Alignment** is a nine-button grid for placing the marker at a corner,
+  edge or center. The middle button is the default; offsets fine-tune placement.
 - **Composite**: **Photo** shows a thumbnail and the file name of the photo
   placed over this one, or "No photo chosen". **Choose photo** opens a list
   of the photos in the folder you are browsing, with thumbnails; click one

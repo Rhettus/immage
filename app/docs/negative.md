@@ -10,36 +10,45 @@ values, see [Converting a color negative roll](#converting-a-color-negative-roll
 
 When scanning film with a tethered [digital camera](tethering.md),
 turn on **Film scanning** in the **Session** card to keep capture review open
-and make **Open in Negative** its primary action. Take a photo and choose that
-action in capture review. Immage stops live view and opens the captured RAW in
-the **Film scan** card inside the **Tethering** panel. The card has the same
-steps as the Negative panel, so follow them below, including picking an
-unexposed film border to start conversion. You stay in **Tethering** for the
-whole scan. Advance the film manually and take the next photo from the
-**Tethering** panel when you are ready for the next frame. The Negative panel
-on the right rail is unchanged and still handles negatives outside a tethered
+until you choose an action and keep your work inside the **Film scan** card in
+the **Tethering** panel. Without a named session, capture review's primary
+action is **Open in Negative**, which stops live view and opens the captured RAW
+in the **Film scan** card. In a named session with no reference frame set yet,
+the primary action is **Set as reference** instead. Once you set a reference
+frame on the session, every new tethered shot arrives already converted and
+cropped, and capture review offers **Next frame** as its primary action
+alongside **Open in Negative** and **Open in editor**. The Negative panel on
+the right rail is unchanged and still handles negatives outside a tethered
 session.
 
 ### Reuse a reference conversion across a roll
 
-Start or resume a named tethered shooting session for the roll. Take a reference
-RAW with an unexposed film border, open it in the **Film scan** card from
-capture review, pick the border, and dial in the conversion (profiles, film type,
-Film Base, Color, Tone, Adjust, and Fine Color). In the **Film scan** card, select
-**Save roll calibration**. Immage saves all of the reference photo's Negative
-conversion settings with the session.
+Use one converted frame to set the crop and color for later tethered shots.
 
-Immage automatically applies the saved Negative conversion settings to
-subsequent Wi-Fi shots in the session. If you set a crop guide in live view,
-Immage also saves that rectangle as an editable crop on the full RAW. Each
-frame keeps its own editable conversion. For an earlier capture in the session
-(or to reapply an updated reference), open it in Negative or the **Film scan**
-card and select **Apply roll calibration**.
-Keep the camera exposure, white balance, and light source consistent across the
-roll. If the setup or look changes, adjust any converted frame in the session
-and select **Save roll calibration** again. Saving a new calibration leaves
-earlier conversions as you edited them. For a roll that is already scanned as
-ordinary files, see [Converting a color negative roll](#converting-a-color-negative-roll).
+1. Start or resume a named tethered session and turn on **Film scanning**.
+   Keep camera exposure, white balance and light consistent across the roll.
+2. Capture a frame with unexposed film border. In capture review, select
+   **Set as reference** to open it in **Film scan**.
+3. Pick the **Film Border** and **Photo Area**, crop to the picture in
+   **Crop & Straighten**, then adjust profiles, Film Base, Color, Tone, Adjust
+   and Fine Color as needed.
+4. Select **Use as reference**. The button stays disabled until the border,
+   photo area and a crop smaller than the full frame are set; the card lists
+   what is missing.
+5. Advance the film and capture the next frame. Immage applies the reference
+   settings to new USB or Wi-Fi shots and saves an editable conversion on each
+   RAW.
+
+When a live-view crop guide is set, new shots use that crop. Clear the guide to
+use the reference frame's crop. The **Session** card shows the reference, with
+**Open reference** to reopen and adjust it, and **Clear reference** (which asks
+you to confirm) to stop automatic conversion. Clearing it does not change
+shots already converted. Replacing the reference also leaves earlier shots as
+you edited them. Use **Apply roll calibration** to apply the current reference
+to an earlier shot. Older
+saved calibrations still work on demand but do not automatically convert new
+shots. For rolls already scanned as files, see
+[Converting a color negative roll](#converting-a-color-negative-roll).
 
 ## Before you start
 
@@ -165,28 +174,18 @@ that is already on a profile the menu would hide still shows it, so opening
 a photo never changes its profile. **Advanced** editing mode's Input color
 profile card still lists every profile.
 
-Until you choose a profile in a menu, a conversion sets **linear Rec2020 RGB**
-as Working Profile, and for camera raw scans as Input Profile too: there a
-camera matrix leaves color film with a green or magenta cast that Temp and
-Tint cannot fully correct. A JPEG or TIFF scan keeps its own input profile.
-Immage remembers the last profile you chose in each menu. When Pick Film
-Border converts a photo whose profile is still its default, that profile is
-set first, as part of the same undo step, so a roll scanned with one setup
-needs its profiles chosen only once. A photo with a profile already set
-keeps it, as does any photo you only open or view in Negative. Calibrate roll
-gives every frame the open photo's two profiles, whatever they had. Choosing
-**Default for Photo** is remembered too, and stops the earlier choice being
-applied. A remembered profile that is no longer installed, or that the menu does
-not list, is skipped.
+Until you choose profiles, conversion uses **linear Rec2020 RGB** as the
+Working Profile and, for camera RAW scans, as the Input Profile. A JPEG or
+TIFF scan keeps its input profile. Immage remembers your last choices and
+applies them when converting a photo whose profiles are still at their
+defaults. **Default for Photo** is remembered too. A photo you only view in
+Negative keeps its profiles, and unavailable remembered profiles are skipped.
+**Calibrate roll** applies the open photo's profiles to every selected frame.
 
-Linear Rec2020 in both menus is the default because, on camera raw scans of
-Mission color negatives, it gave the most natural color of every combination
-tried, while the sRGB, Adobe RGB, Rec709 and Display P3 working profiles
-crushed shadows. Users in the
-[Input color profile to use for negatives discussion](https://discuss.pixls.us/t/input-color-profile-to-use-for-negatives/20271)
-and its [comparison thread](https://discuss.pixls.us/t/negatives-and-color-profiles/20293)
-found the same with some scanning lights, while others preferred a camera
-matrix: choose one in the Input Profile menu, and Immage uses it from then on.
+Linear Rec2020 is a useful starting point for camera scans. Curved working
+spaces such as sRGB, Adobe RGB, Rec709 and Display P3 can crush negative
+shadows. Some scanning setups may work better with a camera matrix. Choose a
+profile pair that suits your scan.
 
 There is no single profile pair that suits every scanning setup. Changing
 either profile changes the RGB values measured by the film pickers: pick

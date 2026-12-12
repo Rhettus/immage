@@ -1,6 +1,7 @@
 # Credits
 
-Immage stands on the work of these projects:
+Immage uses work from the projects and contributors listed below. For
+license terms and full notices, see [License](#license).
 
 - [**darktable**](https://github.com/darktable-org/darktable): the
   raw processing engine, every image module, masks, styles and the AI
@@ -68,18 +69,14 @@ Immage stands on the work of these projects:
 
 ## License
 
-GPL-3.0-or-later, as darktable. Bundled third-party content keeps its own
-license, listed above and in its folder. Preferences › About lists every
-library bundled with the engine and every Rust crate and npm package built
-into the app, with its license and text (`app/scripts/notices.mjs`).
+Immage uses the GPL-3.0-or-later license. Each bundled project keeps its own
+license. Open **Preferences › About** for the full notices.
 
-Each release attaches its source: Immage, with darktable and Immporter at
-the commits it was built from. The libraries bundled from Homebrew, MSYS2
-and Ubuntu are listed in Preferences › About with the version shipped
-and where their source is published. For at least three years after a
-release, anyone may also ask for the complete source of any GPL or LGPL
-library in its binaries, at the version shipped, free of charge: open an
-issue at [github.com/Rhettus/immage/issues](https://github.com/Rhettus/immage/issues).
+Each release includes the source used to build Immage, darktable, and
+Immporter. **Preferences › About** lists the versions and source locations
+of bundled libraries. For at least three years after a release, you can
+[request the complete source](https://github.com/Rhettus/immage/issues) for
+any GPL or LGPL library in that release at no charge.
 
 ## Location metadata and map attribution
 

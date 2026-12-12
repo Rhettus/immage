@@ -1,16 +1,17 @@
 # Edit In
 
-**Edit In** sends photos to another application. Use **DxO PureRAW** for
+Send photos to another application with **Edit In**. Use **DxO PureRAW** for
 noise reduction and lens sharpening on raw photos, **Macro Studio** for
 [focus stacking](#macro-studio-focus-stacking), **Helicon Focus** for
 [focus stacking on Windows and macOS](#stack-a-focus-bracket-in-helicon-focus), or
 **PhotoCraft** for [layered editing](#open-photos-as-layers-in-photocraft).
 
-**If you've used another editor:** this is the usual Edit In command and
-PureRAW's own plugin in one. The returned file appears beside its original,
-and Immage switches off the corrections PureRAW has already made.
+The returned file appears beside its original. For PureRAW, Immage can switch
+off corrections PureRAW has already made.
 
-## Setting it up
+<a id="setting-it-up"></a>
+
+## Set up an editor
 
 1. Open **Preferences** (⌘,), the **Plugins** tab.
 2. Click **Add Plugin ▾** and choose **DxO PureRAW**. Immage looks for the
@@ -28,10 +29,11 @@ and Immage switches off the corrections PureRAW has already made.
 
 **Name** sets what the Edit In menu calls it.
 
-![Preferences, Plugins tab with DxO PureRAW set up](images/edit-in-prefs.png)
 <!-- screenshot: Preferences > Plugins with one DxO PureRAW card, application found -->
 
-## Sending photos
+<a id="sending-photos"></a>
+
+## Send photos to an editor
 
 Select one or more raw photos, right-click, and choose **Edit In ›
 DxO PureRAW**. PureRAW opens with them.
@@ -75,7 +77,9 @@ to back. Immage hands it the bracket and takes back the stack.
 Studio's plugins for other editors use: the stack opens in Macro Studio
 for you to check and retouch, and comes back when you save it there.
 
-### Setting it up
+<span id="setting-it-up-1"></span>
+
+### Set up Macro Studio
 
 1. In **Preferences › Plugins**, click **Add Plugin ▾** and choose
    **Macro Studio**. Immage looks for it in your Applications folder; if

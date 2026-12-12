@@ -1,15 +1,8 @@
 # Print and soft proofing
 
-The Print panel prints the open photo, or a sheet of the photos you have
-selected, or saves them as a PDF. It can convert the colors with your
-printer's ICC profile, and soft proof the photo on screen with that profile
-first, so you see the print before you make it.
-
-**If you've used another editor:** it is the Print module's single-photo
-layout and a contact sheet layout, plus the soft proofing view, put together
-in one panel. Soft
-proofing uses darktable's soft proof, and printing uses darktable's print
-code.
+Print the open photo, arrange selected photos on a sheet, or save either
+layout as a PDF. Soft proof with your printer and paper profile to preview
+color changes before printing.
 
 Open it with **Print** on the rail, the last button under Export, or ⌘P.
 The panel's settings stay the same from photo to photo, and between runs.
@@ -88,50 +81,31 @@ including edits you haven't stopped making.
 
 ## Cells
 
-**Cells** prints the photos selected in the library or filmstrip, in their
-order there, on one or more pages. With none selected it prints the open
-photo. The viewer shows the page with each photo's thumbnail in its cell,
-and **Page 1 of 2** with arrows when the photos take more than one page.
-The thumbnails are drawn at the size of their cells, and soft proofed when
-**Soft Proof** is on. They are the library's quick renders of each photo; the
-print itself renders each photo from its edit as it is now.
+**Cells** prints selected photos in library order. With no selection, it prints
+the open photo. The viewer previews each page and shows page arrows when the
+photos span more than one page. The thumbnails are quick previews; the print
+uses each photo's current edit. Press **G** to return to the grid and change the
+selection.
 
-Choosing Cells leaves the grid view so the page shows; press **G** to pick
-other photos, and the selection is kept. Printing a sheet shows a line under
-the photo counting the photos placed, with **Stop** to cancel it.
+The default layout fills each page with the largest cells that fit, separated
+by 3 mm. File names appear under photos. For example, a Letter page with default
+margins fits 38 photos in 6 columns and 7 rows. Additional photos continue on
+matching pages; the last page may have empty cells. Photos keep their shape and
+center in each cell. Virtual copies include “(copy 1)” after the file name.
 
-By default the panel fills the page: it picks the columns and rows that
-make the photos largest, with 3 mm between cells, and puts each photo's
-file name under it. A Letter page with the default margins holds 38 photos
-in 6 columns and 7 rows. More photos than fit on a page continue on the next
-page, with the same cells, and the last page may have empty cells. Fewer
-photos get larger cells. Photos keep their shape and are centered in their
-cell; with names on, a photo sits at the bottom of its cell, so its name is
-right under it. Photos that are virtual copies show "(copy 1)" and so on
-after their names.
+Use these controls to change the sheet:
 
-- **Top**, **Bottom**, **Left** and **Right**: the border around the page.
-  The cells stay inside it, so 50 mm on every side leaves a smaller area to
-  fill.
-- **Cells per Page**: **Auto** takes as many as the photos need, up to a
-  full page. **Custom** sets the number, for example 2 for two large
-  photos on a page. The photos fill the cells in order, and the rest go on
-  further pages.
-- **Columns**: **Auto** picks the most that make the photos largest.
-  **Custom** sets the number.
-- **Cell Size**: **Auto** makes the cells as large as the border allows
-  with the **Spacing** between them. **Custom** sets each cell's **Width**
-  and **Height**, kept inside the border; the space that is left is shared
-  equally between the cells and the border, so they stay evenly spaced.
-- **Filenames Under Photos**: prints each file name, centered under its
-  photo, in small type. A name too long for its cell is shortened in the
-  middle, so the extension stays.
+| Control | What it changes |
+|---|---|
+| **Top**, **Bottom**, **Left**, **Right** | Page margins. Larger margins leave less room for cells. |
+| **Cells per Page** | **Auto** fits as many as possible; **Custom** sets the count. |
+| **Columns** | **Auto** chooses a layout; **Custom** sets the column count. |
+| **Cell Size** | **Auto** fills the available area; **Custom** sets width and height. Remaining space is shared evenly. |
+| **Filenames Under Photos** | Prints centered file names. Long names are shortened in the middle. |
 
-The names are printed as part of the page's picture, so they appear on
-paper and in a saved PDF alike; a PDF's text can't be selected.
-
-Save PDF writes all the pages to one file. Printing on Linux and macOS sends
-all the pages as one job. On Windows each page is sent as its own job.
+File names are part of the page image in print and PDF, so PDF names cannot be
+selected as text. **Save PDF** writes all pages into one file. Linux and macOS
+send all pages as one print job; Windows sends one job per page.
 
 ## Color management
 
