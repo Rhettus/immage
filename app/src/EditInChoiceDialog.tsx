@@ -16,18 +16,21 @@ export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
   const radioGroup = useRef<HTMLDivElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
-  const selectedRadio = () => radioGroup.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+  const tabStop = () => radioGroup.current?.querySelector<HTMLElement>('[tabindex="0"]');
   const { title, verb, lead, chips, banners, modes } = spec;
   const checked = modes.some(mode => mode.value === selected && !mode.reason) ? selected : spec.defaultMode;
+  const focusableMode = checked ?? modes.find(mode => !mode.reason)?.value;
 
   useLayoutEffect(() => {
     setSelected(spec.defaultMode);
-    selectedRadio()?.focus();
+    const initial = spec.defaultMode && radioGroup.current?.querySelector<HTMLElement>(`[data-value="${spec.defaultMode}"]`);
+    (initial || cancelButton.current)?.focus();
   }, [spec]);
   useLayoutEffect(() => {
     const keepFocus = (e: FocusEvent) => {
       if (e.target instanceof Node && dialog.current && !dialog.current.contains(e.target)) {
-        selectedRadio()?.focus({ preventScroll: true });
+        const radio = radioGroup.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+        (radio ?? cancelButton.current)?.focus({ preventScroll: true });
       }
     };
     document.addEventListener("focusin", keepFocus);
@@ -43,9 +46,10 @@ export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
       onClose();
     } else if ((e.code === "Enter" || e.code === "NumpadEnter") && !(e.target as HTMLElement).closest(".btn")) {
       e.preventDefault();
-      if (!e.repeat) onEdit(checked);
+      if (!e.repeat && checked) onEdit(checked);
     } else if (e.code === "Tab") {
-      const stops = [selectedRadio(), cancelButton.current, editButton.current];
+      const stops = [tabStop(), cancelButton.current, editButton.current]
+        .filter(stop => stop && !(stop instanceof HTMLButtonElement && stop.disabled));
       const at = stops.findIndex(stop => stop === document.activeElement);
       const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : (at + 1) % stops.length;
       e.preventDefault();
@@ -69,7 +73,7 @@ export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
           </div>
           <div id="edit-in-banners">
             {banners.map(({ title, text, kind }) => (
-              <div className={kind === "info" ? "edit-in-warning info" : "edit-in-warning"}
+              <div className={kind ? `edit-in-warning ${kind}` : "edit-in-warning"}
                 key={text} role={kind === "refusal" ? "alert" : undefined}>
                 {title && <><b>{title}</b>{" "}</>}{text}
               </div>
@@ -81,7 +85,7 @@ export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
               const on = checked === value;
               return (
                 <div className="edit-in-option" key={value} role="radio" data-value={value}
-                  tabIndex={on ? 0 : -1} aria-checked={on} aria-disabled={reason ? true : undefined}
+                  tabIndex={focusableMode === value ? 0 : -1} aria-checked={on} aria-disabled={reason ? true : undefined}
                   aria-labelledby={`${id}-label`} aria-describedby={`${id}-description${reason ? ` ${id}-reason` : ""}`}
                   onClick={() => { if (!busy && !reason) setSelected(value); }}
                   onKeyDown={e => {
@@ -112,8 +116,8 @@ export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
         <div className="modal-foot">
           <button type="button" className="btn" ref={cancelButton} aria-disabled={busy || undefined}
             onClick={() => { if (!busy) onClose(); }}>{t("dialogs.common.cancel")}</button>
-          <button type="button" className="btn primary" ref={editButton} aria-disabled={busy || undefined}
-            onClick={() => { if (!busy) onEdit(checked); }}>{verb}</button>
+          <button type="button" className="btn primary" ref={editButton} disabled={!checked} aria-disabled={busy || undefined}
+            onClick={() => { if (!busy && checked) onEdit(checked); }}>{verb}</button>
         </div>
       </div>
     </div>

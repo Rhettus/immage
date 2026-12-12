@@ -169,13 +169,19 @@ The **Edit in PhotoCraft** chooser offers three actions for a single local TIFF:
   the source. On supported volumes, the copy can initially share disk blocks
   with the source.
 - **Edit Original** opens the TIFF itself. Saving in PhotoCraft overwrites it.
-  This option is available only when the TIFF is writable and Immage can
-  confirm that no other versions use it. If the option is disabled, its
-  description explains why. Immage checks again before opening the TIFF.
-  The chooser marks a shared original or an unknown sharing status with a
-  badge. If the launch check refuses **Edit Original**, the chooser shows an
-  alert, disables that option, and focuses **Edit a Copy with Immage
-  Adjustments**. You can choose a copy or cancel.
+  This option requires a writable TIFF. Immage must
+  also confirm that no other versions use the TIFF.
+
+A read-only TIFF in a writable folder can still be copied. If the folder is
+read-only, the chooser disables both copy options and focuses **Cancel**.
+If the TIFF is still writable, you can explicitly select **Edit Original**.
+On a read-only volume every option is disabled. Mount the volume with write
+access or copy the photos to a writable folder.
+
+The chooser stays open while Immage checks again and starts PhotoCraft. If
+the folder becomes read-only or the original becomes shared, an alert
+explains what changed. Focus moves to the first available option or to
+**Cancel** if every option is unavailable.
 
 For a single local RAW, the chooser offers **Open as Layers with Immage
 Adjustments**. Use the arrow keys to move through enabled choices. Home and

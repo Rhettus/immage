@@ -23,7 +23,10 @@ use crate::typed_export::{ExportItem, ExportOptions};
 use crate::AppState;
 
 mod photo_craft;
-use photo_craft::{copy_to_edit, is_tiff, preflight, PhotoCraftEdit, PhotoCraftError, PhotoCraftPreflight, TiffSource};
+pub(crate) use photo_craft::folder_writable;
+use photo_craft::{
+    copy_to_edit, is_tiff, preflight, PhotoCraftEdit, PhotoCraftError, PhotoCraftPreflight, TiffSource,
+};
 
 pub struct Plugins {
     returns_path: PathBuf,
@@ -485,10 +488,26 @@ pub async fn plugin_photo_craft(
         }).await.map_err(|e| e.to_string())?;
     }
 
-    let cli = photocraft_cli(&editor)?;
     let folder = source.parent().ok_or("The first photo has no folder")?.to_path_buf();
     let name = source.file_stem().ok_or("The first photo has no filename")?.to_string_lossy().into_owned();
-    let staging = stack_staging(&folder, ".immage-photocraft-").await?;
+    let file = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let (cli, staging) = tauri::async_runtime::spawn_blocking({
+        let folder = folder.clone();
+        let editor = editor.clone();
+        let file = file.clone();
+        move || -> Result<_, PhotoCraftError> {
+            if !folder_writable(&folder) {
+                return Err(PhotoCraftError::FolderReadOnly { file });
+            }
+            let cli = photocraft_cli(&editor)?;
+            let staging = tempfile::Builder::new().prefix(".immage-photocraft-")
+                .tempdir_in(&folder).map_err(|e| {
+                    PhotoCraftError::destination(&e, &folder, &file)
+                        .unwrap_or_else(|| format!("Cannot write beside the first photo: {e}").into())
+                })?;
+            Ok((cli, staging))
+        }
+    }).await.map_err(|e| e.to_string())??;
     let rendered = render_plugin_tiffs(app.clone(), state, job, &photos, staging.path()).await?;
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -498,7 +517,8 @@ pub async fn plugin_photo_craft(
         let prefer_tiff = dimensions.is_ok_and(photocraft_tiff_fits);
         let stack = build_photocraft_stack(&cli, staging.path(), &rendered, prefer_tiff)?;
         let document = publish_stack(&stack, &folder, &format!("{name}-Edit"))
-            .map_err(|e| format!("Could not save the PhotoCraft document: {e}"))?;
+            .map_err(|e| PhotoCraftError::destination(&e, &folder, &file)
+                .unwrap_or_else(|| format!("Could not save the PhotoCraft document: {e}").into()))?;
         open_photo_craft_copy(&app, &id, &source, &editor, &document)
     }).await.map_err(|e| e.to_string())?
 }

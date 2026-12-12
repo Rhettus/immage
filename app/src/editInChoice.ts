@@ -11,7 +11,7 @@ export const photoCraftModes = [
 ] as const;
 
 type ChooserMode = { value: PhotoCraftEdit; label: string; description: string; reason?: string };
-type ChooserBanner = { text: string; title?: string; kind?: "refusal" | "info" };
+type ChooserBanner = { text: string; title?: string; kind?: "refusal" | "info" | "block" };
 type ChooserChip = { label: string; warning?: boolean };
 export type ChooserSpec = {
   title: string;
@@ -20,7 +20,7 @@ export type ChooserSpec = {
   chips: ChooserChip[];
   banners: ChooserBanner[];
   modes: ChooserMode[];
-  defaultMode: PhotoCraftEdit;
+  defaultMode: PhotoCraftEdit | null;
 };
 
 const rawExtensions = new Set([
@@ -41,8 +41,10 @@ export function photoCraftChoiceKind(
 
 export type ChoicePhoto = { kind: "RAW"; file: string } | { kind: "TIFF"; photo: PhotoCraftPreflight };
 
+export type PhotoCraftRefusal = "shared" | "folder-read-only";
+
 export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defaultAction: string | null | undefined,
-  optionHeld: boolean, { volume, refusal = false }: { volume?: string; refusal?: boolean } = {},
+  optionHeld: boolean, { volume, refusal }: { volume?: string; refusal?: PhotoCraftRefusal } = {},
 ): { launch: PhotoCraftEdit } | { spec: ChooserSpec } {
   const banners: ChooserBanner[] = [];
   const file = selection.kind === "TIFF" ? selection.photo.file : selection.file;
@@ -50,32 +52,50 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
     { label: t("dialogs.editIn.photoCount", { n: 1, count: formatNumber(1) }) },
     { label: t(selection.kind === "TIFF" ? "dialogs.editIn.tiff" : "dialogs.editIn.raw", { count: formatNumber(1) }) },
   ];
-  if (volume) chips.push({ label: volume });
+  const volumeReadOnly = selection.kind === "TIFF" && selection.photo.volumeReadOnly;
+  const folderReadOnly = selection.kind === "TIFF" ? !selection.photo.folderWritable : refusal === "folder-read-only";
+  const destination = volume || t("dialogs.editIn.volume");
+  if (volumeReadOnly) {
+    chips.push({ label: t("dialogs.editIn.readOnlyVolume", { volume: destination }), warning: true });
+    banners.push({
+      kind: "block", title: t("dialogs.editIn.folderBlocked.title"),
+      text: t("dialogs.editIn.folderBlocked", { volume: destination }),
+    });
+  } else {
+    if (volume) chips.push({ label: volume });
+    if (folderReadOnly) banners.push({ text: t("dialogs.editIn.folderDenied") });
+  }
   let modes: ChooserMode[];
   if (selection.kind === "TIFF") {
     const { adjustedName, copyName, writable, otherVersions } = selection.photo;
-    const shared = otherVersions !== 0 || refusal;
+    const shared = otherVersions !== 0 || refusal === "shared";
     let originalReason: string | undefined;
     if (otherVersions && otherVersions > 0) {
       originalReason = t("dialogs.editIn.virtualCopy", { n: otherVersions, count: formatNumber(otherVersions) });
     } else if (shared) originalReason = t("dialogs.editIn.sharedUnknown");
+    else if (volumeReadOnly) originalReason = t("dialogs.editIn.fileOnReadOnlyVolume", { volume: destination });
     else if (!writable) originalReason = t("dialogs.editIn.readOnly.reason");
+    const copyReason = volumeReadOnly ? t("dialogs.editIn.folderReadOnly.reason", { volume: destination })
+      : folderReadOnly ? t("dialogs.editIn.folderDenied.reason") : undefined;
     if (shared) chips.push({ label: t("dialogs.editIn.sharedChip", { count: formatNumber(1) }), warning: true });
-    if (!writable) {
+    if (!writable && !folderReadOnly) {
       chips.push({ label: t("dialogs.editIn.readOnlyChip", { count: formatNumber(1) }), warning: true });
       banners.push({ text: t("dialogs.editIn.readOnly", { file }), kind: "info" });
     }
-    if (refusal) banners.unshift({
-      kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
-      text: t(otherVersions && otherVersions > 0 ? "dialogs.editIn.sharingChanged" : "dialogs.editIn.sharedAfterConfirm", { file }),
-    });
     modes = photoCraftModes.map(({ value, label, description }) => ({
       value, label: t(label), description: t(description, { file, newname: value === "copy" ? copyName : adjustedName }),
-      reason: value === "original" ? originalReason : undefined,
+      reason: value === "original" ? originalReason : copyReason,
     }));
   } else {
-    modes = [{ value: "copy-with-adjustments", label: t("dialogs.editIn.layers"), description: t("dialogs.editIn.layers.desc") }];
+    modes = [{ value: "copy-with-adjustments", label: t("dialogs.editIn.layers"), description: t("dialogs.editIn.layers.desc"),
+      reason: folderReadOnly ? t("dialogs.editIn.folderDenied.reason") : undefined }];
   }
+  if (refusal) banners.unshift({
+    kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
+    text: t(refusal === "folder-read-only" ? "dialogs.editIn.folderReadOnlyAfterConfirm"
+      : selection.kind === "TIFF" && selection.photo.otherVersions ? "dialogs.editIn.sharingChanged"
+      : "dialogs.editIn.sharedAfterConfirm", { file }),
+  });
   const saved = refusal ? undefined : photoCraftModes.find(({ value }) => value === defaultAction);
   const available = modes.find(({ value }) => value === saved?.value);
   const runnable = available && !available.reason ? available : undefined;
@@ -95,7 +115,7 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
     title: t("dialogs.editIn.title", { editor }),
     verb: t("dialogs.editIn.go"),
     lead: { before, file, after },
-    banners, modes, defaultMode: runnable?.value ?? modes[0].value,
+    banners, modes, defaultMode: runnable?.value ?? modes.find(mode => mode.value !== "original" && !mode.reason)?.value ?? null,
     chips,
   } };
 }

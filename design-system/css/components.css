@@ -427,6 +427,8 @@ h3.fold .chevron.open { transform: rotate(180deg); }
   line-height: 1.5;
 }
 .warn-banner[hidden] { display: none; }
+.warn-banner.info { border-left-color: var(--text-2); }
+.warn-banner.block { border-left-color: var(--x-danger); }
 
 /* Radio card: a full-row radio with a title, an explanation, and an optional disabled reason.
    Used by the Edit In dialog; checked state is a filled dot plus an inset accent ring. */

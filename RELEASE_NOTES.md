@@ -19,6 +19,10 @@ Bug fixes
   reason. A saved Edit Original default opens the chooser with a banner.
   If sharing blocks the launch, the chooser explains what changed and
   focuses the first copy option.
+- **PhotoCraft copy destinations:** A read-only TIFF can still be copied into
+  a writable folder. A read-only folder disables both copy options. A
+  read-only volume disables all actions and moves focus to Cancel. If the folder becomes read-only before launch, the
+  chooser stays open and explains what changed.
 
 ## 0.50.1
 

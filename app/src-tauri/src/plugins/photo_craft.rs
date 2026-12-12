@@ -27,10 +27,19 @@ pub enum PhotoCraftError {
     Changed { file: String },
     Recent { file: String },
     ReadOnly { file: String },
+    FolderReadOnly { file: String },
     Shared { file: String },
     Space { file: String, volume: String },
     Copy { file: String, reason: String },
     Message { message: String },
+}
+
+impl PhotoCraftError {
+    pub(super) fn destination(error: &io::Error, folder: &Path, file: &str) -> Option<Self> {
+        (error.kind() == io::ErrorKind::ReadOnlyFilesystem
+            || (error.kind() == io::ErrorKind::PermissionDenied && !folder_writable(folder)))
+            .then(|| Self::FolderReadOnly { file: file.to_owned() })
+    }
 }
 
 impl From<String> for PhotoCraftError {
@@ -52,6 +61,8 @@ pub struct PhotoCraftPreflight {
     adjusted_name: String,
     copy_name: String,
     writable: bool,
+    folder_writable: bool,
+    volume_read_only: bool,
     other_versions: Option<usize>,
 }
 
@@ -106,6 +117,9 @@ impl<'a> TiffSource<'a> {
         photo: &Photo,
         live: impl FnOnce() -> Option<Vec<i64>>,
     ) -> Result<(), PhotoCraftError> {
+        if volume_read_only(self.folder) {
+            return Err(PhotoCraftError::FolderReadOnly { file: self.file.clone() });
+        }
         let writable = writable(&self.real);
         let names = folder_names(self.folder).ok();
         if other_versions(names.as_ref(), photo, live()) != Some(0) {
@@ -151,7 +165,50 @@ fn open_regular(path: &Path, write: bool) -> io::Result<File> {
 
 #[cfg(unix)]
 fn writable(path: &Path) -> bool {
-    writable_with(path, filesystem_stats)
+    path.is_file() && writable_with(path, libc::W_OK, filesystem_stats)
+}
+
+#[cfg(unix)]
+pub(crate) fn folder_writable(path: &Path) -> bool {
+    path.is_dir() && writable_with(path, libc::W_OK | libc::X_OK, filesystem_stats)
+}
+
+#[cfg(windows)]
+pub(crate) fn folder_writable(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows::Win32::Storage::FileSystem::{FILE_ADD_FILE, FILE_FLAG_BACKUP_SEMANTICS};
+
+    path.is_dir() && !volume_read_only(path) && OpenOptions::new()
+        .access_mode(FILE_ADD_FILE.0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(path)
+        .is_ok()
+}
+
+#[cfg(unix)]
+fn volume_read_only(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(path.as_os_str().as_bytes()).ok()
+        .and_then(|path| filesystem_stats(&path))
+        .is_some_and(|filesystem| filesystem.f_flag & libc::ST_RDONLY != 0)
+}
+
+#[cfg(windows)]
+fn volume_read_only(path: &Path) -> bool {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::{
+        GetVolumeInformationW, GetVolumePathNameW,
+    };
+    const FILE_READ_ONLY_VOLUME: u32 = 0x0008_0000;
+    let mut root = [0u16; 261];
+    let mut flags = 0;
+    // Both calls borrow buffers that remain live through the call.
+    unsafe {
+        GetVolumePathNameW(&HSTRING::from(path.as_os_str()), &mut root).is_ok()
+            && GetVolumeInformationW(windows::core::PCWSTR(root.as_ptr()), None, None, None,
+                Some(&mut flags), None).is_ok()
+            && flags & FILE_READ_ONLY_VOLUME != 0
+    }
 }
 
 #[cfg(unix)]
@@ -167,13 +224,14 @@ fn filesystem_stats(path: &std::ffi::CStr) -> Option<libc::statvfs> {
 #[cfg(unix)]
 fn writable_with(
     path: &Path,
+    mode: libc::c_int,
     stats: impl FnOnce(&std::ffi::CStr) -> Option<libc::statvfs>,
 ) -> bool {
     use std::os::unix::ffi::OsStrExt;
 
     if !path
         .metadata()
-        .is_ok_and(|metadata| metadata.is_file() && !metadata.permissions().readonly())
+        .is_ok_and(|metadata| !metadata.permissions().readonly())
     {
         return false;
     }
@@ -182,7 +240,7 @@ fn writable_with(
     };
     // SAFETY: faccessat only borrows the NUL-terminated path.
     let access = unsafe {
-        libc::faccessat(libc::AT_FDCWD, path.as_ptr(), libc::W_OK, libc::AT_EACCESS)
+        libc::faccessat(libc::AT_FDCWD, path.as_ptr(), mode, libc::AT_EACCESS)
     };
     access == 0 && stats(&path).is_some_and(|filesystem| filesystem.f_flag & libc::ST_RDONLY == 0)
 }
@@ -303,6 +361,8 @@ pub(super) fn preflight(
         adjusted_name,
         copy_name,
         writable: writable(&source.real),
+        folder_writable: folder_writable(source.folder),
+        volume_read_only: volume_read_only(source.folder),
         file: source.file,
         other_versions,
     })
@@ -447,6 +507,9 @@ fn clone_unavailable(error: &io::Error) -> bool {
 }
 
 pub(super) fn copy_to_edit(source: &TiffSource<'_>) -> Result<PathBuf, PhotoCraftError> {
+    if !folder_writable(source.folder) {
+        return Err(PhotoCraftError::FolderReadOnly { file: source.file.clone() });
+    }
     #[cfg(target_os = "macos")]
     let try_clone = clone_file;
     #[cfg(not(target_os = "macos"))]
@@ -474,12 +537,16 @@ fn copy_to_edit_with(
             file: source.file.clone(),
         });
     }
+    let destination_error = |error| {
+        PhotoCraftError::destination(&error, source.folder, &source.file)
+            .unwrap_or_else(|| source.copy_error(error))
+    };
     let staging = tempfile::Builder::new()
         .prefix(".immage-photocraft-")
         .tempdir_in(source.folder)
-        .map_err(|e| source.copy_error(e))?;
+        .map_err(destination_error)?;
     let staged = staging.path().join(format!("copy.{}", source.extension));
-    let bytes = stage_bytes(&handle, &staged, try_clone).map_err(|e| source.copy_error(e))?;
+    let bytes = stage_bytes(&handle, &staged, try_clone).map_err(destination_error)?;
     let current = fs::canonicalize(source.path).and_then(|path| open_regular(&path, false));
     if bytes != before.size
         || !FileStamp::of(&handle).is_ok_and(|stamp| stamp == before)
@@ -492,7 +559,7 @@ fn copy_to_edit_with(
         });
     }
     publish_copy(&staged, source.folder, &source.edit_stem, |_| Ok(()))
-        .map_err(|e| source.copy_error(e))
+        .map_err(destination_error)
 }
 
 fn publish_copy(
@@ -694,11 +761,29 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = layered_source(folder.path());
         assert!(writable(&path));
-        assert!(!writable_with(&path, |path| {
+        assert!(!writable_with(&path, libc::W_OK, |path| {
             let mut filesystem = filesystem_stats(path).unwrap();
             filesystem.f_flag |= libc::ST_RDONLY;
             Some(filesystem)
         }));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn copy_rechecks_a_folder_that_became_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = layered_source(folder.path());
+        let source = TiffSource::resolve(&path).unwrap();
+        assert!(folder_writable(folder.path()));
+
+        fs::set_permissions(folder.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let result = copy_to_edit(&source);
+        fs::set_permissions(folder.path(), fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(matches!(result, Err(PhotoCraftError::FolderReadOnly { file }) if file == "X.TIFF"));
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 
     #[cfg(unix)]

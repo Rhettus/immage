@@ -174,7 +174,7 @@ import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } 
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
-import { photoCraftChoiceKind, planPhotoCraftEdit, type ChoicePhoto, type ChooserSpec } from "./editInChoice";
+import { photoCraftChoiceKind, planPhotoCraftEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
@@ -5232,41 +5232,54 @@ export default function App() {
         const file = targets[0]?.filename ?? "";
         setPhotoCraftBusy({ choice, file });
         try {
-          const run = async (job: number) => {
+          const run = async (job: number): Promise<string | { refusal: PhotoCraftRefusal } | { message: string }> => {
             try {
+              if (choice !== "copy" && choice !== "original") await settleSelectedEdit();
               return await commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid), choice);
             } catch (error) {
-              if (choice === "original" && context?.selection.kind === "TIFF" &&
-                  error && typeof error === "object" && "kind" in error && error.kind === "shared") {
-                return { sharingRefused: true } as const;
+              if (context && error && typeof error === "object" && "kind" in error
+                  && (error.kind === "shared" || error.kind === "folder-read-only")) {
+                return { refusal: error.kind };
               }
-              throw photoCraftErrorText(error);
+              const message = photoCraftErrorText(error);
+              if (photoCraftChoice) return { message };
+              throw message;
             }
           };
           const summarize = (result: Awaited<ReturnType<typeof run>>) =>
-            typeof result === "string" ? summarizePhotoCraft(result, cfg.name, choice, generatedAction) : null;
+            typeof result === "string" ? summarizePhotoCraft(result, cfg.name, choice, generatedAction)
+              : "message" in result ? { text: result.message, ok: false } : null;
           const result = choice === "copy" || choice === "original"
             ? await runInBackground(t(choice === "copy" ? "app.status.pluginCopying" : "app.status.pluginOpening",
               { name: cfg.name, file }), () => run(nextJobId()), summarize, cfg.name)
             : await runRenderedEditIn(t("app.status.pluginRendering", { name: cfg.name }), targets.length,
-              t("app.status.pluginPreparingLayers", { name: cfg.name }), async (job) => {
-                await settleSelectedEdit();
-                return run(job);
-              }, summarize, cfg.name);
-          if (result && typeof result !== "string" && context?.selection.kind === "TIFF") {
-            const [target] = targets;
-            const previous = context.selection.photo;
-            const photo = await commands.pluginPhotoCraftPreflight(target.imgid)
-              .catch(() => ({ ...previous, otherVersions: null }));
-            const selection = { kind: "TIFF", photo } as const;
-            const plan = planPhotoCraftEdit(selection, cfg.name, undefined, false, { volume: context.volume, refusal: true });
-            if ("spec" in plan) {
-              setPhotoCraftChoice({ ...context, selection, action, target, spec: plan.spec });
+              t("app.status.pluginPreparingLayers", { name: cfg.name }), run, summarize, cfg.name);
+          if (result && typeof result !== "string") {
+            if ("message" in result && photoCraftChoice) {
+              const { spec } = photoCraftChoice;
+              setPhotoCraftChoice({ ...photoCraftChoice, spec: {
+                ...spec, banners: [{ kind: "refusal", text: result.message }, ...spec.banners.filter(banner => banner.kind !== "refusal")],
+              } });
+              return;
+            }
+            if ("refusal" in result && context) {
+              const [target] = targets;
+              const { refusal } = result;
+              let { selection } = context;
+              if (selection.kind === "TIFF") {
+                const previous = selection.photo;
+                const photo = await commands.pluginPhotoCraftPreflight(target.imgid)
+                  .catch(() => ({ ...previous, otherVersions: null }));
+                selection = { kind: "TIFF", photo: refusal === "folder-read-only"
+                  ? { ...photo, folderWritable: false } : photo };
+              }
+              const plan = planPhotoCraftEdit(selection, cfg.name, undefined, false, { volume: context.volume, refusal });
+              if ("spec" in plan) setPhotoCraftChoice({ ...context, selection, action, target, spec: plan.spec });
               return;
             }
           }
-          if (choice === "original" && photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
           const path = typeof result === "string" ? result : null;
+          if (path && photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
           const folder = folderRef.current;
           if (choice !== "original" && path && /\.tiff?$/i.test(path) && folder && !immichRef.current &&
               (parentDir(path) === folder || (includeSubRef.current && within(path, folder)))) {
@@ -10193,7 +10206,6 @@ export default function App() {
     {photoCraftChoice && <EditInChoiceDialog spec={photoCraftChoice.spec} busy={!!photoCraftBusy}
       onClose={() => closePhotoCraftChoice(photoCraftChoice.focusId)}
       onEdit={(choice) => {
-        if (choice !== "original") closePhotoCraftChoice(photoCraftChoice.focusId);
         void editIn(photoCraftChoice.action, [photoCraftChoice.target], choice, photoCraftChoice);
       }} />}
     {renameGroups && <RenameDialog groups={renameGroups} onApply={applyRename} onClose={() => setRenameGroups(null)} />}

@@ -3555,6 +3555,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   line-height: 1.5;
 }
 .edit-in-warning.info { border-inline-start-color: var(--text-2); }
+.edit-in-warning.block { border-inline-start-color: #ff6b6b; }
 .edit-in-warning b { font-weight: 600; }
 .edit-in-option {
   display: flex;
