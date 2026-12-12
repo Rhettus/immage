@@ -3,8 +3,7 @@
 
 // Preferences' Modules tab: the darktable module each tool runs on, as
 // README's table lists them. a tool with more than one gets a menu, set by
-// Default (darktable's AgX workflow's module for each, but contrast & texture
-// for Clarity and Texture) or by hand under Custom
+// the tool's preferred module in Default or by hand under Custom
 import { useEffect, useState } from "react";
 import { Pin } from "lucide-react";
 import { MASK_MODULE_CHOICES, moduleTools, type ModuleChoice } from "./manifest";

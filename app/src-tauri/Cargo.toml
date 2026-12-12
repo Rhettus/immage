@@ -90,6 +90,9 @@ gtk = "0.19"
 # the OM camera's PTP over USB (om_capture/usb_ptp.rs); macOS uses ImageCaptureCore
 nusb = "0.2"
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libloading = "0.9"
+
 # WebView2's shared buffers, for frames (main.rs, shared_frame); the versions
 # wry uses (already in the tree, via tauri)
 [target.'cfg(windows)'.dependencies]

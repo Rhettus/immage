@@ -544,24 +544,39 @@ fn main() {
         use std::sync::atomic::Ordering;
         let close_after_preview = || {
             om_capture::begin_shutdown();
-            om_capture::preview::request_stop();
-            if PREVIEW_EXIT.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+            camera::stop_gphoto_preview();
+            if PREVIEW_EXIT
+                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
                 let app = _app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-                    while om_capture::active() && std::time::Instant::now() < deadline {
+                    // A shutter request already fired owns the camera until
+                    // its download is complete. Do not apply the preview's
+                    // shutdown deadline to that capture.
+                    while camera::still_capture_active() {
                         std::thread::sleep(std::time::Duration::from_millis(50));
                     }
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                    while (om_capture::active() || camera::live_view_active())
+                        && std::time::Instant::now() < deadline
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    om_capture::release_parked();
                     PREVIEW_EXIT.store(2, Ordering::Release);
                     app.exit(0);
                 });
             }
         };
         if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
-            if om_capture::preview::active() && PREVIEW_EXIT.load(Ordering::Acquire) != 2 {
+            let exit_state = PREVIEW_EXIT.load(Ordering::Acquire);
+            if (camera::live_view_active() || om_capture::has_parked_usb() || exit_state == 1)
+                && exit_state != 2
+            {
                 api.prevent_exit();
                 close_after_preview();
-            } else if om_capture::active() && PREVIEW_EXIT.load(Ordering::Acquire) != 2 {
+            } else if om_capture::active() && exit_state != 2 {
                 api.prevent_exit();
             }
         }
@@ -569,15 +584,20 @@ fn main() {
             label,
             event: tauri::WindowEvent::CloseRequested { api, .. },
             ..
-        } = &_event {
-            if label == "main" && om_capture::active() {
+        } = &_event
+        {
+            let preview_active = label == "main" && camera::live_view_active();
+            if label == "main" && (om_capture::active() || preview_active) {
                 api.prevent_close();
-                if om_capture::preview::active() {
+                if preview_active {
                     close_after_preview();
                 }
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {
+            om_capture::begin_shutdown();
+            camera::stop_gphoto_preview();
+            om_capture::release_parked();
             _app.state::<AppState>().search_analysis.stop();
             _app.state::<AppState>().mirror.stop();
             _app.state::<AppState>().local_search_requests.cancel_all();

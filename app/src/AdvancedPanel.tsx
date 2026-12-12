@@ -13,6 +13,7 @@ import { patchPaths } from "./colorchecker";
 import { clusterPaths } from "./colormapping";
 import { LAYOUTS, editOf, groupLayouts, layoutPaths, layoutFor, layoutRank, shows } from "./advancedLayout";
 import { searchModules, type SearchHit } from "./advancedSearch";
+import { familyOf } from "./advancedJump";
 import { MASK_MODULES, TONE_MAPPER_OPS, localMaps, panels } from "./manifest";
 import { useDismiss } from "./MasksPanel";
 import { AddModuleMenu } from "./AddModuleMenu";
@@ -219,7 +220,8 @@ export function AdvancedSearch({ photo, applicable, reasonFor, onPick, onOrder, 
 
 // the search's pick of a module in a group: `nonce` tells one pick from the
 // next, so the group acts on each once
-export type AdvancedPick = { op: string; group: string; nonce: number };
+export type AdvancedPick = { op: string; group: string; nonce: number; priority?: number; addIfMissing?: boolean };
+export type MaskAdvancedPick = { mask: string; op: string; priority: number; nonce: number };
 
 // darktable's introspection does not change between photos
 const schemas = new Map<string, Promise<ModuleSchema>>();
@@ -237,13 +239,7 @@ export type ToneMapperGuardRequest = {
   onEnableAnyway: () => void;
 };
 
-// modules that do one job and share a card: the photo shows the one that is
-// on (or, with none on, the ones it has used), and the card's switch moves
-// to another
-const FAMILIES: { label: string; ops: string[] }[] = [
-  { label: "tone mapper", ops: ["agx", "sigmoid", "filmicrgb", "basecurve"] },
-];
-const familyOf = (op: string) => FAMILIES.find((f) => f.ops.includes(op));
+// modules that do one job and share a card: imported from ./advancedJump
 
 // one group: its title row folds like Simple's (Focus mode and Alt-click
 // are the caller's onToggle), with no More controls icon. with a photo open
@@ -386,11 +382,20 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
     const l = layoutFor(pick.op, id);
     const choice = choices.find((c) => c.op === pick.op);
     const f = familyOf(pick.op);
-    const own = cards.find((c) => c.i.op === pick.op);
+    const own = (pick.priority !== undefined
+      ? cards.find((c) => c.i.op === pick.op && c.i.priority === pick.priority)
+      : undefined) ?? cards.find((c) => c.i.op === pick.op);
     const other = f && cards.find((c) => f.ops.includes(c.i.op));
-    if (own) setFocused({ key: `${own.i.op}#${own.i.priority}`, nonce: pick.nonce });
-    else if (l && f && other) { switchTo(other, f, pick.op); setFocused({ key: `${pick.op}#0`, nonce: pick.nonce }); }
-    else if (l && choice?.applicable && !choice.shown) { add(pick.op); setFocused({ key: `${pick.op}#0`, nonce: pick.nonce }); }
+    if (own) {
+      if (focusMode)
+        for (const c of cards) cardFolds.set(`${id}:${c.i.op}#${c.i.priority}`, false);
+      cardFolds.set(`${id}:${own.i.op}#${own.i.priority}`, true);
+      refold();
+      setFocused({ key: `${own.i.op}#${own.i.priority}`, nonce: pick.nonce });
+    } else if (pick.addIfMissing !== false) {
+      if (l && f && other) { switchTo(other, f, pick.op); setFocused({ key: `${pick.op}#0`, nonce: pick.nonce }); }
+      else if (l && choice?.applicable && !choice.shown) { add(pick.op); setFocused({ key: `${pick.op}#0`, nonce: pick.nonce }); }
+    }
     onPicked?.(pick.nonce);
   }, [pick?.nonce, loaded, session]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -530,8 +535,9 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
 
 // A mask owns its own module instances. They use the same full cards as the
 // global Advanced panels, with add/remove actions scoped to the selected mask.
-export function AdvancedMaskCards({ mask, session, revision = 0, record, photos }: {
+export function AdvancedMaskCards({ mask, session, revision = 0, record, photos, pick, onPicked }: {
   mask: string; session?: Session | null; revision?: number; record?: AdvancedEdit; photos?: ImageEntry[];
+  pick?: MaskAdvancedPick | null; onPicked?: (nonce: number) => void;
 }) {
   useModuleVisibility();
   const signature = session?.instances.filter((i) => i.owner === "mask" && i.mask === mask)
@@ -569,6 +575,19 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos 
         }).sort((a, b) => a.i.iop_order - b.i.iop_order)
     : [];
   const present = new Set(instances.map(({ i }) => i.op));
+  const [focused, setFocused] = useState<{ key: string; nonce: number } | null>(null);
+  useEffect(() => {
+    if (!pick || pick.mask !== mask || !ready) return;
+    const own = instances.find((c) => c.i.op === pick.op && c.i.priority === pick.priority)
+      ?? instances.find((c) => c.i.op === pick.op);
+    if (own) setFocused({ key: `${own.i.op}#${own.i.priority}`, nonce: pick.nonce });
+    onPicked?.(pick.nonce);
+  }, [pick?.nonce, pick?.mask, mask, ready]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!focused) return;
+    const t = window.setTimeout(() => setFocused(null), 2000);
+    return () => window.clearTimeout(t);
+  }, [focused]);
   const hidden = loadHiddenModules();
   const choices = MASK_MODULES.flatMap(({ op }) => {
     if (present.has(op)) return [];
@@ -592,6 +611,7 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos 
       const siblingIndex = siblings.indexOf(i);
       return <ModuleCard key={`${mask}:${key}`} maskOwned simple={localMaps.some((m) => m.op === i.op)}
         instance={i} layout={layout} schema={schema} state={state} siblings={siblings.length} index={siblingIndex}
+        focus={focused?.key === key ? focused.nonce : undefined}
         photo={s} photos={photos} onSettled={() => void s.reloadAdvanced(i.op, i.priority)} settle={() => s.settled()}
         wbInModule={s.wbInModule}
         wbLocked={s.wbLocked}

@@ -678,6 +678,7 @@ mod tests {
         assert_eq!(extension("jxl"), "jxl");
         assert_eq!(extension("jpeg"), "jpg");
         assert_eq!(extension("tiff"), "tif");
+        assert_eq!(extension("dng"), "dng");
     }
 
     #[test]

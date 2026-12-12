@@ -2,10 +2,32 @@
 // Copyright (C) 2026 the Immage authors
 
 //! Generic camera commands. Each command matches on the `CameraRef` and calls
-//! the driver; today OM is the only one. No lock, thread or channel lives
+//! the driver. No lock, thread or channel lives
 //! here: the commands only await the driver's own functions, or a timer.
 
 pub(crate) mod types;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod gphoto_settings;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod gphoto;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn gphoto_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    app.path().resource_dir().map(|path| path.join("gphoto")).map_err(|_| "unsupported".into())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_discover(app: tauri::AppHandle) -> Result<Vec<GphotoDevice>, String> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return gphoto::discover(gphoto_directory(&app)?).await;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
 
 use crate::om_capture::exposure::{
     om_exposure, OmExposure, OmExposureChange, OmExposureProperty, OmExposureValue,
@@ -17,13 +39,27 @@ use crate::om_capture::{take_om_photo, CaptureNaming, CaptureProgress, SavedCapt
 use types::*;
 
 const OM_CAPABILITIES: Capabilities = Capabilities {
+    capture: true,
     live_view: true,
     af_point_click: true,
     half_press: true,
+    af_on: false,
     mf_steps: 3,
     magnify: true,
     magnify_pan: false,
     high_res: true,
+};
+
+const GPHOTO_CAPABILITIES: Capabilities = Capabilities {
+    capture: false,
+    live_view: false,
+    af_point_click: false,
+    half_press: false,
+    af_on: false,
+    mf_steps: 0,
+    magnify: false,
+    magnify_pan: false,
+    high_res: false,
 };
 
 fn om_property(key: &SettingKey) -> Option<OmExposureProperty> {
@@ -87,9 +123,17 @@ fn om_change(change: SettingChange) -> Result<OmExposureChange, String> {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn camera_capabilities(camera: CameraRef) -> Capabilities {
+pub(crate) async fn camera_capabilities(app: tauri::AppHandle, camera: CameraRef) -> Capabilities {
     match camera {
         CameraRef::Om { .. } => OM_CAPABILITIES,
+        CameraRef::Gphoto { model, port } => {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if let Ok(directory) = gphoto_directory(&app) {
+                return gphoto::capabilities(directory, model.clone(), port.clone()).await.unwrap_or(GPHOTO_CAPABILITIES);
+            }
+            let _ = (app, model, port);
+            GPHOTO_CAPABILITIES
+        }
     }
 }
 
@@ -105,6 +149,10 @@ pub(crate) async fn camera_settings(
             let change = change.map(om_change).transpose()?;
             om_exposure(app, connection, change).await.map(om_settings)
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        CameraRef::Gphoto { model, port } => gphoto::settings(gphoto_directory(&app)?, model, port, change).await,
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        CameraRef::Gphoto { .. } => Err("unsupported".into()),
     }
 }
 
@@ -122,6 +170,7 @@ pub(crate) async fn camera_more_settings(
             let change = change.map(more_change).transpose()?;
             om_more(app, connection, change).await
         }
+        CameraRef::Gphoto { .. } => Ok(Vec::new()),
     }
 }
 
@@ -145,6 +194,10 @@ pub(crate) async fn camera_capture(
 ) -> Result<SavedCapture, String> {
     match camera {
         CameraRef::Om { connection } => take_om_photo(app, folder, connection, naming, on_progress).await,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        CameraRef::Gphoto { model, port } => gphoto::capture(gphoto_directory(&app)?, model, port, folder, naming, on_progress).await,
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        CameraRef::Gphoto { .. } => Err("unsupported".into()),
     }
 }
 
@@ -162,6 +215,7 @@ pub(crate) async fn camera_preview_recovery_discard(
 ) -> Result<(), String> {
     match camera {
         CameraRef::Om { connection } => preview::discard_om_preview_recovery(app, connection).await,
+        CameraRef::Gphoto { .. } => Ok(()),
     }
 }
 
@@ -174,7 +228,15 @@ pub(crate) async fn camera_preview_start(
     on_status: tauri::ipc::Channel<PreviewStatus>,
 ) -> Result<u32, String> {
     match camera {
-        CameraRef::Om { connection } => preview::start_om_preview(app, connection, recover, on_status).await,
+        CameraRef::Om { connection } => {
+            preview::start_om_preview(app, connection, recover, on_status).await
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        CameraRef::Gphoto { model, port } => {
+            gphoto::preview::start(gphoto_directory(&app)?, model, port, on_status)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        CameraRef::Gphoto { .. } => Err("unsupported".into()),
     }
 }
 
@@ -182,12 +244,21 @@ pub(crate) async fn camera_preview_start(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn camera_preview_stop(id: u32) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::owns_id(id) {
+        gphoto::preview::stop(id);
+        return;
+    }
     preview::stop_om_preview(id);
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn camera_preview_frame(id: u32, sequence: u32) -> crate::bindings::Frame {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::owns_id(id) {
+        return gphoto::preview::frame(id, sequence);
+    }
     preview::om_preview_frame(id, sequence).await
 }
 
@@ -197,6 +268,10 @@ pub(crate) async fn camera_preview_control(
     id: u32,
     control: CameraControl,
 ) -> Result<Option<PreviewFocusFrame>, String> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::owns_id(id) {
+        return gphoto::preview::focus(id, control).await.map(|()| None);
+    }
     let control = match control {
         CameraControl::Focus { x, y } => PreviewControl::Focus { x, y },
         CameraControl::Magnify { x, y } => PreviewControl::Magnify { x, y },
@@ -205,6 +280,30 @@ pub(crate) async fn camera_preview_control(
         CameraControl::MfDrive { far, step } => PreviewControl::MfDrive { far, step },
     };
     preview::control_om_preview(id, control).await
+}
+
+pub(crate) fn live_view_active() -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if gphoto::preview::active() {
+        return true;
+    }
+    preview::active()
+}
+
+pub(crate) fn still_capture_active() -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        gphoto::preview::capture_active()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        false
+    }
+}
+
+pub(crate) fn stop_gphoto_preview() {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    gphoto::preview::stop_all();
 }
 
 // The longest wait between capture options' shots (the interval's maximum).
@@ -217,4 +316,16 @@ const MAX_WAIT_MS: u32 = 3_600_000;
 #[specta::specta]
 pub(crate) async fn camera_wait(ms: u32) {
     tokio::time::sleep(std::time::Duration::from_millis(u64::from(ms.min(MAX_WAIT_MS)))).await;
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn camera_release(camera: CameraRef) {
+    match camera {
+        CameraRef::Om { connection } => crate::om_capture::release(connection).await,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        CameraRef::Gphoto { model, port } => gphoto::preview::release(&model, &port),
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        CameraRef::Gphoto { .. } => (),
+    }
 }

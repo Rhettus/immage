@@ -1149,10 +1149,11 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
     return FALSE;
   }
   const gboolean positive = _positive_copy(req);
-  const gboolean positive_dng = positive && !g_strcmp0(format, "dng");
+  const gboolean dng = !g_strcmp0(format, "dng");
+  const gboolean positive_tiff = positive && !dng;
   // the plugin is named jpegxl, its settings jxl
   const gboolean jxl = !g_strcmp0(format, "jxl");
-  dt_imageio_module_format_t *fmt = dt_imageio_get_format_by_name(positive_dng ? "tiff" : jxl ? "jpegxl" : format);
+  dt_imageio_module_format_t *fmt = dt_imageio_get_format_by_name(dng ? "tiff" : jxl ? "jpegxl" : format);
   if(!fmt)
   {
     *err = g_strdup_printf("no export format '%s'", format);
@@ -1164,8 +1165,8 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   const int quality = json_object_get_int_member_with_default(req, "quality", 0);
   const int bpp = json_object_get_int_member_with_default(req, "bpp", 0);
   eng_lock(&_format_conf_lock, ENG_LOCK_FORMAT_CONF);
-  const int old_bpp = positive ? dt_conf_get_int("plugins/imageio/format/tiff/bpp") : 0;
-  for(int pass = 0; pass < 2; pass++)
+  const int old_bpp = positive_tiff ? dt_conf_get_int("plugins/imageio/format/tiff/bpp") : 0;
+  for(int pass = 0; !dng && pass < 2; pass++)
   {
     const int value = pass ? bpp : quality;
     if(value <= 0) continue;
@@ -1176,10 +1177,10 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   }
   // Converted TIFFs always use lossless compression; leave ordinary export
   // preferences as they were after taking this job's parameters.
-  const int old_compress = positive ? dt_conf_get_int("plugins/imageio/format/tiff/compress") : 0;
-  if(positive) dt_conf_set_int("plugins/imageio/format/tiff/compress", 2);
+  const int old_compress = positive_tiff ? dt_conf_get_int("plugins/imageio/format/tiff/compress") : 0;
+  if(positive_tiff) dt_conf_set_int("plugins/imageio/format/tiff/compress", 2);
   dt_imageio_module_data_t *fdata = fmt->get_params(fmt);
-  if(positive)
+  if(positive_tiff)
   {
     dt_conf_set_int("plugins/imageio/format/tiff/compress", old_compress);
     dt_conf_set_int("plugins/imageio/format/tiff/bpp", old_bpp);
@@ -1233,17 +1234,23 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   proxy.flags = _no_tmpfile_flags;
   if(transient) proxy.write_image = preview_jpeg_write;
   dt_colorspaces_color_profile_type_t render_icc = icc;
-  if(positive)
+  if(dng)
   {
     render_icc = DT_COLORSPACE_LIN_REC2020;
-    if(positive_dng)
-    {
-      proxy.bpp = _positive_bpp;
-      proxy.levels = _positive_levels;
-      proxy.write_image = _positive_write;
-    }
-    else proxy.write_image = _positive_tiff_write;
+    proxy.bpp = _positive_bpp;
+    proxy.levels = _positive_levels;
+    proxy.write_image = _positive_write;
   }
+  else if(positive)
+  {
+    render_icc = DT_COLORSPACE_LIN_REC2020;
+    proxy.write_image = _positive_tiff_write;
+  }
+#ifdef HAVE_AI
+  // Keep the real DNG writer alive across the export when upscaling swaps `proxy`
+  // for `_up_*`, and keep `_up.icc` in linear Rec.2020 so it is not converted.
+  dt_imageio_module_format_t dng_fmt = proxy;
+#endif
   // the stand-in format renders linear Rec.2020 floats for the model and
   // hands the result to the real one. one upscale at a time: the model and
   // the real format are kept in _up
@@ -1269,8 +1276,8 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
     proxy.levels = _up_levels;
     proxy.write_image = _up_write_image;
     render_icc = DT_COLORSPACE_LIN_REC2020;
-    _up.real = fmt;
-    _up.icc = icc;
+    _up.real = dng ? &dng_fmt : fmt;
+    _up.icc = dng ? DT_COLORSPACE_LIN_REC2020 : icc;
     g_clear_pointer(&_up.err, g_free);
 #endif
   }

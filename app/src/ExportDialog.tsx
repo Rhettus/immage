@@ -538,7 +538,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     && (s.naming !== "custom" || !!s.customName.trim()) && (s.naming !== "template" || !!s.template.trim());
 
   const conflictNames = { ask: t("dialogs.export.askMe"), unique: t("dialogs.export.addNumber"), overwrite: t("dialogs.export.replaceIt"), skip: t("dialogs.export.skipIt") };
-  const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL" };
+  const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL", dng: "DNG" };
   const spaceNames = { srgb: "sRGB", adobergb: "Adobe RGB (1998)", displayp3: "Display P3", prophoto: "ProPhoto RGB" };
 
   const presetRow = (p: ExportPreset) => {
@@ -833,12 +833,14 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                   {t("dialogs.export.upscaleHint", { output: upscale === 2 ? 80 : 320, minutes: upscale === 2 ? 3 : 4 })}
                 </div>
               )}
-              <div className="row">
-                <span className="k">{t("dialogs.export.colorSpace")}</span>
-                <select data-export-field="colorSpace" value={s.colorSpace} onChange={(e) => set("colorSpace", e.target.value as Settings["colorSpace"])}>
-                  {Object.entries(spaceNames).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
+              {s.format !== "dng" && (
+                <div className="row">
+                  <span className="k">{t("dialogs.export.colorSpace")}</span>
+                  <select data-export-field="colorSpace" value={s.colorSpace} onChange={(e) => set("colorSpace", e.target.value as Settings["colorSpace"])}>
+                    {Object.entries(spaceNames).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </div>
+              )}
             </Section>
 
             <Section id="frame" title={t("dialogs.export.frameCaptions")} open={openSections.frame} onToggle={(alt) => toggle("frame", alt)}

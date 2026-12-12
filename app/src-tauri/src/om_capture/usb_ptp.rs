@@ -386,12 +386,138 @@ impl UsbTransport {
             )),
         }
     }
+
+    pub(super) fn close_on_drop(&mut self) {}
 }
 
 #[cfg(target_os = "macos")]
 impl Drop for UsbTransport {
     fn drop(&mut self) {
         unsafe { immage_om_usb_ptp_close(self.handle.as_ptr(), 500) };
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+struct ParkSlot<T> {
+    slot: std::sync::Mutex<Option<T>>,
+    occupied: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl<T> ParkSlot<T> {
+    const fn new() -> Self {
+        Self {
+            slot: std::sync::Mutex::new(None),
+            occupied: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    fn is_occupied(&self) -> bool {
+        self.occupied.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn take(&self) -> Option<T> {
+        let mut guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        let item = guard.take();
+        self.occupied.store(false, std::sync::atomic::Ordering::Release);
+        item
+    }
+
+    /// Parks `item` iff not closing, `owner_epoch == release_epoch()`, and the
+    /// slot is empty. Returns `Err(item)` with the lock released so `Drop`
+    /// never runs while holding `slot`.
+    fn try_park(&self, item: T, owner_epoch: u64) -> Result<(), T> {
+        if super::is_closing() || owner_epoch != super::release_epoch() {
+            return Err(item);
+        }
+        let mut guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        if !super::is_closing() && owner_epoch == super::release_epoch() && guard.is_none() {
+            *guard = Some(item);
+            self.occupied.store(true, std::sync::atomic::Ordering::Release);
+            Ok(())
+        } else {
+            drop(guard);
+            Err(item)
+        }
+    }
+
+    fn release(&self) -> Option<T> {
+        let _ = super::bump_release_epoch();
+        self.take()
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+trait ParkableSession: Sized {
+    fn is_unusable(&self) -> bool;
+    fn on_unpark(&mut self) -> io::Result<()>;
+}
+
+#[cfg(any(target_os = "linux", test))]
+struct ParkedTransport<S: ParkableSession + 'static> {
+    session: Option<S>,
+    park_on_drop: bool,
+    owner_epoch: u64,
+    slot: &'static ParkSlot<S>,
+    on_park: fn(),
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl<S: ParkableSession + 'static> ParkedTransport<S> {
+    fn connect(
+        slot: &'static ParkSlot<S>,
+        on_park: fn(),
+        on_reuse: impl FnOnce(),
+        on_reap_fail: impl FnOnce(&io::Error),
+        open: impl FnOnce() -> io::Result<S>,
+    ) -> io::Result<Self> {
+        if let Some(mut session) = slot.take() {
+            match session.on_unpark() {
+                Ok(()) => {
+                    on_reuse();
+                    return Ok(Self {
+                        session: Some(session),
+                        park_on_drop: true,
+                        owner_epoch: super::owner_epoch(),
+                        slot,
+                        on_park,
+                    });
+                }
+                Err(error) => {
+                    on_reap_fail(&error);
+                    drop(session);
+                }
+            }
+        }
+        let session = open()?;
+        Ok(Self {
+            session: Some(session),
+            park_on_drop: true,
+            owner_epoch: super::owner_epoch(),
+            slot,
+            on_park,
+        })
+    }
+
+    fn close_on_drop(&mut self) {
+        self.park_on_drop = false;
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl<S: ParkableSession + 'static> Drop for ParkedTransport<S> {
+    fn drop(&mut self) {
+        let Some(session) = self.session.take() else {
+            return;
+        };
+        if self.park_on_drop && !session.is_unusable() {
+            match self.slot.try_park(session, self.owner_epoch) {
+                Ok(()) => (self.on_park)(),
+                Err(session) => drop(session),
+            }
+        } else {
+            drop(session);
+        }
     }
 }
 
@@ -516,12 +642,17 @@ mod linux {
         fn pop(&mut self) -> Option<PtpEvent> {
             self.events.pop_front()
         }
+
+        fn clear(&mut self) {
+            self.events.clear();
+        }
     }
 
     /// The interrupt endpoint with its reaped events.
     struct EventPipe {
         endpoint: Endpoint<Interrupt, In>,
         queue: EventQueue,
+        disconnected: bool,
     }
 
     impl EventPipe {
@@ -538,7 +669,12 @@ mod linux {
                     self.endpoint.submit(buffer);
                     Ok(event.map_or(Polled::Skipped, Polled::Event))
                 }
-                Err(error) => Err(from_transfer(error)),
+                Err(error) => {
+                    if matches!(error, TransferError::Disconnected) {
+                        self.disconnected = true;
+                    }
+                    Err(from_transfer(error))
+                }
             }
         }
 
@@ -591,7 +727,20 @@ mod linux {
         Empty,
     }
 
-    pub(in super::super) struct UsbTransport {
+    static PARKED: ParkSlot<UsbSession> = ParkSlot::new();
+
+    pub(in super::super) fn has_parked() -> bool {
+        PARKED.is_occupied()
+    }
+
+    pub(in super::super) fn release_parked() {
+        if let Some(session) = PARKED.release() {
+            drop(session);
+            note("[ptp usb] released parked session");
+        }
+    }
+
+    struct UsbSession {
         // Field order is drop order: endpoints, then the interface, then the device.
         bulk_out: Endpoint<Bulk, Out>,
         bulk_in: Endpoint<Bulk, In>,
@@ -605,23 +754,102 @@ mod linux {
         /// A transfer was abandoned or the data phase broke: the camera may be
         /// mid-transaction, so every later call fails and Drop sends nothing.
         poisoned: bool,
+        /// The USB device disconnected: skip CloseSession and reset on drop.
+        disconnected: bool,
         /// The session was reopened after a 0x2003; done at most once.
         reopened: bool,
     }
 
+    impl ParkableSession for UsbSession {
+        fn is_unusable(&self) -> bool {
+            self.poisoned || self.disconnected || self.events.disconnected
+        }
+
+        fn on_unpark(&mut self) -> io::Result<()> {
+            if let Err(error) = self.events.reap() {
+                self.poisoned = true;
+                self.disconnected |= self.events.disconnected;
+                return Err(error);
+            }
+            self.events.queue.clear();
+            self.reopened = false;
+            Ok(())
+        }
+    }
+
+    pub(in super::super) struct UsbTransport(ParkedTransport<UsbSession>);
+
     impl UsbTransport {
         pub(in super::super) fn connect(deadline: Instant) -> io::Result<Self> {
+            if deadline <= Instant::now() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            ParkedTransport::connect(
+                &PARKED,
+                || note("[ptp usb] parked session"),
+                || note("[ptp usb] reused parked session"),
+                |error| {
+                    note(&format!(
+                        "[ptp usb] parked session unusable ({:?}), reconnecting",
+                        error.kind()
+                    ));
+                },
+                || UsbSession::connect_fresh(deadline),
+            )
+            .map(Self)
+        }
+
+        pub(in super::super) fn exchange(
+            &mut self,
+            code: u16,
+            params: &[u32],
+            outgoing: Option<&[u8]>,
+            output: impl Write,
+            limit: u64,
+            deadline: Instant,
+        ) -> io::Result<u16> {
+            self.0
+                .session
+                .as_mut()
+                .ok_or_else(poisoned)?
+                .exchange(code, params, outgoing, output, limit, deadline)
+        }
+
+        pub(in super::super) fn try_event(&mut self) -> io::Result<Option<PtpEvent>> {
+            self.0.session.as_mut().ok_or_else(poisoned)?.try_event()
+        }
+
+        pub(in super::super) fn wait_event(
+            &mut self,
+            deadline: Instant,
+            idle_timeout: Duration,
+        ) -> io::Result<Option<PtpEvent>> {
+            self.0
+                .session
+                .as_mut()
+                .ok_or_else(poisoned)?
+                .wait_event(deadline, idle_timeout)
+        }
+
+        pub(in super::super) fn close_on_drop(&mut self) {
+            self.0.close_on_drop();
+        }
+    }
+
+    impl UsbSession {
+        fn connect_fresh(deadline: Instant) -> io::Result<Self> {
             // One attempt with the whole deadline: OpenSession can take 2-3 s on
             // a healthy camera, and a reset after a shorter cap closed the new
             // session late (0x2003). A broken connection is reset when its
-            // transport is dropped.
-            let mut transport = Self::open(deadline)?;
-            if let Err(error) = transport.open_session(deadline) {
+            // session is dropped.
+            let mut session = Self::open(deadline)?;
+            if let Err(error) = session.open_session(deadline) {
                 note(&format!("[ptp usb] connect attempt failed: {:?}", error.kind()));
-                transport.poisoned = true;
+                session.poisoned = true;
+                session.disconnected |= session.events.disconnected;
                 return Err(error);
             }
-            Ok(transport)
+            Ok(session)
         }
 
         fn open(deadline: Instant) -> io::Result<Self> {
@@ -729,7 +957,11 @@ mod linux {
                 let buffer = endpoint.allocate(event_size);
                 endpoint.submit(buffer);
             }
-            let events = EventPipe { endpoint, queue: EventQueue::new(EVENT_QUEUE) };
+            let events = EventPipe {
+                endpoint,
+                queue: EventQueue::new(EVENT_QUEUE),
+                disconnected: false,
+            };
             Ok(Self {
                 out_packet: bulk_out.max_packet_size(),
                 read_size: READ_SIZE / in_packet * in_packet,
@@ -741,6 +973,7 @@ mod linux {
                 in_buf: None,
                 transaction: 0,
                 poisoned: false,
+                disconnected: false,
                 reopened: false,
             })
         }
@@ -846,6 +1079,13 @@ mod linux {
             self.transaction
         }
 
+        fn transfer_err(&mut self, error: TransferError) -> io::Error {
+            if matches!(error, TransferError::Disconnected) {
+                self.disconnected = true;
+            }
+            from_transfer(error)
+        }
+
         #[allow(clippy::too_many_arguments)]
         fn run(
             &mut self,
@@ -863,6 +1103,7 @@ mod linux {
             let result = self.transact(code, params, transaction, outgoing, output, limit, deadline);
             if result.is_err() {
                 self.poisoned = true;
+                self.disconnected |= self.events.disconnected;
             }
             result
         }
@@ -891,7 +1132,9 @@ mod linux {
                 buffer.clear();
                 self.bulk_in.submit(buffer);
                 let completion = wait_one(&mut self.bulk_in, &mut self.events, deadline)?;
-                completion.status.map_err(from_transfer)?;
+                if let Err(error) = completion.status {
+                    return Err(self.transfer_err(error));
+                }
                 // A zero-length read ends a data phase; there is nothing to parse.
                 let done = if completion.buffer.is_empty() {
                     None
@@ -911,20 +1154,22 @@ mod linux {
             buffer.extend_from_slice(bytes);
             self.bulk_out.submit(buffer);
             let completion = wait_one(&mut self.bulk_out, &mut self.events, deadline)?;
-            completion.status.map_err(from_transfer)?;
+            if let Err(error) = completion.status {
+                return Err(self.transfer_err(error));
+            }
             if completion.actual_len != bytes.len() {
                 return Err(io::Error::new(io::ErrorKind::BrokenPipe, "usb write was cut short"));
             }
             if needs_zero_length_packet(bytes.len(), self.out_packet) {
                 self.bulk_out.submit(Buffer::new(0));
-                wait_one(&mut self.bulk_out, &mut self.events, deadline)?
-                    .status
-                    .map_err(from_transfer)?;
+                if let Err(error) = wait_one(&mut self.bulk_out, &mut self.events, deadline)?.status {
+                    return Err(self.transfer_err(error));
+                }
             }
             Ok(())
         }
 
-        pub(in super::super) fn exchange(
+        fn exchange(
             &mut self,
             code: u16,
             params: &[u32],
@@ -957,7 +1202,7 @@ mod linux {
             self.run(code, params, transaction, outgoing, &mut output, limit, deadline)
         }
 
-        pub(in super::super) fn try_event(&mut self) -> io::Result<Option<PtpEvent>> {
+        fn try_event(&mut self) -> io::Result<Option<PtpEvent>> {
             if self.poisoned {
                 return Err(poisoned());
             }
@@ -966,12 +1211,13 @@ mod linux {
             }
             if let Err(error) = self.events.reap() {
                 self.poisoned = true;
+                self.disconnected |= self.events.disconnected;
                 return Err(error);
             }
             Ok(self.events.queue.pop())
         }
 
-        pub(in super::super) fn wait_event(
+        fn wait_event(
             &mut self,
             deadline: Instant,
             idle_timeout: Duration,
@@ -987,6 +1233,7 @@ mod linux {
                     Ok(polled) => polled,
                     Err(error) => {
                         self.poisoned = true;
+                        self.disconnected |= self.events.disconnected;
                         return Err(error);
                     }
                 };
@@ -995,6 +1242,7 @@ mod linux {
                         // Later completions wait in the queue for the next call.
                         if let Err(error) = self.events.reap() {
                             self.poisoned = true;
+                            self.disconnected |= self.events.disconnected;
                             return Err(error);
                         }
                         return Ok(Some(event));
@@ -1003,27 +1251,6 @@ mod linux {
                     Polled::Empty => return Err(io::ErrorKind::TimedOut.into()),
                 }
             }
-        }
-    }
-
-    #[cfg(test)]
-    mod queue_tests {
-        use super::*;
-
-        fn event(param1: u32) -> PtpEvent {
-            PtpEvent { code: 0xc108, param1 }
-        }
-
-        #[test]
-        fn queue_keeps_order_and_drops_the_oldest_when_full() {
-            let mut queue = EventQueue::new(3);
-            for n in 1..=5 {
-                queue.push(event(n));
-            }
-            assert_eq!(queue.pop(), Some(event(3)));
-            assert_eq!(queue.pop(), Some(event(4)));
-            assert_eq!(queue.pop(), Some(event(5)));
-            assert_eq!(queue.pop(), None);
         }
     }
 
@@ -1040,9 +1267,13 @@ mod linux {
         }
     }
 
-    impl Drop for UsbTransport {
+    impl Drop for UsbSession {
         fn drop(&mut self) {
-            if self.poisoned {
+            if self.disconnected || self.events.disconnected {
+                release(&mut self.bulk_in);
+                release(&mut self.bulk_out);
+                release(&mut self.events.endpoint);
+            } else if self.poisoned {
                 // Abandoned transfers first, then the class reset: a camera left
                 // mid-transaction answers nothing until it. Errors are ignored.
                 release(&mut self.bulk_in);
@@ -1066,10 +1297,48 @@ mod linux {
             }
         }
     }
+
+    #[cfg(test)]
+    mod queue_tests {
+        use super::*;
+
+        fn event(param1: u32) -> PtpEvent {
+            PtpEvent { code: 0xc108, param1 }
+        }
+
+        #[test]
+        fn queue_keeps_order_and_drops_the_oldest_when_full() {
+            let mut queue = EventQueue::new(3);
+            for n in 1..=5 {
+                queue.push(event(n));
+            }
+            assert_eq!(queue.pop(), Some(event(3)));
+            assert_eq!(queue.pop(), Some(event(4)));
+            assert_eq!(queue.pop(), Some(event(5)));
+            assert_eq!(queue.pop(), None);
+        }
+
+        #[test]
+        fn queue_clear_drops_stale_events() {
+            let mut queue = EventQueue::new(8);
+            queue.push(event(1));
+            queue.push(event(2));
+            queue.clear();
+            assert_eq!(queue.pop(), None);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
-pub(super) use linux::UsbTransport;
+pub(super) use linux::{has_parked, release_parked, UsbTransport};
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn has_parked() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn release_parked() {}
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(super) struct UsbTransport;
@@ -1103,6 +1372,8 @@ impl UsbTransport {
     ) -> io::Result<Option<PtpEvent>> {
         Err(io::ErrorKind::Unsupported.into())
     }
+
+    pub(super) fn close_on_drop(&mut self) {}
 }
 
 #[cfg(test)]
@@ -1392,5 +1663,284 @@ mod tests {
         // a Wi-Fi permission error is not a USB one
         assert_eq!(connect_error(&io::ErrorKind::PermissionDenied.into()), "connect");
         assert_eq!(connect_error(&io::ErrorKind::NotFound.into()), "connect");
+    }
+
+    mod parking_tests {
+        use super::*;
+        use crate::om_capture::{begin_shutdown, clear_closing_for_test, CameraUse, TEST_LOCK};
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Debug, PartialEq)]
+        enum Action {
+            Opened(u32),
+            Reused(u32),
+            Parked,
+            Closed(u32),
+            Reset(u32),
+            FastDrop(u32),
+            UnparkFailed(u32),
+        }
+
+        struct FakeSession {
+            id: u32,
+            transaction: u32,
+            reopened: bool,
+            poisoned: bool,
+            disconnected: bool,
+            unpark_error: Option<io::ErrorKind>,
+            log: Arc<Mutex<Vec<Action>>>,
+        }
+
+        impl ParkableSession for FakeSession {
+            fn is_unusable(&self) -> bool {
+                self.poisoned || self.disconnected
+            }
+
+            fn on_unpark(&mut self) -> io::Result<()> {
+                if let Some(kind) = self.unpark_error {
+                    self.poisoned = true;
+                    if kind == io::ErrorKind::BrokenPipe {
+                        self.disconnected = true;
+                    }
+                    return Err(kind.into());
+                }
+                self.reopened = false;
+                Ok(())
+            }
+        }
+
+        impl Drop for FakeSession {
+            fn drop(&mut self) {
+                // Dropping / closing must never happen while ParkSlot's mutex is held.
+                assert!(TEST_PARKED.slot.try_lock().is_ok(), "dropped while PARKED mutex held");
+                let action = if self.disconnected {
+                    Action::FastDrop(self.id)
+                } else if self.poisoned {
+                    Action::Reset(self.id)
+                } else {
+                    Action::Closed(self.id)
+                };
+                self.log.lock().unwrap().push(action);
+            }
+        }
+
+        static TEST_PARKED: ParkSlot<FakeSession> = ParkSlot::new();
+        static LOG: Mutex<Option<Arc<Mutex<Vec<Action>>>>> = Mutex::new(None);
+
+        struct ResetGuard;
+        impl Drop for ResetGuard {
+            fn drop(&mut self) {
+                drop(TEST_PARKED.take());
+                clear_closing_for_test();
+                *LOG.lock().unwrap() = None;
+            }
+        }
+
+        fn setup() -> (ResetGuard, Arc<Mutex<Vec<Action>>>) {
+            clear_closing_for_test();
+            drop(TEST_PARKED.take());
+            let log = Arc::new(Mutex::new(Vec::new()));
+            *LOG.lock().unwrap() = Some(log.clone());
+            (ResetGuard, log)
+        }
+
+        fn connect(id: u32, next_id: &mut u32) -> ParkedTransport<FakeSession> {
+            let log = LOG.lock().unwrap().clone().unwrap();
+            let opened_id = *next_id;
+            ParkedTransport::connect(
+                &TEST_PARKED,
+                || {
+                    LOG.lock().unwrap().as_ref().unwrap().lock().unwrap().push(Action::Parked);
+                },
+                || {
+                    log.lock().unwrap().push(Action::Reused(id));
+                },
+                |_| {
+                    log.lock().unwrap().push(Action::UnparkFailed(id));
+                },
+                || {
+                    *next_id += 1;
+                    log.lock().unwrap().push(Action::Opened(opened_id));
+                    Ok(FakeSession {
+                        id: opened_id,
+                        transaction: 0,
+                        reopened: false,
+                        poisoned: false,
+                        disconnected: false,
+                        unpark_error: None,
+                        log: log.clone(),
+                    })
+                },
+            )
+            .unwrap()
+        }
+
+        #[test]
+        fn healthy_drop_parks_and_reuse_preserves_transaction_and_resets_reopened() {
+            let _lock = TEST_LOCK.lock().unwrap();
+            let (_guard, log) = setup();
+            let mut next_id = 1;
+
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let mut t = connect(1, &mut next_id);
+                let s = t.session.as_mut().unwrap();
+                s.transaction = 42;
+                s.reopened = true;
+                assert!(!TEST_PARKED.is_occupied());
+            }
+            assert!(TEST_PARKED.is_occupied());
+
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let t = connect(1, &mut next_id);
+                assert!(!TEST_PARKED.is_occupied());
+                let s = t.session.as_ref().unwrap();
+                assert_eq!(s.id, 1);
+                assert_eq!(s.transaction, 42);
+                assert!(!s.reopened);
+            }
+            assert!(TEST_PARKED.is_occupied());
+            drop(TEST_PARKED.release());
+            assert!(!TEST_PARKED.is_occupied());
+
+            assert_eq!(
+                *log.lock().unwrap(),
+                vec![
+                    Action::Opened(1),
+                    Action::Parked,
+                    Action::Reused(1),
+                    Action::Parked,
+                    Action::Closed(1),
+                ]
+            );
+        }
+
+        #[test]
+        fn poisoned_and_disconnected_never_park_and_unpark_failure_reconnects() {
+            let _lock = TEST_LOCK.lock().unwrap();
+            let (_guard, log) = setup();
+            let mut next_id = 1;
+
+            // Poisoned session resets on drop and does not park.
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let mut t = connect(1, &mut next_id);
+                t.session.as_mut().unwrap().poisoned = true;
+            }
+            assert!(!TEST_PARKED.is_occupied());
+
+            // Disconnected session fast-drops on drop and does not park.
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let mut t = connect(2, &mut next_id);
+                t.session.as_mut().unwrap().disconnected = true;
+            }
+            assert!(!TEST_PARKED.is_occupied());
+
+            // Healthy session parks, then simulates unplug while parked -> fast-drop + reconnect.
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let mut t = connect(3, &mut next_id);
+                t.session.as_mut().unwrap().unpark_error = Some(io::ErrorKind::BrokenPipe);
+            }
+            assert!(TEST_PARKED.is_occupied());
+
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let mut t = connect(3, &mut next_id);
+                assert_eq!(t.session.as_ref().unwrap().id, 4);
+                t.close_on_drop();
+            }
+            assert!(!TEST_PARKED.is_occupied());
+
+            assert_eq!(
+                *log.lock().unwrap(),
+                vec![
+                    Action::Opened(1),
+                    Action::Reset(1),
+                    Action::Opened(2),
+                    Action::FastDrop(2),
+                    Action::Opened(3),
+                    Action::Parked,
+                    Action::UnparkFailed(3),
+                    Action::FastDrop(3),
+                    Action::Opened(4),
+                    Action::Closed(4),
+                ]
+            );
+        }
+
+        #[test]
+        fn close_on_drop_never_parks() {
+            let _lock = TEST_LOCK.lock().unwrap();
+            let (_guard, log) = setup();
+            let mut next_id = 1;
+
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let mut t = connect(1, &mut next_id);
+                t.close_on_drop();
+            }
+            assert!(!TEST_PARKED.is_occupied());
+            assert_eq!(*log.lock().unwrap(), vec![Action::Opened(1), Action::Closed(1)]);
+        }
+
+        #[test]
+        fn release_during_camera_use_prevents_parking_even_on_second_connect() {
+            let _lock = TEST_LOCK.lock().unwrap();
+            let (_guard, log) = setup();
+            let mut next_id = 1;
+
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let mut t1 = connect(1, &mut next_id);
+                t1.close_on_drop();
+                drop(t1);
+
+                // Release runs while CameraUse is still held (e.g. before restore's verifier).
+                assert!(TEST_PARKED.release().is_none());
+
+                // A second connect inside the same CameraUse inherits the stale OWNER_EPOCH.
+                let _verifier = connect(2, &mut next_id);
+            }
+            assert!(!TEST_PARKED.is_occupied());
+
+            // A subsequent CameraUse captures the new RELEASE_EPOCH and parks again.
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let _t3 = connect(3, &mut next_id);
+            }
+            assert!(TEST_PARKED.is_occupied());
+            drop(TEST_PARKED.release());
+
+            assert_eq!(
+                *log.lock().unwrap(),
+                vec![
+                    Action::Opened(1),
+                    Action::Closed(1),
+                    Action::Opened(2),
+                    Action::Closed(2),
+                    Action::Opened(3),
+                    Action::Parked,
+                    Action::Closed(3),
+                ]
+            );
+        }
+
+        #[test]
+        fn begin_shutdown_prevents_parking_and_release_clears_slot() {
+            let _lock = TEST_LOCK.lock().unwrap();
+            let (_guard, log) = setup();
+            let mut next_id = 1;
+
+            {
+                let _use = CameraUse::acquire().unwrap();
+                let _t = connect(1, &mut next_id);
+                begin_shutdown();
+            }
+            assert!(!TEST_PARKED.is_occupied());
+            assert_eq!(*log.lock().unwrap(), vec![Action::Opened(1), Action::Closed(1)]);
+        }
     }
 }

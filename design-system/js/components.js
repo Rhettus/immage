@@ -625,6 +625,11 @@
     img.style.transform = "rotate(" + angle + "deg) scale(" + (crop.dataset.flipX || 1) + "," + (crop.dataset.flipY || 1) + ")";
   }
   on("input", "[data-crop] input, [data-crop] select", function (e, input) { updateCrop(input.closest("[data-crop]")); });
+
+  on("change", ".om-exposure-select", function (e, input) {
+    input.closest(".om-exposure-row").querySelector(".om-exposure-value").textContent =
+      input.selectedOptions[0].textContent;
+  });
   on("click", "[data-crop] .segmented button, [data-crop-transform]", function (e, b) {
     var crop = b.closest("[data-crop]"), transform = b.dataset.cropTransform;
     if (transform === "reset") {

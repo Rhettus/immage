@@ -115,6 +115,7 @@ In Compare set: **1** to **8** pick a frame, **Y** or **A** keeps, **N** or **D*
 | Right-drag | A slider: fine changes at a tenth of the speed |
 | Scroll | Over a slider: nudge it, when Preferences allows |
 | ⌥-drag | Some sliders: show what they affect |
+| ⌘-click / Ctrl-click | A slider: jump to its Advanced module card (switches to Advanced mode, opens, scrolls to, and highlights the module) |
 | ⌥-click | A panel's title: open it alone (in focus mode, alongside the others) |
 
 ## Adjust mode

@@ -60,8 +60,8 @@ starts with default settings. To start with defaults on purpose, see
   chooses the first supported language from the system’s language preferences
   at startup, with English as the fallback. Choosing a language explicitly
   overrides the system setting. Changes apply on the next launch; **Relaunch**
-  saves the current photo and restarts Immage. English, French, German, Italian and
-  Spanish are bundled.
+  saves the current photo and restarts Immage. English, French, German, Italian,
+  Japanese, Portuguese and Spanish are bundled.
   Translations include menus, Preferences, editing fields, library tools,
   status messages, dialogs, export and print settings. Remaining untranslated text falls back to English. Advanced
   module terminology comes from the pinned darktable translation catalog.
@@ -682,8 +682,8 @@ photo's starting point: they don't mark it as edited.
 ## Modules
 
 Which darktable module each tool runs on. **Default** uses the module of
-darktable's AgX workflow for each, except Clarity and Texture, which use
-contrast & texture. Default shows module names as plain text; **Custom**
+darktable's AgX workflow for most tools, exposure for Blacks, and contrast &
+texture for Clarity and Texture. Default shows module names as plain text; **Custom**
 shows dropdowns so you can pick one per tool,
 under separate collapsible **Global** and **Masks** sections. For example,
 use AgX for global Contrast and contrast equalizer for masks. With **Focus mode**
@@ -696,7 +696,7 @@ listed by panel, in the order of their sliders. Global offers:
   rgb, or contrast equalizer, which replaces the slider with a curve editor
 - **Highlights and Shadows**: the tone equalizer, or shadows and
   highlights
-- **Blacks**: AgX (or sigmoid), or exposure
+- **Blacks**: exposure (default), or AgX (or sigmoid)
 - **Texture**: contrast & texture, or diffuse or sharpen
 - **Clarity**: contrast & texture, or local contrast
 - **Saturation**: AgX (or sigmoid), color balance rgb, or saturation curve,

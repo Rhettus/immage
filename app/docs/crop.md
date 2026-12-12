@@ -9,7 +9,7 @@ straighten line.
 Open it with **Crop** on the rail, or R. While cropping, the whole photo
 shows, with the crop on top.
 
-![The crop tool with its rule-of-thirds guides, and the Crop panel with Aspect, Rotate and Rotate & Flip](images/crop.png)
+![The crop tool with its rule-of-thirds guides, and the Crop panel with crop and transform controls](images/crop.png)
 <!-- screenshot: Crop tool on a landscape photo, guides showing, the Crop panel with Done -->
 
 ## Cropping
@@ -20,7 +20,10 @@ and pan by holding Space and dragging (or dragging with the middle mouse button)
 to place edges precisely.
 
 The Crop panel shows both the **Cropped** pixel dimensions (updated as you
-adjust the rectangle) and the **Original** uncropped dimensions.
+adjust the rectangle) and the **Original** uncropped dimensions. It also holds
+Transform: **Upright** and the **Vertical**, **Horizontal** and **Aspect**
+corrections are below Rotate and Flip. Use Lens Corrections in Adjustments
+for lens profiles and chromatic aberration.
 
 **Aspect**: **Free**, **Original**, **1 × 1**, **4 × 5 / 8 × 10**,
 **5 × 7**, **2 × 3 / 4 × 6**, **3 × 4**, **16 × 9**, **16 × 10**, **1 × 2**
@@ -37,7 +40,8 @@ and aspect ratio.
 
 - Click the straighten button (the ruler), then drag along something that
   should be level or upright.
-- Or hold ⇧ and drag anywhere on the photo.
+- Or hold ⇧ and drag anywhere on the photo. While you draw, a signed angle
+  beside the line shows the rotation that will be applied when you release.
 - Or click **Auto**, beside the Rotate slider, to level the photo from its
   own straight lines. It sets Rotate only, using Transform's Upright
   **Level** fit, and is unavailable while Upright is on, since Upright
@@ -45,7 +49,9 @@ and aspect ratio.
   note instead. Auto weighs every straight line it finds, so on a landscape
   where slopes and ridges outnumber the horizon it can miss; draw a
   straighten line along the horizon instead.
-- Or use the **Rotate** slider, which is the same as Transform's.
+- Or use the **Rotate** slider. The **Upright** and perspective controls
+  are available here too; see [Transform](adjustments.md#transform) for what
+  each Upright mode and manual correction does.
 
 ## Rotating and flipping
 
@@ -60,9 +66,13 @@ The crop turns with the photo.
 
 ## Leaving the crop tool
 
-- **Done**, R or Enter applies the crop.
-- **Cancel** or Esc leaves without applying it.
-- **Reset** takes the crop and angle back to the whole photo.
+- **Done**, R or Enter applies the crop frame. Rotation and Transform
+  adjustments take effect as you make them.
+- **Cancel** or Esc discards crop-frame changes and leaves rotation and
+  Transform adjustments in place.
+- **Reset** immediately restores the camera orientation, **Original** aspect
+  and whole frame, and clears the rotation, perspective corrections, Upright
+  mode and guides. Undo restores the previous saved settings.
 
 Opening another photo while cropping keeps the crop, as Done does.
 

@@ -28,8 +28,8 @@ function Segments<T extends number>({ label, values, value, text, onPick }: {
   </div>;
 }
 
-export function CaptureOptionsButton({ options, disabled, onChange }: {
-  options: Options; disabled: boolean; onChange: (next: Options) => void;
+export function CaptureOptionsButton({ options, disabled, onChange, allowBracket = true }: {
+  options: Options; allowBracket?: boolean; disabled: boolean; onChange: (next: Options) => void;
 }) {
   const { at, toggle, box, menu } = useCardMenu();
   const set = (patch: Partial<Options>) => onChange({ ...options, ...patch });
@@ -58,10 +58,10 @@ export function CaptureOptionsButton({ options, disabled, onChange }: {
           <NumberField id="om-opt-interval" className="om-opt-number" integer min={0} max={MAX_INTERVAL}
             value={options.interval} onChange={interval => set({ interval })} />
         </div>}
-        <Segments label={t("app.tethering.captureBracket")} values={BRACKETS} value={options.bracket as typeof BRACKETS[number]}
+        {allowBracket && <Segments label={t("app.tethering.captureBracket")} values={BRACKETS} value={options.bracket as typeof BRACKETS[number]}
           text={v => v === 0 ? t("app.tethering.captureOff") : formatNumber(v)}
-          onPick={bracket => set({ bracket })} />
-        {options.bracket > 0 && <Segments label={t("app.tethering.captureStepLabel")} values={STEPS}
+          onPick={bracket => set({ bracket })} />}
+        {allowBracket && options.bracket > 0 && <Segments label={t("app.tethering.captureStepLabel")} values={STEPS}
           value={options.step as typeof STEPS[number]} text={v => t(stepKeys[v])} onPick={step => set({ step })} />}
       </div>, document.body)}
   </span>;

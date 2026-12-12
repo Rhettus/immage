@@ -126,3 +126,92 @@ test('validCalibration rejects corrupted params or adjust values', () => {
   assert.equal(RC.validCalibration({ ...cal, params: { ...cal.params, wbLow: [1, 1] } }), false);
   assert.equal(RC.validCalibration({ ...cal, adjust: { ...cal.adjust, neg_temp: Number.NaN } }), false);
 });
+
+const sampleFrame = {
+  border: [0.02, 0.02, 0.12, 0.08],
+  area: [0.15, 0.1, 0.85, 0.9],
+  crop: { l: 0.1, t: 0.08, r: 0.9, b: 0.92 },
+};
+
+test('buildRollCalibration stores valid frame boxes and crop and skips invalid ones', () => {
+  const cal = RC.buildRollCalibration(sampleValues, '/scans/Roll-0001.ORF', sampleFrame);
+  assert.ok(cal);
+  assert.deepEqual(cal.border, sampleFrame.border);
+  assert.deepEqual(cal.area, sampleFrame.area);
+  assert.deepEqual(cal.crop, sampleFrame.crop);
+  assert.notEqual(cal.border, sampleFrame.border);
+  assert.notEqual(cal.area, sampleFrame.area);
+  assert.notEqual(cal.crop, sampleFrame.crop);
+
+  const partial = RC.buildRollCalibration(sampleValues, '/scans/Roll-0001.ORF', {
+    border: [0.5, 0.2, 0.3, 0.8],
+    area: sampleFrame.area,
+    crop: { l: 0, t: 0, r: 1, b: 1 },
+  });
+  assert.ok(partial);
+  assert.equal(partial.border, undefined);
+  assert.deepEqual(partial.area, sampleFrame.area);
+  assert.deepEqual(partial.crop, { l: 0, t: 0, r: 1, b: 1 });
+});
+
+test('loadCalibration drops a bad box or crop while keeping the conversion', () => {
+  const cal = RC.buildRollCalibration(sampleValues, '/scans/Roll-0001.ORF', sampleFrame);
+  assert.ok(cal);
+  const loaded = RC.loadCalibration({
+    ...cal,
+    border: [0.1, 0.2, 1.5, 0.8],
+    area: [0.2, 0.2, 0.2, 0.8],
+    crop: { l: 0.2, t: 0.8, r: 0.8, b: 0.5 },
+  });
+  assert.ok(loaded, 'conversion itself survives bad optional boxes');
+  assert.equal(loaded.reference, cal.reference);
+  assert.deepEqual(loaded.params, cal.params);
+  assert.equal(loaded.border, undefined);
+  assert.equal(loaded.area, undefined);
+  assert.equal(loaded.crop, undefined);
+
+  const partial = RC.loadCalibration({ ...cal, area: 'bad' });
+  assert.ok(partial);
+  assert.deepEqual(partial.border, sampleFrame.border);
+  assert.equal(partial.area, undefined);
+  assert.deepEqual(partial.crop, sampleFrame.crop);
+
+  assert.equal(RC.loadCalibration(null), undefined);
+  assert.equal(RC.loadCalibration({ ...cal, film: 99 }), undefined);
+});
+
+test('isReference requires full params, border, area, and a non-full crop', () => {
+  const ref = RC.buildRollCalibration(sampleValues, '/scans/Roll-0001.ORF', sampleFrame);
+  assert.ok(ref);
+  assert.equal(RC.isReference(ref), true);
+  assert.equal(RC.isReference({ ...ref, border: undefined }), false);
+  assert.equal(RC.isReference({ ...ref, area: undefined }), false);
+  assert.equal(RC.isReference({ ...ref, crop: undefined }), false);
+  assert.equal(RC.isReference({ ...ref, crop: { l: 0, t: 0, r: 1, b: 1 } }), false);
+  assert.equal(RC.isReference({ ...ref, params: undefined }), false);
+
+  const legacy = {
+    film: NEG.FILM_BW,
+    dmin: [0.85, 0.85, 0.85],
+    input: 0,
+    working: 0,
+    reference: '/scans/Old-0001.ORF',
+  };
+  assert.equal(RC.isReference(legacy), false);
+});
+
+test('referenceMissing lists missing border, area, and crop', () => {
+  assert.deepEqual(RC.referenceMissing(sampleValues, sampleFrame), []);
+  assert.deepEqual(
+    RC.referenceMissing({ ...sampleValues, neg_on: 0 }, sampleFrame),
+    ['border'],
+  );
+  assert.deepEqual(
+    RC.referenceMissing(sampleValues, { border: null, area: null, crop: null }),
+    ['border', 'area', 'crop'],
+  );
+  assert.deepEqual(
+    RC.referenceMissing(sampleValues, { ...sampleFrame, crop: { l: 0, t: 0, r: 1, b: 1 } }),
+    ['crop'],
+  );
+});

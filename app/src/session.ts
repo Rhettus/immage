@@ -7,7 +7,7 @@
 
 import { boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, localControlById, localFields, localMaps, mapOf, mapsFor,
          mapsWith, MASK_MODULE_CHOICES, MODULE_CHOICES, modules, CONVERSIONS, conversionsOn, forcedChoice, moduleName, NO_TM_CHOICES,
-         TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnRect, type ImageContext,
+         TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnPath, turnRect, type ImageContext,
          MASK_MODULES, type ModuleChoice, type ModuleMap, type Params, type Turn, type Values } from "./manifest";
 import { loadModuleChoice } from "./moduleChoice";
 import { isPixel, isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
@@ -692,10 +692,15 @@ export class Session {
   // carried along, and the controls of modules ahead of flip read again in
   // the new frame, as their params stay
   turned(how: Turn): [string, number][] {
+    const orient = turnOrientation(this.values.orient, how);
+    return this.turnedTo(orient, [how]);
+  }
+
+  turnedTo(orient: number, turns = turnPath(this.ctx.orientation, orient)): [string, number][] {
     const v = this.values;
-    const orient = turnOrientation(v.orient, how);
+    if (!turns.length) return [];
     const next = { ...this.ctx, orientation: orient };
-    const crop = turnRect({ l: v.crop_l, t: v.crop_t, r: v.crop_r, b: v.crop_b }, how);
+    const crop = turns.reduce(turnRect, { l: v.crop_l, t: v.crop_t, r: v.crop_r, b: v.crop_b });
     const out: Values = { orient, crop_l: crop.l, crop_t: crop.t, crop_r: crop.r, crop_b: crop.b };
     for (const m of modules) {
       if (m.frame !== "sensor" || this.foreign.has(m)) continue;

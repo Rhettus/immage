@@ -34,6 +34,7 @@ const F = await import('../app/src/filter.ts');
 const L = await import('../app/src/library.ts');
 const K = await import('../app/src/keys.ts');
 const PN = await import('../app/src/presetName.ts');
+const TR = await import('../app/src/transform.ts');
 
 const exif = (o = {}) => ({ maker: 'Canon', model: 'EOS R5', lens: 'RF 50mm F1.8', exposure: 1 / 250, aperture: 2.79,
   iso: 400.4, focal_length: 50, exposure_bias: 0, focus_distance: 0, datetime: '2024:03:05 14:07:09', ...o });
@@ -370,4 +371,14 @@ test('presetLabel shows darktable preset names for the menu', () => {
   assert.equal(PN.presetLabel('_builtin_film|neutral'), 'film › neutral');
   assert.equal(PN.presetLabel('my look | warm'), 'my look › warm');
   assert.equal(PN.presetLabel('plain'), 'plain');
+});
+
+test('autoCrop returns an interior rectangle when shear is non-zero', () => {
+  assert.deepEqual(TR.autoCrop(0, 0, 0, 1800, 1200, 1, 0), { cl: 0, cr: 1, ct: 0, cb: 1 });
+  const crop = TR.autoCrop(0, 0, 0, 1800, 1200, 1, 0.1);
+  assert.ok(crop.cl > 0 && crop.cr < 1 && crop.cl < crop.cr, JSON.stringify(crop));
+  assert.ok(crop.ct > 0 && crop.cb < 1 && crop.ct < crop.cb, JSON.stringify(crop));
+  for (const v of [crop.cl, crop.cr, crop.ct, crop.cb]) {
+    assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, JSON.stringify(crop));
+  }
 });

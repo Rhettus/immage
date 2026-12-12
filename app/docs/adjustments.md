@@ -16,6 +16,10 @@ is no process version to choose: the tone mapper, AgX, plays that part.
   follows either way. Hold **Shift** while dragging for fine adjustments at a
   tenth of normal speed, or drag with the right mouse button for the same
   fine adjustment, as in darktable.
+- **Command+click (macOS) or Ctrl+click (Windows/Linux)** on any slider row whose
+  darktable module is active on the photo switches to Advanced mode and opens,
+  scrolls to, and highlights that module card. Hovering a slider whose module
+  can be opened shows a tooltip hint.
 - **Double-click** the slider or its name to reset it.
 - **Double-click the number** to type a value; Enter sets it, Esc cancels.
 - **Scroll** over a slider to nudge it, if **Scroll adjusts sliders** is
@@ -169,8 +173,9 @@ for **B&W Mix**.
 - **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**: -100 to
   +100. On raw photos with a tone mapper, Whites moves the top of the tone
   mapper's curve (and under AgX also brightens or darkens the brightest tones
-  ahead of it), and Blacks moves the black point, working the same at any
-  Exposure. On JPEGs, PNGs, 8/16-bit TIFFs and other photos without a tone
+  ahead of it). Blacks uses **exposure** by default to move the black point
+  consistently across Exposure settings. You can choose AgX (or sigmoid)
+  for Blacks in Preferences › Modules. On JPEGs, PNGs, 8/16-bit TIFFs and other photos without a tone
   mapper, Basic remaps these controls to the same non-tone-mapper modules used
   by masks: Contrast and Saturation use **color balance rgb** (with contrast
   equalizer and saturation curve still available), Whites uses **color balance
@@ -208,9 +213,8 @@ brings your adjustments back. The sliders stay where they are, and nothing
 changes in the photo's edit. Other panels, masks, healing and the look stay
 on. With the icon focused, holding Space or Enter does the same. The eye is
 dimmed while the panel has no adjustments, and it is only in Simple editing
-mode. Tone Curve's eye includes the point curve, Effects' the vignette's
-center, and Transform's Upright. Module choices (such as which module runs
-Contrast) and the crop are kept.
+mode. Tone Curve's eye includes the point curve, and the Effects eye includes
+the vignette's center. Module choices and the crop are kept.
 For Clarity and Texture these are Coarse details (-1 to 5), Base detail level
 (1–15), Halo control (-10 to 10), Noise bias (0–1), and Shadows and Highlights
 (-5 to 5). Clarity and Texture use separate instances, including on masks.
@@ -490,6 +494,10 @@ is turned on.
 
 ## Transform
 
+Transform controls are now in the [Crop panel](crop.md), alongside crop,
+rotation and flip. Lens Corrections remains in Adjustments. Open Crop to use
+**Upright**, the manual perspective controls and **Rotate**.
+
 **Upright** corrects the photo from its own straight lines, using
 darktable's line detection and fit from its rotate and perspective module:
 
@@ -517,12 +525,14 @@ photo region; a photo without enough straight lines may still need Guided.
 - **Aspect**: stretches the photo wider or taller, 0.5× to 2×.
 
 A grid shows over the photo while a Transform slider moves or Guided is
-on. The edges the correction pulls in are cropped automatically.
+on. The edges the correction pulls in are cropped automatically. Reset in the
+Crop panel restores the camera orientation and clears these corrections and
+guides along with the crop.
 
-**Straighten**, the panel's first section: press its button, then drag
-along a line that should be level or upright, and Rotate is set to match.
-Holding ⇧ and dragging on the photo does the same without the button.
-The crop tool has it too; see [Crop](crop.md).
+**Straighten**: press its button in Crop, then drag along a line that should
+be level or upright. A signed angle beside the line shows the rotation you will apply
+when you release. Holding ⇧ and dragging on the photo does the same without the button.
+See [Crop](crop.md) for the complete crop workflow.
 
 ## Effects
 

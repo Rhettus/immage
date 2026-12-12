@@ -34,7 +34,9 @@ echo "== app"
 # IMMAGE_TAURI_CONFIG is the release build's addition
 # (.github/workflows/build.yml): the updater's signature next to the AppImage
 rm -f app/src-tauri/target/release/bundle/appimage/*.AppImage*
-(cd app && npm run tauri build -- ${IMMAGE_TAURI_CONFIG:+--config "$IMMAGE_TAURI_CONFIG"})
+sh app/scripts/build_libgphoto2.sh "$root/build/libgphoto2"
+gphoto_config='{"bundle":{"resources":{"../../build/libgphoto2/":"gphoto/"}}}'
+(cd app && npm run tauri build -- --config "$gphoto_config" ${IMMAGE_TAURI_CONFIG:+--config "$IMMAGE_TAURI_CONFIG"})
 # Tauri has now deployed dependencies and generated the normal AppRun. Install
 # the selector, then regenerate the image BEFORE its final updater signature.
 bundle_dir="$root/app/src-tauri/target/release/bundle/appimage"

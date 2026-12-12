@@ -208,12 +208,16 @@ pub struct SpotSource {
     pub sy: Number,
 }
 
+fn zero_number() -> Number { Number::from(0) }
+
 // Upright's fit of rotate and perspective
 #[derive(Serialize, Deserialize, Type)]
 pub struct UprightReply {
     pub rotation: Number,
     pub lensshift_v: Number,
     pub lensshift_h: Number,
+    #[serde(default = "zero_number")]
+    pub shear: Number,
     // the mode the fit settled on, in the engine's words
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<String>,

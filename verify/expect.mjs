@@ -223,7 +223,7 @@ for (const id of ["neg_film", "neg_dmax", "neg_offset", "neg_black", "neg_grade"
 for (const id of ["tc_mode", "tc_pn", "tc_r_pn", "tc_g_pn", "tc_b_pn"]) GLOBAL[id] = { skip: POINTS };
 for (const ch of ["", "r_", "g_", "b_"])
   for (let i = 0; i < 20; i++) for (const a of ["x", "y"]) GLOBAL[`tc_${ch}p${i}${a}`] = { skip: POINTS };
-for (const id of ["tf_upright", "tf_base_r", "tf_base_v", "tf_base_h", "tf_gn"]) GLOBAL[id] = { skip: UPRIGHT };
+for (const id of ["tf_upright", "tf_base_r", "tf_base_v", "tf_base_h", "tf_base_s", "tf_gn"]) GLOBAL[id] = { skip: UPRIGHT };
 Object.assign(GLOBAL, SATCURVE);
 for (let i = 0; i < 16; i++) GLOBAL[`tf_g${i}`] = { skip: UPRIGHT };
 for (const id of ["mod_contrast", "mod_tone", "mod_blacks", "mod_saturation", "mod_bw", "mod_clarity", "mod_texture",

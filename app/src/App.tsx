@@ -11,9 +11,11 @@ import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalance
 
 
 import { CheckerViewer } from "./ModuleChecker";
-import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, type AdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
+import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
 import { fieldText } from "./fieldText";
+import { loadPinnedModules } from "./hiddenModules";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
@@ -35,7 +37,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, moduleOpFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
 import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
@@ -178,13 +180,15 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value } from "./commands";
+const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
+const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
 import { useOmPairing, type OmTransport } from "./TetheringPrefs";
 import { defaultReviewDuration, saveDefaultReviewDuration, ShootingSessions, useShootingSessions, type RollCalibration, type ShootingSession } from "./ShootingSessions";
-import { buildRollCalibration, calibrationApplyPlan } from "./rollCalibration";
+import { buildRollCalibration, calibrationApplyPlan, isReference, referenceMissing, type ReferenceFrame } from "./rollCalibration";
 import { formatDate, formatNumber, t, t as translate } from "./i18n";
 import { isOffline, mirrorChangeTouches, type FolderSource, type MirrorChange } from "./folderSource";
 
@@ -879,15 +883,61 @@ export default function App() {
   const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
   const [omTransport, setOmTransport] = useState<OmTransport>(() => settings.get("immage.omTransport") === "usb" ? "usb" : "wifi");
   const omCamera = useOmPairing(tethering);
-  const cameraRef = useMemo<CameraRef | null>(() =>
-    omTransport === "usb" ? { driver: "Om", connection: { kind: "usb" } }
-      : omCamera.pairing ? { driver: "Om", connection: { kind: "wifi", ...omCamera.pairing } } : null,
-  [omTransport, omCamera.pairing]);
+  const [otherCamerasSupported, setOtherCamerasSupported] = useState(false);
+  const [cameraSource, setCameraSource] = useState<"om" | "gphoto">("om");
+  const [gphotoDevices, setGphotoDevices] = useState<GphotoDevice[]>([]);
+  const [gphotoSelection, setGphotoSelection] = useState("");
+  const [gphotoScan, setGphotoScan] = useState(0);
+  const [gphotoStatus, setGphotoStatus] = useState<"scanning" | "ready" | "error">("scanning");
   const tetherPanel = tethering && rightMode === "tether" && !cropping;
   const tetherPanelRef = useRef(tetherPanel);
   tetherPanelRef.current = tetherPanel;
   // Only tools that work with the grid can open alongside it.
   const rightOpen = layout.right && (!grid || rightMode === "print" || tetherPanel);
+  const cameraPanelVisible = tetherPanel && rightOpen;
+  const gphotoActive = otherCamerasSupported && cameraSource === "gphoto";
+  const gphotoDevice = gphotoStatus === "ready"
+    ? gphotoDevices.find(device => gphotoDeviceKey(device) === gphotoSelection) : undefined;
+  const cameraRef = useMemo<CameraRef | null>(() => {
+    if (gphotoActive) return gphotoDevice ? { driver: "Gphoto", model: gphotoDevice.model, port: gphotoDevice.port } : null;
+    if (omTransport === "usb") return USB_CAMERA_REF;
+    return omCamera.pairing ? { driver: "Om", connection: { kind: "wifi", ...omCamera.pairing } } : null;
+  }, [gphotoActive, gphotoDevice, omTransport, omCamera.pairing]);
+  useEffect(() => {
+    if (!tethering) return;
+    let active = true;
+    // Native USB pairing and libgphoto2 share the macOS/Linux platform gate.
+    void commands.omUsbPairingSupported().then(value => {
+      if (active) setOtherCamerasSupported(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [tethering]);
+  useEffect(() => {
+    if (!cameraPanelVisible || !gphotoActive) {
+      setGphotoStatus("scanning");
+      return;
+    }
+    let active = true;
+    setGphotoStatus("scanning");
+    void commands.cameraDiscover().then(devices => {
+      if (!active) return;
+      setGphotoDevices(devices);
+      setGphotoSelection(previous => previous || (devices.length === 1 ? gphotoDeviceKey(devices[0]) : ""));
+      setGphotoStatus("ready");
+    }).catch(() => {
+      if (!active) return;
+      setGphotoDevices([]);
+      setGphotoStatus("error");
+    });
+    return () => { active = false; };
+  }, [cameraPanelVisible, gphotoActive, gphotoScan]);
+  const activeUsbCamera = cameraPanelVisible && !gphotoActive && omTransport === "usb" ? USB_CAMERA_REF : null;
+  useEffect(() => {
+    if (!activeUsbCamera) return;
+    return () => {
+      void commands.cameraRelease(activeUsbCamera).catch(() => {});
+    };
+  }, [activeUsbCamera]);
   // in the grid the right-hand column holds Find, locked in place, in the tools' stead
   const findLocked = grid && rightMode !== "print" && !tetherPanel;
   const rightPanel = findLocked ? "find" : "right";
@@ -3373,8 +3423,10 @@ export default function App() {
   // the Manual sliders then adjust on top of. Auto, Level, Vertical and Full
   // start the Manual sliders over, as Lightroom's do
   type Guide = [number, number, number, number];
-  type UprightFit = { rotation: number; lensshift_v: number; lensshift_h: number };
+  type UprightFit = { rotation: number; lensshift_v: number; lensshift_h: number; shear?: number };
   const UPRIGHT_FITS = ["", "auto", "guided", "level", "vertical", "full"];
+  const uprightLabels = [t("prefs.off"), t("app.action.auto"), t("fields.upright.mode.guided"),
+    t("fields.upright.mode.level"), fieldText("Vertical"), t("fields.upright.mode.full")];
   const [guiding, setGuiding] = useState(false);
   const guidingRef = useRef(false);
   guidingRef.current = guiding;
@@ -3393,22 +3445,22 @@ export default function App() {
   // the guides where they show, mapped from the input image after each frame
   const [guidesShown, setGuidesShown] = useState<Guide[]>([]);
   const baseOf = (r: UprightFit): [string, number][] =>
-    [["tf_base_r", r.rotation], ["tf_base_v", r.lensshift_v], ["tf_base_h", r.lensshift_h]];
+    [["tf_base_r", r.rotation], ["tf_base_v", r.lensshift_v], ["tf_base_h", r.lensshift_h], ["tf_base_s", r.shear ?? 0]];
   const busyUpright = (on: boolean) => { uprightBusyRef.current = on; setUprightBusy(on); };
 
   const runUpright = async (mode: number) => {
     const s = session.current;
     if (!s || uprightBusyRef.current) return;
     setUprightNote(null);
+    clearStraighten();
     if (mode === UPRIGHT_GUIDED) {
-      setStraightening(false);
       setGuiding(true);
-      if (!s.values.tf_gn) setUprightNote("drag along lines that should be plumb or level");
+      if (!s.values.tf_gn) setUprightNote(t("fields.upright.guided"));
       return;
     }
     setGuiding(false);
     if (mode === 0) {
-      changeMany([["tf_upright", 0], ...baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0 }), ["tf_gn", 0]],
+      changeMany([["tf_upright", 0], ...baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0, shear: 0 }), ["tf_gn", 0]],
                  "Upright Off");
       return;
     }
@@ -3434,6 +3486,8 @@ export default function App() {
     const s = session.current;
     if (!s || uprightBusyRef.current || (s.values.tf_upright ?? 0) !== 0) return;
     setAutoAngleNote(null);
+    setGuiding(false);
+    clearStraighten();
     busyUpright(true);
     try {
       await s.settled();
@@ -3456,15 +3510,15 @@ export default function App() {
     const entries: [string, number][] = [["tf_upright", UPRIGHT_GUIDED], ["tf_gn", next.length],
       ...GUIDE_IDS.map((id, i) => [id, next[i >> 2]?.[i & 3] ?? 0] as [string, number])];
     let base = baseOf({ rotation: s.values.tf_base_r ?? 0, lensshift_v: s.values.tf_base_v ?? 0,
-                        lensshift_h: s.values.tf_base_h ?? 0 });
+                        lensshift_h: s.values.tf_base_h ?? 0, shear: s.values.tf_base_s ?? 0 });
     let note: string | null = null;
     if (next.length >= 2) {
       try {
         base = baseOf(await commands.upright("guided", next.flat(), uprightAspect(s.values, s.context)));
       } catch (e) { note = String(e); }
     } else {
-      base = baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0 });
-      note = next.length ? "draw another guide: Guided needs at least two" : "drag along lines that should be plumb or level";
+      base = baseOf({ rotation: 0, lensshift_v: 0, lensshift_h: 0, shear: 0 });
+      note = t("fields.upright.guided");
     }
     if (session.current !== s) return;
     setUprightNote(note);
@@ -3515,13 +3569,13 @@ export default function App() {
     })().catch(() => {});
     return () => { live = false; };
   }, [guiding, guideKey, baseTick, current]);
-  const transformView = rightMode === "adjust" && openPanels.has("transform") && !!current && !cropping && !preview
+  const transformView = cropping && cropReady && !!current && !preview
     && (guiding || tfSliding);
   useEffect(() => { placeLayers(); }, [transformView]);
   // Guided ends when its panel closes or another tool takes the photo
   useEffect(() => {
-    if (guiding && (rightMode !== "adjust" || !openPanels.has("transform") || cropping || !current)) setGuiding(false);
-  }, [guiding, rightMode, openPanels, cropping, current]);
+    if (guiding && (!cropping || !current)) setGuiding(false);
+  }, [guiding, cropping, current]);
 
   // white balance from the image: a picked spot, or Auto's white patch. the
   // render bends the correction a little (tone mapping, saturation), so each
@@ -4069,8 +4123,13 @@ export default function App() {
         entry ? { pattern: entry.pattern, sequence: entry.sequence } : null, progress);
       if (entry) setSessionFrames(count => count + 1);
       if (entry && saved.nextSequence !== null) shootingSessions.advance(entry, saved.nextSequence);
-      if (crop || entry?.calibration) {
-        settings.set(captureEditsKey(destination, saved.filename), JSON.stringify({ crop, calibration: entry?.calibration }));
+      // a reference frame converts the shot and crops it where the live
+      // view guide does not; a calibration from before reference frames does not
+      const reference = entry?.filmScanning && fileKind(saved.filename) === "RAW" && isReference(entry.calibration)
+        ? entry.calibration : undefined;
+      const shotCrop = crop ?? reference?.crop ?? null;
+      if (shotCrop || reference) {
+        settings.set(captureEditsKey(destination, saved.filename), JSON.stringify({ crop: shotCrop, calibration: reference }));
         await settings.flush();
       }
       setStatus(t("app.library.omSaved", { folder: destination }));
@@ -4080,12 +4139,13 @@ export default function App() {
         busy: "app.library.omPreviewBusy",
         recovery: "app.library.omPreviewRecovery",
         destination: "app.library.omDestination",
-        settings: "app.library.omSettings",
+        settings: camera.driver === "Gphoto" ? "app.tethering.gphotoCaptureFailed" : "app.library.omSettings",
         connect: "app.library.omConnect",
         usbMode: "prefs.tethering.usbMode",
         usbPermission: "prefs.tethering.usbPermission",
         usbHeld: "prefs.tethering.usbHeld",
-        unsupported: camera.connection.kind === "usb" ? "prefs.tethering.usbUnsupported" : "app.library.omUnsupported",
+        unsupported: camera.driver === "Gphoto" ? "app.tethering.gphotoCaptureFailed"
+          : camera.connection.kind === "usb" ? "prefs.tethering.usbUnsupported" : "app.library.omUnsupported",
         rawDisabled: "app.library.omRawRequired",
         singleShotRequired: "app.library.omSingleRequired",
         shortExposureRequired: "app.library.omExposureRequired",
@@ -4098,7 +4158,8 @@ export default function App() {
         sequence: "app.shooting.unavailableSequence",
       };
       if (String(error) === "recovery") setOmRecoveryCheck(check => check + 1);
-      throw new Error(t(messages[String(error)] ?? "app.library.omUncertain"));
+      throw new Error(t(messages[String(error)] ?? (camera.driver === "Gphoto"
+        ? "app.tethering.gphotoCaptureFailed" : "app.library.omUncertain")));
     } finally {
       active = false;
       omCaptureProgress.set(null);
@@ -4107,7 +4168,7 @@ export default function App() {
     }
   };
 
-  const prepareOmCapture = async (filename: string) => {
+  const prepareOmCapture = async (filename: string): Promise<{ converted: boolean } | void> => {
     if (!captureFolder || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
     const key = captureEditsKey(captureFolder, filename);
     const hasEdits = Boolean(settings.get(key));
@@ -4119,14 +4180,19 @@ export default function App() {
       if (!photo || generation !== openGen.current || folderRef.current !== captureFolder || !tetherPanelRef.current) return;
       if (!hasEdits) {
         publishCaptures.current(captureFolder, [photo]);
+        if (fileKind(filename) !== "RAW" && shootingSessions.active?.filmScanning
+          && isReference(shootingSessions.active.calibration)) return { converted: false };
         return;
       }
-      if (!await openFile(photo.path, photo.imgid, false, undefined, undefined, true)) return;
+      if (!await openFile(photo.path, photo.imgid, false, undefined, undefined, true)) return { converted: false };
+      const converted = session.current?.imgid === photo.imgid && session.current.values.neg_on === 1;
       // Publish after saving so capture review can render the edited image.
       const updated = (await commands.meta(photo.imgid)).image;
       publishCaptures.current(captureFolder, [updated]);
+      return { converted };
     } catch (error) {
       setStatus(t("app.status.error", { error }));
+      return { converted: false };
     }
   };
 
@@ -5788,7 +5854,7 @@ export default function App() {
   const [historyBase, setHistoryBase] = useState<HistoryItem[]>([]);
   // Both the header and Simple's group badges follow the effective module edits.
   const [advancedSummary, setAdvancedSummary] = useState<{
-    session: Session; photo: Opened; edits: ReturnType<typeof advancedEdits<Instance>>;
+    session: Session; photo: Opened; edits: ReturnType<typeof advancedEdits<Instance>>; instances: Instance[];
   } | null>(null);
   useEffect(() => {
     const s = session.current;
@@ -5798,12 +5864,14 @@ export default function App() {
     void s.settled().then(async () => {
       if (!active()) return;
       const list = await commands.instances();
-      if (active()) setAdvancedSummary({ session: s, photo: current, edits: advancedEdits(list) });
+      if (active()) setAdvancedSummary({ session: s, photo: current, edits: advancedEdits(list), instances: list });
     }).catch(() => { if (active()) setAdvancedSummary(null); });
     return () => { live = false; };
   }, [current, historyRev]);
   const photoAdvancedEdits = advancedSummary?.photo === current && advancedSummary.session === session.current
     ? advancedSummary.edits : null;
+  const photoInstances = advancedSummary?.photo === current && advancedSummary.session === session.current
+    ? advancedSummary.instances : (session.current?.instances ?? []);
   const modeLabel = t(editMode === "advanced" ? "app.mode.advancedOn" : "app.mode.switchAdvanced");
   const record = (ids: string[], label?: string, gesture?: number) => {
     const s = session.current;
@@ -6369,6 +6437,8 @@ export default function App() {
   const setNegArea = (box: [number, number, number, number] | null) => {
     negAreaRef.current = box; setNegAreaState(box);
   };
+  // the film border last picked on the open photo, for a reference frame
+  const [negBorder, setNegBorder] = useState<[number, number, number, number] | null>(null);
   const [negBusy, setNegBusy] = useState(false);
   const [negNote, setNegNote] = useState<string | null>(null);
   const [rollFrame, setRollFrame] = useState<{ photo: Opened; sessionId: string } | null>(null);
@@ -6378,14 +6448,29 @@ export default function App() {
     (rollFrame?.photo === current && shootingSessions.active.id === rollFrame.sessionId)
     || sameFolder(parentDir(current.path), shootingSessions.active.destination)
   ) ? shootingSessions.active : undefined;
-  const currentCalibration = rollSession && current ? buildRollCalibration(values, current.path) : null;
+  const negFrame: ReferenceFrame = {
+    border: negBorder, area: negArea,
+    crop: values.crop_l === undefined ? null
+      : { l: values.crop_l, t: values.crop_t ?? 0, r: values.crop_r ?? 1, b: values.crop_b ?? 1 },
+  };
+  const currentCalibration = rollSession && current ? buildRollCalibration(values, current.path, negFrame) : null;
+  const referenceNeeds = currentCalibration ? referenceMissing(values, negFrame) : [];
   const [negWarning, setNegWarning] = useState(false);
   const [negNoWarn, setNegNoWarn] = useState(false);
   const filmCard = tetherPanel && shootingSessions.filmScanning && !!current;
   const negInTether = filmCard && tetheringOpen.has("film");
   const negWarnStay = useRef(false);
   const negView = !!current && layout.right && (rightMode === "negative" || negInTether);
-  useEffect(() => { setNegPick(null); setNegArea(null); setNegNote(null); }, [current]);
+  // Reopening the session's reference frame restores its saved border and
+  // photo-area boxes so tweaking sliders and clicking Use as reference works.
+  useEffect(() => {
+    const saved = rollSession?.calibration && current && rollSession.calibration.reference === current.path
+      ? rollSession.calibration : null;
+    setNegPick(null);
+    setNegArea(saved?.area ?? null);
+    setNegBorder(saved?.border ?? null);
+    setNegNote(null);
+  }, [current, rollSession?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!negView) setNegPick(null); }, [negView]);
   // a negative's own picker takes over from the white balance picker
   useEffect(() => { if (negPick) setPicking(false); }, [negPick]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -6548,6 +6633,8 @@ export default function App() {
       if (kind === "border") {
         p = calibration ? { ...p, dmin: calibration.dmin } : autoDmin(p, await robustBorder((b) => negSample(b), box));
         if (session.current !== s) return;
+        // a border picked by hand, not a calibration's, can make a reference frame
+        if (!calibration) setNegBorder(box);
         p = autoArea(p, await negSample(captureArea ?? negAreaRef.current ?? NEG_AREA));
       } else if (kind === "area") p = autoArea(p, await negSample(box));
       else p = NEG_AUTO[kind as keyof typeof NEG_AUTO](p, await negSample(box));
@@ -6569,10 +6656,11 @@ export default function App() {
     try {
       const { crop, calibration } = JSON.parse(serialized) as { crop: CropRect | null; calibration?: RollCalibration };
       if (calibration) {
-        const area: [number, number, number, number] = crop ? [crop.l, crop.t, crop.r, crop.b] : NEG_AREA;
+        const area: [number, number, number, number] = calibration.area
+          ?? (crop ? [crop.l, crop.t, crop.r, crop.b] : NEG_AREA);
         s.bypass("crop", true);
         try {
-          await negPicked("border", area, true, calibration, area);
+          await negPicked("border", calibration.border ?? area, true, calibration, area);
         } finally {
           s.bypass("crop", false);
         }
@@ -7443,6 +7531,17 @@ export default function App() {
     setPick({ op: h.op, group: h.group, nonce: ++pickCount.current });
   };
   const searchPicked = (nonce: number) => setPick((p) => p?.nonce === nonce ? null : p);
+  const jumpToAdvanced = (target: GlobalJumpTarget) => {
+    chooseEditMode("advanced");
+    setOpenPanels((old) => focusMode ? new Set([target.group]) : new Set(old).add(target.group));
+    setPick({ op: target.op, group: target.group, priority: target.priority, addIfMissing: false, nonce: ++pickCount.current });
+  };
+  const [maskPick, setMaskPick] = useState<MaskAdvancedPick | null>(null);
+  const jumpToMaskAdvanced = (target: MaskJumpTarget) => {
+    chooseEditMode("advanced");
+    setMaskPick({ ...target, nonce: ++pickCount.current });
+  };
+  const maskPicked = (nonce: number) => setMaskPick((p) => p?.nonce === nonce ? null : p);
   const [maskGroupsOpen, setMaskGroupsOpen] = useState(true);
   const [maskFold, setMaskFold] = useState({ open: true, n: 0 });
   const canFoldPanels = tetherPanel || (!cropping && ["adjust", "presets", "masks"].includes(rightMode));
@@ -7452,7 +7551,7 @@ export default function App() {
     if (tetherPanel) setTetheringOpen(old => old.size ? new Set() : new Set(["session", "camera", "film"]));
     else if (rightMode === "masks") setMaskFold((f) => ({ open: !maskGroupsOpen, n: f.n + 1 }));
     else if (rightMode === "presets") setPresetFold((f) => ({ open: !presetGroupsOpen, n: f.n + 1 }));
-    else setOpenPanels(openPanels.size ? new Set() : new Set([...panels.filter((p) => !p.hidden).map((p) => p.id), ...(editMode === "advanced" ? [TECHNICAL_ID] : [])]));
+    else setOpenPanels(openPanels.size ? new Set() : new Set([...panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced")).map((p) => p.id), ...(editMode === "advanced" ? [TECHNICAL_ID] : [])]));
   };
 
   // click zooms to 100% on the clicked point, or back to fit; a drag pans,
@@ -7463,7 +7562,7 @@ export default function App() {
     // the grid covers the photo: ⇧ there belongs to selecting a range
     if (!current || !viewZ.current || pickingRef.current || previewRef.current || gridRef.current || e.button !== 0) return;
     const armed = straighteningRef.current;
-    if (!armed && !(e.shiftKey && !masksModeRef.current && !healModeRef.current)) return;
+    if (guidingRef.current || (!armed && !(e.shiftKey && !masksModeRef.current && !healModeRef.current))) return;
     e.stopPropagation();
     e.preventDefault();
     viewer.current!.setPointerCapture(e.pointerId);
@@ -7472,21 +7571,27 @@ export default function App() {
     lineRef.current = { x0: x, y0: y, x1: x, y1: y };
     setLine(lineRef.current);
   };
-  const finishStraighten = () => {
-    const l = lineRef.current;
+  const straightenTarget = (l: NonNullable<typeof line>, now: number) => {
+    if (Math.hypot(l.x1 - l.x0, l.y1 - l.y0) < 10) return now;
+    // Correct to the nearest axis. Screen y increases down, so a line
+    // falling to the right calls for a negative (counterclockwise) turn.
+    const a = Math.atan2(l.y1 - l.y0, l.x1 - l.x0) * 180 / Math.PI;
+    const off = ((a + 225) % 90) - 45;
+    const c = controlById.get("tf_rotate")!;
+    return Math.round(Math.min(c.max, Math.max(c.min, now - off)) / c.step) * c.step;
+  };
+  const clearStraighten = () => {
     lineRef.current = null;
     setLine(null);
     setStraightening(false);
-    if (!l || Math.hypot(l.x1 - l.x0, l.y1 - l.y0) < 10) return;
-    // the line's angle off the nearest axis, -45 to 45 degrees; screen y
-    // points down, so a line falling to the right reads positive and wants
-    // a turn counter-clockwise, negative in Lightroom's terms
-    const a = (Math.atan2(l.y1 - l.y0, l.x1 - l.x0) * 180) / Math.PI;
-    const off = ((((a % 90) + 135) % 90) + 90) % 90 - 45;
-    const c = controlById.get("tf_rotate")!;
+  };
+  const finishStraighten = () => {
+    const l = lineRef.current;
+    clearStraighten();
+    if (!l) return;
     const now = session.current?.values.tf_rotate ?? 0;
-    const to = Math.round(Math.min(c.max, Math.max(c.min, now - off)) / c.step) * c.step;
-    if (to !== now) change(c, to);
+    const to = straightenTarget(l, now);
+    if (to !== now) change(controlById.get("tf_rotate")!, to);
   };
 
   // the photo under the pointer, for the open Tone Curve, HSL or B&W Mix
@@ -7786,6 +7891,31 @@ export default function App() {
     setCropAspect(preset);
   };
 
+  const resetCrop = () => {
+    const s = session.current;
+    if (!s || uprightBusyRef.current) return;
+    clearStraighten();
+    setGuiding(false);
+    setUprightNote(null);
+    setAutoAngleNote(null);
+    setCropRect(FULL);
+    setCropAspect("original");
+    setCropOwn(null);
+    setCropEntry(null);
+    const turned = s.turnedTo(s.context.camera);
+    const orientationChanged = turned.some(([id]) => id === "orient");
+    const { camera, sensorWidth, sensorHeight } = s.context;
+    setCropPortrait((camera & 4) !== 0 ? sensorWidth > sensorHeight : sensorHeight > sensorWidth);
+    const entries: [string, number][] = [
+      ...turned, ["crop_l", 0], ["crop_t", 0], ["crop_r", 1], ["crop_b", 1],
+      ["crop_rd", 0], ["crop_rn", 0],
+      ...mapsFor("ashift").flatMap((m) => m.controls.map((id): [string, number] => [id, 0])),
+    ];
+    setAmount(null);
+    changeMany(entries, "Crop");
+    if (orientationChanged) s.reloadShapes();
+  };
+
   const leaveCrop = (apply: boolean) => {
     const s = session.current;
     if (!s || !croppingRef.current) return;
@@ -7793,8 +7923,10 @@ export default function App() {
     prepareCropView();
     croppingRef.current = false;
     setCropping(false);
-    setStraightening(false);
+    clearStraighten();
+    setGuiding(false);
     setAutoAngleNote(null);
+    setUprightNote(null);
     if (apply) {
       const { rect, aspect, choices } = cropRef.current;
       const a = findAspect(aspect, choices);
@@ -7863,12 +7995,33 @@ export default function App() {
     if (!s) return;
     // a shape still on its way is sent in the frame it was drawn in
     await s.settled();
+    if (session.current !== s) return;
     changeMany(s.turned(how));
     s.reloadShapes();
     if (croppingRef.current) {
       setCropRect((r) => turnRect(r, how));
       if (how === "cw" || how === "ccw") setCropPortrait((p) => !p);
     }
+  };
+
+  const cropTransformSlider = (id: string) => {
+    const c = controlById.get(id)!;
+    const s = session.current;
+    const target = s && editMode === "simple" ? resolveGlobalJump({
+      moduleOp: moduleOpFor(id, values, "global"),
+      preferredGroup: "transform",
+      instances: photoInstances,
+      cardsShown: s.cardsShown,
+      pinned: loadPinnedModules(),
+      toneMappable: s.toneMappable,
+    }) : null;
+    return <Slider key={id} control={c} value={values[id] ?? 0} neutral={s?.neutral[id] ?? 0}
+                   disabled={!current || !controlUsable(c, values, s?.raw)} values={values}
+                   onChange={(v) => change(c, v)} onJump={target ? () => {
+                     leaveCrop(true);
+                     setRightMode("adjust");
+                     jumpToAdvanced(target);
+                   } : undefined} />;
   };
 
   const chooseAspect = (id: string, portrait: boolean, choices = cropRef.current.choices) => {
@@ -7901,7 +8054,7 @@ export default function App() {
   }, [cropping, placement]);
   useLayoutEffect(() => {
     if (cropReady) placeLayers();
-  }, [cropReady]);
+  }, [cropReady, guiding]);
 
   // a floating panel comes in at its edge of the window (on the right, the
   // rail), and goes a moment after the pointer leaves it; never while a
@@ -8160,7 +8313,7 @@ export default function App() {
       if ((e.key === "y" || e.key === "Y") && !croppingRef.current) { run("before-after"); return; }
       if ((e.key === "c" || e.key === "C") && !croppingRef.current) { run("compare"); return; }
       if (e.key === "Escape" && compareRef.current !== null) { setCompareRef.current(null); return; }
-      if (straighteningRef.current && e.key === "Escape") { setStraightening(false); return; }
+      if ((straighteningRef.current || lineRef.current) && e.key === "Escape") { clearStraighten(); return; }
       if (guidingRef.current && e.key === "Escape") { setGuiding(false); return; }
       // the crop tool: R toggles it, Enter applies, Escape cancels, X swaps
       // the orientation of the aspect
@@ -8918,18 +9071,26 @@ export default function App() {
   const negativePanelEl = (
         <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                        onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
-                       rollControls={rollSession && (rollSession.calibration || currentCalibration) && <>
-                         {rollSession.calibration && <p className="note-plain">{t("app.shooting.calibrationReference", {
+                       rollControls={rollSession && (rollSession.calibration || values.neg_on === 1) && <>
+                         {rollSession.calibration && <p className="note-plain">{t(isReference(rollSession.calibration)
+                           ? "app.shooting.referenceFrame" : "app.shooting.calibrationReference", {
                            name: baseName(rollSession.calibration.reference),
                          })}</p>}
+                         {values.neg_on === 1 && referenceNeeds.length > 0 && <div className="note-plain" data-reference-needs>
+                           {t("app.shooting.referenceNeeds")}
+                           <ul>{referenceNeeds.map((need) => <li key={need}>{t(need === "border" ? "app.shooting.referenceNeedsBorder"
+                             : need === "area" ? "app.shooting.referenceNeedsArea" : "app.shooting.referenceNeedsCrop")}</li>)}</ul>
+                         </div>}
                          <div className="neg-step">
                            {rollSession.calibration && <button className="btn small"
                              disabled={negBusy || !!negPick} onClick={() => {
-                               if (rollSession.calibration) void negPicked("border", NEG_AREA, false, rollSession.calibration);
+                               const cal = rollSession.calibration;
+                               if (cal) void negPicked("border", cal.border ?? NEG_AREA, false, cal, cal.area);
                              }}>{t("app.shooting.applyCalibration")}</button>}
-                           {currentCalibration && <button className="btn small" disabled={negBusy || !!negPick}
-                             onClick={() => shootingSessions.calibrate(rollSession.id, currentCalibration)}>
-                             {t("app.shooting.saveCalibration")}
+                           {values.neg_on === 1 && <button className="btn small"
+                             disabled={negBusy || !!negPick || !currentCalibration || referenceNeeds.length > 0}
+                             onClick={() => { if (currentCalibration) shootingSessions.calibrate(rollSession.id, currentCalibration); }}>
+                             {t("app.shooting.useAsReference")}
                            </button>}
                          </div>
                        </>}
@@ -8953,7 +9114,7 @@ export default function App() {
                                              change(c, v);
                                              if (profile) {
                                                storeNegProfile(id === "neg_input_profile" ? "input" : "working", v);
-                                               setNegPick(null); setNegArea(null);
+                                               setNegPick(null); setNegArea(null); setNegBorder(null);
                                                setNegNote(t("app.negative.profileChanged"));
                                              }
                                            }
@@ -8962,7 +9123,7 @@ export default function App() {
                        }} />
   );
   const matchingDestination = !shootingSessions.active || shootingSessions.active.destination === folder;
-  const omCameraReady = rightOpen && !!folder && captureAvailable && captureFolder === folder
+  const tetherCaptureReady = rightOpen && !!folder && captureAvailable && captureFolder === folder
     && captureReady && matchingDestination && !!cameraRef;
   const captureWatchRow = folder && captureAvailable && matchingDestination
     ? <div className="capture-watch">
@@ -8984,11 +9145,62 @@ export default function App() {
         </button>
       </div>
     : <div>{t(matchingDestination ? "app.library.tetheringFolder" : "app.tethering.resumeDestination")}</div>;
+  // the Session card's reference frame line: every later shot is converted
+  // with it; without one, how to set it
+  const sessionReference = shootingSessions.active?.calibration;
+  const referenceEntry = isReference(sessionReference)
+    ? images.find((i) => i.path === sessionReference.reference && !i.version) : undefined;
+  const filmReferenceRow = shootingSessions.active && (isReference(sessionReference)
+    ? <div className="tethering-reference" data-film-reference>
+        <div className="tethering-destination" title={sessionReference.reference}>
+          {t("app.shooting.referenceFrame", { name: baseName(sessionReference.reference) })}
+        </div>
+        <div className="neg-step">
+          <button className="btn small" disabled={!referenceEntry || omShooting}
+            onClick={() => { if (referenceEntry) void openTetheredCapture(referenceEntry, true); }}>
+            {t("app.shooting.openReference")}
+          </button>
+          <button className="btn small" disabled={omShooting} onClick={() => {
+            const id = shootingSessions.active?.id;
+            if (!id) return;
+            setExclusive({ title: t("app.shooting.clearReferenceTitle"), body: t("app.shooting.clearReferenceBody"),
+                           go: () => shootingSessions.clearCalibration(id) });
+          }}>{t("app.shooting.clearReference")}</button>
+        </div>
+      </div>
+    : <p className="note-plain" data-film-reference>
+        {t(sessionReference ? "app.shooting.referenceOutdated" : "app.shooting.referenceHint")}
+      </p>);
   const renderTetheringCards = (camera: React.ReactNode) => <>
     <TetheringCard title={t("app.library.omCamera")} {...tetheringCard("camera")}>
-      {omTransport === "wifi" && (!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
+      {otherCamerasSupported && <select className="select" aria-label={t("app.tethering.cameraSource")}
+        value={cameraSource} disabled={omShooting}
+        onChange={event => setCameraSource(event.target.value === "gphoto" ? "gphoto" : "om")}>
+        <option value="om">{t("app.tethering.omSource")}</option>
+        <option value="gphoto">{t("app.tethering.gphotoSource")}</option>
+      </select>}
+      {gphotoActive && <>
+        {gphotoDevices.length > 0 && <select className="select" aria-label={t("app.library.omCamera")}
+          value={gphotoDevice ? gphotoSelection : ""} disabled={omShooting || gphotoStatus === "scanning"}
+          onChange={event => setGphotoSelection(event.target.value)}>
+          <option value="" disabled>{t("app.tethering.gphotoChoose")}</option>
+          {gphotoDevices.map(device => <option key={gphotoDeviceKey(device)} value={gphotoDeviceKey(device)}>
+            {gphotoDevices.some(other => other.model === device.model && other.port !== device.port)
+              ? t("app.tethering.gphotoDevice", device) : device.model}
+          </option>)}
+        </select>}
+        <button type="button" className="btn small" disabled={omShooting || gphotoStatus === "scanning"}
+          onClick={() => {
+            setGphotoStatus("scanning");
+            setGphotoScan(scan => scan + 1);
+          }}>{t("app.tethering.gphotoRefresh")}</button>
+        {gphotoStatus === "scanning" && <div role="status">{t("app.tethering.gphotoScanning")}</div>}
+        {gphotoStatus === "ready" && gphotoDevices.length === 0 && <div role="status">{t("app.tethering.gphotoAbsent")}</div>}
+        {gphotoStatus === "error" && <div role="status">{t("app.tethering.gphotoFailed")}</div>}
+      </>}
+      {!gphotoActive && omTransport === "wifi" && (!omCamera.ready ? <div role="status">{t("prefs.tethering.loading")}</div>
         : !omCamera.pairing && <div>{t("app.tethering.pairingNeeded")}</div>)}
-      {cameraRef && !omCameraReady && <div>{t("app.tethering.captureUnavailable")}</div>}
+      {cameraRef && !tetherCaptureReady && <div>{t("app.tethering.captureUnavailable")}</div>}
       {camera}
     </TetheringCard>
     {filmCard && <TetheringCard title={t("app.tethering.film")} {...tetheringCard("film")}>
@@ -9145,13 +9357,13 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={grid ? "center library-grid" : "center"}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
                 if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e);
               }}
               onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-              onPointerLeave={leaveProbe}>
+              onPointerCancel={() => { if (lineRef.current) clearStraighten(); }} onPointerLeave={leaveProbe}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
           {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjustControl(adjust.id)?.id ?? adjust.id] ?? adjustControl(adjust.id)?.neutral ?? 0 : 0} values={values}
                                                      typed={adjust.typed} usable={!!adjust.id && adjustUsable(adjust.id)} />}
@@ -9404,7 +9616,7 @@ export default function App() {
               </>
             );
           })()}
-          {cropping && cropReady && !preview && (
+          {cropping && cropReady && !preview && !guiding && (
             <CropOverlay rect={cropRect} overlayRef={cropOverlayBox} frame={frameSize()} onChange={setCropRect}
                          onOrient={setCropPortrait}
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())} />
@@ -9420,6 +9632,13 @@ export default function App() {
           {line && (
             <svg className="straighten-line">
               <line x1={line.x0} y1={line.y0} x2={line.x1} y2={line.y1} />
+              <text className="straighten-angle" x={(line.x0 + line.x1) / 2} y={(line.y0 + line.y1) / 2 - 10}
+                    textAnchor="middle" direction="ltr">
+                {formatNumber(straightenTarget(line, values.tf_rotate ?? 0) - (values.tf_rotate ?? 0), {
+                  minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero",
+                  style: "unit", unit: "degree", unitDisplay: "narrow",
+                })}
+              </text>
             </svg>
           )}
           <div className={`working${working ? " on" : ""}`} title={t("app.status.working")} aria-hidden={!working}><span /></div>
@@ -9630,7 +9849,7 @@ export default function App() {
             <TetheringCard title={t("app.shooting.title")} {...tetheringCard("session")}>
               <ShootingSessions sessions={shootingSessions} folder={folder}
                 busy={omShooting || resumingShooting} onResume={entry => void resumeShooting(entry)}
-                captureWatch={captureWatchRow} reviewDefault={reviewDefault}
+                captureWatch={captureWatchRow} filmReference={filmReferenceRow} reviewDefault={reviewDefault}
                 onReviewDefault={seconds => { setReviewDefault(seconds); saveDefaultReviewDuration(seconds); }}
                 onClose={() => {
                   shootingSessions.activate(null);
@@ -9638,16 +9857,20 @@ export default function App() {
                   setCaptureFolder(null);
                 }} />
             </TetheringCard>
-            {omCameraReady && cameraRef
+            {cameraRef && (tetherCaptureReady || (gphotoActive && cameraPanelVisible))
               ? <OmPreview key={JSON.stringify([captureFolder, cameraRef, shootingSessions.active?.id])}
                   camera={cameraRef}
-                  recoveryCheck={omRecoveryCheck} disabled={omCamera.busy}
+                  recoveryCheck={omRecoveryCheck} disabled={!gphotoActive && omCamera.busy}
+                  captureEnabled={tetherCaptureReady}
                   sessionFrames={shootingSessions.active ? sessionFrames : null}
                   capturing={omShooting} reviewSeconds={shootingSessions.active?.reviewSeconds ?? reviewDefault}
                   sessionCrop={shootingSessions.active ? shootingSessions.active.crop ?? null : undefined}
                   onSessionCrop={shootingSessions.active
                     ? rect => shootingSessions.setCrop(shootingSessions.active!, rect) : undefined}
-                  filmScanning={shootingSessions.filmScanning} histogramHost={tetheringHistogramHost}
+                  filmScanning={shootingSessions.filmScanning}
+                  filmReference={shootingSessions.filmScanning && shootingSessions.active
+                    ? (isReference(shootingSessions.active.calibration) ? "set" : "needed") : undefined}
+                  histogramHost={tetheringHistogramHost}
                   clip={clipOn} clipMode={scope.clipMode}
                   onClip={end => setClipOn(previous => ({ ...previous, [end]: !previous[end] }))}
                   footer={tetheringFooter} renderCards={renderTetheringCards} onCapture={takeOmPhoto} onPrepareCapture={prepareOmCapture} images={images}
@@ -9660,9 +9883,16 @@ export default function App() {
           {masksMode && !cropping && (
             <MasksPanel fold={maskFold} onAnyOpen={setMaskGroupsOpen} masks={masks} selected={maskSel} shape={shapeSel} tool={maskTool} target={toolTarget}
                         advancedMode={editMode === "advanced"} session={session.current} sessionRevision={historyRev}
+                        pick={maskPick} onPicked={maskPicked}
                         onAdvancedEdit={record} onAdvancedEdits={openEditingMode} photos={shown}
                         brush={brush} overlay={maskShown} disabled={!current} mono={values.bw_mode === 1} photo={values}
-                        renderSlider={(c, v, onChange, glow, module) => (
+                        renderSlider={(c, v, onChange, glow, module) => {
+                          const target = selMask ? resolveMaskJump({
+                            moduleOp: moduleOpFor(c.id, { ...values, ...selMask.values }, "masks"),
+                            maskName: selMask.name,
+                            instances: photoInstances,
+                          }) : null;
+                          return (
                           <div key={c.id}
                                onPointerDownCapture={() => { if (c.id.startsWith("r_c")) { rangeInteracting.current = true; refined(); } }}
                                onPointerUpCapture={() => { if (c.id.startsWith("r_c")) { rangeInteracting.current = false; refined(); } }}
@@ -9672,8 +9902,10 @@ export default function App() {
                           <Slider control={c} value={v} neutral={c.neutral ?? 0} disabled={!current}
                                   values={selMask ? { ...values, ...selMask.values } : values} onChange={onChange} glow={glow}
                                   moduleChoice={module?.choice} moduleValue={module?.value} onModule={module?.onPick}
-                                  moduleScope="masks" /></div>
-                        )}
+                                  moduleScope="masks"
+                                  onJump={target ? () => jumpToMaskAdvanced(target) : undefined} /></div>
+                          );
+                        }}
                         fresh={freshMask} onHslShown={setMaskHslShown}
                         onTool={(t, target) => {
                           if (t === "parametric") { addParametric(target); return; }
@@ -9966,10 +10198,9 @@ export default function App() {
                 <div className="crop-angle">
                   <button className={`tool${straightening ? " on" : ""}`} disabled={!current}
                           title={keys(t("app.straighten.hint"))}
-                          onClick={() => setStraightening(!straighteningRef.current)}><RulerIcon /></button>
-                  <Slider control={controlById.get("tf_rotate")!} value={values.tf_rotate ?? 0} neutral={0}
-                          disabled={!current} values={values}
-                          onChange={(v) => change(controlById.get("tf_rotate")!, v)} />
+                          aria-label={t("app.straighten.action")} aria-pressed={straightening}
+                          onClick={() => { setGuiding(false); setStraightening(!straighteningRef.current); }}><RulerIcon /></button>
+                  {cropTransformSlider("tf_rotate")}
                   <button className="btn small" disabled={!current || uprightBusy || (values.tf_upright ?? 0) !== 0}
                           title={t((values.tf_upright ?? 0) !== 0 ? "app.straighten.uprightHint" : "app.straighten.autoHint")}
                           onClick={() => void runAutoStraighten()}>{t("app.action.auto")}</button>
@@ -9982,8 +10213,34 @@ export default function App() {
                   <button className="tool" title={t("app.panel.flipHorizontal")} onClick={() => void turn("h")}><FlipIcon /></button>
                   <button className="tool" title={t("app.panel.flipVertical")} onClick={() => void turn("v")}><FlipIcon vertical /></button>
                 </div>
+                <div className="crop-transform">
+                  <div className="row-label">{fieldText("Upright")}</div>
+                  <div className="upright-tools">
+                    <div className="segmented choice upright">
+                      {uprightLabels.map((label, m) => {
+                        const Icon = UPRIGHT_ICONS[m];
+                        const active = guiding ? m === UPRIGHT_GUIDED : (values.tf_upright ?? 0) === m;
+                        return <button key={m} disabled={!current || uprightBusy}
+                                       className={active ? "active" : ""} aria-pressed={active}
+                                       title={t("fields.compositeLabel", { group: label, field: t(UPRIGHT_TITLES[m]) })}
+                                       aria-label={label} onClick={() => void runUpright(m)}>
+                          <Icon size={15} strokeWidth={1.8} />
+                        </button>;
+                      })}
+                    </div>
+                    {guiding && (
+                      <div className="upright-guided">
+                        <span className="note-plain">{t("app.straighten.guideCount", { count: values.tf_gn ?? 0, total: MAX_GUIDES })}</span>
+                        <button className="btn small" onClick={() => setGuiding(false)}>{t("app.action.done")}</button>
+                      </div>
+                    )}
+                    {uprightNote && <div className="note-plain">{uprightNote}</div>}
+                  </div>
+                  <div className="row-label">{fieldText("Manual")}</div>
+                  {["tf_vertical", "tf_horizontal", "tf_aspect"].map(cropTransformSlider)}
+                </div>
                 <div className="crop-buttons">
-                  <button className="btn" onClick={() => setCropRect(FULL)}>{t("app.action.reset")}</button>
+                  <button className="btn" disabled={uprightBusy} onClick={resetCrop}>{t("app.action.reset")}</button>
                   <button className="btn" onClick={() => leaveCrop(false)}>{t("app.action.cancel")}</button>
                   <button className="btn primary" onClick={() => leaveCrop(true)}>{t("app.action.done")}</button>
                 </div>
@@ -10001,8 +10258,8 @@ export default function App() {
                             reasonFor={(op) => TONE_MAPPER_OPS.has(op) && session.current && !session.current.toneMappable
                               ? t("fields.advanced.toneMapperNonRaw") : undefined} />
           )}
-          {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
-            <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
+          {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced") && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
+            <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} instances={photoInstances} onJumpAdvanced={jumpToAdvanced} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
                        values={values} session={session.current} disabled={!current} onChange={change}
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
@@ -10013,38 +10270,6 @@ export default function App() {
                                    title={t(values.neg_on === 1 ? "app.tone.negativeHint"
                                      : values.tm_mode === 1 ? "app.tone.agxHint" : "app.tone.basicHint")}
                                    onClick={() => void runAutoTone()}>{t("app.action.auto")}</button>
-                         </div>
-                       ) : undefined}
-                       straightenTools={p.id === "transform" ? (
-                         <div className="straighten-tools">
-                           <button className={`btn small${straightening ? " on" : ""}`} disabled={!current}
-                                   title={keys(t("app.straighten.hint"))}
-                                   onClick={() => { setGuiding(false); setStraightening(!straighteningRef.current); }}>
-                             <RulerIcon />{t("app.straighten.action")}
-                           </button>
-                           <span className="note-plain">{straightening ? t("app.straighten.dragHint") : t("app.straighten.shiftHint")}</span>
-                         </div>
-                       ) : undefined}
-                       transformTools={p.id === "transform" ? (
-                         <div className="upright-tools">
-                           <div className="segmented choice upright">
-                             {UPRIGHT_MODES.map((label, m) => (
-                               <button key={label} disabled={!current || uprightBusy}
-                                       className={(m === UPRIGHT_GUIDED ? guiding || values.tf_upright === m
-                                                                       : values.tf_upright === m && !guiding) ? "active" : ""}
-                                       title={`${label}: ${UPRIGHT_TITLES[m]}`} aria-label={label}
-                                       onClick={() => void runUpright(m)}>
-                                 {(() => { const Icon = UPRIGHT_ICONS[m]; return <Icon size={15} strokeWidth={1.8} />; })()}
-                               </button>
-                             ))}
-                           </div>
-                           {guiding && (
-                             <div className="upright-guided">
-                               <span className="note-plain">{t("app.straighten.guideCount", { count: values.tf_gn ?? 0, total: MAX_GUIDES })}</span>
-                               <button className="btn small" onClick={() => setGuiding(false)}>{t("app.action.done")}</button>
-                             </div>
-                           )}
-                           {uprightNote && <div className="note-plain">{uprightNote}</div>}
                          </div>
                        ) : undefined}
                        denoiseTools={p.id === "detail" ? (
@@ -10105,7 +10330,7 @@ export default function App() {
         )}
         </div>
         {tetherPanel && <div className="right-foot tethering-footer" ref={setTetheringFooter}>
-          {!omCameraReady && <ShutterButton disabled capturing={omShooting} />}
+          {!gphotoActive && !tetherCaptureReady && <ShutterButton disabled capturing={omShooting} />}
         </div>}
         {!tetherPanel && <div className="right-foot">
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping} onClick={() => setCopying(true)}
@@ -10328,6 +10553,7 @@ export default function App() {
                          } : null}
                          onTune={current ? () => { setPrefsOpen(false); setTunerOpen(true); } : null}
                          onRelaunch={async () => {
+                           if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
                            await session.current?.close();
                            await commands.engineQuit();
                            await relaunch();
@@ -10336,11 +10562,17 @@ export default function App() {
     )}
     {tunerOpen && <PerformanceTuner run={runGuiBenchmark} photo={current?.path} raw={session.current?.raw} previewArea={viewport()}
       onOverlay={setPerfHud}
-      onRelaunch={async () => { await session.current?.close(); await commands.engineQuit(); await relaunch(); }}
+      onRelaunch={async () => {
+        if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
+        await session.current?.close();
+        await commands.engineQuit();
+        await relaunch();
+      }}
       onClose={() => { setTunerOpen(false); setPrefsOpen("performance"); }} />}
     <UpdateBanner prepare={async () => {
       // the edit saved now, then the engine stopped, before the installer
       // replaces its files
+      if (activeUsbCamera) await commands.cameraRelease(activeUsbCamera).catch(() => {});
       await session.current?.close();
       await commands.engineQuit();
     }} />

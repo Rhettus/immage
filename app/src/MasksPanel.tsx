@@ -3,7 +3,7 @@ import { CustomHslSection, type CustomHslPanelProps } from "./CustomHslSection";
 import { SaturationCurve } from "./SaturationCurve";
 import { detailRows, isAdvancedControl } from "./DetailControls";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
-import { AdvancedMaskCards, type AdvancedEdit } from "./AdvancedPanel";
+import { AdvancedMaskCards, type AdvancedEdit, type MaskAdvancedPick } from "./AdvancedPanel";
 import type { Session } from "./session";
 import type { ImageEntry } from "./library";
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -129,7 +129,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                              onInvert, onOpacity, onRefine, onHidden, onDuplicate, onResetAdjustments, onDelete, onRename, onPeek, onRangeHover,
                              onBrush, onOverlay, onLocal, onLocalMany, onRange, onDepth, onFeather, onAi, aiBusy, focusMode,
                              picked, pickShow, pickSet, onParametric, onPickShow, onPickSet, onPickTab, fresh, mono, photo,
-                             onHslShown, presenceLoupe, advancedMode = false, session, sessionRevision = 0, onAdvancedEdit, onAdvancedEdits, photos, customHsl }: {
+                             onHslShown, presenceLoupe, advancedMode = false, session, sessionRevision = 0, pick, onPicked, onAdvancedEdit, onAdvancedEdits, photos, customHsl }: {
   fold?: { open: boolean; n: number };
   onAnyOpen?: (open: boolean) => void;
   masks: Mask[]; selected: string | null; shape: number;
@@ -179,6 +179,8 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   advancedMode?: boolean;
   session?: Session | null;
   sessionRevision?: number;
+  pick?: MaskAdvancedPick | null;
+  onPicked?: (nonce: number) => void;
   onAdvancedEdit?: AdvancedEdit;
   onAdvancedEdits?: () => void;
   photos?: ImageEntry[];
@@ -263,6 +265,11 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
     setOpen((old) => new Set([...[...old].filter((id) => id !== "mask"
       && (!focusMode || !LOCAL_GROUPS.some(([t]) => t === id))), "Tone"]));
   }, [fresh?.n]);
+  useEffect(() => {
+    if (pick && pick.mask === selected) {
+      setOpen((old) => (old.has("advanced") ? old : new Set([...old, "advanced"])));
+    }
+  }, [pick?.nonce, pick?.mask, selected]);
   // in focus mode, moving one of the mask's adjustments folds its settings
   // and the brush's, as opening a group does. on the release, so the slider being dragged
   // does not jump up the panel under the pointer
@@ -632,7 +639,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
             )}
           </div>
           {advancedMode
-            ? <Collapse open={open.has("advanced")}><section><AdvancedMaskCards mask={m.name} session={session} revision={sessionRevision} record={onAdvancedEdit} photos={photos} /></section></Collapse>
+            ? <Collapse open={open.has("advanced")}><section><AdvancedMaskCards mask={m.name} session={session} revision={sessionRevision} pick={pick?.mask === m.name ? pick : null} onPicked={onPicked} record={onAdvancedEdit} photos={photos} /></section></Collapse>
             : (mono ? MONO_GROUPS : LOCAL_GROUPS).map(([title, ids]) => (
             <section key={title}>
               <h3 data-mask-group={title} className="fold" onClick={(e) => toggle(title, e.altKey)}>

@@ -5,7 +5,7 @@ the **Advanced mode** button (stacked cards) at the top of any right-hand rail p
 expand/collapse all; it is highlighted while Advanced is on, and clicking it
 again goes back to **Simple**. [Preferences](preferences.md#general) > General
 > **Editing mode** sets the same choice. Switching does not change the photo or
-its edits.
+its edits. You can also jump directly from Simple mode: in the Adjustments panel or in Masks, Command+click (macOS) or Ctrl+click (Windows/Linux) on any slider row whose darktable module is active on the photo or mask switches to Advanced mode and opens, scrolls to, and highlights that module card.
 
 Edits made in Advanced that Simple's sliders cannot show, such as a second
 instance of a module or a module Simple has no sliders for, keep rendering in

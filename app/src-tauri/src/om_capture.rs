@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(6);
@@ -475,7 +475,7 @@ impl WifiTransport {
 
 enum Transport {
     Wifi(WifiTransport),
-    Usb(usb_ptp::UsbTransport),
+    Usb(Box<usb_ptp::UsbTransport>),
 }
 
 struct Camera {
@@ -490,7 +490,9 @@ impl Camera {
             ConnectionTarget::Wifi { address, name, guid } => {
                 WifiTransport::connect(*address, name, *guid, deadline).map(Transport::Wifi)
             }
-            ConnectionTarget::Usb => usb_ptp::UsbTransport::connect(deadline).map(Transport::Usb),
+            ConnectionTarget::Usb => usb_ptp::UsbTransport::connect(deadline)
+                .map(Box::new)
+                .map(Transport::Usb),
         };
         let kind = if matches!(target, ConnectionTarget::Usb) { "usb" } else { "wifi" };
         match &connected {
@@ -541,6 +543,12 @@ impl Camera {
         if let Transport::Wifi(wifi) = &mut self.transport {
             wifi.commands.deadline = deadline;
             wifi.events.deadline = deadline;
+        }
+    }
+
+    fn close_on_drop(&mut self) {
+        if let Transport::Usb(usb) = &mut self.transport {
+            usb.close_on_drop();
         }
     }
 
@@ -840,10 +848,50 @@ fn check_shooting_mode(camera: &mut Camera) -> Result<bool, &'static str> {
 
 static CAMERA_IN_USE: AtomicBool = AtomicBool::new(false);
 static CAMERA_CLOSING: AtomicBool = AtomicBool::new(false);
+static RELEASE_EPOCH: AtomicU64 = AtomicU64::new(0);
+static OWNER_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn is_closing() -> bool {
+    CAMERA_CLOSING.load(Ordering::Acquire)
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn release_epoch() -> u64 {
+    RELEASE_EPOCH.load(Ordering::SeqCst)
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn owner_epoch() -> u64 {
+    OWNER_EPOCH.load(Ordering::Acquire)
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn bump_release_epoch() -> u64 {
+    RELEASE_EPOCH.fetch_add(1, Ordering::SeqCst) + 1
+}
 
 pub(crate) fn begin_shutdown() {
     CAMERA_CLOSING.store(true, Ordering::Release);
+    RELEASE_EPOCH.fetch_add(1, Ordering::SeqCst);
     preview::request_stop();
+}
+
+pub(crate) fn has_parked_usb() -> bool {
+    usb_ptp::has_parked()
+}
+
+pub(crate) fn release_parked() {
+    usb_ptp::release_parked();
+}
+
+pub(crate) async fn release(connection: OmConnection) {
+    match connection {
+        OmConnection::Wifi { .. } => {}
+        OmConnection::Usb => {
+            let _ = tauri::async_runtime::spawn_blocking(release_parked).await;
+        }
+    }
 }
 
 pub(super) struct CameraUse;
@@ -860,6 +908,7 @@ impl CameraUse {
         if CAMERA_CLOSING.load(Ordering::Acquire) {
             return Err("busy");
         }
+        OWNER_EPOCH.store(RELEASE_EPOCH.load(Ordering::SeqCst), Ordering::Release);
         Ok(owner)
     }
 }
@@ -886,7 +935,12 @@ fn capture<W: Write>(
     let connect = || {
         let mut camera = Camera::connect(target, deadline).map_err(|e| connect_error(&e))?;
         let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
-        if !supported_model(&info).map_err(|_| "connect")? {
+        let Ok(supported) = supported_model(&info) else {
+            camera.close_on_drop();
+            return Err("connect");
+        };
+        if !supported {
+            camera.close_on_drop();
             return Err("unsupported");
         }
         camera.open_session(false).map_err(|_| "connect")?;
@@ -895,7 +949,10 @@ fn capture<W: Write>(
     let (mut camera, info) = connect()?;
     let high_res = check_shooting_mode(&mut camera)?;
     if let Some(recovery) = recovery {
-        let serial = preview::camera_serial(&info).map_err(|_| "unsupported")?;
+        let Ok(serial) = preview::camera_serial(&info) else {
+            camera.close_on_drop();
+            return Err("unsupported");
+        };
         let result = preview::with_direct_capture(camera, target, serial, recovery,
             |camera| high_res::capture(camera, high_res, output, report));
         // Settings failures precede the shutter and recovery has already
@@ -1044,7 +1101,7 @@ pub(crate) struct CaptureNaming {
 }
 
 impl CaptureNaming {
-    fn validate(&self) -> Result<(), &'static str> {
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
         let stem = self.pattern.replacen(SEQUENCE_TOKEN, "", 1);
         if !(1..=MAX_SEQUENCE).contains(&self.sequence)
             || self.pattern.len() > 120
@@ -1161,7 +1218,7 @@ fn staging_suffix(ext: &str) -> String {
     format!(".{}.part", ext.to_ascii_lowercase())
 }
 
-fn first_destination(
+pub(crate) fn first_destination(
     folder: &Path,
     ext: &str,
     naming: Option<&CaptureNaming>,
@@ -1248,6 +1305,11 @@ fn shoot(
 
 #[cfg(test)]
 pub(super) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(super) fn clear_closing_for_test() {
+    CAMERA_CLOSING.store(false, Ordering::Release);
+}
 
 #[cfg(test)]
 mod tests {

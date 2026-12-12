@@ -28,9 +28,10 @@ and Linux. **All builds are alpha; bugs are expected.**
   conversion, HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
 - **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
   label, pick, keyword, rename, move and [find](app/docs/library.md#find)
-  photos and videos, with optional Smart search. Import supports autocomplete
-  for folder and file name templates and manual marks for photos you already
-  imported. Manual marks reuse current file hashes when available. On Linux,
+  photos and videos, with optional Smart search. Rotate or flip selected
+  photos from the [grid's photo menu](app/docs/library.md). Import supports
+  autocomplete for folder and file name templates and manual marks for photos
+  you already imported. Manual marks reuse current file hashes when available. On Linux,
   supported USB cameras appear automatically as import sources through GVfs. The
   [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
   you edit photo details.
@@ -47,8 +48,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
 - **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
   copy-and-paste settings across many photos.
-- **Make it yours** with eight themes, five languages (English, French,
-  German, Italian and Spanish) and one-file backup of your settings.
+- **Make it yours** with eight themes, seven languages (English, French,
+  German, Italian, Japanese, Portuguese and Spanish) and one-file backup of your settings.
 
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. Simple mode offers a selected set of darktable’s tools in a
@@ -91,7 +92,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
-- [Experimental tethering](app/docs/tethering.md) with live-view autofocus and magnification, High Res RAW capture with transfer progress, clipping overlays, editable crops from live view, camera white balance, and automatic Negative conversion using a saved session calibration.
+- [Experimental tethering](app/docs/tethering.md) with OM live view, autofocus, High Res RAW capture and film-scanning reference frames. On macOS and Linux, other USB cameras can use the live view, focus, settings and remote capture controls their camera supports.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Design system](design-system/index.html): offline component examples and theme previews.

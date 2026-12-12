@@ -3,10 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 import { fetchThumb, type ImageEntry } from "./library";
 
-export function CaptureReview({ photo, seconds, filmScanning, onDismiss, onOpen, onOpenNegative }: {
+// the shot just taken. while scanning film it stays until an action: with no
+// reference frame its first action sets one, and with one the shot has
+// arrived converted, so its first action is the next frame
+export function CaptureReview({ photo, seconds, filmScanning, filmReference, unconverted = false, onDismiss, onOpen, onOpenNegative }: {
   photo: ImageEntry;
   seconds: number;
   filmScanning: boolean;
+  // a film-scanning session's reference frame: set, or still needed
+  filmReference?: "set" | "needed";
+  // true when preparation reported the shot was not converted
+  unconverted?: boolean;
   onDismiss: () => void;
   onOpen: () => void;
   onOpenNegative: () => void;
@@ -14,6 +21,11 @@ export function CaptureReview({ photo, seconds, filmScanning, onDismiss, onOpen,
   const canvas = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [held, setHeld] = useState(false);
+  const referenced = filmScanning && filmReference === "set";
+  const needed = filmScanning && filmReference === "needed";
+  // a reference frame converts and saves the shot before review shows it;
+  // an unedited or explicitly unconverted one failed conversion
+  const notConverted = referenced && (unconverted || !photo.edited);
 
   useEffect(() => {
     let disposed = false;
@@ -47,13 +59,22 @@ export function CaptureReview({ photo, seconds, filmScanning, onDismiss, onOpen,
     </p>}
     <div className="om-review-controls">
       <span>{t("app.library.omReview")} · {photo.filename}</span>
+      {notConverted && <span role="status" data-review-unconverted>{t("app.library.omReviewNotConverted")}</span>}
       {!filmScanning && <button className="btn small" aria-pressed={held} onClick={() => setHeld(current => !current)}>
         {t(held ? "app.library.omReviewResume" : "app.library.omReviewHold")}
       </button>}
       <button className="btn small" onClick={onOpen}>{t("app.library.omReviewOpen")}</button>
-      <button className="btn small" data-dismiss-review onClick={onDismiss}>{t("app.library.omReviewDismiss")}</button>
-      <button className={filmScanning ? "btn small primary" : "btn small"}
-        onClick={onOpenNegative}>{t("app.library.omReviewOpenNegative")}</button>
+      {referenced
+        ? <>
+            <button className="btn small" onClick={onOpenNegative}>{t("app.library.omReviewOpenNegative")}</button>
+            <button className="btn small primary" data-dismiss-review onClick={onDismiss}>
+              {t("app.library.omReviewNext")}</button>
+          </>
+        : <>
+            <button className="btn small" data-dismiss-review onClick={onDismiss}>{t("app.library.omReviewDismiss")}</button>
+            <button className={filmScanning ? "btn small primary" : "btn small"} onClick={onOpenNegative}>
+              {t(needed ? "app.library.omReviewSetReference" : "app.library.omReviewOpenNegative")}</button>
+          </>}
     </div>
   </section>;
 }

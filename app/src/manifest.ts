@@ -546,8 +546,7 @@ export const colorzonesMap: ModuleMap = {
 // option brings its own sliders, and the panels show only the photo's
 // Preferences' Default picks each tool's `preferred` module, the one
 // darktable's AgX workflow uses (avidandrew.com/agx-workflow.html), except
-// that Clarity and Texture take contrast & texture, which runs on OpenCL
-// and outpaces diffuse or sharpen
+// that Blacks takes exposure and Clarity and Texture take contrast & texture
 export type ModuleOption = {
   value: number; op: string; name: string;
   preferred: boolean;         // what Preferences' Default picks
@@ -601,7 +600,7 @@ export const MODULE_CHOICES: ModuleChoice[] = [
   },
   {
     id: "blacks", label: "Blacks", control: "mod_blacks", covers: ["blacks"],
-    options: [shared(MOD_TM, "agx", "AgX", true), shared(MOD_EXPOSURE, "exposure", "exposure", false)],
+    options: [shared(MOD_TM, "agx", "AgX", false), shared(MOD_EXPOSURE, "exposure", "exposure", true)],
   },
   {
     id: "saturation", label: "Saturation", control: "mod_saturation", covers: ["saturation", ...SATCURVE_IDS],
@@ -933,13 +932,14 @@ const DRAWN = (i: number) => `last_drawn_lines[${i}]`;
 const transformMap: ModuleMap = {
   op: "ashift", keepOn: false, frame: "sensor",
   controls: ["tf_vertical", "tf_horizontal", "tf_rotate", "tf_aspect",
-             "tf_upright", "tf_base_r", "tf_base_v", "tf_base_h", "tf_gn", ...GUIDE_IDS],
-  fields: ["rotation", "lensshift_v", "lensshift_h", "cl", "cr", "ct", "cb",
+             "tf_upright", "tf_base_r", "tf_base_v", "tf_base_h", "tf_base_s", "tf_gn", ...GUIDE_IDS],
+  fields: ["rotation", "lensshift_v", "lensshift_h", "shear", "cl", "cr", "ct", "cb",
            "mode", "f_length", "crop_factor", "orthocorr", "aspect", "last_drawn_lines_count",
-           ...[0, 1, 2, 3, 4].map(QUAD), ...GUIDE_IDS.map((_, i) => DRAWN(i))],
+           ...[0, 1, 2, 3, 4, 5].map(QUAD), ...GUIDE_IDS.map((_, i) => DRAWN(i))],
   read: (p, _d, ctx) => {
     const tagged = p[QUAD(0)] === UPRIGHT_TAG;
     const [br, bv, bh] = tagged ? [p[QUAD(2)], p[QUAD(3)], p[QUAD(4)]] : [0, 0, 0];
+    const bs = tagged ? (p[QUAD(5)] ?? 0) : (p.shear ?? 0);
     const [lv, lh] = [p.lensshift_v - bv, p.lensshift_h - bh];
     const [v, h] = swapsAxes(ctx) ? [lh, lv] : [lv, lh];
     const [vs, hs] = keystoneSigns(ctx);
@@ -949,7 +949,7 @@ const transformMap: ModuleMap = {
       ? p[DRAWN(i)] / (i % 2 ? ctx.sensorHeight : ctx.sensorWidth) : 0]));
     return { tf_rotate: rotateOf(p.rotation, br, ctx), tf_vertical: vs * v * 100, tf_horizontal: hs * h * 100,
              tf_aspect: (swapsAxes(ctx) ? -100 : 100) * Math.log2(aspect),
-             tf_upright: tagged ? p[QUAD(1)] : 0, tf_base_r: br, tf_base_v: bv, tf_base_h: bh,
+             tf_upright: tagged ? p[QUAD(1)] : 0, tf_base_r: br, tf_base_v: bv, tf_base_h: bh, tf_base_s: bs,
              tf_gn: gn, ...guides };
   },
   write: (v, _d, ctx) => {
@@ -958,12 +958,13 @@ const transformMap: ModuleMap = {
     const dv = (vs * v.tf_vertical) / 100, dh = (hs * v.tf_horizontal) / 100;
     const [sv, sh] = swapsAxes(ctx) ? [dh, dv] : [dv, dh];
     const lensshift_v = (v.tf_base_v ?? 0) + sv, lensshift_h = (v.tf_base_h ?? 0) + sh;
+    const shear = v.tf_base_s ?? 0;
     const aspect = uprightAspect(v, ctx);
     const mode = v.tf_upright ?? 0, gn = mode ? v.tf_gn ?? 0 : 0;
-    const quad = mode ? [UPRIGHT_TAG, mode, v.tf_base_r ?? 0, v.tf_base_v ?? 0, v.tf_base_h ?? 0] : [0, 0, 0, 0, 0];
+    const quad = mode ? [UPRIGHT_TAG, mode, v.tf_base_r ?? 0, v.tf_base_v ?? 0, v.tf_base_h ?? 0, shear] : [0, 0, 0, 0, 0, 0];
     return {
-      rotation, lensshift_v, lensshift_h, mode: 1, f_length: 28, crop_factor: 1, orthocorr: 0, aspect,
-      ...autoCrop(rotation, lensshift_v, lensshift_h, ctx.sensorWidth, ctx.sensorHeight, aspect),
+      rotation, lensshift_v, lensshift_h, shear, mode: 1, f_length: 28, crop_factor: 1, orthocorr: 0, aspect,
+      ...autoCrop(rotation, lensshift_v, lensshift_h, ctx.sensorWidth, ctx.sensorHeight, aspect, shear),
       ...Object.fromEntries(quad.map((x, i) => [QUAD(i), x])),
       last_drawn_lines_count: gn,
       ...Object.fromEntries(GUIDE_IDS.map((id, i) => [DRAWN(i), i < 4 * gn
@@ -2031,9 +2032,6 @@ export const panels: Panel[] = [
   {
     id: "transform", title: "Transform",
     sections: [
-      // their buttons, and Upright's Guided tool, are the panel's own (App.tsx)
-      { title: "Straighten", controls: [] },
-      { title: "Upright", controls: [] },
       {
         title: "Manual",
         controls: [
@@ -2046,7 +2044,7 @@ export const panels: Panel[] = [
       },
     ],
   },
-  // set by the Transform panel's Upright buttons and Guided tool
+  // set by Crop's Upright buttons and Guided tool
   {
     id: "upright", title: "Upright", hidden: true,
     sections: [{
@@ -2054,11 +2052,12 @@ export const panels: Panel[] = [
       controls: [
         { id: "tf_upright", label: "Upright", min: 0, max: UPRIGHT_MODES.length - 1, step: 1, neutral: 0,
           format: (v) => UPRIGHT_MODES[v] ?? "Off" },
-        // ashift's own range for its fit (ashift.c, ROTATION_RANGE_SOFT
-        // and LENSSHIFT_RANGE_SOFT)
+        // ashift's own range for its fit (ashift.c, ROTATION_RANGE_SOFT,
+        // LENSSHIFT_RANGE_SOFT, and SHEAR_RANGE_SOFT)
         { id: "tf_base_r", label: "tf_base_r", min: -180, max: 180, step: 0.0001, neutral: 0, format: plain(4) },
         ...(["tf_base_v", "tf_base_h"] as const).map((id) => ({
           id, label: id, min: -2, max: 2, step: 0.00001, neutral: 0, format: plain(5) })),
+        { id: "tf_base_s", label: "tf_base_s", min: -0.5, max: 0.5, step: 0.00001, neutral: 0, format: plain(5) },
         { id: "tf_gn", label: "tf_gn", min: 0, max: MAX_GUIDES, step: 1, neutral: 0, format: plain(0) },
         ...GUIDE_IDS.map((id) => ({ id, label: id, min: -1, max: 2, step: 0.00001, neutral: 0, format: plain(5) })),
       ],

@@ -33,7 +33,7 @@ typedef enum upright_fit_t
   UPRIGHT_LEVEL,      // rotation, from both kinds of line
   UPRIGHT_VERTICAL,   // rotation and vertical lens shift
   UPRIGHT_HORIZONTAL, // rotation and horizontal lens shift
-  UPRIGHT_FULL,       // rotation and both lens shifts
+  UPRIGHT_FULL,       // rotation, both lens shifts, and shear
 } upright_fit_t;
 
 typedef enum upright_result_t
@@ -60,9 +60,9 @@ void upright_lines_free(upright_lines_t *lines);
 void upright_lines_counts(const upright_lines_t *lines, int *vertical, int *horizontal,
                           float *vweight, float *hweight);
 
-// fits ashift's rotation and lens shifts for an input of width x height,
+// fits ashift's rotation, lens shifts, and shear for an input of width x height,
 // starting from zero. `flipped` is whether the frame turns 90 degrees
 // after ashift, as ashift's own fit asks; `aspect` is held fixed
 upright_result_t upright_fit(const upright_lines_t *lines, upright_fit_t fit, int width, int height,
                              gboolean flipped, float aspect,
-                             float *rotation, float *lensshift_v, float *lensshift_h);
+                             float *rotation, float *lensshift_v, float *lensshift_h, float *shear);

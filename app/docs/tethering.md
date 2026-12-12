@@ -9,8 +9,31 @@ Tethering is off by default. Under **Preferences → Tethering**, turn on
 the camera icon to open the **Tethering** panel. Turning the preference off
 hides the tool, turns off capture watch, and ends live view.
 
-Direct capture and live view currently support the OM SYSTEM OM-1 Mark II
-over Wi-Fi on all platforms and over USB on macOS and Linux.
+The OM SYSTEM OM-1 Mark II supports direct capture and live view over Wi-Fi
+on all platforms and over USB on macOS and Linux. Those two platforms also
+offer experimental USB still capture and camera settings for other brands.
+
+## Other USB cameras on macOS and Linux
+
+1. Connect your camera over USB and select its tethering or remote-control mode
+   on the camera.
+2. In the **Camera** card, choose **Other USB cameras (experimental)**. Select
+   your model if more than one camera is listed. Use **Scan for cameras** after
+   reconnecting the camera or changing its USB mode.
+3. Adjust the settings shown for your camera. Use the refresh button after
+   changing the shooting mode or settings on the camera body.
+4. Open a local destination folder and turn on **Capture watch**. When the
+   camera supports remote still capture, the shutter appears and each saved
+   shot opens in capture review.
+
+The available controls depend on the camera and its current mode. Still
+capture, the self-timer, and interval shooting are available on cameras
+that support remote still capture. Choose **Start live view** when your camera
+offers it. During live view, **AF-ON** and the near and far focus buttons appear
+when supported. You can adjust available settings and take a photo while live
+view is running. Exposure bracketing is available through the OM camera option.
+If the camera cannot be opened, quit other tethering software or eject it from
+the file manager, then scan again.
 
 ## The Tethering panel
 
@@ -21,8 +44,8 @@ The **Tethering** panel has these parts, from top to bottom:
   and the **End session** button. **Session options** holds **Edit session** and
   **Use as preset**.
 - **Film scan** appears under **Session** when **Film scanning** is on. It has
-  the same steps as the [Negative panel](negative.md), plus the roll calibration
-  controls.
+  the same steps as the [Negative panel](negative.md), plus **Use as reference**
+  and **Apply roll calibration** for the active session.
 - **Camera** shows the exposure mode as a large letter badge (M, A, S, or P)
   with an exposure compensation bar (`-5` to `+5` EV with `-`/`+` step buttons)
   beside it in the header. Shutter speed, aperture, ISO, white balance, High
@@ -82,7 +105,10 @@ Two things can get in the way:
 - **Another program holds the camera.** Some desktops open a camera in the
   file manager when it is plugged in. If Immage says another app is using the
   camera, eject the camera in the file manager (or close the other app) and
-  try again.
+  try again. While the **Tethering** panel is open on Linux with **USB**
+  selected, Immage keeps the camera claimed across setting reads, setting
+  changes, live view, and captures; it releases the camera when you close the
+  panel, turn tethering off, switch to **Wi-Fi**, or quit Immage.
 
 ### Wi-Fi pairing
 
@@ -184,11 +210,24 @@ to live view or the active photo. Use **Capture review duration** to choose 3,
 session, in the **Session** card. During review, **Hold review** keeps the
 capture visible, **Resume timer** restarts the countdown, **Dismiss review**
 returns to the previous view, and **Open in editor** stops live view and opens
-the captured RAW for editing. For a film scan, choose **Open in Negative** to
-stop live view and open the RAW in the film scan card. Turn on **Film scanning**
-in the **Session** card to make **Open in Negative** the primary action and keep
-review open until you choose an action. The scan stays in the Tethering panel, so
-you do not switch to the Negative panel and back. If you switch folders during
+the captured RAW for editing. When **Film scanning** is turned on in the
+**Session** card, capture review stays open until you choose an action and
+keeps your work in the **Film scan** card inside **Tethering** so you do not
+switch to the Negative panel and back:
+
+- Without a named session, **Open in Negative** is the primary action.
+- In a named session with no reference frame set yet, **Set as reference** is
+  the primary action and opens the shot in the **Film scan** card so you can
+  convert it, pick its film border and photo area, crop it, and click **Use as
+  reference**.
+- Once a reference frame is set, every later tethered shot arrives already
+  converted and cropped (using the live-view crop guide if set, otherwise the
+  reference frame's crop; clear the guide to use the reference crop). Capture
+  review makes **Next frame** the primary action alongside **Open in Negative**
+  and **Open in editor**, and notes **Not converted** if a shot could not be
+  converted.
+
+If you switch folders during
 the shot, you can still return to the destination and open the saved RAW. If
 Immage reports an uncertain capture or an unconfirmed release, check the camera
 and destination folder before shooting again. Immage sends each shutter request
@@ -220,7 +259,9 @@ the check icon (**Done adjusting crop**) to leave the guide visible without the
 drag handles, or the crossed-out crop icon (**Clear crop guide**) to remove it.
 Immage uses the rectangle as an editable crop on new captures and saves the full
 RAW. A named session remembers its crop guide when you resume it. Changing the
-guide affects subsequent shots.
+guide affects subsequent shots. When scanning film with a reference frame, the
+live-view crop guide takes precedence over the reference crop; clear the guide
+if you want shots to use the reference crop.
 
 Click a subject in the full live view to select the nearest available autofocus
 point and focus without taking a photo. The rectangle shows the selected point
@@ -296,10 +337,14 @@ Every frame of a timer, interval or bracketing sequence counts; a failed or
 cancelled capture does not. The counter starts again at 0 each time you start
 or resume the session and is not saved.
 
-For film scanning, a named session can also save a
-[roll calibration](negative.md#reuse-a-reference-conversion-across-a-roll) with
-all Negative conversion settings from a reference RAW and apply them to later
-captures automatically or on demand.
+For film scanning, a named session can set a
+[reference frame](negative.md#reuse-a-reference-conversion-across-a-roll) (a
+converted, cropped shot with a picked film border and photo area) so every later
+tethered shot in the session arrives converted and cropped. The **Session** card
+shows the reference frame with **Open reference** and **Clear reference**, or
+prompts you to set one. Older calibrations saved before reference frames still
+work with **Apply roll calibration** on demand, but do not automatically
+convert new tethered shots and must be replaced by setting a new reference.
 
 ## Watching a folder for captures
 
@@ -326,3 +371,11 @@ bundle includes **tethering.log**, which lists what Immage asked the camera and
 how the camera answered, with the time of each step. Note the time and the
 setting you changed when you report it. See
 [Support bundle](troubleshooting.md#support-bundle).
+
+For an experimental USB camera, include the exact camera model, firmware,
+operating system, Immage build, and the camera's USB mode. Say which controls
+appeared and which ones worked. If shooting fails, check whether the shutter
+fired and whether the camera saved a new photo before trying again. Include
+what happened after reconnecting the camera. For live-view issues, report whether
+the first frame appeared, which focus buttons worked, and whether the view
+resumed after a shot.
