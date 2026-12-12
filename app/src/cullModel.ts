@@ -28,13 +28,15 @@ export const RATIOS: readonly DuplicateRatio[] = ["more", "moderate", "less"];
 export const SUBJECT_FOCUS: readonly SubjectFocus[] = ["off", "rescue", "all"];
 
 // how look-alikes are found, cheapest first: the picture's hash alone, capture time plus a coarse
-// color layout (the default), and capture time plus CLIP embeddings (needs the CLIP pack)
+// color layout, and capture time plus CLIP embeddings (needs the CLIP pack)
 export const TIERS: readonly SimilarityMode[] = ["hash", "layout", "clip"];
 export const DEFAULT_TIER: SimilarityMode = "layout";
 // the tier a run is sent with: Very accurate needs the pack, so without it the run is the
 // second tier (the remembered choice is kept for when the pack is installed)
-export const effectiveTier = (mode: SimilarityMode, clipReady: boolean): SimilarityMode =>
-  mode === "clip" && !clipReady ? "layout" : mode;
+export const effectiveTier = (mode: SimilarityMode | null, clipReady: boolean): SimilarityMode => {
+  if (mode === null) return clipReady ? "clip" : DEFAULT_TIER;
+  return mode === "clip" && !clipReady ? DEFAULT_TIER : mode;
+};
 // the CLIP step costs about 45 ms a photo that has no stored embedding yet (the cull keeps its own per file and
 // reuses Smart search's); say so rounded up to 5 s, for `clipMissing` photos
 export const CLIP_MS_PER_PHOTO = 45;
@@ -61,7 +63,7 @@ export type CullDefaults = {
   eyesDown: boolean;
   shootType: string; duplicateRatio: DuplicateRatio; highlightPercent: number;
   // the two sliders' positions, 1 to 7 (the steps' names are below)
-  blurStep: number; lookAlikeStep: number; similarityMode: SimilarityMode;
+  blurStep: number; lookAlikeStep: number; similarityMode: SimilarityMode | null;
   // how far the subject's own focus is looked at when blur is: not at all, in the photos the whole frame
   // would reject, or in every photo
   subjectFocus: SubjectFocus;
@@ -72,7 +74,8 @@ export type CullDefaults = {
 export const DEFAULT_SETTINGS: CullDefaults = {
   rejectBlurry: true, groupLookAlikes: true, rejectClosedEyes: false, eyesDown: false,
   shootType: "general", duplicateRatio: "moderate", highlightPercent: 15, blurStep: STEP_DEFAULT + 1, lookAlikeStep: STEP_DEFAULT + 1,
-  similarityMode: DEFAULT_TIER, subjectFocus: "rescue",
+  // null means the photographer has not chosen a tier for this shoot type
+  similarityMode: null, subjectFocus: "rescue",
   highlightRating: 0, highlightLabel: 0,
 };
 
@@ -153,6 +156,17 @@ export const runSettings = (v: CullDefaults, clipReady = false): CullSettings =>
     ...(!vis.subjectFocus ? { subjectFocus: "off" as SubjectFocus } : {}),
   }, clipReady);
 };
+
+// Quick cull is a one-run preset matching the original lightweight pass:
+// whole-photo sharpness, Accurate grouping, and no closed-eye check. It keeps
+// the current scope and slider values and never changes the saved setup.
+export const quickRunSettings = (v: CullDefaults): CullSettings => ({
+  ...runSettings(v, false),
+  similarityMode: "layout",
+  subjectFocus: "off",
+  rejectClosedEyes: false,
+  eyesDown: false,
+});
 
 // the photos a run would look at, as the card shows and sends them
 export type CullAsk = {

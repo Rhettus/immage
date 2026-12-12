@@ -6121,6 +6121,7 @@
   "cull.similarity.looselyAlike": "Vagamente simili",
   "cull.similarity.looselyAlikeHint": "Raggruppa le foto che condividono solo un aspetto generale. I gruppi possono diventare grandi.",
   "cull.dialog.run": "Avvia Selezione automatica",
+  "cull.dialog.quick": "Selezione rapida",
   "cull.options.strictness": "Severità",
   "cull.job.title": "Selezione automatica",
   "cull.job.done": "Selezione automatica: {total} misurate, {reject} da scartare. Controllale nella scheda Selezione automatica.",

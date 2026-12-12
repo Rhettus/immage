@@ -6121,6 +6121,7 @@
   "cull.similarity.looselyAlike": "Ressemblance lointaine",
   "cull.similarity.looselyAlikeHint": "Regroupe les photos qui ont seulement une allure commune. Les séries peuvent devenir grandes.",
   "cull.dialog.run": "Lancer le tri automatique",
+  "cull.dialog.quick": "Tri rapide",
   "cull.options.strictness": "Rigueur",
   "cull.job.title": "Tri automatique",
   "cull.job.done": "Tri automatique : {total} mesurées, {reject} à rejeter. Vérifiez-les dans la carte Tri automatique.",

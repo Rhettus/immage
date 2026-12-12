@@ -1641,7 +1641,11 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
             known.read(&cache::known_name(Path::new(photo), version.unwrap_or(0), size)).is_some_and(|k| k != n.as_bytes())
         });
         drop(known);
-        let name = name.map(|(photo, name)| (photo, preview_cache_name(name, prefer_source, camera_preview, edited_preview)));
+        let name = name.map(|(photo, name)| {
+            let analysis = ((camera_preview || prefer_source) && size == cache::ANALYSIS_PREVIEW_EDGE)
+                .then(|| cache::analysis_camera_name(&name));
+            (photo, preview_cache_name(name, prefer_source, camera_preview, edited_preview), analysis)
+        });
         let mut req = json!({ "cmd": "thumb", "imgid": imgid, "size": size, "proof": proof, "foreground": foreground.unwrap_or(false), "prefer_source": prefer_source, "camera_preview": camera_preview, "out": out });
         if let Some(file) = file { req["path"] = json!(file); }
         if recheck { req["recheck"] = json!(true); }
@@ -1658,6 +1662,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     // the photo's file changed but its old pixels were in use (open,
     // exporting), or were served unchecked: shown, not kept
     let stale = reply.get("stale").and_then(|v| v.as_bool()).unwrap_or(false);
+    let embedded = reply.get("source").and_then(|v| v.as_str()) == Some("embedded");
     // Native-resolution previews may come from the independent export pipe.
     // Normalize both sources to the same RGBA frame protocol.
     let reply = if reply.get("encoding").and_then(|v| v.as_str()) == Some("jpeg") {
@@ -1677,12 +1682,17 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     out.extend_from_slice(&height.to_le_bytes());
     if !cache_only { out.extend_from_slice(&pixels); }
     // encoded and written after the reply, which need not wait for it
-    if let Some((photo, name)) = name.filter(|_| !stale) {
+    if let Some((photo, name, analysis)) = name.filter(|_| !stale) {
         let thumbs = caches.thumbs.clone();
         tauri::async_runtime::spawn_blocking(move || {
             if let Ok(jpeg) = cache::encode_jpeg(&pixels, width, height) {
                 if thumbs.write(&name, &jpeg).is_ok() && size > 0 && !prefer_source && !camera_preview && !edited_preview {
                     thumbs.set_known(Path::new(&photo), version.unwrap_or(0), size, &name);
+                }
+            }
+            if let Some(name) = analysis.filter(|_| embedded) {
+                if let Some(frame) = cache::analysis_camera_frame(width, height, &pixels) {
+                    let _ = thumbs.store_analysis_preview(&name, &frame);
                 }
             }
         });

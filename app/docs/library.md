@@ -1113,6 +1113,11 @@ Immage remembers the selected type and any adjustments you make to each type.
   for both Landscape and Wildlife.
 
 **Run Auto Cull** always checks for blurry photos and look-alikes.
+Choose **Quick cull** to use **Whole photo** sharpness, **Accurate** look-alike
+matching and **Closed eyes** off for one run. It uses the current photo scope
+and sliders and leaves your saved shoot-type settings as they were.
+Auto Cull reuses a matching cached analysis preview when it needs to look
+at the photo again.
 **Blur detection** has a **Strictness** slider. **Duplicate detection** has
 **Find look-alikes** (**Fast**, **Accurate** or **Very accurate**),
 **Duplicates to reject** and a **How alike** slider. **Highlights** sits below the checks. When the folder's last
@@ -1148,15 +1153,15 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
   cannot chain two different pictures into one set. Two neighboring sets whose
   touching frames match are then joined. **Fast** compares
   only a compact fingerprint of each picture's light and dark pattern, so a bird that changes pose can
-  fall out of its burst. **Accurate** (the default) uses the overall
-  colors and shapes; it needs nothing downloaded. **Very accurate** adds the
-  AI model. It reuses what Smart search has already computed for unedited
-  photos, so when Smart search has been through your photos it adds nothing to
-  the wait; it only analyses the photos Smart search has not (the **?** beside the option says
-  which case applies, and gives a time estimate for the others; later runs
-  reuse the result). It is shown grayed out until the model is installed: a line under the choice
-  says it needs the Smart search (CLIP) model, and a **Set up**
-  button beside it opens Preferences > General > Smart search (CLIP), A run that cannot use the model still runs as **Accurate** and the review card says so. Photos with no capture time (no EXIF
+  fall out of its burst. **Accurate** uses the overall colors and shapes. **Very accurate** adds CLIP
+  and is the default when the model is installed. Otherwise the default is
+  **Accurate**. If you choose a tier, Auto Cull remembers it for that shoot type.
+  Very accurate reuses matching results from Smart search and previous culls.
+  The **?** beside the option shows how many photos still need CLIP analysis
+  and an estimate of the extra time. When CLIP is unavailable, **Set up**
+  opens Preferences > General > Smart search (CLIP). If a Very accurate run
+  cannot use the model, it falls back to **Accurate** and the review card says
+  so. Photos with no capture time (no EXIF
   date, such as a resized copy or an export, or a camera clock that was never
   set or gives every photo the same second) are matched by how they look, with
   each other and with photos that have a time. The file's modified time is not

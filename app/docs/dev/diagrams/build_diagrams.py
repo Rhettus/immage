@@ -429,8 +429,69 @@ def mask_sharing():
     return els
 
 
+def auto_cull():
+    """the settings, model gates and fallbacks of one Auto Cull run"""
+    els = [("title", 40, 0, "Immage: Auto Cull model decisions", 28)]
+    lanes = [
+        (UI, "Setup", 58, 150),
+        (RUST, "Measuring · for each photo on the shared analysis queue", 228, 690),
+        (ENGINE, "Grouping and optional Closed eyes pass", 938, 558),
+    ]
+    for kind, label, y, h in lanes:
+        els.append(("zone", "cull_" + kind, 40, y, 1380, h, label, kind))
+    boxes = [
+        ("quick", 70, 96, 390, 94, "Quick cull · for this run only\nWhole photo · Accurate · Closed eyes off\nUses the current scope and sliders", UI),
+        ("run", 520, 105, 420, 80, "Run Auto Cull\nSelected photos or folder scope", UI),
+        ("defaults", 980, 90, 410, 104, "Defaults after Reset · saved per shoot type\nGeneral: rejected photos / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)", NOTE),
+        ("base", 520, 270, 420, 78, "Reuse measurements or measure a preview\nLocal cache → camera JPEG → original render\nSharpness, exposure, layout, hash, time", RUST),
+        ("subject", 520, 395, 420, 100, "New Subject focus reading needed?\nWhole photo or cached reading → skip\nCheck rejected photos → below blur limit\nCheck every photo → all uncached subjects", NOTE),
+        ("subject_models", 980, 408, 410, 74, "Needs Faces or Select Subject installed\nWith neither, use Whole photo for the run", STORE),
+        ("yunet", 70, 407, 320, 78, "Try YuNet (Faces) if available\nUse faces with readable detail", ENGINE),
+        ("mask", 70, 560, 320, 94, "Try BiRefNet (Select Subject)\nUse mask sharpness when available\nOtherwise judge the whole frame", ENGINE),
+        ("clip", 520, 720, 420, 78, "Very accurate and CLIP available?\nDefault with CLIP unless a tier is saved\nAccurate uses layout + time · Fast uses hash", NOTE),
+        ("embed", 980, 721, 410, 78, "Reuse a Smart search or Auto Cull embedding\nIf missing, compute one with CLIP", ENGINE),
+        ("fallback", 980, 828, 410, 66, "Pairs without embeddings use layout\nPack missing or no vectors → Accurate", RUST),
+        ("plan", 520, 982, 420, 70, "Group look-alikes\nPropose keeps, rejects and highlights", RUST),
+        ("eyes", 520, 1100, 420, 72, "Closed eyes on and both models installed?\nNeeds Faces (YuNet) and Closed Eyes (OCEC)", NOTE),
+        ("eyes_detect", 980, 1100, 410, 72, "Run YuNet on proposed keepers\nIs there an eligible main face?", ENGINE),
+        ("eyes_model", 980, 1218, 410, 72, "Run OCEC on eligible eye crops\nNo verdict if eyes cannot be judged", ENGINE),
+        ("eyes_plan", 980, 1340, 410, 100, "Update the proposal with eye findings\nAll keepers in a set have closed eyes?\nCheck up to 12 rejected duplicates\nfor an open-eyed replacement", RUST),
+        ("review", 520, 1354, 420, 72, "Review proposal · By set or Folder order\nApply writes the decisions when requested", UI),
+    ]
+    for box in boxes:
+        els.append(("box", *box))
+    edges = [
+        ("quick", "base", "", {"fa": (0.5, 1), "fb": (0, 0.5), "via": [(265, 309)]}),
+        ("run", "base", "", {}),
+        ("base", "subject", "", {}),
+        ("subject", "yunet", "Yes", {}),
+        ("yunet", "mask", "No usable face", {}),
+        ("yunet", "clip", "Usable face", {"fa": (1, 0.75), "fb": (0, 0.28),
+                                         "via": [(450, 465), (450, 742)]}),
+        ("mask", "clip", "", {"fa": (1, 0.5), "fb": (0, 0.7),
+                               "via": [(415, 607), (415, 775)]}),
+        ("subject", "clip", "Skip", {}),
+        ("clip", "embed", "Yes", {}),
+        ("embed", "fallback", "", {}),
+        ("clip", "plan", "Skip embeddings", {}),
+        ("fallback", "plan", "", {"fa": (0.5, 1), "fb": (1, 0.5),
+                                    "via": [(1185, 1017)]}),
+        ("plan", "eyes", "", {}),
+        ("eyes", "review", "No", {}),
+        ("eyes", "eyes_detect", "Yes", {}),
+        ("eyes_detect", "eyes_model", "Yes", {}),
+        ("eyes_detect", "eyes_plan", "No · no eye verdict", {"fa": (1, 0.5), "fb": (1, 0.5),
+                                                              "via": [(1450, 1136), (1450, 1390)]}),
+        ("eyes_model", "eyes_plan", "", {}),
+        ("eyes_plan", "review", "", {}),
+    ]
+    els.extend(("edge", *edge) for edge in edges)
+    els.append(("text", 70, 855, "YuNet is independent of CLIP.\nCLIP supplies similarity vectors only.", 16, MUTED))
+    return els
+
+
 DIAGRAMS = {"dataflow": dataflow, "entities": entities, "slider-sequence": slider_sequence, "masks": masks,
-            "mask-sharing": mask_sharing}
+            "mask-sharing": mask_sharing, "auto-cull": auto_cull}
 
 
 # ---------------------------------------------------------------- geometry

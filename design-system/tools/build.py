@@ -1410,8 +1410,9 @@ AUDIT_MOLECULES = [
 ]
 AUDIT_ORGANISMS = [
     ('c-find','Find drawer','Search filenames and refine a photo query.',find()),
-    ('c-culling','Culling drawer','Choose a shoot type for Auto Cull or review compact set cards with one inline drawer.',accordion('cull-demo','Culling',
+    ('c-culling','Culling drawer','Choose a shoot type, use Run Auto Cull or Quick cull, or review compact set cards with one inline drawer.',accordion('cull-demo','Culling',
         '<h4>Shoot type</h4>'+segments(['General', 'Portrait', 'Wildlife', 'Landscape'], attrs='aria-label="Shoot type"')
+        +'<p><button class="btn primary" type="button">Run Auto Cull</button></p><p><button class="btn" type="button">Quick cull</button></p>'
         +'<h4>By set</h4><div class="cull-card-grid"><button class="cull-set-card" type="button"><div class="photo-fake dusk"></div><span>Set 7 · 1 keep · 3 rejects</span></button><button class="cull-set-card active" type="button"><div class="photo-fake dusk"></div><span>Set 8 · 2 keeps · 4 rejects</span></button></div><div class="cull-inline-drawer"><div class="cull-inline-head"><strong>Set 8</strong><span>Quality · Time</span><button type="button">Show rejects</button><button type="button">Compare</button><button type="button">Reviewed, next</button></div>'+grid()+'</div>'
         +'<details><summary>Culling Preview <kbd>F</kbd></summary><div class="edit-preview"><div class="photo-fake dusk"></div></div></details>',True)),
     ('c-metadata','Metadata panel','Read file details and edit descriptive fields.',metadata()),

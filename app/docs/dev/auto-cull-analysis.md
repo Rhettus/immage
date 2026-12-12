@@ -8,6 +8,11 @@ so the two share workers, the pause switch and their courtesy to the user.
 The driver is [cull_queue.rs](../../src-tauri/src/cull_queue.rs); the work
 for one photo is `gather` in [cull_cmds.rs](../../src-tauri/src/cull_cmds.rs).
 
+The [model decision tree](diagrams/auto-cull.svg) ([editable Excalidraw scene](diagrams/auto-cull.excalidraw))
+shows which settings ask for each model and what happens when it is unavailable.
+Both run actions use the same plan entry point. `quickRunSettings` applies
+Layout, Whole photo and Closed eyes off only to the settings sent for that run.
+
 ## How a run submits work
 
 - One job per photo, submitted with `submit` (background priority), keyed
@@ -62,12 +67,34 @@ for one photo is `gather` in [cull_cmds.rs](../../src-tauri/src/cull_cmds.rs).
 
 `cull-run-progress` keeps its shape `{ job, stage, done, total, file }`.
 `stage` is `analyzing` as before, `waiting` while paused, `grouping`
-after. A photo that fails (missing file, no preview) is listed in the
+after, and `eyes` during the optional Closed eyes pass. A photo that fails (missing file, no preview) is listed in the
 session's failures with its reason, as before, and the run goes on; a job
 that panics is a failure of that photo, never a hang. The cull's own cache
 (measurements and embeddings per file) stays.
 
+## Cached analysis previews
+
+When a missing measurement or embedding needs pixels, Auto Cull checks the
+shared thumbnail disk cache for a source-confirmed 1024 px embedded RAW
+frame or an original analysis JPEG. Their keys include the file and sidecar
+stamps, version and preview recipe. The thumbnail command can seed the
+embedded entry from an exact-size source preview before Auto Cull runs. On a
+miss, Auto Cull tries the embedded camera JPEG and then an original analysis
+render, saving compatible results under the existing thumbnail quota.
+Concurrent producers publish complete entries with a first-writer-wins rename.
+No queue, lock order or cancellation changes are needed.
+
+The synced Accelerator grid thumbnails are smaller than the analysis input.
+Larger Accelerator variants currently lack locally verifiable source stamps
+and recipe identity, so Auto Cull leaves these on its existing fallback path.
+
 ## CLIP embeddings from Smart search
+
+The UI stores an unset tier as `null` in `CullDefaults`. Both the displayed
+tier and `runSettings` resolve it with `effectiveTier` in `cullModel.ts`.
+An unset tier resolves to Clip when the pack is ready and Layout otherwise.
+Existing saved tiers keep their meaning, and Reset restores the automatic
+default. The planner receives a concrete tier.
 
 Smart search stores an embedding per photo in the search cache (`analyses`),
 from the same 1024 px preview and the same model. A Very accurate run asks
@@ -98,3 +125,39 @@ On this machine's search cache, with 40 photos embedded through the cull's own
 path, the cosine between the two vectors had a median of 1.0 and a minimum of
 0.994, so the strictness cut-offs of the Very accurate tier hold with a
 reused vector.
+
+
+## Diagnosing a slow run
+
+Record the build, photo scope, file types, shoot type, effective look-alike
+tier, Subject focus mode, Closed eyes mode, and installed model packs.
+Note the elapsed time for Measuring, Grouping and Checking eyes separately.
+Leave the analysis queue enabled and keep other activity, including Smart
+search work, comparable. Measuring includes queue waits, preview and metadata
+work, Subject focus, and any missing CLIP embeddings. Grouping starts after
+those jobs finish.
+
+Use the same scope and settings for each comparison, changing one control:
+
+| Comparison | Work isolated |
+| --- | --- |
+| Accurate, Whole photo, eyes off. Compare first run and unchanged repeat. | Preview and measurement cache effects. A slow Measuring stage here calls for checking queue and preview work. A RAW may fall back to an engine-rendered preview. |
+| Accurate, eyes off. Compare Whole photo with Check every photo. | Subject focus on photos without a saved subject reading. YuNet tries first when installed. BiRefNet runs on the CPU when no face can provide the reading and Select Subject is installed. |
+| Whole photo, eyes off. Compare Accurate with Very accurate. | CLIP embedding lookup and inference during Measuring, plus CLIP scoring during Grouping. Cached vectors can make the Measuring difference small. |
+| Same focus and tier. Compare Closed eyes off with it enabled in General or Portrait. | The eye pass after grouping, including preview loads, YuNet, OCEC and any replacement candidates. |
+
+Do cache-cold comparisons with matching separate cache state. A prior run
+can seed base measurements, subject readings or embeddings. CLIP can also
+reuse Smart search embeddings, so clearing Auto Cull's cache alone does not
+make a CLIP run cold. Compare a pre-change and post-change build on the same
+machine, photos and settings to distinguish a default change from a slowdown
+under equivalent settings.
+
+If the stage timings and option comparisons leave Measuring unexplained,
+instrument queue wait separately from per-photo work in `cull_queue.rs`
+and `cull_cmds.rs`. Count cache hits, embedded-preview versus render fallback,
+and model attempts. Time preview loading, metadata and feature extraction,
+YuNet, BiRefNet and CLIP separately, plus the grouping and eye-pass wall
+times. Engine-call elapsed time can include waiting for a worker. Per-photo
+times overlap across workers, so compare their distributions alongside
+whole-stage wall time.

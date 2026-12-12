@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 -20 1420 1536" width="1420" height="1536" font-family="-apple-system, Helvetica, Arial, sans-serif">
+<defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#343a40"/></marker></defs>
+<rect x="20" y="-20" width="1420" height="1536" fill="#ffffff"/>
+<rect x="40" y="58" width="1380" height="150" rx="12" fill="#dbe4ff" fill-opacity="0.6" stroke="#1971c2" stroke-width="1"/>
+<text x="54.0" y="76.0" font-size="17" fill="#1971c2" text-anchor="start" dominant-baseline="middle" font-weight="600">Setup</text>
+<rect x="40" y="228" width="1380" height="690" rx="12" fill="#fff4e6" fill-opacity="0.6" stroke="#e8590c" stroke-width="1"/>
+<text x="54.0" y="246.0" font-size="17" fill="#e8590c" text-anchor="start" dominant-baseline="middle" font-weight="600">Measuring · for each photo on the shared analysis queue</text>
+<rect x="40" y="938" width="1380" height="558" rx="12" fill="#e5dbff" fill-opacity="0.6" stroke="#6741d9" stroke-width="1"/>
+<text x="54.0" y="956.0" font-size="17" fill="#6741d9" text-anchor="start" dominant-baseline="middle" font-weight="600">Grouping and optional Closed eyes pass</text>
+<polyline points="265.0,190.0 265.0,309.0 520.0,309.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="730.0,185.0 730.0,270.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="730.0,348.0 730.0,395.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="520.0,445.0 390.0,446.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="230.0,485.0 230.0,560.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="390.0,465.5 450.0,465.0 450.0,742.0 520.0,741.8" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="390.0,607.0 415.0,607.0 415.0,775.0 520.0,774.6" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="730.0,495.0 730.0,720.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="940.0,759.0 980.0,760.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="1185.0,799.0 1185.0,828.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="730.0,798.0 730.0,982.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="1185.0,894.0 1185.0,1017.0 940.0,1017.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="730.0,1052.0 730.0,1100.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="730.0,1172.0 730.0,1354.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="940.0,1136.0 980.0,1136.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="1185.0,1172.0 1185.0,1218.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="1390.0,1136.0 1450.0,1136.0 1450.0,1390.0 1390.0,1390.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="1185.0,1290.0 1185.0,1340.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="980.0,1390.0 940.0,1390.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<text x="40.0" y="14.0" font-size="28" fill="#1e1e1e" text-anchor="start" dominant-baseline="middle" font-weight="600">Immage: Auto Cull model decisions</text>
+<rect x="70" y="96" width="390" height="94" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="265.0" y="125.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Quick cull · for this run only</text>
+<text x="265.0" y="143.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Whole photo · Accurate · Closed eyes off</text>
+<text x="265.0" y="160.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Uses the current scope and sliders</text>
+<rect x="520" y="105" width="420" height="80" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="730.0" y="136.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run Auto Cull</text>
+<text x="730.0" y="153.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Selected photos or folder scope</text>
+<rect x="980" y="90" width="410" height="104" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
+<text x="1185.0" y="107.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Defaults after Reset · saved per shoot type</text>
+<text x="1185.0" y="124.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">General: rejected photos / eyes off</text>
+<text x="1185.0" y="142.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Portrait: every photo / eyes on</text>
+<text x="1185.0" y="159.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Wildlife: every photo / eyes off (hidden)</text>
+<text x="1185.0" y="177.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Landscape: whole photo / eyes off (hidden)</text>
+<rect x="520" y="270" width="420" height="78" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
+<text x="730.0" y="291.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Reuse measurements or measure a preview</text>
+<text x="730.0" y="309.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Local cache → camera JPEG → original render</text>
+<text x="730.0" y="326.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Sharpness, exposure, layout, hash, time</text>
+<rect x="520" y="395" width="420" height="100" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
+<text x="730.0" y="418.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">New Subject focus reading needed?</text>
+<text x="730.0" y="436.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Whole photo or cached reading → skip</text>
+<text x="730.0" y="453.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Check rejected photos → below blur limit</text>
+<text x="730.0" y="471.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Check every photo → all uncached subjects</text>
+<rect x="980" y="408" width="410" height="74" rx="10" fill="#c3fae8" stroke="#0c8599" stroke-width="2"/>
+<text x="1185.0" y="436.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Needs Faces or Select Subject installed</text>
+<text x="1185.0" y="453.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">With neither, use Whole photo for the run</text>
+<rect x="70" y="407" width="320" height="78" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="230.0" y="437.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Try YuNet (Faces) if available</text>
+<text x="230.0" y="454.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Use faces with readable detail</text>
+<rect x="70" y="560" width="320" height="94" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="230.0" y="589.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Try BiRefNet (Select Subject)</text>
+<text x="230.0" y="607.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Use mask sharpness when available</text>
+<text x="230.0" y="624.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Otherwise judge the whole frame</text>
+<rect x="520" y="720" width="420" height="78" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
+<text x="730.0" y="741.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Very accurate and CLIP available?</text>
+<text x="730.0" y="759.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Default with CLIP unless a tier is saved</text>
+<text x="730.0" y="776.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Accurate uses layout + time · Fast uses hash</text>
+<rect x="980" y="721" width="410" height="78" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1185.0" y="751.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Reuse a Smart search or Auto Cull embedding</text>
+<text x="1185.0" y="768.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">If missing, compute one with CLIP</text>
+<rect x="980" y="828" width="410" height="66" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
+<text x="1185.0" y="852.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Pairs without embeddings use layout</text>
+<text x="1185.0" y="869.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Pack missing or no vectors → Accurate</text>
+<rect x="520" y="982" width="420" height="70" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
+<text x="730.0" y="1008.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Group look-alikes</text>
+<text x="730.0" y="1025.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Propose keeps, rejects and highlights</text>
+<rect x="520" y="1100" width="420" height="72" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
+<text x="730.0" y="1127.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Closed eyes on and both models installed?</text>
+<text x="730.0" y="1144.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Needs Faces (YuNet) and Closed Eyes (OCEC)</text>
+<rect x="980" y="1100" width="410" height="72" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1185.0" y="1127.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run YuNet on proposed keepers</text>
+<text x="1185.0" y="1144.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Is there an eligible main face?</text>
+<rect x="980" y="1218" width="410" height="72" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
+<text x="1185.0" y="1245.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run OCEC on eligible eye crops</text>
+<text x="1185.0" y="1262.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">No verdict if eyes cannot be judged</text>
+<rect x="980" y="1340" width="410" height="100" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
+<text x="1185.0" y="1363.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Update the proposal with eye findings</text>
+<text x="1185.0" y="1381.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">All keepers in a set have closed eyes?</text>
+<text x="1185.0" y="1398.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Check up to 12 rejected duplicates</text>
+<text x="1185.0" y="1416.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">for an open-eyed replacement</text>
+<rect x="520" y="1354" width="420" height="72" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
+<text x="730.0" y="1381.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Review proposal · By set or Folder order</text>
+<text x="730.0" y="1398.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Apply writes the decisions when requested</text>
+<text x="70.0" y="854.2" font-size="14" fill="#495057" text-anchor="start" dominant-baseline="middle" font-weight="normal">YuNet is independent of CLIP.</text>
+<text x="70.0" y="871.8" font-size="14" fill="#495057" text-anchor="start" dominant-baseline="middle" font-weight="normal">CLIP supplies similarity vectors only.</text>
+<rect x="440.1" y="436.0" width="29.8" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="455.0" y="445.5" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Yes</text>
+<rect x="178.8" y="513.0" width="102.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="230.0" y="522.5" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">No usable face</text>
+<rect x="408.7" y="594.0" width="82.6" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="450.0" y="603.5" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Usable face</text>
+<rect x="711.8" y="598.0" width="36.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="730.0" y="607.5" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Skip</text>
+<rect x="945.1" y="750.0" width="29.8" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="960.0" y="759.5" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Yes</text>
+<rect x="675.5" y="880.5" width="109.0" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="730.0" y="890.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Skip embeddings</text>
+<rect x="718.4" y="1253.5" width="23.2" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="730.0" y="1263.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">No</text>
+<rect x="945.1" y="1126.5" width="29.8" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="960.0" y="1136.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Yes</text>
+<rect x="1170.1" y="1185.5" width="29.8" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="1185.0" y="1195.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Yes</text>
+<rect x="1382.3" y="1253.5" width="135.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="1450.0" y="1263.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">No · no eye verdict</text>
+</svg>

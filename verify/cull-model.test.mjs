@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeKey, runView, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
-  runSettings, DEFAULT_SETTINGS, GENRE_DEFAULTS, SHOOT_TYPES, genreOf, genreVisibility, canReset, optionsChanged, showRowsFor, rowOn, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
+  runSettings, quickRunSettings, DEFAULT_SETTINGS, GENRE_DEFAULTS, SHOOT_TYPES, genreOf, genreVisibility, canReset, optionsChanged, showRowsFor, rowOn, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
   setAll, arrowTarget, nextSet, spotOf, reasonOf, lightboxScopes, lightboxOrder, compareFrames, compareColumns, headerDetail, anchorAt, scrollFor, BAND_HEIGHT,
@@ -183,6 +183,16 @@ test('one run always rejects blurry photos and groups look-alikes', () => {
     'rejectBlurry', 'rejectClosedEyes', 'shootType', 'similarityMode', 'subjectFocus']);
 });
 
+test('Quick cull uses whole-photo blur, Accurate grouping, and no eye check for this run', () => {
+  const saved = { ...GENRE_DEFAULTS.portrait, blurStep: 6, lookAlikeStep: 2, rejectClosedEyes: true, eyesDown: true,
+    subjectFocus: 'all', similarityMode: 'clip' };
+  const quick = quickRunSettings(saved);
+  assert.deepEqual([quick.rejectBlurry, quick.groupLookAlikes, quick.subjectFocus, quick.similarityMode,
+    quick.rejectClosedEyes, quick.eyesDown], [true, true, 'off', 'layout', false, false]);
+  assert.deepEqual([quick.blurStep, quick.lookAlikeStep, quick.duplicateRatio], [6, 2, 'moderate']);
+  assert.deepEqual([saved.subjectFocus, saved.similarityMode, saved.rejectClosedEyes, saved.eyesDown], ['all', 'clip', true, true]);
+});
+
 test('the subject check is remembered, and anything else it could be is the default', () => {
   assert.equal(parseDefaults(null).subjectFocus, 'rescue');
   for (const k of ['off', 'rescue', 'all']) assert.equal(parseDefaults(JSON.stringify({ subjectFocus: k })).subjectFocus, k);
@@ -294,12 +304,21 @@ test('runView: starting, measuring with a time left, grouping', () => {
 test('three tiers: the default, what a stored value or a missing model sends, and the time estimate', () => {
   assert.deepEqual([...TIERS], ['hash', 'layout', 'clip']);
   assert.equal(DEFAULT_TIER, 'layout');
-  assert.equal(DEFAULT_SETTINGS.similarityMode, 'layout');
+  assert.equal(DEFAULT_SETTINGS.similarityMode, null);
   // an older stored value has no mode: the default tier; an unknown one too
-  assert.equal(parseDefaults(JSON.stringify({ lookAlikeStep: 5 })).similarityMode, 'layout');
-  assert.equal(parseDefaults(JSON.stringify({ similarityMode: 'x' })).similarityMode, 'layout');
+  assert.equal(parseDefaults(JSON.stringify({ lookAlikeStep: 5 })).similarityMode, null);
+  assert.equal(parseDefaults(JSON.stringify({ similarityMode: 'x' })).similarityMode, null);
   for (const m of TIERS) assert.equal(parseDefaults(JSON.stringify({ similarityMode: m })).similarityMode, m);
   // Very accurate needs the pack: without it the run is Accurate but fast, and the stored value is not rewritten
+  assert.equal(effectiveTier(null, false), 'layout');
+  assert.equal(effectiveTier(null, true), 'clip');
+  assert.equal(effectiveTier('layout', true), 'layout');
+  for (const defaults of Object.values(GENRE_DEFAULTS)) {
+    assert.equal(runSettings(defaults, true).similarityMode, 'clip');
+    assert.equal(runSettings(defaults, false).similarityMode, 'layout');
+    const remembered = parseDefaults(JSON.stringify({ ...defaults, similarityMode: 'layout' }), defaults);
+    assert.equal(runSettings(remembered, true).similarityMode, 'layout');
+  }
   assert.equal(effectiveTier('clip', false), 'layout');
   assert.equal(effectiveTier('clip', true), 'clip');
   assert.equal(effectiveTier('hash', false), 'hash');

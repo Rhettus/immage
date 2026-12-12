@@ -6121,6 +6121,7 @@
   "cull.similarity.looselyAlike": "Loosely alike",
   "cull.similarity.looselyAlikeHint": "Groups photos that only share a general look. Sets can get large.",
   "cull.dialog.run": "Run Auto Cull",
+  "cull.dialog.quick": "Quick cull",
   "cull.options.strictness": "Strictness",
   "cull.job.title": "Auto Cull",
   "cull.job.done": "Auto Cull: {total} measured, {reject} to reject. Review them in the Auto Cull card.",

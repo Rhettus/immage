@@ -11,7 +11,7 @@ import { clearGenreDefaults, loadCullDefaults, loadGenreDefaults, storeCullSetup
 import { BlurOptions, DuplicateOptions, EyesOptions, GenreOptions, Highlights, ScopeLine } from "./CullOptions";
 import { keepPointer } from "./ActivityBar";
 import { stopCull } from "./background";
-import { GENRE_DEFAULTS, canReset, canReview, changesToLose, genreOf, genreVisibility, optionsChanged, runSettings, runView, statusOf, type CullAsk, type CullDefaults, type CullGenre, type CullProgress, type Finish } from "./cullModel";
+import { GENRE_DEFAULTS, canReset, canReview, changesToLose, genreOf, genreVisibility, optionsChanged, quickRunSettings, runSettings, runView, statusOf, type CullAsk, type CullDefaults, type CullGenre, type CullProgress, type Finish } from "./cullModel";
 import { clearedSessions, endFinish, setFillLive, setFillPaused, showPlan, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
@@ -163,9 +163,9 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
   const refresh = autoCull?.refresh;
   useEffect(() => { if (expanded && !cull.running) refresh?.(); }, [expanded, autoCull?.watch, cull.running]);
 
-  const run = () => {
+  const run = (quick = false) => {
     if (!autoCull || !usable) return;
-    const settingsNow = runSettings(v, autoCull.clipReady);
+    const settingsNow = quick ? quickRunSettings(v) : runSettings(v, autoCull.clipReady);
     // the user's changes to the folder's last cull always carry over to the new one
     autoCull.onRun(settingsNow, autoCull.ask?.carryFrom != null);
   };
@@ -222,7 +222,9 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     <div className="cull-highlights"><Highlights {...common("blur")} idp="cull" /></div>
     {carry && <p className="cull-note cull-carry">{t("cull.summary.editsValue")}</p>}
     <button type="button" className="btn primary cull-go" disabled={!usable || !autoCull?.ask || autoCull.ask.items.length === 0}
-      title={usable ? undefined : why} onClick={run}>{t("cull.dialog.run")}</button>
+      title={usable ? undefined : why} onClick={() => run()}>{t("cull.dialog.run")}</button>
+    <button type="button" className="btn cull-go cull-go-quick" disabled={!usable || !autoCull?.ask || autoCull.ask.items.length === 0}
+      title={usable ? undefined : why} onClick={() => run(true)}>{t("cull.dialog.quick")}</button>
     {!cull.running && cull.notice ? (
       <p className={`cull-run-note${cull.notice.kind === "failed" ? " warn" : ""}`} role="status">
         {finishText(cull.notice)}{autoCull && <FinishActions f={cull.notice} onReview={autoCull.onReview} />}

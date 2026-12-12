@@ -6121,6 +6121,7 @@
   "cull.similarity.looselyAlike": "Vagamente parecidas",
   "cull.similarity.looselyAlikeHint": "Agrupa fotos que compartilham apenas um aspecto geral. Os conjuntos podem ficar grandes.",
   "cull.dialog.run": "Executar Seleção automática",
+  "cull.dialog.quick": "Seleção rápida",
   "cull.options.strictness": "Rigor",
   "cull.job.title": "Seleção automática",
   "cull.job.done": "Seleção automática: {total} medidas, {reject} para rejeitar. Revise-as no cartão de Seleção automática.",

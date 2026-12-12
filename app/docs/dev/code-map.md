@@ -129,6 +129,8 @@ Editing the sets by hand (page; the rules are the backend's `cull_review.rs`, ab
 fallback, embedded JPEG equality, orientation and scaled decoding.
 
 
+[Auto Cull decision tree](diagrams/auto-cull.svg) ([editable Excalidraw scene](diagrams/auto-cull.excalidraw)) maps each run option to its model and fallback. Its source is `auto_cull()` in [build_diagrams.py](diagrams/build_diagrams.py).
+
 Auto Cull's focus and eye checks (design in [faces.md](faces.md)): [cull_subject.rs](../../src-tauri/src/cull_subject.rs) (pure: the subject
 read from a mask), [cull_faces.rs](../../src-tauri/src/cull_faces.rs) (YuNet through the engine, and the face mask),
 [cull_eyes.rs](../../src-tauri/src/cull_eyes.rs) (the main face's closed-eyes verdict); `subject_reading`, `closed_eyes` and

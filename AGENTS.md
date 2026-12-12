@@ -90,6 +90,31 @@ filters and endpoints you rely on exist in the oldest version Immage supports.
 Prefer a server-side filter or field to working around its absence in the
 client.
 
+# Photo analysis caches and CLIP providers
+
+Reuse Immage's existing photo caches and analysis APIs before decoding,
+rendering, measuring or running inference again. Reuse saved measurements
+and subject readings before loading pixels. If pixels are needed, check
+Immage's local thumbnail and preview caches, including entries synced from
+the Accelerator, before fetching a remote preview or reopening the original.
+Use a cached image when its source, version, freshness, recipe and resolution
+meet the operation's requirements. For Auto Cull, use a compatible local
+thumbnail or preview first, then a usable embedded camera preview, then a
+fresh analysis render.
+
+Use Smart search's shared CLIP provider resolution for the photo's directory.
+Try the Accelerator for directories it serves, then Immich for covered
+directories, then local. A provider is eligible only if it supports the
+requested operation and can establish compatibility. A ranked search result
+does not satisfy a request for a per-photo embedding.
+
+On the local path, check Smart search's embedding cache first, then the
+feature's existing cache (for Auto Cull, its embedding cache), then run local
+inference. Reuse embeddings only when the photo identity, file freshness,
+original or edited version, preview recipe and embedding model revision
+match. Validate vector format with the shared checks. Preserve the operation's
+existing fallback when no compatible result can be obtained.
+
 # Performance claims
 
 Claim a performance change only from matching native runs: the same build

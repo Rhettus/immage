@@ -6121,6 +6121,7 @@
   "cull.similarity.looselyAlike": "Poco parecidas",
   "cull.similarity.looselyAlikeHint": "Agrupa fotos que solo comparten un aspecto general. Las series pueden hacerse muy grandes.",
   "cull.dialog.run": "Ejecutar Auto Cull",
+  "cull.dialog.quick": "Selección rápida",
   "cull.options.strictness": "Rigor",
   "cull.job.title": "Auto Cull",
   "cull.job.done": "Auto Cull: {total} medidas, {reject} por rechazar. Revísalas en la tarjeta Auto Cull.",

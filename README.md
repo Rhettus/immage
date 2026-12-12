@@ -42,6 +42,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   faces or subject, so a sharp bird against a smooth sky is kept, and reject
   closed eyes, with optional models you download in Preferences. Choose General,
   Portrait, Wildlife or Landscape to recall the detection settings for that shoot type.
+  With CLIP installed, look-alike matching starts at Very accurate unless you saved a tier.
+  Quick cull checks whole-photo sharpness and groups look-alikes with Accurate.
   Review sets as compact cards with the Best previews side by side; open one
   inline drawer to sort by Quality or Time, show rejects, compare, and mark
   **Reviewed, next** without changing Folder order.

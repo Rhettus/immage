@@ -76,6 +76,12 @@ Improvements
 - **Auto Cull shoot types:** Choose **General**, **Portrait**, **Wildlife** or
   **Landscape** for detection settings suited to the shoot. Immage remembers
   your adjustments for each type, and Reset restores the selected type's defaults.
+- **Quick cull:** Run a whole-photo sharpness check with Accurate look-alike
+  matching and Closed eyes off, using the current scope and sliders.
+- **Auto Cull:** Reuses matching cached previews when a photo needs additional
+  analysis.
+- **Auto Cull look-alikes:** With the CLIP model installed, a shoot type without
+  a saved matching tier starts at **Very accurate**. Saved choices are remembered.
 - **Auto Cull set review:** By set now uses compact cards with the Best previews
   side by side. Open one inline drawer below a card to flow through frames,
   switch between Quality and Time, show rejects, compare frames, or confirm a

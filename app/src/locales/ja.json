@@ -6121,6 +6121,7 @@
   "cull.similarity.looselyAlike": "大まかに類似",
   "cull.similarity.looselyAlikeHint": "一般的な外観のみを共有する写真をグループ化します。セットが大きくなることがあります。",
   "cull.dialog.run": "自動カリングを実行",
+  "cull.dialog.quick": "クイックカリング",
   "cull.options.strictness": "厳格さ",
   "cull.job.title": "自動カリング",
   "cull.job.done": "自動カリング: {total} 枚測定、{reject} 枚を却下予定。自動カリングカードでレビューしてください。",
