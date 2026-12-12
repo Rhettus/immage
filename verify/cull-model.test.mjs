@@ -2,7 +2,7 @@
 // cullModel.ts: the scope, options, chips, grid order and status of Auto Cull.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scopeKey, runView, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
+import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
   runSettings, DEFAULT_SETTINGS, canReset, optionsChanged, showRowsFor, rowOn, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
@@ -251,6 +251,27 @@ test('runView: starting, measuring with a time left, grouping', () => {
   assert.deepEqual([g.phase, g.fraction, g.leftSec], ['grouping', 1, null]);
   assert.equal(runView({ ...p, total: 0 }, 2000).fraction, 0);         // an empty scope never divides by zero
   assert.equal(runView({ ...p, done: 999 }, 2000).done, 250);          // a count past the total is clamped
+});
+
+test('runView: the time left follows the recent pace, not the average of a run that began with cached photos', () => {
+  const p = { job: 1, done: 0, total: 340, grouping: false, startedAt: 0, stopping: false };
+  // 54 photos come from the cache in the first 2 s, then one every 3.5 s
+  let marks = [[0, 0]];
+  for (let i = 1; i <= 54; i++) marks = addMark(marks, i * 37, i);
+  let done = 54;
+  for (let t = 5500; t <= 125000; t += 3500) { done++; marks = addMark(marks, t, done); }
+  const now = 125000;
+  const v = runView({ ...p, done, marks }, now);
+  const real = Math.round((340 - done) * 3.5);            // what is truly left
+  assert.ok(Math.abs(v.leftSec - real) <= real * 0.1, `${v.leftSec} s against ${real} s`);
+  // the whole-run average (what it said before) is far too low
+  assert.ok(Math.round((now / 1000 / done) * (340 - done)) < real * 0.6);
+  // a stall: nothing measured for the whole window says nothing, not the old pace
+  assert.equal(runView({ ...p, done, marks }, now + 60000).leftSec, null);
+  // too little of the window to tell
+  assert.equal(runView({ ...p, done: 5, marks: [[0, 0], [1000, 5]] }, 3000).leftSec, null);
+  // a repeated count keeps the first time it was seen, so the span is not shortened by a re-sent event
+  assert.deepEqual(addMark([[0, 0], [1000, 5]], 2000, 5), [[0, 0], [1000, 5]]);
 });
 
 test('three tiers: the default, what a stored value or a missing model sends, and the time estimate', () => {

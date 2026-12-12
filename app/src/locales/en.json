@@ -6681,5 +6681,16 @@
   "cull.eyes.hint": "A separate check on the photos nothing else rejected: when the main face of a photo has closed eyes it is rejected, with its own reason. Reject closed eyes only takes clearly closed eyes on a face that looks at the camera. Reject closed or looking down also takes eyes that look shut in only part of the eye reading (someone looking down at a phone, mid-blink) and a face turned a little more, so it finds more, and it also rejects more open eyes: look over the Closed eyes row in the review. Photos without a large face (150 px wide or more) are never rejected for it. It needs the Faces model and the eye model (Preferences > General > AI models) and takes about a second a photo; without them it is skipped.",
   "aimodels.switch.needModel": "Turn this on after the model is installed.",
   "aimodels.switch.repair": "Not available until the model is repaired.",
-  "aimodels.switch.unsupported": "Not available on this computer."
+  "aimodels.switch.unsupported": "Not available on this computer.",
+  "prefs.card.cullLearn": "Auto Cull",
+  "prefs.row.cullLearn": "Learn from my reviews (experimental)",
+  "prefs.row.cullLearn.hint": "When you mark a set reviewed, Auto Cull keeps the measurements of its frames and which one you left as best: numbers only, no photos or names. With enough sets, and only if it picks your frames more often than the built-in ranking on sets it has not seen, it ranks frames the way you do.",
+  "prefs.cullLearn.off": "Off: nothing is kept and nothing is learned.",
+  "prefs.cullLearn.none": "Nothing yet. Mark sets reviewed in the Auto Cull review.",
+  "prefs.cullLearn.collecting": "{n} reviewed sets so far; {need} more before it can learn.",
+  "prefs.cullLearn.idle": "{n} reviewed sets. Not in use: on sets it had not seen, it picked your frame {model} times out of {held}, the built-in ranking {planner}.",
+  "prefs.cullLearn.active": "In use, learned from {n} reviewed sets. On sets it had not seen, it picked your frame {model} times out of {held}, the built-in ranking {planner}.",
+  "prefs.cullLearn.forget": "Forget",
+  "cull.factor.learned.label": "Your reviews",
+  "cull.factor.learned.detail": "Ranked with what your {numSets} reviewed sets taught Auto Cull, not by technical merit alone"
 }

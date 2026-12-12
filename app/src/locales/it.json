@@ -6681,5 +6681,16 @@
   "cull.eyes.hint": "Un controllo a parte sulle foto che nient'altro ha scartato: quando il volto principale di una foto ha gli occhi chiusi, la foto viene scartata con un motivo a sé. Scarta gli occhi chiusi prende solo occhi chiaramente chiusi su un volto che guarda l'obiettivo. Scarta occhi chiusi o rivolti in basso prende anche occhi che sembrano chiusi solo in parte della lettura (qualcuno che guarda il telefono, un battito di ciglia) e un volto più girato, quindi ne trova di più e scarta anche più occhi aperti: guarda la riga Occhi chiusi nella revisione. Le foto senza un volto grande (almeno 150 px di larghezza) non vengono mai scartate per questo motivo. Richiede il modello dei volti e quello degli occhi (Preferenze > Generale > Modelli IA) e circa un secondo a foto; senza di essi viene saltato.",
   "aimodels.switch.needModel": "Attivalo dopo aver installato il modello.",
   "aimodels.switch.repair": "Non disponibile finché il modello non viene riparato.",
-  "aimodels.switch.unsupported": "Non disponibile su questo computer."
+  "aimodels.switch.unsupported": "Non disponibile su questo computer.",
+  "prefs.card.cullLearn": "Selezione automatica",
+  "prefs.row.cullLearn": "Impara dalle mie revisioni (sperimentale)",
+  "prefs.row.cullLearn.hint": "Quando segni un gruppo come rivisto, la selezione automatica conserva le misure delle sue foto e quale hai lasciato come migliore: solo numeri, nessuna foto né nome. Con abbastanza gruppi, e solo se sceglie le tue foto più spesso della classifica integrata su gruppi che non ha visto, ordina le foto come fai tu.",
+  "prefs.cullLearn.off": "Disattivato: non viene conservato né appreso nulla.",
+  "prefs.cullLearn.none": "Ancora niente. Segna dei gruppi come rivisti nella revisione della selezione automatica.",
+  "prefs.cullLearn.collecting": "{n} gruppi rivisti finora; ne servono ancora {need} per imparare.",
+  "prefs.cullLearn.idle": "{n} gruppi rivisti. Non in uso: su gruppi che non aveva visto ha scelto la tua foto {model} volte su {held}, la classifica integrata {planner}.",
+  "prefs.cullLearn.active": "In uso, appreso da {n} gruppi rivisti. Su gruppi che non aveva visto ha scelto la tua foto {model} volte su {held}, la classifica integrata {planner}.",
+  "prefs.cullLearn.forget": "Dimentica",
+  "cull.factor.learned.label": "Le tue revisioni",
+  "cull.factor.learned.detail": "Ordinata con ciò che i tuoi {numSets} gruppi rivisti hanno insegnato alla selezione automatica, non solo in base al merito tecnico"
 }

@@ -6681,5 +6681,16 @@
   "cull.eyes.hint": "Eine eigene Prüfung für Fotos, die sonst nichts aussortiert hat: Hat das Hauptgesicht geschlossene Augen, wird das Foto mit eigenem Grund aussortiert. Geschlossene Augen aussortieren nimmt nur deutlich geschlossene Augen bei einem Gesicht, das in die Kamera blickt. Geschlossene Augen oder Blick nach unten nimmt auch Augen, die nur in einem Teil der Auswertung geschlossen wirken (Blick aufs Handy, Lidschlag), und ein etwas stärker gedrehtes Gesicht: Es findet mehr, sortiert aber auch mehr offene Augen aus; sehen Sie die Zeile Geschlossene Augen in der Durchsicht an. Fotos ohne großes Gesicht (150 px breit oder mehr) werden dafür nie aussortiert. Sie braucht das Gesichter-Modell und das Augenmodell (Einstellungen > Allgemein > KI-Modelle), etwa eine Sekunde pro Foto; ohne sie wird sie übersprungen.",
   "aimodels.switch.needModel": "Schalten Sie dies ein, sobald das Modell installiert ist.",
   "aimodels.switch.repair": "Nicht verfügbar, bis das Modell repariert ist.",
-  "aimodels.switch.unsupported": "Auf diesem Computer nicht verfügbar."
+  "aimodels.switch.unsupported": "Auf diesem Computer nicht verfügbar.",
+  "prefs.card.cullLearn": "Auto Cull",
+  "prefs.row.cullLearn": "Aus meinen Prüfungen lernen (experimentell)",
+  "prefs.row.cullLearn.hint": "Wenn Sie einen Satz als geprüft markieren, merkt sich Auto Cull die Messwerte seiner Fotos und welches Sie als bestes belassen haben: nur Zahlen, keine Fotos oder Namen. Mit genug Sätzen, und nur wenn es Ihre Fotos bei ungesehenen Sätzen öfter trifft als die eingebaute Reihenfolge, reiht es die Fotos wie Sie.",
+  "prefs.cullLearn.off": "Aus: nichts wird gespeichert und nichts gelernt.",
+  "prefs.cullLearn.none": "Noch nichts. Markieren Sie Sätze in der Prüfung von Auto Cull als geprüft.",
+  "prefs.cullLearn.collecting": "Bisher {n} geprüfte Sätze; noch {need}, bevor gelernt werden kann.",
+  "prefs.cullLearn.idle": "{n} geprüfte Sätze. Nicht im Einsatz: Bei ungesehenen Sätzen traf es Ihr Foto {model} von {held} Mal, die eingebaute Reihenfolge {planner}.",
+  "prefs.cullLearn.active": "Im Einsatz, gelernt aus {n} geprüften Sätzen. Bei ungesehenen Sätzen traf es Ihr Foto {model} von {held} Mal, die eingebaute Reihenfolge {planner}.",
+  "prefs.cullLearn.forget": "Vergessen",
+  "cull.factor.learned.label": "Ihre Prüfungen",
+  "cull.factor.learned.detail": "Gereiht mit dem, was Ihre {numSets} geprüften Sätze Auto Cull beigebracht haben, nicht allein nach technischer Qualität"
 }

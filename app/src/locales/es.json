@@ -6681,5 +6681,17 @@
   "cull.eyes.hint": "Una comprobación aparte en las fotos que nada más ha rechazado: si el rostro principal tiene los ojos cerrados, la foto se rechaza con su propio motivo. Rechazar ojos cerrados solo toma ojos claramente cerrados en un rostro que mira a la cámara. Rechazar ojos cerrados o mirada baja también toma ojos que parecen cerrados solo en parte de la lectura (mirando el móvil, un parpadeo) y un rostro algo más girado: encuentra más, pero también rechaza más ojos abiertos; revise la fila Ojos cerrados de la revisión. Una foto sin un rostro grande (150 px de ancho o más) nunca se rechaza por esto. Necesita el modelo de Caras y el de los ojos (Preferencias > General > Modelos de IA) y cerca de un segundo por foto; sin ellos se omite.",
   "aimodels.switch.needModel": "Actívalo cuando el modelo esté instalado.",
   "aimodels.switch.repair": "No disponible hasta que se repare el modelo.",
-  "aimodels.switch.unsupported": "No disponible en este equipo."
+  "aimodels.switch.unsupported": "No disponible en este equipo.",
+  "cull.eyes.hint": "Una comprobación aparte en las fotos que nada más ha rechazado: si el rostro principal tiene los ojos cerrados, la foto se rechaza con su propio motivo. Rechazar ojos cerrados solo toma ojos claramente cerrados en un rostro que mira a la cámara. Rechazar ojos cerrados o mirada baja también toma ojos que parecen cerrados solo en parte de la lectura (mirando el móvil, un parpadeo) y un rostro algo más girado: encuentra más, pero también rechaza más ojos abiertos; revise la fila Ojos cerrados de la revisión. Una foto sin un rostro grande (150 px de ancho o más) nunca se rechaza por esto. Necesita el modelo de Rostros y el de los ojos (Preferencias > General > Modelos de IA) y cerca de un segundo por foto; sin ellos se omite.",
+  "prefs.card.cullLearn": "Auto Cull",
+  "prefs.row.cullLearn": "Aprender de mis revisiones (experimental)",
+  "prefs.row.cullLearn.hint": "Cuando marca un grupo como revisado, Auto Cull guarda las medidas de sus fotos y cuál dejó como mejor: solo números, sin fotos ni nombres. Con suficientes grupos, y solo si acierta con sus fotos más a menudo que el orden integrado en grupos que no ha visto, ordena las fotos como usted.",
+  "prefs.cullLearn.off": "Desactivado: no se guarda nada y no se aprende nada.",
+  "prefs.cullLearn.none": "Todavía nada. Marque grupos como revisados en la revisión de Auto Cull.",
+  "prefs.cullLearn.collecting": "{n} grupos revisados hasta ahora; faltan {need} para poder aprender.",
+  "prefs.cullLearn.idle": "{n} grupos revisados. No se usa: en grupos que no había visto, eligió su foto {model} veces de {held}, el orden integrado {planner}.",
+  "prefs.cullLearn.active": "En uso, aprendido de {n} grupos revisados. En grupos que no había visto, eligió su foto {model} veces de {held}, el orden integrado {planner}.",
+  "prefs.cullLearn.forget": "Olvidar",
+  "cull.factor.learned.label": "Sus revisiones",
+  "cull.factor.learned.detail": "Ordenada con lo que sus {numSets} grupos revisados enseñaron a Auto Cull, no solo por el mérito técnico"
 }

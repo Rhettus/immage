@@ -278,6 +278,10 @@ export const commands = {
 	 *  them again.
 	 */
 	cullCacheClear: () => __TAURI_INVOKE<null>("cull_cache_clear"),
+	/**  What Auto Cull has learned from the user's reviews: how many sets, and whether the model is in use. */
+	cullLearning: () => __TAURI_INVOKE<Standing>("cull_learning"),
+	/**  Forgets what was learned from the user's reviews. Returns how many reviewed sets were forgotten. */
+	cullLearningClear: () => __TAURI_INVOKE<number>("cull_learning_clear"),
 	/**
 	 *  The user's call on one photo: Keep or Reject, and with `makeBest` the
 	 *  mark of its set's best frame. It is a review edit (`cull_edit`), so it has a
@@ -2303,6 +2307,20 @@ export type SpotSource = {
 export type SpotsReply = {
 	spots: Spot[],
 	layers?: FillSettings[],
+};
+
+/**  The state of the learning, for the page. */
+export type Standing = {
+	/**  reviewed sets the learner could use */
+	sets: number,
+	/**  of those, sets where the user left another frame as best */
+	changed: number,
+	/**  a model passed the gate and ranks the next cull */
+	active: boolean,
+	/**  held-out sets, and how many each of the planner and the model got right (0 until a model was tried) */
+	heldOut: number,
+	plannerRight: number,
+	modelRight: number,
 };
 
 export type Status = {

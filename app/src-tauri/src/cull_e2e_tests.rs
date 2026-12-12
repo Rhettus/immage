@@ -455,3 +455,103 @@ mod run_events {
         assert!(decoded.load(Ordering::SeqCst) - before < paths.len(), "photos measured before the stop were cached");
     }
 }
+
+/// The learning from reviews, end to end: sets of real measured frames are planned, a user whose taste differs from the
+/// planner's reviews them (changing the best frame, or confirming it), what they teach is logged, and the next cull ranks
+/// the frames of fresh sets the way the user does.
+mod learning {
+    use super::*;
+    use crate::cull_learn::{features, fit, Model};
+    use crate::cull_learn_log::{examples_of, load, sync};
+    use crate::cull_plan::plan_ranked;
+    use crate::cull_review::CullEdit;
+
+    /// three frames of one scene: sharp at the edges and soft in the middle, the reverse, and evenly mild
+    fn frames(seed: u32) -> Vec<RgbImage> {
+        let scene = textured_scene(320, 240, seed);
+        let soft = imageops::blur(&scene, 2.5);
+        let mix = |centre_sharp: bool| {
+            RgbImage::from_fn(320, 240, |x, y| {
+                let middle = (80..240).contains(&x) && (60..180).contains(&y);
+                if middle == centre_sharp { *scene.get_pixel(x, y) } else { *soft.get_pixel(x, y) }
+            })
+        };
+        vec![mix(false), mix(true), imageops::blur(&scene, 1.0)]
+    }
+
+    fn inputs(sets: std::ops::Range<u32>) -> Vec<Input> {
+        let mut out = Vec::new();
+        for s in sets {
+            for (k, image) in frames(s).iter().enumerate() {
+                let f = features_of(image);
+                out.push(Input { path: format!("/s{s}/f{k}.jpg"), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: Some(i64::from(s) * 1000 + k as i64), embedding: None });
+            }
+        }
+        out
+    }
+
+    fn settings() -> CullSettings {
+        CullSettings { reject_blurry: false, duplicate_ratio: DuplicateRatio::More, similarity_mode: SimilarityMode::Hash, look_alike_step: 4, ..Default::default() }
+    }
+
+    /// the frame the user prefers of a set's frames: the crispest over the whole frame
+    fn taste(x: &[[f32; crate::cull_learn::WIDTH]]) -> usize {
+        (0..x.len()).fold(0, |b, i| if x[i][0] > x[b][0] { i } else { b })
+    }
+
+    fn picks(inputs: &[Input], model: Option<&Model>) -> Vec<(usize, usize)> {
+        let ranks: Vec<f64> = model.map(|m| inputs.iter().map(|i| m.rank(i.reading.merit, &features(&i.reading))).collect()).unwrap_or_default();
+        let planned = plan_ranked(inputs, &settings(), &[], &ranks);
+        let sets = planned.iter().filter_map(|p| p.group).max().unwrap_or(0);
+        (1..=sets)
+            .map(|g| {
+                let members: Vec<usize> = (0..planned.len()).filter(|&i| planned[i].group == Some(g)).collect();
+                let best = members.iter().copied().find(|&i| planned[i].reason == CullReason::BestInGroup).unwrap();
+                let x: Vec<_> = members.iter().map(|&i| features(&inputs[i].reading)).collect();
+                (members.iter().position(|&i| i == best).unwrap(), taste(&x))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reviews_teach_the_next_cull_to_pick_the_users_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("cull")).unwrap();
+        let train = inputs(0..60);
+        let items: Vec<Item> = plan(&train, &settings())
+            .into_iter()
+            .map(|planned| Item { target: CullTarget { path: planned.path.clone(), version: 0 }, backing: vec![], size: 10, modified_ms: 20, captured: planned.captured, planned })
+            .collect();
+        let (session, decisions) = store.create_session_with("trip", "folder:/trip", &settings(), items, vec![], None).unwrap();
+        let sets = decisions.iter().filter_map(|d| d.group).max().unwrap();
+        assert!(sets >= 35, "the frames of a scene group together (a few similar scenes join): {sets}");
+        // the user reviews every set: the frame they prefer is made best when the planner chose another
+        let mut changed = 0;
+        for g in 1..=sets {
+            let members: Vec<CullDecision> = store.decisions(session.id).unwrap().into_iter().filter(|d| d.group == Some(g)).collect();
+            let x: Vec<_> = members.iter().map(|d| features(&d.reading)).collect();
+            let want = taste(&x);
+            if !members[want].best {
+                store.edit(session.id, &CullEdit::MakeBest { decision_id: members[want].id }).unwrap();
+                changed += 1;
+            }
+            store.edit(session.id, &CullEdit::Review { sets: vec![g], reviewed: true }).unwrap();
+        }
+        assert!(changed > 20, "the planner and this user differ often enough to teach something: {changed}");
+        let session = store.session(session.id).unwrap().unwrap();
+        let examples = examples_of(&session, &store.decisions(session.id).unwrap(), &store.sets(session.id).unwrap(), 1);
+        assert_eq!(examples.len() as u32, sets);
+        let log = dir.path().join("log");
+        sync(&log, session.id, examples).unwrap();
+        let (standing, model) = fit(&load(&log));
+        let model = model.unwrap_or_else(|| panic!("a clear taste over {sets} sets passes the gate: {standing:?}"));
+        assert!(standing.model_right > standing.planner_right + 10, "{standing:?}");
+        // fresh scenes the model never saw: the plain plan against the learned one
+        let fresh = inputs(100..140);
+        let agree = |p: &[(usize, usize)]| p.iter().filter(|(got, want)| got == want).count();
+        let (plain_picks, learned_picks) = (picks(&fresh, None), picks(&fresh, Some(&model)));
+        let (plain, learned, n) = (agree(&plain_picks), agree(&learned_picks), learned_picks.len());
+        println!("{sets} reviewed sets ({changed} changed): held out the planner {} and the model {}; fresh sets {n}: plain {plain}, learned {learned}", standing.planner_right, standing.model_right);
+        assert!(n >= 30 && learned * 10 >= n * 9 && learned > plain + n / 5, "of {n} fresh sets the learned ranking picks the user's frame {learned} times, the plain one {plain}");
+    }
+}

@@ -586,13 +586,19 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
             used,
             untimed: if used == SimilarityMode::Hash { 0 } else { inputs.iter().filter(|i| i.captured.is_none()).count() as u32 },
         });
-        let mut planned = cull_plan::plan(&inputs, &effective);
+        // what the user's reviews taught: the frames are ranked with it when it beat the planner on sets it had not seen
+        let (standing, model) = if learn_on(&state_runtime(&app)) { crate::cull_learn::fit(&crate::cull_learn_log::load(&store_path(&app.state::<AppState>()))) } else { Default::default() };
+        let ranks: Vec<f64> = model.as_ref().map(|m| inputs.iter().map(|i| m.rank(i.reading.ranked(effective.focus()), &crate::cull_learn::features(&i.reading))).collect()).unwrap_or_default();
+        let mut planned = cull_plan::plan_ranked(&inputs, &effective, &[], &ranks);
         // closed eyes are their own check, made only on the photos the plan keeps
         if effective.reject_closed_eyes {
             let eyes = closed_eyes(&app, job, &measured, &planned, &cancel, if effective.eyes_down { crate::cull_eyes::Sensitivity::LookingDown } else { crate::cull_eyes::Sensitivity::Obvious });
             if eyes.iter().any(|e| e.is_some()) {
-                planned = cull_plan::plan_with_eyes(&inputs, &effective, &eyes);
+                planned = cull_plan::plan_ranked(&inputs, &effective, &eyes, &ranks);
             }
+        }
+        if standing.active {
+            note_learned(&mut planned, standing.sets);
         }
         let items: Vec<Item> = planned
             .into_iter()
@@ -776,6 +782,65 @@ pub(crate) async fn cull_delete_session(state: State<'_, AppState>, session_id: 
     blocking(move || Store::open(&path)?.delete_session(session_id)).await
 }
 
+/// Whether the user's reviews are logged and learned from (Preferences > General > Auto Cull; experimental, so off unless turned on)
+pub(crate) fn learn_on(runtime: &Path) -> bool {
+    matches!(crate::settings::read_key(runtime, "immage.cullLearn").as_deref(), Some("1" | "true"))
+}
+
+fn state_runtime(app: &AppHandle) -> PathBuf {
+    app.state::<AppState>().runtime.clone()
+}
+
+/// Says on every frame of a set that the ranking used what the user's reviews taught, so the Why list is true.
+fn note_learned(planned: &mut [cull_plan::Planned], sets: u32) {
+    for p in planned.iter_mut().filter(|p| p.group.is_some()) {
+        p.factors.push(cull_plan::CullFactor {
+            id: "learned".into(),
+            label: "Your reviews".into(),
+            detail: format!("Ranked with what your {sets} reviewed sets taught Auto Cull, not by technical merit alone"),
+            impact: "context".into(),
+            variant: String::new(),
+            args: [("numSets".to_string(), sets.to_string())].into(),
+        });
+    }
+}
+
+/// What a session's reviewed sets teach: writes them to the learning log, and takes out the ones that are no longer reviewed.
+/// A failure is a line in the log, never an error of the review.
+fn log_reviews(app: &AppHandle, store: &Store, session_id: i64) {
+    if !learn_on(&state_runtime(app)) {
+        return;
+    }
+    let result = (|| {
+        let session = store.session(session_id)?.ok_or("no such cull session")?;
+        let examples = crate::cull_learn_log::examples_of(&session, &store.decisions(session_id)?, &store.sets(session_id)?, now_secs());
+        crate::cull_learn_log::sync(&store_path(&app.state::<AppState>()), session_id, examples)
+    })();
+    if let Err(e) = result {
+        eprintln!("[cull] the learning log was not updated: {e}");
+    }
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// What Auto Cull has learned from the user's reviews: how many sets, and whether the model is in use.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn cull_learning(state: State<'_, AppState>) -> Result<crate::cull_learn::Standing, String> {
+    let path = store_path(&state);
+    blocking(move || Ok(crate::cull_learn::fit(&crate::cull_learn_log::load(&path)).0)).await
+}
+
+/// Forgets what was learned from the user's reviews. Returns how many reviewed sets were forgotten.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn cull_learning_clear(state: State<'_, AppState>) -> Result<u32, String> {
+    let path = store_path(&state);
+    blocking(move || crate::cull_learn_log::clear(&path).map(|n| n as u32)).await
+}
+
 /// Forgets every photo's cached measurements, so the next cull measures
 /// them again.
 #[tauri::command]
@@ -814,6 +879,7 @@ fn run_edit(app: &AppHandle, store: &mut Store, session_id: i64, change: impl Fn
     let applied = session.state == crate::cull_store::CullSessionState::Applied;
     let before: HashMap<i64, CullStatus> = if applied { store.decisions(session_id)?.into_iter().map(|d| (d.id, d.status)).collect() } else { HashMap::new() };
     let mut result = change(store)?;
+    log_reviews(app, store, session_id);
     if applied {
         let library = EngineLibrary::single(app.clone());
         cull_apply::follow_library(store, &mut result, &before, &library);

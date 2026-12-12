@@ -12,7 +12,7 @@ import { commands, type CullPlan, type CullScope, type CullSettings, type Export
 import { formatNumber, t } from "./i18n";
 import { engineText } from "./engineState";
 import { cullState, endFill, markMeasured, setCull, setFillJob } from "./cullStore";
-import { applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
+import { addMark, applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
 import { askNotifyPermission, notifyCullEnded, type NotifyApi } from "./cullNotify";
 import { UserAttentionType, getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -196,11 +196,11 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
       const current = stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : stage === "eyes" ? t("cull.stage.eyes", { file }) : file || null;
       update(job, { done, total, stage: cullWarningStage(job, current) });
       const p = cullState().progress;
-      if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping", eyes: stage === "eyes" ? p.eyes ?? Date.now() : p.eyes } });
+      if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping", eyes: stage === "eyes" ? p.eyes ?? Date.now() : p.eyes, marks: addMark(stage === "eyes" && p.eyes === undefined ? undefined : p.marks, Date.now(), done) } });
     });
   // the progress line shows the run from this moment, however the rest goes
   void askNotifyPermission();
-  setCull({ running: true, notice: null, progress: { job: 0, done: 0, total: scope.items.length, grouping: false, startedAt: Date.now(), stopping: false } });
+  setCull({ running: true, notice: null, progress: { job: 0, done: 0, total: scope.items.length, grouping: false, startedAt: Date.now(), stopping: false, marks: [[Date.now(), 0]] } });
   let id = 0;
   let plan: CullPlan | null = null;
   try {
