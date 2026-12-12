@@ -173,8 +173,9 @@ for **B&W Mix**.
 - **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**: -100 to
   +100. On raw photos with a tone mapper, Whites moves the top of the tone
   mapper's curve (and under AgX also brightens or darkens the brightest tones
-  ahead of it), and Blacks moves the black point, working the same at any
-  Exposure. On JPEGs, PNGs, 8/16-bit TIFFs and other photos without a tone
+  ahead of it). Blacks uses **exposure** by default to move the black point
+  consistently across Exposure settings. You can choose AgX (or sigmoid)
+  for Blacks in Preferences › Modules. On JPEGs, PNGs, 8/16-bit TIFFs and other photos without a tone
   mapper, Basic remaps these controls to the same non-tone-mapper modules used
   by masks: Contrast and Saturation use **color balance rgb** (with contrast
   equalizer and saturation curve still available), Whites uses **color balance

@@ -1083,8 +1083,8 @@ overlapping local photos and check the projection preview and Merge action.
 
 `MODULE_CHOICES` in [manifest.ts](../../src/manifest.ts) is the source of truth
 for the alternatives, preferred defaults, global controls and local controls.
-Each choice's `preferred` option follows darktable's AgX workflow except
-Clarity and Texture, which prefer `contrastntexture` for its OpenCL path
+The `preferred` options generally follow darktable's AgX workflow. Blacks
+prefers `exposure`. Clarity and Texture prefer `contrastntexture` for its OpenCL path
 (GPU check: 8 ms against diffuse's 17 on an Apple M4). A new raw no longer
 gets `capture` set on open (App.tsx `openFile`), and Reset all leaves it at
 its neutral 0; `verify/harness.mjs` opens photos the same way. Reset all

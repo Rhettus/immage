@@ -546,8 +546,7 @@ export const colorzonesMap: ModuleMap = {
 // option brings its own sliders, and the panels show only the photo's
 // Preferences' Default picks each tool's `preferred` module, the one
 // darktable's AgX workflow uses (avidandrew.com/agx-workflow.html), except
-// that Clarity and Texture take contrast & texture, which runs on OpenCL
-// and outpaces diffuse or sharpen
+// that Blacks takes exposure and Clarity and Texture take contrast & texture
 export type ModuleOption = {
   value: number; op: string; name: string;
   preferred: boolean;         // what Preferences' Default picks
@@ -601,7 +600,7 @@ export const MODULE_CHOICES: ModuleChoice[] = [
   },
   {
     id: "blacks", label: "Blacks", control: "mod_blacks", covers: ["blacks"],
-    options: [shared(MOD_TM, "agx", "AgX", true), shared(MOD_EXPOSURE, "exposure", "exposure", false)],
+    options: [shared(MOD_TM, "agx", "AgX", false), shared(MOD_EXPOSURE, "exposure", "exposure", true)],
   },
   {
     id: "saturation", label: "Saturation", control: "mod_saturation", covers: ["saturation", ...SATCURVE_IDS],

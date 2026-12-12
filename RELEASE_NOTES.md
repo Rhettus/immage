@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Simple Blacks:** The Blacks slider now uses exposure by default. Existing
+  Blacks edits keep their module, and AgX remains available in Preferences › Modules.
 - **Jump to Advanced module:** Command+click (macOS) or Ctrl+click
   (Windows/Linux) on any slider row in Simple mode (Adjustments or Masks)
   whose darktable module is active on the photo or mask switches to Advanced

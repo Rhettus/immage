@@ -662,8 +662,8 @@ photo's starting point: they don't mark it as edited.
 ## Modules
 
 Which darktable module each tool runs on. **Default** uses the module of
-darktable's AgX workflow for each, except Clarity and Texture, which use
-contrast & texture. Default shows module names as plain text; **Custom**
+darktable's AgX workflow for most tools, exposure for Blacks, and contrast &
+texture for Clarity and Texture. Default shows module names as plain text; **Custom**
 shows dropdowns so you can pick one per tool,
 under separate collapsible **Global** and **Masks** sections. For example,
 use AgX for global Contrast and contrast equalizer for masks. With **Focus mode**
@@ -676,7 +676,7 @@ listed by panel, in the order of their sliders. Global offers:
   rgb, or contrast equalizer, which replaces the slider with a curve editor
 - **Highlights and Shadows**: the tone equalizer, or shadows and
   highlights
-- **Blacks**: AgX (or sigmoid), or exposure
+- **Blacks**: exposure (default), or AgX (or sigmoid)
 - **Texture**: contrast & texture, or diffuse or sharpen
 - **Clarity**: contrast & texture, or local contrast
 - **Saturation**: AgX (or sigmoid), color balance rgb, or saturation curve,

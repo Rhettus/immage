@@ -589,8 +589,8 @@ PREF_REVEAL_COPY = {
                  'Existing edits keep their modules, and new choices apply when Preferences closes. '
                  'Global and Masks have separate choices.',
  'modules.title': 'Modules',
- 'modules.row.summary.default': "darktable's AgX workflow defaults",
- 'modules.row.hint.default': "the module darktable's AgX workflow uses for each tool, and contrast & "
+ 'modules.row.summary.default': 'Immage defaults',
+ 'modules.row.hint.default': 'Immage’s default modules, including exposure for Blacks and contrast & '
                              'texture for Clarity and Texture',
  'modules.mode.default': 'Default',
  'modules.mode.custom': 'Custom',

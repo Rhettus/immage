@@ -51,8 +51,8 @@ leaves its settings alone until one of its sliders is moved.
 Some tools can run on more than one module. Preferences › Modules picks
 which for the tools a photo has not used yet: Default takes the module
 darktable's [AgX workflow](https://avidandrew.com/agx-workflow.html) uses
-for each, except contrast & texture for Clarity and Texture: the first one
-listed below. Custom lets each be set. A
+for most tools, exposure for Blacks, and contrast & texture for Clarity and
+Texture. Custom lets each be set. A
 photo that already uses one of a tool's modules keeps it. The collapsible
 Global and Masks sections choose modules independently: for example, use AgX
 globally and contrast equalizer inside masks. They follow Focus mode; Alt-click
@@ -79,7 +79,7 @@ the window, and scroll if the available height is too small for all options.
 | Exposure | exposure (`exposure`) |
 | Contrast | AgX (`agx`), or sigmoid (`sigmoid`) on a photo started under it; or color balance rgb (`colorbalancergb`); or contrast equalizer (`atrous`), which replaces the global or masked slider with five channels of six coarse-to-fine bands, chosen independently |
 | Highlights, Shadows | tone equalizer (`toneequal`), or shadows and highlights (`shadhi`) |
-| Blacks | AgX's lift, or sigmoid's target black; or exposure's black level (`exposure`) |
+| Blacks | exposure's black level (`exposure`) by default, or AgX's lift or sigmoid's target black |
 | Vibrance | color balance rgb (`colorbalancergb`) |
 | Saturation | AgX's saturation; or color balance rgb (`colorbalancergb`), which the AgX option falls back to on a photo on sigmoid; or saturation curve (`satcurvergb`), which replaces the global or masked slider with saturation and brilliance curves of up to 20 points each, using darktable's default formula and filter, chosen independently |
 | Whites | AgX (`agx`), with color balance rgb's highlights brilliance (`colorbalancergb`); sigmoid (`sigmoid`) on a photo started under it |
