@@ -306,7 +306,8 @@ export const commands = {
 	pluginSetApp: (id: string, path: string) => __TAURI_INVOKE<PluginConfig[]>("plugin_set_app", { id, path }),
 	pluginChooseApp: (id: string) => __TAURI_INVOKE<PluginConfig[] | null>("plugin_choose_app", { id }),
 	pluginLaunch: (id: string, files: string[]) => __TAURI_INVOKE<null>("plugin_launch", { id, files }),
-	pluginPhotoCraft: (id: string, job: number, imgids: number[]) => __TAURI_INVOKE<string>("plugin_photo_craft", { id, job, imgids }),
+	pluginPhotoCraft: (id: string, job: number, imgids: number[], edit: PhotoCraftEdit | null) => __TAURI_INVOKE<string>("plugin_photo_craft", { id, job, imgids, edit }),
+	pluginPhotoCraftPreflight: (imgid: number) => __TAURI_INVOKE<PhotoCraftPreflight>("plugin_photo_craft_preflight", { imgid }),
 	pluginHeliconFocus: (id: string, job: number, imgids: number[], mode: HeliconMode) => __TAURI_INVOKE<PluginReturn | null>("plugin_helicon_focus", { id, job, imgids, mode }),
 	pluginWatch: (watch: PluginWatch) => __TAURI_INVOKE<null>("plugin_watch", { watch }),
 	pluginCancel: (token: number) => __TAURI_INVOKE<void>("plugin_cancel", { token }),
@@ -1683,6 +1684,18 @@ export type PendingCall = {
 };
 
 export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
+
+export type PhotoCraftEdit = "copy-with-adjustments" | "copy" | "original";
+
+export type PhotoCraftError = { kind: "missing"; file: string } | { kind: "changed"; file: string } | { kind: "recent"; file: string } | { kind: "read-only"; file: string } | { kind: "space"; file: string; volume: string } | { kind: "copy"; file: string; reason: string } | { kind: "message"; message: string };
+
+export type PhotoCraftPreflight = {
+	file: string,
+	adjustedName: string,
+	copyName: string,
+	writable: boolean,
+	otherVersions: number | null,
+};
 
 export type PickerStats = {
 	min: [number, number, number],

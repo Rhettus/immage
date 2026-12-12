@@ -548,7 +548,7 @@ mod tests {
 
     #[test]
     fn configured_windows_are_deferred_on_every_platform() {
-        let mut context = tauri::generate_context!();
+        let mut context = tauri::generate_context!(test = true);
         defer_window_creation(&mut context);
         assert!(context.config().app.windows.iter().all(|window| !window.create));
         assert_eq!(context.config().app.windows.len(), 2);

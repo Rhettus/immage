@@ -3,6 +3,14 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## Unreleased
+
+Improvements
+
+- **PhotoCraft Edit In:** Choose a copy with Immage adjustments, a copy that
+  keeps the TIFF's layers, or the original when sending one local TIFF.
+  New TIFFs appear beside their source when their capture times match.
+
 ## 0.50.1
 
 Improvements

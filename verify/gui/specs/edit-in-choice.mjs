@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import assert from "node:assert/strict";
+import { readFile, readdir, utimes } from "node:fs/promises";
+import { join } from "node:path";
+import { reveal } from "../support/controls.mjs";
+import { textButton } from "../support/scenario.mjs";
+import { until } from "../support/webdriver.mjs";
+
+const dialog = ".edit-in-dialog";
+const thumb = (name) => `.thumb[data-imgid][title=${JSON.stringify(name)}]`;
+const exists = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
+const launchLog = (t) => readFile(join(t.fixtureDir, "test-editor.launches"), "utf8").catch(e => {
+  if (e.code === "ENOENT") return "";
+  throw e;
+});
+
+async function openChoice(t, name) {
+  const { x, y } = await reveal(t, thumb(name));
+  await t.driver.rightClick(x, y);
+  const menu = ".context-menu:not(.submenu)";
+  const editIn = await reveal(t, `${menu} .has-sub > button`, "Edit In");
+  await t.driver.move(editIn.x, editIn.y);
+  await textButton(t, `${menu} .submenu`, "PhotoCraft");
+  await until(() => exists(t, dialog), "PhotoCraft choice dialog");
+}
+
+const checked = (t) => t.driver.observe(s => document.querySelector(`${s} input:checked`)?.value, dialog);
+
+export async function editInChoice(t) {
+  const first = "layered.tif";
+  const copy = "layered-Edit.tif";
+  const outputs = () => readdir(t.fixtureDir);
+  await openChoice(t, first);
+  assert.equal(await checked(t), "copy-with-adjustments");
+  assert.equal(await t.driver.observe(() => document.activeElement?.value), "copy-with-adjustments");
+  assert.ok(await t.driver.observe(s => {
+    const group = document.querySelector(`${s} [role="radiogroup"]`);
+    return document.getElementById(group.getAttribute("aria-labelledby"))?.textContent.includes("layered.tif");
+  }, dialog));
+  const before = await outputs();
+  await t.driver.keys("\uE015");
+  assert.equal(await checked(t), "copy");
+  assert.ok(await t.driver.observe(() => getComputedStyle(document.activeElement.closest("label")).outlineWidth === "2px"));
+  await t.driver.keys("\uE00C");
+  await until(async () => !await exists(t, dialog), "Escape closes the choice");
+  await until(() => t.driver.observe(s => document.activeElement.matches(s), thumb(first)), "focus returns to source");
+  assert.deepEqual(await outputs(), before);
+  assert.equal(await launchLog(t), "");
+
+  await openChoice(t, "read-only.TIFF");
+  assert.equal(await checked(t), "copy-with-adjustments");
+  assert.ok(await exists(t, `${dialog} input[value="original"]:disabled`));
+  await t.driver.keys("\uE015", "\uE015");
+  assert.equal(await checked(t), "copy-with-adjustments", "arrow skips disabled Original");
+  await t.driver.keys("\uE004", "\uE007");
+  await until(async () => !await exists(t, dialog), "Enter on Cancel dismisses");
+  assert.equal(await launchLog(t), "");
+
+  await openChoice(t, first);
+  const old = new Date(2000, 0, 1);
+  await utimes(join(t.fixtureDir, first), old, old);
+  await t.driver.keys("\uE015", "\uE007", "\uE007");
+  await until(async () => (await launchLog(t)).trim() === join(t.fixtureDir, copy), "one copy handoff");
+  assert.deepEqual(await readFile(join(t.fixtureDir, copy)), await readFile(join(t.fixtureDir, first)));
+  await until(() => t.driver.observe(() => [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Open")),
+    "Open action is offered");
+  assert.ok(await exists(t, `${thumb(first)}.active`), "Immage stays on source");
+
+  await openChoice(t, first);
+  assert.equal(await checked(t), "copy-with-adjustments", "last choice is never remembered");
+  await t.driver.keys("\uE015", "\uE015", "\uE007");
+  await until(async () => (await launchLog(t)).trimEnd() === [copy, first].map(name => join(t.fixtureDir, name)).join("\n"),
+    "Original opens the source exactly once");
+  assert.ok(!(await outputs()).includes("layered-Edit-1.tif"));
+}

@@ -149,7 +149,8 @@ starts with default settings. To start with defaults on purpose, see
   button and dragging a slider moves it at a tenth of normal speed for fine
   adjustments, as in darktable. Shift-drag always works as well.
 - **Open generated photos**: automatically opens HDR merges, panoramas, AI
-  denoise results, positive exports and the first plugin result for editing.
+  denoise results, positive exports and the first result from supported plugins.
+  PhotoCraft TIFFs have an **Open** action that you can use when ready.
 - **Generated positive format**: losslessly compressed DNG (16-bit float,
   default) or TIFF (32-bit float) for **Export to Library** in the Negative
   and Film Simulation panels. The DNG and TIFF buttons beside that button set
