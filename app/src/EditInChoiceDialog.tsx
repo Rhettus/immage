@@ -1,22 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useEffect, useRef, useState } from "react";
-import type { PhotoCraftEdit, PhotoCraftPreflight } from "./commands";
+import type { PhotoCraftEdit } from "./commands";
+import type { ChooserSpec } from "./editInChoice";
 import { t } from "./i18n";
 
-const choices = [
-  { value: "copy-with-adjustments", label: "dialogs.editIn.adjusted", description: "dialogs.editIn.adjusted.desc" },
-  { value: "copy", label: "dialogs.editIn.copy", description: "dialogs.editIn.copy.desc" },
-  { value: "original", label: "dialogs.editIn.original", description: "dialogs.editIn.original.desc" },
-] as const;
-
-export function EditInChoiceDialog({ photo, editor, onEdit, onClose }: {
-  photo: PhotoCraftPreflight;
-  editor: string;
+export function EditInChoiceDialog({ spec, onEdit, onClose }: {
+  spec: ChooserSpec;
   onEdit: (choice: PhotoCraftEdit) => void;
   onClose: () => void;
 }) {
-  const [checked, setChecked] = useState<PhotoCraftEdit>("copy-with-adjustments");
+  const [checked, setChecked] = useState(spec.defaultMode);
   const radioGroup = useRef<HTMLDivElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -32,12 +26,7 @@ export function EditInChoiceDialog({ photo, editor, onEdit, onClose }: {
     if (choice) onEdit(choice);
     else onClose();
   };
-  const { file, adjustedName, copyName, writable, otherVersions } = photo;
-  const shared = otherVersions === null ? t("dialogs.editIn.sharedUnknown")
-    : otherVersions === 1 ? t("dialogs.editIn.virtualCopy.one")
-    : otherVersions > 1 ? t("dialogs.editIn.virtualCopy", { count: otherVersions })
-    : null;
-  const lead = t("dialogs.editIn.lead", { file: "\u0000" }).split("\u0000");
+  const { title, verb, lead, chips, banners, modes } = spec;
   return (
     <div className="modal-backdrop" onPointerDown={(e) => {
       if (e.target === e.currentTarget) dismiss();
@@ -59,26 +48,25 @@ export function EditInChoiceDialog({ photo, editor, onEdit, onClose }: {
       }
     }}>
       <div className="modal edit-in-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-in-title"
-        aria-describedby={["edit-in-lead", shared && "edit-in-shared", !writable && "edit-in-read-only"].filter(Boolean).join(" ")}>
-        <div className="modal-head"><h2 id="edit-in-title">{t("dialogs.editIn.title", { editor })}</h2></div>
+        aria-describedby={["edit-in-lead", "edit-in-chips", ...banners.map((_, i) => `edit-in-banner-${i}`)].join(" ")}>
+        <div className="modal-head"><h2 id="edit-in-title">{title}</h2></div>
         <div className="modal-body">
-          <p id="edit-in-lead" className="edit-in-lead">{lead[0]}<bdi><strong>{file}</strong></bdi>{lead[1]}</p>
-          {shared && <p className="edit-in-warning" id="edit-in-shared">{shared}</p>}
-          {!writable && <p className="edit-in-warning" id="edit-in-read-only">{t("dialogs.editIn.readOnly", { file })}</p>}
+          <p id="edit-in-lead" className="edit-in-lead">{lead.before}<bdi><strong>{lead.file}</strong></bdi>{lead.after}</p>
+          <div className="edit-in-chips" id="edit-in-chips">
+            {chips.map((chip) => <span key={chip}>{chip}</span>)}
+          </div>
+          {banners.map((banner, i) => <p className="edit-in-warning" id={`edit-in-banner-${i}`} key={banner}>{banner}</p>)}
           <div className="edit-in-options" ref={radioGroup} role="radiogroup" aria-labelledby="edit-in-lead">
-            {choices.map(({ value, label, description }) => {
-              const disabled = value === "original" && !writable;
-              const detail = `edit-in-${value}-description`;
-              const reason = `edit-in-${value}-reason`;
+            {modes.map(({ value, label, description, reason }) => {
+              const id = `edit-in-${value}`;
               return (
                 <label className="edit-in-option" key={value}>
-                  <input type="radio" name="photocraft-edit" value={value} checked={checked === value}
-                    disabled={disabled} onChange={() => setChecked(value)}
-                    aria-labelledby={`edit-in-${value}-label`} aria-describedby={disabled ? `${detail} ${reason}` : detail} />
+                  <input type="radio" name="edit-in-mode" value={value} checked={checked === value}
+                    disabled={!!reason} onChange={() => setChecked(value)}
+                    aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} />
                   <span>
-                    <strong id={`edit-in-${value}-label`}>{t(label)}</strong>
-                    <span id={detail}>{t(description, { file, newname: value === "copy" ? copyName : adjustedName })}</span>
-                    {disabled && <span id={reason}>{t("dialogs.editIn.readOnly.reason")}</span>}
+                    <strong id={`${id}-label`}>{label}</strong>
+                    <span id={`${id}-description`}>{description}{reason && <span>{reason}</span>}</span>
                   </span>
                 </label>
               );
@@ -87,7 +75,7 @@ export function EditInChoiceDialog({ photo, editor, onEdit, onClose }: {
         </div>
         <div className="modal-foot">
           <button className="btn" ref={cancelButton} onClick={() => dismiss()}>{t("dialogs.common.cancel")}</button>
-          <button className="btn primary" ref={editButton} onClick={() => dismiss(checked)}>{t("dialogs.editIn.go")}</button>
+          <button className="btn primary" ref={editButton} onClick={() => dismiss(checked)}>{verb}</button>
         </div>
       </div>
     </div>

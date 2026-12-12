@@ -12,6 +12,7 @@ import { fileKind, type ImageEntry } from "./library";
 import { settings } from "./settings";
 import { IS_MAC } from "./keys";
 import { t } from "./i18n";
+import { photoCraftStrategy } from "./editInChoice";
 
 const IS_WINDOWS = navigator.userAgent.includes("Windows");
 
@@ -113,8 +114,10 @@ export const kindOf = (id: string) => KINDS.find((k) => k.id === id);
 // the generated type marks every field optional, as plugins.rs reads a
 // missing one as empty; it always sends them all, and `send` and `look` take
 // the values the page offers
-export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look">> & {
+export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction">> & {
   send: "original" | "tiff";
+  strategy?: StoredPlugin["strategy"];
+  defaultAction?: StoredPlugin["defaultAction"];
   look?: "" | "natural" | "enhanced";  // Macro Studio's Look; "" for its own default
 };
 const whole = (list: StoredPlugin[]) => list as PluginConfig[];
@@ -152,6 +155,7 @@ export function newPlugin(kind: PluginKind, app: string): PluginConfig {
   return {
     id: `${kind.id}:${Date.now().toString(36)}`, kind: kind.id, name: kind.label, app,
     send: kind.sendDefault, outputDir: "",
+    ...(kind.handoff === "photocraft" && { strategy: photoCraftStrategy }),
     onReturn: Object.fromEntries(kind.onReturn.map((o) => [o.id, o.default])),
   };
 }

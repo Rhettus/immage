@@ -1733,6 +1733,8 @@ export type PluginConfig = {
 	outputDir?: string,
 	onReturn?: { [key in string]: boolean },
 	look?: string | null,
+	strategy?: string | null,
+	defaultAction?: string | null,
 };
 
 export type PluginJob = {

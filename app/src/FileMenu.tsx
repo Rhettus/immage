@@ -77,7 +77,7 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
   parentFolder: string | null | undefined; // local Immich file; undefined for ordinary folder entries
   onImportParent: (path: string) => void;
   editIn: { action: EditInAction; label: string; why: string | null }[] | null;  // the plugins, and why one cannot take the photos
-  onEditIn: (action: EditInAction) => void; onSetUpPlugins: () => void;
+  onEditIn: (action: EditInAction, optionHeld: boolean) => void; onSetUpPlugins: () => void;
   onCopy: () => void; onRemoveCopies: () => void; onMergeHdr: () => void; onMergePano: () => void;
   onDenoise?: () => void; denoiseBusy?: boolean;
   onDelete: () => void; onShowInLibrary?: () => void; onClose: () => void;
@@ -160,7 +160,7 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
           <div className="context-menu submenu">
             {editIn.map(({ action, label, why }) => (
               <button key={action.cfg.id + (action.mode ?? "")} disabled={!!why} title={why ?? undefined}
-                      onClick={() => { onClose(); onEditIn(action); }}>{label}</button>
+                      onClick={(e) => { onClose(); onEditIn(action, e.altKey); }}>{label}</button>
             ))}
             {editIn.length > 0 && <div className="menu-sep" />}
             <button onClick={() => { onClose(); onSetUpPlugins(); }}>

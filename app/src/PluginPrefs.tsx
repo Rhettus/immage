@@ -7,6 +7,7 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { t } from "./i18n";
+import { photoCraftModes, photoCraftStrategy } from "./editInChoice";
 import { appName, choosePluginApp, findApps, KINDS, kindOf, newPlugin, setPluginApp, storePlugins,
          type PluginConfig, type PluginKind } from "./plugins";
 
@@ -16,7 +17,9 @@ export function PluginPrefs({ plugins, onPlugins }: {
 }) {
   const [adding, setAdding] = useState(false);
   const [findingApp, setFindingApp] = useState(false);
-  const integrations = KINDS.filter((kind) => kind.handoff === "photocraft" || kind.handoff === "helicon");
+  const photoCraftKind = kindOf("photocraft")!;
+  const photoCraft = plugins.find((plugin) => plugin.kind === photoCraftKind.id);
+  const integrations = KINDS.filter((kind) => kind.handoff === "helicon");
   const addable = KINDS.filter((kind) => kind.handoff === "files" || kind.handoff === "macrostudio");
   const update = (id: string, patch: Partial<PluginConfig>) =>
     onPlugins(plugins.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -44,6 +47,36 @@ export function PluginPrefs({ plugins, onPlugins }: {
   return (
     <div inert={findingApp}>
       <p className="prefs-lead">{t("plugins.lead")}</p>
+      <PrefCard title={t("plugins.kind.photocraft")}>
+        <PrefRow label={t("plugins.row.strategy")} hint={t("plugins.kind.photocraft.note")}>
+          <span className="pref-value">{t("plugins.strategy.raster")}</span>
+        </PrefRow>
+        {photoCraft && <>
+          <PrefRow id="Application" label={t("plugins.row.app")}
+                   hint={photoCraft.app || t("plugins.notfound", { name: t("plugins.kind.photocraft") })}>
+            <div className="pref-inline">
+              <span className="pref-value">{photoCraft.app ? appName(photoCraft.app) : t("plugins.none")}</span>
+              <button className="btn small" onClick={() => void chooseApp(photoCraft.id)}>{t("prefs.choose")}</button>
+            </div>
+          </PrefRow>
+          <PrefRow label={t("plugins.row.defaultAction")} hint={t("plugins.defaultAction.hint")}>
+            <select aria-label={t("plugins.row.defaultAction")}
+                    value={photoCraftModes.find(({ value }) => value === photoCraft.defaultAction)?.value ?? ""}
+                    onChange={(e) => update(photoCraft.id, {
+                      strategy: photoCraftStrategy, defaultAction: e.target.value || undefined,
+                    })}>
+              <option value="">{t("plugins.defaultAction.ask")}</option>
+              {photoCraftModes.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}
+            </select>
+          </PrefRow>
+        </>}
+        <PrefRow label="">
+          {photoCraft
+            ? <button className="btn small danger" onClick={() => onPlugins(plugins.filter((p) => p.kind !== photoCraftKind.id))}>
+                {t("plugins.remove")}</button>
+            : <button className="btn small" onClick={() => void add(photoCraftKind)}>{t("plugins.enable")}</button>}
+        </PrefRow>
+      </PrefCard>
       {integrations.length > 0 && (
         <PrefCard title={t("plugins.editIn")}>
           {integrations.map((kind) => (
@@ -57,10 +90,10 @@ export function PluginPrefs({ plugins, onPlugins }: {
           ))}
         </PrefCard>
       )}
-      {plugins.map((p) => {
+      {plugins.filter((p) => p.kind !== photoCraftKind.id).map((p) => {
         const kind = kindOf(p.kind)!;
         const kindLabel = t(`plugins.kind.${kind.id}`);
-        const integrated = kind.handoff === "helicon" || kind.handoff === "photocraft";
+        const integrated = kind.handoff === "helicon";
         return (
           <PrefCard key={p.id} title={kindLabel}>
             {!integrated && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>

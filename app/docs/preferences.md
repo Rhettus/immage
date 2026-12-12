@@ -771,8 +771,9 @@ on this computer, with warnings and an example). See
 
 ## Plugins
 
-Applications a photo can be sent to with right-click › **Edit In**. See
-[Edit In](edit-in.md).
+Applications a photo can be sent to with right-click › **Edit In**. The
+PhotoCraft card uses the **Raster Editor** preset. Its **Default action**
+controls what happens when you send one RAW or TIFF. See [Edit In](edit-in.md).
 
 ## About
 

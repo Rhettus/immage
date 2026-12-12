@@ -49,10 +49,10 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Update banner | Organism | UpdateBanner.tsx | 1078-1100 | Inferred |
 | Tour | Organism | Tour.tsx | 1817-1868 | Seen |
 | Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Seen |
-| Warning banner (.warn-banner) | Atom | new (Edit In, plan v2) | design-system/css/components.css | New |
-| Radio card (.radio-card) | Molecule | new (Edit In, plan v2); builds on FindEditors.tsx .fe-dot | design-system/css/components.css | New |
-| Edit In chooser (shared dialog, all integrations) | Organism | proposed for PR #111 review; composes .modal, .radio-card, .warn-banner, .context-menu | design-system/prototypes/edit-in-dialog.html | Proposed |
-| Edit In settings (programs + processing strategies, presets, default action, live preview) | Template | proposed for PR #111 review; composes .modal.prefs, .pref-card, .pref-row, .pref-reveal, input.switch, .radio-card, .warn-banner | design-system/prototypes/edit-in-settings.html | Proposed |
+| Warning banner | Atom | EditInChoiceDialog.tsx | styles.css, .edit-in-warning | PhotoCraft defaults, shared originals and read-only TIFFs |
+| Radio card | Molecule | EditInChoiceDialog.tsx | styles.css, .edit-in-option | PhotoCraft chooser |
+| Edit In chooser | Organism | EditInChoiceDialog.tsx, editInChoice.ts | design-system/prototypes/edit-in-dialog.html | Single RAW and TIFF in PhotoCraft. Other integrations in the prototype are proposed. |
+| PhotoCraft preset card | Molecule | PluginPrefs.tsx, PrefsUI.tsx | design-system/prototypes/edit-in-settings.html | Raster Editor and Default action. The live preview is a prototype. |
 
 ## Audit coverage
 

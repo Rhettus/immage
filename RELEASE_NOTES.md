@@ -7,9 +7,10 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **PhotoCraft Edit In:** Choose a copy with Immage adjustments, a copy that
-  keeps the TIFF's layers, or the original when sending one local TIFF.
-  New TIFFs appear beside their source when their capture times match.
+- **PhotoCraft Edit In:** Choose how to open one RAW or TIFF, or save a default
+  action in Preferences › Plugins. Hold Option to open the chooser. If the
+  default is unavailable, the chooser explains why. New TIFFs appear beside
+  their source when their capture times match.
 
 ## 0.50.1
 

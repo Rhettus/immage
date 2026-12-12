@@ -174,14 +174,14 @@ import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } 
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
-import { asksHowToEdit } from "./editInChoice";
+import { photoCraftChoiceKind, planPhotoCraftEdit, type ChooserSpec } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type OmConnection, type PrintReply, type RenameItem, type Value, type PhotoCraftEdit, type PhotoCraftPreflight } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type OmConnection, type PrintReply, type RenameItem, type Value, type PhotoCraftEdit } from "./commands";
 import { OmPreview } from "./OmPreview";
 import { ShutterButton } from "./ShutterButton";
 import { TetheringCard, type TetheringSection } from "./TetheringCard";
@@ -5162,7 +5162,7 @@ export default function App() {
   const [photoCraftBusy, setPhotoCraftBusy] = useState<{ choice: PhotoCraftEdit | null; file: string } | null>(null);
   const photoCraftPreflighting = useRef(false);
   const [photoCraftChoice, setPhotoCraftChoice] = useState<{
-    action: EditInAction; photo: PhotoCraftPreflight; target: ImageEntry; focusId: number;
+    action: EditInAction; spec: ChooserSpec; target: ImageEntry; focusId: number;
   } | null>(null);
   const closePhotoCraftChoice = (focusId: number) => {
     setPhotoCraftChoice(null);
@@ -5177,21 +5177,32 @@ export default function App() {
       thumb.focus({ preventScroll: true });
     });
   };
-  const chooseEditIn = async (action: EditInAction, targets: ImageEntry[], selectedCount: number, focusId: number | null) => {
-    if (!asksHowToEdit(kindOf(action.cfg.kind)?.handoff ?? "", selectedCount, targets)) {
-      return editIn(action, targets);
-    }
+  const chooseEditIn = async (action: EditInAction, targets: ImageEntry[], selectedCount: number,
+    focusId: number | null, optionHeld: boolean) => {
+    const kind = photoCraftChoiceKind(kindOf(action.cfg.kind)?.handoff, selectedCount, targets);
+    if (!kind) return editIn(action, targets);
     if (photoCraftBusy || photoCraftChoice || photoCraftPreflighting.current) return;
     const [target] = targets;
+    let choice: PhotoCraftEdit;
     photoCraftPreflighting.current = true;
     try {
-      const photo = await commands.pluginPhotoCraftPreflight(target.imgid);
-      setPhotoCraftChoice({ action, photo, target, focusId: focusId ?? target.imgid });
+      const plan = planPhotoCraftEdit(
+        kind === "TIFF" ? { kind, photo: await commands.pluginPhotoCraftPreflight(target.imgid) }
+          : { kind, file: target.filename },
+        action.cfg.name, action.cfg.defaultAction, optionHeld,
+      );
+      if ("spec" in plan) {
+        setPhotoCraftChoice({ action, spec: plan.spec, target, focusId: focusId ?? target.imgid });
+        return;
+      }
+      choice = plan.launch;
     } catch (error) {
       setStatus(t("app.status.pluginFailedName", { name: action.cfg.name, message: photoCraftErrorText(error) }));
+      return;
     } finally {
       photoCraftPreflighting.current = false;
     }
+    return editIn(action, targets, choice);
   };
   const [heliconBusy, setHeliconBusy] = useState(false);
   const editIn = async ({ cfg, mode }: EditInAction, targets: ImageEntry[], choice: PhotoCraftEdit | null = null) => {
@@ -10149,7 +10160,7 @@ export default function App() {
     {orderOpen && current && session.current && <ModuleOrderDialog session={session.current}
       onBeforeApply={() => record([`order:${performance.now()}`], t("dialogs.moduleOrder.title"))}
       onClose={() => setOrderOpen(false)} />}
-    {photoCraftChoice && <EditInChoiceDialog photo={photoCraftChoice.photo} editor={photoCraftChoice.action.cfg.name}
+    {photoCraftChoice && <EditInChoiceDialog spec={photoCraftChoice.spec}
       onClose={() => closePhotoCraftChoice(photoCraftChoice.focusId)}
       onEdit={(choice) => {
         closePhotoCraftChoice(photoCraftChoice.focusId);
@@ -10241,7 +10252,7 @@ export default function App() {
                       why: busyReason ?? unfit(action, sources),
                     }));
                   }) : null}
-                  onEditIn={(action) => void chooseEditIn(action, sources, fileMenu.selected.length, fileMenu.imgid)} onSetUpPlugins={() => setPrefsOpen("plugins")}
+                  onEditIn={(action, optionHeld) => void chooseEditIn(action, sources, fileMenu.selected.length, fileMenu.imgid, optionHeld)} onSetUpPlugins={() => setPrefsOpen("plugins")}
                   onClose={() => setFileMenu(null)} />
       );
     })()}

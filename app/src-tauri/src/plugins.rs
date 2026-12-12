@@ -226,6 +226,10 @@ pub struct PluginConfig {
     pub on_return: HashMap<String, bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_action: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, specta::Type)]
@@ -1573,11 +1577,24 @@ mod tests {
     fn legacy_shape() {
         // localStorage's entries, which may lack the newer fields
         let l: Vec<PluginConfig> = serde_json::from_str(r#"[{"id":"x:1","kind":"dxo-pureraw","name":"N","app":"/A.app",
-            "send":"original","outputDir":"/o","onReturn":{"lens":true}}]"#).unwrap();
+            "send":"original","outputDir":"/o","onReturn":{"lens":true},"futureField":true}]"#).unwrap();
         assert_eq!(l[0].output_dir, "/o");
         assert_eq!(l[0].on_return["lens"], true);
         assert!(l[0].look.is_none());
-        assert!(serde_json::to_value(&l[0]).unwrap().get("look").is_none());
+        assert_eq!(l[0].send, "original");
+        let encoded = serde_json::to_value(&l[0]).unwrap();
+        for key in ["look", "strategy", "defaultAction"] {
+            assert!(encoded.get(key).is_none());
+        }
+
+        let preset: PluginConfig = serde_json::from_value(serde_json::json!({
+            "kind": "photocraft", "send": "tiff", "strategy": "raster", "defaultAction": "copy"
+        })).unwrap();
+        assert_eq!(preset.strategy.as_deref(), Some("raster"));
+        assert_eq!(preset.default_action.as_deref(), Some("copy"));
+        let encoded = serde_json::to_value(&preset).unwrap();
+        assert_eq!(encoded["strategy"], "raster");
+        assert_eq!(encoded["defaultAction"], "copy");
     }
 
     #[test]

@@ -150,7 +150,8 @@ Install a version of PhotoCraft that includes `photocraft-cli` and supports
 **Load Files into Stack**.
 [PhotoCraft downloads](https://github.com/storytold/photocraft/releases)
 
-1. In **Preferences › Plugins › Edit In**, turn on **PhotoCraft**.
+1. In **Preferences › Plugins**, find the **PhotoCraft** card and click
+   **Enable**. PhotoCraft uses the **Raster Editor** preset.
 2. If Immage doesn't find PhotoCraft, click **Choose…** beside **Application**.
    On macOS, select **PhotoCraft.app**. On Windows, select `photocraft.exe`
    in the same folder as `photocraft-cli.exe`. On Linux, select the executable
@@ -159,10 +160,10 @@ Install a version of PhotoCraft that includes `photocraft-cli` and supports
 3. Select one or more photos in the filmstrip or Library grid.
 4. Right-click the selection and choose **Edit In › PhotoCraft**.
 
-When you send one local TIFF, choose how to open it:
+The **Edit in PhotoCraft** chooser offers three actions for a single local TIFF:
 
-- **Edit a Copy with Immage Adjustments** is selected each time. Immage renders
-  your adjustments into a new document with one pixel layer.
+- **Edit a Copy with Immage Adjustments** renders your adjustments into a new
+  document with one pixel layer.
 - **Edit a Copy** keeps the TIFF's layers and embedded metadata. It starts
   without your Immage edits or masks. The duplicate has the same file size as
   the source. On supported volumes, the copy can initially share disk blocks
@@ -171,11 +172,21 @@ When you send one local TIFF, choose how to open it:
   shared file. The dialog warns when other versions use that file. A
   read-only TIFF cannot be edited in place.
 
-Use the arrow keys to choose, Enter to confirm, or Escape to cancel. A
-selection of multiple photos, or a single photo in another format such as
-DNG, goes directly to the rendered workflow. Immage renders each selected
-photo with its current edits at full resolution in 16-bit linear ProPhoto RGB.
-Each photo or virtual copy becomes a separate layer in the new document.
+For a single local RAW, the chooser offers **Open as Layers with Immage
+Adjustments**. Use the arrow keys to choose, Enter to confirm, or Escape to
+cancel.
+
+Set **Default action** on the PhotoCraft card to run an action immediately
+when it can run on the photo. **Ask every time** opens the chooser with
+the rendered mode selected. If the default is unavailable, the chooser
+explains why and waits for you to confirm. Hold **⌥ Option** while choosing
+**Edit In › PhotoCraft** to open the chooser even when the default can run.
+Use **Remove** on the card to remove PhotoCraft from the Edit In menu.
+
+Multiple photos and single photos in other formats go directly to the
+rendered workflow. Immage renders each selected photo with its current edits
+at full resolution in 16-bit linear ProPhoto RGB. Each photo or virtual
+copy becomes a separate layer in the new document.
 
 Copies go beside the first source photo, with names such as
 `P1010001-Edit.tif` and `P1010001-Edit-1.tif`. Rendered documents use

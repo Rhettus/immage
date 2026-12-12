@@ -3532,6 +3532,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 .edit-in-lead { color: var(--text-2); margin: 4px 0 12px; }
 .edit-in-lead strong { color: var(--text); }
+.edit-in-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-block-end: 12px; }
+.edit-in-chips span { padding: 2px 8px; border-radius: 10px; background: var(--inset); font-size: var(--fs-small); }
 .edit-in-warning {
   margin: 0 0 10px;
   padding: 8px 10px;
