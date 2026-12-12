@@ -308,7 +308,7 @@ export const commands = {
 	pluginLaunch: (id: string, files: string[]) => __TAURI_INVOKE<null>("plugin_launch", { id, files }),
 	pluginPhotoCraft: (id: string, job: number, imgids: number[], edit: PhotoCraftEdit | null, allowPsb: boolean) => __TAURI_INVOKE<string>("plugin_photo_craft", { id, job, imgids, edit, allowPsb }),
 	pluginPhotoCraftPreflight: (imgids: number[], dimensions: ([number, number])[]) => __TAURI_INVOKE<[PhotoCraftPreflight[], number | null]>("plugin_photo_craft_preflight", { imgids, dimensions }),
-	pluginHeliconPreflight: (imgids: number[]) => __TAURI_INVOKE<[boolean, boolean[]]>("plugin_helicon_preflight", { imgids }),
+	pluginHeliconPreflight: (imgids: number[], beside: boolean) => __TAURI_INVOKE<[boolean[], boolean[]]>("plugin_helicon_preflight", { imgids, beside }),
 	pluginHeliconFocus: (id: string, job: number, imgids: number[], mode: HeliconMode) => __TAURI_INVOKE<PluginReturn | null>("plugin_helicon_focus", { id, job, imgids, mode }),
 	pluginWatch: (watch: PluginWatch) => __TAURI_INVOKE<null>("plugin_watch", { watch }),
 	pluginCancel: (token: number) => __TAURI_INVOKE<void>("plugin_cancel", { token }),
@@ -1740,6 +1740,8 @@ export type PluginConfig = {
 	look?: string | null,
 	strategy?: string | null,
 	defaultAction?: string | null,
+	autoDng?: boolean | null,
+	tiffWhere?: string | null,
 };
 
 export type PluginJob = {

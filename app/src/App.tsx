@@ -5221,7 +5221,7 @@ export default function App() {
   const chooseEditIn = async (action: EditInAction, targets: ImageEntry[], selectedCount: number,
     focusId: number | null, optionHeld: boolean) => {
     const handoff = kindOf(action.cfg.kind)?.handoff;
-    if (handoff === "helicon") return chooseHelicon(action, targets, focusId ?? targets[0].imgid);
+    if (handoff === "helicon") return chooseHelicon(action, targets, focusId ?? targets[0].imgid, optionHeld);
     const kind = photoCraftChoiceKind(handoff, selectedCount, targets);
     if (!kind) return editIn(action, targets);
     if (photoCraftBusy || photoCraftChoice || photoCraftPreflighting.current) return;
@@ -5267,25 +5267,30 @@ export default function App() {
     setHeliconChoice(null);
     focusEditInSource(focusId);
   };
-  const chooseHelicon = async (action: EditInAction, targets: ImageEntry[], focusId: number, mode?: HeliconMode) => {
+  const chooseHelicon = async (action: EditInAction, targets: ImageEntry[], focusId: number,
+    optionHeld: boolean, mode?: HeliconMode) => {
     if (heliconBusy || (!mode && heliconChoice)) return;
     const preparing = t("dialogs.common.preparing");
     setHeliconBusy(true);
     setStatus(preparing);
     try {
-      const [writable, raw] = await commands.pluginHeliconPreflight(targets.map(photo => photo.imgid));
-      if (!mode || !writable) {
-        const folders = targets.map(photo => parentDir(photo.path));
-        const unique = [...new Set(folders)];
-        const mounts = unique.every(folder => volumesRef.current.has(folder))
-          ? unique.map(folder => volumesRef.current.get(folder)) : await commands.folderVolumes(unique).catch(() => []);
-        const frames = targets.map((photo, i) => ({ file: photo.filename, path: photo.path, raw: raw[i],
-          copy: photo.copy, volume: mounts[unique.indexOf(folders[i])]?.name,
-        }));
-        setHeliconChoice({ action, targets, focusId, spec: planHeliconEdit(frames, writable, !!mode) });
+      const folders = targets.map(photo => parentDir(photo.path));
+      const unique = [...new Set(folders)];
+      const [[writable, raw], mounts] = await Promise.all([
+        commands.pluginHeliconPreflight(targets.map(photo => photo.imgid), action.cfg.tiffWhere === "beside"),
+        unique.every(folder => volumesRef.current.has(folder))
+          ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
+      ]);
+      const frames = targets.map((photo, i) => ({ file: photo.filename, path: photo.path, raw: raw[i],
+        writable: writable[i], copy: photo.copy, volume: mounts[unique.indexOf(folders[i])]?.name,
+      }));
+      const plan = planHeliconEdit(frames, action.cfg, optionHeld, mode);
+      if ("spec" in plan) {
+        setHeliconChoice({ action, targets, focusId, spec: plan.spec });
         return;
       }
-      closeHelicon(focusId);
+      if (mode) closeHelicon(focusId);
+      mode = plan.launch;
     } catch (error) {
       setStatus(t("app.status.pluginFailedName", { name: action.cfg.name, message: photoCraftErrorText(error) }));
       return;
@@ -5380,7 +5385,15 @@ export default function App() {
           const stacking = manual ? t("app.status.pluginFinishInHelicon") : t("app.status.pluginStacking", { name: cfg.name });
           const run = async (job: number) => {
             if (rendered) await settleSelectedEdit();
-            const result = await commands.pluginHeliconFocus(cfg.id, job, targets.map((photo) => photo.imgid), mode);
+            const result = await commands.pluginHeliconFocus(cfg.id, job, targets.map((photo) => photo.imgid), mode).catch(error => {
+              const message = String(error);
+              if (message === "helicon-auto-dng-off") throw t("dialogs.editIn.helicon.autoDngOff");
+              if (message.startsWith("helicon-folder:")) {
+                const affected = targets.find(photo => message.replace(/[/\\]+$/, "") === `helicon-folder:${parentDir(photo.path)}`);
+                throw t("dialogs.editIn.folderReadOnlyAfterConfirm", { file: (affected ?? targets[0]).filename });
+              }
+              throw error;
+            });
             if (result) {
               returns.current.set(result.result, result);
               await refreshPluginFiles([result.result], result.original);
@@ -10300,7 +10313,7 @@ export default function App() {
       }} />}
     {heliconChoice && <EditInChoiceDialog spec={heliconChoice.spec} busy={heliconBusy}
       onClose={() => closeHelicon(heliconChoice.focusId)}
-      onEdit={(mode) => void chooseHelicon(heliconChoice.action, heliconChoice.targets, heliconChoice.focusId, mode)} />}
+      onEdit={(mode) => void chooseHelicon(heliconChoice.action, heliconChoice.targets, heliconChoice.focusId, false, mode)} />}
     {renameGroups && <RenameDialog groups={renameGroups} onApply={applyRename} onClose={() => setRenameGroups(null)} />}
     {captureDialog && <CaptureTimeDialog {...captureDialog} onApply={applyCaptureTimes} onClose={() => setCaptureDialog(null)} />}
     {fileMenu && (() => {

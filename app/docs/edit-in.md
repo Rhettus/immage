@@ -126,11 +126,11 @@ the current photo and open the result from its completion notification.
 
 Install Helicon Focus on Windows or macOS. [Download Helicon Focus](https://www.heliconsoft.com/software-downloads/)
 
-1. In **Preferences › Plugins › Edit In**, turn on **Helicon Focus**.
+1. In **Preferences › Plugins**, select **Enable** on the **Helicon Focus** card.
    If Immage doesn't find it, use **Choose…** beside **Application** to select
    the app on macOS or `HeliconFocus.exe` on Windows.
 2. Select at least two photos from one focus bracket. Right-click and choose
-   **Edit In › Helicon Focus…**. In **Stack in Helicon Focus**, choose how to
+   **Edit In › Helicon Focus…**. With **Ask every time**, choose how to
    send the bracket, then click **Stack**.
    - **RAWs** opens the original RAW files in Helicon Focus.
      Choose a rendering method and adjust the stack there. Save as DNG to
@@ -146,14 +146,25 @@ Install Helicon Focus on Windows or macOS. [Download Helicon Focus](https://www.
    composite. If the destination is read-only, mount its volume with write
    access or copy the photos to a writable local folder and open them there.
    **RAWs** and **Auto DNG** need distinct RAW originals.
-   **16-bit TIFFs** accepts virtual copies and other photo formats. Immage
-   renders the input TIFFs in a temporary folder and keeps the originals intact.
+   **16-bit TIFFs** accepts virtual copies and other photo formats.
 3. For either interactive option, Helicon Focus defaults to saving in the
    first photo's folder. Immage lists each finished composite beside the first
    photo in the default capture-time order.
    Quit the Helicon Focus session when you are ready to send another bracket.
    If you save the composite next to the 16-bit TIFFs instead, Immage moves
    it to the first photo's folder when you quit Helicon Focus.
+
+Use **Default action** on the Helicon Focus card to start an eligible mode
+straight away. Hold **⌥ Option** while choosing **Edit In › Helicon Focus…**
+to open the chooser. If the default is unavailable, the chooser explains
+why and waits for you to choose. Use **Background Auto DNG** to control
+whether Immage can run Auto DNG. It is on by default.
+
+Under **16-bit TIFFs go**, choose **Temporary folder** to stage all inputs
+together, or **Beside each photo** to stage them in their source folders.
+**Beside each photo** requires every source folder to be writable. Immage
+removes the staged TIFF inputs after the handoff. The composite goes beside
+the first photo in either case.
 
 DNG output requires Helicon Focus Pro, Adobe DNG Converter, and the
 Raw-in-DNG-out loader. [Helicon Focus RAW requirements](https://www.heliconsoft.com/focus/help9/english/HeliconFocus.html#processing-of-raw-files)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { HeliconMode, PhotoCraftEdit, PhotoCraftPreflight } from "./commands";
+import type { HeliconMode, PhotoCraftEdit, PhotoCraftPreflight, PluginConfig } from "./commands";
 import { formatNumber, t } from "./i18n";
 
 export const photoCraftStrategy = "raster";
@@ -196,12 +196,15 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
   } };
 }
 
-const heliconModes = ["raw", "tiff", "auto-dng"] as const;
-type HeliconFrame = { file: string; path: string; raw: boolean; copy?: boolean; volume?: string };
+export const heliconStrategy = "stacker";
+export const heliconModes = ["raw", "tiff", "auto-dng"] as const;
+type HeliconFrame = { file: string; path: string; raw: boolean; writable: boolean; copy?: boolean; volume?: string };
 
-export function planHeliconEdit(photos: HeliconFrame[], folderWritable: boolean, recheck = false): ChooserSpec<HeliconMode> {
+export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig, "defaultAction" | "autoDng" | "tiffWhere">,
+  optionHeld = false, confirmed?: HeliconMode): { launch: HeliconMode } | { spec: ChooserSpec<HeliconMode> } {
   const [first] = photos;
-  const { file } = first;
+  const { file, writable: folderWritable } = first;
+  const requested = confirmed ?? prefs.defaultAction;
   const n = photos.length;
   const count = formatNumber(n);
   const missingRaw = photos.filter(photo => photoKind(photo.file) !== "RAW");
@@ -216,17 +219,32 @@ export function planHeliconEdit(photos: HeliconFrame[], folderWritable: boolean,
     n: missingRaw.length, count: formatNumber(missingRaw.length), total: count, files: missingRaw.map(photo => photo.file).join(", "),
   }) : pairedCopy ? t("plugins.helicon.pairedCopy", { file: pairedCopy.file })
     : repeated ? t("plugins.helicon.distinctRaws") : undefined;
-  const modes = heliconModes.map(value => ({
+  const blocked = prefs.tiffWhere === "beside" ? photos.filter(photo => !photo.writable) : [];
+  const tiffReason = blocked.length ? t("dialogs.editIn.multiFolder", {
+    n: blocked.length, count: formatNumber(blocked.length), total: count, files: blocked.map(photo => photo.file).join(", "),
+  }) : undefined;
+  const modes = heliconModes.filter(value => value !== "auto-dng" || prefs.autoDng !== false || requested === value).map(value => ({
     value, label: t(`plugins.helicon.mode.${value}`), description: t(`dialogs.editIn.helicon.${value}`, {
       file: file.replace(/\.[^.]+$/, "") + "-Helicon.dng",
     }),
-    reason: n < 2 ? t("dialogs.editIn.helicon.min") : (value === "tiff" ? undefined : rawReason) ?? folderReason,
-    hideReason: value === "auto-dng" && n >= 2 && !rawReason && !folderWritable,
+    reason: n < 2 ? t("dialogs.editIn.helicon.min")
+      : value === "auto-dng" && prefs.autoDng === false ? t("dialogs.editIn.helicon.autoDngOff")
+      : value === "tiff" ? folderReason ?? tiffReason : rawReason ?? folderReason,
+    hideReason: value === "auto-dng" && prefs.autoDng !== false && n >= 2 && !rawReason && !folderWritable,
   }));
-  const defaultMode = modes.find(mode => !mode.reason)?.value ?? null;
+  const saved = modes.find(mode => mode.value === requested);
+  if (saved && !saved.reason && (!optionHeld || confirmed)) return { launch: saved.value };
+  const defaultMode = saved && !saved.reason ? saved.value : modes.find(mode => !mode.reason)?.value ?? null;
   const banners: ChooserBanner[] = [];
-  if (recheck && folderReason) banners.push({ kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
-    text: t("dialogs.editIn.folderReadOnlyAfterConfirm", { file }) });
+  if (saved?.reason) {
+    const reason = saved.reason === tiffReason ? tiffReason : saved.reason.replace(/^[^:]+:\s*(.)/u, (_, first: string) => first.toLocaleUpperCase());
+    banners.push(confirmed ? { kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
+      text: folderReason ? t("dialogs.editIn.folderReadOnlyAfterConfirm", { file }) : reason }
+      : { title: t("dialogs.editIn.defaultUnavailable", { mode: saved.label }),
+        text: t("dialogs.editIn.defaultReason", { reason }) });
+  } else if (saved && optionHeld) {
+    banners.push({ kind: "info", text: t("dialogs.editIn.defaultOption", { mode: saved.label }) });
+  }
   if (!folderWritable) banners.push({ kind: "block", title: t("dialogs.editIn.folderBlocked.title"),
     text: t("dialogs.editIn.helicon.folderBlocked", { volume: first.volume || t("dialogs.editIn.volume") }) });
   else if (!defaultMode) banners.push({ kind: "block", text: t("dialogs.editIn.helicon.block") });
@@ -241,6 +259,6 @@ export function planHeliconEdit(photos: HeliconFrame[], folderWritable: boolean,
     const label = n > 1 ? t("dialogs.editIn.volumeCount", { volume, count: formatNumber(matching) }) : volume;
     chips.push({ label: !folderWritable && volume === first.volume ? t("dialogs.editIn.readOnlyVolume", { volume: label }) : label });
   }
-  return { title: t("dialogs.editIn.helicon.title"), verb: t("dialogs.editIn.helicon.go"),
-    lead: { before: t("dialogs.editIn.helicon.lead", { n, count }), file: "", after: "" }, chips, banners, modes, defaultMode };
+  return { spec: { title: t("dialogs.editIn.helicon.title"), verb: t("dialogs.editIn.helicon.go"),
+    lead: { before: t("dialogs.editIn.helicon.lead", { n, count }), file: "", after: "" }, chips, banners, modes, defaultMode } };
 }

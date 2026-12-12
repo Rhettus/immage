@@ -235,6 +235,10 @@ pub struct PluginConfig {
     pub strategy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_action: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_dng: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tiff_where: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, specta::Type)]
@@ -513,7 +517,7 @@ pub async fn plugin_photo_craft(
             Ok((cli, staging))
         }
     }).await.map_err(|e| e.to_string())??;
-    let rendered = render_plugin_tiffs(app.clone(), state, job, &photos, staging.path()).await?;
+    let rendered = render_plugin_tiffs(app.clone(), state, job, &photos, staging.path(), &[]).await?;
 
     tauri::async_runtime::spawn_blocking(move || {
         let dimensions = rendered.iter().map(|path| -> Result<_, image::ImageError> {
@@ -668,14 +672,20 @@ async fn folders_answering(photos: &[(i64, Photo)]) -> Result<(), String> {
     }
 }
 
-async fn stack_staging(folder: &Path, prefix: &'static str) -> Result<tempfile::TempDir, String> {
-    let folder = folder.to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || tempfile::Builder::new().prefix(prefix).tempdir_in(folder))
-        .await.map_err(|e| e.to_string())?.map_err(|e| format!("Cannot write beside the first photo: {e}"))
+fn helicon_folder_writable(folder: &Path) -> bool {
+    crate::volumes::answering(folder) && folder_writable(folder)
+}
+
+fn helicon_staging(folders: &[PathBuf]) -> Result<Vec<tempfile::TempDir>, String> {
+    if let Some(folder) = folders.iter().find(|folder| !helicon_folder_writable(folder)) {
+        return Err(format!("helicon-folder:{}", folder.display()));
+    }
+    folders.iter().map(|folder| tempfile::Builder::new().prefix(".immage-helicon-").tempdir_in(folder)
+        .map_err(|e| e.to_string())).collect()
 }
 
 async fn render_plugin_tiffs(
-    app: AppHandle, state: State<'_, AppState>, job: u64, photos: &[(i64, Photo)], staging: &Path,
+    app: AppHandle, state: State<'_, AppState>, job: u64, photos: &[(i64, Photo)], staging: &Path, beside: &[tempfile::TempDir],
 ) -> Result<Vec<String>, String> {
     let items = photos.iter().map(|(imgid, photo)| {
         let file = Path::new(&photo.path).file_name().ok_or("A selected photo has no filename")?;
@@ -683,7 +693,10 @@ async fn render_plugin_tiffs(
         if photo.version > 0 {
             stem = format!("{stem} ({})", photo.version);
         }
-        Ok(ExportItem { imgid: *imgid, stem, ..Default::default() })
+        let subdir = beside.iter().find(|dir| dir.path().parent() == Path::new(&photo.path).parent())
+            .and_then(|dir| dir.path().file_name()).map(|name| name.to_string_lossy().into_owned());
+        let source_path = subdir.as_ref().map(|_| photo.path.clone());
+        Ok(ExportItem { imgid: *imgid, stem, subdir, source_path, ..Default::default() })
     }).collect::<Result<Vec<_>, String>>()?;
     let count = items.len();
     let rendered = crate::export_cmds::export_images(app, state, job, items, ExportOptions {
@@ -720,14 +733,16 @@ fn helicon_raw(path: &Path) -> bool {
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_helicon_preflight(
-    state: State<'_, AppState>, imgids: Vec<i64>,
-) -> Result<(bool, Vec<bool>), String> {
+    state: State<'_, AppState>, imgids: Vec<i64>, beside: bool,
+) -> Result<(Vec<bool>, Vec<bool>), String> {
     let photos = plugin_photos(&state, imgids)?;
-    let first = &photos.first().ok_or("No photo")?.1;
-    let folder = Path::new(&first.path).parent().ok_or("The first photo has no folder")?.to_path_buf();
     let raw = photos.iter().map(|(_, photo)| helicon_raw(Path::new(&photo.path))).collect();
     let writable = tauri::async_runtime::spawn_blocking(move || {
-        crate::volumes::answering(&folder) && folder_writable(&folder)
+        let mut checked = HashMap::new();
+        photos.iter().enumerate().map(|(index, (_, photo))| {
+            (index > 0 && !beside) || Path::new(&photo.path).parent().is_some_and(|folder|
+                *checked.entry(folder).or_insert_with(|| helicon_folder_writable(folder)))
+        }).collect()
     }).await.map_err(|e| e.to_string())?;
     Ok((writable, raw))
 }
@@ -744,6 +759,9 @@ pub async fn plugin_helicon_focus(
     let plugin = plugins.ready(&id)?;
     if plugin.kind != "helicon-focus" {
         return Err("Choose Helicon Focus in Preferences".into());
+    }
+    if matches!(mode, HeliconMode::AutoDng) && plugin.auto_dng == Some(false) {
+        return Err("helicon-auto-dng-off".into());
     }
     let _handoff = Busy::claim(&plugins.helicon_busy).ok_or("A Helicon Focus stack is already running")?;
     let cli = if cfg!(target_os = "macos") {
@@ -764,10 +782,17 @@ pub async fn plugin_helicon_focus(
     let source = Path::new(&original);
     let folder = source.parent().ok_or("The first photo has no folder")?.to_path_buf();
     let name = source.file_stem().ok_or("The first photo has no filename")?.to_string_lossy().into_owned();
-    let staging = stack_staging(&folder, ".immage-helicon-").await?;
+    let mut destinations = vec![folder.clone()];
+    if matches!(mode, HeliconMode::Tiff) && plugin.tiff_where.as_deref() == Some("beside") {
+        let mut seen = HashSet::from([folder.as_path()]);
+        destinations.extend(photos.iter().filter_map(|(_, photo)| Path::new(&photo.path).parent())
+            .filter(|path| seen.insert(path)).map(Path::to_path_buf));
+    }
+    let stages = tauri::async_runtime::spawn_blocking(move || helicon_staging(&destinations))
+        .await.map_err(|e| e.to_string())??;
     let tagged = state.tagged.clone();
     let rendered_inputs = if matches!(mode, HeliconMode::Tiff) {
-        Some(render_plugin_tiffs(app.clone(), state, job, &photos, staging.path()).await?)
+        Some(render_plugin_tiffs(app.clone(), state, job, &photos, stages[0].path(), &stages[1..]).await?)
     } else {
         None
     };
@@ -795,6 +820,7 @@ pub async fn plugin_helicon_focus(
             }
             inputs
         };
+        let staging = &stages[0];
         let list = staging.path().join("inputs.txt");
         if inputs.iter().any(|path| path.contains(['\r', '\n'])) {
             return Err("Helicon Focus cannot read a filename containing a line break".to_string());
@@ -839,7 +865,7 @@ pub async fn plugin_helicon_focus(
                         // a save into the staging folder, beside the rendered
                         // TIFFs, is moved out once Helicon has quit
                         let path = Path::new(result);
-                        if !path.is_absolute() || path.starts_with(staging.path())
+                        if !path.is_absolute() || stages.iter().any(|dir| path.starts_with(dir.path()))
                             || inputs.iter().any(|input| input == result)
                             || photo_file(result).is_err() || !reported.insert(result.to_owned()) {
                             continue;
@@ -848,16 +874,21 @@ pub async fn plugin_helicon_focus(
                     }
                 }
                 if let Some(status) = status {
-                    let (moved, kept) = rescue_staged(staging.path(), &inputs, &folder);
-                    for path in moved {
-                        reported.insert(path.clone());
-                        send_back(path);
+                    let mut failure = None;
+                    for stage in stages {
+                        let (moved, kept) = rescue_staged(stage.path(), &inputs, &folder);
+                        for path in moved {
+                            reported.insert(path.clone());
+                            send_back(path);
+                        }
+                        if let Some(e) = kept {
+                            let left = stage.keep();
+                            failure.get_or_insert_with(|| format!("Helicon Focus saved into {}, and Immage could not move it beside the photos: {e}",
+                                left.display()));
+                        }
                     }
-                    if let Some(e) = kept {
-                        // the folder is kept, so what could not be moved is not lost
-                        let left = staging.keep();
-                        return Err(format!("Helicon Focus saved into {}, and Immage could not move it beside the photos: {e}",
-                                           left.display()));
+                    if let Some(e) = failure {
+                        return Err(e);
                     }
                     // Helicon, and `open -W` with it, can quit nonzero after
                     // saving; a session that sent a result back succeeded
@@ -954,7 +985,15 @@ fn build_photocraft_stack(cli: &Path, staging: &Path, photos: &[String], psb: bo
 fn publish_stack(stack: &Path, folder: &Path, name: &str) -> std::io::Result<PathBuf> {
     photo_craft::publish_named(stack, folder, name, |staged, target| {
         std::fs::File::create_new(target)?;
-        if let Err(e) = std::fs::rename(staged, target) {
+        let moved = std::fs::rename(staged, target).or_else(|error| {
+            if error.kind() != std::io::ErrorKind::CrossesDevices {
+                return Err(error);
+            }
+            let local = tempfile::NamedTempFile::new_in(folder)?.into_temp_path();
+            std::fs::copy(staged, &local)?;
+            std::fs::rename(&local, target)
+        });
+        if let Err(e) = moved {
             let _ = std::fs::remove_file(target);
             // A failed rename after claiming the path is not a naming collision.
             return Err(std::io::Error::other(e));
@@ -1511,6 +1550,29 @@ mod tests {
         let mut out = Vec::new();
         linux_apps(&["sh".into(), "*".into(), "../bin/sh".into()], &mut out);
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn helicon_cleans_staged_inputs_in_each_source_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("First");
+        let second = root.path().join("Second");
+        std::fs::create_dir(&first).unwrap();
+        assert!(helicon_staging(&[first.clone(), second.clone()]).is_err());
+        assert_eq!(std::fs::read_dir(&first).unwrap().count(), 0);
+        std::fs::create_dir(&second).unwrap();
+        let stages = helicon_staging(&[first.clone(), second.clone()]).unwrap();
+        assert_eq!(stages[0].path().parent(), Some(first.as_path()));
+        assert_eq!(stages[1].path().parent(), Some(second.as_path()));
+        let input = stages[1].path().join("Input.tif");
+        std::fs::write(&input, b"input").unwrap();
+        std::fs::write(stages[1].path().join("Composite.tif"), b"output").unwrap();
+        let (moved, kept) = rescue_staged(stages[1].path(), &[input.to_string_lossy().into_owned()], &first);
+        assert!(kept.is_none());
+        assert_eq!(moved, [first.join("Composite.tif").to_string_lossy()]);
+        drop(stages);
+        assert_eq!(std::fs::read_dir(&first).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&second).unwrap().count(), 0);
     }
 
     #[test]

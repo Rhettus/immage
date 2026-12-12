@@ -14,10 +14,11 @@ Improvements
   identifies shared or read-only files. Open the photos as layers beside the
   first photo. If a stack or rendered copy exceeds an estimated 2 GiB, confirm
   the .psb handoff in the chooser, even with a saved default.
-- **Helicon Focus Edit In:** Choose RAWs, 16-bit TIFFs, or background Auto DNG
-  from a single chooser. Immage checks the first photo’s folder before stacking
-  and groups the finished composite beside that photo. The chooser explains how
-  to recover from a read-only destination or stack a virtual copy.
+- **Helicon Focus Edit In:** Save a default action, control background Auto
+  DNG, and choose where Immage stages 16-bit TIFFs. Hold Option to open the
+  chooser. When the saved action is unavailable, the chooser explains why.
+  Immage removes staged TIFF inputs after the handoff and groups the composite
+  beside the first photo.
 - **Edit In results:** Finished TIFF, RAW, and DNG results appear in the
   Library and filmstrip with their own thumbnails and photo information. The
   default local folder order keeps TIFF and DNG results immediately after their

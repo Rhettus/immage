@@ -2,7 +2,7 @@
 import "./load-app-ts.mjs";
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-const { photoCraftChoiceKind, planPhotoCraftEdit } = await import("../app/src/editInChoice.ts");
+const { photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit } = await import("../app/src/editInChoice.ts");
 const { photoCraftErrorText, summarizePhotoCraft } = await import("../app/src/photoCraftStatus.ts");
 
 test("routes local PhotoCraft selections with single-file modes only for a sole RAW or TIFF to the PhotoCraft chooser", () => {
@@ -228,11 +228,10 @@ test("rendered-only inputs and TIFF writer fallback can be confirmed without a s
   assert.doesNotMatch(fallback.modes[0].description, /over 2 GiB/);
 });
 
-test("Helicon explains selection limits and accepts mixed frames as rendered TIFFs", async () => {
-  const { planHeliconEdit } = await import("../app/src/editInChoice.ts");
+test("Helicon explains selection limits and accepts mixed frames as rendered TIFFs", () => {
   const first = { file: "Frame01.DNG", path: "/studio/Frame01.DNG", raw: true };
   const second = { ...first, file: "Frame02.DNG", path: "/studio/Frame02.DNG" };
-  const plan = (frames, writable = true) => planHeliconEdit(frames, writable);
+  const plan = (frames, writable = true, confirmed) => planHeliconEdit(frames.map(frame => ({ ...frame, writable })), {}, false, confirmed).spec;
   const enabled = (spec) => spec.modes.filter(mode => !mode.reason).map(mode => mode.value);
   assert.deepEqual(enabled(plan([first])), []);
   assert.match(plan([first]).modes[0].reason, /select at least 2 photos/i);
@@ -255,5 +254,51 @@ test("Helicon explains selection limits and accepts mixed frames as rendered TIF
   assert.deepEqual(blocked.chips.at(-1), { label: "read-only: Archive ×2" });
   assert.deepEqual(blocked.modes.filter(mode => mode.hideReason).map(mode => mode.value), ["auto-dng"]);
   assert(!plan([first, { ...second, copy: true }], false).modes[2].hideReason);
-  assert.equal(planHeliconEdit([first, second], false, true).banners[0].kind, "refusal");
+  assert.equal(plan([first, second], false, "tiff").banners[0].kind, "refusal");
+});
+
+const stack = [
+  { file: "Frame-01.ARW", path: "/sample/one/Frame-01.ARW", raw: true, writable: true },
+  { file: "Frame-02.ARW", path: "/sample/two/Frame-02.ARW", raw: true, writable: true },
+];
+
+test("Helicon runs every eligible saved mode and Option opens the chooser with that mode selected", () => {
+  for (const defaultAction of ["raw", "tiff", "auto-dng"]) {
+    assert.deepEqual(planHeliconEdit(stack, { defaultAction }), { launch: defaultAction });
+    const { spec } = planHeliconEdit(stack, { defaultAction }, true);
+    assert.equal(spec.defaultMode, defaultAction);
+    assert.match(spec.banners[0].text, /Opened with ⌥ Option/);
+  }
+  assert.ok(planHeliconEdit(stack, {}).spec);
+});
+
+test("Helicon shows the saved-default fallback with the reason and waits for a choice", () => {
+  const mixed = [stack[0], { ...stack[1], file: "Frame-02.TIF", raw: false }];
+  const copy = [stack[0], { ...stack[1], copy: true }];
+  for (const [photos, settings, reason] of [
+    [mixed, { defaultAction: "raw" }, /1 of 2 selected files isn’t a RAW file/],
+    [copy, { defaultAction: "raw" }, /Select distinct RAW files/],
+    [stack.slice(0, 1), { defaultAction: "tiff" }, /Select at least 2 photos/],
+    [stack, { defaultAction: "auto-dng", autoDng: false }, /Background Auto DNG is off/],
+    [[{ ...stack[0], writable: false }, stack[1]], { defaultAction: "raw" }, /read-only/],
+  ]) {
+    const result = planHeliconEdit(photos, settings);
+    assert.equal(result.launch, undefined);
+    assert.match(result.spec.banners[0].title, /Your default, .+, can’t run on this selection/);
+    assert.match(result.spec.banners[0].text, reason);
+    assert.match(result.spec.banners[0].text, /Nothing has started/);
+  }
+});
+
+test("Helicon checks non-first source folders only for beside-source TIFFs, including on confirm", () => {
+  const photos = [stack[0], { ...stack[1], writable: false }];
+  assert.deepEqual(planHeliconEdit(photos, { defaultAction: "tiff" }), { launch: "tiff" });
+  const prefs = { defaultAction: "tiff", tiffWhere: "beside" };
+  const { spec } = planHeliconEdit(photos, prefs);
+  assert.match(spec.banners[0].text, /1 of 2 selected files is in a read-only folder \(Frame-02.ARW\)/);
+  assert.equal(spec.defaultMode, "raw");
+  assert.ok(spec.modes.find(mode => mode.value === "tiff").reason);
+  const recheck = planHeliconEdit(photos, prefs, false, "tiff");
+  assert.equal(recheck.launch, undefined);
+  assert.equal(recheck.spec.banners[0].kind, "refusal");
 });

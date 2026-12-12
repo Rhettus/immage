@@ -7,7 +7,7 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { t } from "./i18n";
-import { photoCraftModes, photoCraftStrategy } from "./editInChoice";
+import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy } from "./editInChoice";
 import { appName, choosePluginApp, findApps, KINDS, kindOf, newPlugin, setPluginApp, storePlugins,
          type PluginConfig, type PluginKind } from "./plugins";
 
@@ -19,7 +19,7 @@ export function PluginPrefs({ plugins, onPlugins }: {
   const [findingApp, setFindingApp] = useState(false);
   const photoCraftKind = kindOf("photocraft")!;
   const photoCraft = plugins.find((plugin) => plugin.kind === photoCraftKind.id);
-  const integrations = KINDS.filter((kind) => kind.handoff === "helicon");
+  const helicon = kindOf("helicon-focus");
   const addable = KINDS.filter((kind) => kind.handoff === "files" || kind.handoff === "macrostudio");
   const update = (id: string, patch: Partial<PluginConfig>) =>
     onPlugins(plugins.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -77,25 +77,20 @@ export function PluginPrefs({ plugins, onPlugins }: {
             : <button className="btn small" onClick={() => void add(photoCraftKind)}>{t("plugins.enable")}</button>}
         </PrefRow>
       </PrefCard>
-      {integrations.length > 0 && (
-        <PrefCard title={t("plugins.editIn")}>
-          {integrations.map((kind) => (
-            <PrefRow key={kind.id} id={kind.label} label={t(`plugins.kind.${kind.id}`)} hint={t(`plugins.kind.${kind.id}.note`)}>
-              <PrefSwitch checked={plugins.some((p) => p.kind === kind.id)} aria-label={t(`plugins.kind.${kind.id}`)}
-                          onChange={(enabled) => {
-                if (enabled) void add(kind);
-                else onPlugins(plugins.filter((p) => p.kind !== kind.id));
-              }} />
-            </PrefRow>
-          ))}
+      {helicon && !plugins.some(p => p.kind === helicon.id) && (
+        <PrefCard title={t("plugins.kind.helicon-focus")}>
+          <PrefRow label="">
+            <button className="btn small" onClick={() => void add(helicon)}>{t("plugins.enable")}</button>
+          </PrefRow>
         </PrefCard>
       )}
       {plugins.filter((p) => p.kind !== photoCraftKind.id).map((p) => {
         const kind = kindOf(p.kind)!;
         const kindLabel = t(`plugins.kind.${kind.id}`);
         const integrated = kind.handoff === "helicon";
+        const saved = heliconModes.find(mode => mode === p.defaultAction);
         return (
-          <PrefCard key={p.id} title={kindLabel}>
+          <PrefCard key={p.id} title={kindLabel} card={integrated ? kind.id : undefined}>
             {!integrated && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
               <input className="field" value={p.name} spellCheck={false}
                      onChange={(e) => update(p.id, { name: e.target.value })}
@@ -107,6 +102,38 @@ export function PluginPrefs({ plugins, onPlugins }: {
                 <button className="btn small" onClick={() => void chooseApp(p.id)}>{t("prefs.choose")}</button>
               </div>
             </PrefRow>
+            {integrated && <>
+              <PrefRow label={t("plugins.row.strategy")} hint={t("plugins.helicon.strategyHint")}>
+                <span className="pref-value">{t("plugins.strategy.stacker")}</span>
+              </PrefRow>
+              <PrefRow label={t("plugins.helicon.autoDng")} hint={t("plugins.helicon.autoDngHint")}>
+                <PrefSwitch checked={p.autoDng !== false} aria-label={t("plugins.helicon.autoDng")}
+                  onChange={autoDng => update(p.id, { strategy: heliconStrategy, autoDng })} />
+              </PrefRow>
+              <PrefRow label={t("plugins.helicon.tiffWhere")} hint={t(p.tiffWhere === "beside"
+                ? "plugins.helicon.besideHint" : "plugins.helicon.tempHint")}>
+                <div className="segmented helicon-destination" role="group" aria-label={t("plugins.helicon.tiffWhere")}>
+                  {(["beside", "temp"] as const).map(tiffWhere =>
+                    <button key={tiffWhere} type="button" className={(p.tiffWhere ?? "temp") === tiffWhere ? "active" : undefined}
+                      aria-pressed={(p.tiffWhere ?? "temp") === tiffWhere}
+                      onClick={() => update(p.id, { strategy: heliconStrategy, tiffWhere })}>{t(`plugins.helicon.${tiffWhere}`)}</button>)}
+                </div>
+              </PrefRow>
+              <PrefRow label={t("plugins.row.defaultAction")} hint={saved
+                ? t("plugins.helicon.defaultRun", { mode: t(`plugins.helicon.mode.${saved}`) }) : t("plugins.helicon.defaultAsk")}>
+                <select aria-label={t("plugins.helicon.defaultLabel")}
+                  value={saved ?? "ask"} onChange={e => update(p.id, {
+                    strategy: heliconStrategy, defaultAction: e.target.value,
+                  })}>
+                  <option value="ask">{t("plugins.defaultAction.ask")}</option>
+                  {heliconModes.filter(value => value !== "auto-dng" || p.autoDng !== false || saved === value)
+                    .map(value => <option key={value} value={value}>{t(`plugins.helicon.mode.${value}`)}</option>)}
+                </select>
+              </PrefRow>
+              <PrefRow label={t("plugins.helicon.fallbackLabel")}>
+                <span className="helicon-fallback">{t("plugins.helicon.fallback")}</span>
+              </PrefRow>
+            </>}
             {kind.send === "choice" && (
               <PrefRow id="Send" label={t("plugins.row.send")} summary={kind.rawOriginals
                 ? t("plugins.send.raw.summary")
@@ -148,11 +175,11 @@ export function PluginPrefs({ plugins, onPlugins }: {
                             onChange={(on) => update(p.id, { onReturn: { ...p.onReturn, [o.id]: on } })} />
               </PrefRow>
             ))}
-            {!integrated && <PrefRow label="" summary={t(kind.handoff === "files" ? "plugins.pureraw" : "plugins.bracket")}
-              hint={t(`plugins.kind.${kind.id}.note`)}>
+            <PrefRow label="" summary={integrated ? undefined : t(kind.handoff === "files" ? "plugins.pureraw" : "plugins.bracket")}
+              hint={integrated ? undefined : t(`plugins.kind.${kind.id}.note`)}>
               <button className="btn small danger" onClick={() => onPlugins(plugins.filter((q) => q.id !== p.id))}>
                 {t("plugins.remove")}</button>
-            </PrefRow>}
+            </PrefRow>
           </PrefCard>
         );
       })}

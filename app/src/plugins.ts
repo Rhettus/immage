@@ -12,7 +12,7 @@ import { fileKind, type ImageEntry } from "./library";
 import { settings } from "./settings";
 import { IS_MAC } from "./keys";
 import { t } from "./i18n";
-import { photoCraftStrategy } from "./editInChoice";
+import { heliconStrategy, photoCraftStrategy } from "./editInChoice";
 
 const IS_WINDOWS = navigator.userAgent.includes("Windows");
 
@@ -114,7 +114,8 @@ export const kindOf = (id: string) => KINDS.find((k) => k.id === id);
 // the generated type marks every field optional, as plugins.rs reads a
 // missing one as empty; it always sends them all, and `send` and `look` take
 // the values the page offers
-export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction">> & {
+export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction" | "autoDng" | "tiffWhere">> &
+  Pick<StoredPlugin, "autoDng" | "tiffWhere"> & {
   send: "original" | "tiff";
   strategy?: StoredPlugin["strategy"];
   defaultAction?: StoredPlugin["defaultAction"];
@@ -156,6 +157,7 @@ export function newPlugin(kind: PluginKind, app: string): PluginConfig {
     id: `${kind.id}:${Date.now().toString(36)}`, kind: kind.id, name: kind.label, app,
     send: kind.sendDefault, outputDir: "",
     ...(kind.handoff === "photocraft" && { strategy: photoCraftStrategy }),
+    ...(kind.handoff === "helicon" && { strategy: heliconStrategy, defaultAction: "ask" }),
     onReturn: Object.fromEntries(kind.onReturn.map((o) => [o.id, o.default])),
   };
 }
