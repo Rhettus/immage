@@ -5148,6 +5148,37 @@ export default function App() {
   // Edit In: photos handed to another application (plugins.ts), which is
   // then watched for the files it saves (plugins.rs). each comes back beside
   // its photo, and the first of a hand-off opens
+  const refreshPluginFiles = async (paths: string[], original?: string) => {
+    const open = currentRef.current;
+    const editing = session.current;
+    let fresh: Awaited<ReturnType<typeof commands.meta>>["image"] | undefined;
+    if (open && editing && paths.includes(open.path) &&
+        await openFile(open.path, editing.imgid, editing).catch(() => false)) {
+      fresh = (await commands.meta(editing.imgid).catch(() => null))?.image;
+    }
+    const folder = folderRef.current;
+    const visible = folder && !immichRef.current && (
+      paths.some(path => parentDir(path) === folder || (includeSubRef.current && within(path, folder))) ||
+      imagesRef.current.some(image => image.path === original || paths.includes(image.path))
+    );
+    const reload = visible ? showFolder(folder, true) : null;
+    if (fresh && isOpen(fresh)) {
+      patchImage(fresh.imgid, fresh);
+      setOpenCell(fresh);
+      if (inspectedIdRef.current === fresh.imgid) {
+        setMetaText(fresh.metadata);
+        setKeywords(fresh.keywords);
+      }
+    }
+    for (const image of imagesRef.current) {
+      if (!paths.includes(image.path)) continue;
+      loader.current!.invalidate(image.imgid);
+      pasteRevisions.current.set(image.imgid, (pasteRevisions.current.get(image.imgid) ?? 0) + 1);
+    }
+    await reload;
+  };
+  const pluginFilesChanged = useRef(refreshPluginFiles);
+  pluginFilesChanged.current = refreshPluginFiles;
   const [plugins, setPluginsState] = useState<PluginConfig[]>([]);
   useEffect(() => { void loadPlugins().then(setPluginsState); }, []);
   const setPlugins = (list: PluginConfig[]) => { setPluginsState(list); void storePlugins(list); };
@@ -5280,11 +5311,7 @@ export default function App() {
           }
           const path = typeof result === "string" ? result : null;
           if (path && photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
-          const folder = folderRef.current;
-          if (choice !== "original" && path && /\.tiff?$/i.test(path) && folder && !immichRef.current &&
-              (parentDir(path) === folder || (includeSubRef.current && within(path, folder)))) {
-            void showFolder(folder, true);
-          }
+          if (choice !== "original" && path && /\.tiff?$/i.test(path)) await refreshPluginFiles([path]);
         } finally {
           setPhotoCraftBusy(null);
         }
@@ -5302,8 +5329,7 @@ export default function App() {
             const result = await commands.pluginHeliconFocus(cfg.id, job, targets.map((photo) => photo.imgid), mode);
             if (result) {
               returns.current.set(result.result, result);
-              if (folderRef.current && !immichRef.current && imagesRef.current.some((i) => i.path === result.original))
-                await showFolder(folderRef.current, true);
+              await refreshPluginFiles([result.result], result.original);
             }
             return result;
           };
@@ -5380,8 +5406,7 @@ export default function App() {
     waitingRef.current = waitingRef.current.map((x) =>
       x.token === r.token ? { ...x, back: x.back + 1, opened: true } : x);
     setWaiting(waitingRef.current);
-    if (folderRef.current && !immichRef.current && imagesRef.current.some((i) => i.path === r.original))
-      await showFolder(folderRef.current, true);
+    await refreshPluginFiles([r.result], r.original);
     const name = w?.name ?? plugins.find((cfg) => cfg.id === r.plugin)?.name ?? t("app.status.pluginFallbackName");
     void runInBackground(t("app.status.pluginResult", { name }), async () => r, () => ({
       text: t("app.status.pluginResultBack", { name, file: baseName(r.result) }), ok: true,
@@ -5390,6 +5415,9 @@ export default function App() {
   };
   useEffect(() => {
     const offs = [
+      listen<string[]>("plugin-files-changed", (e) => {
+        void pluginFilesChanged.current(e.payload).catch(error => setStatus(t("app.status.error", { error })));
+      }),
       listen<PluginReturn & { token: number }>("plugin-returned", (e) => pluginReturned.current(e.payload)),
       listen<{ token: number; reason: string; message?: string }>("plugin-watch-end", (e) => {
         const w = waitingRef.current.find((x) => x.token === e.payload.token);
@@ -5462,12 +5490,19 @@ export default function App() {
   const openGen = useRef(0);
   const openChain = useRef<Promise<unknown>>(Promise.resolve());
   type RemoteOpen = { previewId: number; resolvePath: () => Promise<string> };
-  const openFile = (path: string, imgid: number | null = null, reload = false,
+  const openFile = (path: string, imgid: number | null = null, reload: boolean | Session = false,
                     onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
     if (fileKind(path) === "VIDEO") return Promise.resolve(false);
-    const gen = ++openGen.current;
-    const run = openChain.current.then(() => gen !== openGen.current && !reload
-      ? false : openFileNow(path, imgid, reload, onFirstFrame, remote, keepTethering));
+    const refresh = typeof reload !== "boolean" ? reload : null;
+    const gen = refresh ? openGen.current : ++openGen.current;
+    const run = openChain.current.then(() => {
+      if (refresh) {
+        if (gen !== openGen.current || refresh !== session.current || pastingRef.current) return false;
+        if (croppingRef.current) leaveCrop(true);
+      }
+      if (!reload && gen !== openGen.current) return false;
+      return openFileNow(path, imgid, !!reload, onFirstFrame, remote, keepTethering);
+    });
     openChain.current = run.catch(() => false);
     return run;
   };

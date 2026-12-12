@@ -11,8 +11,13 @@ Improvements
   action in Preferences › Plugins. Hold Option to open the chooser. If the
   default is unavailable, the chooser explains why. New TIFFs appear beside
   their source when their capture times match.
+- **Edit In results:** Finished TIFF, RAW, and DNG results appear in the
+  Library and filmstrip with their own thumbnails and photo information.
 
 Bug fixes
+
+- **External TIFF saves:** Saving a TIFF in PhotoCraft refreshes its preview,
+  thumbnail, dimensions, and EXIF while Immage stays open.
 
 - **PhotoCraft Edit Original:** Shared TIFFs and TIFFs whose sharing status
   cannot be checked have a disabled Edit Original option with an inline

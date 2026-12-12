@@ -7,7 +7,8 @@
 // the folders it writes to are watched by polling until each photo has its
 // result. a result is remembered with its original, so the filmstrip shows
 // it beside that photo wherever the application put it
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::DefaultHasher, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -480,7 +481,7 @@ pub async fn plugin_photo_craft(
             let tiff = TiffSource::resolve(&source)?;
             if edit == PhotoCraftEdit::Original {
                 tiff.check_original(&first, || app.state::<AppState>().tagged.known_versions(&first.path))?;
-                open_photocraft(&editor, &tiff.real)?;
+                watch_document(&app, &id, &source, &tiff.real, || open_photocraft(&editor, &tiff.real))?;
                 return Ok(source.to_string_lossy().into_owned());
             }
             let document = copy_to_edit(&tiff)?;
@@ -541,9 +542,26 @@ fn open_photo_craft_copy(
     app: &AppHandle, id: &str, source: &Path, editor: &Path, document: &Path,
 ) -> Result<String, PhotoCraftError> {
     record_photo_craft_copy(&app.state::<Plugins>(), id, source, document);
-    open_photocraft(editor, document)
+    watch_document(app, id, document, document, || open_photocraft(editor, document))
         .map_err(|e| format!("Saved {}, but PhotoCraft did not open it: {e}", document.display()))?;
     Ok(document.to_string_lossy().into_owned())
+}
+
+fn watch_document(
+    app: &AppHandle, id: &str, path: &Path, document: &Path,
+    launch: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let alias = std::fs::symlink_metadata(path).ok().filter(|m| m.is_symlink())
+        .map(|_| (path.to_path_buf(), document.to_path_buf()));
+    let mut hasher = DefaultHasher::new();
+    (path.parent(), &alias).hash(&mut hasher);
+    let token = hasher.finish() | DOCUMENT_WATCH;
+    let watch = Watch {
+        token, plugin: id.to_owned(), sources: vec![path.to_string_lossy().into_owned()],
+        exts: vec![], match_: String::new(), subfolders: vec![String::new()],
+        output_dir: None, ignore: vec![],
+    };
+    watch_files(app.clone(), &app.state::<Plugins>(), watch, true, alias, launch)
 }
 
 // a hand-off's busy flag, cleared when the hand-off ends however it ends
@@ -936,17 +954,19 @@ const POLL: Duration = Duration::from_secs(2);
 const GIVE_UP: Duration = Duration::from_secs(3 * 3600);
 // watches running at once; each holds a polling thread for up to GIVE_UP
 const MAX_WATCHES: usize = 16;
+const DOCUMENT_WATCH: u64 = 1 << 63;
 
 impl Plugins {
-    // a watch for `token`, unless too many are running; a token already
-    // watched does not count twice
-    fn start_watch(&self, token: u64) -> Result<(), String> {
+    fn start_watch(&self, token: u64) -> Result<bool, String> {
         let mut live = self.live.lock().unwrap();
-        if !live.contains(&token) && live.len() >= MAX_WATCHES {
+        if live.contains(&token) {
+            return Ok(false);
+        }
+        let group = token & DOCUMENT_WATCH;
+        if live.iter().filter(|id| (**id & DOCUMENT_WATCH) == group).count() >= MAX_WATCHES {
             return Err(format!("too many plugin watches are running ({MAX_WATCHES}); wait for one to finish or close an application"));
         }
-        live.insert(token);
-        Ok(())
+        Ok(live.insert(token))
     }
 }
 
@@ -966,21 +986,55 @@ fn named_from<'a>(result: &Path, sources: &'a [PathBuf]) -> Option<&'a PathBuf> 
         .max_by_key(|s| stem(s).len())
 }
 
-// the folders' files with a result's extension, with their times and sizes
-fn scan(dirs: &[PathBuf], exts: &[String], ignore: &HashSet<PathBuf>) -> HashMap<PathBuf, (SystemTime, u64)> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    modified: SystemTime,
+    size: u64,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl From<std::fs::Metadata> for FileStamp {
+    fn from(meta: std::fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            size: meta.len(),
+            #[cfg(unix)]
+            inode: meta.ino(),
+        }
+    }
+}
+
+fn scan(
+    dirs: &[PathBuf], exts: &[String], ignore: &HashSet<PathBuf>, documents: bool,
+    alias: Option<&(PathBuf, PathBuf)>,
+) -> HashMap<PathBuf, FileStamp> {
     let mut out = HashMap::new();
     for d in dirs {
+        if !crate::volumes::answering(d) { continue; }
         let Ok(rd) = std::fs::read_dir(d) else { continue };
         for e in rd.flatten() {
             let p = e.path();
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if name.starts_with('.') || !exts.iter().any(|x| x.eq_ignore_ascii_case(&ext)) || ignore.contains(&p) {
+            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or_default();
+            if e.file_name().to_string_lossy().starts_with('.') || ignore.contains(&p) ||
+                !(exts.iter().any(|x| x.eq_ignore_ascii_case(ext)) ||
+                    documents && crate::library_cmds::photo_candidate(&p)) {
                 continue;
             }
             if let Ok(m) = e.metadata() {
                 if m.is_file() {
-                    out.insert(p, (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()));
+                    out.insert(p, FileStamp::from(m));
+                }
+            }
+        }
+    }
+    if let Some((path, target)) = alias {
+        if crate::volumes::answering(target) {
+            if let Ok(m) = std::fs::metadata(target) {
+                if m.is_file() {
+                    out.insert(path.clone(), FileStamp::from(m));
                 }
             }
         }
@@ -988,39 +1042,42 @@ fn scan(dirs: &[PathBuf], exts: &[String], ignore: &HashSet<PathBuf>) -> HashMap
     out
 }
 
-// waits in the background for the application's results: each is
-// remembered and announced as "plugin-returned" once its size has held
-// still for a poll, and "plugin-watch-end" says why the wait ended
-// (done, cancelled or timeout)
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_watch(app: AppHandle, state: State<'_, Plugins>, watch: Watch) -> Result<(), String> {
-    state.ready(&watch.plugin)?;
-    state.start_watch(watch.token)?;
+pub async fn plugin_watch(app: AppHandle, watch: Watch) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let plugins = app.state::<Plugins>();
+        plugins.ready(&watch.plugin)?;
+        watch_files(app.clone(), &plugins, watch, false, None, || Ok(()))
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn watch_files(
+    app: AppHandle, plugins: &Plugins, watch: Watch, documents: bool, alias: Option<(PathBuf, PathBuf)>,
+    launch: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let sources: Vec<_> = watch.sources.iter().map(PathBuf::from).collect();
+    let mut dirs: Vec<_> = sources.iter().filter_map(|s| s.parent())
+        .flat_map(|parent| watch.subfolders.iter().map(move |sub| parent.join(sub)))
+        .chain(watch.output_dir.as_ref().filter(|d| !d.is_empty()).map(PathBuf::from))
+        .collect();
+    dirs.sort_unstable();
+    dirs.dedup();
+    let mut ignore: HashSet<PathBuf> = watch.ignore.iter().map(PathBuf::from).collect();
+    if !documents {
+        ignore.extend(sources.iter().cloned());
+    }
+    // Take the baseline before launch, including when an editor saves immediately.
+    let mut seen = scan(&dirs, &watch.exts, &ignore, documents, alias.as_ref());
+    launch()?;
+    let started = plugins.start_watch(watch.token);
+    if !(if documents { started.unwrap_or(false) } else { started? }) {
+        return Ok(());
+    }
     std::thread::spawn(move || {
         let plugins = app.state::<Plugins>();
-        let sources: Vec<PathBuf> = watch.sources.iter().map(PathBuf::from).collect();
-        let mut dirs: Vec<PathBuf> = Vec::new();
-        for s in &sources {
-            let parent = s.parent().map(Path::to_path_buf).unwrap_or_default();
-            for sub in &watch.subfolders {
-                let d = if sub.is_empty() { parent.clone() } else { parent.join(sub) };
-                if !dirs.contains(&d) {
-                    dirs.push(d);
-                }
-            }
-        }
-        if let Some(d) = watch.output_dir.as_ref().filter(|d| !d.is_empty()).map(PathBuf::from) {
-            if !dirs.contains(&d) {
-                dirs.push(d);
-            }
-        }
-        let mut ignore: HashSet<PathBuf> = watch.ignore.iter().map(PathBuf::from).collect();
-        ignore.extend(sources.iter().cloned());
-        // what was there before: only a new file, or one written again, counts
-        let seen = scan(&dirs, &watch.exts, &ignore);
-        let mut last_size: HashMap<PathBuf, u64> = HashMap::new();
-        let mut done: HashSet<PathBuf> = HashSet::new();
+        let mut previous = HashMap::new();
+        let mut done = HashSet::new();
         let any = watch.match_ == "any";
         let started = Instant::now();
         let reason = loop {
@@ -1031,23 +1088,24 @@ pub fn plugin_watch(app: AppHandle, state: State<'_, Plugins>, watch: Watch) -> 
             if started.elapsed() > GIVE_UP {
                 break "timeout";
             }
-            let now = scan(&dirs, &watch.exts, &ignore);
-            let mut fresh: Vec<(PathBuf, u64)> = now.into_iter()
-                .filter(|(p, (t, _))| seen.get(p).is_none_or(|(t0, _)| t > t0))
-                .map(|(p, (_, size))| (p, size))
-                .collect();
-            fresh.sort();
-            for (path, size) in fresh {
-                // still being written while it grows
-                let steady = size > 0 && last_size.get(&path) == Some(&size);
-                last_size.insert(path.clone(), size);
-                if !steady {
+            let now = scan(&dirs, &watch.exts, &ignore, documents, alias.as_ref());
+            let mut fresh: Vec<_> = now.iter().filter(|(path, stamp)|
+                stamp.size > 0 && previous.get(*path) == Some(*stamp) &&
+                    seen.get(*path) != Some(*stamp)).collect();
+            fresh.sort_unstable_by(|a, b| a.0.cmp(b.0));
+            let mut changed = Vec::new();
+            for (path, stamp) in fresh {
+                if documents {
+                    seen.insert(path.clone(), *stamp);
+                    if let Some(text) = path.to_str() {
+                        changed.push(text);
+                    }
                     continue;
                 }
                 let original = if any {
                     sources.first()
                 } else {
-                    named_from(&path, &sources).filter(|s| !done.contains(*s))
+                    named_from(path, &sources).filter(|s| !done.contains(*s))
                 };
                 let Some(original) = original.cloned() else { continue };
                 ignore.insert(path.clone());
@@ -1065,12 +1123,18 @@ pub fn plugin_watch(app: AppHandle, state: State<'_, Plugins>, watch: Watch) -> 
                     "token": watch.token, "plugin": r.plugin, "original": r.original, "result": r.result,
                 }));
             }
-            if (any && !done.is_empty()) || done.len() == sources.len() {
+            if !changed.is_empty() {
+                let _ = app.emit("plugin-files-changed", changed);
+            }
+            previous = now;
+            if !documents && ((any && !done.is_empty()) || done.len() == sources.len()) {
                 break "done";
             }
         };
         plugins.live.lock().unwrap().remove(&watch.token);
-        let _ = app.emit("plugin-watch-end", json!({ "token": watch.token, "reason": reason }));
+        if !documents {
+            let _ = app.emit("plugin-watch-end", json!({ "token": watch.token, "reason": reason }));
+        }
     });
     Ok(())
 }
@@ -1522,14 +1586,17 @@ mod tests {
     fn watches_are_capped() {
         let dir = scratch("test-plugin-cap");
         let p = Plugins::new(dir.join("returns.json"));
-        for t in 0..MAX_WATCHES as u64 {
-            p.start_watch(t).unwrap();
+        let limit = MAX_WATCHES as u64;
+        for t in 0..limit {
+            assert!(p.start_watch(t).unwrap());
+            assert!(p.start_watch(DOCUMENT_WATCH | t).unwrap());
         }
-        assert!(p.start_watch(MAX_WATCHES as u64).unwrap_err().contains("too many"));
-        // a token already watched is not a new watch
-        p.start_watch(0).unwrap();
+        assert!(!p.start_watch(0).unwrap());
+        assert!(!p.start_watch(DOCUMENT_WATCH).unwrap());
+        assert!(p.start_watch(limit).is_err());
+        assert!(p.start_watch(DOCUMENT_WATCH | limit).is_err());
         p.live.lock().unwrap().remove(&1);
-        p.start_watch(MAX_WATCHES as u64).unwrap();
+        assert!(p.start_watch(limit).unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

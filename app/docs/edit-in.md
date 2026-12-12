@@ -50,10 +50,13 @@ photo like any other.
 Immage stops waiting when every photo is back, when you click **Stop
 waiting**, or after three hours.
 
-If you save over a photo again in another program, Immage shows the new
-version the next time you open the photo, and its thumbnail updates when you
-refresh the folder. A photo that is open while you save it updates when you
-switch to another photo and back.
+For saves outside an Edit In handoff, reopen the photo to see the new preview
+and refresh the folder to update its thumbnail.
+
+After an external editor finishes writing a photo beside the source, Immage
+adds it to the Library and filmstrip. The result uses its own thumbnail and
+photo information. After a PhotoCraft handoff, Immage watches the folder for
+up to three hours and picks up later saves during that time.
 
 ## When Edit In is grayed out
 
@@ -170,7 +173,9 @@ The **Edit in PhotoCraft** chooser offers three actions for a single local TIFF:
   with the source.
 - **Edit Original** opens the TIFF itself. Saving in PhotoCraft overwrites it.
   This option requires a writable TIFF. Immage must
-  also confirm that no other versions use the TIFF.
+  also confirm that no other versions use the TIFF. When the save finishes,
+  Immage updates the open preview, thumbnail, and photo information, including
+  any changes to the TIFF's dimensions and EXIF.
 
 A read-only TIFF in a writable folder can still be copied. If the folder is
 read-only, the chooser disables both copy options and focuses **Cancel**.
