@@ -174,7 +174,7 @@ import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbPr
 import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
-import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
+import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
@@ -675,6 +675,12 @@ export default function App() {
   selectionRef.current = selection;
   // Lightroom's Grid (G): the filmstrip spread over the editing area
   const [grid, setGrid] = useState(false);
+  // A grid-only choice temporarily overrides the saved preference.
+  const [gridStackOverride, setGridStackOverride] = useState<boolean | null>(null);
+  const [gridExpandedStacks, setGridExpandedStacks] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!grid) setGridStackOverride(null);
+  }, [grid]);
   const [libraryLayout, changeLibraryLayout] = useState(getLibraryLayout);
   const libraryNavigation = useRef<LibraryNavigation | null>(null);
   const keyboardFocus = useRef<number | null>(null);
@@ -3891,6 +3897,7 @@ export default function App() {
       loader.current!.clear();
       editedPreviews.clear();
       setExpandedStacks(new Set());
+      setGridStackOverride(null);
       // Browse the chosen folder until Find is reopened.
       restoreSearchScope.current = true;
       const fs = folderSearch(immichFormRef.current);
@@ -4259,6 +4266,7 @@ export default function App() {
     loader.current!.clear();
     editedPreviews.clear();
     setReading(null);
+    setGridStackOverride(null);
     setGrid(true);
     // Immich not available: the local part only (reach.skipped)
     const avail = !!immichBaseRef.current;
@@ -8470,7 +8478,14 @@ export default function App() {
 
   // stacked pairs: a raw's JPEG or HEIF hides behind it, unless the
   // filters leave the raw out or the stack is expanded
-  const allPartners = useMemo(() => stackPairs ? pairPartners(images) : new Map<number, ImageEntry[]>(), [stackPairs, images]);
+  const overridingGridStacks = grid && gridStackOverride !== null;
+  const stackViewEnabled = overridingGridStacks ? gridStackOverride : stackPairs;
+  const viewExpandedStacks = overridingGridStacks ? gridExpandedStacks : expandedStacks;
+  // A new folder, search or filter starts with the saved stacking preference.
+  useEffect(() => {
+    setGridStackOverride(null);
+  }, [folder, immichBase, filter]);
+  const allPartners = useMemo(() => stackViewEnabled ? pairPartners(images) : new Map<number, ImageEntry[]>(), [stackViewEnabled, images]);
   // results show through the filter their search used: an Immich-only search hides the folder lists
   const passing = useMemo(() => {
     const searchFilter = immich ? effectiveFilter(find, !!immichBase) : null;
@@ -8486,9 +8501,9 @@ export default function App() {
     return {
       knownPaths,
       listedPaths: knownPaths && reading!.listed ? new Set(reading!.files) : null,
-      rawNames: stackPairs && reading ? pairedRaws(reading.files) : null,
+      rawNames: stackViewEnabled && reading ? pairedRaws(reading.files) : null,
     };
-  }, [reading, stackPairs]);
+  }, [reading, stackViewEnabled]);
   const { knownPaths, listedPaths } = readingSets;
   // an Auto Cull under review: the chip's photos only, a set's together with its best first
   const cull = useCull();
@@ -8503,10 +8518,10 @@ export default function App() {
     const unread = !readPaths ? []
       : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
     const stackRaw = (i: Known) => !i.copy && isPrimaryRaw(i.filename);
-    const unreadRaws = stackPairs ? new Set(unread.filter(stackRaw).map((k) => pairKey(k.path))) : null;
+    const unreadRaws = stackViewEnabled ? new Set(unread.filter(stackRaw).map((k) => pairKey(k.path))) : null;
     const stacked = (i: Known) => !i.copy && isCompanion(i.filename) && !!unreadRaws?.has(pairKey(i.path));
-    const view = buildStackView(passing, allPartners, expandedStacks, stacked);
-    const passingRaws = stackPairs ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
+    const view = buildStackView(passing, allPartners, viewExpandedStacks, stacked);
+    const passingRaws = stackViewEnabled ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
     const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
     if (filling) {
       const base = view.shown.filter((i) => cull.fill!.ids.has(i.imgid));
@@ -8535,7 +8550,7 @@ export default function App() {
     }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
     return { ...view, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
-  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers, cullSort]);
+  }, [knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers, cullSort]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -8543,7 +8558,27 @@ export default function App() {
       pickAnchor.current = next.anchor;
       setSelection(next.selection);
     }
-    setExpandedStacks((prev) => toggleStackKey(prev, badge.key));
+    const setViewExpandedStacks = overridingGridStacks ? setGridExpandedStacks : setExpandedStacks;
+    setViewExpandedStacks((prev) => toggleStackKey(prev, badge.key));
+  };
+  const toggleGridStacking = () => {
+    const nextEnabled = !stackViewEnabled;
+    if (nextEnabled) {
+      const pairMap = pairPartners(images);
+      const visibleHeads = new Set(passing.filter((i) => isPrimaryRaw(i.filename)).map((i) => i.imgid));
+      const heads = new Map<number, number>();
+      for (const [head, companions] of pairMap) {
+        if (!visibleHeads.has(head)) continue;
+        for (const companion of companions) heads.set(companion.imgid, head);
+      }
+      const nextSelection = new Set<number>();
+      for (const id of selectionRef.current) nextSelection.add(heads.get(id) ?? id);
+      if (pickAnchor.current !== null) pickAnchor.current = heads.get(pickAnchor.current) ?? pickAnchor.current;
+      if (keyboardFocus.current !== null) keyboardFocus.current = heads.get(keyboardFocus.current) ?? keyboardFocus.current;
+      setSelection(nextSelection);
+      setGridExpandedStacks(new Set());
+    }
+    setGridStackOverride(nextEnabled);
   };
   // Auto Cull reviewed by set: what the grid is given to draw it, and what the lightbox walks
   const [cullAnnounce, setCullAnnounce] = useState("");
@@ -9006,8 +9041,8 @@ export default function App() {
   const folderTotal = useMemo(() => {
     if (immich || reading) return null;
     if (!allPartners.size) return images.length;
-    return buildStackView(images, allPartners, expandedStacks).shown.length;
-  }, [immich, reading, allPartners, expandedStacks, images]);
+    return buildStackView(images, allPartners, viewExpandedStacks).shown.length;
+  }, [immich, reading, allPartners, viewExpandedStacks, images]);
   const renderFind = () => <>
     <div className="panel-head">
       <h1>{t("app.library.title")}</h1>
@@ -9811,6 +9846,13 @@ export default function App() {
                    onMark={(mark) => applyMark(selectedMarkTargets, mark)} />}
                  layout={layout} ref={toolbar} pin={pinButton("strip")}
                  viewTools={<>
+                   {grid && !reviewing && !filling && <>
+                     <button className={`tool view${stackViewEnabled ? " on" : ""}`} aria-pressed={stackViewEnabled}
+                             aria-label={t("library.toolbar.stackPairs")}
+                             title={t(stackViewEnabled ? "library.toolbar.unstackPairs" : "library.toolbar.stackPairs")}
+                             onClick={toggleGridStacking}><StackPairsIcon /></button>
+                     <span className="sep" />
+                   </>}
                    <button className={`tool view${baMode !== "off" || before ? " on" : ""}`} disabled={!current || cropping}
                            title={t("app.beforeAfter.tooltip", { mode: t(`app.beforeAfter.mode.${baMode}`) })}
                            onClick={cycleBaButtonMode}><BeforeAfterIcon /></button>

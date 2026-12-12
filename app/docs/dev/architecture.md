@@ -282,6 +282,8 @@ and one undo after Done.
 
 ### Library and filmstrip
 
+Grid’s bottom toolbar can override the saved pair-stacking preference for the current library view. App.tsx keeps this override and its expanded badges in grid state and maps selected companions and navigation to their visible RAW when stacking.
+
 | File | Responsibility |
 |---|---|
 | [library.ts](../../src/library.ts) | `ImageEntry`, and `Known`: a photo as the folder's last read found it; `openFolder` (batches arriving as `folder-progress` events); `withKnown`, the read and known photos in one order; RAW+JPEG pairing; `ThumbLoader`, which fetches two thumbnails from the engine at a time, alongside editing, shows a known photo's last thumbnail until it is checked, and lets those off screen longest go past the memory budget's thumbnail share. |

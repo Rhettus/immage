@@ -3699,6 +3699,8 @@
   "library.toolbar.thumbnailSize": "サムネイルサイズ",
   "library.toolbar.filmstrip": "フィルムストリップに戻る (G, Esc)",
   "library.toolbar.grid": "グリッド表示 (G)",
+  "library.toolbar.stackPairs": "このビューでRAW+JPEGペアをスタック",
+  "library.toolbar.unstackPairs": "このビューでRAW+JPEGペアを個別に表示",
   "library.toolbar.libraryPanel": "ライブラリパネル",
   "library.toolbar.filmstripLabel": "フィルムストリップ",
   "library.toolbar.adjustmentsPanel": "調整パネル",

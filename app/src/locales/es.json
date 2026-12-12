@@ -3697,6 +3697,8 @@
   "library.toolbar.thumbnailSize": "tamaño de miniatura",
   "library.toolbar.filmstrip": "volver a la tira de imágenes (G, Esc)",
   "library.toolbar.grid": "vista de cuadrícula (G)",
+  "library.toolbar.stackPairs": "agrupar pares RAW+JPEG en esta vista",
+  "library.toolbar.unstackPairs": "mostrar los pares RAW+JPEG por separado en esta vista",
   "library.toolbar.libraryPanel": "panel de biblioteca",
   "library.toolbar.filmstripLabel": "tira de imágenes",
   "library.toolbar.adjustmentsPanel": "panel de ajustes",

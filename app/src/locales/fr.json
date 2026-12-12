@@ -3699,6 +3699,8 @@
   "library.toolbar.thumbnailSize": "Taille des miniatures",
   "library.toolbar.filmstrip": "retour à la pellicule (G, Échap)",
   "library.toolbar.grid": "vue en grille (G)",
+  "library.toolbar.stackPairs": "empiler les paires RAW+JPEG dans cette vue",
+  "library.toolbar.unstackPairs": "afficher les paires RAW+JPEG séparément dans cette vue",
   "library.toolbar.libraryPanel": "panneau de la bibliothèque",
   "library.toolbar.filmstripLabel": "pellicule",
   "library.toolbar.adjustmentsPanel": "panneau des réglages",

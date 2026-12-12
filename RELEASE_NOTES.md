@@ -7,6 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Grid pair view:** In the Grid, use the new stacked-cards button beside
+  Before / after to group or separate visible RAW+JPEG pairs for this view.
+  The temporary choice does not change the saved preference.
 - **Lens names in JPEGs:** JPEG exports include the detected lens name when
   the photo has no lens model. Edit **Lens** in the Metadata card to name a
   manual lens or correct the name written to the JPEG (#132).

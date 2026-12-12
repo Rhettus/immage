@@ -3699,6 +3699,8 @@
   "library.toolbar.thumbnailSize": "tamanho da miniatura",
   "library.toolbar.filmstrip": "voltar à película (G, Esc)",
   "library.toolbar.grid": "visualização em grade (G)",
+  "library.toolbar.stackPairs": "empilhar pares RAW+JPEG nesta vista",
+  "library.toolbar.unstackPairs": "mostrar pares RAW+JPEG separadamente nesta vista",
   "library.toolbar.libraryPanel": "painel da biblioteca",
   "library.toolbar.filmstripLabel": "película",
   "library.toolbar.adjustmentsPanel": "painel de ajustes",

@@ -430,6 +430,10 @@ takes the whole pair; while expanded, each visible file acts independently.
 Moving or copying a collapsed stack can leave its companions behind; see
 [Moving and copying photos](#moving-and-copying-photos).
 
+To group or separate all pairs in the current Grid view, click the
+stacked-cards button just before **Before / after** in the bottom toolbar.
+The Grid returns to your saved preference when you leave it or change views.
+
 <a id="virtual-copies"></a>
 ## Create virtual copies
 
