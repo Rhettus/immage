@@ -28,6 +28,32 @@ export const commands = {
 	searchModelProbe: () => __TAURI_INVOKE<ProbeReply>("search_model_probe"),
 	searchModelDownload: (consent: boolean) => __TAURI_INVOKE<null>("search_model_download", { consent }),
 	searchModelCancel: () => __TAURI_INVOKE<void>("search_model_cancel"),
+	packList: () => __TAURI_INVOKE<PackInfo[]>("pack_list"),
+	/**
+	 *  Starts (or resumes, or repairs) a download. `consent` is true only from the
+	 *  consent dialog, which records it; Resume and Repair pass false and are
+	 *  accepted only for a pack the user already consented to.
+	 */
+	packDownload: (id: PackId, consent: boolean) => __TAURI_INVOKE<PackInfo>("pack_download", { id, consent }),
+	packCancel: (id: PackId) => __TAURI_INVOKE<null>("pack_cancel", { id }),
+	packVerify: (id: PackId) => __TAURI_INVOKE<PackCheck>("pack_verify", { id }),
+	/**
+	 *  Removes the installed model and its kept partial files (or only the partial
+	 *  files). Removing an installed model turns its analyses off; the results
+	 *  stay unless `keep_results` is false.
+	 */
+	packRemove: (id: PackId, keepResults: boolean, partialOnly: boolean) => __TAURI_INVOKE<PackInfo>("pack_remove", { id, keepResults, partialOnly }),
+	packLicense: (id: PackId) => __TAURI_INVOKE<string>("pack_license", { id }),
+	analysisGet: () => __TAURI_INVOKE<AnalysisSettings[]>("analysis_get"),
+	/**
+	 *  Turns an analysis on or off. Turning one on is refused in Rust unless its
+	 *  pack is installed and its files are whole (the page also disables the switch).
+	 */
+	analysisSet: (setting: AnalysisSettings) => __TAURI_INVOKE<AnalysisSettings[]>("analysis_set", { setting }),
+	/**  Memory only, like `search_analysis_status`: a 2 s poll feeds the summary strip. */
+	analysisStatus: () => __TAURI_INVOKE<AnalysisStatusAll>("analysis_status"),
+	/**  The same pause as `search_pause` and the Find icon. */
+	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
@@ -140,6 +166,15 @@ export const commands = {
 	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
 	aiModelReinstall: (id: string) => __TAURI_INVOKE<null>("ai_model_reinstall", { id }),
+	aiModelStatus: (id: string) => __TAURI_INVOKE<AiModelStatus>("ai_model_status", { id }),
+	/**  Deletes an installed AI model. It is downloaded again, after the user's say, the next time something needs it. */
+	aiModelRemove: (id: string) => __TAURI_INVOKE<null>("ai_model_remove", { id }),
+	eyesModelStatus: () => __TAURI_INVOKE<EyesModelStatus>("eyes_model_status"),
+	/**  Downloads the eye model from its original repository. The page asks the user first. */
+	eyesModelDownload: () => __TAURI_INVOKE<null>("eyes_model_download"),
+	eyesModelRemove: () => __TAURI_INVOKE<null>("eyes_model_remove"),
+	/**  The OCEC license (MIT, with its copyright holder), shown on the card as the packs show theirs. */
+	eyesModelLicense: () => __TAURI_INVOKE<string>("eyes_model_license"),
 	aiMask: (kind: string, range: [number, number] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_mask", { kind, range, inset, backdrop, pixels }),
 	aiDepth: (size: number) => __TAURI_INVOKE<DepthMap>("ai_depth", { size }),
 	dtdataSweep: (imgid: number) => __TAURI_INVOKE<null>("dtdata_sweep", { imgid }),
@@ -369,18 +404,52 @@ export type AgxProfile = {
 	deleted?: boolean | null,
 };
 
+/**
+ *  Whether one of the optional AI models (the ones `ai_model_ensure` downloads on use) is on this computer,
+ *  and what it takes on disk. Preferences > General > AI models shows it; nothing is downloaded by asking.
+ */
+export type AiModelStatus = {
+	installed: boolean,
+	bytes: number,
+	/**  The download size, when it is a model Immage fetches itself (0 otherwise) */
+	download_bytes: number,
+};
+
 export type Album = {
 	id: string,
 	name: string,
 	count: number,
 };
 
+export type AnalysisId = "faces";
+
 export type AnalysisProgress = {
 	installed: boolean,
+	/**  The analysis switch is on; nothing is analysed while it is off (Smart search has no switch: always on). */
+	enabled: boolean,
 	pending: number | null,
 	running: number,
 	active: boolean,
 	paused: boolean,
+};
+
+export type AnalysisRow = {
+	id: AnalysisId,
+	enabled: boolean,
+	installed: boolean,
+	pending: number | null,
+	running: number,
+	active: boolean,
+};
+
+export type AnalysisSettings = {
+	id: AnalysisId,
+	enabled: boolean,
+};
+
+export type AnalysisStatusAll = {
+	paused: boolean,
+	rows: AnalysisRow[],
 };
 
 export type Asset = {
@@ -760,7 +829,9 @@ export type CullReason =
 /**  a single frame less crisp than the blur step's limit */
 "blurry" | 
 /**  a lower-ranked frame of a set (`bestPath` names the frame it lost to) */
-"duplicateOf";
+"duplicateOf" | 
+/**  the main face's eyes are closed; a frame nothing else rejected */
+"closedEyes";
 
 export type CullScope = {
 	/**  shown in the History list: a folder's name, "Selection" */
@@ -851,6 +922,18 @@ export type CullSettings = {
 	blurStep?: number,
 	groupLookAlikes?: boolean,
 	rejectBlurry?: boolean,
+	/**  how far the subject's focus is looked at, when blur is */
+	subjectFocus?: SubjectFocus,
+	/**
+	 *  reject a photo whose main face has closed eyes (a separate check, made only on photos that no other
+	 *  criterion has rejected; it needs the Faces and eye models)
+	 */
+	rejectClosedEyes?: boolean,
+	/**
+	 *  with `reject_closed_eyes`: also reject eyes that look shut in one of their crops (someone looking down), on a
+	 *  less frontal face; see `cull_eyes::Sensitivity::LookingDown`
+	 */
+	eyesDown?: boolean,
 	duplicateRatio?: DuplicateRatio,
 	/**  the share of the keepers flagged as highlights, 0-100 */
 	highlightPercent?: number,
@@ -950,6 +1033,14 @@ export type ExportReply = {
 	uploaded?: number | null,
 	duplicates?: number | null,
 	album?: string | null,
+};
+
+/**  The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there. */
+export type EyesModelStatus = {
+	installed: boolean,
+	bytes: number,
+	/**  the Faces model (its face detector) is installed: closed-eye checks need both */
+	detector: boolean,
 };
 
 export type FacetReply = {
@@ -1075,6 +1166,12 @@ export type FrameReading = {
 	crispness?: number | null,
 	/**  the same measure over the middle window of the frame */
 	crispnessCentre?: number | null,
+	/**
+	 *  the same measure over the sharpest tenth of the frame's blocks: a sharp subject on a smooth
+	 *  background has little whole-frame energy but a high peak, a blurred frame has neither; absent
+	 *  (0) in data stored before it existed
+	 */
+	peakCrispness?: number | null,
 	/**  tonal health, 0..1, 1 meaning nothing is clipped */
 	tone?: number | null,
 	/**  one ranking number, 0..1, from `crispness`, `crispness_centre`, `tone` */
@@ -1091,15 +1188,22 @@ export type FrameReading = {
 	/**  height of the image the numbers were taken on */
 	analysedHeight?: number,
 	/**
-	 *  reserved for a later subject detector: crispness of the subject, on
-	 *  the scale of `crispness`. Always absent in this build, unused by merit
+	 *  crispness of the subject the mask model found (`cull_subject`), on the scale of `crispness`; absent
+	 *  until the subject was looked at, and when it was too small or too large to judge
 	 */
 	subjectCrispness?: number | null,
 	/**
-	 *  reserved for a later subject detector: the share of the frame the
-	 *  subject covers, 0..1. Always absent in this build, unused by merit
+	 *  the share of the frame the subject covers, 0..1; present once the subject was looked at, whether
+	 *  or not it could be judged, so a later run does not run the model again
 	 */
 	subjectShare?: number | null,
+	/**  the box round the subject, in the analysed image's normalized coordinates */
+	subjectBox?: Patch | null,
+	/**
+	 *  the merit with the subject's crispness in place of the middle of the frame's; kept apart from `merit` so
+	 *  a stored reading serves every run, and used only by a run that looked at every photo (`ranked`)
+	 */
+	subjectMerit?: number | null,
 	/**  the perceptual fingerprint as text (see `Fingerprint::to_text`) */
 	look?: string,
 };
@@ -1125,6 +1229,13 @@ export type GpuEditState = {
 };
 
 export type GridFilter = {
+	/**  Find's People row (faces_store.rs `filter_paths`); ignored while Faces is off. */
+	people?: PeopleFilter | null,
+	/**
+	 *  Keep photos whose main face has closed or half closed eyes (faces_eyes.rs `closed_eye_paths`); ignored while
+	 *  Faces is off or the eye model is missing, and it sees only photos whose eye verdicts are already computed.
+	 */
+	closedEyes?: boolean,
 	unrated?: boolean,
 	noKeywords?: boolean,
 	noMetadataText?: boolean,
@@ -1609,6 +1720,72 @@ export type OrderReply = {
 	modules: OrderModule[],
 };
 
+export type PackCheck = {
+	files: number,
+	files_ok: number,
+	failed: string[],
+};
+
+export type PackError = {
+	kind: PackErrorKind,
+	detail: string,
+};
+
+export type PackErrorKind = "offline" | "diskFull" | "hashMismatch" | "unsupported" | 
+/**  Not shown to the user: a cancelled download is a Stopped pack with no error. */
+"cancelled" | "other";
+
+export type PackId = "faces";
+
+export type PackInfo = {
+	id: PackId,
+	name: string,
+	license: string,
+	license_url: string,
+	source_host: string,
+	/**  The download size: every file of the pinned package. */
+	bytes: number,
+	bytes_on_disk: number,
+	/**  What a Resume still has to fetch (the whole package when nothing is kept). */
+	bytes_left: number,
+	files: number,
+	files_ok: number,
+	state: PackState,
+	/**
+	 *  Installed, and a check of its files is running (an install made before
+	 *  checks were recorded is checked once in the background).
+	 */
+	checking: boolean,
+	error: PackError | null,
+	version: string,
+	update_version: string | null,
+	update_bytes: number | null,
+	verified_at: number | null,
+	free_bytes: number,
+	unsupported_reason: string | null,
+	analyses: AnalysisId[],
+	progress: PackProgress | null,
+	/**  Filled in by the command layer from the settings store. */
+	download_consent: boolean,
+	analysis_consent: boolean,
+	folder: string,
+};
+
+export type PackPhase = "download" | "verify";
+
+export type PackProgress = {
+	id: PackId,
+	done: number,
+	total: number,
+	bytes_per_sec: number | null,
+	eta_s: number | null,
+	phase: PackPhase,
+};
+
+export type PackState = "notInstalled" | "downloading" | 
+/**  Download stopped (cancelled or offline): partial files are kept. */
+"stopped" | "installed" | "needsRepair" | "updateAvailable" | "unsupported";
+
 export type PageValues = {
 	folders?: string[],
 	photos?: string[],
@@ -1693,6 +1870,19 @@ export type PendingCall = {
 	id: number,
 	name: string,
 	ms: number,
+};
+
+/**
+ *  Photos by the people in them. `include` matches photos with any of those people (all of them when
+ *  `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos with a face
+ *  nobody is named for. Only confirmed faces count as a person being in a photo.
+ */
+export type PeopleFilter = {
+	include?: number[],
+	exclude?: number[],
+	together?: boolean,
+	none?: boolean,
+	unnamed?: boolean,
 };
 
 export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
@@ -2128,6 +2318,20 @@ export type SubFolder = {
 	path: string,
 	has_children: boolean,
 };
+
+/**
+ *  How far the subject's own focus is looked at (`cull_subject`): a bird sharp against a smooth
+ *  background has a low whole-frame crispness and is not blurry, a bird soft against a busy one has a
+ *  high one and is. The mask model takes seconds a photo, so it is asked only where it can change the
+ *  answer, unless the user asks for every photo.
+ */
+export type SubjectFocus = 
+/**  the whole frame decides, as before */
+"off" | 
+/**  a photo the whole frame calls soft is checked, and kept when its subject is sharp */
+"rescue" | 
+/**  every photo is checked: a sharp subject is kept, a soft one rejected, whatever the rest of the frame shows */
+"all";
 
 export type Timing = {
 	label: string,

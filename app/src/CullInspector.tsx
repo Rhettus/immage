@@ -25,7 +25,7 @@ export function CullOverlay({ decision, show }: { decision?: CullDecision; show:
   if (!show || !r) return null;
   return <div className="cull-overlay" aria-hidden="true">
     <div className="cull-region" style={{ left: pct(r.left), top: pct(r.top), width: pct(r.width), height: pct(r.height) }}>
-      <span className="cull-region-label">{t("cull.inspector.softest")}</span>
+      <span className="cull-region-label">{t(decision?.factors.some((f) => f.id === "crispness" && f.variant === "subject") ? "cull.inspector.subject" : "cull.inspector.softest")}</span>
     </div>
   </div>;
 }

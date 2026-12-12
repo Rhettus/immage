@@ -8,7 +8,7 @@ import { CullingIcon, ResetIcon } from "./icons";
 import { Chevron } from "./Collapse";
 import type { CullSettings } from "./bindings";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
-import { BlurOptions, DuplicateOptions, Highlights, ScopeLine } from "./CullOptions";
+import { BlurOptions, DuplicateOptions, EyesOptions, Highlights, ScopeLine } from "./CullOptions";
 import { keepPointer } from "./ActivityBar";
 import { stopCull } from "./background";
 import { DEFAULT_SETTINGS, canReset, canReview, changesToLose, optionsChanged, runSettings, runView, statusOf, type CullAsk, type CullDefaults, type CullProgress, type Finish } from "./cullModel";
@@ -31,6 +31,7 @@ export function runText(p: CullProgress, now = Date.now()): { line: string; left
   const v = runView(p, now);
   const line = v.phase === "grouping" ? t("cull.run.grouping")
     : v.phase === "starting" ? t("cull.run.starting", { total: formatNumber(v.total) })
+    : v.phase === "eyes" ? t("cull.run.eyes", { done: formatNumber(v.done), total: formatNumber(v.total) })
     : t("cull.run.measuring", { done: formatNumber(v.done), total: formatNumber(v.total) });
   const left = v.leftSec === null ? "" : v.leftSec >= 90 ? t("cull.run.leftMin", { n: formatNumber(Math.round(v.leftSec / 60)) })
     : t("cull.run.leftSec", { n: formatNumber(Math.max(1, v.leftSec)) });
@@ -199,6 +200,10 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
       <h3 className="cull-section-head">{t("app.culling.duplicates")}</h3>
       <DuplicateOptions {...common("duplicates")} ask={autoCull?.ask ?? null}
         clipReady={autoCull?.clipReady ?? false} clipMissing={autoCull?.clipMissing ?? null} onSetUpClip={autoCull?.onSetUpClip ?? (() => {})} />
+    </section>
+    <section data-cull-section="eyes" className="cull-section">
+      <h3 className="cull-section-head">{t("app.culling.eyes")}</h3>
+      <EyesOptions {...common("eyes")} />
     </section>
     <div className="cull-highlights"><Highlights {...common("blur")} idp="cull" /></div>
     {carry && <p className="cull-note cull-carry">{t("cull.summary.editsValue")}</p>}

@@ -23,7 +23,15 @@ Immage stands on the work of these projects:
 - [**BiRefNet**](https://github.com/ZhengPeng7/BiRefNet) by Peng Zheng
   et al.: the Select Subject and Background model, in the ONNX export by
   [onnx-community](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX).
-  MIT.
+  MIT. Auto Cull's Subject focus uses it too.
+- [**YuNet**](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet)
+  by Shiqi Yu and
+  [**SFace**](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface)
+  from the [OpenCV model zoo](https://github.com/opencv/opencv_zoo): the
+  optional Faces model, whose detector Auto Cull's face and closed-eyes checks
+  use. MIT and Apache-2.0.
+- [**OCEC**](https://github.com/PINTO0309/OCEC) by Katsuya Hyodo: the optional
+  eye state model behind Auto Cull's Closed eyes check. MIT.
 - [**SegFormer**](https://github.com/NVlabs/SegFormer) by NVIDIA,
   trained on [ADE20K](https://groups.csail.mit.edu/vision/datasets/ADE20K/):
   the Select Sky model, in the ONNX export by

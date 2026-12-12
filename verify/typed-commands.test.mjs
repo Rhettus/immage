@@ -47,6 +47,10 @@ test('no page file calls a command by name', () => {
 // the Rust source with its tests module cut off
 const rust = (file) => read(`app/src-tauri/src/${file}`).replace(/^#\[cfg\(test\)\]\s*\nmod tests \{[\s\S]*$/m, '');
 
+// People's commands are kept but not registered until People ships (app/src-tauri/src/people.rs); delete this
+// list, and register them, when it does
+const DORMANT = (path) => path.startsWith('faces_cmds::') || path === 'faces_eyes::faces_eyes_for';
+
 test('every #[tauri::command] is listed in collect_commands!', () => {
   const listed = new Set([...rust('bindings.rs').match(/collect_commands!\[([^\]]*)\]/)[1]
     .replace(/\/\/[^\n]*/g, '').split(',').map((s) => s.trim()).filter(Boolean)]
@@ -61,7 +65,7 @@ test('every #[tauri::command] is listed in collect_commands!', () => {
     }
   }
   assert.ok(declared.length > 100, `found only ${declared.length} commands`);
-  const missing = declared.filter((d) => !listed.has(d.path)).map((d) => d.path);
+  const missing = declared.filter((d) => !listed.has(d.path) && !DORMANT(d.path)).map((d) => d.path);
   assert.deepEqual(missing, [], 'list each in app/src-tauri/src/bindings.rs, collect_commands!');
   const plain = declared.filter((d) => !d.specta).map((d) => d.path);
   assert.deepEqual(plain, [], 'a command needs #[specta::specta] after #[tauri::command]');

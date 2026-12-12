@@ -38,7 +38,9 @@ and Linux. **All builds are alpha; bugs are expected.**
 - **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull): it measures the
   photos in the grid, groups look-alikes, and proposes keepers and rejects to
   review, change by hand (mark sets reviewed, move frames, merge or split sets,
-  with undo and redo), and apply or undo.
+  with undo and redo), and apply or undo. It can judge focus on a photo's
+  faces or subject, so a sharp bird against a smooth sky is kept, and reject
+  closed eyes, with optional models you download in Preferences.
 - **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.

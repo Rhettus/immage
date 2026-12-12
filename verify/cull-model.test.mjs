@@ -6,7 +6,7 @@ import { scopeKey, runView, badgeOf, chipCounts, chipsFor, decisionKey, inChip, 
   runSettings, DEFAULT_SETTINGS, canReset, optionsChanged, showRowsFor, rowOn, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
-  setAll, arrowTarget, nextSet, spotOf, lightboxScopes, lightboxOrder, compareFrames, compareColumns, headerDetail, anchorAt, scrollFor, BAND_HEIGHT } from '../app/src/cullModel.ts';
+  setAll, arrowTarget, nextSet, spotOf, reasonOf, lightboxScopes, lightboxOrder, compareFrames, compareColumns, headerDetail, anchorAt, scrollFor, BAND_HEIGHT } from '../app/src/cullModel.ts';
 
 const d = (id, path, o = {}) => ({ id, sessionId: 1, path, version: 0, backing: [], proposed: 'keep', finalStatus: null, status: 'keep',
   reason: 'unique', group: null, bestPath: null, best: false, highlight: false, merit: 1, factors: [], softSpot: null,
@@ -67,7 +67,7 @@ test('the Show list: counts, subsets and badges', () => {
     d(3, 'c', { status: 'reject', proposed: 'reject', reason: 'blurry' }),
     d(4, 'e', { status: 'reject', proposed: 'keep', finalStatus: 'reject' }),
     d(5, 'f')];
-  assert.deepEqual(chipCounts(ds), { all: 5, keep: 2, highlights: 1, rejected: 3, blurry: 1, duplicateOf: 1, duplicates: 2 });
+  assert.deepEqual(chipCounts(ds), { all: 5, keep: 2, highlights: 1, rejected: 3, blurry: 1, closedEyes: 0, duplicateOf: 1, duplicates: 2 });
   const c = chipCounts(ds);
   assert.equal(c.keep + c.rejected, c.all);
   assert.ok(c.highlights <= c.keep && c.blurry + c.duplicateOf <= c.rejected);
@@ -141,8 +141,15 @@ test('one run always rejects blurry photos and groups look-alikes', () => {
   const s = runSettings({ ...v, rejectBlurry: false, groupLookAlikes: false });
   assert.deepEqual([s.rejectBlurry, s.groupLookAlikes, s.duplicateRatio], [true, true, 'moderate']);
   // the planner gets exactly its own settings, with no faces fields
-  assert.deepEqual(Object.keys(s).sort(), ['blurStep', 'duplicateRatio', 'groupLookAlikes', 'highlightPercent', 'lookAlikeStep',
-    'rejectBlurry', 'shootType', 'similarityMode']);
+  assert.deepEqual(Object.keys(s).sort(), ['blurStep', 'duplicateRatio', 'eyesDown', 'groupLookAlikes', 'highlightPercent', 'lookAlikeStep',
+    'rejectBlurry', 'rejectClosedEyes', 'shootType', 'similarityMode', 'subjectFocus']);
+});
+
+test('the subject check is remembered, and anything else it could be is the default', () => {
+  assert.equal(parseDefaults(null).subjectFocus, 'rescue');
+  for (const k of ['off', 'rescue', 'all']) assert.equal(parseDefaults(JSON.stringify({ subjectFocus: k })).subjectFocus, k);
+  assert.equal(parseDefaults(JSON.stringify({ subjectFocus: 'everything' })).subjectFocus, 'rescue');
+  assert.equal(toSettings(parseDefaults(JSON.stringify({ subjectFocus: 'all' }))).subjectFocus, 'all');
 });
 
 test('the chips a plan shows are fixed by what it looked for', () => {
@@ -456,7 +463,7 @@ test('an override moves a photo: best -> keeper, keeper -> reject, single -> blu
 
 test('arrange: sections in order, rejects folded by default, no-keeper sets open', () => {
   const folded = defaultCollapsed(plan);
-  assert.deepEqual([...folded].sort(), ['rej:1', 'rej:2', 'sec:blurry']);
+  assert.deepEqual([...folded].sort(), ['rej:1', 'rej:2', 'sec:blurry', 'sec:eyes']);
   const rows = arrange(photos, dec, 'all', folded);
   assert.deepEqual(kinds(rows), [
     'header:sec:sets', 'header:set:1', 'p1,2+tile',
@@ -468,7 +475,7 @@ test('arrange: sections in order, rejects folded by default, no-keeper sets open
   assert.equal(rows.find((r) => r.key === 'set:1').noKeeper, false);
   const sets = rows[0];
   assert.deepEqual([sets.sets, sets.counts.photos], [3, 8]);
-  assert.deepEqual(rows.find((r) => r.key === 'set:1').counts, { photos: 4, best: 1, kept: 1, rejected: 2, dups: 1, blurry: 1, highlights: 0 });
+  assert.deepEqual(rows.find((r) => r.key === 'set:1').counts, { photos: 4, best: 1, kept: 1, rejected: 2, dups: 1, blurry: 1, eyes: 0, highlights: 0 });
   // open set 1's rejects: duplicates then blurry, both dimmed
   const open = arrange(photos, dec, 'all', toggleCollapsed(folded, 'rej:1'));
   assert.deepEqual(kinds(open).slice(0, 9), ['header:sec:sets', 'header:set:1', 'p1,2', 'label:set:1:dups', 'p3', 'label:set:1:blurry', 'p4+hide', 'header:set:2', 'p5+tile']);
@@ -750,4 +757,37 @@ test('the review card lists Sets to review only in a set review, without the loo
   assert.equal(rowOn('all', 'todo', false), 'all');
   assert.equal(rowOn('keep', 'todo', true), 'keep');
   assert.equal(rowOn('all', 'all', true), 'all');
+});
+
+test('closed eyes are their own reason: a chip, a bucket in a set and a section for singles', () => {
+  const ds = [d(1, 'a', { best: true, group: 1, reason: 'bestInGroup' }),
+    d(2, 'b', { status: 'reject', proposed: 'reject', reason: 'closedEyes', group: 1 }),
+    d(3, 'c', { status: 'reject', proposed: 'reject', reason: 'closedEyes' }),
+    d(4, 'e', { status: 'reject', proposed: 'reject', reason: 'blurry' })];
+  const c = chipCounts(ds);
+  assert.deepEqual([c.closedEyes, c.blurry, c.duplicateOf, c.rejected], [2, 1, 0, 3]);
+  assert.ok(inChip(ds[1], 'closedEyes') && !inChip(ds[1], 'blurry'));
+  // the chip is listed only for a plan made with the check on
+  assert.ok(!chipsFor({ rejectBlurry: true, groupLookAlikes: true }).includes('closedEyes'));
+  assert.ok(chipsFor({ rejectBlurry: true, groupLookAlikes: true, rejectClosedEyes: true }).includes('closedEyes'));
+  const items = ds.map((x) => ({ imgid: x.imgid, path: x.path }));
+  const m = byKey({ session: {}, decisions: ds });
+  const s = setsOf(items, m);
+  assert.deepEqual([s.sets[0].eyes.length, s.sets[0].dups.length, s.sets[0].blurry.length], [1, 0, 0], 'a set\'s closed-eye frame is not a duplicate');
+  assert.deepEqual([s.eyesSingles.length, s.blurrySingles.length], [1, 1], 'a single closed-eye frame is not under Blurry');
+  const labels = arrange(items, m, 'all', new Set()).filter((r) => r.kind === 'label').map((r) => r.id);
+  assert.ok(labels.includes('eyes') && !labels.includes('dups'));
+  const heads = arrange(items, m, 'all', new Set()).filter((r) => r.kind === 'header').map((r) => r.id);
+  assert.ok(heads.includes('eyesSingles') && heads.includes('blurrySingles'));
+  assert.equal(reasonOf(ds[1]), 'closedEyes');
+});
+
+test('the closed-eyes pass has its own phase and reads its time left from its own start', () => {
+  const run = { job: 1, done: 111, total: 111, grouping: false, startedAt: 0, stopping: false };
+  // 111 photos measured in 20 s, then the eyes pass counts the 60 kept ones: 3 done in 6 s is 2 s each, 114 s left,
+  // not the 0.18 s each the measuring rate would have said
+  const v = runView({ ...run, done: 3, total: 60, eyes: 14000 }, 20000);
+  assert.deepEqual([v.phase, v.done, v.total, v.leftSec], ['eyes', 3, 60, 114]);
+  assert.equal(runView({ ...run, done: 3, total: 60 }, 20000).phase, 'measuring');
+  assert.equal(runView({ ...run, done: 60, total: 60, eyes: 14000, grouping: true }, 90000).phase, 'grouping');
 });

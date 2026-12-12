@@ -9,6 +9,8 @@ the headless darktable engine. The photographer's guide is
 - [Architecture](architecture.md): the detail behind it: each file's job,
   the engine's pipes and commands, how an operation moves through the
   app, and where data is kept.
+- [Faces and the models Auto Cull needs](faces.md): the face, eye and subject models behind Auto Cull's Subject
+  focus and Closed eyes checks, and the model pack system.
 - Diagrams, each an editable [Excalidraw](https://excalidraw.com) scene with an SVG
   beside it:
   - [data flow](diagrams/dataflow.svg) ([.excalidraw](diagrams/dataflow.excalidraw)): the three processes,
