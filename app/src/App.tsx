@@ -7858,7 +7858,7 @@ export default function App() {
 
   const enterCrop = () => {
     const s = session.current;
-    if (!s || croppingRef.current) return;
+    if (!s || gridRef.current || croppingRef.current) return;
     setBaMode("off");
     setCompare(null);
     // Preserve the displayed crop orientation before clearing its placement.
@@ -7957,6 +7957,11 @@ export default function App() {
     s.bypass("crop", false);
     if (areaBox) void negAreaFromCrop(s, areaBox);
   };
+  useLayoutEffect(() => {
+    // Folder and search actions can show the Grid while the crop tool is open.
+    // Finish Crop before the Grid can receive keyboard shortcuts.
+    if (grid && croppingRef.current) leaveCrop(true);
+  }, [grid]);
   // the cropped picture as the photo area: read uncropped, like a picked box,
   // and its auto values go into the crop's undo step
   const negAreaFromCrop = async (s: Session, box: [number, number, number, number]) => {
@@ -10410,7 +10415,7 @@ export default function App() {
         <button className={`tool${rightOpen && !cropping && rightMode === "adjust" ? " on" : ""}`} title={t("app.rail.adjustments")}
                 data-tour="adjust" disabled={videoSelected} onClick={() => showRight("adjust")}>
           <SlidersIcon /></button>
-        <button className={`tool${cropping ? " on" : ""}`} title={t("app.rail.crop")} data-tour="crop" disabled={videoSelected || !current}
+        <button className={`tool${cropping ? " on" : ""}`} title={t("app.rail.crop")} data-tour="crop" disabled={grid || !current}
                 onClick={() => (cropping ? leaveCrop(true) : enterCrop())}><CropIcon /></button>
         <button className={`tool${rightOpen && !cropping && masksMode ? " on" : ""}`} title={t("app.rail.masks")} data-tour="masks"
                 disabled={videoSelected || !current} onClick={() => showRight("masks")}><LayersIcon /></button>

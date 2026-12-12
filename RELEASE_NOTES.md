@@ -126,6 +126,8 @@ Performance
 
 Bug fixes
 
+- Crop stays in the editor so it can no longer block star-rating shortcuts
+  in the Grid.
 - Guided and Full Upright perspective correction now rectify skewed frames
   into right rectangles (#131).
 - Grid thumbnails now reflect each rotation or flip, including when you

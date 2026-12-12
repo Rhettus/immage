@@ -6,8 +6,8 @@ Crop, straighten, rotate and flip the photo.
 the usual keys: R opens it, X swaps landscape and portrait, and holding ⇧ draws a
 straighten line.
 
-Open it with **Crop** on the rail, or R. While cropping, the whole photo
-shows, with the crop on top.
+Open a photo for editing, then select **Crop** on the rail or press R. While
+cropping, the whole photo shows with the crop frame on top.
 
 ![The crop tool with its rule-of-thirds guides, and the Crop panel with crop and transform controls](images/crop.png)
 <!-- screenshot: Crop tool on a landscape photo, guides showing, the Crop panel with Done -->
@@ -97,7 +97,8 @@ The crop turns with the photo.
   and whole frame, and clears the rotation, perspective corrections, Upright
   mode and guides. Undo restores the previous saved settings.
 
-Opening another photo while cropping keeps the crop, as Done does.
+Opening another photo or browsing a folder in the Grid keeps the crop, as
+**Done** does.
 
 ⌘Z and ⇧⌘Z work inside the crop tool. They undo and redo the angle, the
 turns and flips, and edits made before the tool was opened; the crop
