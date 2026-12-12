@@ -1197,8 +1197,9 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
   or why it could not judge (no face, a face too small, turned or tilted, or eyes
   it could not read). It needs the Faces model and the eye model from
   **Preferences > General > AI models** and takes about a second a photo; without
-  them the run goes on without the check, and says so. The run shows an
-  **Checking eyes** phase after measuring, with its own time left.
+  them the run goes on without the check, and says so. If a photo's volume
+  stops responding, Auto Cull skips its eye check. The **Checking eyes** phase
+  follows measuring and shows its own time left.
 - **How alike**: how much photos must resemble each
   other to form one set. Seven named steps, from **Loosely alike** at the
   left through **Similar** (the default) to **Nearly identical only** at the

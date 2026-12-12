@@ -73,7 +73,8 @@ Improvements
   has closed eyes gives its place to its best frame with open eyes, and every
   kept photo says in its Why list what the check found. The rejected photos
   have their own Closed eyes chip and group in the review. Small background
-  faces are skipped when choosing which face to check.
+  faces are skipped when choosing which face to check, and photos on an
+  unresponsive volume skip the eye check.
 - **Crop and Transform:** Upright, perspective correction and rotation now
   live together in Crop, with a live angle readout while you straighten. Reset
   restores the full camera-oriented frame and clears all crop and transform

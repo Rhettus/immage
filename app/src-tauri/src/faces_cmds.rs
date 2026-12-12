@@ -529,6 +529,9 @@ pub(crate) fn load_picture(engine: &crate::engine::Tagged, output: &crate::frame
     if !network_ok && crate::volumes::on_network(Path::new(path)) {
         return Err("That photo is on a network share. Faces does not read network shares unless you allow it.".into());
     }
+    if !crate::volumes::answering(Path::new(path)) {
+        return Err("The photo's volume is not responding".into());
+    }
     if let Some(p) = crate::analysis_image::picture_at(Path::new(path), edge) {
         return Ok(p.rgb);
     }

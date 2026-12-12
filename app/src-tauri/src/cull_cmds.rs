@@ -644,8 +644,16 @@ fn closed_eyes(app: &AppHandle, job: u64, measured: &[Measured], planned: &[cull
     let ask = |i: usize| -> Option<EyeFinding> {
         use crate::cull_eyes::Outcome;
         let path = &measured[i].item.path;
-        let img = crate::faces_cmds::load_picture(&state.tagged, &state._frame_output, path, 2048, true).ok()?;
-        Some(match crate::cull_eyes::main_face_outcome(&state.tagged, &state.runtime, &faces_root, &eyes_root, &img, how).ok()? {
+        let outcome = crate::faces_cmds::load_picture(&state.tagged, &state._frame_output, path, 2048, true)
+            .and_then(|img| crate::cull_eyes::main_face_outcome(&state.tagged, &state.runtime, &faces_root, &eyes_root, &img, how));
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                eprintln!("[cull] could not check eyes: {error}");
+                return Some(EyeFinding::Unchecked);
+            }
+        };
+        Some(match outcome {
             Outcome::NoFace => EyeFinding::NoFace,
             Outcome::Small(px) => EyeFinding::Small(px),
             Outcome::Turned(fr) => EyeFinding::Turned(fr),
