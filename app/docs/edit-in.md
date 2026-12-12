@@ -199,23 +199,27 @@ End jump to the first or last enabled choice. Tab moves between the selected
 choice, **Cancel**, and **Edit**. Press Enter to confirm or Escape to cancel.
 
 Set **Default action** on the PhotoCraft card to run an action immediately
-when it can run on the photo. **Ask every time** opens the chooser with
+when it can run on a single RAW or TIFF. The chooser opens for several photos. **Ask every time** opens the chooser with
 the rendered mode selected. If the default is unavailable, the chooser
 explains why and waits for you to confirm. Hold **⌥ Option** while choosing
 **Edit In › PhotoCraft** to open the chooser even when the default can run.
 Use **Remove** on the card to remove PhotoCraft from the Edit In menu.
 
-Multiple photos and single photos in other formats go directly to the
-rendered workflow. Immage renders each selected photo with its current edits
-at full resolution in 16-bit linear ProPhoto RGB. Each photo or virtual
-copy becomes a separate layer in the new document.
+With multiple photos, the chooser offers **Open as Layers with Immage
+Adjustments**. The chips name the selected photos. The banners name and count
+shared and read-only files. Only the first photo’s folder needs write access.
+Immage renders each photo or virtual copy as a separate layer at full
+resolution in 16-bit linear ProPhoto RGB. Single photos in other formats
+use the rendered workflow and open the chooser when a .psb is needed.
 
 Copies go beside the first source photo, with names such as
 `P1010001-Edit.tif` and `P1010001-Edit-1.tif`. Rendered documents use
-ZIP-compressed layered TIFF when the estimated layers and composite fit under
-2 GiB. Larger documents, or documents PhotoCraft cannot write as layered
-TIFFs, use PSB. To continue editing a PSB composite in Immage, save a
-flattened 16-bit TIFF from PhotoCraft.
+ZIP-compressed layered TIFF up to an estimated 2 GiB. Above that estimate,
+the chooser marks the rendered action with a **.psb** tag and explains what
+will happen. It asks you to confirm even if you saved that action as the
+default. The chooser also offers PSB if PhotoCraft can’t write the layered
+TIFF. Immage can’t display the PSB result. To bring it back into Immage,
+save a flattened 16-bit TIFF from PhotoCraft beside the source.
 
 Immage shows the new TIFF in the folder and offers **Open** in the activity
 line. Use **Save** in PhotoCraft to update the document. If the TIFF is

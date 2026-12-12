@@ -10,6 +10,10 @@ Improvements
 - **PhotoCraft Edit In:** Choose how to open one RAW or TIFF, or save a default
   action in Preferences › Plugins. Hold Option to open the chooser. If the
   default is unavailable, the chooser explains why.
+- **PhotoCraft layers and large files:** The chooser lists selected photos and
+  identifies shared or read-only files. Open the photos as layers beside the
+  first photo. If a stack or rendered copy exceeds an estimated 2 GiB, confirm
+  the .psb handoff in the chooser, even with a saved default.
 - **Edit In results:** Finished TIFF, RAW, and DNG results appear in the
   Library and filmstrip with their own thumbnails and photo information. The
   default local folder order keeps TIFF and DNG results immediately after their

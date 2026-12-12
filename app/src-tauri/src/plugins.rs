@@ -438,15 +438,16 @@ pub async fn plugin_launch(state: State<'_, Plugins>, id: String, files: Vec<Str
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_photo_craft_preflight(
-    state: State<'_, AppState>, imgid: i64,
-) -> Result<PhotoCraftPreflight, PhotoCraftError> {
-    let photos = plugin_photos(&state, vec![imgid])?;
+    state: State<'_, AppState>, imgids: Vec<i64>, dimensions: Vec<(u32, u32)>,
+) -> Result<(Vec<PhotoCraftPreflight>, Option<f64>), PhotoCraftError> {
+    let photos = plugin_photos(&state, imgids)?;
     folders_answering(&photos).await?;
-    let (_, photo) = &photos[0];
-    let photo = photo.clone();
     let tagged = state.tagged.clone();
-    tauri::async_runtime::spawn_blocking(move || preflight(&photo, || tagged.known_versions(&photo.path)))
-        .await.map_err(|e| e.to_string())?
+    let estimate = photocraft_psb_estimate(dimensions);
+    let facts = tauri::async_runtime::spawn_blocking(move || photos.iter()
+        .map(|(_, photo)| preflight(photo, || tagged.known_versions(&photo.path)))
+        .collect::<Result<Vec<_>, _>>()).await.map_err(|e| e.to_string())??;
+    Ok((facts, estimate))
 }
 
 fn route(edit: Option<PhotoCraftEdit>, count: usize) -> Result<PhotoCraftEdit, PhotoCraftError> {
@@ -461,9 +462,11 @@ fn route(edit: Option<PhotoCraftEdit>, count: usize) -> Result<PhotoCraftEdit, P
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_photo_craft(
-    app: AppHandle, state: State<'_, AppState>, plugins: State<'_, Plugins>,
-    id: String, job: u64, imgids: Vec<i64>, edit: Option<PhotoCraftEdit>,
+    app: AppHandle, state: State<'_, AppState>,
+    id: String, job: u64, imgids: Vec<i64>, edit: Option<PhotoCraftEdit>, allow_psb: bool,
 ) -> Result<String, PhotoCraftError> {
+    let handle = app.clone();
+    let plugins = handle.state::<Plugins>();
     let plugin = plugins.ready(&id)?;
     if plugin.kind != "photocraft" {
         return Err("Choose PhotoCraft in Preferences".into());
@@ -515,9 +518,15 @@ pub async fn plugin_photo_craft(
     tauri::async_runtime::spawn_blocking(move || {
         let dimensions = rendered.iter().map(|path| -> Result<_, image::ImageError> {
             image::ImageReader::open(path)?.into_dimensions()
-        }).collect::<Result<Vec<_>, _>>();
-        let prefer_tiff = dimensions.is_ok_and(photocraft_tiff_fits);
-        let stack = build_photocraft_stack(&cli, staging.path(), &rendered, prefer_tiff)?;
+        }).collect::<Result<Vec<_>, _>>().map_err(|e| PhotoCraftError::Copy { file: file.clone(), reason: e.to_string() })?;
+        let estimate = photocraft_psb_estimate(dimensions);
+        let build = |psb| build_photocraft_stack(&cli, staging.path(), &rendered, psb);
+        let stack = match (estimate, allow_psb) {
+            (Some(_), true) => build(true)?,
+            (Some(_), false) => return Err(PhotoCraftError::PsbRequired { estimate }),
+            (None, true) => build(false).or_else(|tiff| build(true).map_err(|psb| format!("{tiff}\n{psb}")))?,
+            (None, false) => build(false).map_err(|_| PhotoCraftError::PsbRequired { estimate })?,
+        };
         let document = publish_stack(&stack, &folder, &format!("{name}-Edit"))
             .map_err(|e| PhotoCraftError::destination(&e, &folder, &file)
                 .unwrap_or_else(|| format!("Could not save the PhotoCraft document: {e}").into()))?;
@@ -873,7 +882,7 @@ fn rescue_staged(staging: &Path, inputs: &[String], folder: &Path) -> (Vec<Strin
     (moved, kept)
 }
 
-fn photocraft_tiff_fits(dimensions: Vec<(u32, u32)>) -> bool {
+fn photocraft_psb_estimate(dimensions: impl IntoIterator<Item = (u32, u32)>) -> Option<f64> {
     let (mut width, mut height, mut layer_pixels) = (0, 0, 0u128);
     for (w, h) in dimensions {
         width = width.max(w);
@@ -883,10 +892,11 @@ fn photocraft_tiff_fits(dimensions: Vec<(u32, u32)>) -> bool {
     // Budget four 16-bit channels per layer and for the merged canvas.
     // Keep space below classic TIFF's 4 GiB limit for layer data and metadata.
     let canvas_pixels = u128::from(width) * u128::from(height);
-    (layer_pixels + canvas_pixels) * 8 < 2 * (1 << 30)
+    let bytes = (layer_pixels + canvas_pixels) * 8;
+    (bytes > 2 * (1 << 30)).then(|| bytes as f64 / (1u64 << 30) as f64)
 }
 
-fn build_photocraft_stack(cli: &Path, staging: &Path, photos: &[String], prefer_tiff: bool) -> Result<PathBuf, String> {
+fn build_photocraft_stack(cli: &Path, staging: &Path, photos: &[String], psb: bool) -> Result<PathBuf, String> {
     let params = json!({ "paths": photos }).to_string();
     let build = |extension, flags: &[&str]| {
         let stack = staging.join(format!("stack.{extension}"));
@@ -908,13 +918,7 @@ fn build_photocraft_stack(cli: &Path, staging: &Path, photos: &[String], prefer_
         }
     };
 
-    if prefer_tiff {
-        return match build("tif", &["--tiff-layers", "--tiff-compression", "zip"]) {
-            Ok(stack) => Ok(stack),
-            Err(tiff_error) => build("psb", &[]).map_err(|psb_error| format!("{tiff_error}\n{psb_error}")),
-        };
-    }
-    build("psb", &[])
+    if psb { build("psb", &[]) } else { build("tif", &["--tiff-layers", "--tiff-compression", "zip"]) }
 }
 
 fn publish_stack(stack: &Path, folder: &Path, name: &str) -> std::io::Result<PathBuf> {
@@ -1517,13 +1521,6 @@ mod tests {
     }
 
     #[test]
-    fn photocraft_budgets_layers_and_the_full_composite_for_tiff() {
-        assert!(photocraft_tiff_fits(vec![(7980, 5320); 5]));
-        assert!(!photocraft_tiff_fits(vec![(7980, 5320); 6]));
-        assert!(!photocraft_tiff_fits(vec![(20_000, 4_000), (4_000, 20_000)]));
-    }
-
-    #[test]
     fn only_tiff_results_join_the_library() {
         let folder = tempfile::tempdir().unwrap();
         let dir = folder.path();
@@ -1849,4 +1846,14 @@ mod tests {
         assert!(!Path::new(&finished.dir).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn estimates_photocraft_psb_from_layers_and_merged_canvas() {
+    assert_eq!(photocraft_psb_estimate([(16384, 8192)]), None);
+    assert!(photocraft_psb_estimate([(16385, 8192)]).unwrap() > 2.0);
+    assert!(photocraft_psb_estimate([(12_000, 6_000); 4]).unwrap() > 2.6);
+    assert_eq!(photocraft_psb_estimate([(12_000, 6_000)]), None);
+    assert!(photocraft_psb_estimate([(20_000, 5_000), (5_000, 20_000)]).unwrap() > 2.0);
 }

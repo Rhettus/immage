@@ -45,7 +45,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
   TIFF and DNG results stay beside their original in the default local folder order.
   Immage picks up saved TIFF changes and new photos from the handoff.
-  Choose how to open a single RAW or TIFF in PhotoCraft, or set a default action.
+  Choose how to open a RAW, TIFF, or selection in PhotoCraft. Immage asks before
+  sending a large render as a .psb, even when you have a default action.
   Edit a TIFF in place when Immage can confirm it is writable and unshared.
   The chooser rechecks sharing and folder writability before launch and
   explains permission changes in place.

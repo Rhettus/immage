@@ -29,6 +29,7 @@ pub enum PhotoCraftError {
     ReadOnly { file: String },
     FolderReadOnly { file: String },
     Shared { file: String },
+    PsbRequired { estimate: Option<f64> },
     Space { file: String, volume: String },
     Copy { file: String, reason: String },
     Message { message: String },
@@ -59,6 +60,7 @@ impl From<&str> for PhotoCraftError {
 pub struct PhotoCraftPreflight {
     file: String,
     adjusted_name: String,
+    psb_name: String,
     copy_name: String,
     writable: bool,
     folder_writable: bool,
@@ -82,6 +84,14 @@ pub(super) fn is_tiff(path: &Path) -> bool {
 
 impl<'a> TiffSource<'a> {
     pub(super) fn resolve(path: &'a Path) -> Result<Self, PhotoCraftError> {
+        let source = Self::for_photo(path)?;
+        if !is_tiff(path) || !is_tiff(&source.real) {
+            return Err(PhotoCraftError::Missing { file: source.file });
+        }
+        Ok(source)
+    }
+
+    fn for_photo(path: &'a Path) -> Result<Self, PhotoCraftError> {
         let file = path
             .file_name()
             .unwrap_or_default()
@@ -89,7 +99,7 @@ impl<'a> TiffSource<'a> {
             .into_owned();
         let missing = || PhotoCraftError::Missing { file: file.clone() };
         let real = fs::canonicalize(path).map_err(|_| missing())?;
-        if !is_tiff(path) || !is_tiff(&real) || !real.is_file() {
+        if !real.is_file() {
             return Err(missing());
         }
         let folder = path.parent().ok_or_else(missing)?;
@@ -346,7 +356,8 @@ pub(super) fn preflight(
     photo: &Photo,
     live: impl FnOnce() -> Option<Vec<i64>>,
 ) -> Result<PhotoCraftPreflight, PhotoCraftError> {
-    let source = TiffSource::resolve(Path::new(&photo.path))?;
+    let path = Path::new(&photo.path);
+    let source = if is_tiff(path) { TiffSource::resolve(path)? } else { TiffSource::for_photo(path)? };
     let names = folder_names(source.folder).ok();
     let other_versions = other_versions(names.as_ref(), photo, live());
     let empty = HashSet::new();
@@ -354,11 +365,13 @@ pub(super) fn preflight(
     let adjusted_name = candidates(names, &source.edit_stem, "tif")
         .next()
         .expect("copy name");
+    let psb_name = candidates(names, &source.edit_stem, "psb").next().expect("copy name");
     let copy_name = candidates(names, &source.edit_stem, &source.extension)
         .next()
         .expect("copy name");
     Ok(PhotoCraftPreflight {
         adjusted_name,
+        psb_name,
         copy_name,
         writable: writable(&source.real),
         folder_writable: folder_writable(source.folder),

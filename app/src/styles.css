@@ -3594,6 +3594,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 .edit-in-option-copy { min-width: 0; overflow-wrap: anywhere; }
 .edit-in-label { font-weight: 600; }
+.edit-in-tag { margin-inline-start: 6px; padding: 0 6px; border-radius: 999px; background: var(--card); color: var(--text-2); font-size: var(--fs-micro); font-weight: 500; vertical-align: 1px; }
 .edit-in-description, .edit-in-reason {
   display: block;
   margin-block-start: 2px;

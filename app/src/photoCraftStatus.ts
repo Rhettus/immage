@@ -14,6 +14,7 @@ export function photoCraftErrorText(error: unknown): string {
     case "recent": return t("dialogs.editIn.changedRecently", { file });
     case "read-only": return t("dialogs.editIn.readOnlyAfterConfirm", { file });
     case "folder-read-only": return t("dialogs.editIn.folderReadOnlyAfterConfirm", { file });
+    case "psb-required": return t("dialogs.editIn.psbRequired");
     case "shared": return t("dialogs.editIn.sharedAfterConfirm", { file });
     case "space": return t("dialogs.editIn.space", { file, volume: "volume" in error ? String(error.volume) : "" });
     case "copy": return t("dialogs.editIn.copyFailed", { file, reason: "reason" in error ? String(error.reason) : "" });

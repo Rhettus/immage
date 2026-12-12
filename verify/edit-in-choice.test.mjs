@@ -5,22 +5,22 @@ import { test } from "node:test";
 const { photoCraftChoiceKind, planPhotoCraftEdit } = await import("../app/src/editInChoice.ts");
 const { photoCraftErrorText, summarizePhotoCraft } = await import("../app/src/photoCraftStatus.ts");
 
-test("routes only a single local RAW or TIFF to the PhotoCraft chooser", () => {
+test("routes local PhotoCraft selections with single-file modes only for a sole RAW or TIFF to the PhotoCraft chooser", () => {
   const route = (path, imgid = 2) => photoCraftChoiceKind("photocraft", 1, [{ imgid, path }]);
   for (const path of ["first.tif", "first.TIFF", "First-Edit.TiF"]) assert.equal(route(path), "TIFF");
   for (const path of ["first.dng", "first.ARW", "first.CR3", "first.gpr"]) assert.equal(route(path), "RAW");
-  for (const path of ["first.jpeg", "first.png", "first.webp", "first.jfif", "first.pbm", "first.jpx", "first.hdr", "first.psb", "first.tiff.bak"]) assert.equal(route(path), undefined);
+  for (const path of ["first.jpeg", "first.png", "first.webp", "first.jfif", "first.heic"]) assert.equal(route(path), "RASTER");
   const photo = { imgid: 2, path: "first.tif" };
   assert.equal(route(photo.path, -2), undefined);
   assert.equal(photoCraftChoiceKind("helicon", 1, [photo]), undefined);
-  assert.equal(photoCraftChoiceKind("photocraft", 2, [photo]), undefined, "filtered down to one target");
-  assert.equal(photoCraftChoiceKind("photocraft", 2, [photo, { ...photo, imgid: 3 }]), undefined);
+  assert.equal(photoCraftChoiceKind("photocraft", 2, [photo]), "RASTER", "filtered down to one target");
+  assert.equal(photoCraftChoiceKind("photocraft", 2, [photo, { ...photo, imgid: 3 }]), "MULTI");
 });
 
-const raw = { kind: "RAW", file: "Sample.DNG" };
 const tiff = { kind: "TIFF", photo: {
-  file: "Sample.TIFF", adjustedName: "Sample-Edit.tif", copyName: "Sample-Edit.TIFF", writable: true, folderWritable: true, volumeReadOnly: false, otherVersions: 0,
+  file: "Sample.TIFF", adjustedName: "Sample-Edit.tif", psbName: "Sample-Edit.psb", copyName: "Sample-Edit.TIFF", writable: true, folderWritable: true, volumeReadOnly: false, otherVersions: 0,
 } };
+const raw = { kind: "RAW", photo: { ...tiff.photo, file: "Sample.DNG" } };
 const plan = (photo, saved, option = false) => planPhotoCraftEdit(photo, "PhotoCraft", saved, option);
 
 test("chooser spec uses the same anatomy for RAW and TIFF", () => {
@@ -103,7 +103,7 @@ test("launch refusal opens the chooser with a focused copy default and an inline
   for (const otherVersions of [1, null, 0]) {
     const photo = { ...tiff, photo: { ...tiff.photo, otherVersions } };
     const { spec, launch } = planPhotoCraftEdit(photo, "PhotoCraft", "original", false, {
-      volume: "Studio_SSD", refusal: "shared",
+      volumes: ["Studio_SSD"], refusal: "shared",
     });
     assert.equal(launch, undefined);
     assert.equal(spec.defaultMode, "copy-with-adjustments");
@@ -123,7 +123,7 @@ test("launch refusal opens the chooser with a focused copy default and an inline
 test("a read-only destination disables both copies and Original, including saved defaults", () => {
   const photo = { ...tiff, photo: { ...tiff.photo, folderWritable: false, volumeReadOnly: true } };
   for (const saved of [undefined, "copy-with-adjustments", "copy", "original"]) {
-    const { spec, launch } = planPhotoCraftEdit(photo, "PhotoCraft", saved, false, { volume: "Archive_RO" });
+    const { spec, launch } = planPhotoCraftEdit(photo, "PhotoCraft", saved, false, { volumes: ["Archive_RO"] });
     assert.equal(launch, undefined);
     assert.equal(spec.defaultMode, null);
     assert.deepEqual(spec.chips.at(-1), { label: "read-only: Archive_RO", warning: true });
@@ -135,7 +135,7 @@ test("a read-only destination disables both copies and Original, including saved
     ]);
   }
   const { spec } = planPhotoCraftEdit(photo, "PhotoCraft", "copy", false, {
-    volume: "Archive_RO", refusal: "folder-read-only",
+    volumes: ["Archive_RO"], refusal: "folder-read-only",
   });
   assert.deepEqual(spec.banners.map(banner => banner.kind), ["refusal", "block"]);
   assert.equal(spec.banners[0].title, "Changed since you opened this.");
@@ -174,4 +174,56 @@ test("rendered TIFF waits for an explicit Open, even with auto-open enabled", ()
   assert.equal(summarizePhotoCraft("/scratch/rendered.psb", "PhotoCraft", null, generatedAction).action, undefined);
   assert.equal(summarizePhotoCraft("/scratch/original.tif", "PhotoCraft", "original", generatedAction).action, undefined);
   assert.deepEqual(calls, []);
+});
+
+test("multi-photo layers are checked against the first folder and name affected files", () => {
+  const photo = tiff.photo;
+  const photos = [photo, { ...photo, file: "Shared.TIF", otherVersions: 1 }, {
+    ...photo, file: "Archive.TIF", folderWritable: false, writable: false,
+  }];
+  const { spec } = plan({ kind: "MULTI", photos });
+  assert.equal(spec.lead.before, "How do you want to send these 3 photos?");
+  assert.deepEqual(spec.modes.filter(mode => !mode.reason).map(mode => mode.label),
+    ["Open as Layers with Immage Adjustments"]);
+  assert.match(spec.modes[1].reason, /Not available for several photos/);
+  assert.match(spec.modes[2].reason, /Not available for several photos/);
+  for (const { file } of photos) assert.ok(spec.chips.some(chip => chip.label === file));
+  assert.ok(spec.banners.some(banner => /1 of 3.*shares.*Shared.TIF/i.test(banner.text)));
+  assert.ok(spec.banners.some(banner => /1 of 3.*read-only folder.*Archive.TIF/.test(banner.text)));
+  const blocked = plan({ kind: "MULTI", photos: [...photos].reverse() }, "copy-with-adjustments");
+  assert.equal(blocked.spec.defaultMode, null);
+  assert.match(blocked.spec.modes[0].reason, /Archive.TIF.*folder is read-only/);
+  assert.match(plan({ kind: "MULTI", photos }, "original").spec.banners[0].title, /can’t run/);
+  assert.ok(plan({ kind: "MULTI", photos }, "copy-with-adjustments").spec, "a small selection still opens the chooser");
+});
+
+test("an estimated PSB needs confirmation even with a runnable saved default", () => {
+  for (const [selection, label, output] of [
+    [{ kind: "MULTI", photos: [tiff.photo, tiff.photo] }, "Open as Layers with Immage Adjustments", "Sample-Edit.psb"],
+    [tiff, "Edit a Copy with Immage Adjustments", "Sample-Edit.psb"],
+    [{ kind: "RASTER", photo: { ...tiff.photo, file: "Sample.PNG" } },
+      "Edit a Copy with Immage Adjustments", "Sample-Edit.psb"],
+  ]) {
+    const { spec, launch } = planPhotoCraftEdit(selection, "PhotoCraft", "copy-with-adjustments", false, { psbEstimate: 2.6 });
+    assert.equal(launch, undefined);
+    assert.equal(spec.defaultMode, "copy-with-adjustments");
+    assert.equal(spec.modes[0].tag, ".psb");
+    assert.match(spec.modes[0].description, new RegExp(output));
+    assert.equal(spec.banners[0].title, `Your default, ${label}, can run, but it would be saved as .psb.`);
+    assert.match(spec.banners[1].title, /2.6 GiB estimated/);
+  }
+  assert.deepEqual(planPhotoCraftEdit(tiff, "PhotoCraft", "copy", false, { psbEstimate: 2.6 }), { launch: "copy" });
+});
+
+test("rendered-only inputs and TIFF writer fallback can be confirmed without a size claim", () => {
+  const raster = { kind: "RASTER", photo: { ...tiff.photo, file: "Sample.PNG" } };
+  assert.deepEqual(plan(raster, "original"), { launch: "copy-with-adjustments" });
+  const { spec } = planPhotoCraftEdit(raster, "PhotoCraft", "original", false, { psbEstimate: 2.6 });
+  assert.equal(spec.modes[0].tag, ".psb");
+  assert.equal(spec.modes.length, 1);
+  assert.match(spec.banners[0].title, /rendered copy exceeds/);
+  const fallback = planPhotoCraftEdit(tiff, "PhotoCraft", "copy-with-adjustments", false, { psbEstimate: "tiff-rejected" }).spec;
+  assert.equal(fallback.modes[0].tag, ".psb");
+  assert.match(fallback.banners[1].title, /couldn’t save.*layered TIFF/);
+  assert.doesNotMatch(fallback.modes[0].description, /over 2 GiB/);
 });

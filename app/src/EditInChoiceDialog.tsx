@@ -65,22 +65,24 @@ export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
         aria-labelledby="edit-in-title" aria-describedby="edit-in-lead edit-in-banners">
         <div className="modal-head"><h2 id="edit-in-title">{title}</h2></div>
         <div className="modal-body">
-          <p id="edit-in-lead" className="edit-in-lead">{lead.before}<b><bdi>{lead.file}</bdi></b>{lead.after}</p>
+          <p id="edit-in-lead" className="edit-in-lead">{lead.before}{lead.file && <b><bdi>{lead.file}</bdi></b>}{lead.after}</p>
           <div className="edit-in-chips">
             {chips.map(({ label, warning }, i) => (
               <span className={warning ? "edit-in-chip warning" : "edit-in-chip"} key={i}>{label}</span>
             ))}
           </div>
           <div id="edit-in-banners">
-            {banners.map(({ title, text, kind }) => (
-              <div className={kind ? `edit-in-warning ${kind}` : "edit-in-warning"}
+            {banners.map(({ title, text, emphasis, kind }) => {
+              const [before, after] = text.split("\u0000");
+              return <div className={kind ? `edit-in-warning ${kind}` : "edit-in-warning"}
                 key={text} role={kind === "refusal" ? "alert" : undefined}>
-                {title && <><b>{title}</b>{" "}</>}{text}
-              </div>
-            ))}
+                {title && <><b>{title}</b>{" "}</>}
+                {before}{emphasis && <b>{emphasis}</b>}{after}
+              </div>;
+            })}
           </div>
           <div ref={radioGroup} role="radiogroup" aria-labelledby="edit-in-lead">
-            {modes.map(({ value, label, description, reason }) => {
+            {modes.map(({ value, label, description, reason, tag }) => {
               const id = `edit-in-${value}`;
               const on = checked === value;
               return (
@@ -104,7 +106,7 @@ export function EditInChoiceDialog({ spec, busy, onEdit, onClose }: {
                   }}>
                   <span className="edit-in-dot" aria-hidden="true" />
                   <span className="edit-in-option-copy">
-                    <span className="edit-in-label" id={`${id}-label`}>{label}</span>
+                    <span className="edit-in-label" id={`${id}-label`}>{label}{tag && <span className="edit-in-tag">{tag}</span>}</span>
                     <span className="edit-in-description" id={`${id}-description`}>{description}</span>
                     {reason && <span className="edit-in-reason" id={`${id}-reason`}>{reason}</span>}
                   </span>

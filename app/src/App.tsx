@@ -5192,9 +5192,15 @@ export default function App() {
   waitingRef.current = waiting;
   const [photoCraftBusy, setPhotoCraftBusy] = useState<{ choice: PhotoCraftEdit | null; file: string } | null>(null);
   const photoCraftPreflighting = useRef(false);
-  type PhotoCraftChoiceContext = { selection: ChoicePhoto; focusId: number; volume?: string };
+  type PhotoCraftChoiceContext = {
+    selection: ChoicePhoto; focusId: number; volumes: (string | undefined)[]; psbEstimate: number | "tiff-rejected" | null;
+  };
+  const photoCraftPreflight = (targets: ImageEntry[]) => commands.pluginPhotoCraftPreflight(
+    targets.map(photo => photo.imgid),
+    targets.map(({ exif, width, height }) => [width || exif.file_width || 0, height || exif.file_height || 0]),
+  );
   const [photoCraftChoice, setPhotoCraftChoice] = useState<{
-    action: EditInAction; spec: ChooserSpec; target: ImageEntry;
+    action: EditInAction; spec: ChooserSpec; targets: ImageEntry[];
   } & PhotoCraftChoiceContext | null>(null);
   const closePhotoCraftChoice = (focusId: number) => {
     setPhotoCraftChoice(null);
@@ -5221,18 +5227,22 @@ export default function App() {
     photoCraftPreflighting.current = true;
     setStatus(preparing);
     try {
-      const folder = parentDir(target.path);
-      const known = volumesRef.current.get(folder);
-      const [photo, volume] = await Promise.all([
-        kind === "TIFF" ? commands.pluginPhotoCraftPreflight(target.imgid) : null,
-        known?.name || commands.folderVolumes([folder]).then(([volume]) => volume?.name || undefined, () => undefined),
+      const folders = targets.map(photo => parentDir(photo.path));
+      const unique = [...new Set(folders)];
+      const [preflight, mounts] = await Promise.all([
+        photoCraftPreflight(targets),
+        unique.every(folder => volumesRef.current.has(folder))
+          ? unique.map(folder => volumesRef.current.get(folder))
+          : commands.folderVolumes(unique).catch(() => []),
       ]);
-      const selection: ChoicePhoto = photo ? { kind: "TIFF", photo } : { kind: "RAW", file: target.filename };
-      context = { selection, focusId: focusId ?? target.imgid, volume };
-      const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, { volume });
+      const [photos, psbEstimate] = preflight;
+      const volumes = folders.map(folder => mounts[unique.indexOf(folder)]?.name || undefined);
+      const selection: ChoicePhoto = kind === "MULTI" ? { kind, photos } : { kind, photo: photos[0] };
+      context = { selection, focusId: focusId ?? target.imgid, volumes, psbEstimate };
+      const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, context);
       setStatus(current => current === preparing ? "" : current);
       if ("spec" in plan) {
-        setPhotoCraftChoice({ action, spec: plan.spec, target, ...context });
+        setPhotoCraftChoice({ action, spec: plan.spec, targets, ...context });
         return;
       }
       choice = plan.launch;
@@ -5246,7 +5256,7 @@ export default function App() {
   };
   const [heliconBusy, setHeliconBusy] = useState(false);
   const editIn = async (action: EditInAction, targets: ImageEntry[], choice: PhotoCraftEdit | null = null,
-    context?: PhotoCraftChoiceContext) => {
+    context?: PhotoCraftChoiceContext, allowPsb = false) => {
     const { cfg, mode } = action;
     const kind = kindOf(cfg.kind);
     if (!kind) return;
@@ -5263,14 +5273,16 @@ export default function App() {
         const file = targets[0]?.filename ?? "";
         setPhotoCraftBusy({ choice, file });
         try {
-          const run = async (job: number): Promise<string | { refusal: PhotoCraftRefusal } | { message: string }> => {
+          const run = async (job: number): Promise<string | { refusal: PhotoCraftRefusal } | { psbEstimate: number | null } | { message: string }> => {
             try {
               if (choice !== "copy" && choice !== "original") await settleSelectedEdit();
-              return await commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid), choice);
+              return await commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid), choice, allowPsb);
             } catch (error) {
-              if (context && error && typeof error === "object" && "kind" in error
-                  && (error.kind === "shared" || error.kind === "folder-read-only")) {
-                return { refusal: error.kind };
+              if (context && error && typeof error === "object" && "kind" in error) {
+                if (error.kind === "shared" || error.kind === "folder-read-only") return { refusal: error.kind };
+                if (error.kind === "psb-required" && "estimate" in error && (error.estimate === null || typeof error.estimate === "number")) {
+                  return { psbEstimate: error.estimate };
+                }
               }
               const message = photoCraftErrorText(error);
               if (photoCraftChoice) return { message };
@@ -5293,19 +5305,20 @@ export default function App() {
               } });
               return;
             }
-            if ("refusal" in result && context) {
-              const [target] = targets;
-              const { refusal } = result;
-              let { selection } = context;
-              if (selection.kind === "TIFF") {
+            if (context && ("refusal" in result || "psbEstimate" in result)) {
+              let { selection, psbEstimate } = context;
+              const refusal = "refusal" in result ? result.refusal : undefined;
+              if ("psbEstimate" in result) psbEstimate = result.psbEstimate ?? "tiff-rejected";
+              if (refusal && selection.kind === "TIFF") {
                 const previous = selection.photo;
-                const photo = await commands.pluginPhotoCraftPreflight(target.imgid)
-                  .catch(() => ({ ...previous, otherVersions: null }));
-                selection = { kind: "TIFF", photo: refusal === "folder-read-only"
-                  ? { ...photo, folderWritable: false } : photo };
+                const [photo] = await photoCraftPreflight(targets).then(([photos]) => photos)
+                  .catch(() => [{ ...previous, otherVersions: null }]);
+                selection = { kind: "TIFF", photo };
               }
-              const plan = planPhotoCraftEdit(selection, cfg.name, undefined, false, { volume: context.volume, refusal });
-              if ("spec" in plan) setPhotoCraftChoice({ ...context, selection, action, target, spec: plan.spec });
+              const saved = photoCraftChoice ? undefined : cfg.defaultAction;
+              const next = { ...context, selection, psbEstimate };
+              const plan = planPhotoCraftEdit(selection, cfg.name, saved, false, { ...next, refusal });
+              if ("spec" in plan) setPhotoCraftChoice({ ...next, action, targets, spec: plan.spec });
               return;
             }
           }
@@ -10241,7 +10254,8 @@ export default function App() {
     {photoCraftChoice && <EditInChoiceDialog spec={photoCraftChoice.spec} busy={!!photoCraftBusy}
       onClose={() => closePhotoCraftChoice(photoCraftChoice.focusId)}
       onEdit={(choice) => {
-        void editIn(photoCraftChoice.action, [photoCraftChoice.target], choice, photoCraftChoice);
+        const allowPsb = !!photoCraftChoice.spec.modes.find(mode => mode.value === choice)?.tag;
+        void editIn(photoCraftChoice.action, photoCraftChoice.targets, choice, photoCraftChoice, allowPsb);
       }} />}
     {renameGroups && <RenameDialog groups={renameGroups} onApply={applyRename} onClose={() => setRenameGroups(null)} />}
     {captureDialog && <CaptureTimeDialog {...captureDialog} onApply={applyCaptureTimes} onClose={() => setCaptureDialog(null)} />}
