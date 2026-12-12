@@ -11,7 +11,7 @@ use crate::settings::Settings;
 use crate::AppState;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 #[allow(dead_code)] // the faces_* fields are read by the dormant People commands
 pub struct AiState {
@@ -58,19 +58,22 @@ pub async fn pack_list(ai: State<'_, AiState>, settings: State<'_, Settings>) ->
 #[specta::specta]
 pub async fn pack_download(
     ai: State<'_, AiState>,
-    settings: State<'_, Settings>,
+    app: AppHandle,
     id: PackId,
     consent: bool,
 ) -> Result<PackInfo, String> {
     let s = store(&ai, id)?.clone();
-    let key = crate::analysis_settings::download_consent_key(id);
-    if consent {
-        crate::analysis_settings::record_download_consent(&settings, id)?;
-    } else if settings.get(key).is_none() {
-        return Err("Downloading a model requires your consent in the Download dialog".into());
-    }
-    s.start()?;
-    Ok(with_consents(s.info(), &settings))
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = app.state::<Settings>();
+        let key = ai::download_consent_key(id);
+        if consent {
+            ai::record_download_consent(&settings, id)?;
+        } else if settings.get(key).is_none() {
+            return Err("Downloading a model requires your consent in the Download dialog".into());
+        }
+        s.start()?;
+        Ok(with_consents(s.info(), &settings))
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -96,29 +99,27 @@ pub async fn pack_verify(ai: State<'_, AiState>, id: PackId) -> Result<PackCheck
 #[specta::specta]
 pub async fn pack_remove(
     ai: State<'_, AiState>,
-    state: State<'_, AppState>,
-    settings: State<'_, Settings>,
+    app: AppHandle,
     id: PackId,
     partial_only: bool,
 ) -> Result<PackInfo, String> {
     let s = store(&ai, id)?.clone();
-    let analyses = s.spec().analyses;
-    {
-        let s = s.clone();
-        tauri::async_runtime::spawn_blocking(move || s.remove(partial_only))
-            .await
-            .map_err(|e| e.to_string())??;
-    }
-    if !partial_only {
-        for a in analyses {
-            settings.set(ai::enabled_key(*a), "0")?;
-            match a {
-                AnalysisId::Faces => ai.faces.enabled_flag().store(false, Ordering::Release),
+    let faces = ai.faces.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = app.state::<Settings>();
+        s.remove_with(partial_only, || {
+            if !partial_only {
+                for id in s.spec().analyses {
+                    settings.set(ai::enabled_key(*id), "0")?;
+                    match id {
+                        AnalysisId::Faces => faces.enabled_flag().store(false, Ordering::Release),
+                    }
+                }
             }
-        }
-        state.analysis_queue.cancel();
-    }
-    Ok(with_consents(s.info(), &settings))
+            Ok(())
+        })?;
+        Ok(with_consents(s.info(), &settings))
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -129,7 +130,12 @@ pub fn pack_license(ai: State<'_, AiState>, id: PackId) -> Result<String, String
 
 #[tauri::command]
 #[specta::specta]
-pub fn analysis_get(settings: State<'_, Settings>) -> Vec<AnalysisSettings> {
+pub async fn analysis_get(app: AppHandle) -> Result<Vec<AnalysisSettings>, String> {
+    tauri::async_runtime::spawn_blocking(move || analysis_settings(&app.state::<Settings>()))
+        .await.map_err(|e| e.to_string())
+}
+
+fn analysis_settings(settings: &Settings) -> Vec<AnalysisSettings> {
     [AnalysisId::Faces]
         .into_iter()
         .map(|id| AnalysisSettings { id, enabled: settings.get(ai::enabled_key(id)).as_deref() == Some("1") })
@@ -141,33 +147,31 @@ pub fn analysis_get(settings: State<'_, Settings>) -> Vec<AnalysisSettings> {
 #[tauri::command]
 #[specta::specta]
 pub async fn analysis_set(
-    ai: State<'_, AiState>,
-    state: State<'_, AppState>,
-    settings: State<'_, Settings>,
+    app: AppHandle,
     setting: AnalysisSettings,
 ) -> Result<Vec<AnalysisSettings>, String> {
-    let AnalysisSettings { id, enabled } = setting;
-    if enabled {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ai = app.state::<AiState>();
+        let settings = app.state::<Settings>();
+        let AnalysisSettings { id, enabled } = setting;
         let pack = ai
             .packs
             .stores()
             .iter()
             .find(|p| p.spec().analyses.contains(&id))
             .ok_or_else(|| "Unknown analysis".to_string())?;
-        if pack.info().state != PackState::Installed {
-            return Err("Install the model before turning this on".into());
-        }
-        ai::record_analysis_consent(&settings, id)?;
-    }
-    settings.set(ai::enabled_key(id), if enabled { "1" } else { "0" })?;
-    match id {
-        AnalysisId::Faces => ai.faces.enabled_flag().store(enabled, Ordering::Release),
-    }
-    if !enabled {
-        // queued photos are dropped; the one in flight finishes and is kept
-        state.analysis_queue.cancel();
-    }
-    Ok(analysis_get(settings))
+        pack.with_preparation(|| {
+            if enabled {
+                if pack.info().state != PackState::Installed {
+                    return Err("Install the model before turning this on".into());
+                }
+                ai::record_analysis_consent(&settings, id)?;
+            }
+            settings.set(ai::enabled_key(id), if enabled { "1" } else { "0" })?;
+            ai.faces.enabled_flag().store(enabled, Ordering::Release);
+            Ok(analysis_settings(&settings))
+        })
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[derive(serde::Serialize, specta::Type)]
@@ -185,28 +189,22 @@ pub struct AnalysisStatusAll {
     pub rows: Vec<AnalysisRow>,
 }
 
-/// Memory only, like `search_analysis_status`: a 2 s poll feeds the summary strip.
+/// A poll feeds the summary strip. The dormant People fallback checks the installed directory on a worker.
 #[tauri::command]
 #[specta::specta]
-pub fn analysis_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> AnalysisStatusAll {
-    let paused = state.analysis_queue.status().paused;
-    let row = |id, p: crate::search_analysis::AnalysisProgress| AnalysisRow {
-        id,
-        enabled: p.enabled,
-        installed: p.installed,
-        pending: p.pending,
-        running: p.running,
-        active: p.active,
-    };
-    AnalysisStatusAll {
-        paused,
-        rows: vec![
-            match ai.people.started() {
-                Some(service) => row(AnalysisId::Faces, service.status(paused)),
-                None => AnalysisRow { id: AnalysisId::Faces, enabled: ai.faces.enabled(), installed: ai.faces.installed(), pending: Some(0), running: 0, active: false },
-            },
-        ],
-    }
+pub async fn analysis_status(app: AppHandle) -> Result<AnalysisStatusAll, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ai = app.state::<AiState>();
+        let paused = app.state::<AppState>().analysis_queue.status().paused;
+        let row = match ai.people.started() {
+            Some(service) => {
+                let p = service.status(paused);
+                AnalysisRow { id: AnalysisId::Faces, enabled: p.enabled, installed: p.installed, pending: p.pending, running: p.running, active: p.active }
+            }
+            None => AnalysisRow { id: AnalysisId::Faces, enabled: ai.faces.enabled(), installed: ai.faces.installed(), pending: Some(0), running: 0, active: false },
+        };
+        AnalysisStatusAll { paused, rows: vec![row] }
+    }).await.map_err(|e| e.to_string())
 }
 
 /// The same pause as `search_pause` and the Find icon.

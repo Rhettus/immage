@@ -82,7 +82,7 @@ export function AiModelsView(p: ViewProps) {
 const FLASH_MS = 6000;
 
 export function AiModelsPrefs() {
-  const { packs, error: listError, refresh, setPacks } = usePacks();
+  const { packs, error: listError, refresh } = usePacks();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [flash, setFlash] = useState<Partial<Record<PackId, string>>>({});
   const [busy, setBusy] = useState(false);
@@ -103,7 +103,7 @@ export function AiModelsPrefs() {
     if (action === "download") setDialog({ kind: "consent", id });
     else if (action === "remove") setDialog({ kind: "remove", id });
     else if (action === "cancel") void commands.packCancel(id).catch((e) => setError(String(e)));
-    else if (action === "resume" || action === "repair") void guard(async () => { setPacks((l) => l && l.map((p) => (p.id === id ? { ...p, state: "downloading", error: null } : p))); await commands.packDownload(id, false); });
+    else if (action === "resume" || action === "repair") void guard(async () => { await commands.packDownload(id, false); });
     else if (action === "removePartial") void guard(async () => { await commands.packRemove(id, true); });
     else if (action === "check") void guard(async () => {
       const r = await commands.packVerify(id);

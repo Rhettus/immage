@@ -137,7 +137,8 @@ the engine's `faces_infer` ([faces.c](../../../engine/faces.c)) and `subject_mas
 the faces code ([faces_models.rs](../../src-tauri/src/faces_models.rs), [faces_detect.rs](../../src-tauri/src/faces_detect.rs),
 [faces_service.rs](../../src-tauri/src/faces_service.rs), [faces_store.rs](../../src-tauri/src/faces_store.rs),
 [faces_eyes.rs](../../src-tauri/src/faces_eyes.rs), [faces_cluster.rs](../../src-tauri/src/faces_cluster.rs),
-[faces_cmds.rs](../../src-tauri/src/faces_cmds.rs), [faces_culling.rs](../../src-tauri/src/faces_culling.rs)),
+[faces_cmds.rs](../../src-tauri/src/faces_cmds.rs), [faces_culling.rs](../../src-tauri/src/faces_culling.rs)).
+[people.rs](../../src-tauri/src/people.rs) lazily opens the dormant People store and service. Auto Cull also relies
 on [analysis_image.rs](../../src-tauri/src/analysis_image.rs) (a photo's small decoded picture; it reads RAW headers with
 `catalog_meta*.rs`) and on the model pack system ([packs.rs](../../src-tauri/src/packs.rs), [pack_cmds.rs](../../src-tauri/src/pack_cmds.rs),
 [analysis_settings.rs](../../src-tauri/src/analysis_settings.rs)). Page: Preferences > General > AI models is

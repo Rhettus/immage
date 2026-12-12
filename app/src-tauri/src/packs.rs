@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize, specta::Type)]
@@ -201,6 +201,9 @@ struct Run {
     downloading: bool,
     phase: Option<PackPhase>,
     checking: bool,
+    publishing: bool,
+    removing: bool,
+    preparing: bool,
     /// In-process: the package passed a full check since it was last changed.
     verified: bool,
     error: Option<PackError>,
@@ -212,6 +215,7 @@ pub struct PackStore {
     spec: &'static PackSpec,
     root: PathBuf,
     run: Mutex<Run>,
+    checks_done: Condvar,
     cancelled: AtomicBool,
     done: AtomicU64,
     total: AtomicU64,
@@ -372,6 +376,7 @@ impl PackStore {
             spec,
             root,
             run: Mutex::new(Run::default()),
+            checks_done: Condvar::new(),
             cancelled: AtomicBool::new(false),
             done: AtomicU64::new(0),
             total: AtomicU64::new(0),
@@ -396,9 +401,37 @@ impl PackStore {
     }
     pub fn cancel(&self) {
         // taken so a cancel is ordered against publication (see run_install)
-        let _run = self.run.lock().unwrap();
-        self.cancelled.store(true, Ordering::Release);
+        let run = self.run.lock().unwrap();
+        if run.downloading && !run.publishing {
+            self.cancelled.store(true, Ordering::Release);
+        }
     }
+
+    fn begin_publication(&self) -> Result<(), PackError> {
+        let mut run = self.run.lock().unwrap();
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err(PackError::cancelled());
+        }
+        // The rename is committed from this transition onward. Cancel never waits for it.
+        run.publishing = true;
+        Ok(())
+    }
+
+    pub fn with_preparation<T>(&self, prepare: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        {
+            let run = self.run.lock().unwrap();
+            let mut run = self.checks_done.wait_while(run, |run| run.checking || run.preparing).unwrap();
+            if run.downloading || run.removing {
+                return Err("The model files are busy".into());
+            }
+            run.preparing = true;
+        }
+        let result = prepare();
+        self.run.lock().unwrap().preparing = false;
+        self.checks_done.notify_all();
+        result
+    }
+
     pub fn set_events(&self, events: Events) {
         *self.events.lock().unwrap() = Some(events);
     }
@@ -426,6 +459,7 @@ impl PackStore {
         }
         crate::cache::free_space(probe).unwrap_or(u64::MAX)
     }
+    #[cfg(test)]
     pub fn is_downloading(&self) -> bool {
         self.run.lock().unwrap().downloading
     }
@@ -587,7 +621,12 @@ impl PackStore {
         if run.checking {
             return Err("The model files are being checked".into());
         }
+        if run.removing || run.preparing {
+            return Err("The model files are busy".into());
+        }
         self.cancelled.store(false, Ordering::Release);
+        self.done.store(0, Ordering::Release);
+        run.started_done = 0;
         run.downloading = true;
         run.verified = false;
         run.error = None;
@@ -599,6 +638,7 @@ impl PackStore {
     fn finish(&self, result: &Result<(), PackError>) {
         let mut run = self.run.lock().unwrap();
         run.downloading = false;
+        run.publishing = false;
         run.phase = None;
         run.verified = result.is_ok();
         run.error = match result {
@@ -645,7 +685,10 @@ impl PackStore {
         assets: &[PackFile],
         mut fetch: impl FnMut(&PackFile, &Path) -> Result<(), PackError>,
     ) -> Result<(), PackError> {
-        self.run_install(assets, &mut fetch, false)
+        self.begin()?;
+        let result = self.run_install(assets, &mut fetch, false);
+        self.finish(&result);
+        result
     }
 
     fn run_install(
@@ -657,6 +700,7 @@ impl PackStore {
         let spec = self.spec;
         let final_dir = self.final_dir();
         if verify_package(&final_dir, assets).is_ok() {
+            self.begin_publication()?;
             (spec.hooks.prepare)(&final_dir)?;
             self.write_marker();
             return Ok(());
@@ -772,12 +816,8 @@ impl PackStore {
         if validate {
             (spec.hooks.validate)(staging)?;
         }
-        // Serialize cancellation with publication; a cancelled package cannot appear later.
-        let _publication = self.run.lock().unwrap();
-        if self.cancelled.load(Ordering::Acquire) {
-            return Err(PackError::cancelled());
-        }
         (spec.hooks.prepare)(staging)?;
+        self.begin_publication()?;
         let mut aside = None;
         if final_dir.exists() {
             // Never merge mixed revisions: the damaged folder moves aside, and goes once the new one is in place.
@@ -794,7 +834,6 @@ impl PackStore {
         if let Some(to) = aside {
             let _ = std::fs::remove_dir_all(to);
         }
-        drop(_publication);
         self.write_marker();
         Ok(())
     }
@@ -969,6 +1008,10 @@ impl PackStore {
     /// Hashes every installed file. Records the time on success; on a failure the
     /// pack is Needs repair (nothing is deleted, and nothing downloads).
     pub fn check_files(&self) -> Result<PackCheck, String> {
+        self.check_files_if(false)?.ok_or_else(|| "The model files are not ready".into())
+    }
+
+    fn check_files_if(&self, background: bool) -> Result<Option<PackCheck>, String> {
         {
             let mut run = self.run.lock().unwrap();
             if run.downloading {
@@ -977,7 +1020,18 @@ impl PackStore {
             if run.checking {
                 return Err("The model files are already being checked".into());
             }
+            if run.removing || run.preparing {
+                return Err("The model files are busy".into());
+            }
+            if background && run.error.is_some() {
+                return Ok(None);
+            }
             run.checking = true;
+        }
+        if background && !self.needs_check() {
+            self.run.lock().unwrap().checking = false;
+            self.checks_done.notify_all();
+            return Ok(None);
         }
         self.emit_state();
         let dir = self.final_dir();
@@ -993,6 +1047,11 @@ impl PackStore {
                 }
             }
         }
+        if failed.is_empty() {
+            self.write_marker();
+        } else {
+            let _ = std::fs::remove_file(self.marker());
+        }
         {
             let mut run = self.run.lock().unwrap();
             run.checking = false;
@@ -1007,13 +1066,14 @@ impl PackStore {
                 ));
             }
         }
-        if failed.is_empty() {
-            self.write_marker();
-        } else {
-            let _ = std::fs::remove_file(self.marker());
-        }
+        self.checks_done.notify_all();
         self.emit_state();
-        Ok(PackCheck { files: self.spec.files.len() as u32, files_ok: ok, failed })
+        Ok(Some(PackCheck { files: self.spec.files.len() as u32, files_ok: ok, failed }))
+    }
+
+    fn needs_check(&self) -> bool {
+        let dir = self.final_dir();
+        dir.is_dir() && self.files_present(&dir) as usize == self.spec.files.len() && self.verified_at().is_none()
     }
 
     /// An install with no record of a check (made before checks were recorded)
@@ -1021,37 +1081,56 @@ impl PackStore {
     pub fn ensure_checked(self: &Arc<Self>) {
         let wanted = {
             let run = self.run.lock().unwrap();
-            !run.downloading && !run.checking && run.error.is_none()
+            !run.downloading && !run.checking && !run.removing && !run.preparing && run.error.is_none()
         };
-        if wanted
-            && self.final_dir().is_dir()
-            && self.files_present(&self.final_dir()) as usize == self.spec.files.len()
-            && self.verified_at().is_none()
-        {
+        if wanted && self.needs_check() {
             let store = Arc::clone(self);
             std::thread::spawn(move || {
-                let _ = store.check_files();
+                let _ = store.check_files_if(true);
             });
         }
     }
 
     /// Deletes the installed package and the kept partial files, or only the
     /// partial files. Refused while a download or a check runs.
+    #[cfg(test)]
     pub fn remove(&self, partial_only: bool) -> Result<(), String> {
-        let mut run = self.run.lock().unwrap();
-        if run.downloading || run.checking {
-            return Err("Cancel the download before removing the model".into());
-        }
-        if !partial_only {
-            let dir = self.final_dir();
-            if dir.exists() {
-                std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+        self.remove_with(partial_only, || Ok(()))
+    }
+
+    pub fn remove_with(&self, partial_only: bool, before: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        {
+            let mut run = self.run.lock().unwrap();
+            if run.downloading {
+                return Err("Cancel the download before removing the model".into());
             }
-            let _ = std::fs::remove_file(self.marker());
-            run.verified = false;
+            if run.checking || run.removing || run.preparing {
+                return Err("The model files are busy".into());
+            }
+            run.removing = true;
         }
-        run.error = None;
-        drop(run);
+        let result = before().and_then(|()| self.remove_files(partial_only));
+        {
+            let mut run = self.run.lock().unwrap();
+            run.removing = false;
+            if result.is_ok() {
+                if !partial_only {
+                    run.verified = false;
+                }
+                run.error = None;
+            }
+        }
+        self.emit_state();
+        result
+    }
+
+    fn remove_files(&self, partial_only: bool) -> Result<(), String> {
+        if !partial_only {
+            match std::fs::remove_dir_all(self.final_dir()) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+                _ => {}
+            }
+        }
         let _ = std::fs::remove_dir_all(self.partial_dir());
         if let Ok(read) = std::fs::read_dir(&self.root) {
             for e in read.flatten() {
@@ -1061,7 +1140,6 @@ impl PackStore {
                 }
             }
         }
-        self.emit_state();
         Ok(())
     }
 

@@ -50,7 +50,7 @@ export const commands = {
 	 *  pack is installed and its files are whole (the page also disables the switch).
 	 */
 	analysisSet: (setting: AnalysisSettings) => __TAURI_INVOKE<AnalysisSettings[]>("analysis_set", { setting }),
-	/**  Memory only, like `search_analysis_status`: a 2 s poll feeds the summary strip. */
+	/**  A poll feeds the summary strip. The dormant People fallback checks the installed directory on a worker. */
 	analysisStatus: () => __TAURI_INVOKE<AnalysisStatusAll>("analysis_status"),
 	/**  The same pause as `search_pause` and the Find icon. */
 	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),

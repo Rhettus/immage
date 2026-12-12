@@ -313,6 +313,40 @@ fn a_second_install_or_a_check_while_one_runs_is_refused() {
 }
 
 #[test]
+fn cancel_is_ordered_against_publication_without_holding_the_run_lock() {
+    let server = Server::new();
+    let rig = Rig::new(&server);
+    rig.store.begin().unwrap();
+    rig.store.cancel();
+    let cancelled = rig.store.begin_publication().unwrap_err();
+    assert_eq!(cancelled.kind, PackErrorKind::Cancelled);
+    rig.store.finish(&Err(cancelled));
+
+    rig.store.begin().unwrap();
+    rig.store.begin_publication().unwrap();
+    assert!(rig.store.run.try_lock().is_ok());
+    rig.store.cancel();
+    assert!(!rig.store.cancelled.load(std::sync::atomic::Ordering::Acquire));
+    assert!(rig.store.remove(false).is_err());
+    rig.store.finish(&Ok(()));
+}
+
+#[test]
+fn partial_removal_reserves_the_pack_through_completion() {
+    let server = Server::new();
+    let rig = Rig::new(&server);
+    let result = rig.store.remove_with(true, || {
+        assert!(rig.store.run.try_lock().is_ok());
+        assert!(rig.store.begin().is_err());
+        assert!(rig.store.check_files().is_err());
+        Err("cleanup failed".into())
+    });
+    assert_eq!(result.unwrap_err(), "cleanup failed");
+    rig.store.begin().unwrap();
+    rig.store.finish(&Ok(()));
+}
+
+#[test]
 fn remove_deletes_the_pack_or_only_the_partial_files() {
     let mut server = Server::new();
     let rig = Rig::new(&server);

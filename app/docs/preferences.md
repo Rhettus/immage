@@ -211,7 +211,9 @@ the space they take (**Show folder** opens it).
   photo. A download opens a dialog naming what is fetched, from where, its size
   and license; the files are checked against known checksums. A pack can be
   **Cancel**led and **Resume**d, **Check files**d, **Repair**ed (only the failing
-  files download again) or **Remove**d. Removing the model keeps your existing
+  files download again) or **Remove**d. Cancel stops a download while it is
+  still preparing the files. If installation has already started, let it finish
+  and then use **Remove**. Removing the model keeps your existing
   cull results. In the Faces download and removal dialogs, Tab stays in the
   dialog and Escape closes it. Auto Cull uses the model for **Subject focus**
   on faces and as the first step of **Closed eyes**.
