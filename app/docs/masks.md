@@ -1,11 +1,7 @@
 # Masks
 
 Masks let you adjust one part of the photo: brighten a face, darken the
-sky, warm the foreground. Each mask has its own set of sliders. Command+click
-(macOS) or Ctrl+click (Windows/Linux) on any slider row in the Masks panel whose
-darktable module is active on the mask switches to Advanced mode and opens,
-scrolls to, and highlights that mask module card (hovering shows a tooltip
-hint).
+sky, warm the foreground. Each mask has its own set of sliders.
 
 **If you've used another editor:** this is the usual masking panel. It
 has the usual tools (AI Subject, Sky, Background, People, Select Object, brush,

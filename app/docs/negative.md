@@ -10,44 +10,35 @@ values, see [Converting a color negative roll](#converting-a-color-negative-roll
 
 When scanning film with a tethered [digital camera](tethering.md),
 turn on **Film scanning** in the **Session** card to keep capture review open
-until you choose an action and keep your work inside the **Film scan** card in
-the **Tethering** panel. Without a named session, capture review's primary
-action is **Open in Negative**, which stops live view and opens the captured RAW
-in the **Film scan** card. In a named session with no reference frame set yet,
-the primary action is **Set as reference** instead. Once you set a reference
-frame on the session, every new tethered shot arrives already converted and
-cropped, and capture review offers **Next frame** as its primary action
-alongside **Open in Negative** and **Open in editor**. The Negative panel on
-the right rail is unchanged and still handles negatives outside a tethered
+and make **Open in Negative** its primary action. Take a photo and choose that
+action in capture review. Immage stops live view and opens the captured RAW in
+the **Film scan** card inside the **Tethering** panel. The card has the same
+steps as the Negative panel, so follow them below, including picking an
+unexposed film border to start conversion. You stay in **Tethering** for the
+whole scan. Advance the film manually and take the next photo from the
+**Tethering** panel when you are ready for the next frame. The Negative panel
+on the right rail is unchanged and still handles negatives outside a tethered
 session.
 
 ### Reuse a reference conversion across a roll
 
-Use one converted frame to set the crop and color for later tethered shots.
+Use one converted frame to set the conversion for later tethered shots.
 
-1. Start or resume a named tethered session and turn on **Film scanning**.
-   Keep camera exposure, white balance and light consistent across the roll.
-2. Capture a frame with unexposed film border. In capture review, select
-   **Set as reference** to open it in **Film scan**.
-3. Pick the **Film Border** and **Photo Area**, crop to the picture in
-   **Crop & Straighten**, then adjust profiles, Film Base, Color, Tone, Adjust
-   and Fine Color as needed.
-4. Select **Use as reference**. The button stays disabled until the border,
-   photo area and a crop smaller than the full frame are set; the card lists
-   what is missing.
-5. Advance the film and capture the next frame. Immage applies the reference
-   settings to new USB or Wi-Fi shots and saves an editable conversion on each
-   RAW.
+1. Start or resume a named tethered session. Take a reference RAW with an
+   unexposed film border and open it in the **Film scan** card from capture
+   review.
+2. Pick the border, then adjust the profiles, film type, Film Base, Color,
+   Tone, Adjust and Fine Color steps.
+3. Select **Save roll calibration** in the **Film scan** card. Immage saves
+   the reference photo's Negative conversion settings with the session.
+4. Take the next photo from the **Tethering** panel. Immage applies the saved
+   settings to subsequent Wi-Fi shots in the session. A crop guide in live view
+   is saved as an editable crop on the full RAW.
 
-When a live-view crop guide is set, new shots use that crop. Clear the guide to
-use the reference frame's crop. The **Session** card shows the reference, with
-**Open reference** to reopen and adjust it, and **Clear reference** (which asks
-you to confirm) to stop automatic conversion. Clearing it does not change
-shots already converted. Replacing the reference also leaves earlier shots as
-you edited them. Use **Apply roll calibration** to apply the current reference
-to an earlier shot. Older
-saved calibrations still work on demand but do not automatically convert new
-shots. For rolls already scanned as files, see
+Each frame keeps its own editable conversion. Keep camera exposure, white
+balance and light consistent across the roll. If the setup or look changes,
+adjust a converted frame and select **Save roll calibration** again. Earlier
+conversions stay as edited. For rolls already scanned as ordinary files, see
 [Converting a color negative roll](#converting-a-color-negative-roll).
 
 ## Before you start

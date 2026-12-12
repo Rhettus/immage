@@ -185,10 +185,8 @@ for **B&W Mix**.
 - **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**: -100 to
   +100. On raw photos with a tone mapper, Whites moves the top of the tone
   mapper's curve (and under AgX also brightens or darkens the brightest tones
-  ahead of it). Blacks uses **exposure** by default to move the black point
-  consistently across Exposure settings. You can choose AgX (or sigmoid)
-  for Blacks in Preferences › Modules. On JPEGs, PNGs, 8/16-bit TIFFs and other photos without a tone
-  mapper, Basic remaps these controls to the same non-tone-mapper modules used
+  ahead of it). Blacks moves the black point consistently across Exposure settings.
+  For JPEGs, PNGs, 8/16-bit TIFFs and other photos without a tone mapper, Basic remaps these controls to the same non-tone-mapper modules used
   by masks: Contrast and Saturation use **color balance rgb** (with contrast
   equalizer and saturation curve still available), Whites uses **color balance
   rgb** highlights brilliance, and Blacks uses **exposure**. No Simple slider
@@ -402,10 +400,8 @@ source photo's edits.
 AI Denoise needs a RAW in a local folder. It works with photos in mapped
 Immich libraries, but not downloaded Immich photos without a folder. Map the
 library or download the photo first. The DNG retains raw identification,
-color calibration, sensor layout and camera orientation. Its data is stored
-without loss; X-Trans and other non-Bayer DNGs contain a demosaiced image and
-are larger than the source RAW. Run Denoise again to replace an older result
-that cannot open.
+color calibration, sensor layout and camera orientation. Run Denoise again
+to replace an older result that cannot open.
 
 **Profiled Denoise** (darktable's profiled denoise)
 
@@ -446,11 +442,8 @@ uses the same module.
   a lensfun database installed on the system is used instead (update it with
   `lensfun-update-data`). A camera or lens still missing from the database
   gets no correction.
-- **Correction method**: always shown, so you can see which correction is
-  in use. For a photo whose file carries no correction data of its own it
-  reads **Lensfun database**, including when Preferences asks for Embedded
-  metadata and the photo falls back to the database. For a photo whose file
-  carries its own correction data: when the lensfun database has a profile for the camera and
+- **Correction method**: shown only for a photo whose file carries its own
+  correction data. When the lensfun database has a profile for the camera and
   lens, a photo you have not corrected yet starts on **Lensfun database**, and
   enabling Lens Corrections uses it; darktable alone would use **Embedded
   metadata**. Choose **Embedded metadata** to use the file's correction
@@ -462,9 +455,7 @@ uses the same module.
   picking a lens switches the method to Lensfun. Reset returns to the
   preferred method.
 - **Lens**: **Auto** uses the lens matched from the photo's EXIF, shown
-  beside it. When the database knows that lens only for other mounts or
-  cameras, Auto says **no profile for this camera** and no profile
-  correction is applied. Open the drop-down to pick another from the lensfun lenses that
+  beside it. Open the drop-down to pick another from the lensfun lenses that
   fit the camera (all of them when the camera is not in the database). Type in
   the search box at its top to filter; every word you type must appear in
   the lens's maker or name, in any order, so `12-32` finds the Panasonic
@@ -489,10 +480,6 @@ is turned on.
   finds hot pixels in darker areas.
 
 ## Transform
-
-Transform controls are now in the [Crop panel](crop.md), alongside crop,
-rotation and flip. Lens Corrections remains in Adjustments. Open Crop to use
-**Upright**, the manual perspective controls and **Rotate**.
 
 **Upright** corrects the photo from its own straight lines, using
 darktable's line detection and fit from its rotate and perspective module:
@@ -519,19 +506,14 @@ photo region; a photo without enough straight lines may still need Guided.
 - **Vertical** and **Horizontal**: correct converging lines.
 - **Rotate**: -45° to +45°.
 - **Aspect**: stretches the photo wider or taller, 0.5× to 2×.
-- **Constrain crop**: on by default, automatically trims empty edges pulled in
-  by rotation or perspective correction. Turn it off to see the complete
-  transformed image with black borders and crop it manually.
 
 A grid shows over the photo while a Transform slider moves or Guided is
-on, and the crop guide hides while straightening or dragging a slider. Reset in
-the Crop panel restores the camera orientation and clears these corrections and
-guides along with the crop.
+on. The edges the correction pulls in are cropped automatically.
 
-**Straighten**: press its button in Crop, then drag along a line that should
-be level or upright. A signed angle beside the line shows the rotation you will apply
-when you release. Holding ⇧ and dragging on the photo does the same without the button.
-See [Crop](crop.md) for the complete crop workflow.
+**Straighten**, the panel's first section: press its button, then drag
+along a line that should be level or upright, and Rotate is set to match.
+Holding ⇧ and dragging on the photo does the same without the button.
+The crop tool has it too; see [Crop](crop.md).
 
 ## Effects
 

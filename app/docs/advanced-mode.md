@@ -5,10 +5,7 @@ the **Advanced mode** button (stacked cards) at the top of any right-hand rail p
 expand/collapse all; it is highlighted while Advanced is on, and clicking it
 again goes back to **Simple**. [Preferences](preferences.md#general) > General
 > **Editing mode** sets the same choice. Switching does not change the photo or
-its edits. To inspect a control in Advanced, Command-click (macOS) or
-Ctrl-click (Windows/Linux) its active slider row in Adjustments or Masks.
-Immage opens and highlights the matching module card. Hover over a slider to
-see whether it links to a module.
+its edits.
 
 Edits made in Advanced that Simple's sliders cannot show, such as a second
 instance of a module or a module Simple has no sliders for, keep rendering in
@@ -475,8 +472,8 @@ The Lens Corrections group has these darktable modules:
   vignette correction** works under every method. With the Lensfun method the
   card has Simple's **Lens** picker (Auto, the lens matched from the file, or
   a search of Lensfun's lenses), which sets that instance's lens. Simple's
-  Lens Corrections uses the first instance, shows its **Correction method**,
-  and its Remove Chromatic
+  Lens Corrections uses the first instance, shows its **Correction method**
+  when the photo has embedded correction data, and its Remove Chromatic
   Aberration sets **Corrections**; the card has no camera, focal length,
   aperture or distance menus. darktable offers embedded metadata only for a
   photo that has it. The card shows darktable's own method until Simple's Lens
