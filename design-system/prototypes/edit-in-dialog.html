@@ -229,6 +229,13 @@
   "use strict";
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return [].slice.call((el || document).querySelectorAll(s)); };
+  /* build elements instead of HTML strings, so text from controls is never parsed as markup */
+  function mk(tag, attrs) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] !== null && attrs[k] !== undefined && attrs[k] !== false) e.setAttribute(k, attrs[k] === true ? "" : String(attrs[k])); });
+    for (var i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c === null || c === undefined || c === false) continue; e.appendChild(typeof c === "object" ? c : document.createTextNode(String(c))); }
+    return e;
+  }
   /* theme picker: same behaviour and storage key as js/components.js, without its demo handlers */
   (function () {
     var root = document.documentElement, list = window.IMMAGE_THEMES || [];
@@ -395,15 +402,18 @@
   /* ---------- filmstrip ---------- */
   function renderStrip() {
     var fs = files();
-    $("#strip").innerHTML = fs.map(function (f, i) {
-      var b = '<span class="pt-badge">' + (f.raw ? "ARW" : "TIF") + "</span>";
-      if (f.shared === "unknown") b += '<span class="pt-badge warn">versions ?</span>';
-      else if (f.shared !== "0") b += '<span class="pt-badge warn">+' + f.shared + " version" + (f.shared === "1" ? "" : "s") + "</span>";
-      if (f.vcopy) b += '<span class="pt-badge">virtual copy</span>';
-      if (f.folderRO) b += '<span class="pt-badge warn">read-only volume</span>';
-      else if (f.fileRO) b += '<span class="pt-badge warn">read-only file</span>';
-      return '<button type="button" class="pt-thumb" role="option" aria-selected="true" tabindex="' + (i ? -1 : 0) + '" aria-label="' + f.name + ", " + f.volume + '"><span class="pt-badges">' + b + '</span><span class="pt-name">' + f.name + " · " + f.volume + "</span></button>";
-    }).join("") + '<button type="button" class="pt-thumb" role="option" aria-selected="false" tabindex="-1" aria-label="DSC04830.ARW, not selected" style="opacity:.55"><span class="pt-badges"><span class="pt-badge">ARW</span></span><span class="pt-name">DSC04830.ARW</span></button>';
+    var badge = function (text, warn) { return mk("span", { "class": warn ? "pt-badge warn" : "pt-badge" }, text); };
+    var thumbs = fs.map(function (f, i) {
+      var b = [badge(f.raw ? "ARW" : "TIF")];
+      if (f.shared === "unknown") b.push(badge("versions ?", true));
+      else if (f.shared !== "0") b.push(badge("+" + f.shared + " version" + (f.shared === "1" ? "" : "s"), true));
+      if (f.vcopy) b.push(badge("virtual copy"));
+      if (f.folderRO) b.push(badge("read-only volume", true));
+      else if (f.fileRO) b.push(badge("read-only file", true));
+      return mk("button", { type: "button", "class": "pt-thumb", role: "option", "aria-selected": "true", tabindex: i ? -1 : 0, "aria-label": f.name + ", " + f.volume }, mk("span", { "class": "pt-badges" }, b[0], b[1], b[2], b[3]), mk("span", { "class": "pt-name" }, f.name + " · " + f.volume));
+    });
+    thumbs.push(mk("button", { type: "button", "class": "pt-thumb", role: "option", "aria-selected": "false", tabindex: -1, "aria-label": "DSC04830.ARW, not selected", style: "opacity:.55" }, mk("span", { "class": "pt-badges" }, badge("ARW")), mk("span", { "class": "pt-name" }, "DSC04830.ARW")));
+    $("#strip").replaceChildren.apply($("#strip"), thumbs);
     $("#viewerCap").textContent = fs[0].name + (fs.length > 1 ? "  ·  " + fs.length + " selected" : "");
   }
   $("#strip").addEventListener("keydown", function (e) {
@@ -482,34 +492,39 @@
   }
   function banners(fs, list, app) {
     var out = [], n = fs.length, okCount = list.filter(function (m) { return m.ok; }).length;
-    if (D.notice) out.push('<div class="warn-banner" id="ei-notice" role="alert">' + D.notice + "</div>");
+    var banner = function (cls, id, parts) {
+      var d = mk("div", { "class": cls, id: id, role: id === "ei-notice" ? "alert" : null });
+      parts.forEach(function (c) { d.appendChild(typeof c === "object" ? c : document.createTextNode(String(c))); });
+      return d;
+    };
+    if (D.notice) out.push(banner("warn-banner", "ei-notice", [mk("b", null, "Changed since you opened this."), D.notice]));
     var roFiles = fs.filter(function (f) { return f.folderRO; });
     if (!okCount) {
-      if (roFiles.length === n) out.push('<div class="warn-banner block" id="ei-none"><b>Nothing can run on this read-only volume.</b> ' + fs[0].volume + " is mounted read-only, so Immage can’t save anything beside " + (n === 1 ? "this photo" : "these photos") + " or change " + (n === 1 ? "the original" : "the originals") + ". Mount it with write access, or copy the photos to a local folder and open them from there. Cancel closes this.</div>");
-      else if (roFiles.length) out.push('<div class="warn-banner block" id="ei-none"><b>No option can run for this selection.</b> ' + names(roFiles) + " " + (roFiles.length === 1 ? "is" : "are") + " on " + roFiles[0].volume + ", a read-only volume. Deselect " + (roFiles.length === 1 ? "it" : "them") + " to continue with the other " + (n - roFiles.length) + ".</div>");
-      else out.push('<div class="warn-banner block" id="ei-none"><b>No option can run for this selection.</b> Each option says why below. Change the selection, or Cancel.</div>');
-      return out.join("");
+      if (roFiles.length === n) out.push(banner("warn-banner block", "ei-none", [mk("b", null, "Nothing can run on this read-only volume."), " " + fs[0].volume + " is mounted read-only, so Immage can’t save anything beside " + (n === 1 ? "this photo" : "these photos") + " or change " + (n === 1 ? "the original" : "the originals") + ". Mount it with write access, or copy the photos to a local folder and open them from there. Cancel closes this."]));
+      else if (roFiles.length) out.push(banner("warn-banner block", "ei-none", [mk("b", null, "No option can run for this selection."), " " + names(roFiles) + " " + (roFiles.length === 1 ? "is" : "are") + " on " + roFiles[0].volume + ", a read-only volume. Deselect " + (roFiles.length === 1 ? "it" : "them") + " to continue with the other " + (n - roFiles.length) + "."]));
+      else out.push(banner("warn-banner block", "ei-none", [mk("b", null, "No option can run for this selection."), " Each option says why below. Change the selection, or Cancel."]));
+      return out;
     }
     if (roFiles.length && roFiles.length < n && list.some(function (m) { return !m.ok && /read-only folder|read-only \(/.test(m.reason); }))
-      out.push('<div class="warn-banner" id="ei-mixed">' + names(roFiles) + " " + (roFiles.length === 1 ? "is" : "are") + " on " + roFiles[0].volume + ", a read-only volume, so options that save beside every photo are off. Deselect " + (roFiles.length === 1 ? "it" : "them") + " to use them.</div>");
+      out.push(banner("warn-banner", "ei-mixed", [names(roFiles) + " " + (roFiles.length === 1 ? "is" : "are") + " on " + roFiles[0].volume + ", a read-only volume, so options that save beside every photo are off. Deselect " + (roFiles.length === 1 ? "it" : "them") + " to use them."]));
     var hasOriginal = list.some(function (m) { return m.id === "original" && (m.rules || []).indexOf("shared") >= 0; });
     var sh = fs.filter(function (f) { return f.shared !== "0"; });
     if (hasOriginal && sh.length) {
       var f = sh[0];
-      out.push('<div class="warn-banner info" id="ei-shared">' + (f.shared === "unknown"
+      out.push(banner("warn-banner info", "ei-shared", [f.shared === "unknown"
         ? "Immage couldn’t check whether other versions use " + f.name + ", so Edit Original is off. A copy is always safe."
-        : f.name + " is shared by " + (f.shared === "1" ? "1 other version" : f.shared + " other versions") + " (virtual copies). Edit Original is off so their edits stay independent. A copy keeps them safe.") + "</div>");
+        : f.name + " is shared by " + (f.shared === "1" ? "1 other version" : f.shared + " other versions") + " (virtual copies). Edit Original is off so their edits stay independent. A copy keeps them safe."]));
     }
     var psbMode = list.filter(function (m) { return m.psb && m.ok; })[0];
     if (psbMode && app.id === "photocraft") {
       var layered = psbMode.id === "layers";
-      out.push('<div class="warn-banner" id="ei-psb"><b>' + (layered ? "This layered stack exceeds" : "This rendered copy exceeds") + " the 2 GiB classic TIFF limit (~2.6 GiB estimated),</b> so Immage will hand it to PhotoCraft as a <b>.psb</b> file instead of .tif. Immage can’t display .psb files yet, so the result won’t appear here. To bring the finished image back into Immage, save a flattened 16-bit TIFF from PhotoCraft beside the source"
-        + (layered ? " (e.g. " + fs[0].stem + "-flattened.tif)" : "") + ". You can still launch PhotoCraft.</div>");
+      out.push(banner("warn-banner", "ei-psb", [mk("b", null, (layered ? "This layered stack exceeds" : "This rendered copy exceeds") + " the 2 GiB classic TIFF limit (~2.6 GiB estimated),"), " so Immage will hand it to PhotoCraft as a ", mk("b", null, ".psb"), " file instead of .tif. Immage can’t display .psb files yet, so the result won’t appear here. To bring the finished image back into Immage, save a flattened 16-bit TIFF from PhotoCraft beside the source"
+        + (layered ? " (e.g. " + fs[0].stem + "-flattened.tif)" : "") + ". You can still launch PhotoCraft."]));
     }
     var roOnly = fs.filter(function (f) { return f.fileRO && !f.folderRO; });
     if (hasOriginal && roOnly.length && list.some(function (m) { return m.id !== "original" && m.ok; }))
-      out.push('<div class="warn-banner info" id="ei-ro">' + names(roOnly) + " " + (roOnly.length === 1 ? "is" : "are") + " read-only, so " + (roOnly.length === 1 ? "it" : "they") + " can’t be edited in place. " + (roOnly.length === 1 ? "Its" : "Their") + " folder is writable, so copies work.</div>");
-    return out.join("");
+      out.push(banner("warn-banner info", "ei-ro", [names(roOnly) + " " + (roOnly.length === 1 ? "is" : "are") + " read-only, so " + (roOnly.length === 1 ? "it" : "they") + " can’t be edited in place. " + (roOnly.length === 1 ? "Its" : "Their") + " folder is writable, so copies work."]));
+    return out;
   }
   function renderDialog() {
     var app = appOf(D.app), fs = files(), list = evaluate(D.app, fs);
@@ -523,7 +538,7 @@
     $("#ei-lead").innerHTML = fs.length === 1 ? "How do you want to open <b><bdi>" + fs[0].name + "</bdi></b>?"
       : stack ? "How should " + app.label + " get these " + fs.length + " frames?" : "How do you want to send these " + fs.length + " photos?";
     $("#ei-meta").innerHTML = chips(fs, app);
-    $("#ei-banners").innerHTML = banners(fs, list, app);
+    $("#ei-banners").replaceChildren.apply($("#ei-banners"), banners(fs, list, app));
     $("#ei-group").innerHTML = list.map(function (m) {
       var on = m.id === D.checked;
       return '<div class="radio-card" role="radio" id="opt-' + m.id + '" data-value="' + m.id + '" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '"' + (m.ok ? "" : ' aria-disabled="true"') + ' aria-labelledby="lab-' + m.id + '" aria-describedby="desc-' + m.id + (m.ok ? "" : " why-" + m.id) + '">'
@@ -578,7 +593,7 @@
       var still = evaluate(D.app, files()).filter(function (m) { return m.id === before; })[0];
       if (!still.ok) {
         var f = files()[files().length > 1 ? 1 : 0];
-        D.notice = "<b>Changed since you opened this.</b> " + f.name + " now shares its file with another version, so " + still.label + " is no longer available. Nothing was started. Choose another option.";
+        D.notice = " " + f.name + " now shares its file with another version, so " + still.label + " is no longer available. Nothing was started. Choose another option.";
         D.checked = null; S.pre = null; renderDialog();
         var c = $('#ei-group [aria-checked="true"]'); (c || $("#cancel")).focus();
         return;
