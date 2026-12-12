@@ -4,13 +4,62 @@
 // The last cull settings used: the starting values of the Auto
 // Cull dialog, and the options of Apply. The parsing is cullModel.ts's.
 import { settings } from "./settings";
-import { parseDefaults, type CullDefaults } from "./cullModel";
+import { GENRE_DEFAULTS, genreOf, parseDefaults, type CullDefaults, type CullGenre } from "./cullModel";
 
 export const CULL_DEFAULTS_KEY = "immage.autoCullSettings";
+export const CULL_GENRE_DEFAULTS_KEY = "immage.autoCullByGenre";
+
+type GenreMap = Partial<Record<CullGenre, unknown>>;
+
+function readGenreMap(): GenreMap {
+  try {
+    const raw = JSON.parse(settings.get(CULL_GENRE_DEFAULTS_KEY) ?? "null");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as GenreMap : {};
+  } catch {
+    return {};
+  }
+}
 
 export function loadCullDefaults(): CullDefaults {
   try { return parseDefaults(settings.get(CULL_DEFAULTS_KEY)); } catch { return parseDefaults(null); }
 }
 export function storeCullDefaults(v: CullDefaults) {
   try { settings.set(CULL_DEFAULTS_KEY, JSON.stringify(v)); } catch { /* not kept */ }
+}
+
+/** Load saved tweaks for a genre, falling back to GENRE_DEFAULTS[genre]. */
+export function loadGenreDefaults(genre: CullGenre): CullDefaults {
+  const base = GENRE_DEFAULTS[genre];
+  const current = loadCullDefaults();
+  if (genreOf(current) === genre) return current;
+  const entry = readGenreMap()[genre];
+  if (!entry || typeof entry !== "object") return base;
+  return { ...parseDefaults(JSON.stringify(entry), base), shootType: genre };
+}
+
+// Setup and Apply share the last-used record. Preserve the choices Apply may
+// have saved since the Culling panel was opened.
+function storeActiveSetup(v: CullDefaults) {
+  const { highlightRating, highlightLabel } = loadCullDefaults();
+  storeCullDefaults({ ...v, highlightRating, highlightLabel });
+}
+
+export function storeCullSetup(v: CullDefaults) {
+  storeActiveSetup(v);
+  try {
+    const genre = genreOf(v);
+    const map = readGenreMap();
+    const { highlightRating, highlightLabel, ...setup } = v;
+    map[genre] = setup;
+    settings.set(CULL_GENRE_DEFAULTS_KEY, JSON.stringify(map));
+  } catch { /* not kept */ }
+}
+
+export function clearGenreDefaults(genre: CullGenre) {
+  storeActiveSetup(GENRE_DEFAULTS[genre]);
+  try {
+    const map = readGenreMap();
+    delete map[genre];
+    settings.set(CULL_GENRE_DEFAULTS_KEY, JSON.stringify(map));
+  } catch { /* not kept */ }
 }

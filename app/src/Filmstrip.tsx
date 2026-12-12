@@ -107,9 +107,12 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // By set feeds the same windowing, scrolling and arrow-key code a justified layout
   // has, with rows of different heights (cullModel.ts groupedGeometry); the fixed grid's cannot hold bands
   const blocks = arranged ? arranged.blocks : null;
-  const group = useGroupedGrid(blocks, strip, gridColumn, cellSize);
+  const group = useGroupedGrid(blocks, strip, gridColumn, cellSize, arranged?.compact);
   const justified = (arranged ? group.geo : hook.layout) as JustifiedLayout | null;
   const indices = arranged ? group.indices : hook.indices;
+  const arrangedEntries = useMemo(() => arranged ? new Map(
+    images.flatMap((i) => "imgid" in i ? [[i.imgid, i] as const] : []),
+  ) : null, [images, !!arranged]);
   const fixedGrid = libraryLayout === "grid" && !arranged;
   const padding = (root: HTMLElement) => parseFloat(getComputedStyle(root).paddingTop) || 0;
   const geometry = (root: HTMLElement) => {
@@ -272,8 +275,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       return id;
     }
     const top = padding(root) + geo.rowTops[to.row];
-    if (top < root.scrollTop || top + row.h > root.scrollTop + root.clientHeight) { scrollTo(root, top - 8); measure.current(); }
-    focusBand.current = row.key;
+    if (top < root.scrollTop || top + geo.rowHeights[to.row] > root.scrollTop + root.clientHeight) { scrollTo(root, top - 8); measure.current(); }
+    focusBand.current = row.kind === "cards" ? row.cards[to.col].header.key : row.key;
     setBandRows((b) => [b[0], b[1]]);
     return null;
   };
@@ -297,10 +300,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     return () => { navigation.current = null; };
   }, [navigation, justified, indices, images, !!arranged]);
   // from a band: leave it by a key (its handler in CullGroups.tsx), to the nearest photo or the next band
-  const leaveBand = (code: string, row: number) => {
+  const leaveBand = (code: string, row: number, col = 0) => {
     const root = strip.current;
     if (!root) return;
-    const id = arrowFrom(root, { row, col: 0 }, code);
+    const id = arrowFrom(root, { row, col }, code);
     if (id !== null) {
       (document.activeElement as HTMLElement | null)?.blur();
       arranged?.onFocusPhoto(id);
@@ -319,7 +322,9 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (!root || !geo) return;
     if (imgid !== undefined) { const at = indices?.get(imgid); if (at !== undefined) reveal(root, at, false); return; }
     if (set === undefined) return;
-    const row = geo.rows.findIndex((r) => r.kind === "header" && r.id === "set" && r.set === set);
+    const row = geo.rows.findIndex((r) => r.kind === "cards"
+      ? r.cards.some((card) => card.header.set === set)
+      : r.kind === "header" && r.id === "set" && r.set === set);
     if (row < 0) return;
     // the open set at the top, with the set before it still in view when the viewport has room for both
     const top = geo.rowTops[row];
@@ -338,7 +343,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const root = strip.current, geo = group.geo;
     if (!arranged || !root || !geo || e.button !== 0 || e.pointerType === "touch") return;
     // only the empty space starts one: not a photo, a band, the viewer, a button or the scrollbar
-    if ((e.target as Element).closest(".thumb, button, a, select, input, .cg-band, .cg-join, .cg-label")) return;
+    if ((e.target as Element).closest(".thumb, button, a, select, input, .cg-band, .cg-join, .cg-label, .cg-card")) return;
     const box = root.getBoundingClientRect();
     if (e.clientX > box.left + root.clientWidth) return;
     const pad = padding(root);
@@ -382,8 +387,31 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       const t = e.target as HTMLElement | null;
       if (!a || !geo || !root || !at || e.ctrlKey || e.metaKey || e.altKey) return;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (document.querySelector(".modal-backdrop")) return;
+      if (document.querySelector(".modal-backdrop, .cc-backdrop, .culling-lightbox")) return;
       const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-band]");
+      if (a.compact && !e.shiftKey) {
+        const cards = geo.rows.flatMap((r, row) => r.kind === "cards" ? r.cards.map((card) => ({ ...card, row })) : []);
+        const focusedKey = focused?.closest(".cg-card")?.querySelector<HTMLElement>("[data-band]")?.dataset.band;
+        const focusedCard = cards.findIndex((c) => c.header.key === focusedKey);
+        const currentCard = focusedCard >= 0 ? focusedCard : cards.findIndex((c) => !c.header.collapsed);
+        if (e.code === "KeyC" && currentCard >= 0) {
+          e.preventDefault();
+          a.onCompare(cards[currentCard].header.set!);
+          return;
+        }
+        if (e.code === "BracketRight" || e.code === "BracketLeft") {
+          const dir = e.code === "BracketRight" ? 1 : -1;
+          const card = cards[currentCard < 0 ? (dir > 0 ? 0 : cards.length - 1) : currentCard + dir];
+          if (!card) return;
+          e.preventDefault();
+          if (card.header.collapsed) a.onToggle(card.header.key);
+          scrollTo(root, padding(root) + geo.rowTops[card.row] - 4);
+          measure.current();
+          focusBand.current = card.header.key;
+          setBandRows((b) => [b[0], b[1]]);
+          return;
+        }
+      }
       const mine = [...picked].find((id) => at.has(id)) ?? (open !== null && at.has(open) ? open : null);
       if (e.code === "KeyC" && !e.shiftKey && mine !== null) { e.preventDefault(); a.onCompareOf(mine); return; }
       if (e.code !== "BracketRight" && e.code !== "BracketLeft") return;
@@ -535,17 +563,21 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   useEffect(() => {
     const root = strip.current;
     if (!root) return;
-    const visible = new Set<number | string>();
+    const visible = new Map<Element, number | string>();
     const seen = new IntersectionObserver((entries) => {
       // a known photo's cell by its knownKey()
       const id = (e: IntersectionObserverEntry) => {
         const d = (e.target as HTMLElement).dataset;
-        return d.imgid !== undefined ? Number(d.imgid) : d.known!;
+        const imgid = d.imgid ?? d.cardPhoto;
+        return imgid !== undefined ? Number(imgid) : d.known!;
       };
-      const ids = entries.filter((e) => e.isIntersecting).map(id);
-      ids.forEach((id) => visible.add(id));
-      const hidden = entries.filter((e) => !e.isIntersecting).map(id);
-      hidden.forEach((id) => visible.delete(id));
+      const ids = [...new Set(entries.filter((e) => e.isIntersecting).map(id))];
+      for (const entry of entries) {
+        if (entry.isIntersecting) visible.set(entry.target, id(entry));
+        else visible.delete(entry.target);
+      }
+      const stillVisible = new Set(visible.values());
+      const hidden = entries.filter((e) => !e.isIntersecting).map(id).filter((id) => !stillVisible.has(id));
       loader.show(ids, true);
       loader.show(hidden, false);
       if (justified && !arranged) {
@@ -559,14 +591,14 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       }
       if (ids.length) loader.request(ids, true);
     }, { root });
-    root.querySelectorAll<HTMLElement>(".thumb[data-imgid], .thumb[data-known]").forEach((el) => {
+    root.querySelectorAll<HTMLElement>(".thumb[data-imgid], .thumb[data-known], [data-card-photo]").forEach((el) => {
       if (el.dataset.mediaKind !== "video" || Number(el.dataset.imgid) < 0) seen.observe(el);
     });
     return () => {
       seen.disconnect();
-      loader.show([...visible], false);
+      loader.show([...new Set(visible.values())], false);
     };
-  }, [images, loader, grid, justified, win.first, win.last]);
+  }, [images, loader, grid, justified, win.first, win.last, bandRows]);
   // the cells are memoized, and call through this, so a folder's next
   // batch or a new selection redraws only the cells that changed
   const on = useRef({ onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack, hoverVideo });
@@ -589,10 +621,13 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
         height: justified.rowHeights[justified.rowByIndex[index]],
       }
     : cell;
-  const first = Math.min(win.first, count);
-  const last = Math.min(win.last, count);
-  // By set draws no ghosts or "more" cell, and nothing until the grid's width is known
-  const drawn = arranged ? (justified ? images.slice(first, Math.min(last, images.length)) : []) : images.slice(first, last);
+  const cellCount = arranged ? (justified?.ids.length ?? 0) : count;
+  const first = Math.min(win.first, cellCount);
+  const last = Math.min(win.last, cellCount);
+  // Cards have their own previews; only the drawer and singles use FilmCells.
+  const drawn = arranged && justified && arrangedEntries
+    ? justified.ids.slice(first, last).map((id) => arrangedEntries.get(Number(id))!)
+    : arranged ? [] : images.slice(first, last);
   return (
     <div className={`filmstrip${grid ? " grid" : ""}${justified && !arranged ? " justified" : ""}${arranged ? " arranged" : ""}`} ref={strip}
          {...(arranged ? { role: "region", "aria-label": t("cull.group.region") } : {})}
@@ -602,7 +637,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
          onScrollCapture={() => hoverVideo(null)}
          onWheel={(e) => { if (strip.current && !grid) strip.current.scrollLeft += e.deltaY + e.deltaX; }}>
       {justified && <div aria-hidden="true" style={{ height: justified.contentHeight }} />}
-      {arranged && group.geo && <GroupBands geo={group.geo} range={bandRows} on={arranged} selected={selection} go={leaveBand} />}
+      {arranged && group.geo && <GroupBands geo={group.geo} range={bandRows} on={arranged} selected={selection} go={leaveBand}
+        renderCardThumb={(id) => <span className="cg-card-photo" data-card-photo={id}><ThumbCanvas loader={loader} imgid={id} /></span>} />}
       {arranged && <div className="sr-only" role="status" aria-live="polite">{arranged.announce}</div>}
       {marquee && <div className="cg-marquee" aria-hidden="true" style={{ left: marquee.x0, top: marquee.y0, width: marquee.x1 - marquee.x0, height: marquee.y1 - marquee.y0 }} />}
       {!justified && win.before > 0 && <div className="film-spacer" style={grid ? { height: win.before } : { width: win.before }} />}
@@ -617,7 +653,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
             <FilmCell key={i.imgid} entry={i} loader={loader} cell={tile(first + offset)} on={on}
                       hoverPreview={grid && hoveredVideo === i.imgid}
                       justifiedIndex={justified && !arranged ? first + offset : undefined} arranged={!!arranged}
-                      stack={stack} types={types} grid={grid} compactMarks={(justified?.photoWidth[first + offset] ?? gridColumn) < 176}
+                      stack={stack} types={types} grid={grid} compactMarks={(justified?.photoWidth[first + offset] ?? gridColumn) < 176} showCullReason={arranged?.compact}
                       markPartners={grid ? markPartners.get(i.imgid) : undefined}
                       active={i.imgid === current} selected={selection.size > 1 && selection.has(i.imgid)}
                       candidate={i.imgid === candidate} doubleOpens={grid || candidate !== null}
@@ -645,13 +681,14 @@ function OfflineDot() {
 export type CellHandlers = Pick<Parameters<typeof Filmstrip>[0], "onPick" | "onDouble" | "onMenu" | "onMeta" | "onMark" | "onPress" | "onToggleStack"> & { hoverVideo?: (id: number | null, tile?: HTMLDivElement) => void };
 
 // one photo's filmstrip cell
-export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, stack, types, active, selected, candidate, doubleOpens, grid, compactMarks, markPartners, hoverPreview = false, offline = false, justifiedIndex, arranged = false }: {
+export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, stack, types, active, selected, candidate, doubleOpens, grid, compactMarks, markPartners, hoverPreview = false, offline = false, justifiedIndex, arranged = false, showCullReason = false }: {
   entry: ImageEntry; loader: ThumbLoader; cell: React.CSSProperties; on: React.RefObject<CellHandlers>;
   stack?: StackBadge; types: string; active: boolean; selected: boolean; candidate: boolean; doubleOpens: boolean;
   grid?: boolean; compactMarks?: boolean; markPartners?: ImageEntry[];
   offline?: boolean; hoverPreview?: boolean; justifiedIndex?: number;
   // drawn in a set's section (By set): the section names the set, so the badge does not, and a reject is dimmed
   arranged?: boolean;
+  showCullReason?: boolean;
 }) {
   const video = isVideo(i);
   const readOnly = isRemote(i) && !video;
@@ -721,7 +758,7 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
         {offline && <OfflineDot />}
         {cull && badge && <span className={`cull-badge ${badge}`} aria-hidden="true">
           <span>{{ best: "★", keep: "✓", reject: "✕" }[badge]}</span>
-          <span className="cull-word"> {t(`cull.badge.${badge}`)}{!arranged && cull.group !== null && ` · ${t("cull.badge.set", { n: setNo })}`}</span></span>}
+          <span className="cull-word"> {showCullReason && badge === "reject" ? t(`cull.reason.${reasonOf(cull)}`) : t(`cull.badge.${badge}`)}{!arranged && cull.group !== null && ` · ${t("cull.badge.set", { n: setNo })}`}</span></span>}
         {yours && <span className="cg-you" aria-hidden="true" title={t("cull.edit.yoursTitle")}>{t("cull.edit.yours")}</span>}
       </div>
       {/* rated without opening the photo, as Lightroom's filmstrip does;

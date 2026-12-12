@@ -40,7 +40,11 @@ and Linux. **All builds are alpha; bugs are expected.**
   review, change by hand (mark sets reviewed, move frames, merge or split sets,
   with undo and redo), and apply or undo. It can judge focus on a photo's
   faces or subject, so a sharp bird against a smooth sky is kept, and reject
-  closed eyes, with optional models you download in Preferences.
+  closed eyes, with optional models you download in Preferences. Choose General,
+  Portrait, Wildlife or Landscape to recall the detection settings for that shoot type.
+  Review sets as compact cards with the Best previews side by side; open one
+  inline drawer to sort by Quality or Time, show rejects, compare, and mark
+  **Reviewed, next** without changing Folder order.
 - **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.

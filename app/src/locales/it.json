@@ -6682,5 +6682,17 @@
   "cull.eyes.hint": "Un controllo a parte sulle foto che nient'altro ha scartato: quando il volto principale di una foto ha gli occhi chiusi, la foto viene scartata con un motivo a sé. Scarta gli occhi chiusi prende solo occhi chiaramente chiusi su un volto che guarda l'obiettivo. Scarta occhi chiusi o rivolti in basso prende anche occhi che sembrano chiusi solo in parte della lettura (qualcuno che guarda il telefono, un battito di ciglia) e un volto più girato, quindi ne trova di più e scarta anche più occhi aperti: guarda la riga Occhi chiusi nella revisione. Le foto senza un volto grande (almeno 150 px di larghezza) non vengono mai scartate per questo motivo. Richiede il modello dei volti e quello degli occhi (Preferenze > Generale > Modelli IA) e circa un secondo a foto; senza di essi viene saltato.",
   "aimodels.switch.needModel": "Attivalo dopo aver installato il modello.",
   "aimodels.switch.repair": "Non disponibile finché il modello non viene riparato.",
-  "aimodels.switch.unsupported": "Non disponibile su questo computer."
+  "aimodels.switch.unsupported": "Non disponibile su questo computer.",
+  "cull.dialog.genre": "Tipo di scatto",
+  "cull.genre.general": "Generale",
+  "cull.genre.portrait": "Ritratto",
+  "cull.genre.wildlife": "Fauna",
+  "cull.genre.landscape": "Paesaggio",
+  "cull.genre.generalHint": "Valori bilanciati per sessioni miste, con recupero sul soggetto e rilevamento facoltativo degli occhi chiusi.",
+  "cull.genre.portraitHint": "Controlla la messa a fuoco del soggetto su ogni foto e scarta gli occhi chiusi per impostazione predefinita.",
+  "cull.genre.wildlifeHint": "Controlli più severi su sfocatura e messa a fuoco del soggetto, conserva solo lo scatto migliore di ogni raffica e nasconde gli occhi chiusi.",
+  "cull.genre.landscapeHint": "Sfocatura tollerante sull'intera foto e raggruppamento più ampio, senza controlli su messa a fuoco del soggetto od occhi chiusi.",
+  "cull.compact.quality": "Qualità",
+  "cull.compact.time": "Ora",
+  "cull.compact.sort": "Ordina le foto"
 }

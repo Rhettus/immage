@@ -15,9 +15,10 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Switch | Atom | PrefsUI.tsx (PrefSwitch) | 543-569 | Seen |
 | Checkbox row | Atom | ResetPhotosDialog.tsx, App.tsx:9064, ExportDialog.tsx:886 | 1039, 1064 | Seen |
 | Radio group (custom) | Atom | FindEditors.tsx:360, HealPanel.tsx:235 | 2290-2299 | Seen |
-| Segmented control | Atom | FindPanel.tsx:196, Preferences.tsx, ColorZonesCurve.tsx:38 | 421-443, 1354 | Seen |
+| Segmented control | Atom | FindPanel.tsx:196, Preferences.tsx, ColorZonesCurve.tsx:38, CullOptions.tsx (Shoot type) | 421-443, 1354 | Seen |
 | Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
 | Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
+| Set card and inline drawer | Molecule | CullGroups.tsx, Filmstrip.tsx | cull-set-card, cull-inline-drawer | Seen |
 | Kbd | Atom | Shortcuts.tsx | 1556 | Seen |
 | Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | 3033-3035 | Seen |
 | Edit-mode tooltip, find tip | Atom | App.tsx, FindPanel.tsx | 823, 2317 | Inferred |

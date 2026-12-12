@@ -6682,5 +6682,17 @@
   "cull.subject.off": "オフ",
   "cull.subject.offHint": "写真全体の鮮明度で写真を評価します。",
   "cull.subject.rescue": "救済",
-  "cull.subject.rescueHint": "写真全体がぼけていても、鮮明な被写体の写真を保持します。"
+  "cull.subject.rescueHint": "写真全体がぼけていても、鮮明な被写体の写真を保持します。",
+  "cull.dialog.genre": "撮影ジャンル",
+  "cull.genre.general": "一般",
+  "cull.genre.portrait": "ポートレート",
+  "cull.genre.wildlife": "野鳥・動物",
+  "cull.genre.landscape": "風景",
+  "cull.genre.generalHint": "さまざまな撮影向けの標準設定です。被写体による救済と、任意の閉じた目の検出を使用します。",
+  "cull.genre.portraitHint": "すべての写真で被写体フォーカスを確認し、初期設定で閉じた目を却下します。",
+  "cull.genre.wildlifeHint": "ブレと被写体フォーカスの判定を厳しくし、連写から最良の1枚のみを残し、閉じた目の項目を隠します。",
+  "cull.genre.landscapeHint": "画面全体のブレ判定を緩やかにし、より広くグループ化します。被写体フォーカスと閉じた目の判定は行いません。",
+  "cull.compact.quality": "品質順",
+  "cull.compact.time": "撮影順",
+  "cull.compact.sort": "写真の並べ替え"
 }

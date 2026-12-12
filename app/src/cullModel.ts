@@ -22,7 +22,8 @@ export const SUB_CHIPS: readonly CullChip[] = ["highlights", "blurry", "closedEy
 // a photo as a decision names it: the file and its version (0 for the original)
 export const decisionKey = (path: string, version?: number | null) => `${path}\u0000${version ?? 0}`;
 
-export const SHOOT_TYPES = ["general", "portrait", "wildlife"] as const;
+export const SHOOT_TYPES = ["general", "portrait", "wildlife", "landscape"] as const;
+export type CullGenre = (typeof SHOOT_TYPES)[number];
 export const RATIOS: readonly DuplicateRatio[] = ["more", "moderate", "less"];
 export const SUBJECT_FOCUS: readonly SubjectFocus[] = ["off", "rescue", "all"];
 
@@ -75,13 +76,49 @@ export const DEFAULT_SETTINGS: CullDefaults = {
   highlightRating: 0, highlightLabel: 0,
 };
 
+export const GENRE_DEFAULTS: Record<CullGenre, CullDefaults> = {
+  general: DEFAULT_SETTINGS,
+  portrait: {
+    ...DEFAULT_SETTINGS,
+    shootType: "portrait", blurStep: 4, subjectFocus: "all", rejectClosedEyes: true, eyesDown: false,
+    duplicateRatio: "moderate", lookAlikeStep: 4, highlightPercent: 15,
+  },
+  wildlife: {
+    ...DEFAULT_SETTINGS,
+    shootType: "wildlife", blurStep: 5, subjectFocus: "all", rejectClosedEyes: false, eyesDown: false,
+    duplicateRatio: "more", lookAlikeStep: 4, highlightPercent: 15,
+  },
+  landscape: {
+    ...DEFAULT_SETTINGS,
+    shootType: "landscape", blurStep: 2, subjectFocus: "off", rejectClosedEyes: false, eyesDown: false,
+    duplicateRatio: "moderate", lookAlikeStep: 3, highlightPercent: 15,
+  },
+};
+
+/** Normalize any stored shootType string to a known CullGenre (defaulting to "general"). */
+export const genreOf = (v: Pick<CullDefaults, "shootType">): CullGenre =>
+  (SHOOT_TYPES as readonly string[]).includes(v.shootType) ? v.shootType as CullGenre : "general";
+
+/** Which genre-specific detection controls are shown and active for a genre. */
+export function genreVisibility(genre: CullGenre): { subjectFocus: boolean; closedEyes: boolean } {
+  switch (genre) {
+    case "general":
+    case "portrait":
+      return { subjectFocus: true, closedEyes: true };
+    case "wildlife":
+      return { subjectFocus: true, closedEyes: false };
+    case "landscape":
+      return { subjectFocus: false, closedEyes: false };
+  }
+}
+
 // a stored value, kept to what the dialog could have set; anything else is the default
-export function parseDefaults(raw: string | null | undefined): CullDefaults {
+export function parseDefaults(raw: string | null | undefined, base: CullDefaults = DEFAULT_SETTINGS): CullDefaults {
   let v: Partial<Record<keyof CullDefaults, unknown>> = {};
   try { v = JSON.parse(raw ?? "null") ?? {}; } catch { /* the defaults */ }
   const num = (x: unknown, lo: number, hi: number, d: number) =>
     typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi ? x : d;
-  const d = DEFAULT_SETTINGS;
+  const d = base;
   const out: CullDefaults = {
     rejectBlurry: typeof v.rejectBlurry === "boolean" ? v.rejectBlurry : d.rejectBlurry,
     groupLookAlikes: typeof v.groupLookAlikes === "boolean" ? v.groupLookAlikes : d.groupLookAlikes,
@@ -104,9 +141,18 @@ export function parseDefaults(raw: string | null | undefined): CullDefaults {
 
 // where Auto Cull is opened from (a run always looks for both)
 export type CullPreset = "blur" | "duplicates" | "both";
-// what one run sends: it always rejects blurry photos and groups look-alikes
-export const runSettings = (v: CullDefaults, clipReady = false): CullSettings =>
-  toSettings({ ...v, rejectBlurry: true, groupLookAlikes: true }, clipReady);
+// what one run sends: it always rejects blurry photos and groups look-alikes,
+// and strips detections that are hidden in the active genre
+export const runSettings = (v: CullDefaults, clipReady = false): CullSettings => {
+  const vis = genreVisibility(genreOf(v));
+  return toSettings({
+    ...v,
+    rejectBlurry: true,
+    groupLookAlikes: true,
+    ...(!vis.closedEyes ? { rejectClosedEyes: false, eyesDown: false } : {}),
+    ...(!vis.subjectFocus ? { subjectFocus: "off" as SubjectFocus } : {}),
+  }, clipReady);
+};
 
 // the photos a run would look at, as the card shows and sends them
 export type CullAsk = {
@@ -375,9 +421,18 @@ export function statusOf(running: boolean, plan: CullPlan | null): CardStatus {
   return plan.session.state === "applied" ? { kind: "applied" } : { kind: "review", n: plan.session.rejectCount };
 }
 
-// whether the panel's options differ from the defaults (Shoot type is not shown, so it is not compared)
-export const optionsChanged = (v: CullDefaults): boolean =>
-  (Object.keys(DEFAULT_SETTINGS) as (keyof CullDefaults)[]).some((k) => k !== "shootType" && v[k] !== DEFAULT_SETTINGS[k]);
+// whether the panel's visible options differ from the active genre's defaults
+export const optionsChanged = (v: CullDefaults): boolean => {
+  const genre = genreOf(v);
+  const d = GENRE_DEFAULTS[genre];
+  const vis = genreVisibility(genre);
+  return (Object.keys(d) as (keyof CullDefaults)[]).some((k) => {
+    if (k === "shootType" || k === "highlightRating" || k === "highlightLabel") return false;
+    if (!vis.subjectFocus && k === "subjectFocus") return false;
+    if (!vis.closedEyes && (k === "rejectClosedEyes" || k === "eyesDown")) return false;
+    return v[k] !== d[k];
+  });
+};
 
 // Reset in the Culling card: something to clear (a plan, the run's note or changed options), and no run going
 export const canReset = (running: boolean, plan: unknown, notice: unknown, changed: boolean): boolean =>
@@ -479,6 +534,7 @@ export type SetTag = "merged" | "split" | "large" | "limits";
 // a set with this many photos or more is a "Large set"
 export const LARGE_SET = 10;
 export type Row =
+  | { kind: "cards"; key: string; cards: { header: SetHeader; image: number; ids: number[] }[] }
   | { kind: "header"; key: string; id: HeaderId; level: 1 | 2; h: number; set?: number; counts: SectionCounts; sets?: number;
       collapsed: boolean; collapsible: boolean; noKeeper: boolean;
       // a set's review: the number it is called by (its rank by first frame), whether the user marked it
@@ -496,6 +552,7 @@ export type Row =
   // `tile` is the placeholder cell at the end of the run for rejects folded away (or, open, to fold them):
   // it takes a normal cell slot, so a run with one is a cell longer; `toggle` is the collapse key it flips
   | { kind: "photos"; key: string; ids: number[]; dim: boolean; set?: number; tile?: RejectTile };
+export type SetHeader = Extract<Row, { kind: "header" }>;
 export type RejectTile = { toggle: string; open: boolean; count: number; set?: number };
 // a photo's capture time as the page has it (EXIF "YYYY:MM:DD HH:MM:SS"), in wall-clock seconds: no zone is
 // known, so none is applied. A file time or a zero date is not a capture time
@@ -515,7 +572,7 @@ export const SPAN_RANGE_SECONDS = 3;
 export const spanIsRange = (s: Span) => s.to - s.from >= SPAN_RANGE_SECONDS;
 
 // a row the keyboard stops on (a button), as against a plain heading or label
-export const isStop = (r: Row) => (r.kind === "photos" && r.ids.length > 0) || (r.kind === "header" && r.collapsible);
+export const isStop = (r: Row) => r.kind === "cards" || (r.kind === "photos" && r.ids.length > 0) || (r.kind === "header" && r.collapsible);
 
 // what a Show list row that is about rejects asks for: their rows open, not folded behind a button
 const OPENS_REJECTS: readonly CullChip[] = ["rejected", "blurry", "closedEyes", "duplicateOf"];
@@ -626,6 +683,17 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
       }
     });
   }
+  out.push(...arrangeSingles(s, decisions, collapsed, forced));
+  return out;
+}
+
+// Single-photo sections are shared by both set layouts.
+function arrangeSingles<T extends Item>(s: Sections<T>, decisions: Map<string, CullDecision>,
+    collapsed: ReadonlySet<string>, forced: boolean): Row[] {
+  const out: Row[] = [];
+  const zero: SectionCounts = { photos: 0, best: 0, kept: 0, rejected: 0, highlights: 0, dups: 0, blurry: 0, eyes: 0 };
+  const plain = { reviewed: false, edited: 0, tags: [] as SetTag[], limits: null };
+  const idsOf = (list: T[]) => list.map((i) => i.imgid);
   if (s.singles.length) {
     out.push({ kind: "header", key: "sec:singles", id: "singles", level: 1, h: BAND_HEIGHT.header, counts: { ...zero, photos: s.singles.length, kept: s.singles.length },
       collapsed: false, collapsible: false, noKeeper: false, ...plain });
@@ -665,8 +733,78 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
   return out;
 }
 
+// Dense By set arrangement. Cards stay unchunked here; `compactRows` packs them for the
+// current width and puts the active set's continuous frame row after its card row.
+export function arrangeCompact<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>, chip: CullChip,
+    collapsed: ReadonlySet<string>, time?: (i: T) => number | null, review?: ReviewArg,
+    sort: "quality" | "time" = "quality"): Row[] {
+  const sections = setsOf(items, decisions, chip);
+  const show = review?.show ?? "all";
+  const wanted = sections.sets.filter((s) => show === "all" || (review?.sets.get(s.group)?.reviewed ?? false) === (show === "done"));
+  const numbers = review ? (review.numbers ?? setNumbers([...decisions.values()])) : null;
+  const rows: Row[] = [];
+  if (wanted.length) {
+    const zero: SectionCounts = { photos: wanted.reduce((n, s) => n + sectionSummary(s, decisions).photos, 0), best: 0, kept: 0,
+      rejected: 0, highlights: 0, dups: 0, blurry: 0, eyes: 0 };
+    rows.push({ kind: "header", key: "sec:sets", id: "sets", level: 1, h: BAND_HEIGHT.header, counts: zero, sets: wanted.length,
+      collapsed: false, collapsible: false, noKeeper: false, reviewed: false, edited: 0, tags: [], limits: null });
+    const cards = wanted.map((s): { header: SetHeader; image: number; ids: number[] } | null => {
+      const summary = sectionSummary(s, decisions), groupKey = `set:${s.group}`;
+      const rejects = [...s.dups, ...s.blurry, ...s.eyes];
+      const frames = [...s.best, ...s.kept, ...rejects];
+      if (!frames.length) return null;
+      const decisionOf = (i: T) => decisions.get(decisionKey(i.path, i.version))!;
+      const byTime = (a: T, b: T) => compareFrameKeys(decisionOf(a), decisionOf(b));
+      const byQuality = (a: T, b: T) => ((decisionOf(b).merit ?? 0) - (decisionOf(a).merit ?? 0)) || byTime(a, b);
+      const best = s.best[0] ?? s.kept.slice().sort(byQuality)[0] ?? rejects.slice().sort(byQuality)[0];
+      const forced = OPENS_REJECTS.includes(chip);
+      const rejectKey = `drawer-rej:${s.group}`;
+      const showsRejects = forced || !collapsed.has(rejectKey);
+      const rec = review?.sets.get(s.group), tags: SetTag[] = [];
+      if (rec?.origin === "merged") tags.push("merged");
+      if (rec?.origin === "split") tags.push("split");
+      if (summary.photos >= LARGE_SET) tags.push("large");
+      const limits = rec && (rec.min !== null || rec.max !== null) ? { min: rec.min, max: rec.max } : null;
+      if (limits) tags.push("limits");
+      const span = time ? spanOf(frames.map(time)) : null;
+      // Only one set opens a drawer, with rejects shown by default.
+      const open = review?.open === s.group;
+      const header: SetHeader = { kind: "header", key: groupKey, id: "set", level: 2, h: BAND_HEIGHT.header, set: s.group,
+        counts: summary, collapsed: !open, collapsible: true, noKeeper: !s.hasKeeper, span,
+        number: numbers?.get(s.group) ?? s.group, reviewed: rec?.reviewed ?? false, edited: rec?.edited ?? 0, tags, limits,
+        ...(summary.rejected && !forced ? { rejects: { key: rejectKey, open: showsRejects, ids: rejects.map((i) => i.imgid) } } : {}) };
+      if (!open) return { header, image: best.imgid, ids: [] };
+      const visibleRejects = showsRejects ? rejects : [];
+      const visible = sort === "time"
+        ? [...s.best, ...s.kept, ...visibleRejects].sort(byTime)
+        : [...s.best, ...s.kept.slice().sort(byQuality), ...visibleRejects.sort(byQuality)];
+      return { header, image: best.imgid, ids: visible.map((i) => i.imgid) };
+    }).filter((x): x is NonNullable<typeof x> => !!x);
+    rows.push({ kind: "cards", key: "compact:sets", cards });
+  }
+  rows.push(...arrangeSingles(sections, decisions, collapsed, OPENS_REJECTS.includes(chip)));
+  return rows;
+}
+
+export function compactRows(blocks: readonly Row[], cols: number): Row[] {
+  const width = Math.max(1, Math.floor(cols)), out: Row[] = [];
+  for (const r of blocks) {
+    if (r.kind !== "cards") { out.push(r); continue; }
+    for (let at = 0, n = 0; at < r.cards.length; at += width, n++) {
+      const cards = r.cards.slice(at, at + width);
+      out.push({ ...r, key: `${r.key}:${n}`, cards });
+      const active = cards.find((c) => !c.header.collapsed);
+      if (active) {
+        out.push({ ...active.header, key: `${active.header.key}:drawer-header` });
+        out.push({ kind: "photos", key: `${active.header.key}:drawer`, ids: active.ids, dim: false, set: active.header.set });
+      }
+    }
+  }
+  return chunkRows(out, width);
+}
+
 // the photos on screen, in order: what the grid's cells, ranges and arrows run over
-export const displayedIds = (rows: readonly Row[]): number[] => rows.flatMap((r) => (r.kind === "photos" ? r.ids : []));
+export const displayedIds = (rows: readonly Row[]): number[] => [...new Set(rows.flatMap((r) => r.kind === "photos" ? r.ids : r.kind === "cards" ? r.cards.flatMap((c) => c.header.collapsed ? [c.image] : [...c.ids, c.image]) : []))];
 
 // whole runs cut into lines of `cols` cells, the last one short and left aligned
 export function chunkRows(blocks: readonly Row[], cols: number): Row[] {
@@ -693,34 +831,37 @@ export const groupedRows = <T extends Item>(items: readonly T[], decisions: Map<
 // grid's windowing, scrolling and arrow keys run on it unchanged. Photos are `cell` tall and
 // `column` wide in `cols` columns centered in `width`; bands span the width.
 export type GroupedGeometry = {
-  ids: number[]; width: number; gapY: number; rowDecorationHeight: number;
+  ids: number[]; width: number; columnWidth: number; cols: number; gapY: number; rowDecorationHeight: number;
   x: Float64Array; y: Float64Array; photoWidth: Float64Array; photoHeight: Float64Array; rowByIndex: Uint32Array;
   rowStarts: Uint32Array; rowCounts: Uint32Array; rowTops: Float64Array; rowHeights: Float64Array; contentHeight: number;
   rows: Row[];
   bands: number[];             // the rows that are not photos
   tiles: { row: number; x: number; y: number; w: number; h: number; tile: RejectTile }[];   // the placeholder cells, each in a normal slot
 };
-export function groupedGeometry(rows: readonly Row[], o: { cols: number; cell: number; column: number; gap: number; width: number }): GroupedGeometry {
+export function groupedGeometry(rows: readonly Row[], o: { cols: number; cell: number; column: number; gap: number; width: number; compact?: boolean }): GroupedGeometry {
   const photos = rows.reduce((n, r) => n + (r.kind === "photos" ? r.ids.length : 0), 0);
   const x = new Float64Array(photos), y = new Float64Array(photos), pw = new Float64Array(photos).fill(o.column);
   const ph = new Float64Array(photos).fill(o.cell), rowByIndex = new Uint32Array(photos);
   const starts = new Uint32Array(rows.length), counts = new Uint32Array(rows.length);
   const tops = new Float64Array(rows.length), heights = new Float64Array(rows.length);
   const ids: number[] = [], bands: number[] = [], tiles: GroupedGeometry["tiles"] = [];
-  const used = o.cols * o.column + (o.cols - 1) * o.gap;
-  const left = Math.max(0, (o.width - used) / 2);
+  const compact = o.compact ?? rows.some((r) => r.kind === "cards");
+  const gaps = (o.cols - 1) * o.gap;
+  const columnWidth = compact ? (o.width - gaps) / o.cols : o.column;
+  const left = compact ? 0 : Math.max(0, (o.width - o.cols * columnWidth - gaps) / 2);
+  pw.fill(columnWidth);
   let top = 0, at = 0;
   rows.forEach((r, n) => {
-    const h = r.kind === "photos" ? o.cell : r.h;
+    const h = r.kind === "photos" || r.kind === "cards" ? o.cell : r.h;
     tops[n] = top; heights[n] = h; starts[n] = at;
     if (r.kind === "photos") {
       counts[n] = r.ids.length;
-      r.ids.forEach((id, c) => { ids.push(id); x[at] = left + c * (o.column + o.gap); y[at] = top; rowByIndex[at] = n; at++; });
-      if (r.tile) tiles.push({ row: n, x: left + r.ids.length * (o.column + o.gap), y: top, w: o.column, h: o.cell, tile: r.tile });
+      r.ids.forEach((id, c) => { ids.push(id); x[at] = left + c * (columnWidth + o.gap); y[at] = top; rowByIndex[at] = n; at++; });
+      if (r.tile) tiles.push({ row: n, x: left + r.ids.length * (columnWidth + o.gap), y: top, w: columnWidth, h: o.cell, tile: r.tile });
     } else bands.push(n);
     top += h + o.gap;
   });
-  return { ids, width: o.width, gapY: o.gap, rowDecorationHeight: 0, x, y, photoWidth: pw, photoHeight: ph, rowByIndex,
+  return { ids, width: o.width, columnWidth, cols: o.cols, gapY: o.gap, rowDecorationHeight: 0, x, y, photoWidth: pw, photoHeight: ph, rowByIndex,
     rowStarts: starts, rowCounts: counts, rowTops: tops, rowHeights: heights, contentHeight: rows.length ? Math.max(0, top - o.gap) : 0,
     rows: rows.slice(), bands, tiles };
 }
@@ -728,18 +869,20 @@ export function groupedGeometry(rows: readonly Row[], o: { cols: number; cell: n
 // a cell: its line and place in it
 export type Spot = { row: number; col: number };
 export const spotOf = (rows: readonly Row[], id: number): Spot | null => {
+  let card: Spot | null = null;
   for (let n = 0; n < rows.length; n++) {
     const r = rows[n];
     if (r.kind === "photos") { const col = r.ids.indexOf(id); if (col >= 0) return { row: n, col }; }
+    if (r.kind === "cards") { const col = r.cards.findIndex((c) => c.image === id); if (col >= 0) card = { row: n, col }; }
   }
-  return null;
+  return card;
 };
-const isCells = (r: Row) => r.kind === "photos" && r.ids.length > 0;
+const isCells = (r: Row) => (r.kind === "photos" && r.ids.length > 0) || (r.kind === "cards" && r.cards.length > 0);
 const photoRow = (rows: readonly Row[], from: number, by: 1 | -1) => {
   for (let n = from; n >= 0 && n < rows.length; n += by) if (isCells(rows[n])) return n;
   return -1;
 };
-const lineLength = (rows: readonly Row[], n: number) => { const r = rows[n]; return r.kind === "photos" ? r.ids.length : 1; };
+const lineLength = (rows: readonly Row[], n: number) => { const r = rows[n]; return r.kind === "photos" ? r.ids.length : r.kind === "cards" ? r.cards.length : 1; };
 
 // where an arrow key, Home, End, PageUp or PageDown goes from a cell or a band (a stop). Left and
 // Right walk the photos, across sections; Up and Down walk the lines, stopping on a set's header or
@@ -751,6 +894,15 @@ export function arrowTarget(rows: readonly Row[], from: Spot | null, key: string
   if (key === "End") return { row: last, col: lineLength(rows, last) - 1 };
   if (!from) return key === "ArrowLeft" || key === "ArrowUp" || key === "PageUp" ? { row: last, col: 0 } : { row: first, col: 0 };
   const here = rows[from.row];
+  if (here?.kind === "cards") {
+    const by = key === "ArrowRight" ? 1 : key === "ArrowLeft" ? -1 : 0;
+    if (by && from.col + by >= 0 && from.col + by < here.cards.length) return { row: from.row, col: from.col + by };
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      const row = photoRow(rows, from.row + (key === "ArrowDown" ? 1 : -1), key === "ArrowDown" ? 1 : -1);
+      if (row >= 0) return { row, col: Math.min(from.col, lineLength(rows, row) - 1) };
+      return null;
+    }
+  }
   if (key === "ArrowRight" || key === "ArrowLeft") {
     const by = key === "ArrowRight" ? 1 : -1;
     if (here?.kind === "photos" && from.col + by >= 0 && from.col + by < here.ids.length) return { row: from.row, col: from.col + by };

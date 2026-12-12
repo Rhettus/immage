@@ -6682,5 +6682,17 @@
   "cull.eyes.hint": "Un contrôle à part sur les photos que rien d'autre n'a rejetées : si le visage principal a les yeux fermés, la photo est rejetée, avec son propre motif. Rejeter les yeux fermés ne prend que des yeux nettement fermés sur un visage qui regarde l'appareil. Rejeter yeux fermés ou regard baissé prend aussi des yeux qui paraissent fermés dans une partie de la lecture (regard sur un téléphone, clignement) et un visage un peu plus tourné : il en trouve plus, mais rejette aussi plus d'yeux ouverts ; relisez la ligne Yeux fermés de la revue. Une photo sans grand visage (150 px de large ou plus) n'est jamais rejetée pour cela. Il faut le modèle Visages et le modèle des yeux (Préférences > Général > Modèles d'IA) ; environ une seconde par photo ; sans eux, le contrôle est ignoré.",
   "aimodels.switch.needModel": "Activez ceci une fois le modèle installé.",
   "aimodels.switch.repair": "Indisponible tant que le modèle n’est pas réparé.",
-  "aimodels.switch.unsupported": "Indisponible sur cet ordinateur."
+  "aimodels.switch.unsupported": "Indisponible sur cet ordinateur.",
+  "cull.dialog.genre": "Type de prise de vue",
+  "cull.genre.general": "Général",
+  "cull.genre.portrait": "Portrait",
+  "cull.genre.wildlife": "Faune",
+  "cull.genre.landscape": "Paysage",
+  "cull.genre.generalHint": "Réglages équilibrés pour les séries mixtes, avec sauvetage par le sujet et détection des yeux fermés en option.",
+  "cull.genre.portraitHint": "Vérifie la mise au point du sujet sur chaque photo et rejette par défaut les yeux fermés.",
+  "cull.genre.wildlifeHint": "Contrôle plus strict du flou et du sujet, ne garde que la meilleure vue de chaque rafale et masque les yeux fermés.",
+  "cull.genre.landscapeHint": "Flou tolérant sur la photo entière et regroupement plus souple, sans vérification du sujet ni des yeux fermés.",
+  "cull.compact.quality": "Qualité",
+  "cull.compact.time": "Heure",
+  "cull.compact.sort": "Trier les photos"
 }

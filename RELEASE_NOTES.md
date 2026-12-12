@@ -73,10 +73,17 @@ Improvements
   seconds per photo). A photo judged this way says so in its Why list. A cull
   never downloads a model. If a model is missing, the activity line and run
   summary show which checks were skipped.
-- **Auto Cull closed eyes:** A new **Closed eyes** option (off by default, with
-  a second level that also takes someone looking down) rejects a photo whose
-  main face has a closed eye, as a check of its own on the photos nothing else
-  rejected. It uses the Faces model and the eye model. A set whose best frame
+- **Auto Cull shoot types:** Choose **General**, **Portrait**, **Wildlife** or
+  **Landscape** for detection settings suited to the shoot. Immage remembers
+  your adjustments for each type, and Reset restores the selected type's defaults.
+- **Auto Cull set review:** By set now uses compact cards with the Best previews
+  side by side. Open one inline drawer below a card to flow through frames,
+  switch between Quality and Time, show rejects, compare frames, or confirm a
+  set and move to the next.
+- **Auto Cull closed eyes:** A new **Closed eyes** option rejects a photo whose
+  main face has closed eyes. Portrait enables it by default. A second level
+  also catches someone looking down. It runs on photos that passed the other
+  checks and uses the Faces model and the eye model. A set whose best frame
   has closed eyes gives its place to its best frame with open eyes, and every
   kept photo says in its Why list what the check found. The rejected photos
   have their own Closed eyes chip and group in the review. Small background

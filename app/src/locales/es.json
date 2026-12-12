@@ -6682,5 +6682,17 @@
   "cull.eyes.hint": "Una comprobación aparte en las fotos que nada más ha rechazado: si el rostro principal tiene los ojos cerrados, la foto se rechaza con su propio motivo. Rechazar ojos cerrados solo toma ojos claramente cerrados en un rostro que mira a la cámara. Rechazar ojos cerrados o mirada baja también toma ojos que parecen cerrados solo en parte de la lectura (mirando el móvil, un parpadeo) y un rostro algo más girado: encuentra más, pero también rechaza más ojos abiertos; revise la fila Ojos cerrados de la revisión. Una foto sin un rostro grande (150 px de ancho o más) nunca se rechaza por esto. Necesita el modelo de Caras y el de los ojos (Preferencias > General > Modelos de IA) y cerca de un segundo por foto; sin ellos se omite.",
   "aimodels.switch.needModel": "Actívalo cuando el modelo esté instalado.",
   "aimodels.switch.repair": "No disponible hasta que se repare el modelo.",
-  "aimodels.switch.unsupported": "No disponible en este equipo."
+  "aimodels.switch.unsupported": "No disponible en este equipo.",
+  "cull.dialog.genre": "Tipo de sesión",
+  "cull.genre.general": "General",
+  "cull.genre.portrait": "Retrato",
+  "cull.genre.wildlife": "Fauna",
+  "cull.genre.landscape": "Paisaje",
+  "cull.genre.generalHint": "Valores equilibrados para sesiones variadas, con rescate por sujeto y detección opcional de ojos cerrados.",
+  "cull.genre.portraitHint": "Revisa el enfoque del sujeto en cada foto y rechaza los ojos cerrados por defecto.",
+  "cull.genre.wildlifeHint": "Comprobación más estricta de desenfoque y enfoque del sujeto, conserva solo la mejor toma de cada ráfaga y oculta los ojos cerrados.",
+  "cull.genre.landscapeHint": "Desenfoque tolerante sobre toda la foto y agrupación más amplia, sin revisión de enfoque del sujeto ni de ojos cerrados.",
+  "cull.compact.quality": "Calidad",
+  "cull.compact.time": "Hora",
+  "cull.compact.sort": "Ordenar fotos"
 }

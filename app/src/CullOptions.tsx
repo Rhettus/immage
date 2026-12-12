@@ -6,14 +6,29 @@
 // (App.tsx runCullFor), which goes on in the activity line (background.ts runCull).
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { CullDefaults, CullAsk } from "./cullModel";
-import { BLUR_NAMES, clipExtra, clipHintKey, DEFAULT_SETTINGS, effectiveTier, TIERS, SIMILARITY_DISPLAY_NAMES, flipStep, stepIndex, stepValue, RATIOS, SUBJECT_FOCUS } from "./cullModel";
+import type { CullDefaults, CullAsk, CullGenre } from "./cullModel";
+import { BLUR_NAMES, clipExtra, clipHintKey, effectiveTier, GENRE_DEFAULTS, genreOf, genreVisibility, SHOOT_TYPES, TIERS, SIMILARITY_DISPLAY_NAMES, flipStep, stepIndex, stepValue, RATIOS, SUBJECT_FOCUS } from "./cullModel";
 import { formatNumber, t } from "./i18n";
 
 export type OptionsProps = {
   idp: string;                         // the section's id prefix, so ids differ
   v: CullDefaults; set: (p: Partial<CullDefaults>) => void;
 };
+
+// arrows move through a segmented radiogroup; a blocked option takes focus (so its reason is reachable) but is not chosen
+function radioKeys(e: KeyboardEvent<HTMLDivElement>) {
+  const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+  const d = e.code === "ArrowDown" ? 1 : e.code === "ArrowUp" ? -1
+    : e.code === "ArrowRight" ? (rtl ? -1 : 1) : e.code === "ArrowLeft" ? (rtl ? 1 : -1) : 0;
+  if (!d) return;
+  const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
+  const at = btns.indexOf(document.activeElement as HTMLButtonElement);
+  if (at < 0) return;
+  e.preventDefault();
+  const next = btns[(at + d + btns.length) % btns.length];
+  next.focus();
+  if (next.getAttribute("aria-disabled") !== "true") next.click();
+}
 
 // the "?" after an option's label: its longer explanation, on hover and on keyboard focus. The text is also
 // always in the page (visually hidden, `id`) and the button is described by it, so a screen reader gets it
@@ -72,24 +87,44 @@ export function ScopeLine({ idp, ask }: { idp: string; ask: CullAsk | null }) {
     {ask.pairs > 0 && <CullHelp id={`${idp}-pairs-hint`} label={text}>{t("cull.dialog.pairs", { count: formatNumber(ask.pairs), n: ask.pairs })}</CullHelp>}</p>;
 }
 
+export function GenreOptions({ idp, genre, onSelect }: {
+  idp: string; genre: CullGenre; onSelect: (g: CullGenre) => void;
+}) {
+  const hints = SHOOT_TYPES.map((k) => <span key={k} className="cull-help-line"><b>{t(`cull.genre.${k}`)}</b>{" "}
+    {t(`cull.genre.${k}Hint`)}</span>);
+  return <div className="cull-field cull-genre-field">
+    <Labeled help={<CullHelp id={`${idp}-hint`} label={t("cull.dialog.genre")}>{hints}</CullHelp>}>
+      <span id={`${idp}-label`} className="cull-label">{t("cull.dialog.genre")}</span></Labeled>
+    <div className="segmented cull-genre" role="radiogroup" aria-labelledby={`${idp}-label`} onKeyDown={radioKeys}>
+      {SHOOT_TYPES.map((k) => (
+        <button key={k} type="button" role="radio" data-genre={k} aria-checked={genre === k}
+                tabIndex={genre === k ? 0 : -1} className={genre === k ? "active" : ""}
+                onClick={() => onSelect(k)}>{t(`cull.genre.${k}`)}</button>
+      ))}
+    </div>
+  </div>;
+}
+
 export const Highlights = ({ idp, v, set }: OptionsProps) =>
   <Slider id={`${idp}-highlights`} label={t("cull.dialog.highlights")} min={0} max={100} value={v.highlightPercent}
-          shown={`${v.highlightPercent}%`} help={t("cull.dialog.highlightsHelp")}
-          onChange={(n) => set({ highlightPercent: n })} onReset={() => set({ highlightPercent: DEFAULT_SETTINGS.highlightPercent })} />;
+          shown={formatNumber(v.highlightPercent / 100, { style: "percent" })} help={t("cull.dialog.highlightsHelp")}
+          onChange={(n) => set({ highlightPercent: n })} onReset={() => set({ highlightPercent: GENRE_DEFAULTS[genreOf(v)].highlightPercent })} />;
 
 export function BlurOptions({ idp, v, set }: OptionsProps) {
+  const genre = genreOf(v);
+  const vis = genreVisibility(genre);
   return <div className="cull-options">
     <StepSlider id={`${idp}-blur`} label={t("cull.options.strictness")} prefix="cull.blur" names={BLUR_NAMES}
                 step={stepIndex(v.blurStep)} onChange={(i) => set({ blurStep: stepValue(i) })}
-                onReset={() => set({ blurStep: DEFAULT_SETTINGS.blurStep })} />
-    <div className="cull-field">
+                onReset={() => set({ blurStep: GENRE_DEFAULTS[genre].blurStep })} />
+    {vis.subjectFocus && <div className="cull-field">
       <Labeled help={<CullHelp id={`${idp}-subject-hint`} label={t("cull.dialog.subject")}>{t(`cull.subject.${v.subjectFocus}Hint`)}</CullHelp>}>
         <label htmlFor={`${idp}-subject`} className="cull-label">{t("cull.dialog.subject")}</label></Labeled>
       <select id={`${idp}-subject`} value={v.subjectFocus}
               onChange={(e) => set({ subjectFocus: e.target.value as CullDefaults["subjectFocus"] })}>
         {SUBJECT_FOCUS.map((k) => <option key={k} value={k}>{t(`cull.subject.${k}`)}</option>)}
       </select>
-    </div>
+    </div>}
   </div>;
 }
 
@@ -119,23 +154,11 @@ export function DuplicateOptions(p: OptionsProps & {
   const hints = TIERS.map((k) => <span key={k} className="cull-help-line"><b>{t(`cull.tier.${k}`)}</b>{" "}
     {t(k === "clip" ? clipHintKey(clipMissing) : `cull.tier.${k}Hint`,
       { time: t(`cull.tier.time.${extra.unit}`, { n: extra.n }), n: formatNumber(count), missing: formatNumber(clipMissing ?? count) })}</span>);
-  // arrows move through the list; a blocked option takes focus (so its reason is reachable) but is not chosen
-  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
-    const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-    if (!d) return;
-    const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
-    const at = btns.indexOf(document.activeElement as HTMLButtonElement);
-    if (at < 0) return;
-    e.preventDefault();
-    const next = btns[(at + d + btns.length) % btns.length];
-    next.focus();
-    if (next.getAttribute("aria-disabled") !== "true") next.click();
-  };
   return <div className="cull-options">
     <div className="cull-field">
       <Labeled help={<CullHelp id={`${idp}-tier-hint`} label={t("cull.dialog.tier")}>{hints}</CullHelp>}>
         <span id={`${idp}-tier-label`} className="cull-label">{t("cull.dialog.tier")}</span></Labeled>
-      <div className="segmented cull-tier" role="radiogroup" aria-labelledby={`${idp}-tier-label`} onKeyDown={keys}>
+      <div className="segmented cull-tier" role="radiogroup" aria-labelledby={`${idp}-tier-label`} onKeyDown={radioKeys}>
         {TIERS.map((k) => {
           const blocked = k === "clip" && !clipReady;
           return <button key={k} type="button" role="radio" data-tier={k} aria-checked={tier === k} aria-disabled={blocked ? true : undefined}
@@ -158,7 +181,7 @@ export function DuplicateOptions(p: OptionsProps & {
     </div>
     <StepSlider id={`${idp}-similarity`} label={t("cull.dialog.similarity")} prefix="cull.similarity" names={SIMILARITY_DISPLAY_NAMES}
                 step={flipStep(stepIndex(v.lookAlikeStep))} onChange={(i) => set({ lookAlikeStep: stepValue(flipStep(i)) })}
-                onReset={() => set({ lookAlikeStep: DEFAULT_SETTINGS.lookAlikeStep })} />
+                onReset={() => set({ lookAlikeStep: GENRE_DEFAULTS[genreOf(v)].lookAlikeStep })} />
   </div>;
 }
 

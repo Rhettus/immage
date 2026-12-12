@@ -78,8 +78,8 @@ import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullCard } from "./CullCard";
-import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
-import { clearedSessions, cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
+import { clearedSessions, cullState, startFill, openCompare, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
@@ -8488,8 +8488,9 @@ export default function App() {
   const reviewing = grid && cull.plan !== null;
   // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
   const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
-  // By set: the plan's sets as sections (cullModel.ts arrange), whatever the Library layout is
+  // By set: compact set previews and an inline drawer, whatever the Library layout is
   const bySet = reviewing && viewFor(cull.view, cull.plan) === "set";
+  const [cullSort, setCullSort] = useState<"quality" | "time">("quality");
   const { shown, collapsedPartners: partners, badges: stackBadges, allCells, blocks, reviewList } = useMemo(() => {
     const readPaths = knownPaths && new Set(images.map((i) => i.path));
     const unread = !readPaths ? []
@@ -8516,8 +8517,8 @@ export default function App() {
       }
       const base = view.shown.filter((i) => !twins.has(i.imgid));
       if (bySet) {
-        const blocks = arrange(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
-          { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers });
+        const blocks = arrangeCompact(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
+          { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers }, cullSort);
         const byId = new Map(base.map((i) => [i.imgid, i]));
         const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
         return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
@@ -8527,7 +8528,7 @@ export default function App() {
     }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
     return { ...view, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
-  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers]);
+  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers, cullSort]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -8585,9 +8586,22 @@ export default function App() {
     if ((!bySet && !filling) || !blocks) return null;
     const groups = blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : []));
     return {
-      blocks, announce: cullAnnounce,
+      blocks, announce: cullAnnounce, compact: bySet, sort: cullSort, onSort: setCullSort,
       onToggle: (key) => {
-        const row = blocks.find((r) => r.kind === "header" && r.rejects?.key === key);
+        if (bySet && key.startsWith("set:")) {
+          const group = Number(key.slice(4));
+          if (cullState().open === group) { openSet(null); return; }
+          const cards = blocks.find((r) => r.kind === "cards");
+          const card = cards?.kind === "cards" ? cards.cards.find((c) => c.header.set === group) : undefined;
+          if (!card) return;
+          openSet(group);
+          keyboardFocus.current = card.image;
+          pickAnchor.current = card.image;
+          setSelection(new Set([card.image]));
+          return;
+        }
+        const headers = blocks.flatMap((r) => r.kind === "cards" ? r.cards.map((c) => c.header) : r.kind === "header" ? [r] : []);
+        const row = headers.find((r) => r.rejects?.key === key);
         if (row?.kind === "header" && row.rejects) setCullAnnounce(row.rejects.open ? t("cull.group.rejectsHidden", { set: formatNumber(row.set!) })
           : t("cull.group.rejectsShown", { set: formatNumber(row.set!), n: row.counts.rejected }));
         toggleFold(key);
@@ -8603,7 +8617,7 @@ export default function App() {
       onFocusPhoto: (id) => { keyboardFocus.current = id; pickAnchor.current = id; setSelection(new Set([id])); },
       onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
     };
-  }, [bySet, filling, blocks, cullAnnounce, cull.chip]);
+  }, [bySet, filling, blocks, cullAnnounce, cull.chip, cullSort]);
   const hasCullingPhotos = grid && shown.length > 0;
   // Auto Cull measures the photos on this computer, one cull at a time
   const canCull = grid && shown.some((i) => !isRemote(i));

@@ -6682,5 +6682,17 @@
   "cull.eyes.hint": "Eine eigene Prüfung für Fotos, die sonst nichts aussortiert hat: Hat das Hauptgesicht geschlossene Augen, wird das Foto mit eigenem Grund aussortiert. Geschlossene Augen aussortieren nimmt nur deutlich geschlossene Augen bei einem Gesicht, das in die Kamera blickt. Geschlossene Augen oder Blick nach unten nimmt auch Augen, die nur in einem Teil der Auswertung geschlossen wirken (Blick aufs Handy, Lidschlag), und ein etwas stärker gedrehtes Gesicht: Es findet mehr, sortiert aber auch mehr offene Augen aus; sehen Sie die Zeile Geschlossene Augen in der Durchsicht an. Fotos ohne großes Gesicht (150 px breit oder mehr) werden dafür nie aussortiert. Sie braucht das Gesichter-Modell und das Augenmodell (Einstellungen > Allgemein > KI-Modelle), etwa eine Sekunde pro Foto; ohne sie wird sie übersprungen.",
   "aimodels.switch.needModel": "Schalten Sie dies ein, sobald das Modell installiert ist.",
   "aimodels.switch.repair": "Nicht verfügbar, bis das Modell repariert ist.",
-  "aimodels.switch.unsupported": "Auf diesem Computer nicht verfügbar."
+  "aimodels.switch.unsupported": "Auf diesem Computer nicht verfügbar.",
+  "cull.dialog.genre": "Aufnahmeart",
+  "cull.genre.general": "Allgemein",
+  "cull.genre.portrait": "Porträt",
+  "cull.genre.wildlife": "Tierwelt",
+  "cull.genre.landscape": "Landschaft",
+  "cull.genre.generalHint": "Ausgewogene Vorgaben für gemischte Aufnahmen, mit Motivrettung und optionaler Erkennung geschlossener Augen.",
+  "cull.genre.portraitHint": "Prüft die Schärfe des Motivs bei jedem Foto und sortiert geschlossene Augen standardmäßig aus.",
+  "cull.genre.wildlifeHint": "Strengere Prüfung von Unschärfe und Motivschärfe, behält nur das beste Foto jeder Serie und blendet geschlossene Augen aus.",
+  "cull.genre.landscapeHint": "Tolerante Gesamtbild-Unschärfe und lockerere Gruppierung, ohne Motivschärfe- oder Augenprüfung.",
+  "cull.compact.quality": "Qualität",
+  "cull.compact.time": "Zeit",
+  "cull.compact.sort": "Bilder sortieren"
 }

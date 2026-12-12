@@ -80,7 +80,7 @@ export async function run(t, id, label) {
   const ended = await until(async () => {
     const f = await failed(t);
     const seen = await t.driver.observe(() => ({
-      idle: !document.querySelector('.cull-pill-main') && !!document.querySelector('.cull-badge'),
+      idle: !document.querySelector('.cull-pill-main') && !!document.querySelector('.cull-badge, .cg-card'),
       extra: document.querySelectorAll('.cull-pill-main').length > 1 ? 'two progress lines'
         : document.querySelector('.cg-fill, .cull-run') ? 'a second progress panel'
         : document.querySelector('.cull-pill-main') && !document.querySelector('.activities .cull-pill-main') ? 'the line is not with the activity lines' : null,
@@ -194,6 +194,29 @@ export async function autoCull(t) {
   await assertInside(t, 'blur', 'Both visible');
   await assertInside(t, 'duplicates', 'Both visible');
   await t.evidence('auto-cull-b-both');
+
+  const chooseType = type => click(t, `.cull-genre [data-genre="${type}"]`);
+  const readType = () => t.driver.observe(() => ({
+    eyes: !!document.querySelector('[data-cull-section="eyes"]'),
+    subject: document.querySelector('#cull-blur-subject')?.value ?? null,
+    scope: document.querySelector('.cull-scope')?.textContent,
+  }));
+  const general = await readType();
+  await chooseType('portrait');
+  assert.equal((await readType()).subject, 'all', 'Portrait checks every subject by default');
+  await chooseType('wildlife');
+  assert.equal((await readType()).eyes, false, 'Wildlife hides Closed eyes');
+  await click(t, strict);
+  await t.driver.keys(HOME);
+  const wildlifeStrictness = await t.driver.observe(s => document.querySelector(s).value, strict);
+  await chooseType('landscape');
+  assert.deepEqual(await readType(), { eyes: false, subject: null, scope: general.scope },
+    'Landscape hides both optional checks and keeps the same photo scope');
+  await chooseType('wildlife');
+  assert.equal(await t.driver.observe(s => document.querySelector(s).value, strict), wildlifeStrictness,
+    'Wildlife recalls its edited strictness');
+  await chooseType('general');
+  assert.deepEqual(await readType(), general, 'General restores its own controls and scope');
 
   // c. Very accurate is blocked without the CLIP model
   const radios = `${section('duplicates')} button[role="radio"]`;
@@ -401,21 +424,43 @@ export async function autoCull(t) {
   await closeLightbox(t, 'Set review');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-viewer').length), 0, 'the grid has no inline set viewer');
   assert((await allTiles(t)).every(x => !x.rejectedFlag), 'the set review changed no library flags');
+  await click(t, '.cull-view [data-view="set"]');
+  const card = `.cg-card[data-drop-set="${setId}"] .cg-card-image`;
+  await until(() => t.driver.observe(s => !!document.querySelector(s + ' canvas')?.width, card), 'By set shows the set card preview');
+  if (await t.driver.observe(s => document.querySelector(s).getAttribute('aria-expanded') === 'false', card)) await click(t, card);
+  const drawer = `.cg-drawer-head[data-drop-set="${setId}"]`;
+  await until(() => t.driver.observe(s => !!document.querySelector(s), drawer), 'the set opens its inline drawer');
+  assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-drawer-head').length), 1, 'only one drawer is open');
+  const sort = `${drawer} .cg-sort`;
+  await click(t, `${sort} button:last-child`);
+  assert.equal(await t.driver.observe(s => document.querySelector(s).getAttribute('aria-pressed'), `${sort} button:last-child`), 'true', 'Time sort is active');
+  await click(t, `${sort} button:first-child`);
+  const rejectCount = () => t.driver.observe(id => document.querySelectorAll(`.filmstrip.grid .thumb.cull-dim[data-drop-set="${id}"]`).length, setId);
+  assert(await rejectCount() > 0, 'the open drawer shows its rejected frames');
+  await click(t, `${drawer} .cg-rejects`);
+  await until(async () => (await rejectCount()) === 0, 'hiding rejects removes their drawer frames');
+  await click(t, `${drawer} .cg-rejects`);
+  await until(async () => (await rejectCount()) > 0, 'showing rejects restores their drawer frames');
+  await t.evidence('auto-cull-compact-drawer');
+  await click(t, '.cull-view [data-view="folder"]');
+  await until(() => t.driver.observe(() => !document.querySelector('.cg-card')), 'Folder order hides the set cards');
   // in Folder order, a double-click on a photo of the review opens it in the lightbox, not the editor
   const again = await tile(t, rejectName);
   await click(t, `.filmstrip.grid .thumb[data-imgid="${again.id}"]`, 2);
   await until(() => t.driver.observe(lightboxName).then(n => n?.startsWith(rejectName + '.')), 'a double-click opens the photo in the lightbox');
   await closeLightbox(t, 'Double-click');
-  // By set: the set's name opens it in Compare, its best on the left
+  // The drawer's Compare action opens the set comparison with the best first.
   const bySet = '.cull-card .cull-view [data-view="set"]';
   await click(t, bySet);
   await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', bySet), 'By set is chosen');
-  assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-viewer').length), 0, 'By set has no inline set viewer');
-  await click(t, `[data-band="set:${setId}"]`);
-  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the set name opens the lightbox in Compare');
-  assert.equal((await panesLoaded(t, 'Set name'))[0].tag, 'Best of set', 'the set name opens on its best');
-  await t.evidence('auto-cull-h-set-name');
-  await closeLightbox(t, 'Set name');
+  if (await t.driver.observe(s => document.querySelector(s).getAttribute('aria-expanded') === 'false', card)) await click(t, card);
+  await click(t, `${drawer} .cg-compare`);
+  await until(() => t.driver.observe(() => document.querySelectorAll('.cc-dialog .cc-frame').length > 1), 'the drawer opens Compare');
+  assert(await t.driver.observe(() => document.querySelector('.cc-dialog .cc-frame')?.classList.contains('best')),
+    'Compare opens with the best frame first');
+  await t.evidence('auto-cull-compact-compare');
+  await t.driver.keys(ESC);
+  await until(() => t.driver.observe(() => !document.querySelector('.cc-dialog')), 'Escape closes the set comparison');
 
   // i. Reset again
   await reset(t, { expectConfirm: false, label: 'Reset 2' });

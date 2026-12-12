@@ -8,10 +8,10 @@
 // here can move the photos; counts are tabular digits and long texts end in an ellipsis, the whole
 // sentence in the title and the accessible name. The photos are still `FilmCell`s, drawn by Filmstrip.
 import { Check, Columns2, ChevronRight, EyeOff, Merge, MoreHorizontal } from "lucide-react";
-import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
-import { dropTray, focusSet, reviewBridge, setReviewed } from "./cullEdits";
+import { useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { confirmNext, dropTray, focusSet, reviewBridge, setReviewed } from "./cullEdits";
 import {
-  chunkRows, groupedGeometry, headerDetail, spanIsRange, type GroupedGeometry, type Span, type HeaderDetail, type Row, type SectionCounts, type SetTag,
+  chunkRows, compactRows, groupedGeometry, headerDetail, spanIsRange, type GroupedGeometry, type Span, type HeaderDetail, type Row, type SectionCounts, type SetTag,
 } from "./cullModel";
 import { openDialog, openMenu, openSet, useCull } from "./cullStore";
 import { formatDate, formatNumber, t } from "./i18n";
@@ -27,6 +27,9 @@ export type Arranged = {
   onCompare: (group: number) => void;
   onCompareOf: (id: number) => void;              // C on a photo: Compare its set, if it has one
   onShowAll?: () => void;                         // an empty arrangement's button back to the whole plan
+  compact?: boolean;
+  sort?: "quality" | "time";
+  onSort?: (sort: "quality" | "time") => void;
   onSelect: (ids: number[], add: boolean) => void;   // a header's click: its shown photos
   onFocusPhoto: (id: number) => void;             // the keyboard moved onto a photo from a band
   announce: string;                               // the polite live region's text
@@ -34,7 +37,7 @@ export type Arranged = {
 
 // the grid's columns and geometry for the arrangement: the root's width decides how many photos a line
 // holds, the same count as the fixed grid's `repeat(auto-fill, column)`
-export function useGroupedGrid(blocks: Row[] | null, root: RefObject<HTMLDivElement | null>, column: number, cell: number) {
+export function useGroupedGrid(blocks: Row[] | null, root: RefObject<HTMLDivElement | null>, column: number, cell: number, compact = false) {
   const [width, setWidth] = useState(0);
   const enabled = blocks !== null;
   useLayoutEffect(() => {
@@ -54,8 +57,8 @@ export function useGroupedGrid(blocks: Row[] | null, root: RefObject<HTMLDivElem
   }, [enabled, root]);
   const cols = width ? Math.max(1, Math.floor((width + GRID_GAP) / (column + GRID_GAP))) : 1;
   const geo = useMemo<GroupedGeometry | null>(
-    () => (blocks && width ? groupedGeometry(chunkRows(blocks, cols), { cols, cell, column, gap: GRID_GAP, width }) : null),
-    [blocks, cols, width, cell, column]);
+    () => (blocks && width ? groupedGeometry(compact ? compactRows(blocks, cols) : chunkRows(blocks, cols), { cols, cell, column, gap: GRID_GAP, width, compact }) : null),
+    [blocks, cols, width, cell, column, compact]);
   const indices = useMemo(() => (geo ? new Map(geo.ids.map((id, n) => [id, n])) : undefined), [geo]);
   return { geo, indices, cols, width };
 }
@@ -105,10 +108,11 @@ const tagText = (tag: SetTag, limits: { min: number | null; max: number | null }
 
 const stopArrows = (e: React.KeyboardEvent) => { if (e.key.startsWith("Arrow")) e.stopPropagation(); };
 
-export function GroupBands({ geo, range, on, go, selected }: {
+export function GroupBands({ geo, range, on, go, selected, renderCardThumb }: {
   geo: GroupedGeometry; range: [number, number]; on: Arranged; selected: ReadonlySet<number>;
   // the keyboard asked to leave a band by a key: Filmstrip finds the stop and moves there
-  go: (key: string, from: number) => void;
+  go: (key: string, from: number, col?: number) => void;
+  renderCardThumb?: (id: number) => ReactNode;
 }) {
   const detail = headerDetail(geo.width);
   const { tray, open: openId, applying, menu } = useCull();
@@ -119,11 +123,61 @@ export function GroupBands({ geo, range, on, go, selected }: {
   const numberOf = useMemo(() => new Map(geo.rows.flatMap((r) => (r.kind === "header" && r.id === "set" ? [[r.set!, r.number ?? r.set!] as const] : []))), [geo]);
   return <>{shown.map((n) => {
     const r = geo.rows[n];
-    const style: React.CSSProperties = { position: "absolute", insetInline: "var(--justified-padding)", top: `calc(var(--justified-padding) + ${geo.rowTops[n]}px)`, height: r.kind === "photos" ? 0 : r.h };
+    const style: React.CSSProperties = { position: "absolute", insetInline: "var(--justified-padding)", top: `calc(var(--justified-padding) + ${geo.rowTops[n]}px)`, height: geo.rowHeights[n] };
     const keys = (e: React.KeyboardEvent) => {
       if (["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); go(e.key, n); return; }
       foldKey(e, r, on);
     };
+    if (r.kind === "cards") {
+      return <div key={r.key} className="cg-cards" style={{ ...style, gridTemplateColumns: `repeat(${geo.cols}, minmax(0, 1fr))` }}>
+        {r.cards.map(({ header, image, ids }, col) => {
+          const set = header.set!;
+          const name = t("cull.group.set", { n: formatNumber(header.number ?? set) });
+          const shownIds = header.collapsed ? [image] : ids;
+          const allSelected = shownIds.length > 0 && shownIds.every((id) => selected.has(id));
+          const move = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.code)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+            const code = rtl && e.code === "ArrowLeft" ? "ArrowRight" : rtl && e.code === "ArrowRight" ? "ArrowLeft" : e.code;
+            go(code, n, col);
+          };
+          const when = spanText(header.span);
+          const parts = countParts(header.counts, "full");
+          const label = [name, when, ...parts, header.noKeeper ? t("cull.group.noKeeper") : "", header.reviewed ? t("cull.review.reviewed") : ""].filter(Boolean).join(" · ");
+          return <article key={header.key} className={`cg-card${!header.collapsed ? " drawer-open" : ""}${allSelected ? " selected" : ""}${drag?.over === `set:${set}` ? " drop-over" : ""}`} data-drop-set={set}>
+            <button type="button" className="cg-card-image" data-band={header.key} aria-label={label} aria-expanded={!header.collapsed} title={label}
+              onKeyDown={move}
+              onClick={(e) => {
+                if (e.ctrlKey || e.metaKey) { if (shownIds.length) on.onSelect(shownIds, true); return; }
+                on.onToggle(header.key);
+              }}
+              onDoubleClick={() => on.onCompare(set)}>
+              {renderCardThumb?.(image)}
+              <span className="cg-card-stack">{formatNumber(header.counts.photos)}</span>
+              {header.counts.best > 0 && <span className="cg-card-best">{t("cull.group.best", { n: 1 })}</span>}
+            </button>
+            <div className="cg-card-foot">
+              <button type="button" className={`cg-dot${header.reviewed ? " on" : ""}`} aria-pressed={header.reviewed} disabled={!!applying}
+                title={t(header.reviewed ? "cull.timeline.reviewed" : "cull.timeline.todo")} aria-label={`${t("cull.review.mark")}: ${name}`}
+                onClick={() => void setReviewed(set, !header.reviewed)}><span aria-hidden="true" /></button>
+              <button type="button" className="cg-card-meta" data-band={`${header.key}:meta`}
+                onKeyDown={move}
+                onClick={(e) => {
+                  if (e.ctrlKey || e.metaKey) { if (shownIds.length) on.onSelect(shownIds, true); }
+                  else on.onToggle(header.key);
+                }} onDoubleClick={() => on.onCompare(set)}>
+                <span className="cg-card-title">{name}</span>
+                {when && <span className="cg-card-when">{when}</span>}
+                <span className="cg-card-counts">{parts.join(" · ")}</span>
+              </button>
+              {header.edited > 0 && <span className="cg-tag you">{t("cull.edit.setEdited", { n: header.edited })}</span>}
+            </div>
+          </article>;
+        })}
+      </div>;
+    }
     if (r.kind === "label") {
       return <div key={r.key} className={`cg-label ${r.id}`} style={style} role="presentation">
         <span>{t(`cull.group.${r.id}`)}</span></div>;
@@ -152,8 +206,9 @@ export function GroupBands({ geo, range, on, go, selected }: {
       const text = t("cull.group.setsSum", { n: r.sets ?? 0 });
       return <div key={r.key} className="cg-band cg-top" style={style}>
         <h2 className="cg-title"><span className="cg-name">{t("cull.group.sets")}</span><span className="cg-sum" title={text}>{detail === "name" ? "" : text}</span></h2>
-        <button type="button" className="cg-fold" data-band="sec:sets:fold" onKeyDown={(e) => { if (e.key.startsWith("Arrow")) e.stopPropagation(); }}
+        {!on.compact && <button type="button" className="cg-fold" data-band="sec:sets:fold" onKeyDown={(e) => { if (e.key.startsWith("Arrow")) e.stopPropagation(); }}
                 onClick={() => on.onFoldAll(!allFolded)}>{t(allFolded ? "cull.group.expandAll" : "cull.group.collapseAll")}</button>
+        }
       </div>;
     }
     if (r.id === "singles") {
@@ -192,14 +247,14 @@ export function GroupBands({ geo, range, on, go, selected }: {
       const out: number[] = [];
       for (let k = n + 1; k < geo.rows.length; k++) {
         const row = geo.rows[k];
-        if (row.kind === "header") break;
+        if (row.kind === "header" || row.kind === "cards") break;
         if (row.kind === "photos") out.push(...row.ids);
       }
       return out;
     })();
     const allSelected = ids.length > 0 && ids.every((id) => selected.has(id));
     const focused = openId === r.set;
-    return <div key={r.key} className={`cg-band cg-set${open ? "" : " folded"}${allSelected ? " selected" : ""}${focused ? " focused" : ""}${drag?.over === `set:${r.set}` ? " drop-over" : ""}`}
+    return <div key={r.key} className={`cg-band cg-set${on.compact ? " cg-drawer-head" : ""}${open ? "" : " folded"}${allSelected ? " selected" : ""}${focused ? " focused" : ""}${drag?.over === `set:${r.set}` ? " drop-over" : ""}`}
                 style={style} data-drop-set={r.set}>
       <button type="button" className={`cg-dot${r.reviewed ? " on" : ""}`} data-band={`${r.key}:reviewed`} aria-pressed={r.reviewed} disabled={!!applying}
               title={t(r.reviewed ? "cull.timeline.reviewed" : "cull.timeline.todo")} aria-label={`${t("cull.review.mark")}: ${name}`}
@@ -211,7 +266,15 @@ export function GroupBands({ geo, range, on, go, selected }: {
                 // the keyboard (detail 0) and the chevron fold it; the text opens the set in the lightbox's Compare, on its best,
                 // with Ctrl or Cmd it adds its photos to the selection
                 const chevron = (e.target as Element).closest(".cg-chevron");
-                if (chevron || e.detail === 0) {
+                if (on.compact) {
+                  if (e.ctrlKey || e.metaKey) { if (ids.length) on.onSelect(ids, true); }
+                  else {
+                    const root = e.currentTarget.closest(".filmstrip");
+                    const card = root?.querySelector<HTMLElement>(`[data-band="set:${r.set}"]`);
+                    on.onToggle(`set:${r.set}`);
+                    card?.focus({ preventScroll: true });
+                  }
+                } else if (chevron || e.detail === 0) {
                   if (!open) focusSet(r.set!); else if (focused) openSet(null);
                   on.onToggle(r.key);
                 } else if (e.ctrlKey || e.metaKey) { if (ids.length) on.onSelect(ids, true); }
@@ -245,6 +308,19 @@ export function GroupBands({ geo, range, on, go, selected }: {
           <span className="cg-action" aria-hidden="true">{t(rj.open ? "cull.group.hide" : "cull.group.show")}</span></button>;
       })()}
       <span className="cg-right">
+        {on.compact && !r.collapsed && <>
+          <div className="cg-sort" role="group" aria-label={t("cull.compact.sort")}>
+            <button type="button" aria-pressed={(on.sort ?? "quality") === "quality"} onClick={() => on.onSort?.("quality")}>{t("cull.compact.quality")}</button>
+            <button type="button" aria-pressed={on.sort === "time"} onClick={() => on.onSort?.("time")}>{t("cull.compact.time")}</button>
+          </div>
+          <button type="button" className="cg-compare" onClick={() => on.onCompare(r.set!)}>{t("cull.lightbox.compare")}</button>
+          <button type="button" className="cg-reviewed" disabled={!!applying} onClick={() => void confirmNext()}>{t("cull.review.confirmNext")}</button>
+          <button type="button" className="cg-more" aria-label={t("cull.more.title")} title={t("cull.more.title")} disabled={!!applying}
+                  onClick={(e) => {
+                    const box = e.currentTarget.getBoundingClientRect();
+                    openMenu({ kind: "set", set: r.set, x: box.right, y: box.bottom, opener: e.currentTarget });
+                  }}><MoreHorizontal size={15} aria-hidden="true" /></button>
+        </>}
         {tray.length > 0 && <button type="button" className="cg-drop" data-band={`${r.key}:drop`} onKeyDown={stopArrows}
                 onClick={() => void dropTray({ type: "set", set: r.set! })}>{t("cull.tray.dropHere", { n: formatNumber(tray.length) })}</button>}
       </span>

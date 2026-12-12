@@ -1100,12 +1100,22 @@ a RAW's JPEG follows its decision even when it is not selected. Two RAW files
 with the same name (such as .ARW and .RAF), virtual copies and Immich photos
 are not paired.
 
-**Set it up.** One **Run Auto Cull** button at the foot of the card always
-checks for both blurry photos and look-alikes. **Blur detection** has a
-**Strictness** slider and **Subject focus**. **Duplicate detection** has
+**Set it up.** Choose a **Shoot type** at the top of the Culling card.
+Immage remembers the selected type and any adjustments you make to each type.
+
+- **General** uses balanced blur detection and checks subject focus on photos
+  that would otherwise be rejected as blurry. **Closed eyes** starts off.
+- **Portrait** checks subject focus on every photo and turns on **Reject closed eyes**.
+- **Wildlife** uses stricter blur detection, checks subject focus on every
+  photo and defaults to keeping one frame per set of look-alikes.
+- **Landscape** uses gentler whole-photo blur detection and groups look-alikes
+  more loosely. **Subject focus** is hidden here, and **Closed eyes** is hidden
+  for both Landscape and Wildlife.
+
+**Run Auto Cull** always checks for blurry photos and look-alikes.
+**Blur detection** has a **Strictness** slider. **Duplicate detection** has
 **Find look-alikes** (**Fast**, **Accurate** or **Very accurate**),
-**Duplicates to reject** and a **How alike** slider. **Closed eyes** is a
-check of its own, off until you turn it on. **Highlights** sits below them. When the folder's last
+**Duplicates to reject** and a **How alike** slider. **Highlights** sits below the checks. When the folder's last
 cull had changes of yours, a note above **Run Auto Cull** says that they are
 kept. While it runs, the progress shows in the activity line at the bottom left. The options are
 remembered between runs. The options carry no explanatory text of their own: each
@@ -1166,7 +1176,7 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
   chosen step does.
 - **Subject focus** (Blur detection): where the focus is measured. **Whole
   photo** measures the whole frame, so a sharp bird against a smooth sky can
-  look blurry. **Check rejected photos** (the default) looks again at a photo
+  look blurry. **Check rejected photos** (the General default) looks again at a photo
   that would be rejected: at the faces in it, or at its main subject when it has
   no face, and keeps the photo when they are sharp. **Check every photo** does
   that for every photo, so it also rejects a photo whose faces or subject are
@@ -1214,7 +1224,7 @@ shows a short explanation (Escape closes it). **Find look-alikes** has one
 
 Blur and similarity are stepped sliders with a tick for each step and no
 numbers; the Right and Up arrow keys move one step toward stricter (the Left and Down keys toward looser), Home and End go to the ends, and a
-double-click restores the default step. Highlights is a slider in percent.
+double-click restores the shoot type's default step. Highlights is a slider in percent.
 A setting remembered from before that falls between two steps is shown at the
 nearest one.
 
@@ -1225,7 +1235,7 @@ Press **Run Auto Cull**. Immage remembers your choices for the next cull.
 
 **Reset.** The reset icon in the Culling card's header clears the cull on show
 for the folder, the note about how the last run ended, and puts the
-options back to their defaults. A cull you have not applied is deleted, so it is
+options for the selected shoot type back to their defaults. A cull you have not applied is deleted, so it is
 not brought back when the folder reopens. If you have changes of your own in it,
 Immage asks first. Photos already applied keep their flags (use **Unapply** in the
 review first to take them off), and an applied cull is only cleared from the
@@ -1299,68 +1309,36 @@ layout is, so that headings fit between the lines of photos. With no sets in a
 cull (nothing found, or look-alikes were not looked for) only Folder order is
 available, and a line under the buttons says why.
 
-By set draws one section per set, in the order of its first frame in the
-folder, under a **Sets** heading ("38 sets · 210 photos") with a **Collapse
-all sets** button (**Expand all sets** when all are folded). A set's header
-says "Set 7", then "14 Mar 2026, 09:41:12 – 09:41:19", then the counts in
-quieter text ("5 photos, 1 best, 1 kept, 3 rejected"): the capture time of the set's first frame, or the range when the
-set spans a few seconds or more (a photo with no capture time is left out of
-it, and a set with none shows no time); counts that are 0 are left out,
-highlights are added, and in a narrow grid the time goes first, then the
-counts, with the full text in the tooltip; click
-its chevron, or press Space or Enter on it, to fold the set to its header, and
-click its text to open the set (see Review by set below; Ctrl or Cmd adds its photos to the selection). Under the header
-come the Best frame, marked with a gold outline and its badge (it is not
-larger), then the other keepers, and the set's rejects are closed by default: a
-dashed tile at the end of the row, in a normal photo slot, says "3 rejected,
-hidden - Show" (the header's right also has a quiet "3 rejected · 2 duplicates,
-1 blurry" button), so a set with its rejects folded costs its header and one row of
-photos. Click the tile, or Tab to it and press Space, to open the rejects, dimmed, under **Duplicates of a better frame** and **Blurry**; a set
-with no keeper has its rejects open and says **No keeper**. Photos in no set
-follow, in **Not in a set** (highlights first, when there are any) and a folded
-**Blurry, not in a set** line with the same tile, and photos added since the cull come last. The
-**Show** list works inside By set: it narrows each section, sections with
-nothing left disappear, and the Reject rows open the rejects. Folding changes
-what is on screen only; Apply and Undo always act on the whole cull, and the
-counts on the card do not change.
+By set lays compact set cards across the available width. Sets follow the
+order of their first frame in the folder. Each card shows the set's Best frame, a stack count, its review
+state, and short time and keep/reject counts. Cards fill the row without wide
+side gutters. **Not in a set** and the folded single-photo reject sections stay
+below the cards.
 
-Keyboard: the arrow keys move between photos and, going up and down, stop on a
-set's header and a rejects line, which Space or Enter opens or folds (Left
-folds and Right opens); Home and End go to the first and last photo. **]** and
-**[** go to the next and previous set (its Best frame), and **Shift+]** and
-**Shift+[** to the next and previous section. Shift-click ranges follow what
-you see, and skip folded rejects. The letter keys (K, X, B, E, N, U, V, C) work
-on keyboards whose letters are not Latin, such as Russian or Greek, by the
-physical key. An edit made while another is still being saved waits its turn.
+Click a card to open one full-width drawer directly below its row. The drawer
+keeps all frames in one continuous flow: in **Quality** order the Best frame
+comes first, followed by other keepers and then rejects. In **Time** order,
+frames follow capture order. Rejects are dimmed and carry
+short reason badges. The drawer header offers **Quality** or **Time**, a
+rejects toggle, **Compare**, and **Confirm, next set**. Only one drawer
+is open at a time. **Confirm, next set** marks the set reviewed, closes its drawer
+and opens the next unreviewed set. The review progress and **Sets to review**
+filter remain available in the Culling review card.
 
-**Compare set.** The button in a set's header (or **C** with one of its
-photos selected) opens all the frames of the set side by side: two to four in a
-row, five to eight in two rows, and for a larger set the first eight (Best
-first) with **Show all**. The wheel zooms every frame together, dragging pans
-them together and **0** fits them. Click a frame or press **1** to **8** to pick
-it, the arrow keys to move, then **K** keeps it, **X** rejects it (or keeps it again) and **B**
-makes it the best of its set (also the buttons under each frame); the grid under
-the dialog follows. Each decision is one change of yours that Undo takes back,
-and a frame you changed carries the blue **You** tag. **Esc** closes it and returns to the set's button.
+Use the arrow keys to move between cards and frames. The usual review shortcuts
+still work, including **]** and **[** to jump between sets and **Ctrl+Enter**
+(**Cmd+Enter** on a Mac) to confirm and move to the next set. Click the hollow
+dot to mark a set reviewed. Changes to the set's membership or Best frame
+clear its reviewed mark.
 
-**Review by set.** The sets are a light timeline: each is a dot on a thin line,
-its time and one quiet line of counts ("3 photos, 1 best, 2 rejected"), then its
-frames, with the rejects folded behind the dashed tile. A **hollow dot** is a
-set you have not reviewed; click it (or press **Ctrl+Enter**, Cmd+Enter on a
-Mac) and it fills green. Under the switch the card shows a progress bar and
-"3 of 55 sets reviewed", and its **Sets to review** row narrows the grid to the
-sets you have not reviewed yet. Any
-change that alters what is in a set, or which frame is its best, takes the mark
-off again; deciding a frame inside the set does not.
-
-Click a set's name to open it in the culling lightbox's **Compare** (below):
-its best on the left, its first suggested reject on the right. A double-click
-on a photo opens the lightbox on that photo, and **F** on the photo at the
-cursor. In the grid, a click on a photo puts the cursor there and selects it;
-the frames of the set at the cursor carry a ring for their decision (green
-keep, red reject, gold best). **Ctrl+Enter** marks that set reviewed and moves
-to the next one still to review (it wraps round, and says when every set is
-reviewed).
+**Compare set.** Double-click a card, choose **Compare** in its drawer, or
+press **C** to see frames side by side, Best first. Large sets show the first
+eight frames with a **Show all** button. The wheel zooms every frame together,
+dragging pans them together, and **0** fits them. Pick a frame with a click or
+**1** to **8**, then use **K**, **X** or **B** to keep, toggle rejection or make
+it Best. You can undo these decisions. Press **Esc** to close Compare. To see a
+single frame in the culling lightbox from the drawer, double-click it or select
+it and press **F**.
 
 **More** (**/** or **Ctrl+K**, Cmd+K on a Mac, a right-click on a frame, or
 the lightbox's **More** button)

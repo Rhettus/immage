@@ -7,11 +7,11 @@ import { commands } from "./commands";
 import { CullingIcon, ResetIcon } from "./icons";
 import { Chevron } from "./Collapse";
 import type { CullSettings } from "./bindings";
-import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
-import { BlurOptions, DuplicateOptions, EyesOptions, Highlights, ScopeLine } from "./CullOptions";
+import { clearGenreDefaults, loadCullDefaults, loadGenreDefaults, storeCullSetup } from "./cullDefaults";
+import { BlurOptions, DuplicateOptions, EyesOptions, GenreOptions, Highlights, ScopeLine } from "./CullOptions";
 import { keepPointer } from "./ActivityBar";
 import { stopCull } from "./background";
-import { DEFAULT_SETTINGS, canReset, canReview, changesToLose, optionsChanged, runSettings, runView, statusOf, type CullAsk, type CullDefaults, type CullProgress, type Finish } from "./cullModel";
+import { GENRE_DEFAULTS, canReset, canReview, changesToLose, genreOf, genreVisibility, optionsChanged, runSettings, runView, statusOf, type CullAsk, type CullDefaults, type CullGenre, type CullProgress, type Finish } from "./cullModel";
 import { clearedSessions, endFinish, setFillLive, setFillPaused, showPlan, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
@@ -143,9 +143,21 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
   const usable = !!autoCull?.enabled && !cull.running;
   const why = cull.running ? t("app.culling.runningHint") : !autoCull?.enabled ? t("app.culling.blurHint") : undefined;
 
-  // the options are one set of values, the last used
   const [v, setV] = useState<CullDefaults>(loadCullDefaults);
-  const set = (p: Partial<CullDefaults>) => setV((o) => ({ ...o, ...p }));
+  const genre = genreOf(v);
+  const vis = genreVisibility(genre);
+  const set = (p: Partial<CullDefaults>) => {
+    const next = { ...v, ...p };
+    setV(next);
+    storeCullSetup(next);
+  };
+  const switchGenre = (nextGenre: CullGenre) => {
+    if (nextGenre === genre) return;
+    const next = loadGenreDefaults(nextGenre);
+    storeCullSetup(v);
+    setV(next);
+    storeCullSetup(next);
+  };
 
   // the scope is read when the card opens, and again when the photos it covers may have changed
   const refresh = autoCull?.refresh;
@@ -154,13 +166,12 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
   const run = () => {
     if (!autoCull || !usable) return;
     const settingsNow = runSettings(v, autoCull.clipReady);
-    storeCullDefaults({ ...v, rejectBlurry: true, groupLookAlikes: true });
     // the user's changes to the folder's last cull always carry over to the new one
     autoCull.onRun(settingsNow, autoCull.ask?.carryFrom != null);
   };
   const carry = autoCull?.ask?.carryFrom != null;
 
-  // Reset: the shown cull, the run's note and the options go back to nothing. An unapplied session is deleted so it
+  // Reset: the shown cull, the run's note and the options go back to the active genre's defaults. An unapplied session is deleted so it
   // is not restored when the folder reopens; an applied one stays for Undo and is only not shown again in this run
   const [confirming, setConfirming] = useState(false);
   const changed = optionsChanged(v);
@@ -170,8 +181,8 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     setConfirming(false);
     showPlan(null);
     endFinish("dismiss");
-    setV(DEFAULT_SETTINGS);
-    storeCullDefaults(DEFAULT_SETTINGS);
+    setV(GENRE_DEFAULTS[genre]);
+    clearGenreDefaults(genre);
     if (!session) return;
     if (session.state === "applied") clearedSessions.add(session.id);
     else void commands.cullDeleteSession(session.id).catch(() => false);
@@ -192,6 +203,9 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
     {expanded && <div className="culling-panel">
     {/* the finished cull is said once to a screen reader, wherever the card is open */}
     <div className="cull-live" role="status">{autoCull && cull.plan && !cull.running ? t("cull.job.done", { total: formatNumber(cull.plan.session.totalCount), reject: formatNumber(cull.plan.session.rejectCount) }) : ""}</div>
+    <div className="cull-genre-section">
+      <GenreOptions idp="cull-genre" genre={genre} onSelect={switchGenre} />
+    </div>
     <section data-cull-section="blur" className="cull-section">
       <h3 className="cull-section-head">{t("app.culling.blur")}</h3>
       <BlurOptions {...common("blur")} />
@@ -201,10 +215,10 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
       <DuplicateOptions {...common("duplicates")} ask={autoCull?.ask ?? null}
         clipReady={autoCull?.clipReady ?? false} clipMissing={autoCull?.clipMissing ?? null} onSetUpClip={autoCull?.onSetUpClip ?? (() => {})} />
     </section>
-    <section data-cull-section="eyes" className="cull-section">
+    {vis.closedEyes && <section data-cull-section="eyes" className="cull-section">
       <h3 className="cull-section-head">{t("app.culling.eyes")}</h3>
       <EyesOptions {...common("eyes")} />
-    </section>
+    </section>}
     <div className="cull-highlights"><Highlights {...common("blur")} idp="cull" /></div>
     {carry && <p className="cull-note cull-carry">{t("cull.summary.editsValue")}</p>}
     <button type="button" className="btn primary cull-go" disabled={!usable || !autoCull?.ask || autoCull.ask.items.length === 0}

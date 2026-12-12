@@ -6682,5 +6682,17 @@
   "cull.eyes.hint": "A separate check on the photos nothing else rejected: when the main face of a photo has closed eyes it is rejected, with its own reason. Reject closed eyes only takes clearly closed eyes on a face that looks at the camera. Reject closed or looking down also takes eyes that look shut in only part of the eye reading (someone looking down at a phone, mid-blink) and a face turned a little more, so it finds more, and it also rejects more open eyes: look over the Closed eyes row in the review. Photos without a large face (150 px wide or more) are never rejected for it. It needs the Faces model and the eye model (Preferences > General > AI models) and takes about a second a photo; without them it is skipped.",
   "aimodels.switch.needModel": "Turn this on after the model is installed.",
   "aimodels.switch.repair": "Not available until the model is repaired.",
-  "aimodels.switch.unsupported": "Not available on this computer."
+  "aimodels.switch.unsupported": "Not available on this computer.",
+  "cull.dialog.genre": "Shoot type",
+  "cull.genre.general": "General",
+  "cull.genre.portrait": "Portrait",
+  "cull.genre.wildlife": "Wildlife",
+  "cull.genre.landscape": "Landscape",
+  "cull.genre.generalHint": "Balanced defaults for mixed shoots, with subject rescue and optional closed-eyes detection.",
+  "cull.genre.portraitHint": "Checks subject focus on every photo and rejects closed eyes by default.",
+  "cull.genre.wildlifeHint": "Stricter blur and subject focus checks, keeps only the best frame of each burst, and hides closed eyes.",
+  "cull.genre.landscapeHint": "Lenient whole-frame blur and looser grouping, without subject focus or closed-eyes checks.",
+  "cull.compact.quality": "Quality",
+  "cull.compact.time": "Time",
+  "cull.compact.sort": "Sort frames"
 }
