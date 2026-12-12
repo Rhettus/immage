@@ -1396,10 +1396,35 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
       }
     }
   }
-  if(!transient && (*err = jxl ? strip_jxl(out, strip) : strip_metadata(out, (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION)))))
+  if(!transient)
   {
-    g_unlink(out);
-    return FALSE;
+    g_autofree char *override = (jxl || !g_strcmp0(format, "jpeg")) ? library_lens_override(imgid) : NULL;
+    if(jxl)
+    {
+      if(override && *override) strip |= STRIP_LENS_OVERRIDE;
+      *err = strip_jxl(out, strip);
+    }
+    else
+    {
+      const gboolean jpeg_lens = !g_strcmp0(format, "jpeg") && !(strip & STRIP_CAMERA);
+      char detected[sizeof(((dt_image_t *)0)->exif_lens)] = { 0 };
+      if(jpeg_lens && (!override || !*override))
+      {
+        const dt_image_t *image = dt_image_cache_get(imgid, 'r');
+        if(image)
+        {
+          g_strlcpy(detected, image->exif_lens, sizeof(detected));
+          dt_image_cache_read_release(image);
+        }
+      }
+      *err = strip_metadata(out, (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION)),
+                            jpeg_lens ? detected : NULL, jpeg_lens ? override : NULL);
+    }
+    if(*err)
+    {
+      g_unlink(out);
+      return FALSE;
+    }
   }
   return TRUE;
 }

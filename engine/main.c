@@ -1897,6 +1897,8 @@ int main(int argc, char **argv)
   dt_conf_set_bool("cache_color_managed", FALSE);
   // Lightroom imports unrated; darktable's default gives every image a star
   dt_conf_set_int("ui_last/import_initial_rating", 0);
+  metadata_register_immage_namespace();
+  library_register_lens_override();
   // imports run with sidecar writing muted, and darktable then imports a
   // sidecar's text metadata only for fields flagged to be imported
   // (metadata.c, dt_metadata_set_import()), so flag the ones edited here

@@ -1517,6 +1517,7 @@ export type MetaText = {
 	publisher: string,
 	rights: string,
 	notes: string,
+	lens_override: string,
 };
 
 export type MirrorStatus = {

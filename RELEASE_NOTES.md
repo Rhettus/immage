@@ -7,6 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Lens names in JPEGs:** JPEG exports include the detected lens name when
+  the photo has no lens model. Edit **Lens** in the Metadata card to name a
+  manual lens or correct the name written to the JPEG (#132).
 - **Auto Cull review:** Browse compact cards showing the Best frame of each
   set, then zoom in on frames in Culling Preview's Compare view. The filenames
   share a row with the toolbar, and the question mark opens decision details.

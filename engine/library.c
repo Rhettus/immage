@@ -574,14 +574,52 @@ void library_snapshot_remove(const dt_imgid_t snap)
 // ------------------------------------------------------------ library
 
 // the text fields a client may edit, as darktable's metadata keys
-const char *library_meta_keys[6][2] = {
+const char *library_meta_keys[7][2] = {
   { "title", "Xmp.dc.title" },
   { "description", "Xmp.dc.description" },
   { "creator", "Xmp.dc.creator" },
   { "publisher", "Xmp.dc.publisher" },
   { "rights", "Xmp.dc.rights" },
   { "notes", "Xmp.acdsee.notes" },
+  { "lens_override", IMMAGE_LENS_OVERRIDE_XMP },
 };
+
+// Keep the user's export lens choice in the photo's private Immage XMP.
+// Register before imports so darktable reads it from existing sidecars.
+void library_register_lens_override(void)
+{
+  if(dt_metadata_get_keyid(IMMAGE_LENS_OVERRIDE_XMP) != (uint32_t)-1) return;
+  dt_metadata_t *metadata = g_new0(dt_metadata_t, 1);
+  metadata->tagname = g_strdup(IMMAGE_LENS_OVERRIDE_XMP);
+  metadata->name = g_strdup("Immage lens override");
+  metadata->internal = FALSE;
+  metadata->visible = FALSE;
+  metadata->priv = TRUE;
+  metadata->display_order = 1000;
+  if(!dt_metadata_add_metadata(metadata))
+  {
+    g_free(metadata->tagname);
+    g_free(metadata->name);
+    g_free(metadata);
+  }
+}
+
+// Caller owns the result and may g_free() it. Empty overrides are absent.
+char *library_lens_override(const dt_imgid_t imgid)
+{
+  const int key = dt_metadata_get_keyid(IMMAGE_LENS_OVERRIDE_XMP);
+  if(key < 0 || !dt_is_valid_imgid(imgid)) return NULL;
+  GList *metadata = dt_metadata_get_list_id(imgid);
+  char *value = NULL;
+  for(const GList *entry = metadata; entry && entry->next; entry = entry->next->next)
+    if(atoi(entry->data) == key && ((const char *)entry->next->data)[0])
+    {
+      value = g_strdup(entry->next->data);
+      break;
+    }
+  g_list_free_full(metadata, g_free);
+  return value;
+}
 
 // one image as JSON: identity, rating, labels and EXIF, plus searchable
 // text fields for library listings and metadata reads

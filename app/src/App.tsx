@@ -9291,6 +9291,7 @@ export default function App() {
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />
         <MetadataPanel image={inspectedEntry} text={metaText}
+                       editableLens={!!inspectedEntry && localPhoto(inspectedEntry) && selection.size <= 1}
                        onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
                        onCaptureTime={() => { if (inspectedEntry && localPhoto(inspectedEntry)) {
                          const sel = selectionRef.current;

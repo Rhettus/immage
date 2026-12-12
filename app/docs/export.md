@@ -165,7 +165,9 @@ What each exported file says about the photo. Each box adds its part to
 the file; presets keep the boxes as they are.
 
 - **Camera and lens**: the make, model, lens and exposure settings, and
-  the camera's own notes.
+  the camera's own notes. For JPEG, Immage writes the name you entered in
+  **Lens**, or uses the source photo's lens model or the detected name when
+  available. See [Name a lens for JPEG export](library.md#name-a-lens-for-jpeg-export).
 - **Serial numbers and owner name**: the camera's, lens's and accessories'
   serial numbers, and an owner name set in the camera. Off by default, as
   they identify your gear (Flickr, for one, shows them to everyone).

@@ -621,6 +621,18 @@ The **Metadata** card shows the open photo's:
 - what the camera recorded: capture date, dimensions, focal length,
   aperture, shutter speed, ISO, exposure bias, flash, lens, camera and more
 
+### Name a lens for JPEG export
+
+Give a manual lens a name or correct the name that appears in exported JPEGs.
+
+1. Select one local photo and open the **Metadata** card.
+2. Enter the lens name in **Lens**, then press Enter. Clear the field and
+   press Enter to restore the detected name, if available.
+3. Export a JPEG with **Camera and lens** enabled to include the name.
+
+Immage saves your entry to the XMP sidecar. Lens Corrections continues to use
+the camera's lens information and your chosen correction settings.
+
 <a id="adjust-capture-time"></a>
 ### Adjust a photo’s capture time
 

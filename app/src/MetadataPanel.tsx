@@ -3,7 +3,7 @@
 
 // the open image's metadata as Lightroom's Metadata panel lays it out: its
 // text fields, rating and labels editable, its EXIF shown
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { t } from "./i18n";
 import { LocationEditor } from "./LocationEditor";
@@ -12,7 +12,7 @@ import { LABEL_COLORS, isVideo, type Exif, type ImageEntry } from "./library";
 import { starMeta } from "./starRating";
 
 
-export type TextFields = { title: string; description: string; rights: string; creator: string };
+export type TextFields = { title: string; description: string; rights: string; creator: string; lens_override: string };
 
 // Lightroom's names for darktable's fields
 const EDITABLE: [keyof TextFields, string][] = [
@@ -53,9 +53,10 @@ export function captureDate(exif: string): string {
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function MetadataPanel({ image, text, onText, onMeta, onLocationSaved, onCaptureTime, open, onToggle }: {
+export function MetadataPanel({ image, text, editableLens, onText, onMeta, onLocationSaved, onCaptureTime, open, onToggle }: {
   image: ImageEntry | null;
   text: TextFields | null;
+  editableLens: boolean;
   onText: (field: keyof TextFields, value: string) => void;
   onMeta: (fields: Partial<ImageEntry>) => void;
   onCaptureTime: () => void;
@@ -66,6 +67,11 @@ export function MetadataPanel({ image, text, onText, onMeta, onLocationSaved, on
   if (!image) return null;
   const video = isVideo(image);
   const e = image.exif as FullExif;
+  const lensLabel = t("dialogs.metadata.exif.lens");
+  const lens = e.lens?.trim() ?? "";
+  const detectedLens = /^(?:n\/a|none|unknown|\(unknown\)|other lens|manual lens|unknown lens.*|unknown \(.*|no lens.*|0x[0-9a-f]+|[0-9 .+()/\-]*)$/i.test(lens)
+    ? "" : lens;
+  const lensValue = text?.lens_override || detectedLens;
   const folder = image.path.slice(0, image.path.length - image.filename.length - 1);
   const mp = e.file_width * e.file_height / 1e6;
   const rows: [string, string][] = [
@@ -84,7 +90,7 @@ export function MetadataPanel({ image, text, onText, onMeta, onLocationSaved, on
     [t("dialogs.metadata.exif.exposureProgram"), e.exposure_program],
     [t("dialogs.metadata.exif.meteringMode"), e.metering_mode],
     [t("dialogs.metadata.exif.whiteBalance"), e.white_balance],
-    [t("dialogs.metadata.exif.lens"), e.lens === "n/a" ? "" : e.lens],
+    [lensLabel, editableLens ? "" : lensValue],
     [t("dialogs.metadata.exif.model"), e.model],
     [t("dialogs.metadata.exif.make"), e.maker],
   ];
@@ -109,6 +115,8 @@ export function MetadataPanel({ image, text, onText, onMeta, onLocationSaved, on
             <TextRow key={`${image.imgid}-${field}`} label={label} value={text?.[field] ?? ""}
                      disabled={!text} onCommit={(v) => onText(field, v)} />
           ))}
+          {editableLens && <TextRow key={`${image.imgid}-lens-override`} label={lensLabel}
+            value={lensValue} disabled={!text} trim onCommit={(v) => onText("lens_override", v)} />}
           <span className="k">{t("dialogs.metadata.rating")}</span>
           <span className="v stars-edit">
             {[1, 2, 3, 4, 5].map((n) => (
@@ -142,20 +150,31 @@ const Row = ({ k, v }: { k: string; v: string }) => (
 
 // committed on Enter or when focus leaves, as Lightroom does; Escape
 // restores the stored value
-function TextRow({ label, value, disabled, onCommit }: {
-  label: string; value: string; disabled: boolean; onCommit: (v: string) => void;
+function TextRow({ label, value, disabled, trim, onCommit }: {
+  label: string; value: string; disabled: boolean; trim?: boolean; onCommit: (v: string) => void;
 }) {
   const [draft, setDraft] = useState(value);
+  const canceled = useRef(false);
   useEffect(() => setDraft(value), [value]);
-  const commit = () => { if (draft !== value) onCommit(draft); };
+  const commit = () => {
+    if (canceled.current) { canceled.current = false; return; }
+    const next = trim ? draft.trim() : draft;
+    if (next !== value) onCommit(next);
+    setDraft(next || value);
+  };
   return (
     <>
       <span className="k">{label}</span>
-      <input className="v field" value={draft} disabled={disabled}
+      <input className="v field" aria-label={label} value={draft} disabled={disabled}
              onChange={(e) => setDraft(e.target.value)} onBlur={commit}
              onKeyDown={(e) => {
                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-               if (e.key === "Escape") { setDraft(value); (e.target as HTMLInputElement).blur(); }
+               if (e.key === "Escape") {
+                 canceled.current = true;
+                 setDraft(value);
+                 e.currentTarget.blur();
+                 e.stopPropagation();
+               }
              }} />
     </>
   );

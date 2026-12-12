@@ -1289,9 +1289,10 @@ def find():
 
 def metadata():
     return panel('Metadata','<dl class="meta-example"><dt>File</dt><dd>sample-01.tif</dd><dt>Dimensions</dt><dd>5184 × 2916</dd>'
-        '<dt>Exposure</dt><dd>1/20 s · f/16 · ISO 100</dd><dt>Lens</dt><dd>24 mm</dd></dl>'
+        '<dt>Exposure</dt><dd>1/20 s · f/16 · ISO 100</dd></dl>'
         '<label class="row">Title <input class="field v-meta" value="Mountain trail"></label>'
         '<label class="row">Description <input class="field v-meta"></label>'
+        '<label class="row">Lens <input class="field v-meta" value="24 mm"></label>'
         '<div>'+button('Save','Metadata updated for this example.')+'<output></output></div>')
 
 def zone():

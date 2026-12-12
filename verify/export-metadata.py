@@ -14,6 +14,8 @@ must not leak history or location. Two JPEG XL exports also check that the
 `quality` and `bpp` settings apply (jxlinfo, when installed). A field must be in the file exactly when its flags ask for it; the
 capture date must always stay. darktable writes some fields itself and the
 source's EXIF brings the rest (engine/strip.cc), so both paths are covered.
+JPEG LensModel also covers source, detected and manually entered names,
+including a sidecar round trip, clearing and the Camera and lens option.
 Needs the exiv2 command. No GUI is launched.
 
     python3 -I verify/export-metadata.py [--engine build/bin/darktable-engine]"""
@@ -92,7 +94,7 @@ VALUES = {
 
 
 def exiv2(*args):
-    out = subprocess.run(['exiv2', *args], capture_output=True, text=True)
+    out = subprocess.run(['exiv2', *args], capture_output=True, text=True, errors='replace')
     return out
 
 
@@ -165,6 +167,66 @@ def quality_problems(engine, imgid, work):
     return found
 
 
+def check_jpeg_lens(binary, work):
+    tag = 'Exif.Photo.LensModel'
+    source, detected, unknown = (work / f'{name}.tif' for name in ('source', 'detected', 'unknown'))
+    for photo in (source, detected, unknown):
+        photo.write_bytes(background.tiff(320, 240))
+    for photo, edits in (
+        (source, [f'set {tag} Source 35mm', 'set Xmp.exifEX.LensModel XMP 35mm']),
+        (detected, ['set Xmp.exifEX.LensModel Detected 50mm']),
+        (unknown, [f'set {tag} Unknown Lens (65535)']),
+    ):
+        result = exiv2(*(arg for edit in edits for arg in ('-M', edit)), str(photo))
+        assert result.returncode == 0, result.stderr
+    originals = {photo: photo.read_bytes() for photo in (source, detected, unknown)}
+
+    def open_photo(engine, photo):
+        return engine.call({'cmd': 'open', 'path': str(photo)})['imgid']
+
+    def check_export(engine, imgid, name, expected=None, fmt='jpeg', **flags):
+        out = work / f'{name}.{EXT[fmt]}'
+        engine.call({'cmd': 'export', 'imgid': imgid, 'out': str(out), 'format': fmt,
+                     'color_space': 'srgb', 'long_edge': 160, 'draft': True} | flags)
+        keys, _ = listing(out)
+        assert keys.get(tag) == ([expected] if expected is not None else None), (name, keys.get(tag))
+        assert 'Xmp.immage.lensOverride' not in keys, name
+        if fmt == 'jpeg' and shutil.which('exiftool'):
+            value = subprocess.check_output(['exiftool', '-s3', '-EXIF:LensModel', str(out)], text=True)
+            assert value.rstrip('\r\n') == (expected or ''), (name, value)
+
+    engine = background.Engine(binary, work)
+    try:
+        source_id = open_photo(engine, source)
+        detected_id = open_photo(engine, detected)
+        unknown_id = open_photo(engine, unknown)
+        assert engine.call({'cmd': 'meta', 'imgid': detected_id})['image']['exif']['lens'] == 'Detected 50mm'
+        check_export(engine, source_id, 'source-tag', 'Source 35mm')
+        check_export(engine, detected_id, 'detected-tag', 'Detected 50mm')
+        check_export(engine, unknown_id, 'unknown-tag')
+        engine.call({'cmd': 'meta_set', 'imgid': source_id, 'lens_override': '  Manual 85mm f/2  '})
+        check_export(engine, source_id, 'manual-tag', 'Manual 85mm f/2')
+        check_export(engine, source_id, 'manual-tag-camera-off', camera=False)
+        check_export(engine, source_id, 'tiff-source-tag', 'Source 35mm', fmt='tiff')
+        check_export(engine, source_id, 'jxl-source-tag', 'Source 35mm', fmt='jxl', history=True, serials=True)
+    finally:
+        engine.close()
+
+    engine = background.Engine(binary, work)
+    try:
+        source_id = open_photo(engine, source)
+        meta = engine.call({'cmd': 'meta', 'imgid': source_id})['image']
+        assert meta['metadata']['lens_override'] == 'Manual 85mm f/2', meta['metadata']
+        assert meta['exif']['lens'] == 'XMP 35mm', meta['exif']
+        check_export(engine, source_id, 'reopened-manual-tag', 'Manual 85mm f/2')
+        engine.call({'cmd': 'meta_set', 'imgid': source_id, 'lens_override': ''})
+        check_export(engine, source_id, 'cleared-manual-tag', 'Source 35mm')
+    finally:
+        engine.close()
+    assert all(photo.read_bytes() == original for photo, original in originals.items())
+    print('JPEG LensModel, sidecar persistence and format isolation checked')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
@@ -214,6 +276,7 @@ def main():
             print('\n'.join(failures))
             sys.exit(f'{len(failures)} of {len(runs)} exports kept or lost the wrong fields')
         print('every field was kept or left out as asked')
+        check_jpeg_lens(args.engine, work)
 
 
 if __name__ == '__main__':

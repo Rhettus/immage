@@ -433,6 +433,8 @@ pub struct MetaText {
     pub publisher: String,
     pub rights: String,
     pub notes: String,
+    #[serde(default)]
+    pub lens_override: String,
 }
 
 #[derive(Serialize, Deserialize, Type)]
