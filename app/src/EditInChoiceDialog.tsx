@@ -81,13 +81,13 @@ export function EditInChoiceDialog<Mode extends string>({ spec, busy, onEdit, on
             })}
           </div>
           <div ref={radioGroup} role="radiogroup" aria-labelledby="edit-in-lead">
-            {modes.map(({ value, label, description, reason, tag }) => {
+            {modes.map(({ value, label, description, reason, hideReason, tag }) => {
               const id = `edit-in-${value}`;
               const on = checked === value;
               return (
                 <div className="edit-in-option" key={value} role="radio" data-value={value}
                   tabIndex={focusableMode === value ? 0 : -1} aria-checked={on} aria-disabled={reason ? true : undefined}
-                  aria-labelledby={`${id}-label`} aria-describedby={`${id}-description${reason ? ` ${id}-reason` : ""}`}
+                  aria-labelledby={`${id}-label`} aria-describedby={`${id}-description${hideReason ? " edit-in-banners" : reason ? ` ${id}-reason` : ""}`}
                   onClick={() => { if (!busy && !reason) setSelected(value); }}
                   onKeyDown={e => {
                     if (busy || reason) return;
@@ -107,7 +107,7 @@ export function EditInChoiceDialog<Mode extends string>({ spec, busy, onEdit, on
                   <span className="edit-in-option-copy">
                     <span className="edit-in-label" id={`${id}-label`}>{label}{tag && <span className="edit-in-tag">{tag}</span>}</span>
                     <span className="edit-in-description" id={`${id}-description`}>{description}</span>
-                    {reason && <span className="edit-in-reason" id={`${id}-reason`}>{reason}</span>}
+                    {reason && !hideReason && <span className="edit-in-reason" id={`${id}-reason`}>{reason}</span>}
                   </span>
                 </div>
               );

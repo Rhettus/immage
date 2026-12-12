@@ -16,7 +16,8 @@ Improvements
   the .psb handoff in the chooser, even with a saved default.
 - **Helicon Focus Edit In:** Choose RAWs, 16-bit TIFFs, or background Auto DNG
   from a single chooser. Immage checks the first photo’s folder before stacking
-  and groups the finished composite beside that photo.
+  and groups the finished composite beside that photo. The chooser explains how
+  to recover from a read-only destination or stack a virtual copy.
 - **Edit In results:** Finished TIFF, RAW, and DNG results appear in the
   Library and filmstrip with their own thumbnails and photo information. The
   default local folder order keeps TIFF and DNG results immediately after their

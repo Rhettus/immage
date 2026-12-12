@@ -143,7 +143,9 @@ Install Helicon Focus on Windows or macOS. [Download Helicon Focus](https://www.
      result beside the first photo with `-Helicon.dng` in its name.
    The chooser checks the first photo's folder again when you click
    **Stack**. Every mode needs that folder to be writable so it can hold the
-   composite. **RAWs** and **Auto DNG** need distinct RAW originals.
+   composite. If the destination is read-only, mount its volume with write
+   access or copy the photos to a writable local folder and open them there.
+   **RAWs** and **Auto DNG** need distinct RAW originals.
    **16-bit TIFFs** accepts virtual copies and other photo formats. Immage
    renders the input TIFFs in a temporary folder and keeps the originals intact.
 3. For either interactive option, Helicon Focus defaults to saving in the

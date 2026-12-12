@@ -10,7 +10,7 @@ export const photoCraftModes = [
   { value: "original", label: "dialogs.editIn.original", description: "dialogs.editIn.original.desc" },
 ] as const;
 
-type ChooserMode<Mode> = { value: Mode; label: string; description: string; reason?: string; tag?: string };
+type ChooserMode<Mode> = { value: Mode; label: string; description: string; reason?: string; hideReason?: boolean; tag?: string };
 type ChooserBanner = { text: string; title?: string; emphasis?: string; kind?: "refusal" | "info" | "block" };
 type ChooserChip = { label: string; warning?: boolean };
 export type ChooserSpec<Mode extends string = PhotoCraftEdit> = {
@@ -206,6 +206,7 @@ export function planHeliconEdit(photos: HeliconFrame[], folderWritable: boolean,
   const count = formatNumber(n);
   const missingRaw = photos.filter(photo => photoKind(photo.file) !== "RAW");
   const unsupportedRaw = photos.some(photo => !photo.raw && photoKind(photo.file) === "RAW");
+  const pairedCopy = photos.find(photo => photo.copy && photos.some(other => other !== photo && other.path === photo.path));
   const repeated = photos.some(photo => photo.copy) || new Set(photos.map(photo => photo.path)).size < n;
   const folderReason = folderWritable ? undefined : t("dialogs.editIn.firstFolder", {
     file, volume: first.volume || t("dialogs.editIn.volume"),
@@ -213,18 +214,22 @@ export function planHeliconEdit(photos: HeliconFrame[], folderWritable: boolean,
   const rawReason = unsupportedRaw ? t("dialogs.editIn.helicon.unsupportedRaw")
     : missingRaw.length ? t("dialogs.editIn.helicon.rawReason", {
     n: missingRaw.length, count: formatNumber(missingRaw.length), total: count, files: missingRaw.map(photo => photo.file).join(", "),
-  }) : repeated ? t("plugins.helicon.distinctRaws") : undefined;
+  }) : pairedCopy ? t("plugins.helicon.pairedCopy", { file: pairedCopy.file })
+    : repeated ? t("plugins.helicon.distinctRaws") : undefined;
   const modes = heliconModes.map(value => ({
     value, label: t(`plugins.helicon.mode.${value}`), description: t(`dialogs.editIn.helicon.${value}`, {
       file: file.replace(/\.[^.]+$/, "") + "-Helicon.dng",
     }),
     reason: n < 2 ? t("dialogs.editIn.helicon.min") : (value === "tiff" ? undefined : rawReason) ?? folderReason,
+    hideReason: value === "auto-dng" && n >= 2 && !rawReason && !folderWritable,
   }));
   const defaultMode = modes.find(mode => !mode.reason)?.value ?? null;
   const banners: ChooserBanner[] = [];
   if (recheck && folderReason) banners.push({ kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
     text: t("dialogs.editIn.folderReadOnlyAfterConfirm", { file }) });
-  if (!defaultMode) banners.push({ kind: "block", text: folderReason ?? t("dialogs.editIn.helicon.block") });
+  if (!folderWritable) banners.push({ kind: "block", title: t("dialogs.editIn.folderBlocked.title"),
+    text: t("dialogs.editIn.helicon.folderBlocked", { volume: first.volume || t("dialogs.editIn.volume") }) });
+  else if (!defaultMode) banners.push({ kind: "block", text: t("dialogs.editIn.helicon.block") });
   const chips: ChooserChip[] = [{ label: t("dialogs.editIn.photoCount", { n, count }) }];
   for (const [kind, key] of [["RAW", "raw"], ["TIFF", "tiff"]] as const) {
     const total = photos.filter(photo => photoKind(photo.file) === kind).length;
@@ -234,11 +239,8 @@ export function planHeliconEdit(photos: HeliconFrame[], folderWritable: boolean,
     if (!volume) continue;
     const matching = photos.filter(photo => photo.volume === volume).length;
     const label = n > 1 ? t("dialogs.editIn.volumeCount", { volume, count: formatNumber(matching) }) : volume;
-    const warning = !folderWritable && volume === first.volume;
-    chips.push({ label: warning ? t("dialogs.editIn.readOnlyVolume", { volume: label }) : label, warning });
+    chips.push({ label: !folderWritable && volume === first.volume ? t("dialogs.editIn.readOnlyVolume", { volume: label }) : label });
   }
-  const [before, after = ""] = n === 1 ? t("dialogs.editIn.lead", { file: "\u0000" }).split("\u0000")
-    : [t("dialogs.editIn.helicon.lead", { count })];
   return { title: t("dialogs.editIn.helicon.title"), verb: t("dialogs.editIn.helicon.go"),
-    lead: { before, file: n === 1 ? file : "", after }, chips, banners, modes, defaultMode };
+    lead: { before: t("dialogs.editIn.helicon.lead", { n, count }), file: "", after: "" }, chips, banners, modes, defaultMode };
 }
