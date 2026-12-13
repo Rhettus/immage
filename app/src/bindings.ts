@@ -300,10 +300,11 @@ export const commands = {
 	morfPhotoForget: () => __TAURI_INVOKE<null>("morf_photo_forget"),
 	morfMirrorStatus: () => __TAURI_INVOKE<MirrorStatus>("morf_mirror_status"),
 	morfMirrorResync: () => __TAURI_INVOKE<void>("morf_mirror_resync"),
-	pluginFindApps: (patterns: string[]) => __TAURI_INVOKE<string[]>("plugin_find_apps", { patterns }),
+	pluginFindApps: () => __TAURI_INVOKE<PluginApp[]>("plugin_find_apps"),
 	pluginConfig: (legacy: PluginConfig[] | null) => __TAURI_INVOKE<PluginConfig[]>("plugin_config", { legacy }),
 	pluginConfigSave: (list: PluginConfig[]) => __TAURI_INVOKE<PluginConfig[]>("plugin_config_save", { list }),
-	pluginSetApp: (id: string, path: string) => __TAURI_INVOKE<PluginConfig[]>("plugin_set_app", { id, path }),
+	pluginAddApp: (plugin: PluginConfig) => __TAURI_INVOKE<PluginConfig[]>("plugin_add_app", { plugin }),
+	pluginPickApp: () => __TAURI_INVOKE<PluginApp | null>("plugin_pick_app"),
 	pluginChooseApp: (id: string) => __TAURI_INVOKE<PluginConfig[] | null>("plugin_choose_app", { id }),
 	pluginPureRaw: (id: string, token: number, imgids: number[], copy: boolean) => __TAURI_INVOKE<number>("plugin_pure_raw", { id, token, imgids, copy }),
 	pluginPureRawPreflight: (id: string, imgids: number[]) => __TAURI_INVOKE<([boolean, boolean, boolean, string | null])[]>("plugin_pure_raw_preflight", { id, imgids }),
@@ -1729,6 +1730,11 @@ export type PlanUnit = {
 	download: boolean,
 	keepSource: boolean,
 	folder: string,
+};
+
+export type PluginApp = {
+	path: string,
+	kind: string | null,
 };
 
 export type PluginConfig = {

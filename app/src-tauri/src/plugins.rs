@@ -47,13 +47,8 @@ impl FileTurn {
 
 pub struct Plugins {
     returns_path: PathBuf,
-    // the plugins the user set up (plugins.json). only Rust writes it, and
-    // the program path in it is set by nothing the page can fake: see
-    // set_app, store_app and the migration in config
     config_path: PathBuf,
-    // the applications plugin_find_apps returned this run, the only paths
-    // plugin_set_app takes
-    offered: Mutex<HashSet<String>>,
+    selectable_apps: Mutex<HashMap<String, String>>,
     // one reader or writer of the configuration at a time
     config_io: FileTurn,
     // Macro Studio's jobs, each in a folder of its own, and the ledger of
@@ -76,7 +71,7 @@ impl Plugins {
     pub fn new(returns_path: PathBuf) -> Self {
         let jobs_dir = returns_path.with_file_name("plugin-jobs");
         let config_path = returns_path.with_file_name("plugins.json");
-        Plugins { returns_path, config_path, offered: Mutex::new(HashSet::new()), config_io: FileTurn::default(),
+        Plugins { returns_path, config_path, selectable_apps: Mutex::new(HashMap::new()), config_io: FileTurn::default(),
                   jobs_dir, live: Mutex::new(HashMap::new()), photo_craft_busy: AtomicBool::new(false),
                   helicon_busy: AtomicBool::new(false),
                   io: FileTurn::default(), jobs_io: FileTurn::default() }
@@ -153,12 +148,19 @@ impl Plugins {
         Ok(list)
     }
 
-    // an application plugin_find_apps returned this run
-    pub fn set_app(&self, id: &str, path: &str) -> Result<Vec<PluginConfig>, String> {
-        if !self.offered.lock().unwrap().contains(path) {
-            return Err(format!("{path} was not found as an application"));
+    fn add_app(&self, mut plugin: PluginConfig) -> Result<Vec<PluginConfig>, String> {
+        if self.selectable_apps.lock().unwrap().get(&plugin.app) != Some(&plugin.kind) {
+            return Err("Application was not discovered or selected".into());
         }
-        self.put_app(id, path)
+        let _io = self.config_io.enter();
+        let mut list = self.config_read()?.unwrap_or_default();
+        if plugin.id.is_empty() || list.iter().any(|p| p.id == plugin.id || p.kind == plugin.kind) {
+            return Err("Program already added or missing an ID".into());
+        }
+        normalize_pureraw_default(&mut plugin);
+        list.push(plugin);
+        self.config_write(&list)?;
+        Ok(list)
     }
 
     fn ready_id(&self, id: &str) -> Result<(), String> {
@@ -373,38 +375,95 @@ fn app_folders() -> Vec<PathBuf> {
     v
 }
 
-// on Linux an application is a program on the system's path, beside every
-// other program there, so only these names are looked for. a pattern from
-// the page is never matched against those folders
-const LINUX_APPS: &[&str] = &["photocraft"];
-const LINUX_BIN: &[&str] = &["/usr/local/bin", "/usr/bin"];
+const PRESET_APPS: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+    &[
+        ("photocraft", &["PhotoCraft.app"]),
+        ("helicon-focus", &["HeliconFocus.app", "Helicon Focus*.app"]),
+        ("dxo-pureraw", &["DxO PureRAW*.app"]),
+        ("macro-studio", &["Macro Studio.app"]),
+    ]
+} else if cfg!(windows) {
+    &[
+        ("photocraft", &["PhotoCraft/photocraft.exe"]),
+        ("helicon-focus", &["Helicon Software/Helicon Focus*/HeliconFocus.exe", "Helicon Focus/HeliconFocus.exe"]),
+        ("dxo-pureraw", &["DxO/DxO PureRAW*/*PureRaw*.exe"]),
+        ("macro-studio", &["Macro Studio/MacroStudio.exe"]),
+    ]
+} else {
+    &[("photocraft", &["photocraft"])]
+};
 
-fn linux_apps(names: &[String], out: &mut Vec<PathBuf>) {
-    for name in names.iter().filter(|n| LINUX_APPS.contains(&n.as_str())) {
-        out.extend(LINUX_BIN.iter().map(|dir| Path::new(dir).join(name)).filter(|p| p.is_file()));
-    }
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginApp {
+    path: String,
+    kind: Option<String>,
 }
 
-// the installed applications a plugin kind can use, newest version first
-// (the highest name: "DxO PureRAW 5" before "DxO PureRAW 4")
+fn selectable_app(state: &Plugins, path: PathBuf, kind: Option<&str>) -> Option<PluginApp> {
+    let path = path.into_os_string().into_string().ok()?;
+    if let Some(kind) = kind {
+        state.selectable_apps.lock().unwrap().insert(path.clone(), kind.into());
+    }
+    Some(PluginApp { path, kind: kind.map(str::to_owned) })
+}
+
+fn preset_app_kind(path: &Path) -> Option<&'static str> {
+    let file = path.file_name()?.to_str()?;
+    let named = PRESET_APPS.iter().find(|(kind, patterns)| {
+        if cfg!(windows) && *kind == "dxo-pureraw" {
+            return ["DxO.PureRaw.exe", "DxO PureRAW.exe", "DxOPureRAW.exe"].iter()
+                .any(|name| file.eq_ignore_ascii_case(name));
+        }
+        patterns.iter().any(|pattern| glob(pattern.rsplit('/').next().unwrap_or(pattern), file))
+    }).map(|(kind, _)| *kind);
+    if named.is_some() {
+        return named;
+    }
+    if is_appimage(path) && glob("PhotoCraft*.AppImage", file) {
+        return Some("photocraft");
+    }
+    if cfg!(target_os = "macos") && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app")) {
+        let executable = std::process::Command::new("/usr/bin/plutil")
+            .args(["-extract", "CFBundleExecutable", "raw", "-o", "-"])
+            .arg(path.join("Contents/Info.plist")).output().ok()?;
+        let name = std::str::from_utf8(&executable.stdout).ok()?.trim();
+        if !executable.status.success() {
+            return None;
+        }
+        return PRESET_APPS.iter().find(|(_, patterns)| patterns.iter().any(|pattern| {
+            pattern.strip_suffix(".app").is_some_and(|exec| glob(exec, name))
+        })).map(|(kind, _)| *kind).or_else(|| {
+            name.eq_ignore_ascii_case("MacroStudio").then_some("macro-studio")
+        });
+    }
+    None
+}
+
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_find_apps(state: State<'_, Plugins>, patterns: Vec<String>) -> Vec<String> {
-    let mut out = Vec::new();
-    for base in app_folders() {
-        for p in &patterns {
-            let parts: Vec<&str> = p.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
-            find(&base, &parts, &mut out);
+pub async fn plugin_find_apps(app: AppHandle) -> Result<Vec<PluginApp>, String> {
+    plugin_io(app, |state| {
+        let bases = if cfg!(target_os = "linux") {
+            vec![PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")]
+        } else {
+            app_folders()
+        };
+        let bases: Vec<_> = bases.into_iter().filter(|base| crate::volumes::answering(base)).collect();
+        let mut apps = Vec::new();
+        for &(kind, patterns) in PRESET_APPS {
+            let mut paths = Vec::new();
+            for base in &bases {
+                for pattern in patterns {
+                    find(base, &pattern.split('/').collect::<Vec<_>>(), &mut paths);
+                }
+            }
+            paths.sort_by_cached_key(|path| std::cmp::Reverse(path.to_string_lossy().to_lowercase()));
+            paths.dedup();
+            apps.extend(paths.into_iter().filter_map(|path| selectable_app(state, path, Some(kind))));
         }
-    }
-    if cfg!(target_os = "linux") {
-        linux_apps(&patterns, &mut out);
-    }
-    let mut out: Vec<String> = out.into_iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    out.sort_by_key(|a| std::cmp::Reverse(a.to_lowercase()));
-    out.dedup();
-    state.offered.lock().unwrap().extend(out.iter().cloned());
-    out
+        Ok(apps)
+    }).await
 }
 
 async fn plugin_io<T: Send + 'static>(app: AppHandle, work: impl FnOnce(&Plugins) -> Result<T, String> + Send + 'static)
@@ -429,20 +488,36 @@ pub async fn plugin_config_save(app: AppHandle, list: Vec<PluginConfig>) -> Resu
 
 #[tauri::command]
 #[specta::specta]
-pub async fn plugin_set_app(app: AppHandle, id: String, path: String) -> Result<Vec<PluginConfig>, String> {
-    plugin_io(app, move |state| state.set_app(&id, &path)).await
+pub async fn plugin_add_app(app: AppHandle, plugin: PluginConfig) -> Result<Vec<PluginConfig>, String> {
+    plugin_io(app, move |state| state.add_app(plugin)).await
 }
 
-// the file dialog is opened here, so what is stored is what the user picked
-// and not a path the page names. none when it is cancelled
 #[tauri::command]
 #[specta::specta]
-pub async fn plugin_choose_app(app: AppHandle, id: String)
-    -> Result<Option<Vec<PluginConfig>>, String> {
+pub async fn plugin_pick_app(app: AppHandle) -> Result<Option<PluginApp>, String> {
+    let Some(path) = pick_app(app.clone()).await? else { return Ok(None); };
+    plugin_io(app, move |state| {
+        if !crate::volumes::answering(&path) {
+            return Err("Application is on an unavailable volume".into());
+        }
+        let kind = preset_app_kind(&path);
+        selectable_app(state, path, kind).map(Some).ok_or_else(|| "Application path is not UTF-8".into())
+    }).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn plugin_choose_app(app: AppHandle, id: String) -> Result<Option<Vec<PluginConfig>>, String> {
     let check = id.clone();
     plugin_io(app.clone(), move |state| state.ready_id(&check)).await?;
-    let handle = app.clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
+    match pick_app(app.clone()).await? {
+        Some(path) => plugin_io(app, move |state| state.put_app(&id, &path.to_string_lossy())).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+async fn pick_app(handle: AppHandle) -> Result<Option<PathBuf>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = handle.dialog().file();
         dialog = if cfg!(windows) {
             dialog.add_filter("Applications", &["exe"])
@@ -452,13 +527,7 @@ pub async fn plugin_choose_app(app: AppHandle, id: String)
             dialog
         };
         dialog.blocking_pick_file().and_then(|f| f.into_path().ok())
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    match picked {
-        Some(path) => plugin_io(app, move |state| state.put_app(&id, &path.to_string_lossy())).await.map(Some),
-        None => Ok(None),
-    }
+    }).await.map_err(|e| e.to_string())
 }
 
 const PHOTO_EXTENSIONS: &[&str] = &[
@@ -1864,11 +1933,31 @@ fn start_macro_job(app: AppHandle, job: Job) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
-    fn linux_discovery_takes_only_known_names() {
-        let mut out = Vec::new();
-        linux_apps(&["sh".into(), "*".into(), "../bin/sh".into()], &mut out);
-        assert!(out.is_empty());
+    fn linux_picker_recognizes_photocraft() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(preset_app_kind(&dir.path().join("PhotoCraft-1.0.AppImage")), Some("photocraft"));
+        assert_eq!(preset_app_kind(&dir.path().join("Other.AppImage")), None);
+        let app = dir.path().join("RenamedEditor");
+        assert_eq!(preset_app_kind(&app), None);
+        std::fs::write(dir.path().join("photocraft-cli"), b"test").unwrap();
+        assert_eq!(preset_app_kind(&app), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_picker_recognizes_a_renamed_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Renamed.app");
+        let executables = bundle.join("Contents/MacOS");
+        std::fs::create_dir_all(&executables).unwrap();
+        assert_eq!(preset_app_kind(&bundle), None);
+        std::fs::write(executables.join("HeliconFocus"), b"test").unwrap();
+        assert_eq!(preset_app_kind(&bundle), None);
+        std::fs::write(bundle.join("Contents/Info.plist"), r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>HeliconFocus</string></dict></plist>"#).unwrap();
+        assert_eq!(preset_app_kind(&bundle), Some("helicon-focus"));
     }
 
     #[test]
@@ -1987,7 +2076,6 @@ mod tests {
         assert!(p.ready("nope").unwrap_err().contains("unknown plugin"));
         assert!(p.ready("b").unwrap_err().contains("choose its application"));
         assert!(p.ready_id("nope").is_err() && p.ready_id("b").is_ok());
-        assert!(p.set_app("nope", "/x").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2012,19 +2100,27 @@ mod tests {
     }
 
     #[test]
-    fn app_allow_list() {
-        let dir = scratch("test-plugin-apps");
-        let p = Plugins::new(dir.join("returns.json"));
-        p.config(Some(vec![cfg("a", "")])).unwrap();
-        // a path find_apps never returned is refused, and nothing is stored
-        assert!(p.set_app("a", "/bin/sh").is_err());
-        assert_eq!(p.ready("a").unwrap_err(), "choose its application in Preferences");
-        p.offered.lock().unwrap().insert("/Applications/A.app".into());
-        assert_eq!(p.set_app("a", "/Applications/A.app").unwrap()[0].app, "/Applications/A.app");
-        assert_eq!(p.ready("a").unwrap().app, "/Applications/A.app");
-        // and a path offered is still refused for an id that does not exist
-        assert!(p.set_app("zz", "/Applications/A.app").is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+    fn add_app_checks_path_and_appends_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let returns = dir.path().join("returns.json");
+        let plugins = Plugins::new(returns.clone());
+        let existing = PluginConfig { kind: "photocraft".into(), ..cfg("photo", "/Applications/PhotoCraft.app") };
+        plugins.config(Some(vec![existing.clone()])).unwrap();
+        let before = std::fs::read(&plugins.config_path).unwrap();
+        assert!(plugins.add_app(cfg("raw", "/unapproved")).is_err());
+        assert_eq!(std::fs::read(&plugins.config_path).unwrap(), before);
+
+        let app = "/Applications/DxO PureRAW 4.app";
+        selectable_app(&plugins, app.into(), Some("dxo-pureraw")).unwrap();
+        assert!(plugins.add_app(PluginConfig { kind: "macro-studio".into(), ..cfg("wrong", app) }).is_err());
+        assert_eq!(std::fs::read(&plugins.config_path).unwrap(), before);
+        let added = cfg("raw", app);
+        let expected = vec![existing, added.clone()];
+        assert_eq!(plugins.add_app(added).unwrap(), expected);
+        let saved = std::fs::read(&plugins.config_path).unwrap();
+        assert!(plugins.add_app(cfg("another-id", app)).is_err());
+        assert_eq!(Plugins::new(returns).config(None).unwrap(), expected);
+        assert_eq!(std::fs::read(&plugins.config_path).unwrap(), saved);
     }
 
     #[test]

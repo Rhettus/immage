@@ -10,17 +10,26 @@ noise reduction and lens sharpening on raw photos, **Macro Studio** for
 PureRAW's own plugin in one. The returned file appears beside its original,
 and Immage switches off the corrections PureRAW has already made.
 
-## Setting it up
+## Add a program
 
-1. Open **Preferences** (⌘,), the **Plugins** tab.
-2. Click **Add Plugin ▾** and choose **DxO PureRAW**. Immage looks for the
-   application in your Applications folder. If it isn't found, click
-   **Choose…** beside **Application**.
-3. In PureRAW, set it to save **DNG** files.
-4. Leave **Results folder** empty if PureRAW saves to a "DxO" folder beside
+1. In **Preferences › Plugins**, click **+ Add Program**.
+2. Select a program from the list or use **Other…** to locate it on disk.
+3. Review the recognized preset, its available modes, and the default action.
+4. Click **Add** followed by the program's name. The program gets its preset
+   settings and appears in **Edit In** right away.
+
+Immage saves the program and its settings when you quit and reopen the app.
+Use **Choose…** beside **Application** on the program's card to select a
+different copy later.
+
+## Setting up DxO PureRAW
+
+1. [Add DxO PureRAW](#add-a-program).
+2. In PureRAW, set it to save **DNG** files.
+3. Leave **Results folder** empty if PureRAW saves to a "DxO" folder beside
    the photo, or directly beside the photo. Otherwise set **Results folder**
    to the same destination you use in PureRAW.
-5. Choose what to switch off on a returned file, the first time it opens:
+4. Choose what to switch off on a returned file, the first time it opens:
    - **Turn off lens corrections**: on, as PureRAW has corrected the lens
    - **Turn off noise reduction**: on, as PureRAW has removed the noise
    - **Turn off sharpening**: off; turn it on if PureRAW's lens sharpness
@@ -117,9 +126,7 @@ for you to check and retouch, and comes back when you save it there.
 
 ### Setting it up
 
-1. In **Preferences › Plugins**, click **Add Plugin ▾** and choose
-   **Macro Studio**. Use **Application** to check which copy Immage found.
-   Click **Choose…** to select another copy or locate the app yourself.
+1. [Add Macro Studio](#add-a-program).
 2. Use **Name** to change the entry in **Edit In**. The preset uses the
    **Focus Stacker** processing strategy.
 3. Set **Look** to **Natural** to leave the stack as it is, **Enhanced** to
@@ -166,9 +173,8 @@ the current photo and open the result from its completion notification.
 
 Install Helicon Focus on Windows or macOS. [Download Helicon Focus](https://www.heliconsoft.com/software-downloads/)
 
-1. In **Preferences › Plugins**, select **Enable** on the **Helicon Focus** card.
-   If Immage doesn't find it, use **Choose…** beside **Application** to select
-   the app on macOS or `HeliconFocus.exe` on Windows.
+1. [Add Helicon Focus](#add-a-program). If Immage doesn't find it, use
+   **Other…** to select the app on macOS or `HeliconFocus.exe` on Windows.
 2. Select at least two photos from one focus bracket. Right-click and choose
    **Edit In › Helicon Focus…**. With **Ask every time**, choose how to
    send the bracket, then click **Stack**.
@@ -218,15 +224,14 @@ Install a version of PhotoCraft that includes `photocraft-cli` and supports
 **Load Files into Stack**.
 [PhotoCraft downloads](https://github.com/storytold/photocraft/releases)
 
-1. In **Preferences › Plugins**, find the **PhotoCraft** card and click
-   **Enable**. PhotoCraft uses the **Raster Editor** preset.
-2. If Immage doesn't find PhotoCraft, click **Choose…** beside **Application**.
+1. [Add PhotoCraft](#add-a-program). PhotoCraft uses the **Raster Editor** preset.
+   If Immage doesn't find PhotoCraft, use **Other…**.
    On macOS, select **PhotoCraft.app**. On Windows, select `photocraft.exe`
    in the same folder as `photocraft-cli.exe`. On Linux, select the executable
-   AppImage with the bundled CLI, or select `photocraft` in the same folder
-   as `photocraft-cli`.
-3. Select one or more photos in the filmstrip or Library grid.
-4. Right-click the selection and choose **Edit In › PhotoCraft**.
+   PhotoCraft AppImage with its original filename, or select `photocraft` in the
+   same folder as `photocraft-cli`.
+2. Select one or more photos in the filmstrip or Library grid.
+3. Right-click the selection and choose **Edit In › PhotoCraft**.
 
 The **Edit in PhotoCraft** chooser offers three actions for a single local TIFF:
 

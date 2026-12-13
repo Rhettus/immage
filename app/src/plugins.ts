@@ -6,7 +6,7 @@
 // writes comes back to be edited, as with Lightroom's plug-ins. a kind says
 // what an application takes and gives back; a plugin is one the user set up
 // in Preferences, with its application and choices
-import { commands, type PluginConfig as StoredPlugin, type PluginReturn, type HeliconMode } from "./commands";
+import { commands, type PluginConfig as StoredPlugin, type PluginApp, type PluginReturn, type HeliconMode } from "./commands";
 import type { Values } from "./manifest";
 import { fileKind, type ImageEntry } from "./library";
 import { settings } from "./settings";
@@ -26,7 +26,6 @@ export type PluginKind = {
   // what comes back from raws is a demosaiced raw, a linear DNG, and starts
   // with a raw's new-photo defaults, as a panorama does
   linearDng?: boolean;
-  appHints: { mac: string[]; win: string[]; linux?: string[] };
   // settings a returned file starts with, the first time it is opened
   onReturn: { id: string; label: string; hint: string; values: Values; default: boolean }[];
   // what Preferences says about using it
@@ -46,7 +45,6 @@ const kinds: PluginKind[] = [
     minPhotos: 1,
     sendDefault: "original",
     handoff: "pureraw",
-    appHints: { mac: ["DxO PureRAW*.app"], win: ["DxO/DxO PureRAW*/*PureRaw*.exe"] },
     // PureRAW names its DNG after the raw with a suffix of the user's
     // choosing, in a "DxO" folder beside it unless told otherwise
     subfolders: ["DxO", ""],
@@ -68,7 +66,6 @@ const kinds: PluginKind[] = [
     sendDefault: "original",
     handoff: "macrostudio",
     linearDng: true,
-    appHints: { mac: ["Macro Studio.app"], win: ["Macro Studio/MacroStudio.exe"] },
     onReturn: [],
     note: "select a focus bracket. Each stack opens in Macro Studio to check and retouch, and comes back here when it is saved there, as a DNG for the most latitude",
   },
@@ -80,7 +77,6 @@ const kinds: PluginKind[] = [
     sendDefault: "original",
     handoff: "helicon",
     linearDng: true,
-    appHints: { mac: ["HeliconFocus.app", "Helicon Focus*.app"], win: ["Helicon Software/Helicon Focus*/HeliconFocus.exe", "Helicon Focus/HeliconFocus.exe"] },
     onReturn: [],
     note: "Choose how to stack a focus bracket in Edit In.",
   },
@@ -91,7 +87,6 @@ const kinds: PluginKind[] = [
     minPhotos: 1,
     sendDefault: "tiff",
     handoff: "photocraft",
-    appHints: { mac: ["PhotoCraft.app"], win: ["PhotoCraft/photocraft.exe"], linux: ["photocraft"] },
     onReturn: [],
     note: "Each selected photo opens as a 16-bit ProPhoto RGB layer in a TIFF or PSB beside the first photo.",
   },
@@ -110,11 +105,8 @@ export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strate
   defaultAction?: StoredPlugin["defaultAction"];
   look?: "" | "natural" | "enhanced";  // Macro Studio's Look; "" for its own default
 };
-const whole = (list: StoredPlugin[]) => list as PluginConfig[];
+const whole = (list: StoredPlugin[]) => (list as PluginConfig[]).filter(p => kindOf(p.kind));
 
-// the plugins live in plugins.json, which only Rust writes (plugins.rs). the
-// page keeps edits to names and choices; the application of each is set by
-// chooseApp and setApp alone, so a path the page names is never launched
 const LEGACY_KEY = "immage.plugins";
 function legacyPlugins(): PluginConfig[] | null {
   try {
@@ -127,7 +119,7 @@ function legacyPlugins(): PluginConfig[] | null {
 // dropped here once that is answered
 export async function loadPlugins(): Promise<PluginConfig[]> {
   try {
-    const list = whole(await commands.pluginConfig(legacyPlugins())).filter((p) => kindOf(p.kind));
+    const list = whole(await commands.pluginConfig(legacyPlugins()));
     try { settings.remove(LEGACY_KEY); } catch { /* not kept */ }
     return list;
   } catch { return []; }
@@ -136,12 +128,10 @@ let pluginWrites: Promise<PluginConfig[] | null> = Promise.resolve(null);
 export const storePlugins = (list: PluginConfig[]) =>
   pluginWrites = pluginWrites.then(() => commands.pluginConfigSave(list)).then(whole).catch(() => null);
 export const pendingPluginWrite = () => pluginWrites;
-// an application plugin_find_apps returned, or the one the user picks in the
-// dialog Rust opens (null if cancelled); the plugins as stored after
-export const setPluginApp = (id: string, path: string) =>
-  commands.pluginSetApp(id, path).then(whole).catch(() => null);
+export const addPlugin = (plugin: PluginConfig) =>
+  pluginWrites = pluginWrites.then(() => commands.pluginAddApp(plugin)).then(whole).catch(() => null);
 export const choosePluginApp = (id: string) =>
-  commands.pluginChooseApp(id).then((l) => l && whole(l)).catch(() => null);
+  pluginWrites = pluginWrites.then(() => commands.pluginChooseApp(id)).then((l) => l && whole(l)).catch(() => null);
 
 export function newPlugin(kind: PluginKind, app: string): PluginConfig {
   return {
@@ -154,12 +144,30 @@ export function newPlugin(kind: PluginKind, app: string): PluginConfig {
   };
 }
 
-export const findApps = (kind: PluginKind) =>
-  commands.pluginFindApps(IS_MAC ? kind.appHints.mac : IS_WINDOWS ? kind.appHints.win : kind.appHints.linux ?? [])
-    .catch(() => [] as string[]);
-
-// an application's name from its path: "DxO PureRAW 4"
 export const appName = (path: string) => path.split(/[\\/]/).pop()?.replace(/\.(app|exe|appimage)$/i, "") ?? path;
+
+export type PluginCandidate = { kind: PluginKind; path: string };
+
+export function candidateName({ kind, path }: PluginCandidate) {
+  const name = appName(path);
+  const parent = path.split(/[\\/]/).at(-2);
+  if (IS_WINDOWS && parent?.toLowerCase().startsWith(kind.label.toLowerCase())) return parent;
+  return ["heliconfocus", "macrostudio", "photocraft"].includes(name.toLowerCase()) ? kind.label : name;
+}
+
+const candidate = ({ kind, path }: PluginApp) => ({ path, kind: kind ? kindOf(kind) : undefined });
+
+export async function discoverPluginApps(): Promise<PluginCandidate[]> {
+  return (await commands.pluginFindApps()).flatMap(app => {
+    const { path, kind } = candidate(app);
+    return kind ? [{ path, kind }] : [];
+  });
+}
+
+export async function pickPluginApp() {
+  const app = await commands.pluginPickApp();
+  return app ? candidate(app) : undefined;
+}
 
 export type EditInAction = { cfg: PluginConfig; mode?: HeliconMode };
 

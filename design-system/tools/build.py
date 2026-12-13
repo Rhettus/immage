@@ -325,8 +325,8 @@ PREF_COPY = {
     'morfphoto.syncThumbnailsHint': 'Download available thumbnails for the mapped catalog in the background. Changes are saved automatically.',
     'morfphoto.testFailed': 'Could not read the Immage Accelerator library. Check the URL, key and server configuration.',
     'morfphoto.testPassed': 'Connected to the Immage Accelerator library.',
-    'plugins.add': 'Add Plugin',
-    'plugins.empty': 'No plugins yet.',
+    'plugins.add': '+ Add Program',
+    'plugins.empty': 'No programs yet. Add one with + Add Program.',
     'plugins.kind.dxo-pureraw.return.lens.hint': 'PureRAW has corrected the lens already',
     'plugins.kind.dxo-pureraw.return.lens.label': 'Turn off lens corrections',
     'plugins.kind.dxo-pureraw.return.noise.hint': 'PureRAW has removed the noise already',
@@ -453,9 +453,6 @@ def plugin_prefs():
         ('dxo-pureraw','DxO PureRAW'),('macro-studio','Macro Studio'),
         ('helicon-focus','Helicon Focus'),('photocraft','PhotoCraft')
     ]
-    integrated = ''.join(pref_row(label,
-        f'<input type="checkbox" class="switch" data-plugin-toggle="{kind}" aria-label="{label}">',
-        copy_text(f'plugins.kind.{kind}.note')) for kind,label in kinds[2:])
     cards = []
     name = copy_text('plugins.row.name')
     app = copy_text('plugins.row.app')
@@ -502,15 +499,12 @@ def plugin_prefs():
         if kind in ('dxo-pureraw', 'macro-studio'):
             fallback = f'<span class="stacker-fallback">{copy_text("plugins.stacker.fallback")}</span>'
             body += pref_row(copy_text('plugins.stacker.fallbackLabel'), fallback)
-            body += pref_row('', pref_button(copy_text('plugins.remove'), 'data-plugin-remove', 'small danger'))
+            body += pref_row('', pref_button(copy_text('plugins.remove'), 'disabled', 'small danger'))
         cards.append(f'<div data-plugin-card="{kind}" hidden>'+pref_card(label,body)+'</div>')
-    menu = ''.join(f'<button role="menuitem" data-plugin-add="{kind}">{label}</button>' for kind,label in kinds[:2])
-    return ('<div data-plugins>'+pref_card('Edit In',integrated)+''.join(cards)
-        +'<p class="prefs-lead" data-plugins-empty>'+copy_text('plugins.empty')+'</p>'
-        '<div class="plugin-add"><button class="btn small" type="button" aria-haspopup="menu" aria-expanded="false" '
-        'aria-controls="plugin-kinds" data-menu="plugin-kinds">'+copy_text('plugins.add')
-        +' <span class="plugin-caret" aria-hidden="true">▾</span></button>'
-        '<div class="context-menu plugin-kinds" id="plugin-kinds" role="menu" hidden>'+menu+'</div></div>'
+    return ('<div data-plugins>'
+        '<p class="prefs-lead">Choose a discovered application to apply its preset. '
+        '<a href="prototypes/edit-in-settings.html">Try the Add Program prototype</a>.</p>'
+        + ''.join(card.replace(' hidden>', '>', 1) for card in cards) +
         '<p class="prefs-status" role="status"></p></div>')
 
 PREF_REVEAL_COPY = {
@@ -1587,7 +1581,7 @@ F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead
 COV='''<section id="coverage"><h2 class="ds-h2">Seen vs inferred</h2>
 <p><b>Seen in Immage 0.49.1 audit captures.</b> Dark, Light and Darktable Grey themes. Editor and Library shells, Navigator, Folders, Collections, Find, grid culling, filmstrip, toolbar, Metadata, History, Basic adjustments, Tone Curve Point and Parametric, and the Advanced stack. Masks, Crop, Heal, Zone System, Film Simulation loading, Film Negative and Print. The Preferences help popover and the seven-step tour with spotlight and callouts.</p>
 <p><b>New Photos and About.</b> Capture 37 shows Profile, Exposure and the Auto Tone heading. The Apply Auto row follows the app source below the capture boundary. Capture 42 shows the Immage license notice and the Maps attribution. The two Maps buttons preview their actions on this site.</p>
-<p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin cards and Add Plugin menu, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The Performance and Modules disclosures follow fresh installed-app captures and share one markup pattern with the reveal molecule. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
+<p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin preset cards, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The Performance and Modules disclosures follow fresh installed-app captures and share one markup pattern with the reveal molecule. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
 <p><b>Folder tree.</b> The three folder levels and selected row follow the installed-app capture. Hover the row to see Remove from List. The plus on the selected day-folder row was seen in the owner reference. Its action is illustrative. Keyboard navigation in this example is a recommendation.</p>
 <p><b>Seen dialogs.</b> Export, Rename, Capture Time, HDR Merge, Panorama Merge, Denoise, Backup, Keyboard Shortcuts, Support Bundle, Copy Settings, Module Order, Performance tuner, and the Film Negative warning. Move uses a native picker outside the browser example scope.</p>
 <p><b>Inferred.</b> Update banner, Film Simulation controls beyond loading, Reset Photos confirmation, expanded Keywording, toasts, toolbar tooltips, per-control focus states, individual module cards, Windows menubar, number field, color wheel, keyword chips, curve RGB channels, and preset and film tiles.</p></section>'''

@@ -3,13 +3,14 @@
 
 // Preferences' Plugins tab: the applications a photo can be handed to with
 // right-click > Edit In, one card each, and adding another
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { t } from "./i18n";
+import { IS_MAC } from "./keys";
 import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy, offeredModes, offeredPureRawModes } from "./editInChoice";
-import { appName, choosePluginApp, findApps, KINDS, kindOf, newPlugin, setPluginApp, storePlugins,
-         type PluginConfig, type PluginKind } from "./plugins";
+import { appName, candidateName, choosePluginApp, discoverPluginApps, kindOf, newPlugin, pickPluginApp,
+         type PluginCandidate, type PluginConfig, type PluginKind } from "./plugins";
 
 const macroActions = [
   ["ask", "plugins.defaultAction.ask"],
@@ -92,20 +93,77 @@ function OfferedModes({ modes, offered, onChange }: {
   );
 }
 
-export function PluginPrefs({ plugins, onPlugins }: {
+const strategyLabel = (kind: PluginKind) => t(
+  kind.handoff === "photocraft" ? "plugins.strategy.raster"
+    : kind.handoff === "pureraw" ? "plugins.strategy.raw" : "plugins.strategy.stacker");
+
+function actionLabel(plugin: PluginConfig) {
+  const mode = capableModes(plugin).find(mode => mode.value === defaultAction(plugin));
+  return t(mode?.label ?? "plugins.defaultAction.ask");
+}
+
+export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   plugins: PluginConfig[];
-  onPlugins: (list: PluginConfig[]) => void;
+  onPlugins: (edit: (list: PluginConfig[]) => PluginConfig[], saved?: boolean) => void;
+  addingPlugin: boolean;
+  onAddPlugin: (plugin: PluginConfig) => Promise<boolean>;
 }) {
   const [adding, setAdding] = useState(false);
-  const [findingApp, setFindingApp] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const busy = picking || addingPlugin;
+  const [apps, setApps] = useState<PluginCandidate[] | null>(null);
+  const [picked, setPicked] = useState<PluginCandidate & { fromDisk?: boolean }>();
+  const [addStatus, setAddStatus] = useState("");
+  const [target, setTarget] = useState<string>();
   const [notice, setNotice] = useState<{ id: string; text: string }>();
-  const photoCraftKind = kindOf("photocraft")!;
-  const photoCraft = plugins.find((plugin) => plugin.kind === photoCraftKind.id);
-  const helicon = kindOf("helicon-focus");
-  const addable = KINDS.filter((kind) => kind.handoff === "pureraw" || kind.handoff === "macrostudio");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const focusFirstApp = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
+  const added = useRef<string>(undefined);
+  const used = new Set(plugins.map(p => p.kind));
+  const preview = picked && newPlugin(picked.kind, picked.path);
+  const candidates = picked && !apps?.some(app => app.path === picked.path) ? [...(apps ?? []), picked] : apps;
+  const hasSameName = (app: PluginCandidate) =>
+    candidates?.some(other => other.path !== app.path && candidateName(other) === candidateName(app));
+  useEffect(() => {
+    if (!adding) return;
+    let closed = false;
+    void discoverPluginApps().then(list => { if (!closed) setApps(list); }, () => {
+      if (closed) return;
+      setApps([]);
+      setAddStatus(t("plugins.add.failed"));
+    });
+    return () => { closed = true; };
+  }, [adding]);
+  const presetLabel = (kind: PluginKind) => t("plugins.preset.name", { name: t(`plugins.kind.${kind.id}`) });
+  useEffect(() => {
+    if (!adding || !apps || busy || !focusFirstApp.current) return;
+    focusFirstApp.current = false;
+    panel.current?.querySelector<HTMLButtonElement>(".plugin-apps button:not(:disabled)")?.focus();
+  }, [adding, apps, busy]);
+  useEffect(() => {
+    if (picked?.fromDisk) {
+      panel.current?.querySelector<HTMLButtonElement>('.plugin-apps button[aria-pressed="true"]')?.focus();
+    }
+  }, [picked]);
+  const jumpToCard = (program: PluginConfig) => {
+    const index = plugins.filter(plugin => plugin.kind === program.kind).findIndex(plugin => plugin.id === program.id);
+    const card = root.current?.querySelectorAll<HTMLElement>(`[data-pref-card="${program.kind}"]`)[index];
+    if (!card) return;
+    card.scrollIntoView({ block: "nearest" });
+    card.querySelector<HTMLElement>('input[type=text], .pref-inline button')?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (!added.current || busy) return;
+    const program = plugins.find(plugin => plugin.id === added.current);
+    if (!program) return;
+    added.current = undefined;
+    jumpToCard(program);
+  }, [target, busy]);
   const update = (id: string, patch: Partial<PluginConfig>) => {
     setNotice(undefined);
-    onPlugins(plugins.map(p => p.id === id ? { ...p, ...patch } : p));
+    onPlugins(list => list.map(p => p.id === id ? { ...p, ...patch } : p));
   };
   const updateModes = (p: PluginConfig, patch: Partial<PluginConfig>) => {
     const next = { ...p, ...patch };
@@ -126,93 +184,181 @@ export function PluginPrefs({ plugins, onPlugins }: {
       updateModes(p, { hiddenModes });
     }} />;
   };
-  const presetBadges = (p: PluginConfig, kind: PluginKind, strategy: string) => <>
-    <span className="plugin-pill preset">{t("plugins.preset.name", { name: t(`plugins.kind.${kind.id}`) })}</span>
-    <span className="plugin-pill strategy">{t(strategy)}</span>
+  const presetBadges = (p: PluginConfig, kind: PluginKind) => <>
+    <span className="plugin-pill preset">{presetLabel(kind)}</span>
+    <span className="plugin-pill strategy">{strategyLabel(kind)}</span>
     {isCustomized(p, kind) && <>
       <span className="plugin-pill">{t("plugins.preset.customized")}</span>
       <button className="plugin-reset" type="button" onClick={e => {
         e.currentTarget.closest("section")?.querySelector("summary")?.focus();
         setNotice(undefined);
-        onPlugins(plugins.map(row => row.id === p.id ? { ...newPlugin(kind, p.app), id: p.id } : row));
+        onPlugins(list => list.map(row => row.id === p.id ? { ...newPlugin(kind, row.app), id: row.id } : row));
       }}>{t("plugins.preset.reset")}</button>
     </>}
   </>;
-  const add = async (kind: PluginKind) => {
+  const closeAdd = () => {
     setAdding(false);
-    setFindingApp(true);
-    const plugin = newPlugin(kind, "");
-    try {
-      const [app] = await findApps(kind);
-      const saved = await storePlugins([...plugins, plugin]);
-      if (saved) onPlugins((app && await setPluginApp(plugin.id, app)) || saved);
-    } finally {
-      setFindingApp(false);
+    setPicked(undefined);
+    trigger.current?.focus();
+  };
+  const usePicker = async (work: () => Promise<void>) => {
+    setAddStatus("");
+    setPicking(true);
+    try { await work(); }
+    catch { setAddStatus(t("plugins.add.failed")); }
+    finally { setPicking(false); }
+  };
+  const toggleAdd = () => {
+    if (adding) return closeAdd();
+    focusFirstApp.current = true;
+    trigger.current?.focus();
+    setAdding(true);
+    setApps(null);
+    setAddStatus("");
+  };
+  const pickFromDisk = () => usePicker(async () => {
+    focusFirstApp.current = false;
+    const app = await pickPluginApp();
+    if (!app) return;
+    setPicked(undefined);
+    if (!app.kind || used.has(app.kind.id)) {
+      setAddStatus(app.kind ? t("plugins.add.present") : t("plugins.add.unsupported", { name: appName(app.path) }));
+      return;
     }
+    setPicked({ kind: app.kind, path: app.path, fromDisk: true });
+  });
+  const add = async ({ kind, path }: PluginCandidate) => {
+    const plugin = newPlugin(kind, path);
+    if (!await onAddPlugin(plugin)) {
+      setAddStatus(t("plugins.add.failed"));
+      return;
+    }
+    closeAdd();
+    added.current = plugin.id;
+    setTarget(plugin.id);
+    setAddStatus(t("plugins.add.success", { name: plugin.name, preset: kind.label }));
   };
   const chooseApp = async (id: string) => {
-    const set = await choosePluginApp(id);
-    if (set) onPlugins(set);
+    const chosen = (await choosePluginApp(id))?.find(p => p.id === id);
+    if (chosen) onPlugins(list => list.map(p => p.id === id ? { ...p, app: chosen.app } : p), true);
   };
   const chooseDir = async (id: string) => {
     const dir = await open({ directory: true });
     if (typeof dir === "string") update(id, { outputDir: dir });
   };
 
+  const photoCraftKind = kindOf("photocraft")!;
+  const photoCraft = plugins.find(p => p.kind === photoCraftKind.id);
   const photoCraftOffered = photoCraft && offeredModes(photoCraftModes, photoCraft.hiddenModes, mode => mode.value);
   const photoCraftDefault = photoCraftOffered?.find(({ value }) => value === photoCraft?.defaultAction);
+  const photoCraftCard = photoCraft && (
+    <PrefCard key={photoCraft.id} title={t("plugins.kind.photocraft")} card="photocraft"
+      badges={presetBadges(photoCraft, photoCraftKind)}>
+      {notice?.id === photoCraft.id && <p className="plugin-mode-notice" role="status">{notice.text}</p>}
+      <PrefRow id="Application" label={t("plugins.row.app")}
+               hint={photoCraft.app || t("plugins.notfound", { name: t("plugins.kind.photocraft") })}>
+        <div className="pref-inline">
+          <span className="pref-value">{photoCraft.app ? appName(photoCraft.app) : t("plugins.none")}</span>
+          <button className="btn small" type="button" onClick={() => void chooseApp(photoCraft.id)}>{t("prefs.choose")}</button>
+        </div>
+      </PrefRow>
+      <PrefRow label={t("plugins.row.strategy")} hint={t("plugins.kind.photocraft.note")}>
+        <span className="pref-value">{t("plugins.strategy.raster")}</span>
+      </PrefRow>
+      <PrefRow label={t("plugins.row.defaultAction")} hint={[
+        photoCraftDefault ? t("plugins.stacker.defaultRun", { name: photoCraft.name, mode: t(photoCraftDefault.label) })
+          : t("plugins.stacker.defaultAsk", { name: photoCraft.name }),
+        !isCustomized(photoCraft, photoCraftKind) && t("plugins.photocraft.defaultPreset"),
+      ].filter(Boolean).join(" ")}>
+        <select aria-label={t("plugins.stacker.defaultLabel", { name: photoCraft.name })}
+                value={photoCraftDefault?.value ?? ""}
+                onChange={(e) => update(photoCraft.id, {
+                  strategy: photoCraftStrategy, defaultAction: e.target.value || undefined,
+                })}>
+          <option value="">{t("plugins.defaultAction.ask")}</option>
+          {photoCraftOffered?.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}
+        </select>
+      </PrefRow>
+      <PrefRow label={t("plugins.stacker.fallbackLabel")}>
+        <span className="stacker-fallback">{t("plugins.stacker.fallback")} {t("plugins.photocraft.psbFallback")}</span>
+      </PrefRow>
+      {modeDisclosure(photoCraft)}
+      <PrefRow label="">
+        <button className="btn small danger" type="button"
+          onClick={() => onPlugins(list => list.filter(p => p.id !== photoCraft.id))}>{t("plugins.remove")}</button>
+      </PrefRow>
+    </PrefCard>
+  );
+
   return (
-    <div inert={findingApp}>
+    <div ref={root}>
       <p className="prefs-lead">{t("plugins.lead")}</p>
-      <PrefCard title={t("plugins.kind.photocraft")} card="photocraft"
-        badges={photoCraft && presetBadges(photoCraft, photoCraftKind, "plugins.strategy.raster")}>
-        {photoCraft && notice?.id === photoCraft.id && <p className="plugin-mode-notice" role="status">{notice.text}</p>}
-        <PrefRow label={t("plugins.row.strategy")} hint={t("plugins.kind.photocraft.note")}>
-          <span className="pref-value">{t("plugins.strategy.raster")}</span>
-        </PrefRow>
-        {photoCraft && <>
-          <PrefRow id="Application" label={t("plugins.row.app")}
-                   hint={photoCraft.app || t("plugins.notfound", { name: t("plugins.kind.photocraft") })}>
-            <div className="pref-inline">
-              <span className="pref-value">{photoCraft.app ? appName(photoCraft.app) : t("plugins.none")}</span>
-              <button className="btn small" onClick={() => void chooseApp(photoCraft.id)}>{t("prefs.choose")}</button>
-            </div>
-          </PrefRow>
-          <PrefRow label={t("plugins.row.defaultAction")} hint={[
-            photoCraftDefault ? t("plugins.stacker.defaultRun", { name: photoCraft.name, mode: t(photoCraftDefault.label) })
-              : t("plugins.stacker.defaultAsk", { name: photoCraft.name }),
-            !isCustomized(photoCraft, photoCraftKind) && t("plugins.photocraft.defaultPreset"),
-          ].filter(Boolean).join(" ")}>
-            <select aria-label={t("plugins.stacker.defaultLabel", { name: photoCraft.name })}
-                    value={photoCraftDefault?.value ?? ""}
-                    onChange={(e) => update(photoCraft.id, {
-                      strategy: photoCraftStrategy, defaultAction: e.target.value || undefined,
-                    })}>
-              <option value="">{t("plugins.defaultAction.ask")}</option>
-              {photoCraftOffered?.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}
-            </select>
-          </PrefRow>
-          <PrefRow label={t("plugins.stacker.fallbackLabel")}>
-            <span className="stacker-fallback">{t("plugins.stacker.fallback")} {t("plugins.photocraft.psbFallback")}</span>
-          </PrefRow>
-          {modeDisclosure(photoCraft)}
+      {plugins.length ? <PrefCard title={t("plugins.add.programs")}>
+        <ul className="plugin-list" aria-label={t("plugins.add.programs")}>
+          {plugins.map(p => {
+            const kind = kindOf(p.kind)!;
+            return <li key={p.id}><button type="button" aria-current={target === p.id || undefined}
+              onClick={() => { setTarget(p.id); jumpToCard(p); }}>
+              <strong>{p.name || kind.label}</strong>
+              <span className="plugin-pill preset">{t("plugins.add.preset")}</span>
+              <span className="plugin-pill strategy">{strategyLabel(kind)}</span>
+              {isCustomized(p, kind) && <span className="plugin-pill">{t("plugins.preset.customized")}</span>}
+              <span>{actionLabel(p)}</span>
+            </button></li>;
+          })}
+        </ul>
+      </PrefCard> : <p className="prefs-lead">{t("plugins.empty")}</p>}
+      <div className="plugin-add">
+        <button ref={trigger} className="btn small" type="button" aria-expanded={adding} aria-controls="add-program"
+          aria-disabled={busy || undefined} onBlur={() => { focusFirstApp.current = false; }}
+          onClick={() => { if (!busy) toggleAdd(); }}>
+          {t("plugins.add")} <span aria-hidden="true">{adding ? "▴" : "▾"}</span>
+        </button>
+        <output className="pref-hint" role="status">{adding && !apps && !addStatus ? t("plugins.add.loading") : addStatus}</output>
+      </div>
+      <div ref={panel} id="add-program" className="pref-card plugin-picker" hidden={!adding}>
+        {adding && <>
+          <h4>{t("plugins.add.title")}</h4>
+          <p className="pref-hint">{t("plugins.add.hint")}</p>
+          <div className="plugin-apps" role="group" aria-label={t(IS_MAC ? "plugins.add.found" : "plugins.add.applications")}>
+            {candidates?.map(candidate => {
+              const duplicate = used.has(candidate.kind.id);
+              return <button type="button" key={candidate.path} title={candidate.path} disabled={duplicate} aria-disabled={busy || undefined}
+                aria-pressed={picked?.path === candidate.path} onClick={() => {
+                  if (!busy) { setPicked(candidate); setAddStatus(""); }
+                }}>
+                {candidateName(candidate)}<small>{duplicate ? t("plugins.add.present") : presetLabel(candidate.kind)}</small>
+                {hasSameName(candidate) && <small>{candidate.path}</small>}
+              </button>;
+            })}
+            <button type="button" aria-pressed={false} aria-disabled={busy || undefined}
+              onClick={() => { if (!busy) void pickFromDisk(); }}>{t("plugins.add.other")}<small>{t("plugins.add.system")}</small></button>
+          </div>
+          {picked && preview && <div className="plugin-detect" role="status">
+            <b>{t("plugins.add.recognized", { name: candidateName(picked) })}</b>
+            {t("plugins.add.applies")}<b>{presetLabel(picked.kind)}</b>
+            {t("plugins.add.details", {
+              strategy: strategyLabel(picked.kind),
+              modes: capableModes(preview).map(mode => t(mode.label)).join(", "),
+              action: actionLabel(preview),
+            })}
+            {(picked.fromDisk || hasSameName(picked)) && <div className="pref-hint">{picked.path}</div>}
+          </div>}
+          <div className="plugin-add-actions">
+            <button className="btn" type="button" aria-disabled={busy || undefined}
+              onClick={() => { if (!busy) closeAdd(); }}>{t("dialogs.common.cancel")}</button>
+            <button className="btn primary" type="button" disabled={!picked || used.has(picked.kind.id)}
+              aria-disabled={busy || undefined} onClick={() => { if (picked && !busy) void add(picked); }}>
+              {picked ? t("plugins.add.confirm", { name: candidateName(picked) })
+                : t("plugins.add.title")}
+            </button>
+          </div>
         </>}
-        <PrefRow label="">
-          {photoCraft
-            ? <button className="btn small danger" onClick={() => onPlugins(plugins.filter((p) => p.kind !== photoCraftKind.id))}>
-                {t("plugins.remove")}</button>
-            : <button className="btn small" onClick={() => void add(photoCraftKind)}>{t("plugins.enable")}</button>}
-        </PrefRow>
-      </PrefCard>
-      {helicon && !plugins.some(p => p.kind === helicon.id) && (
-        <PrefCard title={t("plugins.kind.helicon-focus")}>
-          <PrefRow label="">
-            <button className="btn small" onClick={() => void add(helicon)}>{t("plugins.enable")}</button>
-          </PrefRow>
-        </PrefCard>
-      )}
-      {plugins.filter((p) => p.kind !== photoCraftKind.id).map((p) => {
+      </div>
+      <div inert={busy}>
+      {plugins.map((p) => {
         const kind = kindOf(p.kind)!;
+        if (p === photoCraft) return photoCraftCard;
         const kindLabel = t(`plugins.kind.${kind.id}`);
         const helicon = kind.handoff === "helicon";
         const macro = kind.handoff === "macrostudio";
@@ -234,7 +380,7 @@ export function PluginPrefs({ plugins, onPlugins }: {
         const customized = isCustomized(p, kind);
         return (
           <PrefCard key={p.id} title={macro || pureRaw ? name : kindLabel} card={kind.id}
-            badges={presetBadges(p, kind, pureRaw ? "plugins.strategy.raw" : "plugins.strategy.stacker")}>
+            badges={presetBadges(p, kind)}>
             {notice?.id === p.id && <p className="plugin-mode-notice" role="status">{notice.text}</p>}
             {!helicon && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
               <input className="field" type="text" value={p.name} spellCheck={false}
@@ -335,20 +481,12 @@ export function PluginPrefs({ plugins, onPlugins }: {
             )}
             {modeDisclosure(p)}
             <PrefRow label="">
-              <button className="btn small danger" type="button" onClick={() => onPlugins(plugins.filter((q) => q.id !== p.id))}>
+              <button className="btn small danger" type="button" onClick={() => onPlugins(list => list.filter(q => q.id !== p.id))}>
                 {t("plugins.remove")}</button>
             </PrefRow>
           </PrefCard>
         );
       })}
-      {!plugins.length && <p className="prefs-lead">{t("plugins.empty")}</p>}
-      <div className="plugin-add">
-        <button className="btn small" onClick={() => setAdding(!adding)}>{t("plugins.add")} {adding ? "▴" : "▾"}</button>
-        {adding && (
-          <div className="context-menu plugin-kinds">
-            {addable.map((k) => <button key={k.id} onClick={() => void add(k)}>{t(`plugins.kind.${k.id}`)}</button>)}
-          </div>
-        )}
       </div>
     </div>
   );

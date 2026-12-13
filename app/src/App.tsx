@@ -103,7 +103,7 @@ import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
 import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderRightClick, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
-import { kindOf, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
+import { addPlugin, kindOf, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
 import { baseName, parentDir, within } from "./paths";
@@ -5180,9 +5180,39 @@ export default function App() {
   const pluginFilesChanged = useRef(refreshPluginFiles);
   pluginFilesChanged.current = refreshPluginFiles;
   const [plugins, setPluginsState] = useState<PluginConfig[]>([]);
-  useEffect(() => { void loadPlugins().then(setPluginsState); }, []);
-  const setPlugins = (list: PluginConfig[]) => { setPluginsState(list); void storePlugins(list); };
-  // the files taken back, by path, for the settings of their first open
+  const [addingPlugin, setAddingPlugin] = useState(false);
+  const [pluginsReady, setPluginsReady] = useState(false);
+  const currentPlugins = useRef<PluginConfig[]>([]);
+  const pendingAdd = useRef<Promise<PluginConfig[] | null>>(undefined);
+  const publishPlugins = (list: PluginConfig[]) => {
+    currentPlugins.current = list;
+    setPluginsState(list);
+  };
+  useEffect(() => {
+    void loadPlugins().then(list => { publishPlugins(list); setPluginsReady(true); });
+  }, []);
+  const addProgram = async (plugin: PluginConfig) => {
+    setAddingPlugin(true);
+    const pending = addPlugin(plugin);
+    pendingAdd.current = pending;
+    try {
+      const saved = await pending;
+      if (saved) publishPlugins(saved);
+      return !!saved;
+    } finally {
+      pendingAdd.current = undefined;
+      setAddingPlugin(false);
+    }
+  };
+  const setPlugins = (edit: (list: PluginConfig[]) => PluginConfig[], saved = false) => {
+    if (pendingAdd.current) {
+      void pendingAdd.current.then(() => setPlugins(edit, saved));
+      return;
+    }
+    const list = edit(currentPlugins.current);
+    publishPlugins(list);
+    if (!saved) void storePlugins(list);
+  };
   const returns = useRef(new Map<string, PluginReturn>());
   useEffect(() => { void loadReturns().then((l) => { for (const r of l) returns.current.set(r.result, r); }); }, []);
   // the hand-offs still waiting, by token
@@ -10508,7 +10538,7 @@ export default function App() {
                          onNewPhotos={(id) => { setNewPhotos(id); storeNewPhotosPreset(id); }}
                          onSaveCurrent={current ? () => setNewPreset("newPhotos") : null}
                          focus={prefsOpen === true ? undefined : prefsOpen} card={prefsCard}
-                         plugins={plugins} onPlugins={setPlugins}
+                         plugins={plugins} onPlugins={setPlugins} addingPlugin={addingPlugin || !pluginsReady} onAddPlugin={addProgram}
                          canvas={canvasColor} onCanvas={(v) => { setCanvasColor(v); storeCanvas(v); }}
                          overlayColor={overlayColor} onOverlayColor={(v) => { setOverlayColor(v); storeOverlayColor(v); }}
                          guideColor={guideColor} onGuideColor={(v) => { setGuideColor(v); storeGuideColor(v); }}

@@ -7,6 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Add Program:** Add PhotoCraft, Helicon Focus, Macro Studio, or DxO PureRAW
+  in Preferences › Plugins. Immage applies the recognized preset and adds
+  the program to Edit In immediately.
 - **Edit In presets:** Hide chooser options for PhotoCraft, Helicon Focus,
   Macro Studio, and DxO PureRAW. A hidden option is removed from Default
   action. Use Reset to preset to restore the original settings.

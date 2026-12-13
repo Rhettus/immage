@@ -2678,9 +2678,30 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .pref-control > select.cache-size { flex: 0 0 104px; width: 104px; }
 .cache-rows .pref-label { flex-basis: 140px; }
 .btn.danger { color: #ff6b6b; }
-/* Plugins: Add Plugin and the kinds it offers, under it */
-.plugin-add { position: relative; display: inline-block; }
-.plugin-add .context-menu { position: absolute; top: calc(100% + 4px); left: 0; }
+.plugin-add { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.plugin-picker h4 { margin: 12px 0 6px; }
+.plugin-add output { line-height: 16px; }
+.plugin-picker > .pref-hint { margin: 0 0 6px; line-height: 1.6; }
+.plugin-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 6px; margin: 4px 0 10px; }
+.plugin-apps button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 0;
+                      border-radius: var(--radius-ctl); background: var(--inset); color: var(--text); font: inherit;
+                      font-size: var(--fs-small); text-align: start; cursor: pointer; }
+.plugin-apps button:hover:not(:disabled) { background: var(--hover); }
+.plugin-apps button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.plugin-apps button:disabled { opacity: .45; cursor: default; }
+.plugin-apps small { color: var(--text-2); font-size: var(--fs-micro); }
+.plugin-detect { margin: 6px 0 10px; padding: 8px 10px; border-radius: var(--radius-ctl); background: var(--inset);
+                 font-size: var(--fs-small); color: var(--text); }
+.plugin-add-actions { display: flex; gap: 8px; justify-content: flex-end; padding-bottom: 12px; }
+.plugin-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.plugin-list button { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px;
+                      border: 0; border-radius: var(--radius-ctl); background: none; color: var(--text); font: inherit;
+                      font-size: var(--fs-small); text-align: start; cursor: pointer; }
+.plugin-list button:hover { background: var(--hover); }
+.plugin-list button[aria-current="true"] { background: var(--inset); box-shadow: inset 0 0 0 1px var(--text-2); }
+.plugin-list strong { font-weight: 600; margin-inline-end: 4px; }
+.plugin-list button > :last-child { margin-inline-start: auto; color: var(--text-2); }
+.plugin-list button:focus-visible, .plugin-apps button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .pill { padding: 2px 9px; border-radius: 999px; font-size: var(--fs-small); background: var(--inset); color: var(--text-2); }
 .pill.ok { background: rgba(127, 209, 139, 0.15); color: #7fd18b; }
 .modal.prefs .row .k { width: 100px; }
