@@ -257,6 +257,7 @@ export default function App() {
   useAgxProfiles();
   perf.count("react.appRenderAttempts");
   const [folder, setFolder] = useState<string | null>(null);
+  const [saveFolderPosition, setSaveFolderPosition] = useState(true);
   const folderRef = useRef(folder);
   folderRef.current = folder;
   // where the open folder's photos came from, when it is under the morfPhoto
@@ -3909,14 +3910,17 @@ export default function App() {
   // folder could not be read
   const shownGen = useRef(0);
   const showFolder = async (dir: string, again = false,
-                            seen?: (got: ImageEntry[]) => void): Promise<ImageEntry[] | null> => {
+                            seen?: (got: ImageEntry[]) => void, startupFolder?: string): Promise<ImageEntry[] | null> => {
     window.clearTimeout(immichTimer.current);
     setImmich(null);
     combined.current?.cancel();
     folderRef.current = dir;
     setFolder(dir);
-    saveLibrary({ current: dir });
+    // Startup may try several folders while a share is offline. Keep the
+    // saved destination so the next launch can try it again.
     if (!again) {
+      if (!startupFolder) saveLibrary({ current: dir, searching: false });
+      setSaveFolderPosition(!startupFolder || dir === startupFolder);
       shownGen.current++;
       loader.current!.clear();
       editedPreviews.clear();
@@ -4297,6 +4301,7 @@ export default function App() {
     const enabled: ("local" | "immich")[] = !avail || q.source === "local" ? ["local"]
       : q.source === "immich" ? ["immich"] : ["local", "immich"];
     const f = filters ?? filterRef.current;
+    saveLibrary({ searching: true });
     await combined.current!.search({ form: effectiveSearch(q, smartAvailable(clipReadyRef.current, avail, remoteClipRef.current)), filters: effectiveFilter({ search: q, filter: f }, avail), folder: folderRef.current ?? "", recursive: includeSubRef.current, seed }, enabled);
   };
 
@@ -4748,6 +4753,9 @@ export default function App() {
       }
       setRestoringLibrary(true);
       setRestoreSavedGrid(true);
+      // The preferred scope belongs to Find. On the first showing, only
+      // resume it if the last Library view was itself a search.
+      if (!(lib.grid && lib.searching) && lib.current) findShownSinceOpen.current = true;
       void restoreLast(lib).finally(() => setRestoringLibrary(false));
     });
     return () => { void off.then((f) => f()); };
@@ -4777,7 +4785,7 @@ export default function App() {
           setGrid(false);
         });
       };
-      const shown = showFolder(dir, false, tryOpen);
+      const shown = showFolder(dir, false, tryOpen, lib.current ?? undefined);
       const gen = shownGen.current;
       const list = await shown;
       // another folder or photo was opened meanwhile, and stays
@@ -10535,8 +10543,9 @@ export default function App() {
                               : "add a folder to start"} current={inspectedEntry?.imgid ?? null} currentKey={inspectedEntry ? knownKey(inspectedEntry) : null} loader={loader.current!} onMenu={showFileMenu}
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
                        gridViewKey={JSON.stringify([folder, includeSub, immich?.search, filter])}
-                       gridFolderKey={folder && !immich && !reviewing && !filling ? JSON.stringify([folder, includeSub]) : null}
-                       restoreSavedGrid={restoreSavedGrid} readingGrid={!!reading}
+                       gridFolderKey={folder && saveFolderPosition && !immich && !reviewing && !filling
+                         ? JSON.stringify([folder, includeSub]) : null}
+                       restoreSavedGrid={restoreSavedGrid} readingGrid={!!reading || restoringLibrary}
                        libraryLayout={libraryLayout} navigation={libraryNavigation} arranged={arranged}
                        revealThumb={thumbRevealKey} source={folderSource}
                        onPress={(i, e) => pressPhoto(e, {

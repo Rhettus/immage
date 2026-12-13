@@ -100,6 +100,27 @@ export async function gridReturn(t) {
     assert.equal(after.first?.title, before.first.title, 'the same first photo is visible');
   }
 
+  const beforeEditorRestart = await t.driver.observe(state);
+  assert(beforeEditorRestart.first && beforeEditorRestart.target, 'a saved grid row and a photo to reopen');
+  await t.driver.point(beforeEditorRestart.target.x, beforeEditorRestart.target.y, 2);
+  await settledPhoto(t);
+  await waitSetting(t, 'immage.library', value => {
+    const saved = JSON.parse(value ?? '{}');
+    return saved.grid === false && saved.image?.endsWith(beforeEditorRestart.target.title);
+  }, 'saved editor session');
+  await t.restart(undefined, { restoreLibrary: true });
+  await dismissTour(t);
+  await settledPhoto(t);
+  assert.equal(await t.driver.observe(openTitle), beforeEditorRestart.target.title);
+  await enterGrid(t);
+  const afterEditorRestart = await until(async () => {
+    const next = await t.driver.observe(state);
+    return next?.first?.title === beforeEditorRestart.first.title
+      && Math.abs(next.first.offset - beforeEditorRestart.first.offset) <= 1 && next;
+  }, 'the same photo and row offset after returning from the reopened editor');
+  t.measure({ name: 'grid-after-editor-restart', before: beforeEditorRestart, after: afterEditorRestart });
+  await t.evidence('grid-after-editor-restart');
+
   await click(t, stackButton);
   assert.notEqual(await stacking(t), initialStacking, 'a session override is active before restart');
   await pause(800);

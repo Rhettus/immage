@@ -192,10 +192,10 @@ restarts. Grid is the default. Videos remain available in both layouts.
 
 When you return from the editor to the same folder or search, the Library
 returns to where you left off in the grid. When you quit with a folder grid
-open, Immage reopens that folder near the same photo on the next launch.
-If you quit from the editor, Immage reopens the edited photo and remembers
-where you left the folder grid. Use **Show in Library** to jump directly to
-a photo.
+open, Immage reopens that folder at the saved row and scroll position. If you
+quit from the editor, Immage reopens the photo. Select **Library** to return
+to the saved position in its folder. Find stays on **This folder** when you
+resume browsing. Use **Show in Library** to jump directly to a photo.
 
 In Justified, the thumbnail-size slider sets the target image height for
 each row. Left and Right follow the current sort order. Up and Down move

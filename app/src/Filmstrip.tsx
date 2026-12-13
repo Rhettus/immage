@@ -185,7 +185,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       : Math.min(Math.floor((count - 1) / fixed!.cols), Math.max(0, Math.floor((top - pad) / fixed!.step))) * fixed!.cols;
     const start = (index: number) => justified ? pad + justified.y[index] : cellStart(fixed!, index);
     const firstPhoto = images[first];
-    if (savedViewKey && !readingGrid && firstPhoto &&
+    if (savedViewKey && !readingGrid && firstPhoto && restoreGrid.current === null &&
         (!matchingSavedGrid || consumedSavedGrid.current)) {
       saveGridPosition({ key: savedViewKey, top, photo: knownKey(firstPhoto), offset: start(first) - top });
     }
@@ -253,7 +253,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (entering) restoreGrid.current = gridView.current?.top ?? null;
     const root = strip.current;
     if (!root || ((arranged || libraryLayout === "justified") && !justified)) return;
-    if (matchingSavedGrid && !readingGrid && !consumedSavedGrid.current) {
+    if (matchingSavedGrid && !readingGrid && images.length && !consumedSavedGrid.current) {
       consumedSavedGrid.current = true;
       const index = images.findIndex(image => knownKey(image) === matchingSavedGrid.photo);
       restoreGrid.current = index < 0 ? matchingSavedGrid.top : anchoredTop(root, index, matchingSavedGrid.offset);
@@ -274,7 +274,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     restoredGrid.current = true;
     scrollTo(root, top);
     measure.current();
-  }, [grid, viewKey, count, justified, win, revealThumb, current, matchingSavedGrid, readingGrid]);
+  }, [grid, viewKey, count, images.length, justified, win, revealThumb, current, matchingSavedGrid, readingGrid]);
   // rows came or went above the first one in view (a fold, an override, a new width): keep that row where it was
   useLayoutEffect(() => {
     const root = strip.current, old = previousRows.current;
@@ -549,7 +549,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // column, then pushes the whole column up out of its overflow: hidden
   useLayoutEffect(() => {
     const root = strip.current;
-    if (!root || (grid && (restoreGrid.current !== null || restoredGrid.current))) return;
+    if (!root || (grid && (matchingSavedGrid || restoreGrid.current !== null || restoredGrid.current))) return;
     const index = activeIndex();
     if (index >= 0) reveal(root, index, false);
   }, [current, grid, !!arranged, !!group.geo]);

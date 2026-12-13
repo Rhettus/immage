@@ -8,7 +8,7 @@ import { settings } from "./settings";
 // last, with its version, whether the grid was showing, and the folders
 // read last, newest first; remembered between launches
 export type Library = { folders: string[]; current: string | null; image: string | null; expanded: string[];
-                 hidden: string[]; sampled?: boolean; version?: number; grid?: boolean; recent?: string[];
+                 hidden: string[]; sampled?: boolean; version?: number; grid?: boolean; searching?: boolean; recent?: string[];
                  volumes?: Record<string, Volume>; foldedVolumes?: string[]; hostNames?: Record<string, string> };
 export function loadLibrary(): Library {
   try {

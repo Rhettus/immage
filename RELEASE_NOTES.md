@@ -130,7 +130,8 @@ Bug fixes
 - Auto Cull updates the time remaining based on recent progress and hides
   the estimate until it has enough progress to calculate one.
 - Returning to the Library grid after editing restores your scroll position.
-  Immage also remembers where you left the folder grid when you quit.
+  Immage also restores the folder and grid position after you quit, including
+  when you return to the grid from a reopened photo.
 - Crop stays in the editor so it can no longer block star-rating shortcuts
   in the Grid.
 - Photos with masks open for editing again after an engine restart, such as

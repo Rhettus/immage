@@ -194,8 +194,10 @@ Run `--case grid-return` with a photo fixture, a supported RAW in
 `benchmarking/corpus/`, and `ffmpeg`. The case scrolls down in Grid and
 Justified, opens a photo for editing, and checks that the same photos
 are visible at the same scroll position on return. It also checks that
-the stacked-cards choice lasts through editing. A normal restart must
-reopen the folder at the saved photo and use the saved stacking preference.
+the stacked-cards choice lasts through editing. Restarting from the editor must
+reopen the photo and restore the same row and offset on return to the grid.
+Restarting from the grid must reopen the folder at the saved photo and use the
+saved stacking preference.
 
 ## Local search and Find cases
 
@@ -218,7 +220,8 @@ and that the choice survives an isolated app restart.
 Folders survives a trip through the editor: with Search in All folders it opens a
 subfolder (`scope-a/`, beside `scope-b/`, three photos each, made by the runner), opens one
 of its photos, presses G, and requires Search in to stay This folder with only that
-folder's photos in the grid. Run it in a launch of its own.
+folder's photos in the grid. It also restarts from the editor and checks the
+same folder and scope again. Run it in a launch of its own.
 
 `--case find-no-clip` (the `find` suite also runs it) checks the grid's Find column in
 the isolated profile, which has no CLIP model: the Smart/Filename switch shown with

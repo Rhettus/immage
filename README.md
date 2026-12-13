@@ -41,7 +41,8 @@ and Linux. **All builds are alpha; bugs are expected.**
 - **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
   label, pick, keyword, rename, move and [find](app/docs/library.md#find)
   photos and videos, with optional Smart search. Rotate or flip selected
-  photos from the [grid's photo menu](app/docs/library.md). Import supports
+  photos from the [grid's photo menu](app/docs/library.md). Immage remembers
+  the last folder and grid position between launches. Import supports
   autocomplete for folder and file name templates and manual marks for photos
   you already imported. Manual marks reuse current file hashes when available. On Linux,
   supported USB cameras appear automatically as import sources through GVfs. The
