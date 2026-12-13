@@ -43,6 +43,11 @@ Improvements
   default local folder order keeps TIFF and DNG results immediately after their
   original when Edit In reports the results and when you reopen the folder.
 
+Performance
+
+- **Batch Edit In:** Preparing a selection avoids repeated checks of the
+  same folder within each program’s preflight.
+
 Bug fixes
 
 - **Custom focus stacking:** Immage clears temporary input TIFFs after seven

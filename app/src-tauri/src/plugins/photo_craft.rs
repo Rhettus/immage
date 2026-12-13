@@ -399,16 +399,37 @@ fn candidates<'a>(
     })
 }
 
-pub(super) fn preflight(
+#[cfg(test)]
+fn preflight(
     photo: &Photo,
-    live: impl FnOnce() -> Option<Vec<i64>>,
+    live: impl Fn() -> Option<Vec<i64>>,
 ) -> Result<PhotoCraftPreflight, PhotoCraftError> {
-    let path = Path::new(&photo.path);
-    let source = if is_tiff(path) { TiffSource::resolve(path)? } else { TiffSource::for_photo(path)? };
-    let names = folder_names(source.folder).ok();
-    let other_versions = other_versions(names.as_ref(), photo, live());
+    preflight_many(std::iter::once(photo), |_| live()).map(|mut facts| facts.remove(0))
+}
+
+pub(super) fn preflight_many<'a>(
+    photos: impl IntoIterator<Item = &'a Photo>,
+    live: impl Fn(&Photo) -> Option<Vec<i64>>,
+) -> Result<Vec<PhotoCraftPreflight>, PhotoCraftError> {
+    let mut folders = std::collections::HashMap::<PathBuf, Option<FolderNames>>::new();
+    photos.into_iter().map(|photo| {
+        let path = Path::new(&photo.path);
+        let source = if is_tiff(path) { TiffSource::resolve(path)? } else { TiffSource::for_photo(path)? };
+        let names = folders.entry(source.folder.to_path_buf())
+            .or_insert_with(|| folder_names(source.folder).ok());
+        preflight_with_names(photo, source, names.as_ref(), live(photo))
+    }).collect()
+}
+
+fn preflight_with_names(
+    photo: &Photo,
+    source: TiffSource<'_>,
+    names: Option<&FolderNames>,
+    live: Option<Vec<i64>>,
+) -> Result<PhotoCraftPreflight, PhotoCraftError> {
+    let other_versions = other_versions(names, photo, live);
     let empty = HashSet::new();
-    let names = names.as_ref().unwrap_or(&empty);
+    let names = names.unwrap_or(&empty);
     let adjusted_name = candidates(names, &source.edit_stem, "tif")
         .next()
         .expect("copy name");

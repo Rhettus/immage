@@ -761,6 +761,9 @@ darktable is, and it has AI features when darktable is configured with
    4. Thumbnails follow from `ThumbLoader` (engine `thumb`) while the editor is idle.
 8. **Edit In.**
    1. `editIn` calls `plugin_watch` and `plugin_launch` with the plugin's id; Rust looks the program up in `plugins.json` and refuses files that are not regular photo files. No command takes a program path from the page.
+   PhotoCraft and custom editors share a directory listing across selected
+   photos in the same folder for each chooser preflight. The listing is
+   discarded at the end of the request.
    2. Rust polls the output folder and emits `plugin-returned` for each finished file, saved in `plugin-returns.json`.
    3. Opening a returned file applies the plugin's return values, for example lens corrections off after PureRAW.
 9. **Immich browse.**

@@ -27,7 +27,7 @@ mod editor_document;
 mod photo_craft;
 pub(crate) use photo_craft::folder_writable;
 use photo_craft::{
-    copy_to_edit, is_tiff, preflight, PhotoCraftEdit, PhotoCraftError, PhotoCraftPreflight, TiffSource,
+    copy_to_edit, is_tiff, preflight_many, PhotoCraftEdit, PhotoCraftError, PhotoCraftPreflight, TiffSource,
 };
 
 // Lock order: no mutex guards nest. File turns can nest only from the job ledger
@@ -877,9 +877,11 @@ pub async fn plugin_photo_craft_preflight(
         }
     });
     let estimate = photocraft_psb_estimate(dimensions);
-    let facts = tauri::async_runtime::spawn_blocking(move || photos.iter()
-        .map(|(_, photo)| preflight(photo, || tagged.known_versions(&photo.path)))
-        .collect::<Result<Vec<_>, _>>()).await.map_err(|e| e.to_string())??;
+    let facts = tauri::async_runtime::spawn_blocking(move || {
+        preflight_many(photos.iter().map(|(_, photo)| photo), |photo| {
+            tagged.known_versions(&photo.path)
+        })
+    }).await.map_err(|e| e.to_string())??;
     Ok((facts, estimate, editor_too_large))
 }
 
