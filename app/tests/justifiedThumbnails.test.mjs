@@ -6,7 +6,9 @@ import { transformSync } from "rolldown/experimental";
 
 // Run the actual loader with image decoding and native commands stubbed.
 const source = readFileSync(new URL("../src/library.ts", import.meta.url), "utf8");
-const { code } = transformSync("library.ts", source.replace(/^import .*;$/gm, "").replace(/^export /gm, ""));
+const loaderSource = source.replace(/^(?:import|export \{).*;$/gm, "").replace(/^export /gm, "");
+const { code, errors } = transformSync("library.ts", loaderSource);
+assert.deepEqual(errors, []);
 
 function fixture({ server = false, largerCached = true } = {}) {
   const calls = [];

@@ -21,6 +21,12 @@ registerHooks({
     if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './pasteDefaults') {
       return { url: data('export const filterValuesForPhoto = v => v;'), shortCircuit: true };
     }
+    if (spec === './i18n') {
+      return { url: data('export const t = key => key;'), shortCircuit: true };
+    }
+    if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './library') {
+      return { url: data('export const usableLensLabel = () => { throw Error("Lens metadata is unavailable in this fixture"); };'), shortCircuit: true };
+    }
     if (spec === './manifest') {
       return { url: data('export const CONVERSIONS = [], LOCAL_CONTROLS = [], TONE_MAPPER_ALL_OPS = new Set(), TM_SIGMOID = 0, TM_AGX = 1, modules = [], mapOf = new Map(), routeForNegative = v => v;'), shortCircuit: true };
     }

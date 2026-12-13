@@ -12,6 +12,12 @@ registerHooks({
     if(spec==='@tauri-apps/api/core')return {url:data('export const invoke=(...args)=>globalThis.aiInvoke(...args)'),shortCircuit:true};
     if(ctx.parentURL?.endsWith('/batchPaste.ts')&&spec==='./session')return {url:data('export class Session {}; export const instanceKey=()=>{}, mapOpOf=()=>{};'),shortCircuit:true};
     if(ctx.parentURL?.endsWith('/batchPaste.ts')&&spec==='./pasteDefaults')return {url:data('export const filterValuesForPhoto=v=>v;'),shortCircuit:true};
+    if (spec === './i18n') {
+      return { url: data('export const t = key => key;'), shortCircuit: true };
+    }
+    if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './library') {
+      return { url: data('export const usableLensLabel = () => { throw Error("Lens metadata is unavailable in this fixture"); };'), shortCircuit: true };
+    }
     if(spec==='./manifest')return {url:data('export const CONVERSIONS=[], LOCAL_CONTROLS=[], TONE_MAPPER_ALL_OPS=new Set(), TM_SIGMOID=0, TM_AGX=1, modules=[], mapOf=new Map(), routeForNegative=v=>v;'),shortCircuit:true};
     if(spec.startsWith('.')&&!/\.[jt]sx?$/.test(spec))for(const ext of ['.ts','.tsx']) {
       const u=new URL(spec+ext,ctx.parentURL);if(existsSync(fileURLToPath(u)))return next(u.href,ctx);
