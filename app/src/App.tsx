@@ -5591,7 +5591,7 @@ export default function App() {
                 if (error.kind === "shared" || error.kind === "folder-read-only" || custom && (error.kind === "read-only" || error.kind === "missing" || error.kind === "editor-size")) {
                   return { refusal: error.kind, file: "file" in error && typeof error.file === "string" ? error.file : undefined };
                 }
-                if (custom && choice === "original" && error.kind === "message"
+                if (choice === "original" && error.kind === "message"
                   && "message" in error && error.message === "editor-mode-unavailable") {
                   return { refusal: "original-path" };
                 }

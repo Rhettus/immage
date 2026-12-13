@@ -150,6 +150,9 @@ impl<'a> TiffSource<'a> {
         if other_versions(names.as_ref(), photo, live()) != Some(0) {
             return Err(PhotoCraftError::Shared { file: self.file.clone() });
         }
+        if !self.can_edit_original() {
+            return Err("editor-mode-unavailable".into());
+        }
         if !writable {
             return Err(PhotoCraftError::ReadOnly { file: self.file.clone() });
         }
@@ -666,10 +669,16 @@ mod tests {
 
         let alias = folder.join("alias.TIFF");
         std::os::unix::fs::symlink(&photo, &alias).unwrap();
-        assert!(!TiffSource::for_photo(&alias).unwrap().can_edit_original());
+        let check_alias = || {
+            let source = TiffSource::resolve(&alias).unwrap();
+            assert!(!source.can_edit_original());
+            let selected = Photo { path: alias.to_string_lossy().into_owned(), version: 0 };
+            assert!(source.check_original(&selected, || Some(vec![0])).is_err());
+        };
+        check_alias();
         fs::remove_file(&alias).unwrap();
         fs::hard_link(&photo, &alias).unwrap();
-        assert!(!TiffSource::for_photo(&alias).unwrap().can_edit_original());
+        check_alias();
         assert!(!TiffSource::for_photo(&photo).unwrap().can_edit_original());
     }
 

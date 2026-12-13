@@ -19,9 +19,9 @@ test("routes local PhotoCraft selections with single-file modes only for a sole 
 });
 
 const tiff = { kind: "TIFF", photo: {
-  file: "Sample.TIFF", adjustedName: "Sample-Edit.tif", psbName: "Sample-Edit.psb", copyName: "Sample-Edit.TIFF", writable: true, folderWritable: true, volumeReadOnly: false, otherVersions: 0,
+  file: "Sample.TIFF", adjustedName: "Sample-Edit.tif", psbName: "Sample-Edit.psb", copyName: "Sample-Edit.TIFF", writable: true, folderWritable: true, volumeReadOnly: false, otherVersions: 0, canEditOriginal: true,
 } };
-const raw = { kind: "RAW", photo: { ...tiff.photo, file: "Sample.DNG" } };
+const raw = { kind: "RAW", photo: { ...tiff.photo, file: "Sample.DNG", canEditOriginal: false } };
 const plan = (photo, saved, option = false) => planPhotoCraftEdit(photo, "PhotoCraft", saved, option);
 
 test("chooser spec uses the same anatomy for RAW and TIFF", () => {
@@ -41,6 +41,11 @@ test("chooser spec uses the same anatomy for RAW and TIFF", () => {
   assert.deepEqual(tiffSpec.banners, []);
   assert.equal(tiffSpec.modes[2].reason, undefined);
   assert.equal(tiffSpec.defaultMode, "copy-with-adjustments");
+
+  const aliased = { ...tiff, photo: { ...tiff.photo, canEditOriginal: false } };
+  const aliasSpec = planPhotoCraftEdit(aliased, "PhotoCraft", "original").spec;
+  assert.match(aliasSpec.modes.find(mode => mode.value === "original").reason, /original path/);
+  assert.equal(aliasSpec.defaultMode, "copy-with-adjustments");
 });
 
 test("Generic editor honors copy format, save-back, and hidden modes", () => {

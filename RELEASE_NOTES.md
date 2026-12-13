@@ -52,7 +52,8 @@ Bug fixes
   thumbnail, dimensions, and EXIF while Immage stays open.
 - **PhotoCraft Edit Original:** Shared TIFFs and TIFFs whose sharing status
   cannot be checked have a disabled Edit Original option with an inline
-  reason. A saved Edit Original default opens the chooser with a banner.
+  reason. TIFFs opened through symbolic links or shared by hard links also
+  require a copy. A saved Edit Original default opens the chooser with a banner.
   If sharing blocks the launch, the chooser explains what changed and
   focuses the first copy option.
 - **PhotoCraft copy destinations:** A read-only TIFF can still be copied into

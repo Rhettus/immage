@@ -169,7 +169,9 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
     const { adjustedName, copyName, writable, otherVersions } = first;
     const shared = otherVersions !== 0 || refusal === "shared";
     let originalReason: string | undefined;
-    if (otherVersions && otherVersions > 0) {
+    if (first.canEditOriginal === false || refusal === "original-path") {
+      originalReason = t("dialogs.editIn.editor.originalPath");
+    } else if (otherVersions && otherVersions > 0) {
       originalReason = t("dialogs.editIn.virtualCopy", { n: otherVersions, count: formatNumber(otherVersions) });
     } else if (shared) originalReason = t("dialogs.editIn.sharedUnknown");
     else if (volumeReadOnly) originalReason = t("dialogs.editIn.fileOnReadOnlyVolume", { volume: destination });

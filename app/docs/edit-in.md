@@ -311,7 +311,9 @@ The **Edit in PhotoCraft** chooser offers three actions for a single local TIFF:
   with the source.
 - **Edit Original** opens the TIFF itself. Saving in PhotoCraft overwrites it.
   This option requires a writable TIFF. Immage must
-  also confirm that no other versions use the TIFF. When the save finishes,
+  also confirm that no other versions use the TIFF. Select the TIFF at its
+  original path. TIFFs with hard links and TIFFs opened through symbolic
+  links can be copied. When the save finishes,
   Immage updates the open preview, thumbnail, and photo information, including
   any changes to the TIFF's dimensions and EXIF.
 

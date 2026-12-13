@@ -1048,9 +1048,6 @@ async fn plugin_external_editor(
         let mut attempted = 0;
         let mut partial = None;
         let verify_original = |source: &TiffSource<'_>, photo: &Photo| {
-            if !source.can_edit_original() {
-                return Err("editor-mode-unavailable".into());
-            }
             source.check_original(photo, || app.state::<AppState>().tagged.known_versions(&photo.path))
         };
         let result = (|| -> Result<(), PhotoCraftError> {
