@@ -6316,7 +6316,7 @@
   "cull.lightbox.noRight": "Nenhuma rejeição sugerida neste conjunto",
   "cull.lightbox.strip": "Fotogramas deste conjunto",
   "cull.lightbox.setNo": "Conjunto {n}",
-  "cull.lightbox.prevSet": "Conjunto anterior",
+  "cull.lightbox.prevSet": "Anterior",
   "cull.lightbox.prevSetHint": "Ir para o conjunto anterior ([)",
   "cull.lightbox.reviewedNext": "Revisado, próximo conjunto",
   "cull.lightbox.reviewedHint": "Marcar este conjunto como revisado e abrir o próximo",

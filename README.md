@@ -50,8 +50,10 @@ and Linux. **All builds are alpha; bugs are expected.**
   You can also opt in to experimental learning from reviewed sets under
   Preferences > General > Auto Cull.
   Browse compact set cards and open Compare in Culling Preview to see each
-  filename above its photo, zoom into detail, and Keep, Reject or Make Best. Use **Reviewed →**
-  or **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.
+  filename above its photo, zoom into detail, and see each photo's current
+  decision in green for **Keep**, red for **Reject**, or yellow for **Make best**.
+  Use **Previous** in Compare to go back a set. Use **Reviewed →** or
+  **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.
 - **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.

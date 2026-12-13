@@ -6326,7 +6326,7 @@
   "cull.lightbox.noRight": "No suggested rejects in this set",
   "cull.lightbox.strip": "Frames of this set",
   "cull.lightbox.setNo": "Set {n}",
-  "cull.lightbox.prevSet": "Previous set",
+  "cull.lightbox.prevSet": "Previous",
   "cull.lightbox.prevSetHint": "Go to the previous set ([)",
   "cull.lightbox.reviewedNext": "Reviewed, next set",
   "cull.lightbox.reviewedHint": "Mark this set reviewed and open the next one",

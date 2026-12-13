@@ -6316,7 +6316,7 @@
   "cull.lightbox.noRight": "このセットにおすすめの却下はありません",
   "cull.lightbox.strip": "このセットのフレーム",
   "cull.lightbox.setNo": "セット {n}",
-  "cull.lightbox.prevSet": "前のセット",
+  "cull.lightbox.prevSet": "前へ",
   "cull.lightbox.prevSetHint": "前のセットへ移動 ([)",
   "cull.lightbox.reviewedNext": "レビュー済み、次のセットへ",
   "cull.lightbox.reviewedHint": "このセットをレビュー済みにマークして次を開く",

@@ -970,6 +970,8 @@ label.om-exposure-row { cursor: pointer; }
 .cull-compare-demo .culling-actions { margin-inline-start: auto; }
 .cull-compare-demo .lbc-panes, .cull-compare-demo .lbc-pane-decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .cull-compare-demo .lbc-pane-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-block: 4px; }
+.cull-compare-demo .btn.best[aria-pressed="true"] { background: #f2b01e; color: #1a1300; border-color: transparent; }
+.cull-compare-demo .btn.reject[aria-pressed="true"] { background: #c42b31; color: #fff; border-color: transparent; }
 .cull-compare-demo .lbc-meta { margin-inline-start: auto; color: var(--text-2); font-size: .85em; }
 .cull-compare-demo .lbc-pane { margin: 0; }
 .cull-compare-demo .lbc-name { font-weight: 600; }

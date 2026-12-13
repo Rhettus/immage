@@ -6326,7 +6326,7 @@
   "cull.lightbox.noRight": "Nessuno scarto suggerito in questo gruppo",
   "cull.lightbox.strip": "Fotogrammi di questo gruppo",
   "cull.lightbox.setNo": "Gruppo {n}",
-  "cull.lightbox.prevSet": "Gruppo precedente",
+  "cull.lightbox.prevSet": "Precedente",
   "cull.lightbox.prevSetHint": "Vai al gruppo precedente ([)",
   "cull.lightbox.reviewedNext": "Rivisto, gruppo successivo",
   "cull.lightbox.reviewedHint": "Segna questo gruppo come rivisto e apri il successivo",

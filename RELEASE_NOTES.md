@@ -19,7 +19,9 @@ Improvements
   set, then zoom in on frames in Culling Preview's Compare view. The filenames
   share a row with the toolbar, and the question mark opens decision details.
   The zoom slider sits in the center, and each crispness score sits beside
-  **Keep**, **Reject** and **Make Best**. Compare shows
+  **Keep**, **Reject** and **Make best**. Single and Compare highlight each
+  photo’s current decision in green for **Keep**, red for **Reject**, or yellow
+  for **Make best**. Use **Previous** in Compare to go back a set. Compare shows
   the current set number and how many sets you’ve reviewed beside
   **Reviewed →**. In Single or Compare, choose **Reviewed →** or press
   Cmd+Enter on Mac (Ctrl+Enter elsewhere) to mark the set reviewed and move on.

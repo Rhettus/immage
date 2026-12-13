@@ -3860,9 +3860,14 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 .cull-decide .cull-btn { flex: none; height: 26px; }
 .cull-decide .cull-btn:hover:not(:disabled), .culling-set-button:hover:not(:disabled) { background: var(--hover); }
-.cull-decide .cull-btn[aria-pressed="true"] { background: var(--hover); color: var(--text); border-color: var(--text-3); }
-.cull-decide .cull-btn:disabled { opacity: .55; cursor: default; }
+.cull-decide .cull-btn.keep[aria-pressed="true"] { background: var(--cull-keep); color: #fff; }
+.cull-decide .cull-btn.reject[aria-pressed="true"] { background: var(--cull-reject); color: #fff; }
+.cull-decide .cull-btn.best[aria-pressed="true"] { background: var(--cull-best); color: #1a1300; }
+.cull-decide .cull-btn[aria-pressed="true"] { border-color: transparent; }
+.cull-decide .cull-btn:disabled { cursor: default; }
+.cull-decide .cull-btn:disabled:not([aria-pressed="true"]) { opacity: .55; }
 .cull-decide kbd { color: var(--text-3); font: inherit; font-size: var(--fs-micro); }
+.cull-decide .cull-btn[aria-pressed="true"] kbd { color: inherit; }
 .culling-set-button { flex: none; gap: 6px; }
 .culling-set-button:disabled { opacity: .55; cursor: default; }
 .culling-set-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

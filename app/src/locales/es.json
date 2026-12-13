@@ -6326,7 +6326,7 @@
   "cull.lightbox.noRight": "No hay rechazos sugeridos en esta serie",
   "cull.lightbox.strip": "Fotogramas de esta serie",
   "cull.lightbox.setNo": "Serie {n}",
-  "cull.lightbox.prevSet": "Serie anterior",
+  "cull.lightbox.prevSet": "Anterior",
   "cull.lightbox.prevSetHint": "Ir a la serie anterior ([)",
   "cull.lightbox.reviewedNext": "Revisada, siguiente serie",
   "cull.lightbox.reviewedHint": "Marcar esta serie como revisada y abrir la siguiente",

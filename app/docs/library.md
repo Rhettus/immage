@@ -797,8 +797,11 @@ Best. These change the cull suggestion, not the photo's Pick or Reject flags.
 
 Select **Compare** or press **C** to inspect a set. The Best frame appears
 beside the selected frame. Zoom and pan together, then choose **Keep**,
-**Reject**, or **Make Best**. In Single or Compare view, **Reviewed →** marks
-the set and opens the next unreviewed one. Press **Esc** to close the preview.
+**Reject**, or **Make best**. In Single and Compare, each photo's current
+decision is highlighted in green for **Keep**, red for **Reject**, or yellow
+for **Make best**. In Compare, select **Previous** to open the previous set.
+In Single or Compare, **Reviewed →** marks the set and opens the next
+unreviewed one. Press **Esc** to close the preview.
 Use **F** to open a photo, **P** to pick it, and **/** or **Ctrl+K** to open
 **More**. The menu includes set actions such as move, split, merge, and keep
 limits. **?** lists shortcuts.
