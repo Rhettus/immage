@@ -7,15 +7,24 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Grid pair view:** In the Grid, use the new stacked-cards button beside
-  Before / after to group or separate visible RAW+JPEG pairs. The Grid
-  remembers your choice until you quit Immage and starts with your saved
-  preference the next time you open it.
-- **Lens names in JPEGs:** JPEG exports include the detected lens name when
-  the photo has no lens model. Edit **Lens** in the Metadata card to name a
-  manual lens or correct the name written to the JPEG (#132).
-- **Subject distance in JPEGs:** With **Camera and lens** selected, JPEG
-  exports include the subject distance when Immage can read it from the photo.
+- **Auto Cull:** Choose General, Portrait, Wildlife or Landscape, with settings
+  remembered for each shoot type. Subject focus checks sharpness on faces or on
+  the detected subject. General checks subject focus when the whole photo looks
+  blurry, and Portrait also rejects shots where the main face has closed eyes.
+  A stricter eye check also catches downward glances. Review explains what
+  the checks found and groups closed-eye rejects separately. With CLIP
+  installed, shoot types without a saved look-alike setting start at
+  **Very accurate**. **Quick cull** is the default preset and appears above the shoot
+  types. Click **Run Auto Cull** for whole-photo sharpness and **Accurate**
+  matching.
+  Thanks to @ssarangi for Subject Focus and Closed Eyes (#129).
+- **Crop and Transform:** Crop brings together Upright, perspective correction
+  and rotation. See the original and cropped pixel dimensions and the angle
+  while straightening, and zoom or pan while cropping. Turn off **Constrain
+  crop** to see the full transformed image and crop it manually. The crop guide
+  hides while straightening or adjusting rotation and perspective. Reset
+  restores the full camera-oriented frame and clears crop and transform edits.
+  Thanks to @cjoliprsf for the crop and Upright feedback (#127, #131).
 - **Auto Cull review:** Browse compact cards showing the Best frame of each
   set, then zoom in on frames in Culling Preview's Compare view. The filenames
   share a row with the toolbar, and the question mark opens decision details.
@@ -26,166 +35,91 @@ Improvements
   the current set number and how many sets you’ve reviewed beside
   **Reviewed →**. In Single or Compare, choose **Reviewed →** or press
   Cmd+Enter on Mac (Ctrl+Enter elsewhere) to mark the set reviewed and move on.
-- **Tethering support bundles:** Include details when a USB camera scan fails.
-- **Simple Blacks:** The Blacks slider now uses exposure by default. Existing
-  Blacks edits keep their module, and AgX remains available in Preferences › Modules.
-- **Jump to Advanced module:** Command+click (macOS) or Ctrl+click
-  (Windows/Linux) on any slider row in Simple mode (Adjustments or Masks)
-  whose darktable module is active on the photo or mask switches to Advanced
-  mode and opens, scrolls to, and highlights that module card.
-- **Italian, Japanese and Portuguese:** Choose Italiano, 日本語 or Português
-  in Preferences > General > Language.
-- **Smaller DNGs and DNG export:** AI Denoise and HDR Merge now save
-  compressed DNG files that take a fraction of the disk space (half or less
-  for AI Denoise, roughly a third for HDR Merge) with no loss in quality or
-  dynamic range. You can also choose **DNG** as an export format to save a
-  high-quality compressed DNG with your edits baked in.
-- **Other USB cameras (experimental):** On macOS and Linux, choose **Other USB
-  cameras** in the Tethering panel to scan for a camera. Immage shows the
-  live view, focus, settings and capture controls that the camera offers.
-- **USB tethering on Linux (OM-1 Mark II):** Tether the OM-1 Mark II over USB
-  on Linux with live view, capture, camera settings and USB Wi-Fi pairing. Set
-  tether mode on the camera; the Tethering guide covers the one-line setup for
-  systems that need it. Support bundles also include camera logs to help
-  troubleshoot settings issues.
-- **Windows USB tethering (experimental):** Select **USB** for the OM-1 Mark II
-  on Windows 11 with WinUSB. Camera hardware validation is pending.
-- **Tethering live view overlays and framing:** Turn on composition grids with
-  edge rulers (thirds, golden ratio, 4 x 4, diagonals or a center cross),
-  rotate live view in quarter turns or flip it, and overlay a library photo
-  with adjustable opacity, blend modes and a draggable split line to line up
-  framing or repeat shots. Your grid choice is remembered.
-- **Tethering capture and camera controls:** A new Capture options button
-  beside the shutter adds a self-timer (2, 5 or 10 seconds), interval shooting
-  and exposure bracketing (3, 5 or 7 frames), with a Stop button while a
-  sequence runs, remembered settings and a live frame counter for the active
-  session. Expanded pop-up menus under the Camera tiles give access to more
-  camera settings (bracketing, shooting, focus, image, white balance and
-  flash) with readable labels for most options.
-- **Tethered film scanning reference:** When scanning film in a named session,
-  choose **Set as reference** in capture review, convert, crop and pick the
-  border and photo area of that shot, then choose **Use as reference**. Every
-  later shot in the session arrives converted and cropped so capture review
-  shows the positive; the Session card shows the reference and lets you clear
-  it.
+- **Auto Cull learning (experimental):** Turn on **Learn from my reviews**
+  in Preferences › General › Auto Cull to let Immage learn which frame you
+  prefer from the sets you review. Manage, back up, restore or forget your
+  examples in **Your reviews**. Learning is off by default. The **Why** list
+  shows when Auto Cull used your reviews.
+  Thanks to @ssarangi (#130).
+- **Tethering:** The OM-1 Mark II now works over USB on Linux with live view,
+  capture, camera settings and USB Wi-Fi pairing. On macOS and Linux,
+  **Other USB cameras** (experimental) exposes the live view, focus, settings
+  and capture controls your camera offers. Support bundles include camera logs
+  and details of failed USB scans. Windows 11 has an experimental OM-1 Mark II
+  USB prototype that requires WinUSB. Camera hardware validation is pending.
+- **Tethering capture and framing:** Use a self-timer, interval shooting or
+  exposure bracketing, stop a running sequence, and track the session's frame
+  count. Camera menus expose more settings. In live view, use composition
+  grids with rulers, rotate or flip the view, or align a shot to a library photo
+  with adjustable opacity, blend modes and a draggable split line.
+- **Tethered film scanning:** In a named session with **Film scanning** on,
+  use a converted and cropped capture as the reference. Later shots in the
+  session arrive converted and cropped, and capture review shows the positive.
+  Open or clear the reference from the Session card.
+- **Smaller DNGs and DNG export:** AI Denoise and HDR Merge save compressed DNGs
+  that use less disk space. Choose **DNG** in Export to save a compressed DNG
+  with your edits applied.
+- **Italian, Japanese and Portuguese:** Choose Italiano, 日本語 or Português in
+  Preferences › General › Language.
 - **Grid Transform:** Right-click a photo or selection in the Grid and choose
-  **Transform** to rotate clockwise, rotate counter-clockwise, flip
-  horizontal, or flip vertical across all selected photos in one batch.
-- **Crop:** The Crop panel now shows the cropped and original pixel dimensions
-  live, lets you zoom in and pan (Space + drag or middle-mouse drag) while
-  cropping, adds a **Constrain crop** toggle so you can view the complete
-  transformed image after Upright or perspective corrections and crop it
-  manually, and hides the crop guide while straightening or dragging the Rotate
-  and perspective sliders.
-- **AI models:** Preferences > General has an AI models group for the
-  optional models Auto Cull's focus and eye checks use. The **Faces** model
-  (YuNet detector and SFace recognizer, about 39 MB) is a download with a
-  consent dialog that checks every file, and can be cancelled, resumed,
-  checked, repaired and removed. The **Select Subject** model and the new
-  **Eye state** model (OCEC, about 0.5 MB) have their own cards, each saying
-  what it does and that nothing is uploaded. Nothing downloads until you press
-  Download. Removing the Faces model keeps existing cull results. The Faces
-  download and removal dialogs keep keyboard focus while open. Download
-  cancellation stays responsive during setup, and the Eye state model can
-  be removed once its download has finished.
-- **Auto Cull subject focus:** A sharp bird against a smooth sky is no longer
-  rejected as blurry, and a portrait is judged on its faces. **Subject focus**,
-  under Blur detection, measures focus on the faces in a photo, or on the
-  subject found by the Select Subject model when there are none (several
-  seconds per photo). A photo judged this way says so in its Why list. A cull
-  never downloads a model. If a model is missing, the activity line and run
-  summary show which checks were skipped.
-- **Auto Cull shoot types:** Choose **General**, **Portrait**, **Wildlife** or
-  **Landscape** for detection settings suited to the shoot. Immage remembers
-  your adjustments for each type, and Reset restores the selected type's defaults.
-  General starts with **Check likely blur**, which checks subject focus when
-  the whole photo looks blurry. Options that need a model are grayed out
-  until it is installed. **Set up** opens the model settings.
-- **Quick cull:** The preset above the shoot types is selected by default.
-  Click **Run Auto Cull** for whole-photo sharpness and Accurate look-alike
-  matching.
-- **Auto Cull:** Reuses matching cached previews when a photo needs additional
-  analysis.
-- **Auto Cull look-alikes:** With the CLIP model installed, a shoot type without
-  a saved matching tier starts at **Very accurate**. Saved choices are remembered.
-- **Auto Cull set review:** Browse compact cards showing the Best frame from
-  each set, then open Compare in Culling Preview to zoom into photo detail.
-  Use **Keep**, **Reject** or **Make Best** on each displayed photo. In Single
-  or Compare, select **Reviewed →** or press **Cmd+Enter** on Mac
-  (**Ctrl+Enter** elsewhere) to mark the set reviewed and open the next one.
-- **Auto Cull closed eyes:** A new **Closed eyes** option rejects a photo whose
-  main face has closed eyes. Portrait enables it by default. A second level
-  also catches someone looking down. It runs on photos that passed the other
-  checks and uses the Faces model and the eye model. A set whose best frame
-  has closed eyes gives its place to its best frame with open eyes, and every
-  kept photo says in its Why list what the check found. The rejected photos
-  have their own Closed eyes chip and group in the review. Small background
-  faces are skipped when choosing which face to check, and photos on an
-  unresponsive volume skip the eye check.
-- **Crop and Transform:** Upright, perspective correction and rotation now
-  live together in Crop, with a live angle readout while you straighten. Reset
-  restores the full camera-oriented frame and clears all crop and transform
-  adjustments. Lens Corrections stays in Adjustments.
-- **Auto Cull learning (experimental):** Turn on **Learn from my reviews** in
-  Preferences to let your reviewed sets guide the **Best** frame in future
-  look-alike sets. The **Why** list shows when Auto Cull used your reviews.
-  Use **Forget** to clear what it learned, or include the examples in a backup.
+  **Transform** to rotate or flip the selected photos in one batch.
+- **Grid pair view:** In the Grid, use the new stacked-cards button beside
+  Before / after to group or separate visible RAW+JPEG pairs. The Grid
+  remembers your choice until you quit Immage and starts with your saved
+  preference the next time you open it.
+- **Simple adjustments:** Cmd+click on Mac or Ctrl+click on Windows and Linux
+  on a Simple slider in Adjustments or Masks to open and highlight its active
+  module in Advanced mode. The Simple Blacks slider now defaults to Exposure.
+  Existing Blacks edits keep their module, and AgX remains available in
+  Preferences › Modules.
+- **Optional AI models:** Download Faces, Select Subject and Eye state from
+  Preferences › General, or open those settings from Auto Cull. Downloads
+  start only when you choose them, and photo analysis stays on your device.
+  Auto Cull reports checks skipped because a model is missing.
+  Thanks to @ssarangi (#129).
+- **Lens names in JPEGs:** JPEG exports include the detected lens name when
+  the photo has no lens model. Edit **Lens** in the Metadata card to name a
+  manual lens or correct the name written to the JPEG. Thanks to
+  @cjoliprsf (#132).
+- **Subject distance in JPEGs:** With **Camera and lens** selected, JPEG
+  exports include the subject distance when Immage can read it from the photo.
 
 Performance
 
-- **Tethering:** On Linux, USB tethering keeps the camera connection open
-  while the Tethering panel is open, so reading or changing settings,
-  starting live view, and taking photos reuse the open connection instead of
-  reopening the camera each time; the camera is released when you close the
-  panel, turn tethering off, switch to Wi-Fi, or quit Immage.
+- Auto Cull reuses compatible previews when a photo needs another check.
+- On Linux, USB tethering keeps the connection open while you use the
+  Tethering panel, so settings, live view and captures share one connection.
 
 Bug fixes
 
+- Auto Cull updates the time remaining based on recent progress and hides
+  the estimate until it has enough progress to calculate one.
 - Returning to the Library grid after editing restores your scroll position.
   Immage also remembers where you left the folder grid when you quit.
 - Crop stays in the editor so it can no longer block star-rating shortcuts
   in the Grid.
-- Guided and Full Upright perspective correction now rectify skewed frames
-  into right rectangles (#131).
-- Grid thumbnails now reflect each rotation or flip, including when you
-  rotate a photo back to its original orientation.
-- **Tethering:** Setting a film reference frame requires **Film scanning** to
-  be on.
-- Roll calibration in the Negative panel now keeps the Negative panel open
-  instead of switching to Adjustments.
-- Preferences > Modules and the Export dialog (including built-in preset names
-  and preset group headings) now show in your language, and the Export button
-  says "Export 1 image" for one photo.
-- **Tethering:** Shutter speed and ISO changes now take effect on an OM-1
-  Mark II connected by USB; before, the camera kept its old values.
-- **Tethering:** The Session, Camera and Film cards keep to one open card when
-  panel focus is on. Tethering opens on the Session card, and starting or
-  resuming a session folds it and opens the Camera card.
-- **Tethering:** During live view, the camera settings update when you change
-  one on the camera, including in its menus, or when the camera changes one
-  itself; before, they stayed as they were until you read them again.
-- With panel focus on, the Library opens with one card on each side instead
-  of two, and Show in Library, or a cull brought back with the Culling card,
-  no longer opens a card beside the one you are using.
-- Closing the Auto Cull review card now returns to the grid from the
-  lightbox and opens the Find card.
-- Fixed a photo with masks getting stuck on its preview after the engine
-  restarts (for example after sleep), which also caused opening other photos to
-  fail with "no image open".
-- Export's caption settings no longer spill out of their card: a long font
-  name is shortened (hover to see it in full), and the unit menus of Size
-  and Offset move to a second line when there is no room. Thanks to
-  @J-GMann (#123).
-- Lens Corrections always shows its Correction method, so you can see when a
-  photo without embedded correction data uses the Lensfun database. When
-  Lensfun has no profile for the lens on your camera (a lens it knows only
-  for other mounts), the Lens picker says so instead of naming the lens as
-  if it matched. Thanks to @cjoliprsf (#116).
-- In Advanced mode, B&W's Color calibration and Detail's Diffuse or sharpen
-  cards can now be deleted again after being deleted and added back (the same
-  fix applies to mask cards). Thanks to @J-GMann (#112).
-- Auto Cull estimates time left from recent progress. It hides the estimate
-  when it has too little progress to calculate one.
+- Photos with masks open for editing again after an engine restart, such as
+  after waking from sleep.
+- Guided and Full Upright now straighten skewed frames into rectangles.
+  Thanks to @cjoliprsf for the report (#131).
+- Grid thumbnails stay current through successive rotations and flips.
+- During tethered live view, camera settings in Immage update when they change
+  on the camera. Shutter speed and ISO changes now take effect on an OM-1
+  Mark II connected via USB.
+- With panel focus on, Library and Tethering keep one card open per side.
+  Tethering opens on Session and switches to Camera when you start or resume a
+  session. Closing Auto Cull review returns to the Grid and opens Find.
+- Roll calibration keeps the Negative panel open.
+- Preferences › Modules and Export show translated labels, including built-in
+  presets and their group names. The Export button uses the singular for one
+  photo, and caption controls fit within their card. Thanks to @J-GMann (#123)
+  for the caption report.
+- Lens Corrections always shows the correction method and tells you when
+  Lensfun has no profile for your lens on that camera mount. Thanks to
+  @cjoliprsf (#116).
+- Advanced B&W Color calibration and Detail Diffuse or sharpen cards, including
+  mask cards, can be deleted again after being removed and added back. Thanks
+  to @J-GMann for the report (#128, also raised in #112).
 
 ## 0.50.1
 

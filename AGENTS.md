@@ -17,6 +17,9 @@ Follow the format of previous releases:
   Include only sections that have entries.
 - Put performance changes under `Performance`, other new features and
   enhancements under `Improvements`, and corrections under `Bug fixes`.
+- Order entries in `Improvements` from highest to lowest user impact.
+- Credit contributors and bug reporters in the entries for the changes they
+  contributed to or the bugs they reported.
 - Leave a blank line before each section's bullet list, use contiguous bullets
   without blank lines between entries, and wrap continuation lines with two
   spaces of indentation.
