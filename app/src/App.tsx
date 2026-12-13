@@ -6651,7 +6651,7 @@ export default function App() {
       else void commands.meta(i.imgid).then(({ image }) => refresh(image))
         .catch((error) => setStatus(t("app.status.error", { error })));
     }
-    if (!i.error && i.lens_override !== undefined) {
+    if (!i.error && typeof i.lens_override === "string") {
       const lens_override = i.lens_override;
       const entry = entryOf(i.imgid);
       if (entry) patchImage(i.imgid, { metadata: { ...entry.metadata, lens_override } });

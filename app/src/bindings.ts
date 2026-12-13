@@ -840,7 +840,7 @@ export type CullReason =
 /**  a lower-ranked frame of a set (`bestPath` names the frame it lost to) */
 "duplicateOf" | 
 /**  the main face's eyes are closed; a frame nothing else rejected */
-"closedEyes" |
+"closedEyes" | 
 /**  already rated with stars */
 "starred";
 
@@ -852,9 +852,7 @@ export type CullScope = {
 	items: CullScopeItem[],
 };
 
-/**
- *  A photo to cull and the companions that share its decision. Only the head is analyzed.
- */
+/**  A photo to cull and the companions that share its decision. Only the head is analyzed. */
 export type CullScopeItem = {
 	path: string,
 	version?: number,
@@ -977,7 +975,7 @@ export type DepthMap = {
 };
 
 export type DtPreset = {
-	op?: string,
+	op: string | null,
 	name: string,
 	version: number,
 	description: string,
@@ -1872,9 +1870,9 @@ export type PasteUpdate = {
 	imgid: number,
 	edited: boolean,
 	error: string | null,
-	lens_override?: string,
-	metadata_changed?: boolean,
-	metadata?: { [key in string]: Value },
+	lens_override?: string | null,
+	metadata_changed?: boolean | null,
+	metadata?: { [key in string]: Value } | null,
 };
 
 /**  a rectangle in normalized coordinates of the analyzed image */
