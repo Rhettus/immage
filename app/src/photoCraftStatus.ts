@@ -21,6 +21,7 @@ export function photoCraftErrorText(error: unknown, editor?: string): string {
     case "space": return t("dialogs.editIn.space", { file, volume: "volume" in error ? String(error.volume) : "" });
     case "copy": return editor ? t("dialogs.editIn.editor.copyFailed", { file })
       : t("dialogs.editIn.copyFailed", { file, reason: "reason" in error ? String(error.reason) : "" });
+    case "editor-size": return t("dialogs.editIn.editor.sizeLimit");
     case "partial": {
       const n = "sent" in error && Array.isArray(error.sent) ? error.sent.length : 0;
       return t("dialogs.editIn.editor.partial", { n, count: formatNumber(n) });

@@ -309,7 +309,7 @@ export const commands = {
 	pluginPureRaw: (id: string, token: number, imgids: number[], copy: boolean) => __TAURI_INVOKE<number>("plugin_pure_raw", { id, token, imgids, copy }),
 	pluginPureRawPreflight: (id: string, imgids: number[]) => __TAURI_INVOKE<([boolean, boolean, boolean, string | null])[]>("plugin_pure_raw_preflight", { id, imgids }),
 	pluginPhotoCraft: (id: string, job: number, imgids: number[], edit: PhotoCraftEdit | null, allowPsb: boolean, expected: PluginConfig | null) => __TAURI_INVOKE<string[]>("plugin_photo_craft", { id, job, imgids, edit, allowPsb, expected }),
-	pluginPhotoCraftPreflight: (imgids: number[], dimensions: ([number, number])[]) => __TAURI_INVOKE<[PhotoCraftPreflight[], number | null]>("plugin_photo_craft_preflight", { imgids, dimensions }),
+	pluginPhotoCraftPreflight: (imgids: number[], dimensions: ([number, number])[], editor: PluginConfig | null) => __TAURI_INVOKE<[PhotoCraftPreflight[], number | null, boolean]>("plugin_photo_craft_preflight", { imgids, dimensions, editor }),
 	pluginHeliconPreflight: (imgids: number[], beside: boolean) => __TAURI_INVOKE<[boolean[], boolean[], boolean[]]>("plugin_helicon_preflight", { imgids, beside }),
 	pluginHeliconFocus: (id: string, job: number, imgids: number[], mode: HeliconMode, expected: PluginConfig | null) => __TAURI_INVOKE<PluginReturn | null>("plugin_helicon_focus", { id, job, imgids, mode, expected }),
 	pluginWatch: (watch: PluginWatch) => __TAURI_INVOKE<null>("plugin_watch", { watch }),
@@ -1692,7 +1692,7 @@ export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
 
 export type PhotoCraftEdit = "copy-with-adjustments" | "copy" | "original";
 
-export type PhotoCraftError = { kind: "missing"; file: string } | { kind: "changed"; file: string } | { kind: "recent"; file: string } | { kind: "read-only"; file: string } | { kind: "folder-read-only"; file: string } | { kind: "shared"; file: string } | { kind: "psb-required"; estimate: number | null } | { kind: "partial"; sent: string[] } | { kind: "space"; file: string; volume: string } | { kind: "copy"; file: string; reason: string } | { kind: "message"; message: string };
+export type PhotoCraftError = { kind: "missing"; file: string } | { kind: "changed"; file: string } | { kind: "recent"; file: string } | { kind: "read-only"; file: string } | { kind: "folder-read-only"; file: string } | { kind: "shared"; file: string } | { kind: "psb-required"; estimate: number | null } | { kind: "partial"; sent: string[] } | { kind: "editor-size" } | { kind: "space"; file: string; volume: string } | { kind: "copy"; file: string; reason: string } | { kind: "message"; message: string };
 
 export type PhotoCraftPreflight = {
 	file: string,

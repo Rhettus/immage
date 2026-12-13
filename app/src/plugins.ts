@@ -116,7 +116,7 @@ export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strate
   defaultAction?: StoredPlugin["defaultAction"];
   look?: "" | "natural" | "enhanced";  // Macro Studio's Look; "" for its own default
 };
-export const customStrategies = ["raw", "stacker", "generic"] as const;
+export const customStrategies = ["raster", "raw", "stacker", "generic"] as const;
 export type CustomStrategy = typeof customStrategies[number];
 export const customStrategy = (cfg: PluginConfig): CustomStrategy =>
   customStrategies.find(strategy => strategy === cfg.strategy) ?? "raw";
@@ -131,7 +131,7 @@ export const resetCustomStrategy = (cfg: PluginConfig, strategy: CustomStrategy)
   id: cfg.id, kind: cfg.kind, name: cfg.name, app: cfg.app, outputDir: "", onReturn: {},
   strategy, defaultAction: "ask",
   ...(strategy === "raw" ? { rawCopy: false } : strategy === "stacker" ? { autoDng: false, tiffWhere: "beside" }
-    : { editFormat: "original", editMulti: "each", saveBack: false }),
+    : { editFormat: strategy === "raster" ? "16tiff" : "original", editMulti: "each", saveBack: false }),
 });
 
 const whole = (list: StoredPlugin[]) => (list as PluginConfig[]).filter(p => kindOf(p.kind));
@@ -193,6 +193,7 @@ export function candidateName({ kind, path }: PluginCandidate) {
 export function suggestCustomStrategy(path: string): CustomStrategy | undefined {
   if (isZereneStacker(path)) return "stacker";
   const name = appName(path);
+  if (/^(affinity(?: photo)?|(?:adobe )?photoshop|gimp)(?:[ ._-]|$)/i.test(name)) return "raster";
   if (/^capture one(?:[ ._-]|$)/i.test(name)) return "generic";
 }
 

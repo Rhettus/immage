@@ -24,6 +24,7 @@ const macroLooks = [
   ["enhanced", "plugins.look.enhanced"],
   ["", "plugins.look.default"],
 ] as const;
+const rasterDelivery = [["layers", "plugins.editor.layers"], ["each", "plugins.editor.each"]] as const;
 const genericDelivery = [["each", "plugins.editor.each"], ["together", "plugins.editor.together"]] as const;
 
 const tiffDestinations = [
@@ -434,8 +435,14 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
         const pureRaw = handoff === "pureraw";
         const stacker = helicon || macro;
         const editor = custom && handoff === "photocraft";
+        const raster = strategy === "raster";
         const format = editorFormat(p);
-        const multi = p.editMulti === "together" ? "together" : "each";
+        const multi = p.editMulti === "layers" && raster ? "layers" : p.editMulti === "together" && !raster ? "together" : "each";
+        const multiRow = editor && <PrefRow label={t("plugins.editor.multi")} hint={t(
+          multi === "each" && raster ? "plugins.editor.windowsHint" : `plugins.editor.${multi}Hint`)}>
+          <PluginSegments label={t("plugins.editor.multi")} options={raster ? rasterDelivery : genericDelivery}
+            value={multi} onChange={editMulti => update(p.id, { editMulti })} />
+        </PrefRow>;
         const name = p.name.trim() ? p.name : kindLabel;
         const offered = offeredModes(capableModes(p), p.hiddenModes, mode => mode.value);
         const legacyAutoDng = helicon && !custom && p.autoDng === false && p.defaultAction === "auto-dng"
@@ -494,21 +501,19 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
               </PrefRow>
             )}
             {editor && <>
-              <PrefRow label={t("plugins.editor.sends")}
-                hint={t(format === "original" ? "plugins.editor.originalHint" : "plugins.editor.renderedHint")}>
-                <select aria-label={t("plugins.editor.sends")} value={format}
+              {raster && multiRow}
+              <PrefRow label={t(raster ? "plugins.editor.copyFormat" : "plugins.editor.sends")}
+                hint={t(raster ? "plugins.editor.copyFormatHint" : format === "original" ? "plugins.editor.originalHint" : "plugins.editor.renderedHint")}>
+                <select aria-label={t(raster ? "plugins.editor.copyFormat" : "plugins.editor.sends")} value={format}
                   onChange={e => updateModes(p, { editFormat: e.target.value })}>
-                  {editorFormats.map(value => <option key={value} value={value}>{t(`plugins.editor.format.${value}`)}</option>)}
+                  {editorFormats.slice(raster ? 1 : 0).map(value => <option key={value} value={value}>{t(`plugins.editor.format.${value}`)}</option>)}
                 </select>
               </PrefRow>
-              <PrefRow label={t("plugins.editor.saveBack")} hint={t(p.saveBack ? "plugins.editor.generic.on" : "plugins.editor.generic.off")}>
+              <PrefRow label={t("plugins.editor.saveBack")} hint={t(`plugins.editor.${raster ? "raster" : "generic"}.${p.saveBack ? "on" : "off"}`)}>
                 <PrefSwitch checked={p.saveBack === true} aria-label={t("plugins.editor.saveBack")}
                   onChange={saveBack => updateModes(p, { saveBack })} />
               </PrefRow>
-              <PrefRow label={t("plugins.editor.multi")} hint={t(`plugins.editor.${multi}Hint`)}>
-                <PluginSegments label={t("plugins.editor.multi")} options={genericDelivery}
-                  value={multi} onChange={editMulti => update(p.id, { editMulti })} />
-              </PrefRow>
+              {!raster && multiRow}
               <PrefRow label={t("plugins.row.defaultAction")} hint={rawAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
                 : t("plugins.stacker.defaultRun", { name, mode: t(rawAction[1]) })}>
                 <select aria-label={t("plugins.stacker.defaultLabel", { name })}

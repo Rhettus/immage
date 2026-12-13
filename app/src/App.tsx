@@ -5234,11 +5234,12 @@ export default function App() {
   const [photoCraftBusy, setPhotoCraftBusy] = useState<{ choice: PhotoCraftEdit | null; file: string } | null>(null);
   const photoCraftPreflighting = useRef(false);
   type PhotoCraftChoiceContext = {
-    selection: ChoicePhoto; focusId: number; volumes: (string | undefined)[]; psbEstimate: number | "tiff-rejected" | null;
+    selection: ChoicePhoto; focusId: number; volumes: (string | undefined)[]; psbEstimate: number | "tiff-rejected" | null; editorTooLarge?: boolean;
   };
-  const photoCraftPreflight = (targets: ImageEntry[]) => commands.pluginPhotoCraftPreflight(
+  const photoCraftPreflight = (targets: ImageEntry[], editor?: PluginConfig) => commands.pluginPhotoCraftPreflight(
     targets.map(photo => photo.imgid),
     targets.map(({ exif, width, height }) => [width || exif.file_width || 0, height || exif.file_height || 0]),
+    editor ?? null,
   );
   const [photoCraftChoice, setPhotoCraftChoice] = useState<{
     action: EditInAction; spec: ChooserSpec; targets: ImageEntry[];
@@ -5280,15 +5281,15 @@ export default function App() {
       const folders = targets.map(photo => parentDir(photo.path));
       const unique = [...new Set(folders)];
       const [preflight, mounts] = await Promise.all([
-        photoCraftPreflight(targets),
+        photoCraftPreflight(targets, custom),
         unique.every(folder => volumesRef.current.has(folder))
           ? unique.map(folder => volumesRef.current.get(folder))
           : commands.folderVolumes(unique).catch(() => []),
       ]);
-      const [photos, psbEstimate] = preflight;
+      const [photos, psbEstimate, editorTooLarge] = preflight;
       const volumes = folders.map(folder => mounts[unique.indexOf(folder)]?.name || undefined);
       const selection: ChoicePhoto = kind === "MULTI" ? { kind, photos } : { kind, photo: photos[0] };
-      context = { selection, focusId: focusId ?? target.imgid, volumes, psbEstimate };
+      context = { selection, focusId: focusId ?? target.imgid, volumes, psbEstimate, editorTooLarge };
       const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, { ...context, hiddenModes: action.cfg.hiddenModes, custom });
       setStatus(current => current === preparing ? "" : current);
       if ("spec" in plan) {
@@ -5523,7 +5524,7 @@ export default function App() {
               return await commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid), choice, allowPsb, custom ?? null);
             } catch (error) {
               if (context && error && typeof error === "object" && "kind" in error) {
-                if (error.kind === "shared" || error.kind === "folder-read-only" || custom && (error.kind === "read-only" || error.kind === "missing")) {
+                if (error.kind === "shared" || error.kind === "folder-read-only" || custom && (error.kind === "read-only" || error.kind === "missing" || error.kind === "editor-size")) {
                   return { refusal: error.kind, file: "file" in error && typeof error.file === "string" ? error.file : undefined };
                 }
                 if (custom && choice === "original" && error.kind === "message"
@@ -5549,7 +5550,7 @@ export default function App() {
             ? await runInBackground(t(choice === "copy" ? "app.status.pluginCopying" : "app.status.pluginOpening",
               { name: cfg.name, file }), () => run(nextJobId()), summarize, cfg.name)
             : await runRenderedEditIn(t("app.status.pluginRendering", { name: cfg.name }), targets.length,
-              t(custom ? "app.status.pluginRendering" : "app.status.pluginPreparingLayers",
+              t(custom && custom.editMulti !== "layers" ? "app.status.pluginRendering" : "app.status.pluginPreparingLayers",
                 { name: cfg.name }), run, summarize, cfg.name);
           if (result && !Array.isArray(result)) {
             if ("message" in result && result.sent) {
@@ -5572,7 +5573,7 @@ export default function App() {
               if ("psbEstimate" in result) psbEstimate = result.psbEstimate ?? "tiff-rejected";
               if (refusal && (custom || selection.kind === "TIFF")) {
                 const previous = selection.kind === "MULTI" ? selection.photos : [selection.photo];
-                const [photos] = await photoCraftPreflight(targets)
+                const [photos] = await photoCraftPreflight(targets, custom)
                   .catch(() => [previous.map(photo => ({ ...photo, otherVersions: null }))] as const);
                 selection = selection.kind === "MULTI" ? { kind: "MULTI", photos } : { kind: selection.kind, photo: photos[0] };
               }

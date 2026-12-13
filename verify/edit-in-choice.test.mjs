@@ -89,6 +89,29 @@ test("Generic disables Edit Original when the original path changes after prefli
   assert.ok(missing.modes.every(mode => mode.reason));
 });
 
+test("Raster layers render together and require TIFF for direct file editing", () => {
+  const custom = { strategy: "raster", editMulti: "layers", saveBack: true };
+  const { spec } = planPhotoCraftEdit({ kind: "MULTI", photos: [tiff.photo, raw.photo] }, "GIMP", "copy", false, { custom });
+  assert.equal(spec.modes[0].label, "Open as Layers with Immage Adjustments");
+  assert.deepEqual(spec.modes.slice(1).map(mode => mode.reason), Array(2).fill(
+    "Not available for several photos: GIMP stacks them as layers in one new document.",
+  ));
+  const single = planPhotoCraftEdit(raw, "GIMP", "original", false, { custom }).spec;
+  assert.equal(single.defaultMode, "copy-with-adjustments");
+  assert.match(single.modes.find(mode => mode.value === "original").reason, /requires a TIFF/);
+});
+
+test("Raster offers a size-specific fallback before running an oversized layer export", () => {
+  const selection = { kind: "MULTI", photos: [tiff.photo, raw.photo] };
+  const custom = { strategy: "raster", editMulti: "layers" };
+  for (const options of [{ editorTooLarge: true }, { refusal: "editor-size" }]) {
+    const { spec } = planPhotoCraftEdit(selection, "GIMP", "copy-with-adjustments", false, { ...options, custom });
+    assert.equal(spec.defaultMode, null);
+    assert.match(spec.modes[0].reason, /too large/);
+    assert.match(spec.banners[0].text, /too large/);
+  }
+});
+
 test("an applicable default launches, while Option opens the chooser with that mode selected", () => {
   assert.deepEqual(plan(raw, "copy-with-adjustments"), { launch: "copy-with-adjustments" });
   for (const mode of ["copy-with-adjustments", "copy", "original"]) {

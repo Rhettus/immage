@@ -41,6 +41,7 @@ trash = "5"
 # the thumbnail cache (cache.rs): JPEG encoding, and the disk's free space;
 # the versions the importer uses (already in the tree)
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "tiff"] }
+tiff = { version = "0.11.3", default-features = false }
 sysinfo = "0.39.6"
 # the support bundle scrubber (scrub.rs); already in the tree via other crates
 regex = "1"

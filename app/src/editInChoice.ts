@@ -11,10 +11,12 @@ export const photoCraftModes = [
 ] as const;
 
 export const editorFormats = ["original", "16tiff", "8tiff", "psd"] as const;
-type EditorOptions = Pick<PluginConfig, "editFormat" | "saveBack">;
+type EditorOptions = Pick<PluginConfig, "strategy" | "editFormat" | "editMulti" | "saveBack">;
 
 export function editorFormat(prefs: EditorOptions) {
-  return editorFormats.find(format => format === prefs.editFormat) ?? "original";
+  const raster = prefs.strategy === "raster";
+  return editorFormats.find(format => format === prefs.editFormat && (format !== "original" || !raster))
+    ?? (raster ? "16tiff" : "original");
 }
 
 export function editorModes(prefs: EditorOptions) {
@@ -66,11 +68,11 @@ export function photoCraftChoiceKind(
 export type ChoicePhoto = { kind: "RAW" | "TIFF" | "RASTER"; photo: PhotoCraftPreflight }
   | { kind: "MULTI"; photos: PhotoCraftPreflight[] };
 
-export type PhotoCraftRefusal = "shared" | "folder-read-only" | "read-only" | "original-path" | "missing";
+export type PhotoCraftRefusal = "shared" | "folder-read-only" | "read-only" | "original-path" | "missing" | "editor-size";
 
 export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defaultAction: string | null | undefined,
-  optionHeld: boolean, { volumes = [], refusal, refusalFile, psbEstimate, hiddenModes, custom }: {
-    refusalFile?: string;
+  optionHeld: boolean, { volumes = [], refusal, refusalFile, psbEstimate, hiddenModes, custom, editorTooLarge }: {
+    editorTooLarge?: boolean; refusalFile?: string;
     custom?: EditorOptions;
     hiddenModes?: PluginConfig["hiddenModes"]; volumes?: (string | undefined)[]; refusal?: PhotoCraftRefusal; psbEstimate?: number | "tiff-rejected" | null;
   } = {},
@@ -126,16 +128,22 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
   let modes: ChooserMode<PhotoCraftEdit>[];
   if (custom) {
     const format = editorFormat(custom);
-    const folder = photos.some(photo => !photo.folderWritable);
+    const raster = custom.strategy === "raster";
+    const layers = raster && custom.editMulti === "layers" && multi;
+    const folder = (layers ? [first] : photos).find(photo => !photo.folderWritable);
     const readOnly = photos.find(photo => !photo.writable || photo.volumeReadOnly);
     const shared = photos.find(photo => photo.otherVersions !== 0);
+    const tiffOnly = raster && photos.some(photo => photoKind(photo.file) !== "TIFF");
     const raw = photos.some(photo => photoKind(photo.file) === "RAW");
     const newname = format === "psd" ? first.adjustedName.replace(/\.tif$/i, ".psd") : first.adjustedName;
     const args = { editor, file, newname, count: total, format: t(`plugins.editor.format.${format}`) };
     const prefix = "dialogs.editIn.editor";
     const missing = refusal === "missing" ? t("dialogs.editIn.missing", { file: refusalFile ?? file }) : undefined;
     const folderReason = refusal === "folder-read-only" || folder
-      ? t("dialogs.editIn.folderDenied.reason") : undefined;
+      ? t(multi && layers ? "dialogs.editIn.firstFolder" : "dialogs.editIn.folderDenied.reason", {
+        file: folder?.file ?? file, volume: destination,
+      }) : undefined;
+    const layersReason = layers ? t(`${prefix}.layersOnly`, { editor }) : undefined;
     const sharedReason = shared?.otherVersions ? t("dialogs.editIn.virtualCopy", {
       n: shared.otherVersions, count: formatNumber(shared.otherVersions),
     }) : shared || refusal === "shared" ? t("dialogs.editIn.sharedUnknown") : undefined;
@@ -145,13 +153,17 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
       banners.push({ text: t("dialogs.editIn.readOnly", { file }), kind: "info" });
     }
     modes = editorModes(custom).map(({ value, label }) => ({
-      value, label: t(label),
-      description: value === "copy-with-adjustments" ? t(multi ? `${prefix}.adjustedMany` : format === "16tiff" ? "dialogs.editIn.adjusted.desc" : `${prefix}.adjusted`, args)
+      value, label: t(value === "copy-with-adjustments" && layers ? "dialogs.editIn.layers" : label),
+      description: value === "copy-with-adjustments" ? t(layers ? `${prefix}.layers`
+        : multi ? `${prefix}.adjustedMany` : format === "16tiff" ? "dialogs.editIn.adjusted.desc" : `${prefix}.adjusted`, args)
         : value === "copy" ? t(multi ? `${prefix}.copyMany` : "dialogs.editIn.copy.desc", { newname: first.copyName })
         : t(multi ? `${prefix}.originalMany` : `${prefix}.original`, args),
-      reason: missing ?? (value !== "original" ? folderReason : raw ? t(`${prefix}.rawOriginal`) : sharedReason
-        ?? (readOnly || refusal === "read-only" ? t("dialogs.editIn.readOnly.reason")
-          : refusal === "original-path" || photos.some(photo => photo.canEditOriginal === false) ? t(`${prefix}.originalPath`) : undefined)),
+      reason: missing ?? (value === "copy-with-adjustments" ? folderReason
+        ?? (editorTooLarge || refusal === "editor-size" ? t(`${prefix}.sizeLimit`) : undefined)
+        : layersReason ?? (tiffOnly ? t("dialogs.editIn.tiffOnly")
+          : value === "copy" ? folderReason : raw ? t(`${prefix}.rawOriginal`) : sharedReason
+          ?? (readOnly || refusal === "read-only" ? t("dialogs.editIn.readOnly.reason")
+          : refusal === "original-path" || photos.some(photo => photo.canEditOriginal === false) ? t(`${prefix}.originalPath`) : undefined))),
     }));
   } else if (selection.kind === "TIFF") {
     const { adjustedName, copyName, writable, otherVersions } = first;
@@ -217,6 +229,7 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
       : refusal === "read-only" ? "dialogs.editIn.readOnlyAfterConfirm"
       : refusal === "original-path" ? "dialogs.editIn.editor.originalPath"
       : refusal === "missing" ? "dialogs.editIn.missing"
+      : refusal === "editor-size" ? "dialogs.editIn.editor.sizeLimit"
       : photos.some(photo => photo.file === (refusalFile ?? file) && !!photo.otherVersions) ? "dialogs.editIn.sharingChanged"
       : "dialogs.editIn.sharedAfterConfirm", { file: refusalFile ?? file }),
   });

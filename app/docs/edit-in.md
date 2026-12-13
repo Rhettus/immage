@@ -14,8 +14,8 @@ and Immage switches off the corrections PureRAW has already made.
 
 1. In **Preferences › Plugins**, click **+ Add Program**.
 2. Select a program from the list or use **Other…** to locate it on disk.
-3. Review the recognized preset or choose **RAW Preprocessor**, **Focus
-   Stacker**, or **Generic** for a custom app.
+3. Review the recognized preset or choose **Raster Editor**, **RAW
+   Preprocessor**, **Focus Stacker**, or **Generic** for a custom app.
 4. Click **Add** followed by the program's name. The program appears in
    **Edit In** right away.
 
@@ -32,18 +32,27 @@ Use **Other…** to locate other applications.
 
 ## Set up a custom editor
 
+Choose **Raster Editor** for a pixel editor. **Copy format** sets the format of
+rendered copies with your Immage adjustments. Choose **16-bit TIFF**,
+**8-bit TIFF**, or **PSD**. **Several photos** lets you open photos separately
+or render them as layers in one document beside the first photo. **Edit a
+Copy** sends a byte-for-byte TIFF copy, and **Can save back to original**
+adds **Edit Original** for writable, unshared TIFFs. Both of these modes
+require separate delivery when you select several photos.
+
 Choose **Generic** for another app that opens photos. With **Sends** set to
 **Original file**, **Edit a Copy** duplicates the source file in its original
-format. Choose **16-bit TIFF**, **8-bit TIFF**, or **PSD** to also offer a rendered
-copy with your Immage adjustments. Use **Several photos** to send each file
-on its own or pass them all together. **Can save back to original** adds
-**Edit Original** for writable, unshared raster files at their original paths.
+format. Choose a TIFF or PSD format to also offer a rendered copy with your
+Immage adjustments. Use **Several photos** to send each file on its own or
+pass them all together. **Can save back to original** adds **Edit Original**
+for writable, unshared raster files at their original paths.
 
-The strategy starts with **Ask every time**. Set **Default action** to run
+Both strategies start with **Ask every time**. Set **Default action** to run
 an offered mode directly. Hold **Option** or **Alt** to open the chooser.
 If the default is unavailable, the chooser opens and explains why. Use
 **Choose what the chooser offers** to hide actions you don’t use.
-Copy modes need write access to each destination folder.
+Copy modes need write access to each destination folder. If a layered TIFF or
+PSD exceeds the format or memory limit, choose fewer or smaller photos.
 
 ## Set up a custom focus stacker
 

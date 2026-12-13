@@ -31,6 +31,7 @@ pub enum PhotoCraftError {
     Shared { file: String },
     PsbRequired { estimate: Option<f64> },
     Partial { sent: Vec<String> },
+    EditorSize,
     Space { file: String, volume: String },
     Copy { file: String, reason: String },
     Message { message: String },

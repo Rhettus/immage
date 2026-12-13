@@ -862,16 +862,25 @@ pub async fn plugin_pure_raw(
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_photo_craft_preflight(
-    state: State<'_, AppState>, imgids: Vec<i64>, dimensions: Vec<(u32, u32)>,
-) -> Result<(Vec<PhotoCraftPreflight>, Option<f64>), PhotoCraftError> {
+    state: State<'_, AppState>, imgids: Vec<i64>, dimensions: Vec<(u32, u32)>, editor: Option<PluginConfig>,
+) -> Result<(Vec<PhotoCraftPreflight>, Option<f64>, bool), PhotoCraftError> {
     let photos = plugin_photos(&state, imgids)?;
     folders_answering(&photos).await?;
     let tagged = state.tagged.clone();
+    let editor_too_large = editor.is_some_and(|plugin| {
+        let (raster, format) = editor_format(&plugin);
+        let layers = raster && dimensions.len() > 1 && plugin.edit_multi.as_deref() == Some("layers");
+        if layers {
+            editor_document::too_large(&dimensions, true, format == "psd")
+        } else {
+            format == "psd" && dimensions.iter().any(|size| editor_document::too_large(std::slice::from_ref(size), false, true))
+        }
+    });
     let estimate = photocraft_psb_estimate(dimensions);
     let facts = tauri::async_runtime::spawn_blocking(move || photos.iter()
         .map(|(_, photo)| preflight(photo, || tagged.known_versions(&photo.path)))
         .collect::<Result<Vec<_>, _>>()).await.map_err(|e| e.to_string())??;
-    Ok((facts, estimate))
+    Ok((facts, estimate, editor_too_large))
 }
 
 fn route(edit: Option<PhotoCraftEdit>, count: usize) -> Result<PhotoCraftEdit, PhotoCraftError> {
@@ -970,10 +979,10 @@ pub async fn plugin_photo_craft(
     }).await.map_err(|e| e.to_string())?
 }
 
-fn external_editor_mode(plugin: &PluginConfig, edit: PhotoCraftEdit) -> bool {
+fn external_editor_mode(plugin: &PluginConfig, edit: PhotoCraftEdit, format: &str) -> bool {
     use PhotoCraftEdit::{Copy, CopyWithAdjustments, Original};
     let capable = [
-        (CopyWithAdjustments, "copy-with-adjustments", matches!(plugin.edit_format.as_deref(), Some("8tiff" | "16tiff" | "psd"))),
+        (CopyWithAdjustments, "copy-with-adjustments", matches!(format, "8tiff" | "16tiff" | "psd")),
         (Copy, "copy", true),
         (Original, "original", plugin.save_back == Some(true)),
     ];
@@ -982,17 +991,29 @@ fn external_editor_mode(plugin: &PluginConfig, edit: PhotoCraftEdit) -> bool {
     offered(row) || (!capable.iter().any(offered) && capable.iter().find(|(_, _, can)| *can) == Some(row))
 }
 
+fn editor_format(plugin: &PluginConfig) -> (bool, &str) {
+    let raster = plugin.strategy.as_deref() == Some("raster");
+    let format = match plugin.edit_format.as_deref() {
+        Some(format @ ("16tiff" | "8tiff" | "psd")) => format,
+        _ if raster => "16tiff",
+        _ => "original",
+    };
+    (raster, format)
+}
+
 async fn plugin_external_editor(
     app: AppHandle, state: State<'_, AppState>, job: u64, imgids: Vec<i64>, edit: Option<PhotoCraftEdit>,
     plugin: PluginConfig,
 ) -> Result<Vec<String>, PhotoCraftError> {
-    let Some(edit) = edit.filter(|edit| plugin.kind == CUSTOM_KIND && plugin.strategy.as_deref() == Some("generic")
-        && !imgids.is_empty() && external_editor_mode(&plugin, *edit))
+    let (raster, format) = editor_format(&plugin);
+    let layers = raster && imgids.len() > 1 && plugin.edit_multi.as_deref() == Some("layers");
+    let Some(edit) = edit.filter(|edit| plugin.kind == CUSTOM_KIND && (raster || plugin.strategy.as_deref() == Some("generic"))
+        && !imgids.is_empty() && external_editor_mode(&plugin, *edit, format) && (!layers || *edit == PhotoCraftEdit::CopyWithAdjustments))
     else { return Err("editor-mode-unavailable".into()); };
     let photos = plugin_photos(&state, imgids).map_err(|_| "editor-handoff-failed")?;
     folders_answering(&photos).await.map_err(|_| "editor-handoff-failed")?;
-    let psd = plugin.edit_format.as_deref() == Some("psd");
-    let bpp = if plugin.edit_format.as_deref() == Some("8tiff") { 8 } else { 16 };
+    let psd = format == "psd";
+    let bpp = if format == "8tiff" { 8 } else { 16 };
     let editor = PathBuf::from(&plugin.app);
     let staging = tauri::async_runtime::spawn_blocking({
         let editor = editor.clone();
@@ -1000,7 +1021,7 @@ async fn plugin_external_editor(
         move || -> Result<_, PhotoCraftError> {
             validate_external_editor(&editor)?;
             if edit == PhotoCraftEdit::Original { return Ok(None); }
-            for path in &paths {
+            for path in paths.iter().take(if layers { 1 } else { paths.len() }) {
                 if !path.parent().is_some_and(folder_writable) {
                     return Err(PhotoCraftError::FolderReadOnly { file: path.file_name().unwrap_or_default().to_string_lossy().into_owned() });
                 }
@@ -1034,14 +1055,20 @@ async fn plugin_external_editor(
         };
         let result = (|| -> Result<(), PhotoCraftError> {
             if let Some(staging) = staging {
-                for (input, source) in rendered.iter().map(Path::new).zip(&paths) {
+                let inputs: Vec<_> = rendered.iter().map(Path::new).collect();
+                for (input, source) in inputs.iter().zip(&paths).take(if layers { 1 } else { paths.len() }) {
                     let folder = source.parent().ok_or("editor-handoff-failed")?;
                     if !crate::volumes::answering(folder) { return Err("editor-handoff-failed".into()); }
-                    let staged = if psd {
-                        let output = staging.path().join("document.psd");
-                        editor_document::write_psd(input, &output).map_err(|e| {
-                            eprintln!("Could not encode external editor document: {e}");
-                            PhotoCraftError::from("editor-handoff-failed")
+                    let staged = if psd || layers {
+                        let group = if layers { inputs.as_slice() } else { std::slice::from_ref(input) };
+                        let output = staging.path().join(if psd { "document.psd" } else { "document.tif" });
+                        editor_document::write(group, &output, psd, bpp == 16).map_err(|e| {
+                            if e.downcast_ref::<std::io::Error>().is_some_and(|error| error.kind() == std::io::ErrorKind::FileTooLarge) {
+                                PhotoCraftError::EditorSize
+                            } else {
+                                eprintln!("Could not encode external editor document: {e}");
+                                PhotoCraftError::from("editor-handoff-failed")
+                            }
                         })?;
                         output
                     } else { input.to_path_buf() };
@@ -1062,6 +1089,9 @@ async fn plugin_external_editor(
                         && !source.is_supported_raster() && !helicon_raw(&source.real) {
                         return Err(PhotoCraftError::Missing { file: source.file });
                     }
+                    if raster && (!is_tiff(path) || !is_tiff(&source.real)) {
+                        return Err("editor-mode-unavailable".into());
+                    }
                     if edit == PhotoCraftEdit::Original {
                         verify_original(&source, photo)?;
                     }
@@ -1081,7 +1111,7 @@ async fn plugin_external_editor(
                 return Err("editor-settings-changed".into());
             }
             validate_external_editor(&editor)?;
-            let together = plugin.edit_multi.as_deref() == Some("together");
+            let together = !raster && plugin.edit_multi.as_deref() == Some("together");
             let monitored = if edit == PhotoCraftEdit::Original { &paths } else { &sent };
             let mut refusal = None;
             let launched = watch_documents(&app, &plugin.id, monitored, None, || {
