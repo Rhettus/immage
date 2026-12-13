@@ -174,7 +174,7 @@ import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } 
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
-import { editorModes, offeredModes, offeredPureRawModes, photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
+import { photoCraftChoiceKind, photoCraftModes, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
@@ -5262,6 +5262,40 @@ export default function App() {
   };
   const pureRawSources = (targets: ImageEntry[]) =>
     [...new Map(targets.map(photo => [photo.remote?.localPath ?? photo.path, photo])).values()];
+  const editInTargets = (targets: ImageEntry[]) => {
+    const behindRaw = new Set([...partnersRef.current.values()].flat().map(photo => photo.imgid));
+    return targets.filter(photo => localPhoto(photo) && !behindRaw.has(photo.imgid));
+  };
+
+  const [editInMenuOpened, setEditInMenuOpened] = useState<typeof fileMenu>(null);
+  const [editInMenu, setEditInMenu] = useState<{
+    menu: typeof fileMenu; programs: PluginConfig[]; hints: Map<string, string | null | false>;
+  }>();
+  const needsMenuPreflight = (cfg: PluginConfig, targets: ImageEntry[], selectedCount: number) => {
+    const handoff = pluginHandoff(cfg);
+    if (handoff === "photocraft") {
+      const kind = photoCraftChoiceKind(handoff, selectedCount, targets);
+      return kind && (cfg.kind === "photocraft" && kind === "RASTER" || cfg.defaultAction && cfg.defaultAction !== "ask");
+    }
+    return cfg.defaultAction ? cfg.defaultAction !== "ask" : handoff === "macrostudio" || cfg.kind === "dxo-pureraw";
+  };
+  useEffect(() => {
+    if (!fileMenu?.imgid || editInMenuOpened !== fileMenu) return;
+    const sources = editInTargets(fileMenu.targets);
+    const count = fileMenu.selected.length;
+    setEditInMenu({ menu: fileMenu, programs: plugins, hints: new Map() });
+    // Paint first. Check only submenu rows that could launch without asking.
+    requestAnimationFrame(() => {
+      for (const cfg of plugins) {
+        if (unfit({ cfg }, sources) || !needsMenuPreflight(cfg, sources, count)) continue;
+        void readMenuHint(cfg, sources, count).catch(() => false as const).then(hint => {
+          setEditInMenu(current => current?.menu === fileMenu && current.programs === plugins
+            ? { ...current, hints: new Map(current.hints).set(cfg.id, hint) } : current);
+        });
+      }
+    });
+  }, [fileMenu, editInMenuOpened, plugins]);
+
   const chooseEditIn = async (action: EditInAction, targets: ImageEntry[], selectedCount: number,
     focusId: number | null, optionHeld: boolean) => {
     const handoff = pluginHandoff(action.cfg);
@@ -5314,6 +5348,20 @@ export default function App() {
     setPureRawChoice(null);
     focusEditInSource(focusId);
   };
+  const pureRawPreflight = async (cfg: PluginConfig, targets: ImageEntry[]) => {
+    const imgids = targets.map(photo => photo.imgid);
+    const folders = targets.map(photo => parentDir(photo.remote?.localPath ?? photo.path));
+    const unique = [...new Set(folders)];
+    const [facts, mounts] = await Promise.all([
+      commands.pluginPureRawPreflight(cfg.id, imgids),
+      unique.every(folder => volumesRef.current.has(folder))
+        ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
+    ]);
+    return facts.map(([sourceWritable, resultsWritable, volumeReadOnly, copyName], i) => ({
+      file: targets[i].filename, copyName, sourceWritable, resultsWritable, volumeReadOnly,
+      volume: mounts[unique.indexOf(folders[i])]?.name,
+    }));
+  };
   const choosePureRaw = async (action: EditInAction, targets: ImageEntry[], focusId: number,
     optionHeld: boolean, mode?: PureRawMode) => {
     if (pureRawPending.current || (!mode && pureRawChoice)) return;
@@ -5331,24 +5379,10 @@ export default function App() {
     pureRawPending.current = true;
     setPureRawBusy(true);
     setStatus(preparing);
-    const imgids = targets.map(photo => photo.imgid);
-    const folders = targets.map(photo => parentDir(photo.remote?.localPath ?? photo.path));
-    const unique = [...new Set(folders)];
-    const preflight = async () => {
-      const [facts, mounts] = await Promise.all([
-        commands.pluginPureRawPreflight(cfg.id, imgids),
-        unique.every(folder => volumesRef.current.has(folder))
-          ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
-      ]);
-      return facts.map(([sourceWritable, resultsWritable, volumeReadOnly, copyName], i) => ({
-        file: targets[i].filename, copyName, sourceWritable, resultsWritable, volumeReadOnly,
-        volume: mounts[unique.indexOf(folders[i])]?.name,
-      }));
-    };
     try {
       await pendingPluginWrite();
       if (custom && !currentPlugins.current.includes(cfg)) return;
-      const facts = mode ? [] : await preflight();
+      const facts = mode ? [] : await pureRawPreflight(cfg, targets);
       const initial = mode ? { launch: mode } : planPureRawEdit(facts, cfg, optionHeld);
       if ("spec" in initial) {
         setPureRawChoice({ action, targets, focusId, spec: initial.spec });
@@ -5358,7 +5392,7 @@ export default function App() {
       const token = nextJobId();
       updateWaiting(all => [...all, { token, name: cfg.name, back: 0, total: 0, opened: false }]);
       try {
-        const count = await commands.pluginPureRaw(cfg.id, token, imgids, launch === "rawcopy");
+        const count = await commands.pluginPureRaw(cfg.id, token, targets.map(photo => photo.imgid), launch === "rawcopy");
         updateWaiting(all => all.map(wait => wait.token === token ? { ...wait, total: count } : wait));
         if (mode) closePureRaw(focusId);
         setStatus(t("app.status.pluginSentItems", {
@@ -5369,7 +5403,7 @@ export default function App() {
         const code = String(error);
         const folder = code === "pureraw-folder";
         if (custom || code === "pureraw-copy-kept") {
-          const refreshed = await preflight().catch(() => undefined);
+          const refreshed = await pureRawPreflight(cfg, targets).catch(() => undefined);
           const available = refreshed ?? facts;
           const next = available.length && planPureRawEdit(available, { ...cfg, defaultAction: "ask" },
             false, folder && refreshed ? launch : undefined);
@@ -5380,7 +5414,7 @@ export default function App() {
           ];
           setPureRawChoice({ action, targets, focusId, spec: { ...spec, banners } });
         } else if (folder) {
-          const next = planPureRawEdit(await preflight(), cfg, false, launch);
+          const next = planPureRawEdit(await pureRawPreflight(cfg, targets), cfg, false, launch);
           if ("spec" in next) setPureRawChoice({ action, targets, focusId, spec: next.spec });
         } else throw error;
       }
@@ -5400,6 +5434,49 @@ export default function App() {
     setHeliconChoice(null);
     focusEditInSource(focusId);
   };
+  const heliconPreflight = async (cfg: PluginConfig, targets: ImageEntry[], macro: boolean) => {
+    const folders = targets.map(photo => parentDir(photo.remote?.localPath ?? photo.path));
+    const unique = [...new Set(folders)];
+    const [[writable, raw, volumeReadOnly], mounts] = await Promise.all([
+      commands.pluginHeliconPreflight(targets.map(photo => photo.imgid), macro || cfg.tiffWhere === "beside"),
+      unique.every(folder => volumesRef.current.has(folder))
+        ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
+    ]);
+    return targets.map((photo, i) => ({ file: photo.filename, path: photo.remote?.localPath ?? photo.path, raw: raw[i],
+      writable: writable[i], volumeReadOnly: volumeReadOnly[i], copy: photo.copy,
+      volume: mounts[unique.indexOf(folders[i])]?.name,
+    }));
+  };
+  const readMenuHint = async (cfg: PluginConfig, sources: ImageEntry[], count: number): Promise<string | null> => {
+    const handoff = pluginHandoff(cfg);
+    const custom = cfg.kind === "custom" ? cfg : undefined;
+    if (handoff === "pureraw") {
+      await pendingPluginWrite();
+      const facts = await pureRawPreflight(cfg, pureRawSources(sources));
+      const plan = planPureRawEdit(facts, cfg, false);
+      return "launch" in plan ? t(`dialogs.editIn.pureraw.${plan.launch}`) : null;
+    }
+    if (handoff === "helicon" || handoff === "macrostudio") {
+      const macro = handoff === "macrostudio";
+      const facts = await heliconPreflight(cfg, sources, macro);
+      const plan = planHeliconEdit(facts, cfg, false, undefined, {
+        macro, stacker: custom && { name: cfg.name, renderedOnly: isZereneStacker(cfg.app) },
+      });
+      return "launch" in plan ? t(`plugins.helicon.mode.${plan.launch}`) : null;
+    }
+    const kind = photoCraftChoiceKind(handoff, count, sources);
+    if (!kind) return t("plugins.menu.open");
+    const [photos, psbEstimate, editorTooLarge] = await photoCraftPreflight(sources, custom);
+    const selection: ChoicePhoto = kind === "MULTI" ? { kind, photos } : { kind, photo: photos[0] };
+    const plan = planPhotoCraftEdit(selection, cfg.name, cfg.defaultAction, false, {
+      psbEstimate, editorTooLarge, custom, hiddenModes: cfg.hiddenModes,
+    });
+    if ("spec" in plan) return null;
+    const layers = custom ? custom.strategy === "raster" && custom.editMulti === "layers" && kind === "MULTI" : kind === "RAW" || kind === "MULTI";
+    const label = plan.launch === "copy-with-adjustments" && layers ? "dialogs.editIn.layers"
+      : photoCraftModes.find(mode => mode.value === plan.launch)!.label;
+    return t(label);
+  };
   const chooseHelicon = async (action: EditInAction, targets: ImageEntry[], focusId: number,
     optionHeld: boolean, mode?: HeliconMode) => {
     if (heliconBusy || (!mode && heliconChoice)) return;
@@ -5409,19 +5486,6 @@ export default function App() {
     const macro = pluginHandoff(action.cfg) === "macrostudio";
     let stacker = action.cfg.kind === "custom"
       ? { name: action.cfg.name, renderedOnly: isZereneStacker(action.cfg.app) } : undefined;
-    const preflight = async () => {
-      const folders = targets.map(photo => parentDir(photo.remote?.localPath ?? photo.path));
-      const unique = [...new Set(folders)];
-      const [[writable, raw, volumeReadOnly], mounts] = await Promise.all([
-        commands.pluginHeliconPreflight(targets.map(photo => photo.imgid), macro || action.cfg.tiffWhere === "beside"),
-        unique.every(folder => volumesRef.current.has(folder))
-          ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
-      ]);
-      return targets.map((photo, i) => ({ file: photo.filename, path: photo.remote?.localPath ?? photo.path, raw: raw[i],
-        writable: writable[i], volumeReadOnly: volumeReadOnly[i], copy: photo.copy,
-        volume: mounts[unique.indexOf(folders[i])]?.name,
-      }));
-    };
     try {
       if (stacker) {
         await pendingPluginWrite();
@@ -5438,7 +5502,7 @@ export default function App() {
           optionHeld = true;
         }
       }
-      const facts = await preflight();
+      const facts = await heliconPreflight(action.cfg, targets, macro);
       const plan = planHeliconEdit(facts, action.cfg, optionHeld, mode, { macro, stacker });
       if ("spec" in plan) {
         setHeliconChoice({ action, targets, focusId, spec: plan.spec });
@@ -5466,7 +5530,7 @@ export default function App() {
           const triedMode = cfg === action.cfg ? plan.launch : undefined;
           action = { cfg };
           stacker = { name: cfg.name, renderedOnly: isZereneStacker(cfg.app) };
-          const next = planHeliconEdit(await preflight().catch(() => facts), cfg, false, triedMode, { stacker, refusal });
+          const next = planHeliconEdit(await heliconPreflight(action.cfg, targets, macro).catch(() => facts), cfg, false, triedMode, { stacker, refusal });
           if ("spec" in next) setHeliconChoice({ action, targets, focusId, spec: next.spec });
         } else if (mode) closeHelicon(focusId);
         return;
@@ -5481,7 +5545,7 @@ export default function App() {
           const reason = message.startsWith("macro-")
             ? t(`dialogs.editIn.macro.launch.${message.slice(6)}`)
             : t("app.status.pluginFailedName", { name: action.cfg.name, message });
-          const next = planHeliconEdit(await preflight(), action.cfg, false, plan.launch, { macro, refusal: reason });
+          const next = planHeliconEdit(await heliconPreflight(action.cfg, targets, macro), action.cfg, false, plan.launch, { macro, refusal: reason });
           if ("spec" in next) setHeliconChoice({ action, targets, focusId, spec: next.spec });
         }
         return;
@@ -10546,7 +10610,7 @@ export default function App() {
       const local = fileMenu.targets.filter(localPhoto);
       // a stacked JPEG or HEIF gets no virtual copy of its own; its raw does
       const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
-      const sources = local.filter((i) => !behindRaw.has(i.imgid));
+      const sources = editInTargets(fileMenu.targets);
       const markable = fileMenu.targets.filter(canMark);
       const denoiseTargets = fileMenu.selected.filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW");
       const denoisePreview = denoiseTargets.find((i) => i.imgid === hit?.imgid) ?? denoiseTargets[0];
@@ -10611,39 +10675,29 @@ export default function App() {
                   onImportParent={importImmichParent}
                   onDelete={() => void deleteRejected(local.filter((i) => i.rejected))}
                   editIn={hit && localPhoto(hit) ? plugins.map((cfg) => {
-                    const kind = kindOf(cfg.kind);
                     const action = { cfg };
                     const handoff = pluginHandoff(cfg);
                     const busy = handoff === "photocraft" ? photoCraftBusy : null;
+                    const stacker = handoff === "helicon" || handoff === "macrostudio";
+                    const pureRaw = handoff === "pureraw";
                     const busyReason = busy?.choice === "copy" ? t("app.status.pluginBusyCopying", { name: cfg.name, file: busy.file })
                       : busy?.choice === "original" ? t("app.status.pluginOpening", { name: cfg.name, file: busy.file })
-                      : busy || (heliconBusy && (handoff === "helicon" || handoff === "macrostudio")) ? t("app.status.pluginBusy", { name: cfg.name }) : null;
-                    const pureRaw = handoff === "pureraw";
-                    const customRaw = pureRaw && cfg.kind === "custom";
-                    const customDefault = customRaw && offeredPureRawModes(cfg.rawCopy === true)
-                      .find(mode => mode.value === cfg.defaultAction && !cfg.hiddenModes?.includes(mode.value));
-                    const editor = cfg.kind === "custom" && handoff === "photocraft";
-                    const editorDefault = editor && offeredModes(editorModes(cfg), cfg.hiddenModes, mode => mode.value)
-                      .find(mode => mode.value === cfg.defaultAction);
-                    const stacker = cfg.kind === "custom" && handoff === "helicon";
-                    const stackDefault = stacker && cfg.defaultAction && cfg.defaultAction !== "ask" ? cfg.defaultAction : undefined;
-                    const n = pureRaw ? pureRawSources(sources).length : sources.length;
-                    const why = (pureRaw && pureRawBusy ? t("app.status.pluginBusy", { name: cfg.name }) : busyReason)
-                      ?? unfit(action, sources);
-                    return {
-                      action,
-                      label: (pureRaw && !customDefault) || (stacker && !stackDefault) || (editor && !editorDefault) ? t("plugins.pureraw.menu", { name: cfg.name }) : kind?.handoff === "helicon" ? t("plugins.helicon.menu")
-                        : kind?.handoff === "macrostudio" && cfg.name === kind.label ? t("plugins.macro.menu") : cfg.name,
-                      why,
-                      hint: why === t("plugins.macro.minimum") || why === t("plugins.pureraw.rawOnly") ? why
-                        : stacker && !why ? t(stackDefault ? `plugins.helicon.mode.${stackDefault}` : "plugins.custom.askHint")
-                        : editor && !why ? t(editorDefault ? editorDefault.label : "plugins.custom.askHint")
-                        : customRaw && !why ? t(customDefault ? customDefault.label : "plugins.custom.askHint")
-                        : pureRaw && !why ? t("dialogs.editIn.photoCount", { n, count: formatNumber(n) }) : undefined,
-                    };
+                      : busy || (heliconBusy && stacker) || (pureRawBusy && pureRaw) ? t("app.status.pluginBusy", { name: cfg.name }) : null;
+                    const plan = editInMenu;
+                    const hint = plan?.menu === fileMenu && plan.programs === plugins ? plan.hints.get(cfg.id) : undefined;
+                    const needsPreflight = needsMenuPreflight(cfg, sources, fileMenu.selected.length);
+                    const why = busyReason ?? unfit(action, sources)
+                      ?? (needsPreflight && hint === undefined ? t("dialogs.common.preparing") : null)
+                      ?? (hint === false ? t("plugins.menu.unavailable") : null);
+                    const name = cfg.name.replace(/\.{3}/gu, "…").replace(/[\s…]+$/u, "");
+                    const opensChooser = !why && (needsPreflight ? hint === null : handoff !== "photocraft"
+                      || !!photoCraftChoiceKind(handoff, fileMenu.selected.length, sources));
+                    return { action, label: name + (opensChooser ? "…" : ""), why,
+                      hint: why ?? (hint || t(opensChooser ? "plugins.custom.askHint" : "plugins.menu.open")) };
                   }) : null}
+                  onEditInOpen={() => setEditInMenuOpened(fileMenu)}
                   onEditIn={(action, optionHeld) => void chooseEditIn(action, sources, fileMenu.selected.length, fileMenu.imgid, optionHeld)} onSetUpPlugins={() => setPrefsOpen("plugins")}
-                  onClose={() => setFileMenu(null)} />
+                  onClose={() => { setFileMenu(null); setEditInMenuOpened(null); setEditInMenu(undefined); }} />
       );
     })()}
     <AgxPresetLoader ready={!!current} onPick={(v) => change(controlById.get("profile")!, v)} />

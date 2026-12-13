@@ -22,9 +22,14 @@ and Immage switches off the corrections PureRAW has already made.
 Immage saves the program and its settings when you quit and reopen the app.
 Use **Choose…** beside **Application** on the program's card to select a
 different copy later. Changing **Processing strategy** on a custom card
-resets the options and **Default action** to their initial values. **Preview
-Edit In ›** shows the chooser with sample photos. **Remove** takes the
-program out of the menu.
+resets the options and **Default action** to their initial values.
+Click **Preview Edit In ›** in any program card header to open the chooser
+with sample photos. **Remove** takes the program out of the menu.
+
+Use the **Default action** drop-down to choose **Ask every time** or an
+offered action. In **Edit In**, an ellipsis (…)
+marks a program that opens the chooser for the selection. The hint beside
+each program shows its action, whether it asks, or why it is unavailable.
 
 On Windows, the list includes applications registered with Windows.
 On Linux, the list includes applications whose desktop launcher gives a full path to the executable.

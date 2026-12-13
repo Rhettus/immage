@@ -14,11 +14,6 @@ import { appName, candidateName, choosePluginApp, customStrategies, customStrate
          pickPluginApp, pluginHandoff, resetCustomStrategy, suggestCustomStrategy, type CustomStrategy,
          type PluginCandidate, type PluginConfig, type PluginKind } from "./plugins";
 
-const macroActions = [
-  ["ask", "plugins.defaultAction.ask"],
-  ["raw", "plugins.helicon.mode.raw"],
-  ["tiff", "plugins.helicon.mode.tiff"],
-] as const;
 const macroLooks = [
   ["natural", "plugins.look.natural"],
   ["enhanced", "plugins.look.enhanced"],
@@ -141,14 +136,24 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   const previewFrames = ["DSC04812.ARW", "DSC04813.ARW", "DSC04814.ARW"].map(file => ({
     file, path: file, raw: true, writable: true, sourceWritable: true, resultsWritable: true, volumeReadOnly: false,
   }));
-  const previewPlan = previewProgram && (customStrategy(previewProgram) === "stacker"
-    ? planHeliconEdit(previewFrames, previewProgram, true, undefined, { stacker: { name: previewProgram.name, renderedOnly: isZereneStacker(previewProgram.app) } })
-    : customStrategy(previewProgram) === "raw" ? planPureRawEdit(previewFrames.slice(0, 1), previewProgram, true)
+  const previewHandoff = pluginHandoff(previewProgram);
+  const previewCustom = previewProgram?.kind === "custom" ? previewProgram : undefined;
+  const previewPlan = previewProgram && (previewHandoff === "helicon" || previewHandoff === "macrostudio"
+    ? planHeliconEdit(previewFrames, previewProgram, true, undefined, {
+      macro: previewHandoff === "macrostudio",
+      stacker: previewCustom && { name: previewCustom.name, renderedOnly: isZereneStacker(previewCustom.app) },
+    })
+    : previewHandoff === "pureraw" ? planPureRawEdit(previewFrames.slice(0, 1), previewProgram, true)
       : planPhotoCraftEdit({ kind: "TIFF", photo: {
         file: "DSC04812.TIF", adjustedName: "DSC04812-Edit.tif", copyName: "DSC04812-Edit.TIF", psbName: "",
         writable: true, folderWritable: true, volumeReadOnly: false, otherVersions: 0, canEditOriginal: true,
       } }, previewProgram.name, previewProgram.defaultAction, true,
-      { custom: previewProgram, hiddenModes: previewProgram.hiddenModes }));
+      { custom: previewCustom, hiddenModes: previewProgram.hiddenModes }));
+  const previewLink = (p: PluginConfig) =>
+    <button className="plugin-reset plugin-preview" type="button" aria-expanded={previewCard === p.id}
+      onClick={() => setPreviewCard(previewCard === p.id ? undefined : p.id)}>{t("plugins.preview")}</button>;
+  const chooserPreview = (p: PluginConfig) => previewCard === p.id && previewPlan && "spec" in previewPlan &&
+    <EditInChoiceDialog spec={previewPlan.spec} onClose={() => setPreviewCard(undefined)} />;
   const candidates = picked && !apps?.some(app => app.path === picked.path) ? [...(apps ?? []), picked] : apps;
   const hasSameName = (app: PluginCandidate) =>
     candidates?.some(other => other.path !== app.path && candidateName(other) === candidateName(app));
@@ -282,7 +287,8 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   const photoCraftDefault = photoCraftOffered?.find(({ value }) => value === photoCraft?.defaultAction);
   const photoCraftCard = photoCraft && (
     <PrefCard key={photoCraft.id} title={t("plugins.kind.photocraft")} card="photocraft"
-      badges={presetBadges(photoCraft, photoCraftKind)}>
+      badges={<>{presetBadges(photoCraft, photoCraftKind)}{previewLink(photoCraft)}</>}>
+      {chooserPreview(photoCraft)}
       {notice?.id === photoCraft.id && <p className="plugin-mode-notice" role="status">{notice.text}</p>}
       <PrefRow id="Application" label={t("plugins.row.app")}
                hint={photoCraft.app || t("plugins.notfound", { name: t("plugins.kind.photocraft") })}>
@@ -449,25 +455,26 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
           && !p.hiddenModes?.includes("auto-dng");
         const heliconOptions = legacyAutoDng ? [...offered, { value: "auto-dng", label: "plugins.helicon.mode.auto-dng" }] : offered;
         const saved = heliconOptions.find(({ value }) => value === defaultAction(p));
-        const macroOptions = macroActions.filter(([value]) => value === "ask" || offered.some(mode => mode.value === value));
-        const macroAction = macroOptions.find(([value]) => value === defaultAction(p)) ?? macroActions[0];
-        const rawActions = [
+        const actions = [
           ["ask", "plugins.defaultAction.ask"],
           ...offered.map(({ value, label }) => [value, label] as const),
         ] as const;
-        const rawAction = rawActions.find(([value]) => value === defaultAction(p)) ?? rawActions[0];
+        const selectedAction = actions.find(([value]) => value === defaultAction(p)) ?? actions[0];
+        const actionSelect = (
+          <select aria-label={t("plugins.stacker.defaultLabel", { name })}
+            value={selectedAction[0]} onChange={e => update(p.id, { defaultAction: e.target.value })}>
+            {actions.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+          </select>
+        );
         const customized = !custom && isCustomized(p, kind);
         return (
           <PrefCard key={p.id} title={custom || macro || pureRaw ? name : kindLabel} card={kind.id}
-            current={custom && target === p.id} badges={custom ? <>
+            current={custom && target === p.id} badges={<>{custom ? <>
               <span className="plugin-pill custom">{t("plugins.custom.program")}</span>
               <span className="plugin-pill strategy">{t(`plugins.strategy.${strategy}`)}</span>
-              <button className="plugin-reset plugin-preview" type="button" aria-expanded={previewCard === p.id}
-                onClick={() => setPreviewCard(previewCard === p.id ? undefined : p.id)}>{t("plugins.custom.preview")}</button>
-            </> : presetBadges(p, kind)}>
+            </> : presetBadges(p, kind)}{previewLink(p)}</>}>
             {notice?.id === p.id && <p className="plugin-mode-notice" role="status">{notice.text}</p>}
-            {previewCard === p.id && previewPlan && "spec" in previewPlan &&
-              <EditInChoiceDialog spec={previewPlan.spec} onClose={() => setPreviewCard(undefined)} />}
+            {chooserPreview(p)}
             {(!helicon || custom) && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
               <input className="field" type="text" value={p.name} spellCheck={false}
                      aria-label={custom || macro || pureRaw ? t("plugins.nameLabel", { name }) : t("plugins.row.name")}
@@ -514,12 +521,9 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
                   onChange={saveBack => updateModes(p, { saveBack })} />
               </PrefRow>
               {!raster && multiRow}
-              <PrefRow label={t("plugins.row.defaultAction")} hint={rawAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
-                : t("plugins.stacker.defaultRun", { name, mode: t(rawAction[1]) })}>
-                <select aria-label={t("plugins.stacker.defaultLabel", { name })}
-                  value={rawAction[0]} onChange={e => update(p.id, { defaultAction: e.target.value })}>
-                  {rawActions.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-                </select>
+              <PrefRow label={t("plugins.row.defaultAction")} hint={selectedAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
+                : t("plugins.stacker.defaultRun", { name, mode: t(selectedAction[1]) })}>
+                {actionSelect}
               </PrefRow>
             </>}
             {helicon && <>
@@ -553,12 +557,11 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
                   onChange={look => update(p.id, { look })} />
               </PrefRow>
               <PrefRow label={t("plugins.row.defaultAction")} hint={[
-                macroAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
-                  : t("plugins.stacker.defaultRun", { name, mode: t(macroAction[1]) }),
+                selectedAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
+                  : t("plugins.stacker.defaultRun", { name, mode: t(selectedAction[1]) }),
                 !customized && t("plugins.macro.defaultMigration"),
               ].filter(Boolean).join(" ")}>
-                <PluginSegments label={t("plugins.stacker.defaultLabel", { name })} options={macroOptions}
-                  value={macroAction[0]} onChange={defaultAction => update(p.id, { defaultAction })} />
+                {actionSelect}
               </PrefRow>
             </>}
             {pureRaw && <>
@@ -584,15 +587,11 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
                 );
               })}
               <PrefRow label={t("plugins.row.defaultAction")} hint={[
-                rawAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
-                  : t("plugins.stacker.defaultRun", { name, mode: t(rawAction[1]) }),
+                selectedAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
+                  : t("plugins.stacker.defaultRun", { name, mode: t(selectedAction[1]) }),
                 !custom && !customized && t("plugins.pureraw.defaultPreset"),
               ].filter(Boolean).join(" ")}>
-                {custom ? <select aria-label={t("plugins.stacker.defaultLabel", { name })}
-                  value={rawAction[0]} onChange={e => update(p.id, { defaultAction: e.target.value })}>
-                  {rawActions.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-                </select> : <PluginSegments label={t("plugins.stacker.defaultLabel", { name })} options={rawActions}
-                  value={rawAction[0]} onChange={defaultAction => update(p.id, { defaultAction })} />}
+                {actionSelect}
               </PrefRow>
             </>}
             {(stacker || pureRaw || editor) && (

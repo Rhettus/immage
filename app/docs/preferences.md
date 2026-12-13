@@ -784,11 +784,12 @@ results folder, choose which adjustments to turn off on returned files, and
 save a default action. **Offer Process a RAW Copy** controls whether the
 chooser and the default-action control offer RAW copies.
 
-Use **+ Add Program** to add a preset or give a custom app the **RAW
-Preprocessor** or **Focus Stacker** strategy. On a custom card, change
-**Processing strategy** to start with fresh options and a fresh default
-action, or click **Preview Edit In ›** to see the chooser with sample
-photos. See [Edit In](edit-in.md).
+Use **+ Add Program** to choose an application. Immage applies presets for
+recognized software. For other apps, choose **Raster Editor**, **RAW
+Preprocessor**, **Focus Stacker**, or **Generic**. On a custom card, changing
+**Processing strategy** resets the options and **Default action**. Every
+program card has a **Default action** drop-down and a **Preview Edit In ›**
+link that opens the chooser with sample photos. See [Edit In](edit-in.md).
 
 ## About
 

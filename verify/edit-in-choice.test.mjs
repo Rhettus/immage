@@ -459,6 +459,14 @@ function segments(card, label) {
     .map(([, pressed, text]) => [text, pressed === "true"]);
 }
 
+function selectOptions(card, label) {
+  const select = [...card.matchAll(/<select aria-label="([^"]+)"[^>]*>(.*?)<\/select>/gu)]
+    .find(([, name]) => name === label);
+  assert.ok(select, label);
+  return [...select[2].matchAll(/<option value="[^"]*"( selected="")?>([^<]+)<\/option>/gu)]
+    .map(([, selected, text]) => [text, Boolean(selected)]);
+}
+
 test("Macro Studio's preset card exposes its supported controls and reflects saved choices", async () => {
   const render = (preferences) => renderPreset({ id: "macro", kind: "macro-studio", name: "Macro Studio",
     app: "/Applications/Macro Studio.app", onReturn: {}, ...preferences });
@@ -471,19 +479,19 @@ test("Macro Studio's preset card exposes its supported controls and reflects sav
   assert.match(legacy, /Edit In › Macro Studio runs RAWs immediately\. Hold ⌥ Option to choose instead\./u);
   assert.match(legacy, /The chooser opens and says why\. Immage never switches to another option on its own\./u);
   assert.deepEqual(segments(legacy, "Look"), [["Natural", false], ["Enhanced", false], ["Default", true]]);
-  assert.deepEqual(segments(legacy, "Default action for Macro Studio"), [
+  assert.deepEqual(selectOptions(legacy, "Default action for Macro Studio"), [
     ["Ask every time", false], ["RAWs", true], ["16-bit TIFFs", false],
   ]);
   const edited = await render({ name: "Studio Stacking", app: "/Applications/Macro Studio Copy.app", look: "enhanced", defaultAction: "tiff" });
   assert.match(edited, /<h4>Studio Stacking<\/h4>.*value="Studio Stacking"/u);
   assert.match(edited, /Macro Studio Copy\.app.*Macro Studio Copy<\/span>/u);
   assert.deepEqual(segments(edited, "Look"), [["Natural", false], ["Enhanced", true], ["Default", false]]);
-  assert.deepEqual(segments(edited, "Default action for Studio Stacking"), [
+  assert.deepEqual(selectOptions(edited, "Default action for Studio Stacking"), [
     ["Ask every time", false], ["RAWs", false], ["16-bit TIFFs", true],
   ]);
   assert.match(edited, /Edit In › Studio Stacking runs 16-bit TIFFs immediately/u);
   const ask = await render({ defaultAction: "ask", look: "natural" });
-  assert.deepEqual(segments(ask, "Default action for Macro Studio"), [
+  assert.deepEqual(selectOptions(ask, "Default action for Macro Studio"), [
     ["Ask every time", true], ["RAWs", false], ["16-bit TIFFs", false],
   ]);
   assert.match(ask, /Edit In › Macro Studio opens the chooser\./u);
@@ -500,7 +508,7 @@ test("PureRAW's preset card reflects the default, results folder, and adjustment
     "Turn off lens corrections", "Turn off noise reduction", "Turn off sharpening", "Default action",
     "If the default can’t run", "",
   ]);
-  assert.deepEqual(segments(defaults, "Default action for DxO PureRAW"), [
+  assert.deepEqual(selectOptions(defaults, "Default action for DxO PureRAW"), [
     ["Ask every time", false], ["Process Original RAW", true], ["Process a RAW Copy", false],
   ]);
   assert.match(defaults, /Set by the DxO PureRAW preset\..*RAW Preprocessor/u);
@@ -513,7 +521,7 @@ test("PureRAW's preset card reflects the default, results folder, and adjustment
   assert.match(edited, /Results go to this folder\..*value="\/Results"/u);
   assert.match(edited, /aria-label="Turn off sharpening" checked/u);
   assert.doesNotMatch(edited, /aria-label="(?:Offer Process a RAW Copy|Turn off lens corrections|Turn off noise reduction)" checked/u);
-  assert.deepEqual(segments(edited, "Default action for RAW Processing"), [
+  assert.deepEqual(selectOptions(edited, "Default action for RAW Processing"), [
     ["Ask every time", true], ["Process Original RAW", false],
   ]);
   assert.match(edited, /Edit In › RAW Processing opens the chooser/u);
@@ -617,13 +625,13 @@ test("hidden actions are absent from the chooser and never run as saved defaults
   assert.equal(processed.spec.defaultMode, "rawcopy");
 });
 
-test("the offered modes disclosure protects the last mode and filters the default segments", async () => {
+test("the offered modes disclosure protects the last mode and filters the Default action select", async () => {
   const card = await renderPreset({ id: "macro", kind: "macro-studio", name: "Macro Studio",
     app: "/Applications/Macro Studio.app", look: "natural", defaultAction: "ask", hiddenModes: ["raw"], onReturn: {} });
   assert.match(card, /Customized<\/span>.*Reset to preset<\/button>/u);
   assert.match(card, /<details class="pref-reveal"><summary>Choose what the chooser offers/u);
   assert.match(card, /disabled="" title="At least one option stays on" aria-label="Offer 16-bit TIFFs" checked/u);
-  assert.deepEqual(segments(card, "Default action for Macro Studio"), [
+  assert.deepEqual(selectOptions(card, "Default action for Macro Studio"), [
     ["Ask every time", true], ["16-bit TIFFs", false],
   ]);
 });

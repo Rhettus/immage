@@ -21,7 +21,6 @@ export type PluginKind = {
   label: string;
   accepts: "raw" | "any";
   minPhotos: number;
-  maxPhotos?: number;
   sendDefault: "original" | "tiff";
   // what comes back from raws is a demosaiced raw, a linear DNG, and starts
   // with a raw's new-photo defaults, as a panorama does
@@ -212,19 +211,16 @@ export type EditInAction = { cfg: PluginConfig; mode?: HeliconMode };
 
 export function unfit({ cfg }: EditInAction, targets: ImageEntry[]): string | null {
   const kind = kindOf(cfg.kind);
-  if (!kind) return "unknown plugin";
-  if (!cfg.app) return "choose its application in Preferences";
+  if (!kind) return t("plugins.menu.unavailable");
+  if (!cfg.app) return t("plugins.menu.chooseApp");
   const local = targets.filter((t) => !t.remote || t.remote.localPath);
-  if (local.length < targets.length) return "only photos on this computer";
-  if (!targets.length) return "no photo";
+  if (local.length < targets.length) return t("plugins.menu.localOnly");
+  if (!targets.length) return t("plugins.menu.noPhoto");
   if (cfg.kind === "custom" && customStrategy(cfg) !== "raw") {
     return customStrategy(cfg) === "stacker" && targets.length < 2 ? t("plugins.macro.minimum") : null;
   }
   if (kind.accepts === "raw" && targets.some((t) => fileKind(t.filename) !== "RAW")) return t("plugins.pureraw.rawOnly");
-  if (kind.handoff !== "helicon" && targets.length < kind.minPhotos) {
-    return kind.handoff === "macrostudio" ? t("plugins.macro.minimum") : `select at least ${kind.minPhotos} photos`;
-  }
-  if (kind.maxPhotos && targets.length > kind.maxPhotos) return `at most ${kind.maxPhotos} photos`;
+  if (targets.length < kind.minPhotos) return t("plugins.macro.minimum");
   return null;
 }
 

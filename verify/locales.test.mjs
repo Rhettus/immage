@@ -40,6 +40,14 @@ for (const f of readdirSync(dir).filter(f => f.endsWith('.json'))) {
   });
 }
 
+test('catalog copy contains no internal development notes', () => {
+  const internal = /\b(?:PR\s*(?:[#№]|n[º°])|pull\s+requests?\b|slice\s+\d+\b|internal\s+(?:spec(?:ification)?s?|notes?)\b|FIXME\s*:)/i;
+  const hits = readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f =>
+    Object.entries(load(f)).filter(([, value]) => internal.test(value) || /\bTODO\s*:/.test(value))
+      .map(([key]) => `${f}: ${key}`));
+  assert.deepEqual(hits, []);
+});
+
 test('validator accepts extra plural categories and checks their placeholders', () => {
   const reference = { photos_one: '{n} photo', photos_other: '{n} photos' };
   validate({ photos_few: '{n} photos', photos_many: '{n} photos' }, reference);

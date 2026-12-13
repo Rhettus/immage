@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prototype: Edit In settings, programs and processing strategies (PR #111)</title>
+<title>Prototype: Edit In settings, programs and processing strategies</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../css/tokens.css">
 <link rel="stylesheet" href="../css/components.css">
@@ -118,7 +118,7 @@ kbd { padding: 0 4px; border-radius: 4px; background: var(--inset); color: var(-
   <div class="pt-top-tools"><button type="button" class="btn small" id="resetAll">Reset prototype</button><label>Theme <select class="select" data-theme-select aria-label="Theme"></select></label></div>
 </div>
 <h1 class="ds-h1" style="font-size:22px;margin:6px 0 0">Preferences › Plugins: programs and processing strategies</h1>
-<p class="lead" style="max-width:none;margin:6px 0 0">Add a program, then choose how Immage hands photos to it. Known software (PhotoCraft, Helicon Focus, DxO PureRAW, Macro Studio) comes with a preset. Any other app gets a <b>processing strategy</b>: Raster Editor, RAW Preprocessor, Focus Stacker or Generic. The preview on the right runs <b>Edit In ›</b> on a test selection, so you can see each change take effect immediately. Proposed for the <code>Rhettus/immage</code> PR #111 review. All apps, photos and paths are synthetic.</p>
+<p class="lead" style="max-width:none;margin:6px 0 0">Add a program, then choose how Immage hands photos to it. Known software (PhotoCraft, Helicon Focus, DxO PureRAW, Macro Studio) comes with a preset. Any other app gets a <b>processing strategy</b>: Raster Editor, RAW Preprocessor, Focus Stacker or Generic. The preview on the right runs <b>Edit In ›</b> on a test selection, so you can see each change take effect immediately. All apps, photos and paths are synthetic.</p>
 
 <div class="pt-grid">
   <section class="pt-prefs-wrap" aria-label="Preferences">
@@ -223,7 +223,7 @@ kbd { padding: 0 4px; border-radius: 4px; background: var(--inset); color: var(-
     macro: { name: "Macro Studio", app: "/Applications/Macro Studio.app", strategy: "stacker", def: "raws", hidden: [], opts: { autoDng: false, tiffWhere: "beside", look: "natural" } }
   };
   var PRESET_NOTE = {
-    photocraft: "Default stays Ask every time, as PR #111 asks for one TIFF today.",
+    photocraft: "Ask every time is the default.",
     helicon: "Replaces the three Helicon Focus (RAWs / 16-bit TIFFs / Auto DNG) menu entries with one entry and its chooser.",
     pureraw: "Default is Process Original RAW, so Edit In › DxO PureRAW still runs immediately, as it does today.",
     macro: "Default action replaces the old Send setting. Raws was the Send default, so Edit In › Macro Studio still runs immediately."
@@ -404,11 +404,11 @@ kbd { padding: 0 4px; border-radius: 4px; background: var(--inset); color: var(-
         h += row("Turn off sharpening", "if PureRAW’s lens sharpness was on", sw(pid, "sharpen", o.sharpen, "Turn off sharpening"));
       }
     }
-    if (p.strategy === "stacker") {
+    if (p.strategy === "stacker" && p.preset !== "macro") {
       h += row("Background Auto DNG", p.preset === "helicon" ? "Helicon Focus can stack RAWs in the background." : "Turn on only if the app can stack in the background and write a DNG.", sw(pid, "autoDng", o.autoDng, "Background Auto DNG"));
       h += row("16-bit TIFFs go", o.tiffWhere === "beside" ? "beside each photo, so every folder must be writable" : "to a temporary folder; only the first photo’s folder must be writable", seg(pid, "tiffWhere", o.tiffWhere, [["beside", "Beside each photo"], ["temp", "Temporary folder"]], "16-bit TIFFs go"));
-      if (p.preset === "macro") h += row("Look", "Macro Studio’s finish on the stack", seg(pid, "look", o.look, [["natural", "Natural"], ["enhanced", "Enhanced"], ["", "Default"]], "Look"));
     }
+    if (p.preset === "macro") h += row("Look", "Macro Studio’s finish on the stack", seg(pid, "look", o.look, [["natural", "Natural"], ["enhanced", "Enhanced"], ["", "Default"]], "Look"));
     h += row("Default action", defaultHint(p) + (PRESET_NOTE[p.preset] && !cust ? " " + PRESET_NOTE[p.preset] : ""),
       sel(pid, "def", p.def, [["ask", "Ask every time"]].concat(off.map(function (m) { return [m, MODE_LABEL[m]]; })), "Default action for " + esc(p.name)), "def-" + pid);
     h += row("If the default can’t run", "", '<span class="pt-rule">The chooser opens and says why. Immage never switches to another option on its own.' + (p.preset === "photocraft" ? " If the default would be saved as .psb (over 2 GiB), the chooser also opens, with a warning, so the result isn’t missed." : "") + '</span>');

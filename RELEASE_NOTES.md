@@ -45,6 +45,9 @@ Improvements
 
 Bug fixes
 
+- **Edit In:** Every program has a chooser preview and a Default action
+  drop-down. The submenu shows action hints and marks chooser entries with
+  an ellipsis. DxO PureRAW uses the same subtle dividers as the other cards.
 - **External TIFF saves:** Saving a TIFF in PhotoCraft refreshes its preview,
   thumbnail, dimensions, and EXIF while Immage stays open.
 - **PhotoCraft Edit Original:** Shared TIFFs and TIFFs whose sharing status

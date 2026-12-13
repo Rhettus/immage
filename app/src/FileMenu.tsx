@@ -51,7 +51,7 @@ export function useMenuClose(onClose: () => void) {
 // whole search in Immich's web app. any click elsewhere, a scroll or Escape
 // closes it
 export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
-                    onRemoveCopies, onMergeHdr, onMergePano, onDenoise, denoiseBusy, onDelete, onEditIn, onSetUpPlugins, onShowInLibrary, onClose }: {
+                    onRemoveCopies, onMergeHdr, onMergePano, onDenoise, denoiseBusy, onDelete, onEditIn, onEditInOpen, onSetUpPlugins, onShowInLibrary, onClose }: {
   // an Auto Cull under review: the verdict of the photos, each entry only when it would change something
   cull?: { keep?: () => void; reject?: () => void; best?: () => void; undo?: () => void; remove?: () => void; move?: () => void; pickUp?: () => void } | null;
   onSimilar?: () => void;
@@ -76,7 +76,8 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
   results: string | null;                 // the search it came from, there
   parentFolder: string | null | undefined; // local Immich file; undefined for ordinary folder entries
   onImportParent: (path: string) => void;
-  editIn: { action: EditInAction; label: string; why: string | null; hint?: string }[] | null;
+  editIn: { action: EditInAction; label: string; why: string | null; hint: string }[] | null;
+  onEditInOpen?: () => void;
   onEditIn: (action: EditInAction, optionHeld: boolean) => void; onSetUpPlugins: () => void;
   onCopy: () => void; onRemoveCopies: () => void; onMergeHdr: () => void; onMergePano: () => void;
   onDenoise?: () => void; denoiseBusy?: boolean;
@@ -90,13 +91,20 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
   // starts near the top, so it fits when the menu does
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el) el.style.top = `${Math.max(4, Math.min(y, window.innerHeight - el.offsetHeight - 8))}px`;
+    if (!el) return;
+    el.style.top = `${Math.max(4, Math.min(y, window.innerHeight - el.offsetHeight - 8))}px`;
+    const submenu = el.querySelector<HTMLElement>(".edit-in-submenu");
+    if (submenu) {
+      submenu.style.display = "block";
+      const { left: menuLeft, right } = el.getBoundingClientRect();
+      const width = submenu.offsetWidth;
+      el.classList.toggle("flip", right + width > window.innerWidth && menuLeft > window.innerWidth - right);
+      submenu.style.display = "";
+    }
   });
-  const top = y;
-  // the Edit In list opens to the left when there is no room on the right
   const flip = left + 230 + 230 > window.innerWidth;
   return (
-    <div ref={ref} className={`context-menu${flip ? " flip" : ""}`} style={{ left, top }}>
+    <div ref={ref} className={`context-menu${flip ? " flip" : ""}`} style={{ left, top: y }}>
       {cull && (cull.keep || cull.reject || cull.best || cull.undo || cull.move) && <>
         {cull.keep && <button onClick={() => { onClose(); cull.keep!(); }}>{t("cull.menu.keep")}</button>}
         {cull.reject && <button onClick={() => { onClose(); cull.reject!(); }}>{t("cull.menu.reject")}</button>}
@@ -156,13 +164,13 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
       </>}
       {editIn && <>
         <div className="has-sub">
-          <button>{t("library.menu.editIn")}</button>
-          <div className="context-menu submenu">
+          <button onPointerEnter={onEditInOpen} onFocus={onEditInOpen}>{t("library.menu.editIn")}</button>
+          <div className="context-menu submenu edit-in-submenu">
             {editIn.map(({ action, label, why, hint }) => (
               <button key={action.cfg.id + (action.mode ?? "")} disabled={!!why} title={why ?? undefined}
-                      className={hint ? "hinted edit-in-hint" : undefined}
+                      className="hinted edit-in-hint"
                       onClick={(e) => { onClose(); onEditIn(action, e.altKey); }}>
-                {hint ? <><span className="name">{label}</span><span className="hint">{hint}</span></> : label}
+                <span className="name">{label}</span><span className="hint">{hint}</span>
               </button>
             ))}
             {editIn.length > 0 && <div className="menu-sep" />}
