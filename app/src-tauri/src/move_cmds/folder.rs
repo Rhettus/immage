@@ -490,6 +490,7 @@ fn transfer(
                 size: m.len(),
             }],
             download: None,
+            cached_checksum: None,
             keep_source: true,
             here: false,
         });
@@ -556,7 +557,7 @@ fn transfer(
                     .unwrap()
                     .insert(unit.key.clone(), (m, verified));
             }
-            Ok(Some((false, None)))
+            Ok(Some((false, None, None)))
         },
         |p| {
             ctx.activity.fetch_add(1, Ordering::SeqCst);

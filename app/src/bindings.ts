@@ -1598,6 +1598,11 @@ export type MoveFailure = {
 	error: string,
 };
 
+export type MovePlacement = {
+	path: string,
+	imgids: number[],
+};
+
 export type MovePlan = {
 	dest: string,
 	units: PlanUnit[],
@@ -1623,6 +1628,7 @@ export type MoveSource = {
 export type MoveSummary = {
 	dest: string,
 	done: string[],
+	placed: MovePlacement[],
 	removed: number[],
 	skipped: string[],
 	failed: MoveFailure[],

@@ -34,9 +34,20 @@ original from Immich does not restore those edits. The status message
 “downloading the original from Immich…” tells you Immage is opening a
 temporary copy.
 
-To use **AI Denoise** or keep editable adjustments without a shared folder,
-[drag the search result onto a folder in **Folders**](#copying-results-into-a-folder).
-Open the saved original from that folder, then edit or denoise it.
+### Save an Immich RAW with its edits
+
+Save a downloaded RAW and its current adjustments in a folder you choose.
+
+1. Open the RAW and select **Detail** in **Adjustments**.
+2. Select **Save local copy…** under **Detail** and choose a folder.
+3. Confirm the copy. If the folder already contains a different file with the
+   same name, choose to keep both to save the RAW with a numbered name.
+   Immage opens the saved RAW with its edits and shows **AI Denoise**.
+4. Set **Amount** and select **Denoise** to save a DNG beside the local RAW.
+   Close the dialog if you only want the editable copy.
+
+Immich keeps the original. You can also
+[copy search results into a folder](#copying-results-into-a-folder) from the grid.
 
 Immage works with Immich 3.2 or newer. Search results can include videos.
 Immage can preview and cull them using the same controls as local videos.
@@ -169,9 +180,8 @@ this computer, or a cross and why it would download: no folder on this
 computer, the folder is not reachable, or the path is not inside the external
 library path.
 
-Photos outside that library are downloaded before they open. Only photos
-opened from the mapped folder can be denoised with AI Denoise, since the DNG
-is written beside the raw.
+Photos outside that library are downloaded before they open. To use AI Denoise
+on a downloaded RAW, [save a local copy](#save-an-immich-raw-with-its-edits).
 
 ## Searching
 

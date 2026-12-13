@@ -59,6 +59,9 @@ Improvements
 - **Smaller DNGs and DNG export:** AI Denoise and HDR Merge save compressed DNGs
   that use less disk space. Choose **DNG** in Export to save a compressed DNG
   with your edits applied.
+- **AI Denoise for Immich uploads:** Save a downloaded RAW and its current
+  edits to a folder from the editor. Immage opens the saved copy and shows
+  AI Denoise. Thanks to @lexastrom for the report (#98).
 - **Italian, Japanese and Portuguese:** Choose Italiano, 日本語 or Português in
   Preferences › General › Language.
 - **Grid Transform:** Right-click a photo or selection in the Grid and choose

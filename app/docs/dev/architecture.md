@@ -1024,6 +1024,15 @@ darktable is, and it has AI features when darktable is configured with
       parent. Verify unopened and opened mapped results, a parent already under
       a library root, and unmapped/downloaded results (disabled action).
    2. Each asset becomes an `ImageEntry`. Opening one calls `immich_resolve`: the local file through the path map if it exists, otherwise the original downloaded into the cache.
+   3. **Save local copy…** in Detail waits for the active edit's save
+      acknowledgment before planning a copy. A transfer source with both
+      `imgid` and `asset` resolves to the engine path in that asset's cache
+      directory. The transfer uses the engine's XMP and mask sidecar list and
+      checks the cached RAW against Immich's original metadata. The existing
+      transfer worker keeps the cache files and reports the placed path and
+      source IDs, including the path chosen for Keep Both. The editor opens
+      the matching edit version and shows AI Denoise if the source session
+      still owns the view. The denoise command continues to reject cache paths.
 
 ## Where data lives
 

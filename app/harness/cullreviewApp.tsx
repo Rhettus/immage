@@ -183,6 +183,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
     <div className="cr-center" style={{ position: "relative", minHeight: 0, display: "flex", flexDirection: "column", background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>
       <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }} data-cull-area="">
         <Filmstrip images={before ? entries : shown} stackBadges={new Map()} pending={[]} empty="" current={null} loader={loader.current} height={150} grid gridSize={200}
+                   gridViewKey="cull-review" gridFolderKey={null} restoreSavedGrid={false} readingGrid={false}
                    selection={selection} candidate={null} onPick={pick} onDouble={() => {}} onOpenKnown={() => {}}
                    onMenu={(e, id) => {
                      e.preventDefault();

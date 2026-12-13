@@ -399,9 +399,12 @@ choose **AI Denoise…**. Set one Amount for the selection. Immage processes
 photos one at a time and reports progress and failures; each DNG keeps its
 source photo's edits.
 
-AI Denoise needs a RAW in a local folder. It works with photos in mapped
-Immich libraries, but not downloaded Immich photos without a folder. Map the
-library or download the photo first. The DNG retains raw identification,
+AI Denoise saves its DNG beside the RAW. For a RAW downloaded from Immich,
+select [**Save local copy…**](immich.md#save-an-immich-raw-with-its-edits) to save
+the RAW with its edits and open the denoise dialog for the copy. For a RAW in
+a mapped Immich folder, choose **Denoise…** directly.
+
+The DNG retains raw identification,
 color calibration, sensor layout and camera orientation. Its data is stored
 without loss; X-Trans and other non-Bayer DNGs contain a demosaiced image and
 are larger than the source RAW. Run Denoise again to replace an older result

@@ -56,7 +56,9 @@ and Linux. **All builds are alpha; bugs are expected.**
   **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.
 - **Work with your NAS and Immich**: browse Immich albums and search results.
   [Mount your Immich external library](app/docs/immich.md#recommended-workflow)
-  to save editable adjustments beside your originals. Use
+  to save editable adjustments beside your originals, or
+  [save a local RAW with its edits](app/docs/immich.md#save-an-immich-raw-with-its-edits)
+  from a downloaded Immich photo. Use
   [Immage Accelerator](app/docs/immage-accelerator.md) for fast browsing of network shares.
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).

@@ -223,7 +223,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 // companions among them and whether they go too, and the subfolder pattern
 // that sorts them in the destination (null for none)
 type MoveAsk = { all: ImageEntry[]; companions: ImageEntry[]; withCompanions: boolean; dest: string; copy: boolean;
-                 pattern: string | null; map: MoveRequest["map"] };
+                 pattern: string | null; map: MoveRequest["map"]; denoiseSource?: Session };
 // the confirmation's subfolder choice, kept for the next one
 const MOVE_SUBFOLDERS = "immage.moveSubfolders", MOVE_PATTERN = "immage.movePattern";
 const loadMovePattern = () => {
@@ -4323,7 +4323,7 @@ export default function App() {
       const m = await commands.meta(s.imgid).then((x) => x.image).catch(() => null);
       if (session.current !== s) return;
       const opened: Partial<ImageEntry> = m ? { rating: m.rating, rejected: m.rejected, labels: m.labels, edited: m.edited,
-                                               width: m.width, height: m.height, exif: m.exif, keywords: m.keywords } : {};
+                                               width: m.width, height: m.height, exif: m.exif, keywords: m.keywords, version: m.version, copy: m.copy } : {};
       updateImages(imagesRef.current.map((x) => (x.imgid === i.imgid
         ? { ...x, ...opened, imgid: s.imgid, path, remote: { ...i.remote!, localPath: downloaded ? null : path } }
         : x)));
@@ -4880,14 +4880,21 @@ export default function App() {
     const left = new Set(ask.withCompanions ? [] : ask.companions.map((c) => c.imgid));
     const list = ask.all.filter((i) => !left.has(i.imgid));
     const req: MoveRequest = {
-      sources: list.map((i) => (isRemote(i) && i.remote
-        ? { imgid: null, asset: i.remote.assetId, assetPath: i.remote.originalPath }
+      sources: list.map((i) => ((ask.denoiseSource || isRemote(i)) && i.remote
+        ? { imgid: ask.denoiseSource?.imgid ?? null, asset: i.remote.assetId, assetPath: i.remote.originalPath }
         : { imgid: i.imgid, asset: null, assetPath: null }))
         .map((src, n) => ({ ...src, subdir: ask.pattern === null ? null : folderPath(ask.pattern, list[n]) || null })),
       dest: ask.dest, map: ask.map,
     };
     setMoveDialog({ ...ask, list, req, plan: null, error: null });
     try {
+      if (ask.denoiseSource) {
+        if (session.current !== ask.denoiseSource || ask.denoiseSource.abandoned) throw t("app.denoise.copyFailed");
+        if (beforeRef.current) setBefore(false);
+        endDragRef.current();
+        ask.denoiseSource.flushEdits();
+        await ask.denoiseSource.close(true);
+      }
       const plan = await commands.movePlan(req);
       setMoveDialog((d) => (d?.req === req ? { ...d, plan } : d));
     } catch (e) {
@@ -4911,6 +4918,16 @@ export default function App() {
     try { settings.set(LAST_MOVE_FOLDER, dest); } catch { /* not kept */ }
     await askMove(picked, dest, copy);
   };
+  const saveImmichForDenoise = async (photo: ImageEntry) => {
+    const source = session.current;
+    if (!source?.raw || source.imgid !== photo.imgid || !photo.remote
+        || photo.remote.localPath || moveDialog || folderMoveDialog) return;
+    const generation = openGen.current;
+    const dest = await commands.pickFolder(folderRef.current ?? "").catch(() => null);
+    if (!dest || source !== session.current || generation !== openGen.current || gridRef.current) return;
+    await planMove({ all: [photo], companions: [], withCompanions: false, dest,
+      copy: true, pattern: null, map: null, denoiseSource: source });
+  };
   const moveToFolderRef = useRef(moveToFolder);
   moveToFolderRef.current = moveToFolder;
   // the confirmed move or copy, as a background job. a move hides the
@@ -4923,6 +4940,58 @@ export default function App() {
     if (!d?.plan) return;
     const { list, req, plan } = d;
     const dest = req.dest, name = baseName(dest) || dest;
+    if (d.denoiseSource) {
+      const source = d.denoiseSource;
+      const photo = list[0];
+      const generation = openGen.current;
+      const folder = folderRef.current;
+      const search = immichRef.current;
+      const currentSource = () => source === session.current && !source.abandoned
+        && generation === openGen.current && folder === folderRef.current
+        && search === immichRef.current && !gridRef.current;
+      if (!currentSource()) return;
+      const named = { name: photo.filename };
+      const result = await runMove(t("dialogs.folderMove.copying", named), 1,
+        (job) => commands.moveFiles(job, req, true, keepBoth), (r) => {
+        const error = r.failed[0]?.error;
+        const path = r.placed.find((item) => item.imgids.includes(source.imgid))?.path;
+        return {
+          text: error ? t("dialogs.folderMove.failed", { ...named, error })
+            : r.cancelled ? t("app.denoise.copyStopped")
+            : path ? t("dialogs.folderMove.copied", { name: baseName(path) })
+            : t("app.denoise.copySkipped"),
+          ok: !!path && !error && !r.cancelled,
+          action: path ? { label: t("dialogs.folderMove.show"),
+            run: () => { void showFolder(parentDir(path)); setGrid(true); } } : undefined,
+        };
+      }, t("app.denoise.copyFailed"));
+      const path = result?.placed.find((item) => item.imgids.includes(source.imgid))?.path;
+      if (!path || result?.cancelled || !currentSource()) return;
+      try {
+        const destFolder = parentDir(path);
+        const openSaved = (photos: ImageEntry[]) => {
+          if (generation !== openGen.current || folderRef.current !== destFolder
+              || session.current !== source || gridRef.current) return;
+          const saved = photos.find((entry) => entry.path === path && (entry.version ?? 0) === (photo.version ?? 0));
+          if (!saved) return;
+          void openFile(path, saved.imgid).then((opened) => {
+            if (opened && openGen.current === generation + 1 && folderRef.current === destFolder
+                && currentRef.current?.path === path && session.current?.imgid === saved.imgid && !gridRef.current) {
+              setDenoising({ path, imgid: saved.imgid });
+            }
+          }).catch((error) => setStatus(t("app.status.immichError", { error })));
+        };
+        const photos = await showFolder(destFolder, false, openSaved);
+        if (photos && openGen.current === generation && folderRef.current === destFolder
+            && session.current === source && !gridRef.current) {
+          openSaved(photos);
+          if (openGen.current === generation) setStatus(t("app.status.notOpenable", { path }));
+        }
+      } catch (error) {
+        setStatus(t("app.status.immichError", { error }));
+      }
+      return;
+    }
     const files = new Set(list.filter((i) => !isRemote(i)).map((i) => i.path));
     const gone = (i: ImageEntry) => !isRemote(i) && files.has(i.path);
     const dir = folderRef.current;
@@ -10362,7 +10431,11 @@ export default function App() {
                        denoiseTools={p.id === "detail" ? (
                          session.current && !session.current.raw ? <div className="note-plain">{t("app.denoise.rawOnly")}</div>
                          : currentEntry?.remote && !currentEntry.remote.localPath
-                           ? <div className="note-plain">{t("app.denoise.localOnly")}</div>
+                           ? <div className="denoise-tools">
+                               <button className="btn small" disabled={aiBusy || denoiseRunning || !!moveDialog || !!folderMoveDialog}
+                                       onClick={() => void saveImmichForDenoise(currentEntry)}>{t("app.denoise.saveLocal")}</button>
+                               <span className="note-plain">{t("app.denoise.saveLocalHint")}</span>
+                             </div>
                          : (
                            <div className="denoise-tools">
                              <button className="btn small" disabled={!current || aiBusy || denoiseRunning}
