@@ -787,6 +787,7 @@ darktable is, and it has AI features when darktable is configured with
 | Export presets | `export-presets.json` in the runtime folder; shared files from Import…/Export… | permanent |
 | Edit In plugins and their applications | `plugins.json` in the runtime folder, written only by Rust; an old `immage.plugins` list in the settings store is handed over once, when the file does not exist, then removed | permanent |
 | Edit In results | `plugin-returns.json` in the runtime folder | permanent |
+| Custom Focus Stacker temporary TIFFs | `focus-stacker-inputs/` under the app cache directory | Seven days minimum. The startup worker cleans up after draining Macro Studio receipts. The handoff worker also cleans up before staging new TIFFs. |
 | Backups in progress and restore copies | `backups/` in the runtime folder: `pre-restore-<time>/` copies of what a restore replaced (the three newest kept), plus staging and snapshot folders while a backup or restore runs | the pre-restore copies until removed by hand or by the next three restores; the rest only during the operation |
 | Macro Studio jobs | `plugin-jobs/` in the runtime folder: each job's manifest and receipt, and `pending.json` | until every stack is saved or closed, or 30 days |
 | Engine config, cache, log | `config/`, `cache/`, `engine.log` in the runtime folder (`build/app-runtime` in dev, the app data folder in a release) | permanent; the log restarts past 5 MB |

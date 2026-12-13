@@ -1331,6 +1331,57 @@ fn helicon_staging(folders: &[PathBuf]) -> Result<Vec<tempfile::TempDir>, String
         .map_err(|e| e.to_string())).collect()
 }
 
+const STACK_INPUT_PREFIX: &str = "handoff-";
+const STACK_INPUT_RETENTION: Duration = Duration::from_secs(7 * 24 * 3600);
+
+fn stack_input_cache(app: &AppHandle) -> tauri::Result<PathBuf> {
+    app.path().app_cache_dir().map(|cache| cache.join("focus-stacker-inputs"))
+}
+
+pub(crate) fn cleanup_stack_inputs(app: &AppHandle) {
+    if let Ok(cache) = stack_input_cache(app) {
+        if crate::volumes::answering(&cache) {
+            prune_stack_inputs(&cache, SystemTime::now());
+        }
+    }
+}
+
+fn prune_stack_inputs(cache: &Path, now: SystemTime) {
+    if !std::fs::symlink_metadata(cache).is_ok_and(|metadata| metadata.is_dir()) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(cache) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let is_handoff = name.to_str().and_then(|name| name.strip_prefix(STACK_INPUT_PREFIX))
+            .is_some_and(|suffix| suffix.len() == 6 && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+        if !is_handoff {
+            continue;
+        }
+        let path = entry.path();
+        if let Ok(metadata) = std::fs::symlink_metadata(&path) {
+            if metadata.is_dir() && metadata.modified().ok()
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= STACK_INPUT_RETENTION)
+            {
+                let _ = std::fs::remove_dir_all(path);
+            }
+        }
+    }
+}
+
+fn temporary_stack_inputs(cache: &Path) -> std::io::Result<tempfile::TempDir> {
+    if !crate::volumes::answering(cache) {
+        return Err(std::io::ErrorKind::TimedOut.into());
+    }
+    std::fs::create_dir_all(cache)?;
+    if !std::fs::symlink_metadata(cache)?.is_dir() {
+        return Err(std::io::ErrorKind::NotADirectory.into());
+    }
+    prune_stack_inputs(cache, SystemTime::now());
+    tempfile::Builder::new().prefix(STACK_INPUT_PREFIX).rand_bytes(6).tempdir_in(cache)
+}
+
 async fn render_plugin_tiffs(
     app: AppHandle, state: State<'_, AppState>, job: u64, photos: &[(i64, Photo)], staging: &Path, beside: &[tempfile::TempDir], bpp: i64,
 ) -> Result<Vec<String>, String> {
@@ -1467,14 +1518,15 @@ pub async fn plugin_helicon_focus(
             .filter(|path| seen.insert(path)).map(Path::to_path_buf));
     }
     let temporary = custom && matches!(mode, HeliconMode::Tiff) && plugin.tiff_where.as_deref() == Some("temp");
+    let stack_cache = temporary.then(|| stack_input_cache(&app)
+        .map_err(|_| "helicon-temp-unavailable".to_owned())).transpose()?;
     let stages = tauri::async_runtime::spawn_blocking(move || {
-        if temporary {
+        if let Some(cache) = stack_cache {
             if !helicon_folder_writable(&destinations[0]) {
                 return Err(format!("helicon-folder:{}", destinations[0].display()));
             }
-            let temp = std::env::temp_dir();
-            if !crate::volumes::answering(&temp) { return Err("helicon-temp-unavailable".into()); }
-            return tempfile::tempdir_in(temp).map(|stage| vec![stage]).map_err(|error| error.to_string());
+            return temporary_stack_inputs(&cache).map(|stage| vec![stage])
+                .map_err(|_| "helicon-temp-unavailable".to_owned());
         }
         helicon_staging(&destinations)
     })
@@ -2496,6 +2548,20 @@ mod tests {
         let mut files = vec![tiff.clone(), source.clone()];
         plugins.beside_originals(&mut files);
         assert_eq!(files, vec![source, tiff]);
+    }
+
+    #[test]
+    fn temporary_stack_cleanup_keeps_recent_and_unrelated_directories() {
+        let cache = tempfile::tempdir().unwrap();
+        let handoff = temporary_stack_inputs(cache.path()).unwrap().keep();
+        let unrelated = cache.path().join("other");
+        std::fs::create_dir(&unrelated).unwrap();
+        let now = SystemTime::now();
+        prune_stack_inputs(cache.path(), now);
+        assert!(handoff.is_dir());
+        prune_stack_inputs(cache.path(), now + STACK_INPUT_RETENTION + Duration::from_secs(1));
+        assert!(!handoff.exists());
+        assert!(unrelated.is_dir());
     }
 
     #[test]

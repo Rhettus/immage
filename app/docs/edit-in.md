@@ -65,9 +65,10 @@ Choose **Focus Stacker** and select at least two photos before opening
 **Edit In**. Choose **RAWs** for unmodified source RAWs or **16-bit TIFFs**
 for rendered copies with your Immage edits. **16-bit TIFFs go** sets
 where Immage writes those copies. If you choose **Beside each photo**, every
-source folder must be writable. **Temporary folder** keeps the copies in the
-system temporary directory. Save your composite beside the first frame.
-Zerene Stacker receives 16-bit TIFFs.
+source folder must be writable. **Temporary folder** keeps the copies in
+Immage’s cache. Immage removes temporary copies at least seven days old when
+it starts or when you send another stack to a temporary folder. Save your
+composite beside the first frame. Zerene Stacker receives 16-bit TIFFs.
 
 Turn on **Background Auto DNG** only for an app that supports the Helicon
 Focus command-line arguments `-silent -i <file-list> -save:<output.dng>`.

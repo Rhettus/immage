@@ -448,7 +448,10 @@ fn main() {
             std::thread::spawn(move || clip_providers::refresh_share_roots(&handle, &root_runtime));
             // stacks saved in Macro Studio while Immage was closed
             let handle = app.handle().clone();
-            std::thread::spawn(move || handle.state::<plugins::Plugins>().drain_jobs());
+            std::thread::spawn(move || {
+                handle.state::<plugins::Plugins>().drain_jobs();
+                plugins::cleanup_stack_inputs(&handle);
+            });
             app.manage(support_bundle::BundleState::default());
             app.manage(caches);
             // Build the configured pages only after every command dependency

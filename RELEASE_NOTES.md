@@ -45,6 +45,8 @@ Improvements
 
 Bug fixes
 
+- **Custom focus stacking:** Immage clears temporary input TIFFs after seven
+  days when you open Immage or send another stack to a temporary folder.
 - **Edit In:** Every program has a chooser preview and a Default action
   drop-down. The submenu shows action hints and marks chooser entries with
   an ellipsis. DxO PureRAW uses the same subtle dividers as the other cards.
