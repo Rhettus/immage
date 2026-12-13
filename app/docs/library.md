@@ -811,6 +811,17 @@ allowed, with a warning. **Unapply** restores photos that have not been changed
 since the cull. **Reset** clears the current review and restores the selected
 preset's defaults; it asks before discarding your changes.
 
+#### Learn from your reviews
+
+Turn on **Learn from my reviews** in **Preferences > General > Auto Cull**
+to let Auto Cull learn from the sets you mark reviewed. Confirming its choice
+counts as a review. After enough reviews, Auto Cull can use what it learns to
+choose the **Best** frame in future look-alike sets. Look for **Your reviews**
+in the frame’s **Why** list. Highlights still use technical merit.
+
+See [Auto Cull learning](preferences.md#auto-cull-learning-experimental) for
+what Immage saves, when the ranking takes effect, and how to clear it.
+
 ### Grid culling shortcuts
 
 Open **Library** from the right rail or press **G** to enter the grid.

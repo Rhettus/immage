@@ -6,6 +6,7 @@
 // grid's cursor and selection where the user expects them, and says what happened in a toast and in the live
 // region. Undo, redo and a jump in the history are here too. The photos on screen are the grid's (App.tsx),
 // reached through `setBridge`, so nothing here knows about React.
+import { loadCullLearn } from "./cullLearn";
 import { commands, type CullChange, type CullDecision, type CullEdit, type CullEditResult, type CullStatus, type MoveTarget } from "./commands";
 import type { CullKey } from "./cullKeys";
 import { errorText } from "./cullError";
@@ -134,14 +135,15 @@ function serial<T>(run: () => Promise<T>): Promise<T> {
 }
 // sends one edit; the toast says what it did, with its notes. `quiet` skips the toast (a review toggle's own words)
 export function runEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean } = {}): Promise<CullEditResult | null> {
-  return serial(() => sendEdit(edit, o));
+  const learnFromReviews = loadCullLearn();
+  return serial(() => sendEdit(edit, o, learnFromReviews && loadCullLearn()));
 }
-async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean }): Promise<CullEditResult | null> {
+async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean }, learnFromReviews: boolean): Promise<CullEditResult | null> {
   const s = cullState();
   if (!s.plan || s.applying) return null;
   const before = { cursor: bridge?.cursor() ?? null, order: bridge?.displayed() ?? [], place: placeOf(cursorDecision()) };
   try {
-    const r = await commands.cullEdit(s.plan.session.id, edit);
+    const r = await commands.cullEdit(s.plan.session.id, edit, learnFromReviews);
     if (!changed(r)) return r;
     applyEdit(r);
     settle(edit, before);

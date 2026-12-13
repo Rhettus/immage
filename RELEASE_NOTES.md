@@ -123,6 +123,10 @@ Improvements
   live together in Crop, with a live angle readout while you straighten. Reset
   restores the full camera-oriented frame and clears all crop and transform
   adjustments. Lens Corrections stays in Adjustments.
+- **Auto Cull learning (experimental):** Turn on **Learn from my reviews** in
+  Preferences to let your reviewed sets guide the **Best** frame in future
+  look-alike sets. The **Why** list shows when Auto Cull used your reviews.
+  Use **Forget** to clear what it learned, or include the examples in a backup.
 
 Performance
 
@@ -175,6 +179,8 @@ Bug fixes
 - In Advanced mode, B&W's Color calibration and Detail's Diffuse or sharpen
   cards can now be deleted again after being deleted and added back (the same
   fix applies to mask cards). Thanks to @J-GMann (#112).
+- Auto Cull estimates time left from recent progress. It hides the estimate
+  when it has too little progress to calculate one.
 
 ## 0.50.1
 

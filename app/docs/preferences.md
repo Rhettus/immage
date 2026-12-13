@@ -107,22 +107,45 @@ The download dialog lists the source and license. Use **Check files**
 or **Repair** to check or repair an installed pack. Use **Show folder**
 to find the files. Removing a pack keeps existing cull results.
 
+### Auto Cull learning (experimental)
+
+**Learn from my reviews** is off by default. Turn it on to let Auto Cull learn
+from sets you mark reviewed from then on. It keeps measurements and the frame
+you left as best as numbers only, without photos, names, or paths. Reviews made
+before you turn it on are not added later. A reviewed set counts even when you
+leave its Best frame unchanged.
+
+After 40 reviewed sets, Auto Cull uses the learned ranking only when it picks
+your best frame more often than its built-in ranking on sets it has not seen.
+The ranking applies within look-alike sets and can change which frame is
+proposed as **Best**. The status line shows the number of reviewed sets and how
+the learned ranking compares. A frame ranked this way says so in its **Why** list.
+Select **Forget** to clear the learning history. Turning the switch off stops
+collecting reviews and using the learned ranking, but keeps the history until
+you select **Forget**.
+
 ### Backup
 
 1. Open **General › Backup** and select **Back Up…**.
 2. Choose what to include. You can save preferences and library settings,
-   edit and export presets, looks, Edit In plugins, and keywords and
-   darktable data.
+   Auto Cull learning, edit and export presets, looks, Edit In plugins, and
+   keywords and darktable data. Each available part starts selected; clear any
+   part you do not want in the ZIP.
 3. Save the ZIP file in a folder you back up.
+
+**Auto Cull learning** saves the active learned examples. The on/off setting
+stays with **Preferences & library**.
 
 Back up photos and XMP files with your library. The ZIP leaves those
 files and saved API keys out.
 
 To restore, select **Restore…**, open a backup, and choose which parts
-to restore. The chosen parts replace your current settings. Immage
-keeps the three newest pre-restore copies in `backups/` beside the
-settings file. If a backup needs a newer version of Immage, update
-the app first.
+to restore. The chosen parts replace their current data. Restoring **Auto Cull
+learning** replaces the current learned examples. Immage keeps a copy of the
+replaced examples with its pre-restore copies. It keeps the three newest
+pre-restore copies in `backups/` beside the settings file. **Forget** clears the
+live examples. Saved backups and pre-restore copies retain their examples.
+If a backup needs a newer version of Immage, update the app first.
 
 After a restore, re-enter your API keys. On another computer, check
 which program each restored **Edit In** plugin opens.

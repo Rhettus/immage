@@ -8,11 +8,12 @@
 // while, or until dismissed when anything went wrong
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import { loadCullLearn } from "./cullLearn";
 import { commands, type CullPlan, type CullScope, type CullSettings, type ExportReply } from "./commands";
 import { formatNumber, t } from "./i18n";
 import { engineText } from "./engineState";
 import { cullState, endFill, markMeasured, setCull, setFillJob } from "./cullStore";
-import { applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
+import { addMark, applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
 import { askNotifyPermission, notifyCullEnded, type NotifyApi } from "./cullNotify";
 import { UserAttentionType, getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -196,11 +197,19 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
       const current = stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : stage === "eyes" ? t("cull.stage.eyes", { file }) : file || null;
       update(job, { done, total, stage: cullWarningStage(job, current) });
       const p = cullState().progress;
-      if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping", eyes: stage === "eyes" ? p.eyes ?? Date.now() : p.eyes } });
+      if (p && p.job === job) {
+        const now = Date.now();
+        const startsEyes = stage === "eyes" && p.eyes === undefined;
+        const marks = stage === "waiting" || stage === "grouping"
+          ? p.marks
+          : addMark(startsEyes ? undefined : p.marks, now, done);
+        setCull({ progress: { ...p, done, total, grouping: stage === "grouping", eyes: startsEyes ? now : p.eyes, marks } });
+      }
     });
   // the progress line shows the run from this moment, however the rest goes
   void askNotifyPermission();
-  setCull({ running: true, notice: null, progress: { job: 0, done: 0, total: scope.items.length, grouping: false, startedAt: Date.now(), stopping: false } });
+  const startedAt = Date.now();
+  setCull({ running: true, notice: null, progress: { job: 0, done: 0, total: scope.items.length, grouping: false, startedAt, stopping: false, marks: [[startedAt, 0]] } });
   let id = 0;
   let plan: CullPlan | null = null;
   try {
@@ -235,7 +244,7 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
           update(id, { stage: cullWarningStage(id, null) });
         }
       }
-      try { return await commands.cullPlan(id, scope, run); }
+      try { return await commands.cullPlan(id, scope, run, loadCullLearn()); }
       catch (e) { throw String(e) === "cancelled" ? "stopped" : e; }
     }, summarize, failed, stopped);
     return plan;

@@ -256,7 +256,7 @@ export const commands = {
 	 *  `cull_cancel` and the `cull-run-progress` events. A cancelled plan stores
 	 *  nothing and fails with "cancelled".
 	 */
-	cullPlan: (job: number, scope: CullScope, settings: CullSettings) => __TAURI_INVOKE<CullPlan>("cull_plan", { job, scope, settings }),
+	cullPlan: (job: number, scope: CullScope, settings: CullSettings, learnFromReviews: boolean) => __TAURI_INVOKE<CullPlan>("cull_plan", { job, scope, settings, learnFromReviews }),
 	/**
 	 *  Stops a running `cull_plan`: the photo being measured finishes, nothing
 	 *  is recorded.
@@ -279,6 +279,10 @@ export const commands = {
 	 *  them again.
 	 */
 	cullCacheClear: () => __TAURI_INVOKE<null>("cull_cache_clear"),
+	/**  What Auto Cull has learned from the user's reviews: how many sets, and whether the model is in use. */
+	cullLearning: () => __TAURI_INVOKE<Standing>("cull_learning"),
+	/**  Forgets what was learned from the user's reviews. Returns how many reviewed sets were forgotten. */
+	cullLearningClear: () => __TAURI_INVOKE<number>("cull_learning_clear"),
 	/**
 	 *  The user's call on one photo: Keep or Reject, and with `makeBest` the
 	 *  mark of its set's best frame. It is a review edit (`cull_edit`), so it has a
@@ -291,7 +295,7 @@ export const commands = {
 	 *  One review edit of a cull: keep or reject, make best, move, merge, split, review, limits.
 	 *  An edit that changes nothing returns an empty result and records no history.
 	 */
-	cullEdit: (sessionId: number, edit: CullEdit) => __TAURI_INVOKE<CullEditResult>("cull_edit", { sessionId, edit }),
+	cullEdit: (sessionId: number, edit: CullEdit, learnFromReviews: boolean) => __TAURI_INVOKE<CullEditResult>("cull_edit", { sessionId, edit, learnFromReviews }),
 	/**  Takes the newest review edit back; with nothing to undo, an empty result. */
 	cullEditUndo: (sessionId: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_undo", { sessionId }),
 	cullEditRedo: (sessionId: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_redo", { sessionId }),
@@ -1517,7 +1521,7 @@ export type MetaText = {
 	publisher: string,
 	rights: string,
 	notes: string,
-	lens_override: string,
+	lens_override?: string,
 };
 
 export type MirrorStatus = {
@@ -2305,6 +2309,20 @@ export type SpotSource = {
 export type SpotsReply = {
 	spots: Spot[],
 	layers?: FillSettings[],
+};
+
+/**  The state of the learning, for the page. */
+export type Standing = {
+	/**  reviewed sets the learner could use */
+	sets: number,
+	/**  of those, sets where the user left another frame as best */
+	changed: number,
+	/**  a model passed the gate and ranks the next cull */
+	active: boolean,
+	/**  held-out sets, and how many each of the planner and the model got right (0 until a model was tried) */
+	heldOut: number,
+	plannerRight: number,
+	modelRight: number,
 };
 
 export type Status = {

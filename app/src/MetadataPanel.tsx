@@ -12,7 +12,7 @@ import { LABEL_COLORS, isVideo, type Exif, type ImageEntry } from "./library";
 import { starMeta } from "./starRating";
 
 
-export type TextFields = { title: string; description: string; rights: string; creator: string; lens_override: string };
+export type TextFields = { title: string; description: string; rights: string; creator: string; lens_override?: string };
 
 // Lightroom's names for darktable's fields
 const EDITABLE: [keyof TextFields, string][] = [

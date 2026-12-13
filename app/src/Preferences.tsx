@@ -15,6 +15,7 @@ import { ThemePrefs } from "./ThemePrefs";
 import { CachePrefs } from "./CachePrefs";
 import { SearchPrefs, ClipPrefs } from "./SearchPrefs";
 import { AiModelsPrefs } from "./AiModelsPrefs";
+import { CullLearnPrefs } from "./CullLearnPrefs";
 import { MapSearchPrefs } from "./MapSearchPrefs";
 import { Chevron, Collapse } from "./Collapse";
 import { ImmichPrefs } from "./ImmichPrefs";
@@ -927,6 +928,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
               </PrefCard>
               <ClipPrefs />
               <AiModelsPrefs />
+              <CullLearnPrefs />
               <PrefCard title={t("prefs.card.startup")}>
                 <PrefRow id="Quick start guide" label={t("prefs.row.tour")} hint={t("prefs.row.tour.hint")}>
                   <PrefSwitch checked={showTour} onChange={(on) => { setShowTour(on); setTourSeen(!on); }} />

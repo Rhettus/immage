@@ -27,7 +27,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Group label / caption | Atom | App.tsx, PrefsUI.tsx | 110, 1874, 2481 | Seen |
 | Panel head / panel card | Molecule | App.tsx, PanelView.tsx | 89-103, 290-293 | Seen |
 | Module card | Molecule | ModuleCard.tsx, AdvancedPanel.tsx, InstanceMenu.tsx, ModuleSwitch.tsx | 3134-3168 | Inferred |
-| Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx | 2480-2498 | Seen |
+| Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx, CullLearnPrefs.tsx | 2480-2498 | Seen (Auto Cull learning reuses the existing card and row pattern; switch, status and Forget action are new) |
 | Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx | 2099-2123 | Seen |
 | Menubar (Windows/Linux) | Organism | MenuBar.tsx, menu.ts | 2077-2098 | Inferred |
 | Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |

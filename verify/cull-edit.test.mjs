@@ -374,7 +374,7 @@ test('runEdit merges the reply into the plan, says what it did and offers Undo',
       notes: [{ key: 'cull.note.single', args: { name: '9.jpg' } }], history: { cursor: 1, entries: [{ seq: 1, at: 1, label: { key: 'cull.history.reject_one', args: { name: '2.jpg', n: '1' } } }] } }),
   });
   const r = await E.runEdit({ type: 'setStatus', decisionIds: [2], status: 'reject' });
-  assert.deepEqual(calls[0], ['cull_edit', { sessionId: 1, edit: { type: 'setStatus', decisionIds: [2], status: 'reject' } }]);
+  assert.deepEqual(calls[0], ['cull_edit', { sessionId: 1, learnFromReviews: false, edit: { type: 'setStatus', decisionIds: [2], status: 'reject' } }]);
   assert.ok(r);
   const s = S.cullState();
   assert.equal(s.plan.decisions[1].status, 'reject');

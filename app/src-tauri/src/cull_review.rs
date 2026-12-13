@@ -111,11 +111,14 @@ pub struct SetRec {
     /// seconds since the epoch
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(skip)]
+    pub learning_token: Option<String>,
 }
 
 impl SetRec {
     pub(crate) fn new(origin: SetOrigin) -> Self {
-        Self { origin, absorbed: Vec::new(), min: None, max: None, reviewed_at: None }
+        Self { origin, absorbed: Vec::new(), min: None, max: None, reviewed_at: None, learning_token: None }
     }
     fn is_default(&self) -> bool {
         self.origin == SetOrigin::Auto && self.absorbed.is_empty() && self.min.is_none() && self.max.is_none() && self.reviewed_at.is_none()
@@ -550,6 +553,7 @@ pub(crate) struct Draft {
 }
 
 struct Ctx<'a> {
+    learning_capture: Option<&'a str>,
     dec: &'a [&'a CullDecision],
     by_id: HashMap<i64, usize>,
     l0: Light,
@@ -723,6 +727,7 @@ impl<'a> Ctx<'a> {
                     let rec = self.d.sets.entry(s).or_insert_with(|| SetRec::new(SetOrigin::Auto));
                     if rec.reviewed_at.is_some() != *reviewed {
                         rec.reviewed_at = reviewed.then_some(now);
+                        rec.learning_token = self.learning_capture.filter(|_| *reviewed).map(|capture| format!("{capture}:{s}"));
                         changed.push(s);
                     }
                 }
@@ -900,6 +905,7 @@ impl<'a> Ctx<'a> {
         let mut rec = self.d.sets.get(&keep).cloned().unwrap_or_else(|| SetRec::new(SetOrigin::Auto));
         rec.origin = SetOrigin::Merged;
         rec.reviewed_at = None;
+        rec.learning_token = None;
         rec.absorbed.push(gone);
         rec.absorbed.extend(loser.map(|l| l.absorbed).unwrap_or_default());
         rec.absorbed.sort_unstable();
@@ -932,6 +938,7 @@ impl<'a> Ctx<'a> {
         let rec = self.d.sets.entry(set).or_insert_with(|| SetRec::new(SetOrigin::Auto));
         rec.origin = SetOrigin::Split;
         rec.reviewed_at = None;
+        rec.learning_token = None;
         self.force_keeper(set);
         self.force_keeper(n);
         self.rescue_lone(&list);
@@ -941,11 +948,16 @@ impl<'a> Ctx<'a> {
 
 /// Applies `edit` to `review` over the proposal `dec`, recording one history entry. `Ok(None)`:
 /// nothing changed and nothing was recorded.
+#[cfg(test)]
 pub fn apply_edit(dec: &[&CullDecision], review: &mut ReviewFile, edit: &CullEdit, now: i64) -> Result<Option<Applied>, String> {
+    apply_edit_with_learning(dec, review, edit, now, None)
+}
+
+pub(crate) fn apply_edit_with_learning(dec: &[&CullDecision], review: &mut ReviewFile, edit: &CullEdit, now: i64, learning_capture: Option<&str>) -> Result<Option<Applied>, String> {
     let by_id: HashMap<i64, usize> = dec.iter().enumerate().map(|(i, d)| (d.id, i)).collect();
     let l0 = resolve(dec, &review.manual, &review.sets);
     let nums0 = l0.numbers(dec);
-    let mut ctx = Ctx { dec, by_id, l0, nums0, d: Draft { manual: review.manual.clone(), sets: review.sets.clone(), next_set: review.next_set }, notes: Vec::new(), now };
+    let mut ctx = Ctx { learning_capture, dec, by_id, l0, nums0, d: Draft { manual: review.manual.clone(), sets: review.sets.clone(), next_set: review.next_set }, notes: Vec::new(), now };
     let text = ctx.run(edit)?;
     let l1 = ctx.light();
     // R10: a set whose members or best changed is no longer reviewed, unless this is the Review edit
@@ -955,6 +967,7 @@ pub fn apply_edit(dec: &[&CullDecision], review: &mut ReviewFile, edit: &CullEdi
             if ctx.l0.members.get(&s) != l1.members.get(&s) || ctx.l0.best_of.get(&s) != l1.best_of.get(&s) {
                 if let Some(rec) = ctx.d.sets.get_mut(&s) {
                     rec.reviewed_at = None;
+                    rec.learning_token = None;
                 }
             }
         }

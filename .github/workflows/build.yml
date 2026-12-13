@@ -133,6 +133,7 @@ jobs:
             verify/field-text.test.mjs \
             verify/contrast-equalizer.test.mjs \
             verify/cull-model.test.mjs \
+            verify/cull-learn.test.mjs \
             verify/cull-edit.test.mjs \
             verify/cull-keys.test.mjs \
             verify/cull-strings.test.mjs \

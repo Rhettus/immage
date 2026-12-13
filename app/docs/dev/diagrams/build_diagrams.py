@@ -451,7 +451,7 @@ def auto_cull():
         ("clip", 520, 720, 420, 78, "Very accurate and CLIP available?\nDefault with CLIP unless a tier is saved\nAccurate uses layout + time · Fast uses hash", NOTE),
         ("embed", 980, 721, 410, 78, "Reuse a Smart search or Auto Cull embedding\nIf missing, compute one with CLIP", ENGINE),
         ("fallback", 980, 828, 410, 66, "Pairs without embeddings use layout\nPack missing or no vectors → Accurate", RUST),
-        ("plan", 520, 982, 420, 70, "Group look-alikes\nPropose keeps, rejects and highlights", RUST),
+        ("plan", 520, 982, 420, 70, "Group and rank look-alikes\nUse review learning when active\nPropose keeps, rejects and highlights", RUST),
         ("eyes", 520, 1100, 420, 72, "Closed eyes on and both models installed?\nNeeds Faces (YuNet) and Eye state (OCEC)", NOTE),
         ("eyes_detect", 980, 1100, 410, 72, "Run YuNet on proposed keepers\nIs there an eligible main face?", ENGINE),
         ("eyes_model", 980, 1218, 410, 72, "Run OCEC on eligible eye crops\nNo verdict if eyes cannot be judged", ENGINE),
