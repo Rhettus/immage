@@ -79,8 +79,9 @@ hide modes you never use.
 
 ## Set up a custom RAW preprocessor
 
-Configure the external app to save DNGs in the **DxO** subfolder beside
-each RAW, or set the same destination in the app and under **Results folder**.
+Leave **Results folder** empty if the external app saves DNGs beside each RAW
+or in its **DxO** subfolder. For another destination, set the same folder in
+the external app and under **Results folder**.
 Start each DNG’s filename with the stem of the RAW you sent. Separate any
 suffix with punctuation or a space. For example, a result for `DSC04812.ARW`
 can be `DSC04812-Processed.dng`.

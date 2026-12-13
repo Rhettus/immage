@@ -51,6 +51,8 @@ Performance
 
 Bug fixes
 
+- **Custom RAW preprocessors:** With Results folder empty, DNGs saved beside
+  the RAW or in its DxO subfolder appear in the Library as processing finishes.
 - **Custom focus stacking:** Immage clears temporary input TIFFs after seven
   days when you open Immage or send another stack to a temporary folder.
 - **Edit In:** Every program has a chooser preview and a Default action

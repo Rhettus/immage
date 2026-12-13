@@ -716,6 +716,7 @@ fn pureraw_config(plugins: &Plugins, id: &str, copy: bool) -> Result<PluginConfi
 }
 
 const RAW_RESULTS_SUBFOLDER: &str = "DxO";
+const RAW_RESULTS_SUBFOLDERS: &[&str] = &[RAW_RESULTS_SUBFOLDER, ""];
 
 fn pureraw_folders(parent: &Path, output: Option<&Path>) -> (bool, bool, bool) {
     if !crate::volumes::answering(parent) { return (false, false, false); }
@@ -779,11 +780,7 @@ pub async fn plugin_pure_raw(
         let cfg = pureraw_config(&plugins, &id, copy)?;
         let output = (!cfg.output_dir.is_empty()).then(|| Path::new(&cfg.output_dir));
         let custom = cfg.kind == CUSTOM_KIND;
-        let subfolders: &[&str] = match (output, custom) {
-            (Some(_), _) => &[],
-            (None, true) => &[RAW_RESULTS_SUBFOLDER],
-            (None, false) => &[RAW_RESULTS_SUBFOLDER, ""],
-        };
+        let subfolders = if output.is_some() { &[] } else { RAW_RESULTS_SUBFOLDERS };
         let mut unique = HashSet::new();
         let mut originals = Vec::new();
         let mut checked = HashMap::new();
@@ -2973,14 +2970,35 @@ mod tests {
         let second = Path::new("/second/frame-1-DxO.dng");
         let custom = Path::new("/results");
         let returned = custom.join("frame-1-DxO.dng");
-        let preset = [RAW_RESULTS_SUBFOLDER.into(), String::new()];
-        let custom_subfolders = [RAW_RESULTS_SUBFOLDER.into()];
-        assert_eq!(pureraw_result(first, &sources, None, &preset), Some(2));
-        assert_eq!(pureraw_result(second, &sources, None, &preset), Some(1));
-        assert_eq!(pureraw_result(second, &sources, None, &custom_subfolders), None);
+        let subfolders: Vec<_> = RAW_RESULTS_SUBFOLDERS.iter().map(|sub| (*sub).into()).collect();
+        assert_eq!(pureraw_result(first, &sources, None, &subfolders), Some(2));
+        assert_eq!(pureraw_result(second, &sources, None, &subfolders), Some(1));
         assert_eq!(pureraw_result(first, &sources, Some(custom), &[]), None);
         assert_eq!(pureraw_result(&returned, &sources[..2], Some(custom), &[]), Some(1));
         assert_eq!(pureraw_result(&returned, &sources, Some(custom), &[]), None);
+    }
+
+    #[test]
+    fn pureraw_matches_results_named_for_the_original_or_copy_in_the_watched_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        let parent = folder.path();
+        let raw = parent.join("frame.ARW");
+        std::fs::write(&raw, b"raw").unwrap();
+        let copy = pureraw_copy(&raw, parent).unwrap();
+        let output = parent.join("elsewhere");
+        let subfolders: Vec<_> = RAW_RESULTS_SUBFOLDERS.iter().map(|sub| (*sub).into()).collect();
+
+        for (sent, filename) in [(raw, "frame_DxO.dng"), (copy, "frame-1_DxO.dng")] {
+            let sources = [sent];
+            for sub in ["", "DxO"] {
+                let result = parent.join(sub).join(filename);
+                assert_eq!(pureraw_result(&result, &sources, None, &subfolders), Some(0));
+                assert_eq!(pureraw_result(&result, &sources, Some(&output), &[]), None);
+            }
+            let result = output.join(filename);
+            assert_eq!(pureraw_result(&result, &sources, None, &subfolders), None);
+            assert_eq!(pureraw_result(&result, &sources, Some(&output), &[]), Some(0));
+        }
     }
 
     #[cfg(unix)]
