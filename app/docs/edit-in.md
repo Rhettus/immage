@@ -18,23 +18,38 @@ and Immage switches off the corrections PureRAW has already made.
    **Choose…** beside **Application**.
 3. In PureRAW, set it to save **DNG** files.
 4. Leave **Results folder** empty if PureRAW saves to a "DxO" folder beside
-   the photo, or beside the photo itself. Otherwise choose where it
-   saves.
+   the photo, or directly beside the photo. Otherwise set **Results folder**
+   to the same destination you use in PureRAW.
 5. Choose what to switch off on a returned file, the first time it opens:
    - **Turn off lens corrections**: on, as PureRAW has corrected the lens
    - **Turn off noise reduction**: on, as PureRAW has removed the noise
    - **Turn off sharpening**: off; turn it on if PureRAW's lens sharpness
      was on
 
-**Name** sets what the Edit In menu calls it.
+**Name** sets what the Edit In menu calls it. **Default action** lets you
+choose **Process Original RAW**, **Process a RAW Copy**, or **Ask every time**.
 
 ![Preferences, Plugins tab with DxO PureRAW set up](images/edit-in-prefs.png)
 <!-- screenshot: Preferences > Plugins with one DxO PureRAW card, application found -->
 
 ## Sending photos
 
-Select one or more raw photos, right-click, and choose **Edit In ›
-DxO PureRAW**. PureRAW opens with them.
+Select one or more RAW photos, right-click, and choose **Edit In › DxO PureRAW…**.
+By default, Immage sends the original RAWs immediately. Hold **⌥ Option**
+to open **Process in DxO PureRAW**, or set **Default action** to **Ask every
+time** to open the chooser on every handoff.
+
+- **Process Original RAW** sends the RAW to PureRAW. PureRAW reads the original
+  and saves a separate DNG.
+- **Process a RAW Copy** duplicates each RAW beside its original with a unique
+  suffix starting at `-1`. PureRAW names the DNG after the copy. Immage groups
+  the copy and DNG beside the original in the default folder order.
+
+Immage sends each source file once when you select its virtual copies. Every
+results folder must be writable. **Process a RAW Copy** also needs write
+access to each original’s folder. Immage checks again when you click
+**Process**. If permissions changed, the chooser stays open and shows which
+actions are available.
 
 While PureRAW works, a banner reads **Waiting for DxO PureRAW · 1 of 3
 back…**, with **Stop waiting**. You can keep editing meanwhile.

@@ -239,7 +239,7 @@ test('byCaptureTime and withKnown ordering', () => {
   assert.equal(L.takenAt({ exif: { datetime: '', file_datetime: 'f' } }), 'f');
 });
 
-test('Edit In TIFFs and DNGs follow their original in default folder order', () => {
+test('Edit In results and RAW copies follow their original in default folder order', () => {
   const photo = (imgid, name, year, fields = {}) => img({
     imgid, filename: name, path: '/p/' + name, exif: { datetime: year + ':01:01 00:00:00' }, ...fields,
   });
@@ -251,10 +251,11 @@ test('Edit In TIFFs and DNGs follow their original in default folder order', () 
   const dng = photo(6, 'Source-DxO.dng', 2025, { derived_from: source.path });
   const tiff = photo(7, 'Source-Edit.tif', 2026, { derived_from: source.path });
   const orphan = photo(8, 'Other-Edit.tif', 2025, { derived_from: '/p/Other.orf' });
+  const rawCopy = photo(9, 'Source-1.orf', 2026, { derived_from: source.path });
   const ids = (photos) => photos.map(p => p.imgid);
   const reordered = { ...dng, exif: { datetime: '' } };
   const earlierCopy = { ...copy, exif: { datetime: '2021:01:01 00:00:00' } };
-  assert.deepEqual(ids(L.byCaptureTime([tiff, early, source, copy, tied, dng, late, orphan])), [1, 2, 3, 6, 7, 4, 5, 8]);
+  assert.deepEqual(ids(L.byCaptureTime([tiff, early, source, copy, tied, dng, late, orphan, rawCopy])), [1, 2, 3, 9, 6, 7, 4, 5, 8]);
   assert.deepEqual(ids(L.byCaptureTime([tiff, early, source, earlierCopy, dng, late])), [3, 1, 2, 6, 7, 5]);
   assert.deepEqual(ids(L.withKnown([late, source], [tiff, reordered, early])), [1, 2, 6, 7, 5]);
   assert.deepEqual(ids(L.byCaptureTime([dng, late, orphan])), [5, 6, 8]);

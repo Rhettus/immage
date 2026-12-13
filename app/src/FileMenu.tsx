@@ -76,7 +76,7 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
   results: string | null;                 // the search it came from, there
   parentFolder: string | null | undefined; // local Immich file; undefined for ordinary folder entries
   onImportParent: (path: string) => void;
-  editIn: { action: EditInAction; label: string; why: string | null; showReason?: boolean }[] | null;  // the plugins, and why one cannot take the photos
+  editIn: { action: EditInAction; label: string; why: string | null; hint?: string }[] | null;
   onEditIn: (action: EditInAction, optionHeld: boolean) => void; onSetUpPlugins: () => void;
   onCopy: () => void; onRemoveCopies: () => void; onMergeHdr: () => void; onMergePano: () => void;
   onDenoise?: () => void; denoiseBusy?: boolean;
@@ -158,11 +158,11 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
         <div className="has-sub">
           <button>{t("library.menu.editIn")}</button>
           <div className="context-menu submenu">
-            {editIn.map(({ action, label, why, showReason }) => (
+            {editIn.map(({ action, label, why, hint }) => (
               <button key={action.cfg.id + (action.mode ?? "")} disabled={!!why} title={why ?? undefined}
-                      className={showReason && why ? "hinted macro-minimum" : undefined}
+                      className={hint ? "hinted edit-in-hint" : undefined}
                       onClick={(e) => { onClose(); onEditIn(action, e.altKey); }}>
-                {showReason && why ? <><span className="name">{label}</span><span className="hint">{why}</span></> : label}
+                {hint ? <><span className="name">{label}</span><span className="hint">{hint}</span></> : label}
               </button>
             ))}
             {editIn.length > 0 && <div className="menu-sep" />}

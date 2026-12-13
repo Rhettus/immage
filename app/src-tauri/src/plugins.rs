@@ -60,7 +60,7 @@ pub struct Plugins {
     // those whose results may still come (pending.json)
     jobs_dir: PathBuf,
     // The watcher releases its token. Cancel marks it inactive until then.
-    live: Mutex<HashMap<u64, bool>>,
+    live: Mutex<HashMap<u64, LiveWatch>>,
     // set while a PhotoCraft or Helicon Focus hand-off runs, so a second
     // one is refused. flags, not locks: nothing waits on them, and a
     // hand-off holds one through its renders and the editor's whole session
@@ -461,31 +461,156 @@ fn photo_file(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-// the application started with the files, or given them when it runs
-// already: on macOS through `open -a`, as a drop on its Dock icon is
+fn launch_files(app: &str, files: &[PathBuf]) -> Result<(), String> {
+    if cfg!(target_os = "macos") {
+        let out = std::process::Command::new("open").arg("-a").arg(app).args(files)
+            .output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+    } else {
+        let mut child = std::process::Command::new(app).args(files).spawn().map_err(|e| e.to_string())?;
+        std::thread::spawn(move || { let _ = child.wait(); });
+    }
+    Ok(())
+}
+
+fn pureraw_config(plugins: &Plugins, id: &str) -> Result<PluginConfig, String> {
+    let cfg = plugins.ready(id)?;
+    if cfg.kind != "dxo-pureraw" { return Err("Choose DxO PureRAW in Preferences".into()); }
+    Ok(cfg)
+}
+
+fn pureraw_folders(parent: &Path, output: Option<&Path>) -> (bool, bool, bool) {
+    if !crate::volumes::answering(parent) { return (false, false, false); }
+    let source_writable = folder_writable(parent);
+    let dxo = parent.join("DxO");
+    let destination = match output {
+        Some(dir) => dir,
+        None if !crate::volumes::answering(&dxo) => return (source_writable, false, false),
+        None => match std::fs::symlink_metadata(&dxo) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => parent,
+            _ => dxo.as_path(),
+        },
+    };
+    let answering = crate::volumes::answering(destination);
+    let writable = if destination == parent { source_writable } else { answering && folder_writable(destination) };
+    (source_writable, writable, answering && !writable && photo_craft::volume_read_only(destination))
+}
+
+type PureRawPreflight = (bool, bool, bool, Option<String>);
+
 #[tauri::command]
 #[specta::specta]
-pub async fn plugin_launch(state: State<'_, Plugins>, id: String, files: Vec<String>) -> Result<(), String> {
-    let app_path = state.ready(&id)?.app;
-    for f in &files {
-        photo_file(f)?;
-    }
-    let name = app_path.clone();
+pub async fn plugin_pure_raw_preflight(
+    app: AppHandle, state: State<'_, AppState>, id: String, imgids: Vec<i64>,
+) -> Result<Vec<PureRawPreflight>, String> {
+    let photos = plugin_photos(&state, imgids)?;
     tauri::async_runtime::spawn_blocking(move || {
-        if cfg!(target_os = "macos") {
-            let out = std::process::Command::new("open").arg("-a").arg(&app_path).args(&files)
-                .output().map_err(|e| e.to_string())?;
-            if !out.status.success() {
-                return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-            }
-        } else {
-            std::process::Command::new(&app_path).args(&files).spawn().map_err(|e| e.to_string())?;
-        }
-        Ok(())
+        let cfg = pureraw_config(&app.state::<Plugins>(), &id)?;
+        let output = (!cfg.output_dir.is_empty()).then(|| Path::new(&cfg.output_dir));
+        let mut checked = HashMap::new();
+        Ok(photos.iter().map(|(_, photo)| {
+            let path = Path::new(&photo.path);
+            let (source, results, read_only) = path.parent().map_or((false, false, false), |parent| {
+                *checked.entry(parent).or_insert_with(|| pureraw_folders(parent, output))
+            });
+            let copy = (source && photos.len() == 1).then(|| photo_craft::next_copy_name(path)).flatten();
+            (source, results, read_only, copy)
+        }).collect())
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn pureraw_copy(source: &Path, folder: &Path) -> std::io::Result<PathBuf> {
+    let staging = tempfile::tempdir_in(folder)?;
+    let staged = staging.path().join(source.file_name().ok_or(std::io::ErrorKind::InvalidInput)?);
+    std::fs::copy(source, &staged)?;
+    let name = source.file_stem().unwrap_or_default().to_string_lossy();
+    photo_craft::publish_named(&staged, folder, &name, |staged, target| {
+        if target == source { return Err(std::io::ErrorKind::AlreadyExists.into()); }
+        crate::move_cmds::rename_no_replace(staged, target)
     })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("could not start {name}: {e}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn plugin_pure_raw(
+    app: AppHandle, state: State<'_, AppState>, id: String, token: u64, imgids: Vec<i64>, copy: bool,
+) -> Result<usize, String> {
+    let photos = plugin_photos(&state, imgids)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let plugins = app.state::<Plugins>();
+        let cfg = pureraw_config(&plugins, &id)?;
+        let output = (!cfg.output_dir.is_empty()).then(|| Path::new(&cfg.output_dir));
+        let mut unique = HashSet::new();
+        let mut originals = Vec::new();
+        let mut checked = HashMap::new();
+        let mut claims = Vec::new();
+        for (_, photo) in photos {
+            let source = PathBuf::from(photo.path);
+            let parent = source.parent().ok_or("pureraw-folder")?;
+            let (source_writable, results_writable, _) =
+                *checked.entry(parent.to_path_buf()).or_insert_with(|| pureraw_folders(parent, output));
+            if !results_writable || copy && !source_writable || !crate::volumes::answering(&source) {
+                return Err("pureraw-folder".into());
+            }
+            let real = std::fs::canonicalize(&source).map_err(|e| e.to_string())?;
+            if !helicon_raw(&source) || !helicon_raw(&real) || !real.is_file() {
+                return Err("Select RAW files only".into());
+            }
+            if !unique.insert(real.clone()) { continue; }
+            let folder = std::fs::canonicalize(output.unwrap_or(parent)).map_err(|_| "pureraw-folder")?;
+            let dirs = if output.is_some() { vec![folder] } else {
+                let dxo = folder.join("DxO");
+                vec![std::fs::canonicalize(&dxo).unwrap_or(dxo), folder]
+            };
+            for folder in dirs {
+                let claim = PureRawClaim { original: real.clone(), folder, stem: stem(&source) };
+                if claims.iter().any(|other: &PureRawClaim| other.folder == claim.folder && other.stem == claim.stem) {
+                    return Err("pureraw-ambiguous".into());
+                }
+                claims.push(claim);
+            }
+            originals.push(source);
+        }
+        if originals.is_empty() { return Err("Select at least one RAW".into()); }
+        if token & DOCUMENT_WATCH != 0 || !plugins.start_watch(token, claims)? {
+            return Err("A handoff already uses this watch token".into());
+        }
+        let mut sent = Vec::new();
+        let start = (|| {
+            for source in &originals {
+                if !plugins.watching(token) { return Err("Handoff cancelled".into()); }
+                let path = if copy {
+                    let parent = source.parent().ok_or("pureraw-folder")?;
+                    pureraw_copy(source, parent).map_err(|e| {
+                        if !helicon_folder_writable(parent) { "pureraw-folder".into() } else { e.to_string() }
+                    })?
+                } else { source.clone() };
+                sent.push(path);
+            }
+            let paths = |list: &[PathBuf]| list.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>();
+            let watch = Watch {
+                token, plugin: id.clone(), sources: paths(&sent), exts: vec!["dng".into()],
+                match_: "prefix".into(), subfolders: if output.is_none() { vec!["DxO".into(), String::new()] } else { vec![] },
+                output_dir: output.map(|_| cfg.output_dir.clone()), ignore: paths(&originals),
+            };
+            watch_files(app.clone(), &plugins, watch, false, None, Some(originals.clone()), || {
+                if checked.keys().any(|parent| {
+                    let (source, results, _) = pureraw_folders(parent, output);
+                    !results || copy && !source
+                }) {
+                    return Err("pureraw-folder".into());
+                }
+                if !plugins.watching(token) { return Err("Handoff cancelled".into()); }
+                launch_files(&cfg.app, &sent)
+            })
+        })();
+        if start.is_err() {
+            plugins.live.lock().unwrap().remove(&token);
+        }
+        start.map(|()| sent.len())
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -624,7 +749,7 @@ fn watch_document(
         exts: vec![], match_: String::new(), subfolders: vec![String::new()],
         output_dir: None, ignore: vec![],
     };
-    watch_files(app.clone(), &app.state::<Plugins>(), watch, true, alias, launch)
+    watch_files(app.clone(), &app.state::<Plugins>(), watch, true, alias, None, launch)
 }
 
 // a hand-off's busy flag, cleared when the hand-off ends however it ends
@@ -1091,8 +1216,23 @@ const GIVE_UP: Duration = Duration::from_secs(3 * 3600);
 const MAX_WATCHES: usize = 16;
 const DOCUMENT_WATCH: u64 = 1 << 63;
 
+struct PureRawClaim {
+    original: PathBuf,
+    folder: PathBuf,
+    stem: String,
+}
+
+struct LiveWatch {
+    active: bool,
+    claims: Vec<PureRawClaim>,
+}
+
 impl Plugins {
-    fn start_watch(&self, token: u64) -> Result<bool, String> {
+    fn watching(&self, token: u64) -> bool {
+        self.live.lock().unwrap().get(&token).is_some_and(|watch| watch.active)
+    }
+
+    fn start_watch(&self, token: u64, claims: Vec<PureRawClaim>) -> Result<bool, String> {
         let mut live = self.live.lock().unwrap();
         if live.contains_key(&token) {
             return Ok(false);
@@ -1101,7 +1241,13 @@ impl Plugins {
         if live.keys().filter(|id| (**id & DOCUMENT_WATCH) == group).count() >= MAX_WATCHES {
             return Err(format!("too many plugin watches are running ({MAX_WATCHES}); wait for one to finish or close an application"));
         }
-        live.insert(token, true);
+        if claims.iter().any(|claim| live.values().flat_map(|watch| &watch.claims).any(|other|
+            claim.original == other.original || claim.folder == other.folder
+                && (stem_prefix(&claim.stem, &other.stem) || stem_prefix(&other.stem, &claim.stem))
+        )) {
+            return Err("pureraw-overlap".into());
+        }
+        live.insert(token, LiveWatch { active: true, claims });
         Ok(true)
     }
 }
@@ -1110,16 +1256,33 @@ fn stem(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+fn stem_prefix(name: &str, base: &str) -> bool {
+    name.strip_prefix(base).is_some_and(|suffix| suffix.chars().next().is_none_or(|c| !c.is_alphanumeric()))
+}
+
 // the source a result is named from: the longest stem it starts with, where
 // the stem ends at a break in the name, so IMG_10's result is not IMG_1's
 fn named_from<'a>(result: &Path, sources: &'a [PathBuf]) -> Option<&'a PathBuf> {
     let name = stem(result);
     sources.iter()
-        .filter(|s| {
-            let st = stem(s);
-            name.starts_with(&st) && name[st.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric())
-        })
+        .filter(|s| stem_prefix(&name, &stem(s)))
         .max_by_key(|s| stem(s).len())
+}
+
+fn pureraw_result(result: &Path, sources: &[PathBuf], output: Option<&Path>) -> Option<usize> {
+    let name = stem(result);
+    let mut matches: Vec<_> = sources.iter().enumerate().filter_map(|(index, source)| {
+        let parent = source.parent()?;
+        let folder = result.parent()?;
+        if !output.map_or_else(|| folder == parent || folder == parent.join("DxO"), |dir| dir == folder) {
+            return None;
+        }
+        let base = stem(source);
+        stem_prefix(&name, &base).then_some((base.len(), index))
+    }).collect();
+    matches.sort_unstable();
+    let (length, index) = matches.pop()?;
+    matches.last().is_none_or(|(next, _)| *next < length).then_some(index)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1184,13 +1347,13 @@ pub async fn plugin_watch(app: AppHandle, watch: Watch) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let plugins = app.state::<Plugins>();
         plugins.ready(&watch.plugin)?;
-        watch_files(app.clone(), &plugins, watch, false, None, || Ok(()))
+        watch_files(app.clone(), &plugins, watch, false, None, None, || Ok(()))
     }).await.map_err(|e| e.to_string())?
 }
 
 fn watch_files(
     app: AppHandle, plugins: &Plugins, watch: Watch, documents: bool, alias: Option<(PathBuf, PathBuf)>,
-    launch: impl FnOnce() -> Result<(), String>,
+    origins: Option<Vec<PathBuf>>, launch: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let sources: Vec<_> = watch.sources.iter().map(PathBuf::from).collect();
     let mut dirs: Vec<_> = sources.iter().filter_map(|s| s.parent())
@@ -1206,25 +1369,42 @@ fn watch_files(
     // Take the baseline before launch, including when an editor saves immediately.
     let mut seen = scan(&dirs, &watch.exts, &ignore, documents, alias.as_ref());
     launch()?;
-    let started = plugins.start_watch(watch.token);
-    if !(if documents { started.unwrap_or(false) } else { started? }) {
-        return Ok(());
+    if origins.is_none() {
+        let started = plugins.start_watch(watch.token, vec![]);
+        if !(if documents { started.unwrap_or(false) } else { started? }) {
+            return Ok(());
+        }
     }
     std::thread::spawn(move || {
         let plugins = app.state::<Plugins>();
+        if let Some(origins) = &origins {
+            let mut copies = Vec::new();
+            for ((sent, origin), result) in sources.iter().zip(origins).zip(&watch.sources) {
+                if sent == origin { continue; }
+                if let Err(e) = plugins.record(Return {
+                    original: origin.to_string_lossy().into_owned(), result: result.clone(),
+                    plugin: watch.plugin.clone(), applied: true,
+                }) {
+                    eprintln!("{e}");
+                }
+                copies.push(result);
+            }
+            if !copies.is_empty() { let _ = app.emit("plugin-files-changed", copies); }
+        }
         let mut previous = HashMap::new();
         let mut done = HashSet::new();
         let any = watch.match_ == "any";
         let started = Instant::now();
         let reason = loop {
             std::thread::sleep(POLL);
-            if plugins.live.lock().unwrap().get(&watch.token) != Some(&true) {
+            if !plugins.watching(watch.token) {
                 break "cancelled";
             }
             if started.elapsed() > GIVE_UP {
                 break "timeout";
             }
             let now = scan(&dirs, &watch.exts, &ignore, documents, alias.as_ref());
+            if origins.is_some() && !plugins.watching(watch.token) { break "cancelled"; }
             let mut fresh: Vec<_> = now.iter().filter(|(path, stamp)|
                 stamp.size > 0 && previous.get(*path) == Some(*stamp) &&
                     seen.get(*path) != Some(*stamp)).collect();
@@ -1238,14 +1418,17 @@ fn watch_files(
                     }
                     continue;
                 }
-                let original = if any {
-                    sources.first()
+                let index = if any {
+                    (!sources.is_empty()).then_some(0)
+                } else if origins.is_some() {
+                    pureraw_result(path, &sources, watch.output_dir.as_deref().map(Path::new))
                 } else {
-                    named_from(path, &sources).filter(|s| !done.contains(*s))
+                    named_from(path, &sources).and_then(|s| sources.iter().position(|source| source == s))
                 };
-                let Some(original) = original.cloned() else { continue };
+                let Some(index) = index.filter(|index| !done.contains(index)) else { continue };
                 ignore.insert(path.clone());
-                done.insert(original.clone());
+                done.insert(index);
+                let original = &origins.as_ref().unwrap_or(&sources)[index];
                 let r = Return {
                     original: original.to_string_lossy().into_owned(),
                     result: path.to_string_lossy().into_owned(),
@@ -1278,8 +1461,8 @@ fn watch_files(
 #[tauri::command]
 #[specta::specta]
 pub fn plugin_cancel(state: State<'_, Plugins>, token: u64) {
-    if let Some(active) = state.live.lock().unwrap().get_mut(&token) {
-        *active = false;
+    if let Some(watch) = state.live.lock().unwrap().get_mut(&token) {
+        watch.active = false;
     }
 }
 
@@ -1481,11 +1664,11 @@ impl Plugins {
         if list.is_empty() {
             return;
         }
-        let live = self.live.lock().unwrap().clone();
+        let live: HashSet<_> = self.live.lock().unwrap().keys().copied().collect();
         let now = now_secs();
         let mut keep = Vec::new();
         for p in list {
-            if live.contains_key(&p.token) {
+            if live.contains(&p.token) {
                 keep.push(p);
                 continue;
             }
@@ -1594,7 +1777,7 @@ fn start_macro_job(app: AppHandle, job: Job) -> Result<(), String> {
         photo_file(&file.path)?;
     }
     let exe = ms_executable(&cfg.app).ok_or("Macro Studio was not found; choose it in Preferences")?;
-    if job.token & DOCUMENT_WATCH != 0 || !state.start_watch(job.token)? {
+    if job.token & DOCUMENT_WATCH != 0 || !state.start_watch(job.token, vec![])? {
         return Err("macro-job-busy".into());
     }
 
@@ -1610,7 +1793,7 @@ fn start_macro_job(app: AppHandle, job: Job) -> Result<(), String> {
         let mut message = String::new();
         let reason = 'watch: loop {
             std::thread::sleep(MS_POLL);
-            if plugins.live.lock().unwrap().get(&token) != Some(&true) {
+            if !plugins.watching(token) {
                 break "cancelled";
             }
             let records = receipt_records(&receipt);
@@ -1793,17 +1976,17 @@ mod tests {
         let p = Plugins::new(dir.join("returns.json"));
         let limit = MAX_WATCHES as u64;
         for t in 0..limit {
-            assert!(p.start_watch(t).unwrap());
-            assert!(p.start_watch(DOCUMENT_WATCH | t).unwrap());
+            assert!(p.start_watch(t, vec![]).unwrap());
+            assert!(p.start_watch(DOCUMENT_WATCH | t, vec![]).unwrap());
         }
-        assert!(!p.start_watch(0).unwrap());
-        *p.live.lock().unwrap().get_mut(&0).unwrap() = false;
-        assert!(!p.start_watch(0).unwrap(), "the cancelled watcher still owns its token");
-        assert!(!p.start_watch(DOCUMENT_WATCH).unwrap());
-        assert!(p.start_watch(limit).is_err());
-        assert!(p.start_watch(DOCUMENT_WATCH | limit).is_err());
+        assert!(!p.start_watch(0, vec![]).unwrap());
+        p.live.lock().unwrap().get_mut(&0).unwrap().active = false;
+        assert!(!p.start_watch(0, vec![]).unwrap(), "the cancelled watcher still owns its token");
+        assert!(!p.start_watch(DOCUMENT_WATCH, vec![]).unwrap());
+        assert!(p.start_watch(limit, vec![]).is_err());
+        assert!(p.start_watch(DOCUMENT_WATCH | limit, vec![]).is_err());
         p.live.lock().unwrap().remove(&1);
-        assert!(p.start_watch(limit).unwrap());
+        assert!(p.start_watch(limit, vec![]).unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1993,6 +2176,74 @@ mod tests {
         assert_eq!(named_from(Path::new("/p/DxO/IMG_10-DxO_DeepPRIME XD2s.dng"), &sources), Some(&sources[1]));
         assert_eq!(named_from(Path::new("/p/DxO/IMG_1_DxO.dng"), &sources), Some(&sources[0]));
         assert_eq!(named_from(Path::new("/p/DxO/IMG_12.dng"), &sources), None);
+    }
+
+    #[test]
+    fn pureraw_watches_reserve_overlapping_stems_until_exit() {
+        let plugin = Plugins::new(PathBuf::from("/unused/returns.json"));
+        let claim = |name: &str, dir: &str| PureRawClaim {
+            original: Path::new("/inputs").join(name), folder: PathBuf::from(dir), stem: name.into(),
+        };
+        assert!(plugin.start_watch(1, vec![claim("a", "/results")]).unwrap());
+        assert_eq!(plugin.start_watch(2, vec![claim("a-1", "/results")]).unwrap_err(), "pureraw-overlap");
+        assert_eq!(plugin.start_watch(2, vec![claim("a", "/other")]).unwrap_err(), "pureraw-overlap");
+        assert!(plugin.start_watch(2, vec![claim("a-1", "/other")]).unwrap());
+        assert!(plugin.start_watch(3, vec![claim("ab", "/results")]).unwrap());
+        plugin.live.lock().unwrap().get_mut(&1).unwrap().active = false;
+        assert_eq!(plugin.start_watch(4, vec![claim("a-2", "/results")]).unwrap_err(), "pureraw-overlap");
+        plugin.live.lock().unwrap().remove(&1);
+        assert!(plugin.start_watch(4, vec![claim("a-2", "/results")]).unwrap());
+    }
+
+    #[test]
+    fn pureraw_copies_start_at_one_without_overwriting() {
+        let folder = tempfile::tempdir().unwrap();
+        let raw = folder.path().join("frame.NEF");
+        std::fs::write(&raw, b"original bytes").unwrap();
+        let first = pureraw_copy(&raw, folder.path()).unwrap();
+        std::fs::write(&first, b"previous copy").unwrap();
+        let second = pureraw_copy(&raw, folder.path()).unwrap();
+        assert_eq!(first, folder.path().join("frame-1.NEF"));
+        assert_eq!(second, folder.path().join("frame-2.NEF"));
+        assert_eq!(std::fs::read(first).unwrap(), b"previous copy");
+        assert_eq!(std::fs::read(second).unwrap(), b"original bytes");
+        assert_eq!(std::fs::read(&raw).unwrap(), b"original bytes");
+        std::fs::write(folder.path().join("frame-3.NEF.xmp"), b"orphaned edit").unwrap();
+        assert_eq!(photo_craft::next_copy_name(&raw).as_deref(), Some("frame-4.NEF"));
+        assert_eq!(pureraw_copy(&raw, folder.path()).unwrap(), folder.path().join("frame-4.NEF"));
+    }
+
+    #[test]
+    fn pureraw_results_match_the_sent_file_in_its_destination() {
+        let sources = ["/first/frame.ARW", "/second/frame-1.ARW", "/first/frame-1.ARW"].map(PathBuf::from);
+        let first = Path::new("/first/DxO/frame-1-DxO.dng");
+        let second = Path::new("/second/frame-1-DxO.dng");
+        let custom = Path::new("/results");
+        let returned = custom.join("frame-1-DxO.dng");
+        assert_eq!(pureraw_result(first, &sources, None), Some(2));
+        assert_eq!(pureraw_result(second, &sources, None), Some(1));
+        assert_eq!(pureraw_result(first, &sources, Some(custom)), None);
+        assert_eq!(pureraw_result(&returned, &sources[..2], Some(custom)), Some(1));
+        assert_eq!(pureraw_result(&returned, &sources, Some(custom)), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pureraw_checks_the_existing_dxo_folder_and_custom_results() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let custom = tempfile::tempdir().unwrap();
+        let parent = folder.path();
+        assert_eq!(pureraw_folders(parent, None), (true, true, false));
+        let dxo = parent.join("DxO");
+        std::fs::create_dir(&dxo).unwrap();
+        std::fs::set_permissions(&dxo, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let denied = pureraw_folders(parent, None);
+        std::fs::set_permissions(&dxo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            assert_eq!(denied, (true, false, false));
+        }
+        assert_eq!(pureraw_folders(parent, Some(custom.path())), (true, true, false));
     }
 
     #[test]

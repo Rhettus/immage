@@ -3,7 +3,7 @@ import "./load-app-ts.mjs";
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { createRequire, registerHooks } from "node:module";
-const { photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit } = await import("../app/src/editInChoice.ts");
+const { photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit } = await import("../app/src/editInChoice.ts");
 const { photoCraftErrorText, summarizePhotoCraft } = await import("../app/src/photoCraftStatus.ts");
 
 test("routes local PhotoCraft selections with single-file modes only for a sole RAW or TIFF to the PhotoCraft chooser", () => {
@@ -417,4 +417,54 @@ test("Macro Studio's preset card exposes its supported controls and reflects sav
   ]);
   assert.match(ask, /Edit In › Macro Studio opens the chooser\./u);
   assert.deepEqual(segments(ask, "Look"), [["Natural", true], ["Enhanced", false], ["Default", false]]);
+});
+
+const pureRaw = { file: "DSC04812.ARW", volume: "Studio_SSD", sourceWritable: true, resultsWritable: true, volumeReadOnly: false };
+const pureRawPlan = (photos = [pureRaw], defaultAction, option = false, refused, outputDir = "") =>
+  planPureRawEdit(photos, { defaultAction, outputDir }, option, refused);
+
+test("PureRAW runs Original by default and opens the same chooser for Ask or Option", () => {
+  assert.deepEqual(pureRawPlan(), { launch: "original" });
+  assert.deepEqual(pureRawPlan(undefined, "rawcopy"), { launch: "rawcopy" });
+  const { spec } = pureRawPlan(undefined, "ask");
+  assert.equal(spec.title, "Process in DxO PureRAW");
+  assert.equal(spec.verb, "Process");
+  assert.equal(spec.defaultMode, "original");
+  assert.deepEqual(spec.modes.map(mode => mode.label), ["Process Original RAW", "Process a RAW Copy"]);
+  assert.match(spec.modes[1].description, /DSC04812-1\.ARW/);
+  const nextName = pureRawPlan([{ ...pureRaw, copyName: "DSC04812-2.ARW" }], "ask").spec;
+  assert.match(nextName.modes[1].description, /DSC04812-2\.ARW/);
+  assert.deepEqual(spec.banners, []);
+  const override = pureRawPlan(undefined, "rawcopy", true).spec;
+  assert.equal(override.defaultMode, "rawcopy");
+  assert.match(override.banners[0].text, /Opened with ⌥ Option/);
+});
+
+test("PureRAW requires a writable destination for both modes and a writable source folder for copies", () => {
+  const resultOnly = pureRawPlan([{ ...pureRaw, resultsWritable: false }], "ask").spec;
+  assert.ok(resultOnly.modes.every(mode => mode.reason.includes("the results folder isn’t writable")));
+  const blocked = { ...pureRaw, sourceWritable: false, resultsWritable: false, volume: "Archive_RO", volumeReadOnly: true };
+  const { spec } = pureRawPlan([blocked], "ask");
+  assert.equal(spec.defaultMode, null);
+  assert.ok(spec.modes.every(mode => mode.reason.includes("Archive_RO")));
+  assert.deepEqual(spec.chips.at(-1), { label: "read-only: Archive_RO", warning: true });
+  assert.equal(spec.banners[0].title, "Nothing can run on this read-only volume.");
+  const source = { ...pureRaw, sourceWritable: false };
+  assert.deepEqual(pureRawPlan([source], "original", false, undefined, "/Results"), { launch: "original" });
+  const copyBlocked = pureRawPlan([source], "rawcopy", false, undefined, "/Results").spec;
+  assert.equal(copyBlocked.defaultMode, "original");
+  assert.match(copyBlocked.modes[0].description, /in the results folder/);
+  assert.match(copyBlocked.modes[1].reason, /read-only/);
+  assert.match(copyBlocked.banners[0].title, /default.*can’t run/);
+});
+
+test("PureRAW opens the chooser on native refusal and chooses the safe action without launching it", () => {
+  const source = { ...pureRaw, sourceWritable: false };
+  const { spec } = pureRawPlan([source], "ask", false, "rawcopy", "/Results");
+  assert.equal(spec.defaultMode, "original");
+  assert.equal(spec.banners[0].kind, "refusal");
+  assert.match(spec.banners[0].text, /Nothing was started/);
+  const allBlocked = pureRawPlan([{ ...source, resultsWritable: false }], "ask", false, "original").spec;
+  assert.equal(allBlocked.defaultMode, null);
+  assert.ok(allBlocked.modes.every(mode => mode.reason));
 });

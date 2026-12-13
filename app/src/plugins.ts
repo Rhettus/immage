@@ -32,7 +32,7 @@ export type PluginKind = {
   // what Preferences says about using it
   note: string;
 } & (
-  | { handoff: "files"; returns: { exts: string[]; match: "prefix" | "any"; subfolders: string[] } }
+  | { handoff: "pureraw"; subfolders: string[] }
   | { handoff: "macrostudio" }
   | { handoff: "photocraft" }
   | { handoff: "helicon" }
@@ -45,11 +45,11 @@ const kinds: PluginKind[] = [
     accepts: "raw",
     minPhotos: 1,
     sendDefault: "original",
-    handoff: "files",
+    handoff: "pureraw",
     appHints: { mac: ["DxO PureRAW*.app"], win: ["DxO/DxO PureRAW*/*PureRaw*.exe"] },
     // PureRAW names its DNG after the raw with a suffix of the user's
     // choosing, in a "DxO" folder beside it unless told otherwise
-    returns: { exts: ["dng"], match: "prefix", subfolders: ["DxO", ""] },
+    subfolders: ["DxO", ""],
     onReturn: [
       { id: "lens", label: "Turn off lens corrections", hint: "PureRAW has corrected the lens already",
         values: { lens_profile: 0, lens_ca: 0 }, default: true },
@@ -168,7 +168,7 @@ export function unfit({ cfg }: EditInAction, targets: ImageEntry[]): string | nu
   if (!cfg.app) return "choose its application in Preferences";
   const local = targets.filter((t) => !t.remote || t.remote.localPath);
   if (local.length < targets.length) return "only photos on this computer";
-  if (kind.accepts === "raw" && targets.some((t) => fileKind(t.filename) !== "RAW")) return "raw files only";
+  if (kind.accepts === "raw" && targets.some((t) => fileKind(t.filename) !== "RAW")) return t("plugins.pureraw.rawOnly");
   if (!targets.length) return "no photo";
   if (kind.handoff !== "helicon" && targets.length < kind.minPhotos) {
     return kind.handoff === "macrostudio" ? t("plugins.macro.minimum") : `select at least ${kind.minPhotos} photos`;

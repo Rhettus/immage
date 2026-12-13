@@ -323,7 +323,8 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     let listed_cache = std::sync::Arc::new(Mutex::new(listed));
     let originals: std::collections::HashMap<_, _> = returns.into_iter()
         .filter(|r| matches!(Path::new(&r.result).extension().and_then(|ext| ext.to_str()),
-                              Some(ext) if ["tif", "tiff", "dng"].iter().any(|kind| ext.eq_ignore_ascii_case(kind))))
+                              Some(ext) if ["tif", "tiff"].iter().chain(crate::immich_search::RAW_EXTENSIONS)
+                                  .any(|kind| ext.eq_ignore_ascii_case(kind))))
         .map(|r| (r.result, r.original)).collect();
     let total = files.len();
     let supplied_count = supplied_files.len();

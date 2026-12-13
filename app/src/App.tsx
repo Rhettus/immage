@@ -174,7 +174,7 @@ import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } 
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
-import { photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal } from "./editInChoice";
+import { photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
@@ -5189,7 +5189,10 @@ export default function App() {
   type Waiting = { token: number; name: string; back: number; total: number; opened: boolean };
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const waitingRef = useRef(waiting);
-  waitingRef.current = waiting;
+  const updateWaiting = (update: (current: Waiting[]) => Waiting[]) => {
+    waitingRef.current = update(waitingRef.current);
+    setWaiting(waitingRef.current);
+  };
   const [photoCraftBusy, setPhotoCraftBusy] = useState<{ choice: PhotoCraftEdit | null; file: string } | null>(null);
   const photoCraftPreflighting = useRef(false);
   type PhotoCraftChoiceContext = {
@@ -5218,9 +5221,12 @@ export default function App() {
       thumb.focus({ preventScroll: true });
     });
   };
+  const pureRawSources = (targets: ImageEntry[]) =>
+    [...new Map(targets.map(photo => [photo.remote?.localPath ?? photo.path, photo])).values()];
   const chooseEditIn = async (action: EditInAction, targets: ImageEntry[], selectedCount: number,
     focusId: number | null, optionHeld: boolean) => {
     const handoff = kindOf(action.cfg.kind)?.handoff;
+    if (handoff === "pureraw") return choosePureRaw(action, pureRawSources(targets), focusId ?? targets[0].imgid, optionHeld);
     if (handoff === "helicon" || handoff === "macrostudio") return chooseHelicon(action, targets, focusId ?? targets[0].imgid, optionHeld);
     const kind = photoCraftChoiceKind(handoff, selectedCount, targets);
     if (!kind) return editIn(action, targets);
@@ -5258,6 +5264,70 @@ export default function App() {
       photoCraftPreflighting.current = false;
     }
     return editIn(action, targets, choice, context);
+  };
+  const pureRawPending = useRef(false);
+  const [pureRawBusy, setPureRawBusy] = useState(false);
+  const [pureRawChoice, setPureRawChoice] = useState<{
+    action: EditInAction; targets: ImageEntry[]; focusId: number; spec: ChooserSpec<PureRawMode>;
+  } | null>(null);
+  const closePureRaw = (focusId: number) => {
+    setPureRawChoice(null);
+    focusEditInSource(focusId);
+  };
+  const choosePureRaw = async (action: EditInAction, targets: ImageEntry[], focusId: number,
+    optionHeld: boolean, mode?: PureRawMode) => {
+    if (pureRawPending.current || (!mode && pureRawChoice)) return;
+    const { cfg } = action;
+    const preparing = t("dialogs.common.preparing");
+    pureRawPending.current = true;
+    setPureRawBusy(true);
+    setStatus(preparing);
+    const imgids = targets.map(photo => photo.imgid);
+    const folders = targets.map(photo => parentDir(photo.remote?.localPath ?? photo.path));
+    const unique = [...new Set(folders)];
+    const preflight = async () => {
+      const [facts, mounts] = await Promise.all([
+        commands.pluginPureRawPreflight(cfg.id, imgids),
+        unique.every(folder => volumesRef.current.has(folder))
+          ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
+      ]);
+      return facts.map(([sourceWritable, resultsWritable, volumeReadOnly, copyName], i) => ({
+        file: targets[i].filename, copyName, sourceWritable, resultsWritable, volumeReadOnly,
+        volume: mounts[unique.indexOf(folders[i])]?.name,
+      }));
+    };
+    try {
+      const initial = mode ? { launch: mode } : planPureRawEdit(await preflight(), cfg, optionHeld);
+      if ("spec" in initial) {
+        setPureRawChoice({ action, targets, focusId, spec: initial.spec });
+        return;
+      }
+      const { launch } = initial;
+      const token = nextJobId();
+      updateWaiting(all => [...all, { token, name: cfg.name, back: 0, total: 0, opened: false }]);
+      try {
+        const count = await commands.pluginPureRaw(cfg.id, token, imgids, launch === "rawcopy");
+        updateWaiting(all => all.map(wait => wait.token === token ? { ...wait, total: count } : wait));
+        if (mode) closePureRaw(focusId);
+        setStatus(t("app.status.pluginSentItems", {
+          items: t("dialogs.editIn.photoCount", { n: count, count: formatNumber(count) }), name: cfg.name,
+        }));
+      } catch (error) {
+        updateWaiting(all => all.filter(wait => wait.token !== token));
+        if (String(error) !== "pureraw-folder") throw error;
+        const next = planPureRawEdit(await preflight(), cfg, false, launch);
+        if ("spec" in next) setPureRawChoice({ action, targets, focusId, spec: next.spec });
+      }
+    } catch (error) {
+      const code = String(error);
+      const message = code === "pureraw-overlap" || code === "pureraw-ambiguous"
+        ? t(`dialogs.editIn.${code}`) : photoCraftErrorText(error);
+      setStatus(t("app.status.pluginFailedName", { name: cfg.name, message }));
+    } finally {
+      pureRawPending.current = false;
+      setPureRawBusy(false);
+      setStatus(current => current === preparing ? "" : current);
+    }
   };
   const [heliconBusy, setHeliconBusy] = useState(false);
   const [heliconChoice, setHeliconChoice] = useState<{
@@ -5464,23 +5534,10 @@ export default function App() {
           files: send.map((path, i) => ({ path, origin_path: tiffs ? originals[i] : null })),
           look: cfg.look || null,
         });
-        setWaiting((w) => [...w, { token, name: cfg.name, back: 0, total: 1, opened: false }]);
+        updateWaiting((w) => [...w, { token, name: cfg.name, back: 0, total: 1, opened: false }]);
         setStatus(t("app.status.pluginSentPhotos", { count: send.length, name: cfg.name }));
         return;
       }
-      await commands.pluginWatch({
-        token, plugin: cfg.id, sources: originals, exts: kind.returns.exts, match: kind.returns.match,
-        subfolders: kind.returns.subfolders, outputDir: cfg.outputDir || null, ignore: send.filter((p) => !originals.includes(p)),
-      });
-      setWaiting((w) => [...w, { token, name: cfg.name, back: 0,
-                                 total: kind.returns.match === "any" ? 1 : originals.length, opened: false }]);
-      try {
-        await commands.pluginLaunch(cfg.id, send);
-      } catch (e) {
-        void commands.pluginCancel(token);
-        throw e;
-      }
-      setStatus(t("app.status.pluginSentItems", { items: send.length === 1 ? baseName(send[0]) : t("app.status.photoCount", { count: send.length }), name: cfg.name }));
     } catch (e) {
       if (kind.handoff === "macrostudio") throw e;
       setStatus(t("app.status.pluginFailedName", { name: cfg.name, message: e instanceof Error ? e.message : e }));
@@ -5493,9 +5550,8 @@ export default function App() {
     returns.current.set(r.result, { original: r.original, result: r.result, plugin: r.plugin, applied: r.applied ?? false });
     const w = waitingRef.current.find((x) => x.token === r.token);
     // Claim the first result before awaiting the folder refresh or another return.
-    waitingRef.current = waitingRef.current.map((x) =>
-      x.token === r.token ? { ...x, back: x.back + 1, opened: true } : x);
-    setWaiting(waitingRef.current);
+    updateWaiting(all => all.map(x =>
+      x.token === r.token ? { ...x, back: x.back + 1, opened: true } : x));
     await refreshPluginFiles([r.result], r.original);
     const name = w?.name ?? plugins.find((cfg) => cfg.id === r.plugin)?.name ?? t("app.status.pluginFallbackName");
     void runInBackground(t("app.status.pluginResult", { name }), async () => r, () => ({
@@ -5511,7 +5567,7 @@ export default function App() {
       listen<PluginReturn & { token: number }>("plugin-returned", (e) => pluginReturned.current(e.payload)),
       listen<{ token: number; reason: string; message?: string }>("plugin-watch-end", (e) => {
         const w = waitingRef.current.find((x) => x.token === e.payload.token);
-        setWaiting((all) => all.filter((x) => x.token !== e.payload.token));
+        updateWaiting((all) => all.filter((x) => x.token !== e.payload.token));
         if (!w) return;
         const { reason, message } = e.payload;
         if (reason === "timeout")
@@ -9617,7 +9673,7 @@ export default function App() {
             // the folder's reading, then its thumbnails
             if (immich?.busy) return <div className="activity waiting" {...keepPointer}><span>{t("app.status.searching")}</span>
               <button onClick={() => { combined.current?.cancel(); const prev = immichRef.current; if (prev) setImmich({ ...prev, busy: false, next: null }); setStatus(t("app.status.searchStopped")); }}>{t("app.status.stop")}</button></div>;
-            const w = waiting[waiting.length - 1];
+            const w = [...waiting].reverse().find(wait => wait.total > 0);
             if (w && !reading) return (
               <div className="activity waiting" {...keepPointer}>
                 <span>{t("app.status.waiting", { name: w.name, progress: w.total > 1 ? t("app.status.waitingProgress", { back: w.back, total: w.total }) : "" })}</span>
@@ -10333,6 +10389,9 @@ export default function App() {
         const allowPsb = !!photoCraftChoice.spec.modes.find(mode => mode.value === choice)?.tag;
         void editIn(photoCraftChoice.action, photoCraftChoice.targets, choice, photoCraftChoice, allowPsb);
       }} />}
+    {pureRawChoice && <EditInChoiceDialog spec={pureRawChoice.spec} busy={pureRawBusy}
+      onClose={() => closePureRaw(pureRawChoice.focusId)}
+      onEdit={(mode) => void choosePureRaw(pureRawChoice.action, pureRawChoice.targets, pureRawChoice.focusId, false, mode)} />}
     {heliconChoice && <EditInChoiceDialog spec={heliconChoice.spec} busy={heliconBusy}
       onClose={() => closeHelicon(heliconChoice.focusId)}
       onEdit={(mode) => void chooseHelicon(heliconChoice.action, heliconChoice.targets, heliconChoice.focusId, false, mode)} />}
@@ -10414,13 +10473,17 @@ export default function App() {
                     const busyReason = busy?.choice === "copy" ? t("app.status.pluginBusyCopying", { name: cfg.name, file: busy.file })
                       : busy?.choice === "original" ? t("app.status.pluginOpening", { name: cfg.name, file: busy.file })
                       : busy || (heliconBusy && (kind?.handoff === "helicon" || kind?.handoff === "macrostudio")) ? t("app.status.pluginBusy", { name: cfg.name }) : null;
-                    const why = busyReason ?? unfit(action, sources);
+                    const pureRaw = kind?.handoff === "pureraw";
+                    const n = pureRaw ? pureRawSources(sources).length : sources.length;
+                    const why = (pureRaw && pureRawBusy ? t("app.status.pluginBusy", { name: cfg.name }) : busyReason)
+                      ?? unfit(action, sources);
                     return {
                       action,
-                      label: kind?.handoff === "helicon" ? t("plugins.helicon.menu")
+                      label: pureRaw ? t("plugins.pureraw.menu", { name: cfg.name }) : kind?.handoff === "helicon" ? t("plugins.helicon.menu")
                         : kind?.handoff === "macrostudio" && cfg.name === kind.label ? t("plugins.macro.menu") : cfg.name,
                       why,
-                      showReason: why === t("plugins.macro.minimum"),
+                      hint: why === t("plugins.macro.minimum") || why === t("plugins.pureraw.rawOnly") ? why
+                        : pureRaw && !why ? t("dialogs.editIn.photoCount", { n, count: formatNumber(n) }) : undefined,
                     };
                   }) : null}
                   onEditIn={(action, optionHeld) => void chooseEditIn(action, sources, fileMenu.selected.length, fileMenu.imgid, optionHeld)} onSetUpPlugins={() => setPrefsOpen("plugins")}

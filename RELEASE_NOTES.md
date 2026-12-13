@@ -24,6 +24,10 @@ Improvements
   RAWs or 16-bit TIFFs. Hold Option to open the chooser. If the default or
   launch fails, the chooser explains why. Rendered TIFFs and saved stacks
   appear beside their source photos.
+- **DxO PureRAW Edit In:** Process original RAWs or send separate RAW copies.
+  Hold Option to open the chooser, or set Default action in Preferences ›
+  Plugins. Immage checks the results folders before launch and groups each RAW
+  copy and its DNG beside the original.
 - **Edit In results:** Finished TIFF, RAW, and DNG results appear in the
   Library and filmstrip with their own thumbnails and photo information. The
   default local folder order keeps TIFF and DNG results immediately after their

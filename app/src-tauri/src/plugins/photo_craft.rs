@@ -381,6 +381,14 @@ pub(super) fn preflight(
     })
 }
 
+pub(super) fn next_copy_name(source: &Path) -> Option<String> {
+    let names = folder_names(source.parent()?).ok()?;
+    let stem = source.file_stem()?.to_string_lossy();
+    let ext = source.extension()?.to_string_lossy();
+    let mut choices = candidates(&names, &stem, &ext);
+    choices.nth(usize::from(!name_taken(&names, &stem, &ext)))
+}
+
 pub(super) fn publish_named(
     staged: &Path,
     folder: &Path,

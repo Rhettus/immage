@@ -288,3 +288,80 @@ export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig
   return { spec: { title: t(`dialogs.editIn.${modePrefix}.title`), verb: t("dialogs.editIn.helicon.go"),
     lead: { before: t(`dialogs.editIn.${modePrefix}.lead`, { n, count }), file: "", after: "" }, chips, banners, modes, defaultMode } };
 }
+
+export const pureRawModes = [
+  { value: "original", label: "dialogs.editIn.pureraw.original" },
+  { value: "rawcopy", label: "dialogs.editIn.pureraw.rawcopy" },
+] as const;
+export type PureRawMode = typeof pureRawModes[number]["value"];
+type PureRawFrame = { file: string; volume?: string; copyName?: string | null; sourceWritable: boolean; resultsWritable: boolean; volumeReadOnly: boolean };
+
+export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig, "defaultAction" | "outputDir">,
+  optionHeld: boolean, refused?: PureRawMode,
+): { launch: PureRawMode } | { spec: ChooserSpec<PureRawMode> } {
+  const [first] = photos;
+  const { file } = first;
+  const n = photos.length;
+  const count = formatNumber(n);
+  const args = { n, count, file, copy: first.copyName ?? file.replace(/(\.[^.]+)$/, "-1$1") };
+  const custom = !!prefs.outputDir;
+  const resultsBlocked = photos.filter(photo => !photo.resultsWritable);
+  const sourceBlocked = photos.filter(photo => !photo.sourceWritable);
+  const reasonFor = (blocked: PureRawFrame[]) => {
+    if (!blocked.length) return undefined;
+    const volume = blocked[0].volume || t("dialogs.editIn.volume");
+    if (n === 1) return t(blocked[0].volumeReadOnly ? "dialogs.editIn.folderReadOnly.reason" : "dialogs.editIn.folderDenied.reason", { volume });
+    return t("dialogs.editIn.macro.tiffFolder", { n: blocked.length, count: formatNumber(blocked.length), total: count,
+      files: blocked.map(photo => photo.file).join(", ") });
+  };
+  const resultsReason = resultsBlocked.length && (custom || resultsBlocked.some(photo => photo.sourceWritable))
+    ? t("dialogs.editIn.pureraw.resultsDenied") : reasonFor(resultsBlocked);
+  const modes = pureRawModes.map(({ value, label }) => ({
+    value, label: t(label),
+    description: t(value === "rawcopy" ? "dialogs.editIn.pureraw.copyDesc"
+      : custom ? "dialogs.editIn.pureraw.customDesc" : "dialogs.editIn.pureraw.originalDesc", args),
+    reason: resultsReason ?? (value === "rawcopy" ? reasonFor(sourceBlocked) : undefined),
+  }));
+  const saved = modes.find(mode => mode.value === (refused ?? prefs.defaultAction ?? "original"));
+  if (!refused && saved && !saved.reason && !optionHeld) return { launch: saved.value };
+  const available = modes.filter(mode => !mode.reason);
+  const defaultMode = (refused && available.find(mode => mode.value !== saved?.value)?.value)
+    || (saved && !saved.reason ? saved.value : available[0]?.value) || null;
+  const banners: ChooserBanner[] = [];
+  if (refused) {
+    banners.push({ kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
+      text: t("dialogs.editIn.pureraw.refused") });
+  } else if (saved?.reason) {
+    banners.push({ title: t("dialogs.editIn.defaultUnavailable", { mode: saved.label }),
+      text: t("dialogs.editIn.defaultReason", { reason: saved.reason }) });
+  } else if (saved && optionHeld) {
+    banners.push({ kind: "info", text: t("dialogs.editIn.defaultOption", { mode: saved.label }) });
+  }
+  if (!defaultMode) {
+    const readOnly = custom ? [] : resultsBlocked.filter(photo => photo.volumeReadOnly);
+    const volume = readOnly[0]?.volume || t("dialogs.editIn.volume");
+    if (readOnly.length === n) {
+      banners.push({ kind: "block", title: t("dialogs.editIn.folderBlocked.title"),
+        text: t(n === 1 ? "dialogs.editIn.folderBlocked" : "dialogs.editIn.macro.folderBlocked", { volume }) });
+    } else {
+      banners.push({ kind: "block", title: t("dialogs.editIn.macro.none"),
+        text: readOnly.length ? t("dialogs.editIn.macro.blockMixed", { n: readOnly.length, volume,
+          files: readOnly.map(photo => photo.file).join(", "), remaining: formatNumber(n - readOnly.length) })
+          : t("dialogs.editIn.macro.block") });
+    }
+  }
+  const chips: ChooserChip[] = [
+    { label: t("dialogs.editIn.photoCount", { n, count }) }, { label: t("dialogs.editIn.raw", { count }) },
+  ];
+  for (const volume of new Set(photos.map(photo => photo.volume))) {
+    if (!volume) continue;
+    const matching = photos.filter(photo => photo.volume === volume);
+    const label = n > 1 ? t("dialogs.editIn.volumeCount", { volume, count: formatNumber(matching.length) }) : volume;
+    const warning = !custom && matching.some(photo => photo.volumeReadOnly);
+    chips.push(warning ? { label: t("dialogs.editIn.readOnlyVolume", { volume: label }), warning } : { label });
+  }
+  const [before, after = ""] = n === 1 ? t("dialogs.editIn.lead", { file: "\u0000" }).split("\u0000")
+    : [t("dialogs.editIn.multiLead", { count })];
+  return { spec: { title: t("dialogs.editIn.pureraw.title"), verb: t("dialogs.editIn.pureraw.go"),
+    lead: { before, file: n === 1 ? file : "", after }, chips, banners, modes, defaultMode } };
+}

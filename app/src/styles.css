@@ -2142,9 +2142,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .context-menu button.hinted .name { flex: 1; }
 .context-menu button.hinted .check { width: 12px; color: var(--text-2); font-size: var(--fs-small); }
 .context-menu button.hinted .hint { margin-inline-start: 16px; color: var(--text-3); font-size: var(--fs-small); text-align: end; }
-.context-menu .submenu:has(.macro-minimum) { min-width: 300px; }
-.context-menu button.macro-minimum { gap: 10px; align-items: baseline; opacity: .45; }
-.context-menu button.macro-minimum .hint { margin-inline-start: 0; color: var(--text-2); font-size: var(--fs-micro); white-space: nowrap; }
+.context-menu .submenu:has(.edit-in-hint) { min-width: 300px; }
+.context-menu button.edit-in-hint { gap: 10px; align-items: baseline; }
+.context-menu button.edit-in-hint:disabled { opacity: .45; }
+.context-menu button.edit-in-hint .name { white-space: nowrap; }
+.context-menu button.edit-in-hint .hint { margin-inline-start: 0; text-align: start; color: var(--text-2); font-size: var(--fs-micro); white-space: nowrap; }
 .context-menu button.hinted .stars { letter-spacing: 1px; }
 .context-menu button.hinted .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .context-menu .menu-sep { height: 1px; margin: 4px 6px; background: var(--border, #333); }

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { t } from "./i18n";
-import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy } from "./editInChoice";
+import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy, pureRawModes } from "./editInChoice";
 import { appName, choosePluginApp, findApps, KINDS, kindOf, newPlugin, setPluginApp, storePlugins,
          type PluginConfig, type PluginKind } from "./plugins";
 
@@ -50,7 +50,7 @@ export function PluginPrefs({ plugins, onPlugins }: {
   const photoCraftKind = kindOf("photocraft")!;
   const photoCraft = plugins.find((plugin) => plugin.kind === photoCraftKind.id);
   const helicon = kindOf("helicon-focus");
-  const addable = KINDS.filter((kind) => kind.handoff === "files" || kind.handoff === "macrostudio");
+  const addable = KINDS.filter((kind) => kind.handoff === "pureraw" || kind.handoff === "macrostudio");
   const update = (id: string, patch: Partial<PluginConfig>) =>
     onPlugins(plugins.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const add = async (kind: PluginKind) => {
@@ -184,14 +184,21 @@ export function PluginPrefs({ plugins, onPlugins }: {
                 <span className="stacker-fallback">{t("plugins.stacker.fallback")}</span>
               </PrefRow>
             )}
-            {kind.handoff === "files" && <PrefRow id="Results folder" label={t("plugins.row.results")} summary={t("plugins.row.results.summary")}
-                     hint={t("plugins.results.hint", { app: appName(p.app || kind.label), list: kind.returns.subfolders
+            {kind.handoff === "pureraw" && <PrefRow id="Results folder" label={t("plugins.row.results")} summary={t("plugins.row.results.summary")}
+                     hint={t("plugins.results.hint", { app: appName(p.app || kind.label), list: kind.subfolders
                        .map((s) => (s ? t("plugins.results.sub", { name: s }) : t("plugins.results.beside"))).join(t("plugins.results.or")) })}>
               <div className="pref-inline">
                 <input className="field" placeholder={t("plugins.usual")} value={p.outputDir} spellCheck={false}
                        onChange={(e) => update(p.id, { outputDir: e.target.value })} />
                 <button className="btn small" onClick={() => void chooseDir(p.id)}>{t("prefs.choose")}</button>
               </div>
+            </PrefRow>}
+            {kind.handoff === "pureraw" && <PrefRow label={t("plugins.row.defaultAction")} hint={t("plugins.pureraw.defaultHint")}>
+              <select aria-label={t("plugins.row.defaultAction")} value={p.defaultAction ?? "original"}
+                onChange={e => update(p.id, { defaultAction: e.target.value })}>
+                <option value="ask">{t("plugins.defaultAction.ask")}</option>
+                {pureRawModes.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}
+              </select>
             </PrefRow>}
             {kind.onReturn.map((o) => (
               <PrefRow key={o.id} label={t(`plugins.kind.${kind.id}.return.${o.id}.label`)}
