@@ -60,6 +60,7 @@ and Linux. **All builds are alpha; bugs are expected.**
   [save a local RAW with its edits](app/docs/immich.md#save-an-immich-raw-with-its-edits)
   from a downloaded Immich photo. Use
   [Immage Accelerator](app/docs/immage-accelerator.md) for fast browsing of network shares.
+- **Edit metadata together**: [apply a caption or lens name](app/docs/library.md#read-and-change-metadata) to selected local photos in the Library grid.
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or hand photos to other editors and focus stackers
   with [Edit In](app/docs/edit-in.md). Preview the chooser on any program card

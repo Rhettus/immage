@@ -5,7 +5,7 @@
 // text fields, rating and labels editable, its EXIF shown
 import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 import { LocationEditor } from "./LocationEditor";
 import { baseName } from "./paths";
 import { LABEL_COLORS, isVideo, type Exif, type ImageEntry } from "./library";
@@ -53,17 +53,31 @@ export function captureDate(exif: string): string {
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function MetadataPanel({ image, text, editableLens, onText, onMeta, onLocationSaved, onCaptureTime, open, onToggle }: {
+export function MetadataPanel({ image, text, editableLens, captionBatchCount = 0, batchIdentity = "", onApplyCaption, onText, onLens, onMeta, onLocationSaved, onCaptureTime, open, onToggle }: {
   image: ImageEntry | null;
   text: TextFields | null;
   editableLens: boolean;
+  captionBatchCount?: number;
+  batchIdentity?: string;
+  onApplyCaption?: (value: string) => void | Promise<void>;
   onText: (field: keyof TextFields, value: string) => void;
+  onLens?: (value: string) => void | Promise<void>;
   onMeta: (fields: Partial<ImageEntry>) => void;
   onCaptureTime: () => void;
   onLocationSaved: (location: NonNullable<ImageEntry["location"]> | null) => void;
   open: boolean;
   onToggle: (alt: boolean) => void;
 }) {
+  const [batchSaving, setBatchSaving] = useState(false);
+  const applyBatch = (operation: ((value: string) => void | Promise<void>) | undefined, value: string) => {
+    if (!operation || batchSaving) return;
+    setBatchSaving(true);
+    requestAnimationFrame(() => {
+      void Promise.resolve().then(() => operation(value)).finally(() => {
+        setBatchSaving(false);
+      });
+    });
+  };
   if (!image) return null;
   const video = isVideo(image);
   const e = image.exif as FullExif;
@@ -112,11 +126,17 @@ export function MetadataPanel({ image, text, editableLens, onText, onMeta, onLoc
               title={t("dialogs.metadata.adjustCaptureTimeHint")} aria-label={t("dialogs.metadata.adjustCaptureTime")}><Pencil size={13} /></button> : null}
           </span>
           {!video && EDITABLE.map(([field, label]) => (
-            <TextRow key={`${image.imgid}-${field}`} label={label} value={text?.[field] ?? ""}
-                     disabled={!text} onCommit={(v) => onText(field, v)} />
+            <TextRow key={`${image.imgid}-${field}${field === "description" ? batchIdentity : ""}`} label={label} value={text?.[field] ?? ""}
+                     disabled={!text || batchSaving} applyLabel={field === "description" && captionBatchCount > 1
+                       ? batchSaving ? t("dialogs.metadata.applying") : t("dialogs.metadata.applyToSelected", { n: formatNumber(captionBatchCount) }) : undefined}
+                     onApply={field === "description" ? (value) => applyBatch(onApplyCaption, value) : undefined}
+                     onCommit={(v) => onText(field, v)} />
           ))}
-          {editableLens && <TextRow key={`${image.imgid}-lens-override`} label={lensLabel}
-            value={lensValue} disabled={!text} trim onCommit={(v) => onText("lens_override", v)} />}
+          {editableLens && <TextRow key={`${image.imgid}-lens-override${batchIdentity}`} label={lensLabel}
+            value={lensValue} disabled={!text || batchSaving} trim
+            applyLabel={captionBatchCount > 1 ? batchSaving ? t("dialogs.metadata.applying")
+              : t("dialogs.metadata.applyToSelected", { n: formatNumber(captionBatchCount) }) : undefined}
+            onApply={(value) => applyBatch(onLens, value)} onCommit={(v) => (onLens ?? ((value) => onText("lens_override", value)))(v)} />}
           <span className="k">{t("dialogs.metadata.rating")}</span>
           <span className="v stars-edit">
             {[1, 2, 3, 4, 5].map((n) => (
@@ -150,25 +170,36 @@ const Row = ({ k, v }: { k: string; v: string }) => (
 
 // committed on Enter or when focus leaves, as Lightroom does; Escape
 // restores the stored value
-function TextRow({ label, value, disabled, trim, onCommit }: {
-  label: string; value: string; disabled: boolean; trim?: boolean; onCommit: (v: string) => void;
+function TextRow({ label, value, disabled, trim, applyLabel, onApply, onCommit }: {
+  label: string; value: string; disabled: boolean; trim?: boolean;
+  applyLabel?: string; onApply?: (value: string) => void; onCommit: (v: string) => void;
 }) {
   const [draft, setDraft] = useState(value);
   const canceled = useRef(false);
   useEffect(() => setDraft(value), [value]);
   const commit = () => {
     if (canceled.current) { canceled.current = false; return; }
+    if (applyLabel && onApply) return;
     const next = trim ? draft.trim() : draft;
     if (next !== value) onCommit(next);
     setDraft(next || value);
   };
+  const apply = () => {
+    if (canceled.current) { canceled.current = false; return; }
+    const next = trim ? draft.trim() : draft;
+    onApply?.(next);
+    setDraft(next);
+  };
   return (
     <>
       <span className="k">{label}</span>
-      <input className="v field" aria-label={label} value={draft} disabled={disabled}
+      <div className="v meta-text-control"><input className="field" aria-label={label} value={draft} disabled={disabled}
              onChange={(e) => setDraft(e.target.value)} onBlur={commit}
              onKeyDown={(e) => {
-               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                 if (applyLabel && onApply) apply();
+                 else (e.target as HTMLInputElement).blur();
+               }
                if (e.key === "Escape") {
                  canceled.current = true;
                  setDraft(value);
@@ -176,6 +207,9 @@ function TextRow({ label, value, disabled, trim, onCommit }: {
                  e.stopPropagation();
                }
              }} />
+      {applyLabel && onApply && <button className="btn small" disabled={disabled}
+        onClick={apply}>{applyLabel}</button>}
+      </div>
     </>
   );
 }

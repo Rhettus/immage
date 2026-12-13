@@ -4851,6 +4851,33 @@ export default function App() {
       setStatus(t("app.status.error", { error: e }));
     }
   };
+  // Apply a text field to the Library selection captured by the panel render.
+  // Each command owns its own sidecar write; successes update the visible list
+  // together, while failures leave those photos' cached values untouched.
+  const setMetadataForSelection = async (targets: ImageEntry[], field: keyof TextFields, value: string) => {
+    const snapshot = targets.filter(localPhoto);
+    if (!snapshot.length) return;
+    const saved = Promise.allSettled(snapshot.map((photo) =>
+      Promise.resolve().then(() => commands.metaSet(photo.imgid, { [field]: value }))));
+    pendingSearchMetadata.current.add(saved);
+    const results = await saved;
+    pendingSearchMetadata.current.delete(saved);
+    const succeeded = new Set(results.flatMap((result, index) => result.status === "fulfilled" ? [snapshot[index].imgid] : []));
+    if (succeeded.size) {
+      const patches = new Map<number, Partial<ImageEntry>>();
+      for (const photo of snapshot) if (succeeded.has(photo.imgid)) {
+        const metadata = entryOf(photo.imgid)?.metadata ?? photo.metadata;
+        patches.set(photo.imgid, { metadata: { ...metadata, [field]: value } });
+      }
+      patchImages(patches);
+      if (inspectedIdRef.current !== undefined && succeeded.has(inspectedIdRef.current))
+        setMetaText((current) => current ? { ...current, [field]: value } : current);
+    }
+    const failed = snapshot.length - succeeded.size;
+    if (failed) setStatus(t("app.status.metadataBatchPartial", {
+      n: failed, failed: formatNumber(failed), total: formatNumber(snapshot.length),
+    }));
+  };
 
   // Hide confirmed deletions immediately while the Trash job runs. The
   // open photo moves on to the next one first, so the engine is not left
@@ -9390,6 +9417,11 @@ export default function App() {
   const gridEntry = grid ? gridActivePhoto(shown, selection, pickAnchor.current) : null;
   const inspectedEntry = gridEntry ?? currentEntry;
   inspectedRef.current = inspectedEntry;
+  // The batch Apply action captures the photos shown as selected in this render.
+  const metadataSelection = grid && inspectedEntry && selection.has(inspectedEntry.imgid)
+    ? shown.filter((photo) => selection.has(photo.imgid))
+    : selection.size <= 1 && inspectedEntry ? [inspectedEntry] : [];
+  const metadataBatchTargets = metadataSelection.every(localPhoto) ? metadataSelection : [];
   const videoSelected = !!gridEntry && isVideo(gridEntry);
   leaveGridRef.current = () => {
     const target = photoToOpenOnLeaveGrid(gridRef.current, shownRef.current, selectionRef.current, pickAnchor.current, (i) => isOpen(i));
@@ -9507,6 +9539,7 @@ export default function App() {
         text = r.image.metadata;
         datetime ??= r.image.exif?.datetime;
       }
+      if (!text) return;
       const year = /^\d{4}/.exec(datetime ?? "")?.[0] ?? String(new Date().getFullYear());
       const fields: Partial<TextFields> = {};
       for (const k of ["rights", "creator"] as const)
@@ -9877,7 +9910,12 @@ export default function App() {
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />
         <MetadataPanel image={inspectedEntry} text={metaText}
-                       editableLens={!!inspectedEntry && localPhoto(inspectedEntry) && selection.size <= 1}
+                       editableLens={metadataBatchTargets.length > 0}
+                       captionBatchCount={metadataBatchTargets.length > 1 ? metadataBatchTargets.length : 0}
+                       batchIdentity={metadataBatchTargets.map((photo) => photo.imgid).join(",")}
+                       onApplyCaption={(value) => setMetadataForSelection(metadataBatchTargets, "description", value)}
+                       onLens={metadataBatchTargets.length > 1
+                         ? (value) => setMetadataForSelection(metadataBatchTargets, "lens_override", value) : undefined}
                        onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
                        onCaptureTime={() => { if (inspectedEntry && localPhoto(inspectedEntry)) {
                          const sel = selectionRef.current;

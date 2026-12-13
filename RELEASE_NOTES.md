@@ -94,6 +94,8 @@ Improvements
   start only when you choose them, and photo analysis stays on your device.
   Auto Cull reports checks skipped because a model is missing.
   Thanks to @ssarangi (#129).
+- **Batch metadata:** In the Library grid, apply a caption or lens name to all
+  selected local photos. Thanks to @cjoliprsf (#132).
 - **Lens names in JPEGs:** JPEG exports include the detected lens name when
   the photo has no lens model. Edit **Lens** in the Metadata card to name a
   manual lens or correct the name written to the JPEG. Thanks to

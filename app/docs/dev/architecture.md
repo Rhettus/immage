@@ -1303,6 +1303,14 @@ engine `library_capture_times`, which checks expected times before writing sidec
 [LocationEditor.tsx](../../src/LocationEditor.tsx) saves GPS through `meta_set`;
 [map_tiles.rs](../../src-tauri/src/map_tiles.rs) supplies the optional map tiles from a seven-day disk cache, with one shared HTTP client, a lock per tile (so a tile asked for twice is fetched once) and at most two downloads at a time.
 
+In the Library grid, MetadataPanel captures the selected local photos when it
+renders the Caption and Lens batch actions. Enter and **Apply to selected** use
+that same target snapshot; blur alone does not submit a batch. App sends one
+`meta_set` per photo, waits with `Promise.allSettled`, and patches only
+successful results in one image-list update. Failures report the number of
+photos not updated. Single-photo edits continue through the existing text
+commit path.
+
 Rust `positive_export` (`kind` "negative" or "film") exports a converted
 negative or a film simulation as a losslessly compressed 16-bit float DNG or
 32-bit float TIFF, `<name>-positive` or `<name>-film`, with the engine's

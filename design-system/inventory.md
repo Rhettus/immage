@@ -8,7 +8,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 |---|---|---|---|---|
 | Button (.btn, primary, danger, small) | Atom | used everywhere; e.g. ResetPhotosDialog.tsx | 1066-1077, 1350, 1655, 2511 | Seen |
 | Icon button (.tool, rail tool) | Atom | App.tsx, Toolbar.tsx, icons.tsx | 805-844, 1238-1240 | Seen |
-| Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx (including Lens), Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
+| Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx (including Lens and its selected-photo apply action), Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
 | Number field / value edit | Atom | NumberField.tsx, Controls.tsx:162 | 1941-1944 | Inferred |
 | Select (native, styled) and SelectMenu | Atom/Molecule | SelectMenu.tsx, LensPicker.tsx | 2942, 2965-2983 | Seen |
 | Slider + labeled row | Atom/Molecule | Controls.tsx (SliderWidget), PanelView.tsx | 445-531 | Seen |
