@@ -1,4 +1,16 @@
-# Immage
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/docs/images/immage-logo-dark.webp">
+    <img src="app/docs/images/immage-logo-light.webp" alt="Immage" width="480">
+  </picture>
+</h1>
+
+<p align="center">
+  <a href="https://github.com/Rhettus/immage/releases"><img alt="Immage alpha release" src="https://img.shields.io/github/v/release/Rhettus/immage?include_prereleases&amp;label=Immage%20alpha&amp;color=7c3aed"></a>
+  <a href="https://github.com/Rhettus/immage/releases"><img alt="Platforms: macOS, Windows and Linux" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-2563eb"></a>
+  <a href="https://github.com/Rhettus/immage/actions/workflows/build.yml?query=branch%3Amain+event%3Apush"><img alt="Build status on main" src="https://github.com/Rhettus/immage/actions/workflows/build.yml/badge.svg?branch=main&amp;event=push"></a>
+</p>
 
 Immage is a raw photo editor with familiar panels, sliders and shortcuts,
 powered by [darktable](https://www.darktable.org/). It is for photographers
