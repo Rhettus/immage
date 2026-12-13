@@ -509,3 +509,41 @@ test("PureRAW opens the chooser on native refusal and chooses the safe action wi
   assert.equal(allBlocked.defaultMode, null);
   assert.ok(allBlocked.modes.every(mode => mode.reason));
 });
+
+test("hidden actions are absent from the chooser and never run as saved defaults", () => {
+  const photoCraft = planPhotoCraftEdit(tiff, "PhotoCraft", "copy", false, { hiddenModes: ["copy"] });
+  assert.deepEqual(photoCraft.spec.modes.map(mode => mode.value), ["copy-with-adjustments", "original"]);
+  const renderedOnly = planPhotoCraftEdit({ ...raw, kind: "RASTER" }, "PhotoCraft", "copy-with-adjustments", false, {
+    hiddenModes: ["copy-with-adjustments"],
+  });
+  assert.deepEqual(renderedOnly.spec.modes, []);
+  assert.equal(renderedOnly.spec.defaultMode, null);
+
+  const helicon = planHeliconEdit(stack, { hiddenModes: ["raw", "auto-dng"], defaultAction: "auto-dng" });
+  assert.deepEqual(helicon.spec.modes.map(mode => mode.value), ["tiff"]);
+  const macro = planHeliconEdit(stack, { hiddenModes: ["raw"] }, false, undefined, { macro: true });
+  assert.deepEqual(macro.spec.modes.map(mode => mode.value), ["tiff"]);
+
+  const processed = planPureRawEdit([pureRaw], { hiddenModes: ["original"], outputDir: "" }, false);
+  assert.deepEqual(processed.spec.modes.map(mode => mode.value), ["rawcopy"]);
+  assert.equal(processed.spec.defaultMode, "rawcopy");
+});
+
+test("the offered modes disclosure protects the last mode and filters the default segments", async () => {
+  const card = await renderPreset({ id: "macro", kind: "macro-studio", name: "Macro Studio",
+    app: "/Applications/Macro Studio.app", look: "natural", defaultAction: "ask", hiddenModes: ["raw"], onReturn: {} });
+  assert.match(card, /Customized<\/span>.*Reset to preset<\/button>/u);
+  assert.match(card, /<details class="pref-reveal"><summary>Choose what the chooser offers/u);
+  assert.match(card, /disabled="" title="At least one option stays on" aria-label="Offer 16-bit TIFFs" checked/u);
+  assert.deepEqual(segments(card, "Default action for Macro Studio"), [
+    ["Ask every time", true], ["16-bit TIFFs", false],
+  ]);
+});
+
+test("the chooser restores a saved visibility choice when a capability returns", () => {
+  const prefs = { defaultAction: "ask", hiddenModes: ["original"], outputDir: "" };
+  const withoutCopy = planPureRawEdit([pureRaw], { ...prefs, rawCopy: false }, false);
+  assert.deepEqual(withoutCopy.spec.modes.map(mode => mode.value), ["original"]);
+  const withCopy = planPureRawEdit([pureRaw], { ...prefs, rawCopy: true }, false);
+  assert.deepEqual(withCopy.spec.modes.map(mode => mode.value), ["rawcopy"]);
+});

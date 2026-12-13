@@ -10,6 +10,13 @@ export const photoCraftModes = [
   { value: "original", label: "dialogs.editIn.original", description: "dialogs.editIn.original.desc" },
 ] as const;
 
+export function offeredModes<Mode>(modes: readonly Mode[], hidden: PluginConfig["hiddenModes"],
+  value: (mode: Mode) => string,
+): Mode[] {
+  const offered = modes.filter(mode => !hidden?.includes(value(mode)));
+  return offered.length ? offered : modes.slice(0, 1);
+}
+
 type ChooserMode<Mode> = { value: Mode; label: string; description: string; reason?: string; hideReason?: boolean; tag?: string };
 type ChooserBanner = { text: string; title?: string; emphasis?: string; kind?: "refusal" | "info" | "block" };
 type ChooserChip = { label: string; warning?: boolean };
@@ -49,8 +56,8 @@ export type ChoicePhoto = { kind: "RAW" | "TIFF" | "RASTER"; photo: PhotoCraftPr
 export type PhotoCraftRefusal = "shared" | "folder-read-only";
 
 export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defaultAction: string | null | undefined,
-  optionHeld: boolean, { volumes = [], refusal, psbEstimate }: {
-    volumes?: (string | undefined)[]; refusal?: PhotoCraftRefusal; psbEstimate?: number | "tiff-rejected" | null;
+  optionHeld: boolean, { volumes = [], refusal, psbEstimate, hiddenModes }: {
+    hiddenModes?: PluginConfig["hiddenModes"]; volumes?: (string | undefined)[]; refusal?: PhotoCraftRefusal; psbEstimate?: number | "tiff-rejected" | null;
   } = {},
 ): { launch: PhotoCraftEdit } | { spec: ChooserSpec } {
   const banners: ChooserBanner[] = [];
@@ -139,8 +146,10 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
         reason: t("dialogs.editIn.multiReason") },
     );
   }
+  const offered = offeredModes(photoCraftModes, hiddenModes, mode => mode.value);
   const rendered = modes[0];
-  const psb = psbEstimate != null && !rendered.reason;
+  modes = modes.filter(mode => offered.some(({ value }) => value === mode.value));
+  const psb = modes.includes(rendered) && psbEstimate != null && !rendered.reason;
   if (psb) {
     const layered = selection.kind === "RAW" || multi;
     const rename = { count: total, file, newname: first.psbName };
@@ -164,9 +173,9 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
       : selection.kind === "TIFF" && selection.photo.otherVersions ? "dialogs.editIn.sharingChanged"
       : "dialogs.editIn.sharedAfterConfirm", { file }),
   });
-  if (selection.kind === "RASTER" && !psb && !rendered.reason && !optionHeld) return { launch: rendered.value };
+  if (selection.kind === "RASTER" && modes.includes(rendered) && !psb && !rendered.reason && !optionHeld) return { launch: rendered.value };
   const copyOnly = selection.kind === "RASTER" && defaultAction !== "copy-with-adjustments";
-  const saved = refusal || copyOnly ? undefined : photoCraftModes.find(({ value }) => value === defaultAction);
+  const saved = refusal || copyOnly ? undefined : offered.find(({ value }) => value === defaultAction);
   const available = modes.find(({ value }) => value === saved?.value);
   const runnable = available && !available.reason ? available : undefined;
   if (runnable && !multi && !optionHeld && !runnable.tag) return { launch: runnable.value };
@@ -185,6 +194,9 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
       text: t(shared ? "dialogs.editIn.defaultShared" : "dialogs.editIn.defaultReason", { reason }),
     });
   }
+  if (!modes.length && !folderReadOnly) {
+    banners.push({ kind: "block", text: t("dialogs.editIn.tiffOnly") });
+  }
   const [before, after = ""] = multi ? [t("dialogs.editIn.multiLead", { count: total })]
     : t("dialogs.editIn.lead", { file: "\u0000" }).split("\u0000");
   return { spec: {
@@ -200,7 +212,7 @@ export const heliconStrategy = "stacker";
 export const heliconModes = ["raw", "tiff", "auto-dng"] as const;
 type HeliconFrame = { file: string; path: string; raw: boolean; writable: boolean; copy?: boolean; volume?: string; volumeReadOnly?: boolean };
 
-export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig, "defaultAction" | "autoDng" | "tiffWhere">,
+export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig, "defaultAction" | "autoDng" | "tiffWhere" | "hiddenModes">,
   optionHeld = false, confirmed?: HeliconMode,
   { macro = false, refusal }: { macro?: boolean; refusal?: string } = {}): { launch: HeliconMode } | { spec: ChooserSpec<HeliconMode> } {
   const [first] = photos;
@@ -226,7 +238,8 @@ export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig
     n: blocked.length, count: formatNumber(blocked.length), total: count, files: blocked.map(photo => photo.file).join(", "),
   }) : undefined;
   const modePrefix = macro ? "macro" : "helicon";
-  const modes = heliconModes.filter(value => value !== "auto-dng" || (!macro && (prefs.autoDng !== false || requested === value))).map(value => ({
+  const capable = heliconModes.filter(value => value !== "auto-dng" || (!macro && (prefs.autoDng !== false || requested === value)));
+  const modes = offeredModes(capable, prefs.hiddenModes, value => value).map(value => ({
     value, label: t(value === "raw" && macro ? "plugins.macro.raw" : `plugins.helicon.mode.${value}`),
     description: t(`dialogs.editIn.${modePrefix}.${value}`, {
       file: file.replace(/\.[^.]+$/, "") + (macro ? "-stacked.dng" : "-Helicon.dng"),
@@ -299,7 +312,7 @@ export const offeredPureRawModes = (rawCopy: PluginConfig["rawCopy"]) =>
 
 type PureRawFrame = { file: string; volume?: string; copyName?: string | null; sourceWritable: boolean; resultsWritable: boolean; volumeReadOnly: boolean };
 
-export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig, "defaultAction" | "outputDir" | "rawCopy">,
+export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig, "defaultAction" | "outputDir" | "rawCopy" | "hiddenModes">,
   optionHeld: boolean, refused?: PureRawMode,
 ): { launch: PureRawMode } | { spec: ChooserSpec<PureRawMode> } {
   const [first] = photos;
@@ -319,7 +332,7 @@ export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig
   };
   const resultsReason = resultsBlocked.length && (custom || resultsBlocked.some(photo => photo.sourceWritable))
     ? t("dialogs.editIn.pureraw.resultsDenied") : reasonFor(resultsBlocked);
-  const modes = offeredPureRawModes(prefs.rawCopy).map(({ value, label }) => ({
+  const modes = offeredModes(offeredPureRawModes(prefs.rawCopy), prefs.hiddenModes, mode => mode.value).map(({ value, label }) => ({
     value, label: t(label),
     description: t(value === "rawcopy" ? "dialogs.editIn.pureraw.copyDesc"
       : custom ? "dialogs.editIn.pureraw.customDesc" : "dialogs.editIn.pureraw.originalDesc", args),

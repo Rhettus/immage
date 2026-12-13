@@ -7,6 +7,9 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Edit In presets:** Hide chooser options for PhotoCraft, Helicon Focus,
+  Macro Studio, and DxO PureRAW. A hidden option is removed from Default
+  action. Use Reset to preset to restore the original settings.
 - **PhotoCraft Edit In:** Choose how to open one RAW or TIFF, or save a default
   action in Preferences › Plugins. Hold Option to open the chooser. If the
   default is unavailable, the chooser explains why.

@@ -36,6 +36,18 @@ when you change them.
 ![Preferences, Plugins tab with DxO PureRAW set up](images/edit-in-prefs.png)
 <!-- screenshot: Preferences > Plugins with one DxO PureRAW card, application found -->
 
+## Customize a preset
+
+In **Preferences › Plugins**, open **Choose what the chooser offers** on
+the PhotoCraft, Helicon Focus, Macro Studio, or DxO PureRAW card. Turn off
+the modes you want to hide. At least one mode stays on. If you hide the
+default, Immage switches to **Ask every time**.
+
+**Customized** appears in the card heading when its settings differ from
+the preset. Click **Reset to preset** to restore the preset’s settings and
+offered modes while keeping the selected application. Changes apply
+immediately and carry over when you quit and reopen Immage.
+
 ## Sending photos
 
 Select one or more RAW photos, right-click, and choose **Edit In › DxO PureRAW…**.

@@ -2640,7 +2640,26 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 :is([data-pref-card="macro-studio"], [data-pref-card="dxo-pureraw"]) .stacker-segments button { padding-inline: 9px; }
 .stacker-segments button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .stacker-fallback { color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; text-align: end; }
-.pureraw-notice { margin: 2px 0 8px; padding: 6px 10px; border-inline-start: 3px solid #f5b041;
+.plugin-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 2px; }
+.pref-card .plugin-card-head h4 { margin: 0; }
+.plugin-pill { padding: 0 8px; border-radius: 999px; background: var(--inset); color: var(--text-2);
+               font-size: var(--fs-micro); line-height: 18px; white-space: nowrap; }
+.plugin-pill.preset { color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+.plugin-pill.strategy { background: var(--card); box-shadow: inset 0 0 0 1px var(--hover); }
+.plugin-reset { padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--text); font: inherit;
+                font-size: var(--fs-micro); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.pref-card > .pref-reveal { border-top: 1px solid var(--hover); }
+.pref-reveal > summary { display: flex; align-items: center; justify-content: space-between; padding: 12px 0;
+                         color: var(--text); font-size: var(--fs-body); font-weight: 600; list-style: none; cursor: pointer; }
+.pref-reveal > summary::-webkit-details-marker { display: none; }
+.plugin-reset:focus-visible, .pref-reveal > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pref-reveal-chevron { flex: none; width: 18px; height: 18px; color: var(--text); transform: rotate(180deg); }
+.pref-reveal[open] > summary .pref-reveal-chevron { transform: none; }
+.plugin-modes { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 10px; }
+.plugin-modes label { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                      font-size: var(--fs-small); color: var(--text); }
+.plugin-modes .pref-hint { display: block; line-height: 16px; }
+.plugin-mode-notice { margin: 2px 0 8px; padding: 6px 10px; border-inline-start: 3px solid #f5b041;
                   border-radius: 6px; background: var(--inset); color: var(--text); font-size: var(--fs-small); line-height: 1.6; }
 .pref-inline .field { flex: 1; min-width: 0; }
 /* a keyword list as a setting, the Keywording card's chips and box */

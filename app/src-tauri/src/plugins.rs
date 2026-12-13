@@ -276,6 +276,8 @@ pub struct PluginConfig {
     pub tiff_where: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw_copy: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_modes: Vec<String>,
 }
 
 fn normalize_pureraw_default(plugin: &mut PluginConfig) -> bool {
@@ -2080,6 +2082,7 @@ mod tests {
         preset.on_return = HashMap::from([("lens".into(), false), ("noise".into(), true), ("sharpen".into(), true)]);
         preset.default_action = Some("rawcopy".into());
         preset.raw_copy = Some(false);
+        preset.hidden_modes = vec!["rawcopy".into()];
         let saved = plugins.config_save(vec![preset.clone()]).unwrap();
         preset.default_action = Some("ask".into());
         assert_eq!(saved, vec![preset.clone()]);

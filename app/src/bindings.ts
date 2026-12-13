@@ -1745,6 +1745,7 @@ export type PluginConfig = {
 	autoDng?: boolean | null,
 	tiffWhere?: string | null,
 	rawCopy?: boolean | null,
+	hiddenModes?: string[],
 };
 
 export type PluginJob = {

@@ -5250,7 +5250,7 @@ export default function App() {
       const volumes = folders.map(folder => mounts[unique.indexOf(folder)]?.name || undefined);
       const selection: ChoicePhoto = kind === "MULTI" ? { kind, photos } : { kind, photo: photos[0] };
       context = { selection, focusId: focusId ?? target.imgid, volumes, psbEstimate };
-      const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, context);
+      const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, { ...context, hiddenModes: action.cfg.hiddenModes });
       setStatus(current => current === preparing ? "" : current);
       if ("spec" in plan) {
         setPhotoCraftChoice({ action, spec: plan.spec, targets, ...context });
@@ -5453,7 +5453,7 @@ export default function App() {
               }
               const saved = photoCraftChoice ? undefined : cfg.defaultAction;
               const next = { ...context, selection, psbEstimate };
-              const plan = planPhotoCraftEdit(selection, cfg.name, saved, false, { ...next, refusal });
+              const plan = planPhotoCraftEdit(selection, cfg.name, saved, false, { ...next, refusal, hiddenModes: cfg.hiddenModes });
               if ("spec" in plan) setPhotoCraftChoice({ ...next, action, targets, spec: plan.spec });
               return;
             }

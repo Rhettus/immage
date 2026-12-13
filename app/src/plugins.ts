@@ -103,8 +103,8 @@ export const kindOf = (id: string) => KINDS.find((k) => k.id === id);
 
 // the generated type marks every field optional, as plugins.rs reads a
 // missing one as empty. Macro Studio uses defaultAction instead of send.
-export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction" | "autoDng" | "tiffWhere" | "rawCopy">> &
-  Pick<StoredPlugin, "autoDng" | "tiffWhere" | "rawCopy"> & {
+export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction" | "autoDng" | "tiffWhere" | "rawCopy" | "hiddenModes">> &
+  Pick<StoredPlugin, "autoDng" | "tiffWhere" | "rawCopy" | "hiddenModes"> & {
   send?: "original" | "tiff";
   strategy?: StoredPlugin["strategy"];
   defaultAction?: StoredPlugin["defaultAction"];
@@ -147,7 +147,7 @@ export function newPlugin(kind: PluginKind, app: string): PluginConfig {
   return {
     id: `${kind.id}:${Date.now().toString(36)}`, kind: kind.id, name: kind.label, app,
     send: kind.handoff === "macrostudio" ? undefined : kind.sendDefault, outputDir: "",
-    ...(kind.handoff === "macrostudio" && { defaultAction: "raw" }),
+    ...(kind.handoff === "macrostudio" && { defaultAction: "raw", look: "natural" }),
     ...(kind.handoff === "photocraft" && { strategy: photoCraftStrategy }),
     ...(kind.handoff === "helicon" && { strategy: heliconStrategy, defaultAction: "ask" }),
     onReturn: Object.fromEntries(kind.onReturn.map((o) => [o.id, o.default])),
