@@ -44,12 +44,12 @@ def tool(label, glyph, attrs=''):
 
     return f'<button type="button" class="tool" aria-label="{label}" {attrs}>{mark}</button>'
 
-def segments(labels, selected=0, attrs=''):
+def segments(labels, selected=0, attrs='', variant='small'):
     buttons = ''.join(
         f'<button type="button" class="{"active" if i == selected else ""}" aria-pressed="{str(i == selected).lower()}">{label}</button>'
         for i, label in enumerate(labels)
     )
-    return f'<div class="segmented small" role="group" data-single {attrs}>{buttons}</div>'
+    return f'<div class="segmented {variant}" role="group" data-single {attrs}>{buttons}</div>'
 
 def accordion(id, title, body, opened=False, actions=''):
     return (
@@ -266,8 +266,6 @@ PREF_COPY = {
     'prefs.row.expcomp.hint': "added to a raw's exposure on a module of its own: Exposure still starts at 0 and adds to it, and Auto allows for it; JPEGs get none",
     'prefs.row.autotone.summary': 'Apply Auto to new RAW photos.',
     'prefs.row.autotone.hint': "Basic's Auto once a raw has rendered: Exposure, AgX's range, Contrast, Highlights, Shadows, Whites and Blacks",
-    'plugins.none': 'none',
-    'plugins.notfound': '{name} was not found on this computer',
     'immich.lead': 'Immage checks new photos against your Immich library while importing, can export to its albums, and searches it from the Library panel.',
     'morfphoto.lead': 'Use Immage Accelerator to browse, filter, and search a mapped network share.',
     'plugins.lead': 'Send photos to external editors with right-click › Edit In. Returned files appear beside their photo, ready to edit.',
@@ -328,7 +326,6 @@ PREF_COPY = {
     'morfphoto.testFailed': 'Could not read the Immage Accelerator library. Check the URL, key and server configuration.',
     'morfphoto.testPassed': 'Connected to the Immage Accelerator library.',
     'plugins.add': 'Add Plugin',
-    'plugins.bracket': 'Choose a focus bracket; saved stacks return as DNG.',
     'plugins.empty': 'No plugins yet.',
     'plugins.kind.dxo-pureraw.note': 'set PureRAW to save DNG files. Immage waits while PureRAW works, and opens each DNG as it is saved',
     'plugins.kind.dxo-pureraw.return.lens.hint': 'PureRAW has corrected the lens already',
@@ -338,7 +335,6 @@ PREF_COPY = {
     'plugins.kind.dxo-pureraw.return.sharpen.hint': 'if PureRAW’s lens sharpness was on',
     'plugins.kind.dxo-pureraw.return.sharpen.label': 'Turn off sharpening',
     'plugins.kind.helicon-focus.note': 'Choose RAWs, 16-bit TIFFs, or Auto DNG each time you use Edit In.',
-    'plugins.kind.macro-studio.note': 'select a focus bracket. Each stack opens in Macro Studio to check and retouch, and comes back here when it is saved there, as a DNG for the most latitude',
     'plugins.kind.photocraft.note': 'Each selected photo opens as an editable layer in a TIFF or PSB beside the first photo.',
     'plugins.look.default': 'Default',
     'plugins.look.enhanced': 'Enhanced',
@@ -349,17 +345,22 @@ PREF_COPY = {
     'plugins.remove': 'Remove',
     'plugins.row.app': 'Application',
     'plugins.row.look': 'Look',
-    'plugins.row.look.hint': "Macro Studio's finish on the stack; Enhanced sharpens and adds clarity",
-    'plugins.row.look.summary': 'Macro Studio finish; Enhanced adds sharpness and clarity.',
+    'plugins.row.look.hint': 'Macro Studio’s finish on the stack',
     'plugins.row.name': 'Name',
     'plugins.row.name.hint': 'as the Edit In menu shows it',
     'plugins.row.results': 'Results folder',
     'plugins.row.results.summary': 'Override the usual location for returned files.',
     'plugins.row.defaultAction': 'Default action',
     'plugins.defaultAction.ask': 'Ask every time',
-    'plugins.macro.raw': 'Raws',
+    'plugins.helicon.mode.raw': 'RAWs',
     'plugins.helicon.mode.tiff': '16-bit TIFFs',
-    'plugins.macro.defaultHint': 'Hold ⌥ Option when choosing Macro Studio to open the chooser.',
+    'plugins.row.strategy': 'Processing strategy',
+    'plugins.strategy.stacker': 'Focus Stacker',
+    'plugins.macro.strategyHint': 'Set by the Macro Studio preset.',
+    'plugins.stacker.defaultRun': 'Edit In › {name} runs {mode} immediately. Hold ⌥ Option to choose instead.',
+    'plugins.macro.defaultMigration': 'Default action replaces the old Send setting. Raws was the Send default, so Edit In › Macro Studio still runs immediately.',
+    'plugins.stacker.fallbackLabel': 'If the default can’t run',
+    'plugins.stacker.fallback': 'The chooser opens and says why. Immage never switches to another option on its own.',
     'plugins.usual': 'the usual place',
     'prefs.choose': 'Choose…',
     'prefs.link.discord': 'Immage on Discord',
@@ -467,10 +468,9 @@ def plugin_prefs():
         body = ''
         if (kind,label) in kinds[:2]:
             body += pref_row(name,pref_field(name,value=label,attrs='data-plugin-name'),copy_text('plugins.row.name.hint'))
-        missing = kind == 'macro-studio'
-        application = '<span class="pref-value">'+(copy_text('plugins.none') if missing else label)+'</span>'
-        body += pref_row(app,pref_inline(application,pref_button(copy_text('prefs.choose'),'data-pref-choose')),
-                         copy_text('plugins.notfound',name=label) if missing else '')
+        application = f'<span class="pref-value">{label}</span>'
+        app_path = '/Applications/Macro Studio.app' if kind == 'macro-studio' else ''
+        body += pref_row(app,pref_inline(application,pref_button(copy_text('prefs.choose'),'data-pref-choose')),app_path)
         if kind == 'dxo-pureraw':
             results = copy_text('plugins.row.results')
             body += pref_row(results,pref_choose(results, copy_text('plugins.usual')),copy_text('plugins.row.results.summary'),
@@ -484,14 +484,22 @@ def plugin_prefs():
                 hint = PREF_COPY[key+'.hint']
                 body += pref_row(return_label,control,copy_text('plugins.onreturn.summary',hint=hint),copy_text('plugins.onreturn.hint',hint=hint))
         if kind == 'macro-studio':
-            default_action = copy_text('plugins.row.defaultAction')
-            choices = [copy_text(key) for key in ('plugins.defaultAction.ask', 'plugins.macro.raw', 'plugins.helicon.mode.tiff')]
-            body += pref_row(default_action, select(default_action, choices, selected=1), copy_text('plugins.macro.defaultHint'))
-            look = segments([copy_text('plugins.look.'+item) for item in ('natural','enhanced','default')],attrs='aria-label="Look"')
-            body += pref_row(copy_text('plugins.row.look'),look,copy_text('plugins.row.look.summary'),copy_text('plugins.row.look.hint'))
-        if (kind,label) in kinds[:2]:
-            body += pref_row('',pref_button(copy_text('plugins.remove'),'data-plugin-remove','small danger'),
-                             copy_text('plugins.pureraw' if kind=='dxo-pureraw' else 'plugins.bracket'))
+            strategy = f'<span class="pref-value">{copy_text("plugins.strategy.stacker")}</span>'
+            body += pref_row(copy_text('plugins.row.strategy'), strategy, copy_text('plugins.macro.strategyHint'))
+            look_label = copy_text('plugins.row.look')
+            looks = [copy_text('plugins.look.'+item) for item in ('natural', 'enhanced', 'default')]
+            look = segments(looks, attrs=f'aria-label="{look_label}"', variant='stacker-segments')
+            body += pref_row(look_label, look, copy_text('plugins.row.look.hint'))
+            actions = [copy_text(key) for key in ('plugins.defaultAction.ask', 'plugins.helicon.mode.raw', 'plugins.helicon.mode.tiff')]
+            action = segments(actions, selected=1, attrs=f'aria-label="Default action for {label}"', variant='stacker-segments')
+            hint = copy_text('plugins.stacker.defaultRun', name=label, mode=actions[1]) + ' ' + copy_text('plugins.macro.defaultMigration')
+            body += pref_row(copy_text('plugins.row.defaultAction'), action, hint)
+            fallback = f'<span class="stacker-fallback">{copy_text("plugins.stacker.fallback")}</span>'
+            body += pref_row(copy_text('plugins.stacker.fallbackLabel'), fallback)
+            body += pref_row('', pref_button(copy_text('plugins.remove'), 'data-plugin-remove', 'small danger'))
+        if kind == 'dxo-pureraw':
+            body += pref_row('', pref_button(copy_text('plugins.remove'), 'data-plugin-remove', 'small danger'),
+                             copy_text('plugins.pureraw'))
         cards.append(f'<div data-plugin-card="{kind}" hidden>'+pref_card(label,body)+'</div>')
     menu = ''.join(f'<button role="menuitem" data-plugin-add="{kind}">{label}</button>' for kind,label in kinds[:2])
     return ('<div data-plugins>'+pref_card('Edit In',integrated)+''.join(cards)
@@ -1498,7 +1506,7 @@ P='''<section id="patterns"><h2 class="ds-h2" id="patterns-title">Patterns</h2><
 <tr><td>Loading</td><td>Spinner in the viewer corner; pulsing thumbnail placeholder; progress bars; status "PhotoCraft: rendering".</td><td>Visibility of system status</td></tr>
 <tr><td>Errors</td><td>Status line "area: message" and saying nothing changed ("Nothing was exported.").</td><td>Help users recover</td></tr>
 <tr><td>Keyboard shortcuts</td><td>Single keys (X reject, K keywords, R crop), ⌘ combos; listed in Keyboard Shortcuts dialog grouped by area.</td><td>Flexibility and efficiency</td></tr>
-<tr><td>Edit In handoff</td><td>Right-click › Edit In › PhotoCraft. A single RAW offers the layers action. A single TIFF offers adjusted copy, byte copy, and original. Preferences › Plugins has the Raster Editor preset and Default action. Several photos offer one layered document. The chooser opens if the default is unavailable, Option is held, or the render would produce a .psb. The Helicon Focus card adds a Focus Stacker preset with a saved default, background Auto DNG, and the TIFF staging destination. The chooser opens when Option is held or the default is unavailable. Beside-source TIFF staging checks every source folder. Macro Studio offers Raws and 16-bit TIFFs. The chooser stays open if the launch is refused. A read-only destination shows a recovery banner and a read-only volume chip. <a href="prototypes/edit-in-dialog.html">Chooser prototype</a> and <a href="prototypes/edit-in-settings.html">settings prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
+<tr><td>Edit In handoff</td><td>Right-click › Edit In › PhotoCraft. A single RAW offers the layers action. A single TIFF offers adjusted copy, byte copy, and original. Preferences › Plugins has the Raster Editor preset and Default action. Several photos offer one layered document. The chooser opens if the default is unavailable, Option is held, or the render would produce a .psb. The Helicon Focus card adds a Focus Stacker preset with a saved default, background Auto DNG, and the TIFF staging destination. The chooser opens when Option is held or the default is unavailable. Beside-source TIFF staging checks every source folder. Macro Studio uses the Focus Stacker preset card with Name, Application, Look, and a single-row Default action for Ask every time, RAWs, and 16-bit TIFFs. Immage always writes these TIFFs beside the source photos. The chooser stays open if the launch is refused. A read-only destination shows a recovery banner and a read-only volume chip. <a href="prototypes/edit-in-dialog.html">Chooser prototype</a> and <a href="prototypes/edit-in-settings.html">settings prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
 <tr><td>Theming</td><td>18 tokens per theme, 8 built-ins plus imported JSON. Use the theme picker above to try them.</td><td>Consistency</td></tr></table></div></section>'''
 CL = [
     ('Theme the filmstrip and toolbar',

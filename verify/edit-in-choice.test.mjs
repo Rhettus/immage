@@ -2,6 +2,7 @@
 import "./load-app-ts.mjs";
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { createRequire, registerHooks } from "node:module";
 const { photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit } = await import("../app/src/editInChoice.ts");
 const { photoCraftErrorText, summarizePhotoCraft } = await import("../app/src/photoCraftStatus.ts");
 
@@ -362,4 +363,58 @@ test("Macro Studio distinguishes folder permissions from a read-only volume", ()
   const volume = macro(archive).spec;
   assert.deepEqual(volume.chips.at(-1), { label: "read-only: Studio ×2", warning: true });
   assert.equal(volume.banners[0].title, "Nothing can run on this read-only volume.");
+});
+
+
+test("Macro Studio's preset card exposes its supported controls and reflects saved choices", async () => {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "./immich" && context.parentURL?.endsWith("/library.ts")) {
+        return { url: "data:text/javascript,export const fetchImmichThumb = () => {};", shortCircuit: true };
+      }
+      return next(specifier, context);
+    },
+  });
+  const { PluginPrefs } = await import("../app/src/PluginPrefs.tsx").finally(() => hooks.deregister());
+  const require = createRequire(new URL("../app/package.json", import.meta.url));
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const render = (preferences) => {
+    const plugin = { id: "macro", kind: "macro-studio", name: "Macro Studio", app: "/Applications/Macro Studio.app",
+      onReturn: {}, ...preferences };
+    const html = renderToStaticMarkup(createElement(PluginPrefs, { plugins: [plugin], onPlugins: () => {} }));
+    return html.match(/<section[^>]+data-pref-card="macro-studio">.*?<\/section>/u)?.[0] ?? "";
+  };
+  const segments = (card, label) => {
+    const group = [...card.matchAll(/role="group" aria-label="([^"]+)">(.*?)<\/div>/gu)].find(([, name]) => name === label);
+    assert.ok(group, label);
+    return [...group[2].matchAll(/aria-pressed="(true|false)">([^<]+)<\/button>/gu)]
+      .map(([, pressed, text]) => [text, pressed === "true"]);
+  };
+  const legacy = render({});
+  assert.deepEqual([...legacy.matchAll(/data-pref-label="([^"]*)"/gu)].map(([, label]) => label), [
+    "Name", "Application", "Processing strategy", "Look", "Default action", "If the default can’t run", "",
+  ]);
+  assert.match(legacy, /Macro Studio\.app.*Choose…/u);
+  assert.match(legacy, /Set by the Macro Studio preset\..*Focus Stacker/u);
+  assert.match(legacy, /Edit In › Macro Studio runs RAWs immediately\. Hold ⌥ Option to choose instead\./u);
+  assert.match(legacy, /The chooser opens and says why\. Immage never switches to another option on its own\./u);
+  assert.deepEqual(segments(legacy, "Look"), [["Natural", false], ["Enhanced", false], ["Default", true]]);
+  assert.deepEqual(segments(legacy, "Default action for Macro Studio"), [
+    ["Ask every time", false], ["RAWs", true], ["16-bit TIFFs", false],
+  ]);
+  const edited = render({ name: "Studio Stacking", app: "/Applications/Macro Studio Copy.app", look: "enhanced", defaultAction: "tiff" });
+  assert.match(edited, /<h4>Studio Stacking<\/h4>.*value="Studio Stacking"/u);
+  assert.match(edited, /Macro Studio Copy\.app.*Macro Studio Copy<\/span>/u);
+  assert.deepEqual(segments(edited, "Look"), [["Natural", false], ["Enhanced", true], ["Default", false]]);
+  assert.deepEqual(segments(edited, "Default action for Studio Stacking"), [
+    ["Ask every time", false], ["RAWs", false], ["16-bit TIFFs", true],
+  ]);
+  assert.match(edited, /Edit In › Studio Stacking runs 16-bit TIFFs immediately/u);
+  const ask = render({ defaultAction: "ask", look: "natural" });
+  assert.deepEqual(segments(ask, "Default action for Macro Studio"), [
+    ["Ask every time", true], ["RAWs", false], ["16-bit TIFFs", false],
+  ]);
+  assert.match(ask, /Edit In › Macro Studio opens the chooser\./u);
+  assert.deepEqual(segments(ask, "Look"), [["Natural", true], ["Enhanced", false], ["Default", false]]);
 });

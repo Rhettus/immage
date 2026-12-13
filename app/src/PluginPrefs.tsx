@@ -11,6 +11,36 @@ import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy } fr
 import { appName, choosePluginApp, findApps, KINDS, kindOf, newPlugin, setPluginApp, storePlugins,
          type PluginConfig, type PluginKind } from "./plugins";
 
+const macroActions = [
+  ["ask", "plugins.defaultAction.ask"],
+  ["raw", "plugins.helicon.mode.raw"],
+  ["tiff", "plugins.helicon.mode.tiff"],
+] as const;
+const macroLooks = [
+  ["natural", "plugins.look.natural"],
+  ["enhanced", "plugins.look.enhanced"],
+  ["", "plugins.look.default"],
+] as const;
+const tiffDestinations = [
+  ["beside", "plugins.helicon.beside"],
+  ["temp", "plugins.helicon.temp"],
+] as const;
+
+function StackerSegments<Value extends string>({ label, options, value, onChange }: {
+  label: string;
+  options: readonly (readonly [Value, string])[];
+  value: Value;
+  onChange: (value: Value) => void;
+}) {
+  return (
+    <div className="segmented stacker-segments" role="group" aria-label={label}>
+      {options.map(([choice, key]) =>
+        <button key={choice} type="button" className={choice === value ? "active" : undefined}
+          aria-pressed={choice === value} onClick={() => onChange(choice)}>{t(key)}</button>)}
+    </div>
+  );
+}
+
 export function PluginPrefs({ plugins, onPlugins }: {
   plugins: PluginConfig[];
   onPlugins: (list: PluginConfig[]) => void;
@@ -87,41 +117,44 @@ export function PluginPrefs({ plugins, onPlugins }: {
       {plugins.filter((p) => p.kind !== photoCraftKind.id).map((p) => {
         const kind = kindOf(p.kind)!;
         const kindLabel = t(`plugins.kind.${kind.id}`);
-        const integrated = kind.handoff === "helicon";
+        const helicon = kind.handoff === "helicon";
+        const macro = kind.handoff === "macrostudio";
+        const stacker = helicon || macro;
+        const name = p.name.trim() ? p.name : kindLabel;
         const saved = heliconModes.find(mode => mode === p.defaultAction);
+        const macroAction = macroActions.find(([value]) => value === (p.defaultAction ?? "raw")) ?? macroActions[0];
         return (
-          <PrefCard key={p.id} title={kindLabel} card={integrated ? kind.id : undefined}>
-            {!integrated && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
-              <input className="field" value={p.name} spellCheck={false}
+          <PrefCard key={p.id} title={macro ? name : kindLabel} card={stacker ? kind.id : undefined}>
+            {!helicon && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
+              <input className="field" type="text" value={p.name} spellCheck={false}
+                     aria-label={macro ? t("plugins.macro.nameLabel", { name }) : t("plugins.row.name")}
                      onChange={(e) => update(p.id, { name: e.target.value })}
                      onBlur={() => { if (!p.name.trim()) update(p.id, { name: kind.label }); }} />
             </PrefRow>}
             <PrefRow id="Application" label={t("plugins.row.app")} hint={p.app ? p.app : t("plugins.notfound", { name: kindLabel })}>
               <div className="pref-inline">
                 <span className="pref-value">{p.app ? appName(p.app) : t("plugins.none")}</span>
-                <button className="btn small" onClick={() => void chooseApp(p.id)}>{t("prefs.choose")}</button>
+                <button className="btn small" type="button" onClick={() => void chooseApp(p.id)}>{t("prefs.choose")}</button>
               </div>
             </PrefRow>
-            {integrated && <>
-              <PrefRow label={t("plugins.row.strategy")} hint={t("plugins.helicon.strategyHint")}>
+            {stacker && (
+              <PrefRow label={t("plugins.row.strategy")} hint={t(macro ? "plugins.macro.strategyHint" : "plugins.helicon.strategyHint")}>
                 <span className="pref-value">{t("plugins.strategy.stacker")}</span>
               </PrefRow>
+            )}
+            {helicon && <>
               <PrefRow label={t("plugins.helicon.autoDng")} hint={t("plugins.helicon.autoDngHint")}>
                 <PrefSwitch checked={p.autoDng !== false} aria-label={t("plugins.helicon.autoDng")}
                   onChange={autoDng => update(p.id, { strategy: heliconStrategy, autoDng })} />
               </PrefRow>
               <PrefRow label={t("plugins.helicon.tiffWhere")} hint={t(p.tiffWhere === "beside"
                 ? "plugins.helicon.besideHint" : "plugins.helicon.tempHint")}>
-                <div className="segmented helicon-destination" role="group" aria-label={t("plugins.helicon.tiffWhere")}>
-                  {(["beside", "temp"] as const).map(tiffWhere =>
-                    <button key={tiffWhere} type="button" className={(p.tiffWhere ?? "temp") === tiffWhere ? "active" : undefined}
-                      aria-pressed={(p.tiffWhere ?? "temp") === tiffWhere}
-                      onClick={() => update(p.id, { strategy: heliconStrategy, tiffWhere })}>{t(`plugins.helicon.${tiffWhere}`)}</button>)}
-                </div>
+                <StackerSegments label={t("plugins.helicon.tiffWhere")} options={tiffDestinations}
+                  value={p.tiffWhere ?? "temp"} onChange={tiffWhere => update(p.id, { strategy: heliconStrategy, tiffWhere })} />
               </PrefRow>
               <PrefRow label={t("plugins.row.defaultAction")} hint={saved
-                ? t("plugins.helicon.defaultRun", { mode: t(`plugins.helicon.mode.${saved}`) }) : t("plugins.helicon.defaultAsk")}>
-                <select aria-label={t("plugins.helicon.defaultLabel")}
+                ? t("plugins.stacker.defaultRun", { name: kindLabel, mode: t(`plugins.helicon.mode.${saved}`) }) : t("plugins.stacker.defaultAsk", { name: kindLabel })}>
+                <select aria-label={t("plugins.stacker.defaultLabel", { name: kindLabel })}
                   value={saved ?? "ask"} onChange={e => update(p.id, {
                     strategy: heliconStrategy, defaultAction: e.target.value,
                   })}>
@@ -130,28 +163,25 @@ export function PluginPrefs({ plugins, onPlugins }: {
                     .map(value => <option key={value} value={value}>{t(`plugins.helicon.mode.${value}`)}</option>)}
                 </select>
               </PrefRow>
-              <PrefRow label={t("plugins.helicon.fallbackLabel")}>
-                <span className="helicon-fallback">{t("plugins.helicon.fallback")}</span>
+            </>}
+            {macro && <>
+              <PrefRow id="Look" label={t("plugins.row.look")} hint={t("plugins.row.look.hint")}>
+                <StackerSegments label={t("plugins.row.look")} options={macroLooks} value={p.look ?? ""}
+                  onChange={look => update(p.id, { look })} />
+              </PrefRow>
+              <PrefRow label={t("plugins.row.defaultAction")} hint={[
+                macroAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
+                  : t("plugins.stacker.defaultRun", { name, mode: t(macroAction[1]) }),
+                p.name === kind.label && p.look === "natural" && macroAction[0] === "raw"
+                  ? t("plugins.macro.defaultMigration") : "",
+              ].filter(Boolean).join(" ")}>
+                <StackerSegments label={t("plugins.stacker.defaultLabel", { name })} options={macroActions}
+                  value={macroAction[0]} onChange={defaultAction => update(p.id, { defaultAction })} />
               </PrefRow>
             </>}
-            {kind.handoff === "macrostudio" && (
-              <PrefRow label={t("plugins.row.defaultAction")} hint={t("plugins.macro.defaultHint")}>
-                <select aria-label={t("plugins.row.defaultAction")} value={p.defaultAction ?? "raw"}
-                  onChange={e => update(p.id, { defaultAction: e.target.value })}>
-                  <option value="ask">{t("plugins.defaultAction.ask")}</option>
-                  <option value="raw">{t("plugins.macro.raw")}</option>
-                  <option value="tiff">{t("plugins.helicon.mode.tiff")}</option>
-                </select>
-              </PrefRow>
-            )}
-            {kind.handoff === "macrostudio" && (
-              <PrefRow id="Look" label={t("plugins.row.look")} summary={t("plugins.row.look.summary")}
-                       hint={t("plugins.row.look.hint")}>
-                <div className="segmented small">
-                  {([[t("plugins.look.natural"), "natural"], [t("plugins.look.enhanced"), "enhanced"], [t("plugins.look.default"), ""]] as const).map(([label, v]) => (
-                    <button key={v} className={(p.look ?? "") === v ? "active" : ""} onClick={() => update(p.id, { look: v })}>{label}</button>
-                  ))}
-                </div>
+            {stacker && (
+              <PrefRow label={t("plugins.stacker.fallbackLabel")}>
+                <span className="stacker-fallback">{t("plugins.stacker.fallback")}</span>
               </PrefRow>
             )}
             {kind.handoff === "files" && <PrefRow id="Results folder" label={t("plugins.row.results")} summary={t("plugins.row.results.summary")}
@@ -171,9 +201,9 @@ export function PluginPrefs({ plugins, onPlugins }: {
                             onChange={(on) => update(p.id, { onReturn: { ...p.onReturn, [o.id]: on } })} />
               </PrefRow>
             ))}
-            <PrefRow label="" summary={integrated ? undefined : t(kind.handoff === "files" ? "plugins.pureraw" : "plugins.bracket")}
-              hint={integrated ? undefined : t(`plugins.kind.${kind.id}.note`)}>
-              <button className="btn small danger" onClick={() => onPlugins(plugins.filter((q) => q.id !== p.id))}>
+            <PrefRow label="" summary={stacker ? undefined : t("plugins.pureraw")}
+              hint={stacker ? undefined : t(`plugins.kind.${kind.id}.note`)}>
+              <button className="btn small danger" type="button" onClick={() => onPlugins(plugins.filter((q) => q.id !== p.id))}>
                 {t("plugins.remove")}</button>
             </PrefRow>
           </PrefCard>

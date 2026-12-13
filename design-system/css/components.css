@@ -235,6 +235,12 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .pref-hint .good { color: #7fd18b; }
 .pref-control { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .pref-control > .field, .pref-control > .select { width: 100%; }
+[data-plugin-card="macro-studio"] .pref-label { flex: 0 1 200px; min-inline-size: 0; overflow-wrap: anywhere; }
+.pref-control:has(.stacker-segments) { min-inline-size: max-content; }
+.stacker-segments { display: inline-flex; white-space: nowrap; }
+.stacker-segments button { flex: auto; padding: 3px 9px; font: inherit; font-size: var(--fs-small); }
+.stacker-segments button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.stacker-fallback { color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; text-align: end; }
 
 /* Menu and menu items (S:2099-2123; SelectMenu S:2965-2972) */
 .context-menu { position: absolute; z-index: 60; min-width: 180px; padding: 4px; background: var(--panel); border: 1px solid var(--border, #333); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }

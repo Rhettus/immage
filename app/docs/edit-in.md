@@ -86,21 +86,22 @@ for you to check and retouch, and comes back when you save it there.
 ### Setting it up
 
 1. In **Preferences › Plugins**, click **Add Plugin ▾** and choose
-   **Macro Studio**. Immage looks for it in your Applications folder; if
-   it isn't found, click **Choose…** beside **Application**.
-2. Set **Default action**. Choose **Raws** to send eligible RAW frames
-   directly, **16-bit TIFFs** to send rendered frames, or **Ask every
-   time** to use the chooser. Existing Send settings carry over.
-3. **Look**: Macro Studio's finish on the stack. **Natural** leaves it
-   as stacked, **Enhanced** sharpens it and adds clarity, and
-   **Default** is what Macro Studio's own preferences say.
+   **Macro Studio**. Use **Application** to check which copy Immage found.
+   Click **Choose…** to select another copy or locate the app yourself.
+2. Use **Name** to change the entry in **Edit In**. The preset uses the
+   **Focus Stacker** processing strategy.
+3. Set **Look** to **Natural** to leave the stack as it is, **Enhanced** to
+   sharpen it and add clarity, or **Default** to use Macro Studio's own setting.
+4. Set **Default action** to **RAWs**, **16-bit TIFFs**, or **Ask every time**.
+   Existing Send settings carry over. Immage always writes the rendered
+   16-bit TIFFs beside their source photos.
 
 ### Stacking
 
 Select at least two frames from different source files. Right-click and
 choose **Edit In › Macro Studio…**. Hold **⌥ Option** to open the
 chooser when you have a saved default. If the default cannot run, Immage
-opens the chooser and explains why.
+opens the chooser and explains why. You can then select an available action.
 
 - **Raws** sends the original files without Immage edits and requires
   write access to the first frame's folder.
