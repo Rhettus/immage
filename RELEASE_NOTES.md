@@ -113,6 +113,8 @@ Performance
 
 Bug fixes
 
+- **Custom RAW preprocessors:** Leave **Results folder** empty to pick up DNGs
+  saved beside the RAW or in its DxO subfolder. Thanks to @mtomcal (#135).
 - Auto Cull updates the time remaining based on recent progress and hides
   the estimate until it has enough progress to calculate one.
 - Returning to the Library grid after editing restores your scroll position.

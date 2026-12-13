@@ -1017,6 +1017,9 @@ darktable is, and it has AI features when darktable is configured with
    photos in the same folder for each chooser preflight. The listing is
    discarded at the end of the request.
    2. Rust polls the output folder and emits `plugin-returned` for each finished file, saved in `plugin-returns.json`.
+   With no explicit results folder, a custom RAW preprocessor watches each
+   source directory and its DxO subfolder. Preflight accepts either writable
+   destination. An explicit results folder limits matching to that directory.
    The chooser is covered by [edit-in-choice.test.mjs](../../../verify/edit-in-choice.test.mjs) and the [GUI case](../../../verify/gui/specs/edit-in-choice.mjs).
    3. Opening a returned file applies the plugin's return values, for example lens corrections off after PureRAW.
 9. **Immich browse.**

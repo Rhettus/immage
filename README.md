@@ -82,6 +82,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   Send a focus bracket with the [Helicon Focus chooser or a saved default](app/docs/edit-in.md#stack-a-focus-bracket-in-helicon-focus).
   TIFF and DNG results stay beside their original in the default local folder order.
   Immage picks up saved TIFF changes and new photos from the handoff.
+  With **Results folder** empty, custom RAW preprocessors can return DNGs
+  beside the RAW or in its **DxO** subfolder.
   Choose how to open a RAW, TIFF, or selection in PhotoCraft. Immage asks before
   sending a large render as a .psb, even when you have a default action.
   Edit a TIFF in place when Immage can confirm it is writable and unshared.

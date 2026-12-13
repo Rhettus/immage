@@ -323,10 +323,15 @@ kbd { padding: 0 4px; border-radius: 4px; background: var(--inset); color: var(-
     }
     if (m === "rawOriginal" || m === "rawCopy") {
       var out = o.results ? o.results : null;
-      S.desc = m === "rawOriginal" ? nm + " reads " + (n === 1 ? f0.name : "the " + n + " RAWs") + " and saves a DNG " + (out ? "in " + out : "in a DxO folder beside each") + ". The RAW is never changed."
+      S.desc = m === "rawOriginal" ? nm + " reads " + (n === 1 ? f0.name : "the " + n + " RAWs") + " and saves a DNG " + (out ? "in " + out : p.preset ? "in a DxO folder beside each" : "beside each RAW or in its DxO subfolder") + ". The RAW is never changed."
         : "Duplicates each RAW beside the original as -1.ARW, then sends the copy. The returned DNG is named after the copy.";
       S.rules = m === "rawOriginal" ? ["raw", "results"] : ["raw", "allDirs"];
-      S.writes = fs.map(function (f) { return (out || f.dir + "DxO/") + f.stem + (m === "rawCopy" ? "-1" : "") + "-DxO.dng"; }).join("\n        ");
+      S.writes = fs.map(function (f) {
+        var result = f.stem + (m === "rawCopy" ? "-1" : "") + "-DxO.dng";
+        if (out) return out + result;
+        var dxo = f.dir + "DxO/" + result;
+        return p.preset ? dxo : f.dir + result + " or " + dxo;
+      }).join("\n        ");
     }
     if (m === "raws") { S.desc = "Sends the RAW files as they are. The stack comes back as " + f0.stem + "-stacked.dng beside the first frame, without your Immage edits."; S.rules = ["raw", "firstDir"]; S.writes = f0.dir + f0.stem + "-stacked.dng"; }
     if (m === "tiffs") { var beside = o.tiffWhere === "beside"; S.desc = "Renders each frame with its Immage edits as a 16-bit TIFF" + (beside ? " beside each photo" : " in a temporary folder") + ", then stacks them. The composite is saved beside the first frame."; S.rules = beside ? ["allDirs"] : ["firstDir"]; S.writes = (beside ? fs.map(function (f) { return f.dir + f.stem + "-Edit.tif"; }).join("\n        ") + "\n        " : "") + f0.dir + f0.stem + "-stacked.tif"; }
@@ -397,7 +402,7 @@ kbd { padding: 0 4px; border-radius: 4px; background: var(--inset); color: var(-
     }
     if (p.strategy === "raw") {
       h += row("Offer Process a RAW Copy", "duplicates the RAW first, so the returned DNG has its own name", sw(pid, "rawCopy", o.rawCopy, "Offer Process a RAW Copy"));
-      h += row("Results folder", o.results ? "Results go to this folder." : "Empty: a DxO folder beside each photo, so that folder must be writable.", '<div class="pref-inline"><input class="field" type="text" placeholder="Usual place" value="' + esc(o.results) + '" data-p="' + pid + '" data-text="results" aria-label="Results folder"><button class="btn small" type="button" data-results="' + pid + '">Choose…</button></div>');
+      h += row("Results folder", o.results ? "Results go to this folder." : "When empty, Immage looks for results beside each RAW and in its DxO subfolder.", '<div class="pref-inline"><input class="field" type="text" placeholder="Usual place" value="' + esc(o.results) + '" data-p="' + pid + '" data-text="results" aria-label="Results folder"><button class="btn small" type="button" data-results="' + pid + '">Choose…</button></div>');
       if (p.preset === "pureraw") {
         h += row("Turn off lens corrections", "PureRAW has corrected the lens already", sw(pid, "lens", o.lens, "Turn off lens corrections"));
         h += row("Turn off noise reduction", "PureRAW has removed the noise already", sw(pid, "noise", o.noise, "Turn off noise reduction"));

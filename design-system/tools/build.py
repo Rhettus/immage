@@ -347,6 +347,7 @@ PREF_COPY = {
     'plugins.row.name': 'Name',
     'plugins.row.name.hint': 'as the Edit In menu shows it',
     'plugins.row.results': 'Results folder',
+    'plugins.pureraw.resultsEmpty': 'When empty, Immage looks for results beside each RAW and in its DxO subfolder.',
     'plugins.row.defaultAction': 'Default action',
     'plugins.defaultAction.ask': 'Ask every time',
     'plugins.helicon.mode.raw': 'RAWs',
@@ -474,7 +475,7 @@ def plugin_prefs():
             body += pref_row(raw_copy, switch(raw_copy).replace('class="switch"', 'class="switch" checked'),
                              'duplicates the RAW first, so the returned DNG has its own name')
             body += pref_row(results, pref_choose(results, 'Usual place'),
-                             'Empty: a DxO folder beside each photo, so that folder must be writable.')
+                             copy_text('plugins.pureraw.resultsEmpty'))
             for setting in ('lens','noise','sharpen'):
                 key = f'plugins.kind.dxo-pureraw.return.{setting}'
                 return_label = copy_text(key+'.label')

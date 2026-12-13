@@ -517,7 +517,7 @@ test("PureRAW's preset card reflects the default, results folder, and adjustment
     ["Ask every time", false], ["Process Original RAW", true], ["Process a RAW Copy", false],
   ]);
   assert.match(defaults, /Set by the DxO PureRAW preset\..*RAW Preprocessor/u);
-  assert.match(defaults, /Empty: a DxO folder beside each photo/u);
+  assert.match(defaults, /Immage looks for results beside each RAW and in its DxO subfolder/u);
   assert.match(defaults, /Hold ⌥ Option to choose instead\. Default is Process Original RAW/u);
   assert.match(defaults, /aria-label="Offer Process a RAW Copy" checked/u);
   const edited = await render({ name: "RAW Processing", outputDir: "/Results", rawCopy: false,
@@ -571,7 +571,7 @@ test("a custom RAW preprocessor asks with its own name and offers only enabled m
   assert.equal(spec.defaultMode, "original");
   assert.deepEqual(spec.modes.map(mode => mode.label), ["Process Original RAW"]);
   assert.equal(spec.modes[0].description,
-    "My Preprocessor reads DSC04812.ARW and saves a DNG in a DxO folder beside each. The RAW is never changed.");
+    "My Preprocessor reads DSC04812.ARW and saves a DNG beside each RAW or in its DxO subfolder. The RAW is never changed.");
 
   const copy = { ...prefs, rawCopy: true, defaultAction: "rawcopy" };
   assert.deepEqual(planPureRawEdit([pureRaw], copy, false), { launch: "rawcopy" });
