@@ -6,8 +6,8 @@ import { t } from "./i18n";
 
 export function EditInChoiceDialog<Mode extends string>({ spec, busy, onEdit, onClose }: {
   spec: ChooserSpec<Mode>;
-  busy: boolean;
-  onEdit: (choice: Mode) => void;
+  busy?: boolean;
+  onEdit?: (choice: Mode) => void;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState(spec.defaultMode);
@@ -23,9 +23,10 @@ export function EditInChoiceDialog<Mode extends string>({ spec, busy, onEdit, on
   useLayoutEffect(() => {
     setSelected(spec.defaultMode);
     const initial = spec.defaultMode && radioGroup.current?.querySelector<HTMLElement>(`[data-value="${spec.defaultMode}"]`);
-    (initial || cancelButton.current)?.focus();
+    if (onEdit) (initial || cancelButton.current)?.focus();
   }, [spec]);
   useLayoutEffect(() => {
+    if (!onEdit) return;
     const keepFocus = (e: FocusEvent) => {
       if (e.target instanceof Node && dialog.current && !dialog.current.contains(e.target)) {
         const radio = radioGroup.current?.querySelector<HTMLElement>('[aria-checked="true"]');
@@ -43,10 +44,10 @@ export function EditInChoiceDialog<Mode extends string>({ spec, busy, onEdit, on
     } else if (e.code === "Escape") {
       e.preventDefault();
       onClose();
-    } else if ((e.code === "Enter" || e.code === "NumpadEnter") && !(e.target as HTMLElement).closest(".btn")) {
+    } else if (onEdit && (e.code === "Enter" || e.code === "NumpadEnter") && !(e.target as HTMLElement).closest(".btn")) {
       e.preventDefault();
       if (!e.repeat && checked) onEdit(checked);
-    } else if (e.code === "Tab") {
+    } else if (onEdit && e.code === "Tab") {
       const stops = [tabStop(), cancelButton.current, editButton.current]
         .filter(stop => stop && !(stop instanceof HTMLButtonElement && stop.disabled));
       const at = stops.findIndex(stop => stop === document.activeElement);
@@ -57,10 +58,10 @@ export function EditInChoiceDialog<Mode extends string>({ spec, busy, onEdit, on
   };
 
   return (
-    <div className="modal-backdrop edit-in-backdrop" onMouseDown={e => {
+    <div className={onEdit ? "modal-backdrop edit-in-backdrop" : "plugin-chooser-preview"} onMouseDown={e => {
       if (!busy && e.target === e.currentTarget) onClose();
     }} onKeyDown={handleKeys}>
-      <div ref={dialog} className="modal edit-in-dialog" role="dialog" aria-modal="true" aria-busy={busy || undefined}
+      <div ref={dialog} className="modal edit-in-dialog" role={onEdit ? "dialog" : "region"} aria-modal={onEdit ? true : undefined} aria-busy={busy || undefined}
         aria-labelledby="edit-in-title" aria-describedby="edit-in-lead edit-in-banners">
         <div className="modal-head"><h2 id="edit-in-title">{title}</h2></div>
         <div className="modal-body">
@@ -117,8 +118,8 @@ export function EditInChoiceDialog<Mode extends string>({ spec, busy, onEdit, on
         <div className="modal-foot">
           <button type="button" className="btn" ref={cancelButton} aria-disabled={busy || undefined}
             onClick={() => { if (!busy) onClose(); }}>{t("dialogs.common.cancel")}</button>
-          <button type="button" className="btn primary" ref={editButton} disabled={!checked} aria-disabled={busy || undefined}
-            onClick={() => { if (!busy && checked) onEdit(checked); }}>{verb}</button>
+          {onEdit && <button type="button" className="btn primary" ref={editButton} disabled={!checked} aria-disabled={busy || undefined}
+            onClick={() => { if (!busy && checked) onEdit(checked); }}>{verb}</button>}
         </div>
       </div>
     </div>

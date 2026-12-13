@@ -116,6 +116,18 @@ export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strate
   defaultAction?: StoredPlugin["defaultAction"];
   look?: "" | "natural" | "enhanced";  // Macro Studio's Look; "" for its own default
 };
+export const customStrategies = ["raw", "stacker"] as const;
+export type CustomStrategy = typeof customStrategies[number];
+export const customStrategy = (cfg: PluginConfig): CustomStrategy => cfg.strategy === "stacker" ? "stacker" : "raw";
+export const pluginHandoff = (cfg: PluginConfig | undefined) =>
+  cfg?.kind === "custom" && customStrategy(cfg) === "stacker" ? "helicon" : cfg && kindOf(cfg.kind)?.handoff;
+
+export const resetCustomStrategy = (cfg: PluginConfig, strategy: CustomStrategy): PluginConfig => ({
+  id: cfg.id, kind: cfg.kind, name: cfg.name, app: cfg.app, outputDir: "", onReturn: {},
+  strategy, defaultAction: "ask",
+  ...(strategy === "raw" ? { rawCopy: false } : { autoDng: false, tiffWhere: "beside" }),
+});
+
 const whole = (list: StoredPlugin[]) => (list as PluginConfig[]).filter(p => kindOf(p.kind));
 
 const LEGACY_KEY = "immage.plugins";
@@ -128,12 +140,12 @@ function legacyPlugins(): PluginConfig[] | null {
 // the first start after plugins moved to Rust hands over what localStorage
 // held; Rust takes it only when it has no plugins.json yet, and it is
 // dropped here once that is answered
-export async function loadPlugins(): Promise<PluginConfig[]> {
+export async function loadPlugins(fallback: PluginConfig[] = []): Promise<PluginConfig[]> {
   try {
     const list = whole(await commands.pluginConfig(legacyPlugins()));
     try { settings.remove(LEGACY_KEY); } catch { /* not kept */ }
     return list;
-  } catch { return []; }
+  } catch { return fallback; }
 }
 let pluginWrites: Promise<PluginConfig[] | null> = Promise.resolve(null);
 export const storePlugins = (list: PluginConfig[]) =>
@@ -146,25 +158,27 @@ export const choosePluginApp = (id: string) =>
 
 export function newPlugin(kind: PluginKind, app: string): PluginConfig {
   const custom = kind.id === "custom";
-  return {
+  const cfg: PluginConfig = {
     id: `${kind.id}:${custom ? crypto.randomUUID() : Date.now().toString(36)}`,
     kind: kind.id, name: custom ? appName(app) : kind.label, app,
     send: kind.handoff === "macrostudio" ? undefined : kind.sendDefault, outputDir: "",
-    ...(custom && { strategy: "raw", rawCopy: false, defaultAction: "ask" }),
     ...(kind.handoff === "macrostudio" && { defaultAction: "raw", look: "natural" }),
     ...(kind.handoff === "photocraft" && { strategy: photoCraftStrategy }),
     ...(kind.handoff === "helicon" && { strategy: heliconStrategy, defaultAction: "ask" }),
     onReturn: Object.fromEntries(kind.onReturn.map((o) => [o.id, o.default])),
   };
+  return custom ? resetCustomStrategy(cfg, "raw") : cfg;
 }
 
 export const appName = (path: string) => path.split(/[\\/]/).pop()?.replace(/\.(app|exe|appimage)$/i, "") ?? path;
+
+export const isZereneStacker = (path: string) => /^(zerene[ -]?stacker|zerenstk)$/i.test(appName(path).replace(/\.bsh$/i, ""));
 
 export type PluginCandidate = { kind?: PluginKind; path: string };
 
 export function candidateName({ kind, path }: PluginCandidate) {
   const name = appName(path);
-  if (!kind) return name;
+  if (!kind) return isZereneStacker(path) ? "Zerene Stacker" : name;
   const parent = path.split(/[\\/]/).at(-2);
   if (IS_WINDOWS && parent?.toLowerCase().startsWith(kind.label.toLowerCase())) return parent;
   return ["heliconfocus", "macrostudio", "photocraft"].includes(name.toLowerCase()) ? kind.label : name;
@@ -189,6 +203,9 @@ export function unfit({ cfg }: EditInAction, targets: ImageEntry[]): string | nu
   if (!cfg.app) return "choose its application in Preferences";
   const local = targets.filter((t) => !t.remote || t.remote.localPath);
   if (local.length < targets.length) return "only photos on this computer";
+  if (cfg.kind === "custom" && customStrategy(cfg) === "stacker") {
+    return targets.length < 2 ? t("plugins.macro.minimum") : null;
+  }
   if (kind.accepts === "raw" && targets.some((t) => fileKind(t.filename) !== "RAW")) return t("plugins.pureraw.rawOnly");
   if (!targets.length) return "no photo";
   if (kind.handoff !== "helicon" && targets.length < kind.minPhotos) {

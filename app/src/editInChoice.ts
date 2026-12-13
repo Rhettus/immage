@@ -214,7 +214,7 @@ type HeliconFrame = { file: string; path: string; raw: boolean; writable: boolea
 
 export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig, "defaultAction" | "autoDng" | "tiffWhere" | "hiddenModes">,
   optionHeld = false, confirmed?: HeliconMode,
-  { macro = false, refusal }: { macro?: boolean; refusal?: string } = {}): { launch: HeliconMode } | { spec: ChooserSpec<HeliconMode> } {
+  { macro = false, refusal, stacker }: { macro?: boolean; refusal?: string; stacker?: { name: string; renderedOnly: boolean } } = {}): { launch: HeliconMode } | { spec: ChooserSpec<HeliconMode> } {
   const [first] = photos;
   const { file, writable: folderWritable } = first;
   const requested = confirmed ?? prefs.defaultAction ?? (macro ? "raw" : undefined);
@@ -238,18 +238,22 @@ export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig
     n: blocked.length, count: formatNumber(blocked.length), total: count, files: blocked.map(photo => photo.file).join(", "),
   }) : undefined;
   const modePrefix = macro ? "macro" : "helicon";
-  const capable = heliconModes.filter(value => value !== "auto-dng" || (!macro && (prefs.autoDng !== false || requested === value)));
+  const autoDng = stacker ? prefs.autoDng === true : prefs.autoDng !== false;
+  const capable = stacker?.renderedOnly ? ["tiff"] as const
+    : heliconModes.filter(value => value !== "auto-dng" || (!macro && (autoDng || !stacker && requested === value)));
+  const beside = prefs.tiffWhere === "beside";
   const modes = offeredModes(capable, prefs.hiddenModes, value => value).map(value => ({
     value, label: t(value === "raw" && macro ? "plugins.macro.raw" : `plugins.helicon.mode.${value}`),
-    description: t(`dialogs.editIn.${modePrefix}.${value}`, {
-      file: file.replace(/\.[^.]+$/, "") + (macro ? "-stacked.dng" : "-Helicon.dng"),
+    description: t(stacker ? `dialogs.editIn.customStacker.${value === "tiff" && beside ? "beside" : value}`
+      : `dialogs.editIn.${modePrefix}.${value}`, {
+      editor: stacker?.name, file: file.replace(/\.[^.]+$/, "") + (macro || stacker ? "-stacked.dng" : "-Helicon.dng"),
     }),
     tag: macro && value === (prefs.defaultAction === "tiff" ? "tiff" : "raw") ? t("dialogs.editIn.macro.tag") : undefined,
     reason: n < 2 ? t("dialogs.editIn.helicon.min")
       : macro && sameSource ? t("dialogs.editIn.macro.distinct")
-      : value === "auto-dng" && prefs.autoDng === false ? t("dialogs.editIn.helicon.autoDngOff")
+      : value === "auto-dng" && !autoDng ? t("dialogs.editIn.helicon.autoDngOff")
       : value === "tiff" ? (macro ? tiffReason : folderReason ?? tiffReason) : rawReason ?? folderReason,
-    hideReason: value === "auto-dng" && prefs.autoDng !== false && n >= 2 && !rawReason && !folderWritable,
+    hideReason: value === "auto-dng" && autoDng && n >= 2 && !rawReason && !folderWritable,
   }));
   const saved = modes.find(mode => mode.value === requested);
   if (!refusal && saved && !saved.reason && (!optionHeld || confirmed)) return { launch: saved.value };
@@ -259,8 +263,11 @@ export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig
     : saved && !saved.reason ? saved.value : eligible[0]?.value ?? null;
   const banners: ChooserBanner[] = [];
   const defaultLabel = macro && saved?.value === "raw" ? t("plugins.helicon.mode.raw") : saved?.label;
-  if (refusal && !saved?.reason) {
+  if (refusal && (stacker || !saved?.reason)) {
     banners.push({ kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"), text: refusal });
+  } else if (stacker?.renderedOnly && (requested === "raw" || requested === "auto-dng")) {
+    banners.push({ title: t("dialogs.editIn.defaultUnavailable", { mode: t(`plugins.helicon.mode.${requested}`) }),
+      text: t("dialogs.editIn.defaultReason", { reason: t("plugins.custom.rawOff") }) });
   } else if (saved?.reason) {
     const reason = !macro && saved.reason === tiffReason ? tiffReason : saved.reason.replace(/^[^:]+:\s*(.)/u, (_, first: string) => first.toLocaleUpperCase());
     banners.push(confirmed ? { kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
@@ -298,8 +305,8 @@ export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig
     chips.push({ ...(warning ? { warning: true } : {}), label: warning || (!macro && !folderWritable && volume === first.volume)
       ? t("dialogs.editIn.readOnlyVolume", { volume: label }) : label });
   }
-  return { spec: { title: t(`dialogs.editIn.${modePrefix}.title`), verb: t("dialogs.editIn.helicon.go"),
-    lead: { before: t(`dialogs.editIn.${modePrefix}.lead`, { n, count }), file: "", after: "" }, chips, banners, modes, defaultMode } };
+  return { spec: { title: t(stacker ? "dialogs.editIn.customStacker.title" : `dialogs.editIn.${modePrefix}.title`, { editor: stacker?.name }), verb: t("dialogs.editIn.helicon.go"),
+    lead: { before: t(stacker ? "dialogs.editIn.customStacker.lead" : `dialogs.editIn.${modePrefix}.lead`, { n, count, editor: stacker?.name }), file: "", after: "" }, chips, banners, modes, defaultMode } };
 }
 
 const pureRawModes = [

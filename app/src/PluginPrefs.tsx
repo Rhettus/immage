@@ -6,10 +6,12 @@
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
+import { EditInChoiceDialog } from "./EditInChoiceDialog";
 import { t } from "./i18n";
 import { IS_MAC } from "./keys";
-import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy, offeredModes, offeredPureRawModes } from "./editInChoice";
-import { appName, candidateName, choosePluginApp, discoverPluginApps, kindOf, newPlugin, pickPluginApp,
+import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy, offeredModes, offeredPureRawModes, planHeliconEdit, planPureRawEdit } from "./editInChoice";
+import { appName, candidateName, choosePluginApp, customStrategies, customStrategy, discoverPluginApps, isZereneStacker, kindOf, newPlugin,
+         pickPluginApp, pluginHandoff, resetCustomStrategy, type CustomStrategy,
          type PluginCandidate, type PluginConfig, type PluginKind } from "./plugins";
 
 const macroActions = [
@@ -46,9 +48,10 @@ type ModeOption = { value: string; label: string };
 
 function capableModes(p: PluginConfig): readonly ModeOption[] {
   if (p.kind === "photocraft") return photoCraftModes;
-  if (p.kind === "custom") return offeredPureRawModes(p.rawCopy === true);
+  if (p.kind === "custom" && customStrategy(p) === "raw") return offeredPureRawModes(p.rawCopy === true);
+  if (p.kind === "custom" && isZereneStacker(p.app)) return [{ value: "tiff", label: "plugins.helicon.mode.tiff" }];
   if (p.kind === "dxo-pureraw") return offeredPureRawModes(p.rawCopy);
-  return heliconModes.filter(value => value !== "auto-dng" || (p.kind === "helicon-focus" && p.autoDng !== false))
+  return heliconModes.filter(value => value !== "auto-dng" || (p.kind === "custom" ? p.autoDng === true : p.kind === "helicon-focus" && p.autoDng !== false))
     .map(value => ({ value, label: `plugins.helicon.mode.${value}` }));
 }
 
@@ -113,7 +116,8 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   const [picking, setPicking] = useState(false);
   const busy = picking || addingPlugin;
   const [apps, setApps] = useState<PluginCandidate[] | null>(null);
-  const [picked, setPicked] = useState<PluginCandidate & { fromDisk?: boolean; strategy?: "raw" }>();
+  const [picked, setPicked] = useState<PluginCandidate & { fromDisk?: boolean; strategy?: CustomStrategy }>();
+  const [previewCard, setPreviewCard] = useState<string>();
   const [addStatus, setAddStatus] = useState("");
   const [target, setTarget] = useState<string>();
   const [notice, setNotice] = useState<{ id: string; text: string }>();
@@ -126,7 +130,16 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   const alreadyAdded = ({ kind, path }: PluginCandidate) =>
     plugins.some(p => p.app === path || p.kind === kind?.id);
   const preview = picked?.kind && newPlugin(picked.kind, picked.path);
-  const canAdd = picked && !alreadyAdded(picked) && (picked.kind || picked.strategy);
+  const suggestion = picked && !picked.kind && isZereneStacker(picked.path) ? "stacker" : undefined;
+  const chosenStrategy = picked?.strategy ?? suggestion ?? "raw";
+  const canAdd = picked && !alreadyAdded(picked);
+  const previewProgram = plugins.find(p => p.id === previewCard);
+  const previewFrames = ["DSC04812.ARW", "DSC04813.ARW", "DSC04814.ARW"].map(file => ({
+    file, path: file, raw: true, writable: true, sourceWritable: true, resultsWritable: true, volumeReadOnly: false,
+  }));
+  const previewPlan = previewProgram && (customStrategy(previewProgram) === "stacker"
+    ? planHeliconEdit(previewFrames, previewProgram, true, undefined, { stacker: { name: previewProgram.name, renderedOnly: isZereneStacker(previewProgram.app) } })
+    : planPureRawEdit(previewFrames.slice(0, 1), previewProgram, true));
   const candidates = picked && !apps?.some(app => app.path === picked.path) ? [...(apps ?? []), picked] : apps;
   const hasSameName = (app: PluginCandidate) =>
     candidates?.some(other => other.path !== app.path && candidateName(other) === candidateName(app));
@@ -232,7 +245,9 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
     setPicked({ ...app, fromDisk: true });
   });
   const add = async ({ kind, path }: PluginCandidate) => {
-    const plugin = newPlugin(kind ?? customKind, path);
+    const fresh = newPlugin(kind ?? customKind, path);
+    const strategy = chosenStrategy;
+    const plugin = kind ? fresh : resetCustomStrategy({ ...fresh, name: candidateName({ path }) }, strategy);
     if (!await onAddPlugin(plugin)) {
       setAddStatus(t("plugins.add.failed"));
       return;
@@ -241,7 +256,7 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
     added.current = plugin.id;
     setTarget(plugin.id);
     setAddStatus(kind ? t("plugins.add.success", { name: plugin.name, preset: kind.label })
-      : t("plugins.add.customSuccess", { name: plugin.name, strategy: strategyLabel(customKind) }));
+      : t("plugins.add.customSuccess", { name: plugin.name, strategy: t(`plugins.strategy.${strategy}`) }));
   };
   const chooseApp = async (id: string) => {
     const chosen = (await choosePluginApp(id))?.find(p => p.id === id);
@@ -309,7 +324,7 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
               <span className={custom ? "plugin-pill custom" : "plugin-pill preset"}>
                 {t(custom ? "plugins.custom.short" : "plugins.add.preset")}
               </span>
-              <span className="plugin-pill strategy">{strategyLabel(kind)}</span>
+              <span className="plugin-pill strategy">{custom ? t(`plugins.strategy.${customStrategy(p)}`) : strategyLabel(kind)}</span>
               {!custom && isCustomized(p, kind) && <span className="plugin-pill">{t("plugins.preset.customized")}</span>}
               <span>{actionLabel(p)}</span>
             </button></li>;
@@ -358,19 +373,33 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
           </div>}
           {picked && !picked.kind && <>
             <div className="plugin-detect" role="status">
-              <b>{t("plugins.add.unsupported", { name: candidateName(picked) })}</b>{t("plugins.add.chooseStrategy")}
+              <b>{t("plugins.add.unsupported", { name: candidateName(picked) })}</b>{suggestion
+                ? t("plugins.add.suggestStrategy", { strategy: t(`plugins.strategy.${suggestion}`) }) : t("plugins.add.chooseStrategy")}
               {(picked.fromDisk || hasSameName(picked)) && <div className="pref-hint">{picked.path}</div>}
             </div>
-            <div role="radiogroup" aria-label={t("plugins.row.strategy")}>
-              <button type="button" className="edit-in-option plugin-strategy-choice" role="radio"
-                aria-checked={picked.strategy === "raw"} aria-disabled={busy || undefined}
-                onClick={() => { if (!busy) setPicked({ ...picked, strategy: "raw" }); }}>
+            <div role="radiogroup" aria-label={t("plugins.row.strategy")} onKeyDown={e => {
+              if (busy || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) return;
+              const radios = [...e.currentTarget.querySelectorAll("button")];
+              const previous = e.code === "ArrowUp" || e.code === "ArrowLeft";
+              const index = radios.indexOf(document.activeElement as HTMLButtonElement);
+              const next = radios[(index + (previous ? -1 : 1) + radios.length) % radios.length];
+              e.preventDefault();
+              next.focus();
+              next.click();
+            }}>
+              {customStrategies.map(strategy => <button key={strategy} type="button"
+                className="edit-in-option plugin-strategy-choice" role="radio"
+                aria-checked={chosenStrategy === strategy} tabIndex={chosenStrategy === strategy ? 0 : -1}
+                aria-disabled={busy || undefined}
+                onClick={() => { if (!busy) setPicked({ ...picked, strategy }); }}>
                 <span className="edit-in-dot" aria-hidden="true" />
                 <span className="edit-in-option-copy">
-                  <span className="edit-in-label">{strategyLabel(customKind)}</span>
-                  <span className="edit-in-description">{t("plugins.custom.rawHint")}</span>
+                  <span className="edit-in-label">{t(`plugins.strategy.${strategy}`)}
+                    {suggestion === strategy && <> <span className="plugin-pill">{t("plugins.add.suggested")}</span></>}
+                  </span>
+                  <span className="edit-in-description">{t(`plugins.custom.${strategy}Hint`)}</span>
                 </span>
-              </button>
+              </button>)}
             </div>
           </>}
           <div className="plugin-add-actions">
@@ -390,13 +419,15 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
         if (p === photoCraft) return photoCraftCard;
         const custom = kind === customKind;
         const kindLabel = custom ? appName(p.app) : t(`plugins.kind.${kind.id}`);
-        const helicon = kind.handoff === "helicon";
+        const strategy = customStrategy(p);
+        const handoff = pluginHandoff(p);
+        const helicon = handoff === "helicon";
         const macro = kind.handoff === "macrostudio";
-        const pureRaw = kind.handoff === "pureraw";
+        const pureRaw = handoff === "pureraw";
         const stacker = helicon || macro;
         const name = p.name.trim() ? p.name : kindLabel;
         const offered = offeredModes(capableModes(p), p.hiddenModes, mode => mode.value);
-        const legacyAutoDng = helicon && p.autoDng === false && p.defaultAction === "auto-dng"
+        const legacyAutoDng = helicon && !custom && p.autoDng === false && p.defaultAction === "auto-dng"
           && !p.hiddenModes?.includes("auto-dng");
         const heliconOptions = legacyAutoDng ? [...offered, { value: "auto-dng", label: "plugins.helicon.mode.auto-dng" }] : offered;
         const saved = heliconOptions.find(({ value }) => value === defaultAction(p));
@@ -409,15 +440,19 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
         const rawAction = rawActions.find(([value]) => value === defaultAction(p)) ?? rawActions[0];
         const customized = !custom && isCustomized(p, kind);
         return (
-          <PrefCard key={p.id} title={macro || pureRaw ? name : kindLabel} card={kind.id}
+          <PrefCard key={p.id} title={custom || macro || pureRaw ? name : kindLabel} card={kind.id}
             current={custom && target === p.id} badges={custom ? <>
               <span className="plugin-pill custom">{t("plugins.custom.program")}</span>
-              <span className="plugin-pill strategy">{strategyLabel(kind)}</span>
+              <span className="plugin-pill strategy">{t(`plugins.strategy.${strategy}`)}</span>
+              <button className="plugin-reset plugin-preview" type="button" aria-expanded={previewCard === p.id}
+                onClick={() => setPreviewCard(previewCard === p.id ? undefined : p.id)}>{t("plugins.custom.preview")}</button>
             </> : presetBadges(p, kind)}>
             {notice?.id === p.id && <p className="plugin-mode-notice" role="status">{notice.text}</p>}
-            {!helicon && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
+            {previewCard === p.id && previewPlan && "spec" in previewPlan &&
+              <EditInChoiceDialog spec={previewPlan.spec} onClose={() => setPreviewCard(undefined)} />}
+            {(!helicon || custom) && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
               <input className="field" type="text" value={p.name} spellCheck={false}
-                     aria-label={macro || pureRaw ? t("plugins.nameLabel", { name }) : t("plugins.row.name")}
+                     aria-label={custom || macro || pureRaw ? t("plugins.nameLabel", { name }) : t("plugins.row.name")}
                      onChange={(e) => update(p.id, { name: e.target.value })}
                      onBlur={() => { if (!p.name.trim()) update(p.id, { name: custom ? kindLabel : kind.label }); }} />
             </PrefRow>}
@@ -427,21 +462,31 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
                 <button className="btn small" type="button" onClick={() => void chooseApp(p.id)}>{t("prefs.choose")}</button>
               </div>
             </PrefRow>
-            {pureRaw && (
-              <PrefRow label={t("plugins.row.strategy")} hint={t(custom ? "plugins.custom.rawHint" : "plugins.pureraw.strategyHint")}>
+            {custom && <PrefRow label={t("plugins.row.strategy")} hint={t(`plugins.custom.${strategy}Hint`)}>
+              <select aria-label={t("plugins.custom.strategyLabel", { name })} value={strategy} onChange={e => {
+                const next = customStrategies.find(value => value === e.target.value);
+                if (!next || next === strategy) return;
+                onPlugins(list => list.map(row => row.id === p.id ? resetCustomStrategy(row, next) : row));
+                setNotice({ id: p.id, text: t("plugins.custom.strategyChanged", { strategy: t(`plugins.strategy.${next}`) }) });
+              }}>
+                {customStrategies.map(value => <option key={value} value={value}>{t(`plugins.strategy.${value}`)}</option>)}
+              </select>
+            </PrefRow>}
+            {pureRaw && !custom && (
+              <PrefRow label={t("plugins.row.strategy")} hint={t("plugins.pureraw.strategyHint")}>
                 <span className="pref-value">{t("plugins.strategy.raw")}</span>
               </PrefRow>
             )}
-            {stacker && (
+            {stacker && !custom && (
               <PrefRow label={t("plugins.row.strategy")} hint={t(macro ? "plugins.macro.strategyHint" : "plugins.helicon.strategyHint")}>
                 <span className="pref-value">{t("plugins.strategy.stacker")}</span>
               </PrefRow>
             )}
             {helicon && <>
-              <PrefRow label={t("plugins.helicon.autoDng")} hint={t("plugins.helicon.autoDngHint")}>
-                <PrefSwitch checked={p.autoDng !== false} aria-label={t("plugins.helicon.autoDng")}
+              {(!custom || !isZereneStacker(p.app)) && <PrefRow label={t("plugins.helicon.autoDng")} hint={t(custom ? "plugins.custom.autoDngHint" : "plugins.helicon.autoDngHint")}>
+                <PrefSwitch checked={custom ? p.autoDng === true : p.autoDng !== false} aria-label={t("plugins.helicon.autoDng")}
                   onChange={autoDng => updateModes(p, { strategy: heliconStrategy, autoDng })} />
-              </PrefRow>
+              </PrefRow>}
               <PrefRow label={t("plugins.helicon.tiffWhere")} hint={t(p.tiffWhere === "beside"
                 ? "plugins.helicon.besideHint" : "plugins.helicon.tempHint")}>
                 <PluginSegments label={t("plugins.helicon.tiffWhere")} options={tiffDestinations}
@@ -449,11 +494,11 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
               </PrefRow>
               <PrefRow label={t("plugins.row.defaultAction")} hint={[
                 legacyAutoDng ? t("dialogs.editIn.helicon.autoDngOff")
-                  : saved ? t("plugins.stacker.defaultRun", { name: kindLabel, mode: t(saved.label) })
-                  : t("plugins.stacker.defaultAsk", { name: kindLabel }),
-                !customized && t("plugins.helicon.defaultPreset"),
+                  : saved ? t("plugins.stacker.defaultRun", { name: custom ? name : kindLabel, mode: t(saved.label) })
+                  : t("plugins.stacker.defaultAsk", { name: custom ? name : kindLabel }),
+                !custom && !customized && t("plugins.helicon.defaultPreset"),
               ].filter(Boolean).join(" ")}>
-                <select aria-label={t("plugins.stacker.defaultLabel", { name: kindLabel })}
+                <select aria-label={t("plugins.stacker.defaultLabel", { name: custom ? name : kindLabel })}
                   value={saved?.value ?? "ask"} onChange={e => update(p.id, {
                     strategy: heliconStrategy, defaultAction: e.target.value,
                   })}>

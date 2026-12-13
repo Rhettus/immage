@@ -566,3 +566,31 @@ test("the chooser restores a saved visibility choice when a capability returns",
   const withCopy = planPureRawEdit([pureRaw], { ...prefs, rawCopy: true }, false);
   assert.deepEqual(withCopy.spec.modes.map(mode => mode.value), ["rawcopy"]);
 });
+
+test("custom Focus Stacker offers its own modes, default and fallback", async () => {
+  const plugin = { id: "custom:one", kind: "custom", strategy: "stacker", name: "Zerene Stacker",
+    app: "/Applications/Zerene Stacker.app", onReturn: {}, autoDng: false, tiffWhere: "beside" };
+  const card = await renderPreset(plugin);
+  assert.match(card, /Processing strategy for Zerene Stacker/u);
+  assert.match(card, /Preview Edit In/u);
+  assert.doesNotMatch(card, /Results folder/u);
+  const photos = ["left.ARW", "right.ARW"].map(file => ({ file, path: file, raw: true, writable: true }));
+  const plan = (prefs = plugin, option = false) => planHeliconEdit(photos, prefs, option, undefined, { stacker: { name: plugin.name, renderedOnly: false } });
+  assert.equal(plan().spec.title, "Stack in Zerene Stacker");
+  assert.deepEqual(plan().spec.modes.map(mode => mode.value), ["raw", "tiff"]);
+  assert.ok(plan({ ...plugin, autoDng: undefined, defaultAction: "auto-dng" }).spec);
+  assert.deepEqual(plan({ ...plugin, defaultAction: "raw" }), { launch: "raw" });
+  assert.equal(plan({ ...plugin, autoDng: true, defaultAction: "auto-dng" }, true).spec.defaultMode, "auto-dng");
+  photos[1].writable = false;
+  const fallback = plan({ ...plugin, defaultAction: "tiff" }).spec;
+  assert.equal(fallback.defaultMode, "raw");
+  assert.match(fallback.banners[0].title, /can’t run/u);
+  photos[1].writable = true;
+  const renderedOnly = planHeliconEdit(photos, { ...plugin, defaultAction: "raw" }, false, undefined,
+    { stacker: { name: plugin.name, renderedOnly: true } }).spec;
+  assert.deepEqual(renderedOnly.modes.map(mode => mode.value), ["tiff"]);
+  photos[0].writable = false;
+  const recovery = planHeliconEdit(photos, plugin, false, "auto-dng",
+    { stacker: { name: plugin.name, renderedOnly: true }, refusal: "Stack saved in /tmp/result.dng" }).spec;
+  assert.match(recovery.banners[0].text, /Stack saved in \/tmp\/result\.dng/u);
+});

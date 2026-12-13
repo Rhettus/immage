@@ -14,14 +14,38 @@ and Immage switches off the corrections PureRAW has already made.
 
 1. In **Preferences › Plugins**, click **+ Add Program**.
 2. Select a program from the list or use **Other…** to locate it on disk.
-3. Review the recognized preset or select **RAW Preprocessor** for a custom
-   app that reads RAWs and saves DNGs.
+3. Review the recognized preset or choose **RAW Preprocessor** or **Focus
+   Stacker** for a custom app.
 4. Click **Add** followed by the program's name. The program appears in
    **Edit In** right away.
 
 Immage saves the program and its settings when you quit and reopen the app.
 Use **Choose…** beside **Application** on the program's card to select a
-different copy later.
+different copy later. Changing **Processing strategy** on a custom card
+resets the options and **Default action** to their initial values. **Preview
+Edit In ›** shows the chooser with sample photos. **Remove** takes the
+program out of the menu.
+
+On Windows, the list includes applications registered with Windows.
+On Linux, the list includes applications whose desktop launcher gives a full path to the executable.
+Use **Other…** to locate other applications.
+
+## Set up a custom focus stacker
+
+Choose **Focus Stacker** and select at least two photos before opening
+**Edit In**. Choose **RAWs** for unmodified source RAWs or **16-bit TIFFs**
+for rendered copies with your Immage edits. **16-bit TIFFs go** sets
+where Immage writes those copies. If you choose **Beside each photo**, every
+source folder must be writable. **Temporary folder** keeps the copies in the
+system temporary directory. Save your composite beside the first frame.
+Zerene Stacker receives 16-bit TIFFs.
+
+Turn on **Background Auto DNG** only for an app that supports the Helicon
+Focus command-line arguments `-silent -i <file-list> -save:<output.dng>`.
+Auto DNG saves a composite beside the first frame. **Default action**
+starts at **Ask every time**. Hold **Option** or **Alt** to open the chooser
+when you have a saved default. Use **Choose what the chooser offers** to
+hide modes you never use.
 
 ## Set up a custom RAW preprocessor
 

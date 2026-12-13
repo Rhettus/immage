@@ -383,6 +383,11 @@ fn app_folders() -> Vec<PathBuf> {
         if let Some(p) = std::env::var_os("LOCALAPPDATA") {
             v.push(PathBuf::from(p).join("Programs"));
         }
+    } else if cfg!(target_os = "linux") {
+        v.extend([PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")]);
+        if let Some(home) = std::env::var_os("HOME") {
+            v.push(PathBuf::from(home).join(".local/bin"));
+        }
     }
     v
 }
@@ -436,20 +441,23 @@ fn preset_app_kind(path: &Path) -> Option<&'static str> {
         return Some("photocraft");
     }
     if cfg!(target_os = "macos") && app_extension(path, "app") {
-        let executable = std::process::Command::new("/usr/bin/plutil")
-            .args(["-extract", "CFBundleExecutable", "raw", "-o", "-"])
-            .arg(path.join("Contents/Info.plist")).output().ok()?;
-        let name = std::str::from_utf8(&executable.stdout).ok()?.trim();
-        if !executable.status.success() {
-            return None;
-        }
+        let name = bundle_executable(path)?;
         return PRESET_APPS.iter().find(|(_, patterns)| patterns.iter().any(|pattern| {
-            pattern.strip_suffix(".app").is_some_and(|exec| glob(exec, name))
+            pattern.strip_suffix(".app").is_some_and(|exec| glob(exec, &name))
         })).map(|(kind, _)| *kind).or_else(|| {
             name.eq_ignore_ascii_case("MacroStudio").then_some("macro-studio")
         });
     }
     None
+}
+
+fn bundle_executable(path: &Path) -> Option<String> {
+    let output = std::process::Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleExecutable", "raw", "-expect", "string", "-o", "-"])
+        .arg(path.join("Contents/Info.plist")).output().ok()?;
+    let name = std::str::from_utf8(&output.stdout).ok()?.trim();
+    (output.status.success() && !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..")
+        .then(|| name.to_owned())
 }
 
 fn app_extension(path: &Path, extension: &str) -> bool {
@@ -463,25 +471,92 @@ fn is_selectable_application(path: &Path) -> bool {
     if cfg!(windows) {
         return app_extension(path, "exe") && path.is_file();
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    is_unix_executable(path)
+}
+
+#[cfg(unix)]
+fn is_unix_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_unix_executable(_: &Path) -> bool { false }
+
+fn windows_app_paths(registry: &str, env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    registry.lines().filter_map(|line| {
+        if !line.starts_with(char::is_whitespace) { return None; }
+        let path = if let Some((_, value)) = line.split_once("REG_EXPAND_SZ") {
+            let mut parts = value.trim().trim_matches('"').split('%');
+            let mut path = parts.next()?.to_owned();
+            while let Some(key) = parts.next() {
+                path.push_str(&env(key)?);
+                path.push_str(parts.next()?);
+            }
+            path
+        } else {
+            line.split_once("REG_SZ")?.1.trim().trim_matches('"').to_owned()
+        };
+        let drive = path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && path.as_bytes().get(1..3) == Some(b":\\");
+        let unc = path.strip_prefix(r"\\").and_then(|tail| tail.split_once('\\'))
+            .is_some_and(|(server, rest)| !server.is_empty() && server != "." && !rest.starts_with('\\') && rest.contains('\\'));
+        ((drive || unc) && app_extension(Path::new(&path), "exe"))
+            .then(|| PathBuf::from(path))
+    }).collect()
+}
+
+fn desktop_exec(entry: &str) -> Option<&str> {
+    let fields = entry.split_once("[Desktop Entry]")?.1.lines().map(str::trim)
+        .skip_while(|line| line.is_empty()).take_while(|line| !line.starts_with('['));
+    let value = |key: &str| fields.clone().find_map(|line| line.strip_prefix(key));
+    if value("Type=") != Some("Application") || ["Hidden=", "NoDisplay=", "Terminal=", "DBusActivatable="].iter().any(|key| value(key) == Some("true")) {
+        return None;
     }
-    #[cfg(not(unix))]
-    false
+    let exec = value("Exec=")?;
+    let (program, args) = if let Some(quoted) = exec.strip_prefix('"') {
+        quoted.split_once('"')?
+    } else {
+        exec.split_once(char::is_whitespace).unwrap_or((exec, ""))
+    };
+    if !args.split_whitespace().all(|arg| matches!(arg, "%f" | "%F" | "%u" | "%U")) { return None; }
+    let name = Path::new(program).file_name()?.to_str()?;
+    (Path::new(program).is_absolute() && !program.contains(['%', '\\']) && !matches!(name, "env" | "sh" | "bash" | "flatpak" | "snap" | "xdg-open"))
+        .then_some(program)
+}
+
+fn desktop_apps() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        return ["HKCU", "HKLM"].into_iter().flat_map(|hive| {
+            let Some(root) = std::env::var_os("SystemRoot") else { return Vec::new(); };
+            let output = editor_command(&PathBuf::from(root).join("System32/reg.exe"), true)
+                .args(["query", &format!(r"{hive}\Software\Microsoft\Windows\CurrentVersion\App Paths"), "/s", "/ve"]).output();
+            output.ok().filter(|out| out.status.success()).map_or_else(Vec::new, |out| {
+                windows_app_paths(&String::from_utf8_lossy(&out.stdout), |key| std::env::var(key).ok())
+            })
+        }).collect();
+    }
+    let mut roots = vec![PathBuf::from("/usr/share/applications"), PathBuf::from("/usr/local/share/applications")];
+    if let Some(home) = std::env::var_os("HOME") {
+        roots.push(PathBuf::from(home).join(".local/share/applications"));
+    }
+    roots.into_iter().filter(|root| crate::volumes::answering(root))
+        .filter_map(|root| std::fs::read_dir(root).ok()).flatten().flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !app_extension(&path, "desktop") || !entry.file_type().ok()?.is_file() || !crate::volumes::answering(&path) {
+                return None;
+            }
+            let contents = std::fs::read_to_string(path).ok()?;
+            desktop_exec(&contents).map(PathBuf::from)
+        }).collect()
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_find_apps(app: AppHandle) -> Result<Vec<PluginApp>, String> {
     plugin_io(app, |state| {
-        let bases = if cfg!(target_os = "linux") {
-            vec![PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")]
-        } else {
-            app_folders()
-        };
-        let bases: Vec<_> = bases.into_iter().filter(|base| crate::volumes::answering(base)).collect();
+        let bases: Vec<_> = app_folders().into_iter().filter(|base| crate::volumes::answering(base)).collect();
         let mut apps = Vec::new();
         for &(kind, patterns) in PRESET_APPS {
             let mut paths = Vec::new();
@@ -492,24 +567,28 @@ pub async fn plugin_find_apps(app: AppHandle) -> Result<Vec<PluginApp>, String> 
             }
             paths.sort_by_cached_key(|path| std::cmp::Reverse(path.to_string_lossy().to_lowercase()));
             paths.dedup();
-            apps.extend(paths.into_iter().filter_map(|path| selectable_app(state, path, Some(kind))));
+            apps.extend(paths.into_iter().filter(|path| crate::volumes::answering(path)
+                && is_selectable_application(path)).filter_map(|path| selectable_app(state, path, Some(kind))));
         }
-        if cfg!(target_os = "macos") {
+        let mut paths = if cfg!(target_os = "macos") {
             let mut paths = Vec::new();
             for base in &bases {
                 if base.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
                     find(base, &["*.app"], &mut paths);
                 }
             }
-            paths.sort_by_cached_key(|path| path.file_name().unwrap_or_default().to_string_lossy().to_lowercase());
-            let mut seen: HashSet<_> = apps.iter().map(|app| PathBuf::from(&app.path)).collect();
-            apps.extend(paths.into_iter().filter(|path| seen.insert(path.clone()) && crate::volumes::answering(path)
-                && path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
-                && is_selectable_application(path)).filter_map(|path| {
-                    let kind = preset_app_kind(&path);
-                    selectable_app(state, path, kind)
-                }));
-        }
+            paths
+        } else {
+            desktop_apps()
+        };
+        paths.sort_by_cached_key(|path| (path.file_name().unwrap_or_default().to_string_lossy().to_lowercase(), path.clone()));
+        let mut seen: HashSet<_> = apps.iter().map(|app| PathBuf::from(&app.path)).collect();
+        apps.extend(paths.into_iter().filter(|path| seen.insert(path.clone()) && crate::volumes::answering(path)
+            && (!cfg!(target_os = "macos") || path.symlink_metadata().is_ok_and(|meta| meta.is_dir()))
+            && is_selectable_application(path)).filter_map(|path| {
+            let kind = preset_app_kind(&path);
+            selectable_app(state, path, kind)
+        }));
         Ok(apps)
     }).await
 }
@@ -608,7 +687,7 @@ fn launch_files(app: &str, files: &[PathBuf]) -> Result<(), String> {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }
     } else {
-        let mut child = std::process::Command::new(app).args(files).spawn().map_err(|e| e.to_string())?;
+        let mut child = editor_command(Path::new(app), false).args(files).spawn().map_err(|e| e.to_string())?;
         std::thread::spawn(move || { let _ = child.wait(); });
     }
     Ok(())
@@ -1096,28 +1175,47 @@ pub async fn plugin_helicon_preflight(
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_helicon_focus(
-    app: AppHandle, state: State<'_, AppState>, plugins: State<'_, Plugins>,
-    id: String, job: u64, imgids: Vec<i64>, mode: HeliconMode,
+    app: AppHandle, state: State<'_, AppState>,
+    id: String, job: u64, imgids: Vec<i64>, mode: HeliconMode, expected: Option<PluginConfig>,
 ) -> Result<Option<Return>, String> {
-    if !cfg!(any(target_os = "macos", windows)) {
-        return Err("Helicon Focus Edit In requires macOS or Windows".into());
+    let plugin = plugin_io(app.clone(), {
+        let id = id.clone();
+        move |plugins| plugins.ready(&id)
+    }).await.map_err(|error| if expected.is_some() { "helicon-settings-changed".into() } else { error })?;
+    let custom = plugin.kind == CUSTOM_KIND && plugin.strategy.as_deref() == Some("stacker");
+    if (custom || expected.is_some()) && expected.as_ref() != Some(&plugin) {
+        return Err("helicon-settings-changed".into());
     }
-    let plugin = plugins.ready(&id)?;
-    if plugin.kind != "helicon-focus" {
+    if !custom && (!cfg!(any(target_os = "macos", windows)) || plugin.kind != "helicon-focus") {
         return Err("Choose Helicon Focus in Preferences".into());
     }
-    if matches!(mode, HeliconMode::AutoDng) && plugin.auto_dng == Some(false) {
+    let automatic = matches!(mode, HeliconMode::AutoDng);
+    let zerene = Path::new(&plugin.app).file_stem().and_then(|name| name.to_str())
+        .is_some_and(|name| ["zerenestacker", "zerene stacker", "zerene-stacker", "zerenstk"].iter().any(|label| name.eq_ignore_ascii_case(label)));
+    if custom && zerene && !matches!(mode, HeliconMode::Tiff) {
+        return Err("helicon-raw-off".into());
+    }
+    if automatic && !plugin.auto_dng.unwrap_or(!custom) {
         return Err("helicon-auto-dng-off".into());
     }
-    let _handoff = Busy::claim(&plugins.helicon_busy).ok_or("A Helicon Focus stack is already running")?;
-    let cli = if cfg!(target_os = "macos") {
-        Path::new(&plugin.app).join("Contents/MacOS/HeliconFocus")
-    } else {
-        PathBuf::from(&plugin.app)
-    };
-    if !cli.is_file() {
-        return Err("Choose the Helicon Focus application in Preferences".into());
-    }
+    let editor = PathBuf::from(&plugin.app);
+    let cli = tauri::async_runtime::spawn_blocking(move || {
+        if !crate::volumes::answering(&editor) { return Err("helicon-app-unavailable"); }
+        let cli = if cfg!(target_os = "macos") {
+            let name = if custom { bundle_executable(&editor).ok_or("helicon-app-unavailable")? }
+                else { "HeliconFocus".into() };
+            editor.join("Contents/MacOS").join(name)
+        } else {
+            editor
+        };
+        if !crate::volumes::answering(&cli) || !(if cfg!(unix) { is_unix_executable(&cli) } else { cli.is_file() }) {
+            return Err("helicon-app-unavailable");
+        }
+        Ok(cli)
+    }).await.map_err(|e| e.to_string())??;
+    let handle = app.clone();
+    let plugins = handle.state::<Plugins>();
+    let _handoff = Busy::claim(&plugins.helicon_busy).ok_or("A stack handoff is already running")?;
 
     let photos = plugin_photos(&state, imgids)?;
     folders_answering(&photos).await?;
@@ -1134,7 +1232,18 @@ pub async fn plugin_helicon_focus(
         destinations.extend(photos.iter().filter_map(|(_, photo)| Path::new(&photo.path).parent())
             .filter(|path| seen.insert(path)).map(Path::to_path_buf));
     }
-    let stages = tauri::async_runtime::spawn_blocking(move || helicon_staging(&destinations))
+    let temporary = custom && matches!(mode, HeliconMode::Tiff) && plugin.tiff_where.as_deref() == Some("temp");
+    let stages = tauri::async_runtime::spawn_blocking(move || {
+        if temporary {
+            if !helicon_folder_writable(&destinations[0]) {
+                return Err(format!("helicon-folder:{}", destinations[0].display()));
+            }
+            let temp = std::env::temp_dir();
+            if !crate::volumes::answering(&temp) { return Err("helicon-temp-unavailable".into()); }
+            return tempfile::tempdir_in(temp).map(|stage| vec![stage]).map_err(|error| error.to_string());
+        }
+        helicon_staging(&destinations)
+    })
         .await.map_err(|e| e.to_string())??;
     let tagged = state.tagged.clone();
     let rendered_inputs = if matches!(mode, HeliconMode::Tiff) {
@@ -1148,7 +1257,7 @@ pub async fn plugin_helicon_focus(
         } else {
             let mut distinct = HashSet::new();
             let mut inputs = Vec::with_capacity(photos.len());
-            for (imgid, photo) in photos {
+            for (imgid, photo) in &photos {
                 photo_file(&photo.path)?;
                 if !helicon_raw(Path::new(&photo.path)) {
                     return Err("Select RAW files or choose the TIFF handoff".into());
@@ -1162,11 +1271,38 @@ pub async fn plugin_helicon_focus(
                 if !distinct.insert(photo.path.clone()) {
                     return Err("Select distinct RAW files".into());
                 }
-                inputs.push(photo.path);
+                inputs.push(photo.path.clone());
             }
             inputs
         };
         let staging = &stages[0];
+        if custom && !automatic {
+            let mut copies = Vec::new();
+            let handoff = (|| {
+                if matches!(mode, HeliconMode::Tiff) && !temporary {
+                    for (input, (_, photo)) in inputs.iter().zip(&photos) {
+                        let source = Path::new(&photo.path);
+                        let target = source.parent().ok_or("The photo has no folder")?;
+                        if !helicon_folder_writable(target) { return Err(format!("helicon-folder:{}", target.display())); }
+                        let name = source.file_stem().unwrap_or_default().to_string_lossy();
+                        copies.push(publish_stack(Path::new(input), target, &format!("{name}-Edit"))
+                            .map_err(|error| error.to_string())?);
+                    }
+                }
+                let files = if copies.is_empty() { inputs.iter().map(PathBuf::from).collect::<Vec<_>>() } else { copies.clone() };
+                launch_files(&plugin.app, &files)
+            })();
+            if let Err(error) = handoff {
+                for path in copies {
+                    if crate::volumes::answering(&path) { let _ = std::fs::remove_file(path); }
+                }
+                return Err(error);
+            }
+            if temporary {
+                for stage in stages { let _ = stage.keep(); }
+            }
+            return Ok(None);
+        }
         let list = staging.path().join("inputs.txt");
         if inputs.iter().any(|path| path.contains(['\r', '\n'])) {
             return Err("Helicon Focus cannot read a filename containing a line break".to_string());
@@ -1252,16 +1388,30 @@ pub async fn plugin_helicon_focus(
         let mut save = std::ffi::OsString::from("-save:");
         save.push(&stack);
         let output = editor_command(&cli, true).args(["-silent", "-i"]).arg(list).arg(save)
-            .output().map_err(|e| format!("Could not run Helicon Focus: {e}"))?;
+            .output().map_err(|error| if custom { "helicon-no-dng".to_owned() }
+                else { format!("Could not run Helicon Focus: {error}") })?;
         if !output.status.success() || !std::fs::metadata(&stack).is_ok_and(|m| m.is_file() && m.len() > 0) {
             let error = String::from_utf8_lossy(&output.stderr);
             let log = String::from_utf8_lossy(&output.stdout);
             let detail = error.lines().rev().find(|l| !l.trim().is_empty())
                 .or_else(|| log.lines().rev().find(|l| !l.trim().is_empty())).unwrap_or_default();
+            if custom { return Err("helicon-no-dng".into()); }
             return Err(format!("Helicon Focus did not save the DNG ({}). Check Helicon Focus Pro, Adobe DNG Converter and the Raw-in-DNG-out loader. {}", output.status, detail).trim_end().to_string());
         }
-        let path = publish_stack(&stack, &folder, &format!("{name}-Helicon"))
-            .map_err(|e| format!("Could not save the Helicon Focus stack: {e}"))?;
+        let suffix = if custom { "stacked" } else { "Helicon" };
+        let path = if custom && !helicon_folder_writable(&folder) {
+            Err(std::io::Error::from(std::io::ErrorKind::NotConnected))
+        } else {
+            publish_stack(&stack, &folder, &format!("{name}-{suffix}"))
+        };
+        let path = match path {
+            Ok(path) => path,
+            Err(_) if custom => {
+                let staged = stages.into_iter().next().unwrap().keep().join("stack.dng");
+                return Err(format!("helicon-stack-kept:{}", staged.display()));
+            }
+            Err(error) => return Err(format!("Could not save the Helicon Focus stack: {error}")),
+        };
         let result = Return { original, result: path.to_string_lossy().into_owned(), plugin: id, applied: false };
         plugins.record(result.clone())?;
         Ok(Some(result))
@@ -2204,6 +2354,36 @@ mod tests {
         assert!(plugins.add_app(cfg("another-id", app)).is_err());
         assert_eq!(Plugins::new(returns).config(None).unwrap(), expected);
         assert_eq!(std::fs::read(&plugins.config_path).unwrap(), saved);
+    }
+
+    #[test]
+    fn windows_discovery_uses_registered_application_paths() {
+        let registry = r#"
+            (Default)    REG_SZ    "C:\Program Files\Editor\Editor.EXE"
+            (Default)    REG_SZ    C:\Editor\setup.bat
+            (Default)    REG_SZ    helper.exe
+            (Default)    REG_EXPAND_SZ    %ProgramFiles%\Stacker\Stacker.exe
+            (Default)    REG_EXPAND_SZ    %AppsShare%\Stacker.exe
+        "#;
+        let env = |key: &str| match key {
+            "ProgramFiles" => Some(r"C:\Program Files".to_owned()),
+            "AppsShare" => Some(r"\\server\apps".to_owned()),
+            _ => None,
+        };
+        assert_eq!(windows_app_paths(registry, env),
+            [PathBuf::from(r"C:\Program Files\Editor\Editor.EXE"), PathBuf::from(r"C:\Program Files\Stacker\Stacker.exe"), PathBuf::from(r"\\server\apps\Stacker.exe")]);
+    }
+
+    #[test]
+    fn linux_discovery_uses_visible_desktop_applications() {
+        let entry = "[Desktop Entry]\nType=Application\nExec=\"/opt/Photo Editor/editor\" %F\n";
+        assert_eq!(desktop_exec(entry), Some("/opt/Photo Editor/editor"));
+        assert_eq!(desktop_exec(&format!("{entry}NoDisplay=true\n")), None);
+        assert_eq!(desktop_exec(&format!("{entry}DBusActivatable=true\n")), None);
+        assert_eq!(desktop_exec(&format!("{entry}Terminal=true\n")), None);
+        assert_eq!(desktop_exec("[Desktop Entry]\nType=Application\nExec=/usr/bin/java -jar editor.jar %F"), None);
+        assert_eq!(desktop_exec("[Desktop Entry]\nType=Application\nExec=editor %F"), None);
+        assert_eq!(desktop_exec("[Desktop Entry]\nType=Link\nExec=helper"), None);
     }
 
     #[test]
