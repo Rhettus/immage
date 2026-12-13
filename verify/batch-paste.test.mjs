@@ -82,6 +82,99 @@ test('paste targets are exactly selected local versions, including a single non-
   assert.deepEqual(choose([-4]).targets,[]);
 });
 
+test('Editing Presets combine a darktable preset, adjustments and Lens metadata with batch undo', { timeout: 120000 }, async () => fixture(async ({ images }) => {
+  const [source, first, second, untouched] = images;
+  const name = 'Batch exposure';
+  const s = await open(source);
+  s.setMany([['exposure', 1.25]]);
+  await s.settled();
+  const presets = await s.loadPresets('exposure', 0, { action: 'save', name });
+  const version = presets.find((preset) => preset.name === name).version;
+  await s.close();
+  await commands.closeImage();
+  const catalog = await commands.presets('', 0, null, null, null, null);
+  assert.ok(catalog.presets.some((preset) => preset.op === 'exposure' && preset.name === name));
+  assert.ok(new Set(catalog.presets.map((preset) => preset.op)).size > 3);
+  const lens = async (photo) => (await commands.meta(photo.imgid)).image.metadata.lens_override || '';
+  await commands.metaSet(second.imgid, { lens_override: 'Existing lens' });
+  const result = await runPaste([first, second], { values: { vibrance: 21 } }, () => {}, () => {}, undefined, {
+    modules: [{ op: 'exposure', name, version }], lens: { name: 'Manual 50mm', replace: false },
+  });
+  assert.equal(result.error, null);
+  assert.equal(await lens(first), 'Manual 50mm');
+  assert.equal(await lens(second), 'Existing lens');
+  assert.equal(await lens(untouched), '');
+  const edited = await open(first);
+  assert.equal(edited.values.exposure, 1.25);
+  assert.equal(edited.values.vibrance, 21);
+  await edited.close();
+  await commands.closeImage();
+  assert.ok((await restorePaste(result.token, 'undo')).every((update) => !update.error));
+  assert.equal(await lens(first), '');
+  const before = await open(first);
+  assert.ok(Math.abs(before.values.exposure - 0.2) < 0.001);
+  assert.equal(before.values.vibrance, 5);
+  await before.close();
+  await commands.closeImage();
+  assert.ok((await restorePaste(result.token, 'redo')).every((update) => !update.error));
+  assert.equal(await lens(first), 'Manual 50mm');
+  await batch('release', result.token, null);
+
+  const calls = [];
+  sent.hook = (command) => calls.push(command);
+  let lensOnly;
+  try {
+    lensOnly = await runPaste([second], { values: {} }, () => {}, () => {}, undefined, {
+      lens: { name: 'Replacement lens', replace: true },
+    });
+  } finally { sent.hook = null; }
+  assert.equal(lensOnly.error, null);
+  assert.ok(!calls.includes('open_image'));
+  assert.equal(await lens(second), 'Replacement lens');
+  assert.ok((await restorePaste(lensOnly.token, 'undo')).every((update) => !update.error));
+  assert.equal(await lens(second), 'Existing lens');
+  await batch('release', lensOnly.token, null);
+}));
+
+test('Metadata presets undo selected fields without replacing later unrelated metadata', { timeout: 120000 }, async () => fixture(async ({ images }) => {
+  const [, first, second, untouched] = images;
+  const meta = async (photo) => (await commands.meta(photo.imgid)).image;
+  const before = await meta(first);
+  const stamp = '2026:06:15 13:14:15.000';
+  const metadata = {
+    title: 'Summer walk', description: 'Trail in the evening', creator: 'Example Photographer',
+    rights: 'All rights reserved', rating: 4, labels: 8, captureTime: stamp,
+    location: { latitude: 35.25, longitude: -110.5 },
+  };
+  const outcome = await runPaste([first, second], { values: {} }, () => {}, () => {}, undefined, { metadata });
+  assert.equal(outcome.error, null);
+  for (const photo of [first, second]) {
+    const image = await meta(photo);
+    assert.equal(image.metadata.title, metadata.title);
+    assert.equal(image.metadata.description, metadata.description);
+    assert.equal(image.metadata.creator, metadata.creator);
+    assert.equal(image.metadata.rights, metadata.rights);
+    assert.equal(image.rating, metadata.rating);
+    assert.equal(image.labels, metadata.labels);
+    assert.deepEqual(image.location, metadata.location);
+    assert.equal(image.exif.datetime, stamp);
+  }
+  assert.notEqual((await meta(untouched)).metadata.title, metadata.title);
+  await commands.metaSet(first.imgid, { notes: 'Unrelated note' });
+  assert.ok((await restorePaste(outcome.token, 'undo')).every(update => !update.error));
+  const undone = await meta(first);
+  assert.equal(undone.metadata.title, before.metadata.title);
+  assert.equal(undone.metadata.notes, 'Unrelated note');
+  assert.equal(undone.rating, before.rating);
+  assert.equal(undone.labels, before.labels);
+  assert.deepEqual(undone.location, before.location);
+  assert.equal(undone.exif.datetime, before.exif.datetime);
+  assert.ok((await restorePaste(outcome.token, 'redo')).every(update => !update.error));
+  assert.equal((await meta(first)).metadata.title, metadata.title);
+  assert.equal((await meta(first)).metadata.notes, 'Unrelated note');
+  await batch('release', outcome.token, null);
+}));
+
 test('Profile alone pastes a custom AgX profile and range onto a Sigmoid RAW', { timeout: 120000 }, async () => fixture(async ({ dir, images }) => {
   const sourcePath = join(dir, 'source.dng');
   const targetPath = join(dir, 'target.dng');

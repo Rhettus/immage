@@ -23,7 +23,7 @@ async function typeValue(t, id, v) {
   await until(async()=>Math.abs(+(await t.driver.observe(inspect,rangeSelector(id))).value-v)<.02,`${id} ${v}`);
   await settledPhoto(t);
 }
-async function presets(t) { await click(t,'.rail button[title="presets"]'); }
+async function presets(t) { await click(t,'.rail button[data-tour="presets"]'); }
 async function look(t, name, amount) {
   await presets(t);
   assert.equal(await t.driver.observe(()=>document.querySelector('.look-chip b')?.textContent),name??'none');

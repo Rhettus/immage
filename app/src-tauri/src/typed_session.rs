@@ -238,6 +238,12 @@ pub struct PasteUpdate {
     pub imgid: i64,
     pub edited: bool,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_changed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 // `paste_batch`'s reply: a token after `begin`, the photos changed after

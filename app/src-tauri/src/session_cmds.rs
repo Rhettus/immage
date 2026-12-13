@@ -487,7 +487,12 @@ pub(crate) async fn paste_batch(state: State<'_, AppState>, action: String, toke
         "token": token.unwrap_or(0), "imgids": imgids.unwrap_or_default() }))?;
     let reply: PasteBatchReply = serde_json::from_value(reply).map_err(|e| format!("paste_batch: unexpected reply: {e}"))?;
     for update in reply.updates.iter().flatten().filter(|u| u.error.is_none()) {
-        crate::mirror_notes::fields(&state, state.tagged.known_photo(update.imgid), crate::mirror_notes::edited_fields(update.edited));
+        let mut patch = update.metadata.as_ref().map(crate::mirror_notes::meta_fields).unwrap_or_default();
+        patch.edited = Some(update.edited);
+        if update.metadata.is_some() {
+            crate::library_cmds::refresh_search_metadata(&state, update.imgid).await;
+        }
+        crate::mirror_notes::fields(&state, state.tagged.known_photo(update.imgid), patch);
     }
     Ok(reply)
 }

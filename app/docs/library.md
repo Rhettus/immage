@@ -290,6 +290,22 @@ Ratings, labels, rejecting, exporting, virtual copies and Edit In all act
 on the whole selection. In the grid the keys follow the selection even when
 the open photo is not part of it.
 
+## Apply an editing preset to selected photos
+
+Apply one preset to the photos you selected in the Library grid.
+
+1. [Select photos in the grid](#select-photos).
+2. Expand **Editing Presets** in the left panel and choose a preset.
+3. Select **Review and apply…**. Check the photo count and the included
+   adjustments or module presets, then select **Apply preset**.
+
+The preset applies to the selected local photos. Use **Undo** to reverse the
+batch as one action. If the preset includes a Lens name, choose whether to fill
+missing names or replace existing ones in the review. See [editing presets](presets-and-looks.md#apply-presets-in-edit-and-the-library-grid)
+for module compatibility and Lens options. Camera and format filters are
+checked for each photo. Immage rolls the batch back if a module preset cannot
+apply to one of the selected photos.
+
 <a id="picks"></a>
 ## Mark picks
 

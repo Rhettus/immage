@@ -36,7 +36,7 @@ in an XMP file beside each photo. The original photo stays intact.
 - [Stitch photos into a panorama](library.md#panorama-merge)
 - [Reduce RAW noise with AI Denoise](adjustments.md#detail)
 - [Place black-and-white tones with the Zone System](zone-system.md)
-- [Apply a preset or film look](presets-and-looks.md)
+- [Save and apply editing presets or film looks](presets-and-looks.md)
 - [Review, undo, or copy edits](history-and-sync.md)
 
 **Sharing**

@@ -89,6 +89,12 @@ Failed assertions also exit 1. Signals clean up only the run's own process group
 reports and copied fixtures remain available. No automatic retries or reference
 acceptance are provided.
 
+## Editing Presets case
+
+Run `--case editing-presets` with a JPEG fixture. The case opens the module
+preset catalog, saves a Lens-only recipe, applies it to two selected photos
+in the Library grid, and verifies both sidecars before and after Undo.
+
 ## Metadata layout case
 
 Run `--case metadata-labels` on its own with a JPEG fixture and `exiftool`

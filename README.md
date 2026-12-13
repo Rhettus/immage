@@ -89,8 +89,10 @@ and Linux. **All builds are alpha; bugs are expected.**
   Edit a TIFF in place when Immage can confirm it is writable and unshared.
   The chooser rechecks sharing and folder writability before launch and
   explains permission changes in place.
-- **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
-  copy-and-paste settings across many photos.
+- **Reuse your edits** with multi-adjustment presets, optional photo metadata,
+  darktable module presets and [film looks](app/docs/presets-and-looks.md).
+  Apply a preset to selected photos in the grid, then undo the batch as one
+  action.
 - **Make it yours** with eight themes, seven languages (English, French,
   German, Italian, Japanese, Portuguese and Spanish) and one-file backup of your settings.
 

@@ -23,6 +23,12 @@ export type Exif = {
   file_height?: number;
 };
 
+export function usableLensLabel(value?: string | null): string {
+  const lens = value?.trim() ?? "";
+  return /^(?:n\/a|none|unknown|\(unknown\)|other lens|manual lens|unknown lens.*|unknown \(.*|no lens.*|0x[0-9a-f]+|[0-9 .+()\/\-]*)$/i.test(lens)
+    ? "" : lens;
+}
+
 // when a photo was taken, for its order and the date filters: its file's
 // modified time when the camera recorded none. "YYYY:MM:DD HH:MM:SS", or ""
 export const takenAt = (i: Known) => i.exif.datetime || i.exif.file_datetime || "";
@@ -44,7 +50,7 @@ export type ImageEntry = {
   height: number;
   exif: Exif;
   keywords?: string[];  // darktable's tags, "|" between levels (absent on Immich results)
-  metadata?: Partial<Record<"title" | "description" | "creator" | "publisher" | "rights" | "notes", string>> | null;
+  metadata?: Partial<Record<"title" | "description" | "creator" | "publisher" | "rights" | "notes" | "lens_override", string>> | null;
   version_name?: string | null;
   // darktable's version of the file: Lightroom's virtual copies are every
   // version but the lowest, which is the original (absent on Immich results)
@@ -66,7 +72,7 @@ export const isPicked = (photo: Pick<ImageEntry, "keywords">) => photo.keywords?
 // a known image's thumbnail in the ThumbLoader, until it has an imgid
 export const knownKey = (i: Known) => `${i.version ?? 0}:${i.path}`;
 
-export const LABEL_COLORS = ["#e5484d", "#f5c518", "#46a758", "#3e7bfa", "#9b5de5"];
+export { LABEL_COLORS } from "./starRating";
 
 // with `recursive`, the photos of its subfolders too, as Lightroom's
 // Include Photos from Subfolders. `onBatch` hears each batch as the engine

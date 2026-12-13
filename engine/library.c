@@ -2330,15 +2330,70 @@ void library_thumb_threads(gint n)
   eng_unlock(&_thumb_lock, ENG_LOCK_POOL);
 }
 
+// Copy only fields that can participate in a preset, without reading the
+// original file or its EXIF again. The returned object owns its members.
+JsonObject *library_preset_metadata(const dt_imgid_t imgid)
+{
+  JsonObject *result = json_object_new();
+  GList *metadata = dt_metadata_get_list_id(imgid);
+  for(size_t k = 0; k < G_N_ELEMENTS(library_meta_keys); k++)
+  {
+    const int key = dt_metadata_get_keyid(library_meta_keys[k][1]);
+    const char *value = "";
+    for(const GList *entry = metadata; entry && entry->next; entry = entry->next->next)
+      if(atoi(entry->data) == key) { value = entry->next->data; break; }
+    json_object_set_string_member(result, library_meta_keys[k][0], value);
+  }
+  g_list_free_full(metadata, g_free);
+  const dt_image_t *image = dt_image_cache_get(imgid, 'r');
+  if(image)
+  {
+    json_object_set_int_member(result, "rating", image->flags & DT_VIEW_RATINGS_MASK);
+    json_object_set_boolean_member(result, "rejected", (image->flags & DT_IMAGE_REJECTED) != 0);
+    dt_image_cache_read_release(image);
+  }
+  json_object_set_int_member(result, "labels", dt_colorlabels_get_labels(imgid));
+  char datetime[DT_DATETIME_LENGTH] = { 0 };
+  dt_image_get_datetime(imgid, datetime);
+  json_object_set_string_member(result, "capture_time", datetime);
+  dt_image_geoloc_t geo = { NAN, NAN, NAN };
+  dt_image_get_location(imgid, &geo);
+  if(isfinite(geo.latitude) && isfinite(geo.longitude))
+  {
+    JsonObject *location = json_object_new();
+    json_object_set_double_member(location, "latitude", geo.latitude);
+    json_object_set_double_member(location, "longitude", geo.longitude);
+    if(isfinite(geo.elevation)) json_object_set_double_member(location, "elevation", geo.elevation);
+    json_object_set_object_member(result, "location", location);
+  }
+  else json_object_set_null_member(result, "location");
+  return result;
+}
+
 // rating (0-5), rejected, labels (bit mask: red 1, yellow 2, green 4, blue
 // 8, purple 16) and the text fields; whatever the request names is set, and
 // the sidecar written
-gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
+static gboolean _metadata_set(const dt_imgid_t imgid, JsonObject *req, const gboolean restoring, char **err)
 {
   if(!dt_is_valid_imgid(imgid))
   {
     *err = g_strdup("no such image");
     return FALSE;
+  }
+  const char *capture = json_object_get_string_member_with_default(req, "capture_time", NULL);
+  if(capture && !restoring)
+  {
+    GTimeZone *tz = g_time_zone_new_utc();
+    GDateTime *date = dt_datetime_exif_to_gdatetime(capture, tz);
+    g_time_zone_unref(tz);
+    char canonical[DT_DATETIME_LENGTH] = { 0 };
+    if(date)
+    {
+      dt_datetime_gdatetime_to_exif(canonical, sizeof(canonical), date);
+      g_date_time_unref(date);
+    }
+    if(!*canonical || strcmp(canonical, capture))
+    { *err = g_strdup("invalid capture time"); return FALSE; }
   }
   if(json_object_has_member(req, "location"))
   {
@@ -2367,13 +2422,19 @@ gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
       dt_image_geoloc_t previous;
       dt_image_get_location(imgid, &previous);
       // moving a pin invalidates an elevation measured at the previous position
-      if(previous.latitude == geo.latitude && previous.longitude == geo.longitude)
+      if(restoring)
+        geo.elevation = json_object_get_double_member_with_default(location, "elevation", NAN);
+      else if(previous.latitude == geo.latitude && previous.longitude == geo.longitude)
         geo.elevation = previous.elevation;
     }
     dt_image_set_location(imgid, &geo, FALSE, FALSE);
   }
   if(json_object_has_member(req, "rejected") && json_object_get_boolean_member(req, "rejected"))
+  {
+    if(restoring && json_object_has_member(req, "rating"))
+      dt_ratings_apply_on_image(imgid, CLAMP(json_object_get_int_member(req, "rating"), 0, 5), FALSE, FALSE, FALSE);
     dt_ratings_apply_on_image(imgid, DT_VIEW_REJECT, FALSE, FALSE, FALSE);
+  }
   else if(json_object_has_member(req, "rating") || json_object_has_member(req, "rejected"))
   {
     int r = 0;
@@ -2408,6 +2469,13 @@ gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
          && dt_metadata_get_keyid("Xmp.darktable.notes") != (uint32_t)-1)
         dt_metadata_set(imgid, "Xmp.darktable.notes", "", FALSE);
     }
+  if(capture)
+  {
+    GList *images = g_list_append(NULL, GINT_TO_POINTER(imgid));
+    dt_image_set_datetime(images, capture, FALSE);
+    g_list_free(images);
+    if(_s.open && _s.imgid == imgid) dt_datetime_exif_to_img(&_s.dev.image_storage, capture);
+  }
   // TRUE means it failed
   if(_write_sidecar_location(imgid, json_object_has_member(req, "location")))
   {
@@ -2415,6 +2483,16 @@ gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
     return FALSE;
   }
   return TRUE;
+}
+
+gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
+{
+  return _metadata_set(imgid, req, FALSE, err);
+}
+
+gboolean library_preset_metadata_restore(const dt_imgid_t imgid, JsonObject *req, char **err)
+{
+  return _metadata_set(imgid, req, TRUE, err);
 }
 
 // validate the whole batch before changing anything; stale times also protect undo

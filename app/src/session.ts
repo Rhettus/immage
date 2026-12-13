@@ -1679,12 +1679,14 @@ export class Session {
     const r = await traced("presets", () => commands.presets(
       op, priority, change?.action ?? null, change?.name ?? null,
       change?.action === "delete" ? change.version : null, this.imgid));
+    if (change) globalThis.dispatchEvent?.(new Event("immage:module-presets-changed"));
     return r.presets;
   }
 
   async importModulePreset(op: string, priority: number, xml: string) {
     const r = await traced("module_preset_import", () =>
       commands.modulePresetImport(op, priority, this.imgid, xml));
+    globalThis.dispatchEvent?.(new Event("immage:module-presets-changed"));
     return r.presets;
   }
 

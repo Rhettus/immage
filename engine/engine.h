@@ -602,6 +602,8 @@ gint library_thumb_order(gconstpointer a, gconstpointer b, gpointer user_data);
 void library_thumb_wait(void);
 void library_thumb_threads(gint n);
 void library_metadata_threads(gint n);
+JsonObject *library_preset_metadata(const dt_imgid_t imgid);
+gboolean library_preset_metadata_restore(const dt_imgid_t imgid, JsonObject *req, char **err);
 gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err);
 gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err);
 

@@ -1,44 +1,80 @@
 # Presets and looks
 
-**Presets** set sliders: a saved set of Adjustments values you can apply to
-any photo. **Looks** are film emulations, darktable styles laid on top of
-your edit with their own strength. Both show live previews of the open
-photo.
+**Editing Presets** saves adjustment groups, named darktable module presets,
+and selected photo metadata in one recipe. **Looks** are film emulations and
+darktable styles laid on top of your edit with their own strength.
 
 **If you've used another editor:** presets work like develop presets
 elsewhere, with an Amount slider. Looks are closer to creative profiles:
 one at a time, with their own amount.
 
-Open them with **Presets** on the rail. To save settings from an individual
-Advanced module, use its [Module presets](advanced-mode.md#module-presets) menu.
+Expand **Editing Presets** in the left panel in Edit or Library. **Looks** stay
+on the right rail. Use **Manage presets…** in the left panel for the familiar
+preset and look management panel. To save or import an individual Advanced
+module preset, use its [Module presets](advanced-mode.md#module-presets) menu.
 
-![The Presets panel with the Basics tiles previewing the photo, and the Film groups below](images/presets-panel.png)
-<!-- screenshot: Presets mode, Basics expanded, live previews of the photo, the Film groups listed -->
+![Preset management panel with the Basics tiles previewing the photo, and the Film groups below](images/presets-panel.png)
+<!-- screenshot: preset management panel, Basics expanded, live previews of the photo, the Film groups listed -->
 
-## Save and apply a preset
+## Save an editing preset
 
-Save a repeatable set of adjustments, then apply it to another photo.
+Save adjustment groups from the open photo, with an optional Lens name.
 
-1. Edit a photo and open **Presets** on the rail.
-2. Select **+** in the panel toolbar, enter a name and group, then choose the
-   settings to include.
-3. Select **Create**. The new preset appears in its group.
-4. Open another photo and select the preset tile. Adjust **Amount** to blend
-   the preset with the photo's existing edit.
+1. Open a photo and expand **Editing Presets** in the left panel.
+2. Select **New preset…** (＋). Enter a name and group. The adjustment
+   groups start clear, so select each group you want the recipe to include.
+3. To include the current Lens name, select **Include Lens metadata**. Open
+   **Metadata** to choose rating, color labels, location, capture time, and
+   text fields such as title and caption. Choose a darktable module preset for
+   each module you want the recipe to include. Select one preset per module.
+   Select **Create**. You can save metadata alone or combine it with
+   adjustment groups and module presets.
+4. Select the new one-line preset in **Editing Presets**. Its summary shows the
+   included adjustments and Lens metadata.
 
-Crop is never included. **White Balance**, **Transform**, **Negative** and
-**Film Simulation** start unticked. Negative includes its conversion and both
-color profiles. Film Simulation includes its on/off state, film, paper and
-panel settings.
+Crop is never included. Negative includes its conversion and both color
+profiles. Film Simulation includes its on/off state, film, paper and panel
+settings. The module preset choices list the installed presets for compatible
+module versions across cameras. The list is not limited to the open photo's
+camera. Save and import darktable presets in an Advanced module's
+[Module presets](advanced-mode.md#module-presets) menu first.
+
+## Apply presets in Edit and the Library grid
+
+Apply a preset to the open photo or to an explicit selection in the grid.
+
+1. Select a preset in **Editing Presets**. The panel shows the settings it
+   contains and the current target.
+2. In Edit, select **Review and apply…** to apply it to the open photo. In the
+   Library grid, select the photos first, then select **Review and apply…**.
+3. Check the target count and the preset contents, then select **Apply preset**.
+   Camera and format filters are checked for each selected photo. If a module
+   preset cannot apply to a target, Immage rolls back the batch.
+
+Grid batches use one undo step. Undo or redo with the grid's **Undo** and
+**Redo** commands or the regular shortcuts. The action applies to the selected
+photos only. It does not expand RAW+JPEG partners.
+
+When a preset includes metadata, **Apply saved metadata** is unchecked.
+Select it to apply the saved rating, labels, location, capture time, and text
+fields. Lens is a separate option: **Apply saved lens name** is unchecked and
+fills missing names, including **No Lens**. Select **Replace existing lens
+names** separately to replace populated names too. Metadata and Lens changes
+are saved in each photo's sidecar. For every darktable module preset in the
+recipe, each target must have a compatible camera, module and version. Immage
+checks this for each photo while applying the batch.
 
 ## Presets
 
-Every preset shows as a small tile of the open photo with the preset
-applied. Hover over a tile to preview it full size; click to apply it.
+Immage adjustment presets still appear as preview tiles in **Manage presets…**.
+The compact **Editing Presets** list shows one preset name per row. Use its
+search field when the list has more than eight entries. User presets and
+built-in Immage presets have separate alphabetical groups. Built-in darktable
+presets are in a collapsed group; search also finds presets in that group.
 
-After you apply one, **Amount** (0-200%) sets how strongly: 50% goes half
-way from where the photo was, 200% goes twice as far. Double-click it for
-100%.
+After you apply an adjustment preset to the open photo, **Amount** (0-200%)
+sets how strongly: 50% goes half way from where the photo was, 200% goes twice
+as far. Double-click it for 100%.
 
 **Built-in presets**
 
@@ -57,7 +93,7 @@ export it or delete it.
 
 The **⋯** on one of your presets has **Rename**, **Apply to new photos**
 (or **Stop applying**), **Update with current settings**, **Export…** and
-**Delete**.
+**Delete**. An exported recipe includes the selected module names and versions.
 The preset new photos get carries a **new photos** badge.
 
 ## Looks
@@ -89,13 +125,14 @@ works as a look, though film emulations suit it best.
 
 ## Sharing presets and looks
 
-The toolbar at the top of the panel works as the Export dialog's does, on
-the tile you last clicked: **+** new preset, **Save** (update it with the
-current settings), **Import**, **Share** and **Delete** (click twice).
+The toolbar in **Manage presets…** works as the Export dialog's does, on the
+tile you last clicked: **+** new preset, **Save** (update it with the current
+settings), **Import**, **Share** and **Delete** (click twice).
 
 **Share**, or **Export…** on a tile's **⋯**, saves it as a file to give
 someone: a preset as a `.json` file, a look as its darktable style
-(`.dtstyle`).
+(`.dtstyle`). A preset file stores darktable module preset references. The
+recipient needs the referenced module presets in their darktable data.
 
 **Import** adds presets and looks from files, several at once if you like:
 
@@ -107,6 +144,12 @@ someone: a preset as a `.json` file, a look as its darktable style
 
 An imported preset or look whose name is taken gets a number:
 **Warm (2)**. Deleting a look doesn't change photos that have it on.
+
+An editing preset stores references to its darktable module presets. To back
+up or move a recipe that uses saved or imported module presets, include both
+**Edit presets** and **Keywords & darktable data** in Backup. The second
+component contains darktable's module preset definitions. The applied Lens
+name is stored with each photo, so back up the photo and its sidecar separately.
 
 ## Starting new photos from a preset
 

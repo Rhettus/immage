@@ -6,12 +6,48 @@ import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS,
 import { filterValuesForPhoto } from "./pasteDefaults";
 import { withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
-import { commands, type PasteUpdate } from "./commands";
+import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type Value } from "./commands";
+import { t } from "./i18n";
+import { usableLensLabel } from "./library";
+import { captureMillis } from "./captureTime";
+import type { ModulePresetRef } from "./Presets";
+import type { PresetMetadata } from "./presetMetadata";
 import { SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import { anchored, cameraUsedAutoWB, neutralize, neutralizeNegative, whitePatch, wbConverged, NEGATIVE_WB_REFINEMENTS, WB_REFINEMENTS } from "./wb";
 
 export type PasteTarget = { imgid: number; path: string };
-export type { PasteUpdate } from "./commands";
+export type PasteUpdate = NativePasteUpdate & { metadataImage?: MetaImage };
+
+export type PasteOptions = {
+  lens?: { name: string; replace: boolean };
+  metadata?: Omit<PresetMetadata, "lens_override">;
+  modules?: ModulePresetRef[];
+  rawOnly?: boolean;
+};
+
+async function applyPresetMetadata(imgid: number, options: PasteOptions): Promise<boolean> {
+  const { lens, metadata } = options;
+  if (!lens && !metadata) return false;
+  const { image } = await commands.meta(imgid);
+  const { captureTime, ...requested } = metadata ?? {};
+  const fields: Record<string, Value> = {};
+  const current = { ...image.metadata, rating: image.rating, labels: image.labels, location: image.location };
+  for (const [key, value] of Object.entries(requested)) {
+    const existing = current[key as keyof typeof current];
+    if (JSON.stringify(existing) !== JSON.stringify(value) || (key === "rating" && image.rejected)) fields[key] = value as Value;
+  }
+  if (captureTime && captureMillis(captureTime) !== captureMillis(image.exif.datetime))
+    fields.capture_time = captureTime;
+  if (lens) {
+    const name = lens.name.trim().slice(0, 255);
+    if (!name) throw Error(t("dialogs.presets.lensNameEmpty"));
+    const present = usableLensLabel(image.metadata.lens_override) || usableLensLabel(image.exif.lens);
+    if ((lens.replace || !present) && image.metadata.lens_override !== name) fields.lens_override = name;
+  }
+  if (!Object.keys(fields).length) return false;
+  await commands.metaSet(imgid, fields);
+  return true;
+}
 
 // Deliberately do not expand RAW/JPEG partners: a paste changes exactly the
 // selected versions. Remote results without a local engine id are skipped.
@@ -220,26 +256,47 @@ export function editOnlyMode(c: Clip): "decoded" | "any" | null {
 export async function runPaste(targets: PasteTarget[], clip: Clip,
                                progress: (done: number, total: number) => void,
                                saved: (update: PasteUpdate) => void,
-                               prepare?: (s: Session) => Promise<void>) {
+                               prepare?: (s: Session) => Promise<void>,
+                               options: PasteOptions = {}) {
   const c = structuredClone(clip);
   validateAiPaste(c);
-  const editOnly = editOnlyMode(c);
+  const modulePresets = options.modules ?? [];
+  const editOnly = modulePresets.length ? null : editOnlyMode(c);
   // photos Auto white balance left alone because they are uncropped negatives
   let unbalanced = 0;
-  const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
+  const hasMetadata = !!(options.lens || options.metadata);
+  const metadataOnly = hasMetadata && !modulePresets.length && !Object.keys(c.values).length && !c.masks?.length
+    && !c.advanced?.length && c.customHsl === undefined && !c.look && !c.autoWB;
+  const action = metadataOnly ? "begin-metadata-only" : hasMetadata ? "begin-metadata" : "begin";
+  const { token } = await commands.pasteBatch(action, null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
   try {
     for (const [n, target] of targets.entries()) {
       progress(n, targets.length);
       let failure: string | null = null;
+      let metadataChanged = false;
+      if (metadataOnly) {
+        metadataChanged = await applyPresetMetadata(target.imgid, options);
+        const { image } = await commands.meta(target.imgid);
+        saved({ imgid: image.imgid, edited: image.edited, error: null, ...(metadataChanged ? { metadata_changed: true, metadataImage: image } : {}) });
+        continue;
+      }
       const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }),
         () => {}, e => { failure ??= e; }, true, editOnly);
       try {
+        if (options.rawOnly && !s.raw) {
+          await s.close();
+          metadataChanged = await applyPresetMetadata(target.imgid, options);
+          const { image } = await commands.meta(target.imgid);
+          saved({ imgid: image.imgid, edited: image.edited, error: null, ...(metadataChanged ? { metadata_changed: true, metadataImage: image } : {}) });
+          continue;
+        }
         if (prepare && !s.wasEdited) {
           await prepare(s);
           if (failure) throw Error(failure);
           await commands.pasteBatch("rebase", token, [s.imgid]);
         }
+        metadataChanged = await applyPresetMetadata(target.imgid, options);
         // a negative is measured after the paste, on its converted and cropped
         // frame; a positive is measured ahead of it
         const negative = (c.values.neg_on ?? s.values.neg_on) === 1;
@@ -261,6 +318,23 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
           if (pastedTm) s.disableOtherToneMappers({ op: pastedTm.op, priority: pastedTm.priority });
           if (filtered.length) await s.pasteAdvanced(filtered);
         }
+        for (const module of modulePresets) {
+          const presets = await s.loadPresets(module.op, 0);
+          const match = presets.some((preset) => preset.name === module.name
+            && preset.version === module.version && preset.applicable);
+          const toneMapper = TONE_MAPPER_ALL_OPS.has(module.op);
+          if (!match || (toneMapper && !s.toneMappable))
+            throw Error(t("editingPresets.incompatible", { preset: module.name, name: target.path }));
+          const instance = { op: module.op, priority: 0 };
+          s.applyPreset(module.op, 0, module.name);
+          await s.settled();
+          if (failure) throw Error(failure);
+          if (toneMapper && s.moduleStates.get(`${module.op}#0`)?.enabled) {
+            s.disableOtherToneMappers(instance);
+            await s.settled();
+            if (failure) throw Error(failure);
+          }
+        }
       }
       finally { await s.settled(); }
       if (failure) throw Error(failure);
@@ -268,7 +342,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
       if (failure) throw Error(failure);
       // close() only writes when changed. Reading the metadata covers no-op pastes too.
       const r = await commands.meta(s.imgid);
-      saved({ imgid: s.imgid, edited: r.image.edited, error: null });
+      saved({ imgid: s.imgid, edited: r.image.edited, error: null, ...(metadataChanged ? { metadata_changed: true, metadataImage: r.image } : {}) });
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);

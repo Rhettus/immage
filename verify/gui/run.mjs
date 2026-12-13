@@ -374,9 +374,9 @@ try {
     catch (e) { throw new Blocked(`pixel-mask-darktable fixture: ${String(e.stderr ?? e.message).trim()}`); }
     report.pixelObjectFixture = 'Sidecars written by verify/gui/support/pixel-object-fixture.py';
   }
-  if (selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste') || pixelMask) {
-    const batch = selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste');
-    if (batch && !/\.jpe?g$/i.test(copiedFixture)) throw Error('batch-paste requires a JPEG fixture');
+  const batchFixtureCase = ['batch-paste', 'ai-mask-paste', 'editing-presets'].find(name => selectedCases.includes(name));
+  if (batchFixtureCase || pixelMask) {
+    if (batchFixtureCase && !/\.jpe?g$/i.test(copiedFixture)) throw Error(`${batchFixtureCase} requires a JPEG fixture`);
     // the pixel-mask cases only switch photos, so another fixture (fur) gets copies of its own kind;
     // pixel-mask-persist switches to batch-untouched.jpg, so it runs on a JPEG fixture
     const ext = /\.jpe?g$/i.test(copiedFixture) ? '.jpg' : extname(copiedFixture);

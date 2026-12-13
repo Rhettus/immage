@@ -53,6 +53,7 @@ import { advancedExposure } from './specs/advanced-exposure.mjs';
 import { advancedInstances } from './specs/advanced-instances.mjs';
 import { advancedMaskCards } from './specs/advanced-mask-cards.mjs';
 import { advancedPresets } from './specs/advanced-presets.mjs';
+import { editingPresets } from './specs/editing-presets.mjs';
 import { advancedTonemapper } from './specs/advanced-tonemapper.mjs';
 import { tonemapperLdr, tonemapperRawGuard } from './specs/tonemapper-guard.mjs';
 import { advancedGroups } from './specs/advanced-groups.mjs';
@@ -117,7 +118,7 @@ import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
 import { hslCustom } from './specs/hsl-custom.mjs';
 
-const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, 'slider-advanced-jump': sliderAdvancedJump, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
+const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, 'editing-presets': editingPresets, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, 'slider-advanced-jump': sliderAdvancedJump, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
   'batch-denoise': batchDenoise,
   'edit-in-choice': editInChoice,
   'metadata-labels': metadataLabels,

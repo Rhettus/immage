@@ -1460,7 +1460,7 @@ static const eng_cmd_t _commands[] =
   { "watermarks", _cmd_watermarks, 0 },
   { "lenses", _cmd_lenses, _CMD_NEEDS_OPEN },
   { "module_state", _cmd_module_state, _CMD_NEEDS_OPEN },
-  { "presets", _cmd_presets, _CMD_NEEDS_OPEN },
+  { "presets", _cmd_presets, 0 },
   { "get", _cmd_get, _CMD_NEEDS_OPEN },
   { "module_schema", _cmd_module_schema, _CMD_NEEDS_OPEN },
   { "instances", _cmd_instances, _CMD_NEEDS_OPEN },

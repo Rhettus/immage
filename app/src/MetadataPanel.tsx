@@ -8,7 +8,7 @@ import { Pencil } from "lucide-react";
 import { formatNumber, t } from "./i18n";
 import { LocationEditor } from "./LocationEditor";
 import { baseName } from "./paths";
-import { LABEL_COLORS, isVideo, type Exif, type ImageEntry } from "./library";
+import { LABEL_COLORS, isVideo, usableLensLabel, type Exif, type ImageEntry } from "./library";
 import { starMeta } from "./starRating";
 
 
@@ -82,9 +82,7 @@ export function MetadataPanel({ image, text, editableLens, captionBatchCount = 0
   const video = isVideo(image);
   const e = image.exif as FullExif;
   const lensLabel = t("dialogs.metadata.exif.lens");
-  const lens = e.lens?.trim() ?? "";
-  const detectedLens = /^(?:n\/a|none|unknown|\(unknown\)|other lens|manual lens|unknown lens.*|unknown \(.*|no lens.*|0x[0-9a-f]+|[0-9 .+()/\-]*)$/i.test(lens)
-    ? "" : lens;
+  const detectedLens = usableLensLabel(e.lens);
   const lensValue = text?.lens_override || detectedLens;
   const folder = image.path.slice(0, image.path.length - image.filename.length - 1);
   const mp = e.file_width * e.file_height / 1e6;

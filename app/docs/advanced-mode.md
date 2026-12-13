@@ -662,6 +662,12 @@ and file-format filters can limit which built-in presets appear.
   Built-in presets are protected. Deleting a preset leaves edits already
   applied to photos intact.
 
+Saved and imported module presets also appear in **Editing Presets** in the
+left panel in Edit and Library. In the Library grid, select photos and review
+the target count before applying one. Camera and format filters are checked
+for each selected photo. If one target is incompatible, Immage rolls back the
+batch.
+
 Saving from a card in the Masks panel captures the module adjustments for
 reuse. Applying a preset inside a mask updates the adjustments and keeps the
 mask, blend settings, instance name and on/off state. Global cards carrying a

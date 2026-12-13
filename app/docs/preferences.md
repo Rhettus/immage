@@ -136,6 +136,12 @@ you select **Forget**.
 **Auto Cull learning** saves the active learned examples. The on/off setting
 stays with **Preferences & library**.
 
+Editing presets that use saved or imported darktable module presets refer to
+their definitions in **Keywords & darktable data**. Select both that component
+and **Edit presets** when backing up or restoring those recipes. Lens names
+applied from a recipe are saved in photo sidecars. Back up those files with
+your photos.
+
 Back up photos and XMP files with your library. The ZIP leaves those
 files and saved API keys out.
 

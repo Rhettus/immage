@@ -3,6 +3,18 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## Experimental
+
+Improvements
+
+- **Editing Presets:** Combine adjustment groups, darktable module presets,
+  and selected photo metadata in one recipe. Apply it to the open photo or
+  selected photos in the Library grid. Review the targets before applying, and
+  undo a Library batch as one action. Lens names fill missing values by
+  default when opted in; replacing existing names is a separate choice. Find
+  user and built-in Immage presets in alphabetical groups, or expand the
+  searchable built-in darktable group. Thanks to @cjoliprsf (#132).
+
 ## 0.51.0
 
 Improvements

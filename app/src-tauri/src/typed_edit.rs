@@ -599,6 +599,7 @@ pub struct PresetsReply {
 
 #[derive(Serialize, Deserialize, Type)]
 pub struct DtPreset {
+    pub op: Option<String>,
     pub name: String,
     pub version: i64,
     pub description: String,

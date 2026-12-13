@@ -6,7 +6,7 @@ import { type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { FOLDER_PATTERN, folderPath } from "./exportTokens";
 import { FolderEdits } from "./folderEdits";
 import { useAgxProfiles } from "./agxProfiles";
-import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalanceProfile, TM_AGX, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS } from "./manifest";
+import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalanceProfile, moduleName, TM_AGX, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS } from "./manifest";
 
 
 
@@ -14,6 +14,9 @@ import { CheckerViewer } from "./ModuleChecker";
 import { AdvancedSearch, AdvancedGroup, TECHNICAL_ID, type AdvancedPick, type MaskAdvancedPick, type ToneMapperGuardRequest } from "./AdvancedPanel";
 import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
 import { advancedEdits } from "./advancedEdits";
+import { LAYOUTS } from "./advancedLayout";
+import { EditingPresets, type EditingPresetEntry } from "./EditingPresets";
+import { presetLabel } from "./presetName";
 import { fieldText } from "./fieldText";
 import { loadPinnedModules } from "./hiddenModules";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
@@ -21,7 +24,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // Copyright (C) 2026 the Immage authors
 
 import { filterValuesForPhoto, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto } from "./pasteDefaults";
-import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate } from "./batchPaste";
+import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate, type PasteOptions } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
 import { ResetPhotosDialog } from "./ResetPhotosDialog";
@@ -126,11 +129,11 @@ import { DEFAULT_FILL, FILL_LAYERS, anchorOf, hasSource, layerFor, type FillSett
 import { aiRefine, type Backdrop, channelActive, flipMode, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels,
          type BlendifChannel, type ChannelRange, type ColorRange, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
-import type { CustomHslColor } from "./bindings";
+import type { CustomHslColor, DtPreset, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
-import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, presetHasHsl, PresetsPanel, PreviewCache,
-         readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type Preset } from "./Presets";
+import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, PreviewCache,
+         readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type ModulePresetChoice, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, type Aspect, type CropRect } from "./CropTool";
 import { ShortcutsDialog } from "./Shortcuts";
@@ -885,6 +888,9 @@ export default function App() {
   const [cropping, setCropping] = useState(false);
   // what the right-hand panel shows: the adjustments, or the presets
   const [rightMode, setRightMode] = useState<RightMode>("adjust");
+  const [manageEditingPresets, setManageEditingPresets] = useState(false);
+  const [editingPresetPick, setEditingPresetPick] = useState<string>();
+  const [modulePresets, setModulePresets] = useState<DtPreset[]>([]);
   const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
   const [omTransport, setOmTransport] = useState<OmTransport>(() => settings.get("immage.omTransport") === "usb" ? "usb" : "wifi");
   const omCamera = useOmPairing(tethering);
@@ -3873,6 +3879,24 @@ export default function App() {
     try { for (const c of LEFT_CARDS) settings.set(`immage.${c}.open`, next.has(c) ? "1" : "0"); } catch { /* not kept */ }
     return next;
   });
+  const editingPresetsOpen = leftOpen.has("editingPresets");
+  const showModulePresets = editingPresetsOpen || newPreset === "plain";
+  useEffect(() => {
+    if (!showModulePresets) return;
+    let live = true;
+    let revision = 0;
+    const refresh = () => {
+      const request = ++revision;
+      void commands.presets("", 0, null, null, null, null).then(({ presets }) => {
+        if (live && request === revision) setModulePresets(presets);
+      }).catch((error) => {
+        if (live && request === revision) setStatus(t("editingPresets.catalogError", { error }));
+      });
+    };
+    refresh();
+    window.addEventListener("immage:module-presets-changed", refresh);
+    return () => { live = false; window.removeEventListener("immage:module-presets-changed", refresh); };
+  }, [showModulePresets]);
   const foldersOpen = leftOpen.has("folders");
   // Lightroom's Include Photos from Subfolders, for every folder shown
   const [includeSub, setIncludeSub] = useState(loadIncludeSubfolders);
@@ -4553,7 +4577,7 @@ export default function App() {
         return;
       }
     }
-    if (document.querySelector(".modal-backdrop, .saved-filter-confirm[open]") && id !== "quit" && id !== "about" && id !== "user-guide") return;
+    if (document.querySelector(".modal-backdrop, .saved-filter-confirm[open], .editing-presets-dialog[open]") && id !== "quit" && id !== "about" && id !== "user-guide") return;
     if (importOpenRef.current && !["import", "preferences", "shortcuts", "quit", "about", "user-guide"].includes(id)) return;
     const last = lastKeyActionRef.current;
     if (last && last.id === id && performance.now() - last.t < 150) return;
@@ -4593,6 +4617,7 @@ export default function App() {
       };
       // nothing more goes to an engine that is gone
       session.current?.abandon();
+      gridPresetUndo.current = { past: [], future: [] };
       restoreGen.current++;
       setStatus(t("app.status.engineRestarting"));
     }
@@ -6433,6 +6458,8 @@ export default function App() {
   });
   const undo = useRef<{ past: Snap[]; future: Snap[]; key: string; at: number }>(
     { past: [], future: [], key: "", at: 0 });
+  const gridPresetUndo = useRef<{ past: GridPresetStep[]; future: GridPresetStep[] }>({ past: [], future: [] });
+  type GridPresetStep = { token: number; recovery: boolean; label: string };
   // set while one step makes several changes (Reset all), so they record once
   const discardPastes = (steps: Snap[]) => {
     for (const token of new Set(steps.flatMap(s => s.batch ? [s.batch.token] : [])))
@@ -6604,6 +6631,25 @@ export default function App() {
   // again, culling forgets the preview it holds, and an edited one has its
   // culling preview rendered ahead (editedPreviews.ts)
   const pasteSaved = (i: PasteUpdate) => {
+    if (!i.error && i.metadata_changed) {
+      const refresh = ({ metadata, location, exif, rating, rejected, labels }: MetaImage) => {
+        const entry = entryOf(i.imgid);
+        if (!entry) return;
+        patchImage(i.imgid, { metadata, location, exif, rating, rejected, labels });
+        if (entry.exif.datetime !== exif.datetime) updateImages(byCaptureTime(imagesRef.current));
+        if (inspectedIdRef.current === i.imgid) setMetaText(metadata);
+      };
+      if (i.metadataImage) refresh(i.metadataImage);
+      else void commands.meta(i.imgid).then(({ image }) => refresh(image))
+        .catch((error) => setStatus(t("app.status.error", { error })));
+    }
+    if (!i.error && i.lens_override !== undefined) {
+      const lens_override = i.lens_override;
+      const entry = entryOf(i.imgid);
+      if (entry) patchImage(i.imgid, { metadata: { ...entry.metadata, lens_override } });
+      if (inspectedIdRef.current === i.imgid)
+        setMetaText((text) => text ? { ...text, lens_override } : text);
+    }
     loader.current?.invalidate(i.imgid);
     pasteRevisions.current.set(i.imgid, (pasteRevisions.current.get(i.imgid) ?? 0) + 1);
     patchImage(i.imgid, { edited: i.edited });
@@ -6629,27 +6675,38 @@ export default function App() {
     return { profile: loadNewPhotosProfile(), lensMethod: loadNewPhotosLensMethod(), compensation: loadExposureCompNew(), auto: loadAutoToneNew(),
       preset: preset ? { values: presetValues(preset), customHsl: preset.customHsl, rawOnly: preset.rawOnly, nonRaw: loadNewPhotosNonRaw() } : null };
   };
-  const pasteSettings = async (previousClip?: Clip) => {
+  const pasteSettings = async (previousClip?: Clip, editingPreset?: {
+    name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
+  }) => {
     const c = previousClip ?? clip.current, active = currentRef.current;
     if (!c || croppingRef.current || pastingRef.current || aiBusy) return;
     const entry = gridRef.current
       ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? openCell)
       : (imagesRef.current.find(i => isOpen(i, active)) ?? openCell);
-    const { targets, skipped } = pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
+    const { targets, skipped } = editingPreset ? { targets: editingPreset.targets, skipped: 0 }
+      : pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
     if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
     const frozen = structuredClone(c);
     const defaults = newPhotoDefaults();
     const hadSession = !!session.current && !!active;
-    const before = hadSession ? snapshot(session.current!, `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`) : null;
+    const label = editingPreset?.name ?? `Paste settings on ${targets.length} photo${targets.length === 1 ? "" : "s"}`;
+    const before = hadSession && !editingPreset?.grid ? snapshot(session.current!, label) : null;
     pastingRef.current = true;
     setPasting({ label: t("app.status.pastePreparing"), done: 0, total: 0 });
     let message = "";
     try {
       if (hadSession) await pauseForPaste();
       const result = await runPaste(targets, frozen,
-        (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
+        (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults), editingPreset?.options);
       if (result.token !== null) {
-        if (before) {
+        if (editingPreset?.grid) {
+          const gridUndo = gridPresetUndo.current;
+          for (const step of gridUndo.future) void commands.pasteBatch("release", step.token, null).catch(() => {});
+          gridUndo.future = [];
+          gridUndo.past.push({ token: result.token, recovery: result.recovery, label });
+          if (gridUndo.past.length > 200)
+            void commands.pasteBatch("release", gridUndo.past.shift()!.token, null).catch(() => {});
+        } else if (before) {
           discardPastes(undo.current.future);
           undo.current.future = [];
           undo.current.key = "";
@@ -6662,6 +6719,7 @@ export default function App() {
       }
       const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
       message = result.error ? t("app.status.pasteError", { error: result.error })
+        : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
         : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
           + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
     } catch (e) { message = t("app.status.pasteError", { error: e }); }
@@ -6672,6 +6730,35 @@ export default function App() {
       pastingRef.current = false;
       setPasting(null);
       setHistoryRev(n => n + 1);
+      setStatus(message);
+    }
+  };
+  const stepGridPreset = async (back: boolean) => {
+    const history = gridPresetUndo.current;
+    const from = back ? history.past : history.future;
+    const step = from.at(-1);
+    if (!step || pastingRef.current) return;
+    const active = currentRef.current;
+    const hadSession = !!session.current && !!active;
+    pastingRef.current = true;
+    setPasting({ label: t(back ? "app.status.undoing" : "app.status.redoing", { label: step.label }), done: 0, total: 0 });
+    let message = t(back ? "app.status.undoHistory" : "app.status.redoHistory", { label: step.label });
+    try {
+      if (hadSession) await pauseForPaste();
+      const updates = await restorePaste(step.token, step.recovery ? "abort" : back ? "undo" : "redo");
+      updates.forEach(pasteSaved);
+      const failures = updates.filter((update) => update.error);
+      if (failures.length) throw Error(t("app.status.historyRestoreFailed", { count: failures.length }));
+      from.pop();
+      if (step.recovery) void commands.pasteBatch("release", step.token, null).catch(() => {});
+      else (back ? history.future : history.past).push(step);
+    } catch (error) {
+      message = t("app.status.pasteError", { error });
+    } finally {
+      if (hadSession && !session.current && !await openFile(active.path, active.imgid, true))
+        message += t("app.status.pasteReopenError");
+      pastingRef.current = false;
+      setPasting(null);
       setStatus(message);
     }
   };
@@ -8768,8 +8855,8 @@ export default function App() {
       },
       "preferences": () => { setPrefsOpen(true); },
       "import": openImport,
-      "undo": () => { stepHistory(true); },
-      "redo": () => { stepHistory(false); },
+      "undo": () => { if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else void stepHistory(true); },
+      "redo": () => { if (gridRef.current && gridPresetUndo.current.future.length) void stepGridPreset(false); else void stepHistory(false); },
       // in the grid, the thumbnails' size rather than the photo hidden under it
       "zoom-in": () => { if (gridRef.current) stepGridSize(1); else if (session.current) stepZoom(1); },
       "zoom-out": () => { if (gridRef.current) stepGridSize(-1); else if (session.current) stepZoom(-1); },
@@ -8841,7 +8928,7 @@ export default function App() {
       if (pastingRef.current) { e.preventDefault(); return; }
       const t = e.target;
       // a dialog owns the keyboard while it is open
-      if (document.querySelector(".modal-backdrop")) return;
+      if (document.querySelector(".modal-backdrop, .editing-presets-dialog[open]")) return;
       if (t instanceof HTMLElement && t.closest("[data-mark-controls]") && e.code === "Tab") return;
       if (e.code === "F6" && !e.altKey && !e.ctrlKey && !e.metaKey && !importOpenRef.current) {
         const active = gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current);
@@ -9328,7 +9415,7 @@ export default function App() {
   openCullDialogRef.current = openCullDialog;
   useEffect(() => {
     const open = (e: Event) => {
-      if (document.querySelector(".modal-backdrop")) return;
+      if (document.querySelector(".modal-backdrop, .editing-presets-dialog[open]")) return;
       const d = (e as CustomEvent<{ folder?: string }>).detail;
       void openCullDialogRef.current(d?.folder);
     };
@@ -9422,6 +9509,56 @@ export default function App() {
     ? shown.filter((photo) => selection.has(photo.imgid))
     : selection.size <= 1 && inspectedEntry ? [inspectedEntry] : [];
   const metadataBatchTargets = metadataSelection.every(localPhoto) ? metadataSelection : [];
+  const editingPresetTargets = grid
+    ? shown.filter((photo) => selection.has(photo.imgid) && localPhoto(photo))
+    : currentEntry && localPhoto(currentEntry) && session.current?.imgid === currentEntry.imgid ? [currentEntry] : [];
+  const moduleChoices = useMemo<(ModulePresetChoice & { builtin: boolean })[]>(() => {
+    const titles = new Map(LAYOUTS.map((layout) => [layout.op, fieldText(layout.title)]));
+    return modulePresets.flatMap((preset) => preset.op && preset.applicable ? [{
+      ref: { op: preset.op, name: preset.name, version: preset.version },
+      moduleLabel: titles.get(preset.op) ?? moduleName(preset.op),
+      presetLabel: preset.builtin ? presetLabel(preset.name) : preset.name, builtin: preset.builtin,
+    }] : []);
+  }, [modulePresets]);
+  const editingEntries = useMemo<EditingPresetEntry[]>(() => [
+    ...[...BUILTIN_PRESETS, ...presets].map((preset): EditingPresetEntry => ({
+      id: preset.id, name: preset.name, source: "editing", builtin: preset.builtin,
+      lensName: getPresetMetadata(preset).lens_override,
+      metadata: presetMetadataDetails(getPresetMetadata(preset)),
+      details: [...presetPartLabels({ ...preset, lensName: undefined }),
+        ...(preset.modulePresets ?? []).map((ref) => {
+          const match = moduleChoices.find((choice) => choice.ref.op === ref.op
+            && choice.ref.name === ref.name && choice.ref.version === ref.version);
+          return `${match?.moduleLabel ?? moduleName(ref.op)} · ${match?.presetLabel ?? ref.name}`;
+        })].join(" · "),
+    })),
+    ...moduleChoices.map(({ ref, moduleLabel, presetLabel: name, builtin }): EditingPresetEntry => ({
+      id: JSON.stringify([ref.op, ref.name, ref.version]), name, source: "module", details: moduleLabel, builtin,
+    })),
+  ], [presets, moduleChoices]);
+  const applyEditingPreset = (chosen: EditingPresetEntry, includeLens: boolean, replaceLens: boolean, includeMetadata: boolean) => {
+    if (!editingPresetTargets.length || pastingRef.current || croppingRef.current || aiBusy) return;
+    if (chosen.source === "module") {
+      const module = modulePresets.find(({ op, name, version }) => JSON.stringify([op, name, version]) === chosen.id);
+      if (!module?.op) return;
+      void pasteSettings({ values: {} }, { name: chosen.name, targets: editingPresetTargets, grid,
+        options: { modules: [{ op: module.op, name: module.name, version: module.version }] } });
+      return;
+    }
+    const preset = [...BUILTIN_PRESETS, ...presets].find(({ id }) => id === chosen.id);
+    if (!preset) return;
+    const { lens_override, ...fields } = getPresetMetadata(preset);
+    const lens = includeLens && lens_override ? { name: lens_override, replace: replaceLens } : undefined;
+    const metadata = includeMetadata && Object.keys(fields).length ? fields : undefined;
+    if (!grid && !lens && !metadata && !preset.modulePresets?.length) {
+      if (Object.keys(preset.values).length || presetHasHsl(preset)) applyPreset(preset);
+      return;
+    }
+    const values = presetValues(preset);
+    void pasteSettings({ values, ...(presetHasHsl(preset) ? { customHsl: preset.customHsl ?? [] } : {}) }, {
+      name: chosen.name, targets: editingPresetTargets, grid, options: { lens, metadata, modules: preset.modulePresets, rawOnly: preset.rawOnly },
+    });
+  };
   const videoSelected = !!gridEntry && isVideo(gridEntry);
   leaveGridRef.current = () => {
     const target = photoToOpenOnLeaveGrid(gridRef.current, shownRef.current, selectionRef.current, pickAnchor.current, (i) => isOpen(i));
@@ -9909,6 +10046,16 @@ export default function App() {
                      placeLayers();
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />
+        <EditingPresets entries={editingEntries} presetPick={editingPresetPick} targetCount={editingPresetTargets.length}
+                        targetLabel={!grid && editingPresetTargets.length ? t("editingPresets.openPhoto") : undefined}
+                        canCreate={!grid && !!session.current && !cropping}
+                        open={editingPresetsOpen} onToggle={(alt) => toggleLeft("editingPresets", alt)}
+                        onCreate={() => setNewPreset("plain")} onApply={applyEditingPreset}
+                        onPick={() => setEditingPresetPick(undefined)}
+                        onManage={grid ? undefined : () => { setManageEditingPresets(true); showRight("presets", true); }}
+                        targetIdentity={editingPresetTargets.map(({ imgid }) => imgid).join(",")}
+                        amount={!grid && amount ? { name: amount.name, value: amount.value } : undefined}
+                        onAmount={changeAmount} />
         <MetadataPanel image={inspectedEntry} text={metaText}
                        editableLens={metadataBatchTargets.length > 0}
                        captionBatchCount={metadataBatchTargets.length > 1 ? metadataBatchTargets.length : 0}
@@ -10479,7 +10626,8 @@ export default function App() {
         {findLocked && renderFind()}
         {/* stays mounted under Find, as the zoom bar's photo does in the grid */}
         <div style={{ display: findLocked ? "none" : "contents" }}>
-        <div className="panel-head"><h1>{cropping ? t("app.panel.crop") : RIGHT_TITLES[rightMode]}</h1>
+        <div className="panel-head"><h1>{cropping ? t("app.panel.crop") : rightMode === "presets"
+          ? t(manageEditingPresets ? "editingPresets.manageTitle" : "editingPresets.looks") : RIGHT_TITLES[rightMode]}</h1>
           <div className="head-tools">
             {pinButton("right")}
             {!tetherPanel && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
@@ -10786,12 +10934,18 @@ export default function App() {
                         busy={printBusy} note={printNote} onPrint={() => void printNow()} disabled={!current} />
           )}
           {rightMode === "presets" && !cropping && (
-            <PresetsPanel fold={presetFold} onAnyOpen={setPresetGroupsOpen} focusMode={focusMode}
+            <PresetsPanel looksOnly={!manageEditingPresets} fold={presetFold} onAnyOpen={setPresetGroupsOpen} focusMode={focusMode}
                           presets={[...BUILTIN_PRESETS, ...presets]} looks={looks} look={look} disabled={!current}
                           preview={(key) => previews.current!.get(key)}
                           onWant={(keys) => { wantedTiles.current = keys; requestTiles(); }}
                           onLook={applyLook}
-                          onApply={applyPreset}
+                          onApply={(preset) => {
+                            if (preset.modulePresets?.length || Object.keys(getPresetMetadata(preset)).length) {
+                              showLeftCard("editingPresets");
+                              if (!layoutRef.current.left) toggleSide("left");
+                              setEditingPresetPick(preset.id);
+                            } else applyPreset(preset);
+                          }}
                           onHover={hoverTile}
                           lookAmount={lookAmount}
                           onLookAmount={(v) => { record(["look:amount"]); setLookAmount(v); session.current?.setLookAmount(v); }}
@@ -11067,8 +11221,8 @@ export default function App() {
                 title={t("app.rail.filmSimulation")} data-tour="film" disabled={videoSelected || !current} onClick={() => showRight("film")}><FilmSimIcon /></button>
         <button className={`tool${rightOpen && !cropping && rightMode === "negative" ? " on" : ""}`}
                 title={t("app.rail.filmNegative")} data-tour="negative" disabled={videoSelected || !current} onClick={() => openNegative()}><FilmIcon /></button>
-        <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("app.rail.presets")} data-tour="presets" disabled={videoSelected}
-                onClick={() => showRight("presets")}><PresetsIcon /></button>
+        <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("editingPresets.looks")} data-tour="presets" disabled={videoSelected}
+                onClick={() => { setManageEditingPresets(false); showRight("presets", manageEditingPresets); }}><PresetsIcon /></button>
         </div>
         {tethering && <button className={`tool${rightOpen && tetherPanel ? " on" : ""}`}
           title={t("app.rail.tethering")} aria-label={t("app.rail.tethering")}
@@ -11233,7 +11387,8 @@ export default function App() {
           setCaptureReady(false);
           if (rightMode === "tether") setRightMode("adjust");
         }
-      }} openGenerated={openGenerated} onOpenGenerated={(on) => { storeOpenGenerated(on); setOpenGenerated(on); }} loupe={loupeEnabled} onLoupe={(on) => { storeLoupe(on); setLoupeEnabled(on); loupeEnabledRef.current = on; setLoupePicking(false); setLoupeShown(false); if (on && !gridRef.current) session.current?.requestLoupe(); }} presets={[...BUILTIN_PRESETS, ...presets]} newPhotos={newPhotos}
+      }} openGenerated={openGenerated} onOpenGenerated={(on) => { storeOpenGenerated(on); setOpenGenerated(on); }} loupe={loupeEnabled} onLoupe={(on) => { storeLoupe(on); setLoupeEnabled(on); loupeEnabledRef.current = on; setLoupePicking(false); setLoupeShown(false); if (on && !gridRef.current) session.current?.requestLoupe(); }} presets={[...BUILTIN_PRESETS, ...presets].filter((preset) => !Object.keys(getPresetMetadata(preset)).length && !preset.modulePresets?.length
+        && (Object.keys(preset.values).length || presetHasHsl(preset)))} newPhotos={newPhotos}
                          onNewPhotos={(id) => { setNewPhotos(id); storeNewPhotosPreset(id); }}
                          onSaveCurrent={current ? () => setNewPreset("newPhotos") : null}
                          focus={prefsOpen === true ? undefined : prefsOpen} card={prefsCard}
@@ -11285,9 +11440,20 @@ export default function App() {
     {newPreset && (
       <NewPresetDialog values={values} customHsl={customHsl} groups={[...new Set(presets.map((p) => p.group))].sort()}
                        forNewPhotos={newPreset === "newPhotos"}
+                       moduleChoices={newPreset === "plain" ? moduleChoices : undefined}
+                       startEmpty={newPreset === "plain" && editingPresetsOpen}
+                       metadata={newPreset === "plain" && currentEntry && localPhoto(currentEntry) ? {
+                         ...currentEntry.metadata,
+                         ...(inspectedEntry && isOpen(inspectedEntry) ? metaText : null),
+                         rating: currentEntry.rating,
+                         labels: currentEntry.labels,
+                         location: currentEntry.location ?? null,
+                         captureTime: currentEntry.exif.datetime,
+                       } : undefined}
                        onClose={() => setNewPreset(false)}
                        onSave={(p, forNew) => {
                          storePresets([...presets, p]);
+                         if (editingPresetsOpen) setEditingPresetPick(p.id);
                          if (forNew) { setNewPhotos(p.id); storeNewPhotosPreset(p.id); }
                          setNewPreset(false);
                        }} />
@@ -11392,7 +11558,7 @@ const NEG_PICK_LABELS: Record<NegPick, string> = {
 };
 // the Library panel's foldable cards; each keeps its open state under
 // immage.<id>.open
-const LEFT_CARDS = ["metadata", "keywording", "folders", "savedFilters", "history"] as const;
+const LEFT_CARDS = ["editingPresets", "metadata", "keywording", "folders", "savedFilters", "history"] as const;
 type LeftCard = typeof LEFT_CARDS[number];
 const RIGHT_TITLES: Record<RightMode, string> = { adjust: t("app.panel.adjustments"), presets: t("app.panel.presets"), masks: t("app.panel.masks"), heal: t("app.panel.heal"),
                                                   zones: t("app.panel.zoneSystem"), film: t("app.panel.filmSimulation"), negative: t("app.panel.negative"),

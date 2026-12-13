@@ -938,6 +938,20 @@ C.append(comp('c-panel','Molecule','Panel head, panel card, fold, collapse','The
  [ex('Basic · Presence · Texture and Clarity',presence_panel(),'stack')],
  'Fold Basic and Presence independently. Use button, aria-expanded and aria-controls as a keyboard recommendation.',
  'Texture in Presence is seen in capture 13. Clarity and mask Color Grading are inferred. Section.group is unused. Subcard heads are captions without fold actions.'))
+C.append(comp('c-editing-presets','Organism','Editing Presets panel','Choose an editing recipe, a built-in Immage preset, or a darktable module preset in Edit or the Library.',
+ [('Layout','One preset name per row in the left panel. User and built-in Immage presets are alphabetized separately. Built-in darktable presets are collapsed and searchable.'),
+  ('Behavior','The selected row shows its contents and target. Review shows the photo count, saved metadata opt-in, and separate Lens fill/replace controls before applying.'),
+  ('Source','EditingPresets.tsx, App.tsx; styles.css:1627-1637')],
+ [ex('Compact preset list and selection summary',
+  '<div class="editing-presets-demo"><button class="panel-title panel-title-toggle" aria-expanded="true"><span>Editing Presets</span><span>⌄</span></button>'
+  '<div class="epd-tools"><button class="tool" aria-label="New preset">＋</button><button class="btn small">Manage presets…</button></div>'
+  '<div class="preset-group-title">User presets</div><button class="epd-row selected" aria-pressed="true"><span class="name">M.Zuiko 17mm recipe</span><span class="epd-source">Adjustments</span></button>'
+  '<div class="preset-group-title">Built-in Immage presets</div><button class="epd-row" aria-pressed="false"><span class="name">Vivid</span><span class="epd-source">Adjustments</span></button>'
+  '<button class="preset-group-title"><span>› Built-in darktable presets</span><span class="count">142</span></button>'
+  '<div class="epd-summary"><p>Exposure · Lens metadata</p><p>3 photos selected</p><button class="btn primary small">Review and apply…</button></div></div>',dcls='on-panel'),
+  ex('Batch review with optional Lens metadata',
+  '<div class="modal-backdrop" style="position:relative;min-height:250px;padding:12px;background:var(--window)"><div class="modal epd-review" role="dialog" aria-modal="true" aria-labelledby="epd-review-title"><div class="modal-head"><h2 id="epd-review-title">Apply M.Zuiko 17mm recipe</h2></div><div class="modal-body"><p>3 photos selected</p><p class="note-plain">Exposure · Rating · Labels · Lens metadata</p><label class="row check"><input type="checkbox"> Apply saved metadata</label><label class="row check"><input type="checkbox"> Apply saved lens name</label><label class="row check"><input type="checkbox" disabled> Replace existing lens names</label><p class="note-plain">Fill missing lens names, including No Lens.</p></div><div class="modal-foot"><button class="btn">Cancel</button><button class="btn primary">Apply preset</button></div></div></div>',dcls='on-panel')],
+  'Keep each preset name on one line and show its contents only after selection.','Put preset contents in a second line on every row or mix the Looks rail into this list.',seen='source (production)'))
 MODULE_COPY = {
     'dialogs.moduleOrder.title': 'Module order',
     'fields.addModule.alreadyOn': "already on this photo; the card's ... menu adds another instance",
@@ -1631,7 +1645,7 @@ cl = '<ol class="ds-cleanup">' + ''.join(
     f'<dt>Proposed change</dt><dd>{change}</dd><dt>Touches</dt><dd>{touches}</dd></dl></li>'
     for title, problem, change, touches in CL
 ) + '</ol>'
-TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('c-tethering','Tethering controls'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
+TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-editing-presets','Editing Presets'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('c-tethering','Tethering controls'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
 TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
 TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
 TOC.insert(TOC.index(('patterns','Patterns')), ('c-captured-dialogs','Captured dialogs'))

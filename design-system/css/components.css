@@ -192,6 +192,19 @@ kbd, .kbd { display: inline-block; padding: 1px 6px; background: var(--inset); b
 
 /* ---------- molecules ---------- */
 
+/* Editing Presets left panel (source: EditingPresets.tsx, App.tsx). */
+.editing-presets-demo { width: 300px; overflow: hidden; border-radius: var(--radius-panel); background: var(--panel); color: var(--text); }
+.editing-presets-demo .panel-title { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 9px 12px; border: 0; background: none; color: inherit; text-align: start; font-weight: 600; }
+.epd-tools { display: flex; gap: 6px; padding: 3px 10px 7px; }
+.epd-row { display: flex; width: calc(100% - 8px); min-width: 0; align-items: center; gap: 6px; margin: 0 4px; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: start; }
+.epd-row.selected { background: var(--inset); }
+.epd-row .name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epd-source { flex: none; color: var(--text-2); font-size: var(--fs-small); }
+.epd-summary { padding: 8px 10px; border-top: 1px solid var(--border); }
+.epd-summary p { margin: 0 0 5px; color: var(--text-2); font-size: var(--fs-small); }
+.epd-review { max-width: 470px; }
+.epd-review .row { margin: 6px 0; }
+
 /* Panel head (S:89-103) */
 .panel-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
 .panel-head h1 { margin: 0; font-size: var(--fs-title); font-weight: 700; }

@@ -975,6 +975,7 @@ export type DepthMap = {
 };
 
 export type DtPreset = {
+	op?: string,
 	name: string,
 	version: number,
 	description: string,
@@ -1869,6 +1870,9 @@ export type PasteUpdate = {
 	imgid: number,
 	edited: boolean,
 	error: string | null,
+	lens_override?: string,
+	metadata_changed?: boolean,
+	metadata?: { [key in string]: Value },
 };
 
 /**  a rectangle in normalized coordinates of the analyzed image */
