@@ -104,7 +104,7 @@ import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
 import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
-import { kindOf, loadPlugins, loadReturns, returnValues, storePlugins, unfit, type PluginConfig,
+import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
 import { baseName, parentDir, within } from "./paths";
@@ -174,12 +174,15 @@ import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbPr
 import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
+import { EditInChoiceDialog } from "./EditInChoiceDialog";
+import { photoCraftChoiceKind, photoCraftModes, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
+import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -5320,20 +5323,423 @@ export default function App() {
   // Edit In: photos handed to another application (plugins.ts), which is
   // then watched for the files it saves (plugins.rs). each comes back beside
   // its photo, and the first of a hand-off opens
+  const refreshPluginFiles = async (paths: string[], original?: string) => {
+    const open = currentRef.current;
+    const editing = session.current;
+    let fresh: Awaited<ReturnType<typeof commands.meta>>["image"] | undefined;
+    if (open && editing && paths.includes(open.path) &&
+        await openFile(open.path, editing.imgid, editing).catch(() => false)) {
+      fresh = (await commands.meta(editing.imgid).catch(() => null))?.image;
+    }
+    const folder = folderRef.current;
+    const visible = folder && !immichRef.current && (
+      paths.some(path => parentDir(path) === folder || (includeSubRef.current && within(path, folder))) ||
+      imagesRef.current.some(image => image.path === original || paths.includes(image.path))
+    );
+    const reload = visible ? showFolder(folder, true) : null;
+    if (fresh && isOpen(fresh)) {
+      patchImage(fresh.imgid, fresh);
+      setOpenCell(fresh);
+      if (inspectedIdRef.current === fresh.imgid) {
+        setMetaText(fresh.metadata);
+        setKeywords(fresh.keywords);
+      }
+    }
+    for (const image of imagesRef.current) {
+      if (!paths.includes(image.path)) continue;
+      loader.current!.invalidate(image.imgid);
+      pasteRevisions.current.set(image.imgid, (pasteRevisions.current.get(image.imgid) ?? 0) + 1);
+    }
+    await reload;
+  };
+  const pluginFilesChanged = useRef(refreshPluginFiles);
+  pluginFilesChanged.current = refreshPluginFiles;
   const [plugins, setPluginsState] = useState<PluginConfig[]>([]);
-  useEffect(() => { void loadPlugins().then(setPluginsState); }, []);
-  const setPlugins = (list: PluginConfig[]) => { setPluginsState(list); void storePlugins(list); };
-  // the files taken back, by path, for the settings of their first open
+  const [addingPlugin, setAddingPlugin] = useState(false);
+  const [pluginsReady, setPluginsReady] = useState(false);
+  const currentPlugins = useRef<PluginConfig[]>([]);
+  const savedPlugins = useRef<PluginConfig[]>([]);
+  const pendingAdd = useRef<Promise<PluginConfig[] | null>>(undefined);
+  const publishPlugins = (list: PluginConfig[]) => {
+    currentPlugins.current = list;
+    setPluginsState(list);
+  };
+  useEffect(() => {
+    void loadPlugins().then(list => { savedPlugins.current = list; publishPlugins(list); setPluginsReady(true); });
+  }, []);
+  const addProgram = async (plugin: PluginConfig) => {
+    setAddingPlugin(true);
+    const pending = addPlugin(plugin);
+    pendingAdd.current = pending;
+    try {
+      const saved = await pending;
+      if (saved) { savedPlugins.current = saved; publishPlugins(saved); }
+      return !!saved;
+    } finally {
+      pendingAdd.current = undefined;
+      setAddingPlugin(false);
+    }
+  };
+  const setPlugins = (edit: (list: PluginConfig[]) => PluginConfig[], saved = false) => {
+    if (pendingAdd.current) {
+      void pendingAdd.current.then(() => setPlugins(edit, saved));
+      return;
+    }
+    const list = edit(currentPlugins.current);
+    publishPlugins(list);
+    if (saved) savedPlugins.current = list;
+    else void storePlugins(list).then(stored => {
+      if (stored) savedPlugins.current = stored;
+      else if (currentPlugins.current === list) {
+        publishPlugins(savedPlugins.current);
+        setStatus(t("plugins.save.failed"));
+      }
+    });
+  };
   const returns = useRef(new Map<string, PluginReturn>());
   useEffect(() => { void loadReturns().then((l) => { for (const r of l) returns.current.set(r.result, r); }); }, []);
   // the hand-offs still waiting, by token
   type Waiting = { token: number; name: string; back: number; total: number; opened: boolean };
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const waitingRef = useRef(waiting);
-  waitingRef.current = waiting;
-  const [photoCraftBusy, setPhotoCraftBusy] = useState(false);
+  const updateWaiting = (update: (current: Waiting[]) => Waiting[]) => {
+    waitingRef.current = update(waitingRef.current);
+    setWaiting(waitingRef.current);
+  };
+  const [photoCraftBusy, setPhotoCraftBusy] = useState<{ choice: PhotoCraftEdit | null; file: string } | null>(null);
+  const photoCraftPreflighting = useRef(false);
+  type PhotoCraftChoiceContext = {
+    selection: ChoicePhoto; focusId: number; volumes: (string | undefined)[]; psbEstimate: number | "tiff-rejected" | null; editorTooLarge?: boolean;
+  };
+  const photoCraftPreflight = (targets: ImageEntry[], editor?: PluginConfig) => commands.pluginPhotoCraftPreflight(
+    targets.map(photo => photo.imgid),
+    targets.map(({ exif, width, height }) => [width || exif.file_width || 0, height || exif.file_height || 0]),
+    editor ?? null,
+  );
+  const [photoCraftChoice, setPhotoCraftChoice] = useState<{
+    action: EditInAction; spec: ChooserSpec; targets: ImageEntry[];
+  } & PhotoCraftChoiceContext | null>(null);
+  const closePhotoCraftChoice = (focusId: number) => {
+    setPhotoCraftChoice(null);
+    focusEditInSource(focusId);
+  };
+  const focusEditInSource = (focusId: number) => {
+    requestAnimationFrame(() => {
+      const thumb = document.querySelector<HTMLElement>(`.thumb[data-imgid="${focusId}"]`)
+        ?? document.querySelector<HTMLElement>(".filmstrip .thumb.active, .filmstrip .thumb.selected, .filmstrip .thumb[data-imgid]");
+      if (!thumb) return;
+      if (!thumb.hasAttribute("tabindex")) {
+        thumb.tabIndex = -1;
+        thumb.addEventListener("blur", () => thumb.removeAttribute("tabindex"), { once: true });
+      }
+      thumb.focus({ preventScroll: true });
+    });
+  };
+  const pureRawSources = (targets: ImageEntry[]) =>
+    [...new Map(targets.map(photo => [photo.remote?.localPath ?? photo.path, photo])).values()];
+  const editInTargets = (targets: ImageEntry[]) => {
+    const behindRaw = new Set([...partnersRef.current.values()].flat().map(photo => photo.imgid));
+    return targets.filter(photo => localPhoto(photo) && !behindRaw.has(photo.imgid));
+  };
+
+  const [editInMenuOpened, setEditInMenuOpened] = useState<typeof fileMenu>(null);
+  const [editInMenu, setEditInMenu] = useState<{
+    menu: typeof fileMenu; programs: PluginConfig[]; hints: Map<string, string | null | false>;
+  }>();
+  const needsMenuPreflight = (cfg: PluginConfig, targets: ImageEntry[], selectedCount: number) => {
+    const handoff = pluginHandoff(cfg);
+    if (handoff === "photocraft") {
+      const kind = photoCraftChoiceKind(handoff, selectedCount, targets);
+      return kind && (cfg.kind === "photocraft" && kind === "RASTER" || cfg.defaultAction && cfg.defaultAction !== "ask");
+    }
+    return cfg.defaultAction ? cfg.defaultAction !== "ask" : handoff === "macrostudio" || cfg.kind === "dxo-pureraw";
+  };
+  useEffect(() => {
+    if (!fileMenu?.imgid || editInMenuOpened !== fileMenu) return;
+    const sources = editInTargets(fileMenu.targets);
+    const count = fileMenu.selected.length;
+    setEditInMenu({ menu: fileMenu, programs: plugins, hints: new Map() });
+    // Paint first. Check only submenu rows that could launch without asking.
+    requestAnimationFrame(() => {
+      for (const cfg of plugins) {
+        if (unfit({ cfg }, sources) || !needsMenuPreflight(cfg, sources, count)) continue;
+        void readMenuHint(cfg, sources, count).catch(() => false as const).then(hint => {
+          setEditInMenu(current => current?.menu === fileMenu && current.programs === plugins
+            ? { ...current, hints: new Map(current.hints).set(cfg.id, hint) } : current);
+        });
+      }
+    });
+  }, [fileMenu, editInMenuOpened, plugins]);
+
+  const chooseEditIn = async (action: EditInAction, targets: ImageEntry[], selectedCount: number,
+    focusId: number | null, optionHeld: boolean) => {
+    const handoff = pluginHandoff(action.cfg);
+    if (handoff === "pureraw") return choosePureRaw(action, pureRawSources(targets), focusId ?? targets[0].imgid, optionHeld);
+    if (handoff === "helicon" || handoff === "macrostudio") return chooseHelicon(action, targets, focusId ?? targets[0].imgid, optionHeld);
+    const kind = photoCraftChoiceKind(handoff, selectedCount, targets);
+    if (!kind) return editIn(action, targets);
+    if (photoCraftBusy || photoCraftChoice || photoCraftPreflighting.current) return;
+    const [target] = targets;
+    const custom = action.cfg.kind === "custom" ? action.cfg : undefined;
+    let choice: PhotoCraftEdit;
+    let context: PhotoCraftChoiceContext;
+    const preparing = t("dialogs.common.preparing");
+    photoCraftPreflighting.current = true;
+    setStatus(preparing);
+    try {
+      const folders = targets.map(photo => parentDir(photo.path));
+      const unique = [...new Set(folders)];
+      const [preflight, mounts] = await Promise.all([
+        photoCraftPreflight(targets, custom),
+        unique.every(folder => volumesRef.current.has(folder))
+          ? unique.map(folder => volumesRef.current.get(folder))
+          : commands.folderVolumes(unique).catch(() => []),
+      ]);
+      const [photos, psbEstimate, editorTooLarge] = preflight;
+      const volumes = folders.map(folder => mounts[unique.indexOf(folder)]?.name || undefined);
+      const selection: ChoicePhoto = kind === "MULTI" ? { kind, photos } : { kind, photo: photos[0] };
+      context = { selection, focusId: focusId ?? target.imgid, volumes, psbEstimate, editorTooLarge };
+      const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, { ...context, hiddenModes: action.cfg.hiddenModes, custom });
+      setStatus(current => current === preparing ? "" : current);
+      if ("spec" in plan) {
+        setPhotoCraftChoice({ action, spec: plan.spec, targets, ...context });
+        return;
+      }
+      choice = plan.launch;
+    } catch (error) {
+      setStatus(t("app.status.pluginFailedName", { name: action.cfg.name, message: photoCraftErrorText(error, custom?.name) }));
+      return;
+    } finally {
+      photoCraftPreflighting.current = false;
+    }
+    return editIn(action, targets, choice, context);
+  };
+  const pureRawPending = useRef(false);
+  const [pureRawBusy, setPureRawBusy] = useState(false);
+  const [pureRawChoice, setPureRawChoice] = useState<{
+    action: EditInAction; targets: ImageEntry[]; focusId: number; spec: ChooserSpec<PureRawMode>;
+  } | null>(null);
+  const closePureRaw = (focusId: number) => {
+    setPureRawChoice(null);
+    focusEditInSource(focusId);
+  };
+  const pureRawPreflight = async (cfg: PluginConfig, targets: ImageEntry[]) => {
+    const imgids = targets.map(photo => photo.imgid);
+    const folders = targets.map(photo => parentDir(photo.remote?.localPath ?? photo.path));
+    const unique = [...new Set(folders)];
+    const [facts, mounts] = await Promise.all([
+      commands.pluginPureRawPreflight(cfg.id, imgids),
+      unique.every(folder => volumesRef.current.has(folder))
+        ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
+    ]);
+    return facts.map(([sourceWritable, resultsWritable, volumeReadOnly, copyName], i) => ({
+      file: targets[i].filename, copyName, sourceWritable, resultsWritable, volumeReadOnly,
+      volume: mounts[unique.indexOf(folders[i])]?.name,
+    }));
+  };
+  const choosePureRaw = async (action: EditInAction, targets: ImageEntry[], focusId: number,
+    optionHeld: boolean, mode?: PureRawMode) => {
+    if (pureRawPending.current || (!mode && pureRawChoice)) return;
+    const { cfg } = action;
+    const custom = cfg.kind === "custom";
+    const describeError = (error: unknown) => {
+      const code = String(error);
+      if (code === "pureraw-overlap" && custom) return t("dialogs.editIn.customRaw.overlap");
+      if (["pureraw-overlap", "pureraw-ambiguous", "pureraw-copy-off", "pureraw-copy-kept", "pureraw-reservations-full"].includes(code)) {
+        return t(`dialogs.editIn.${code}`);
+      }
+      return custom ? t("dialogs.editIn.customRaw.launchFailed") : photoCraftErrorText(error);
+    };
+    const preparing = t("dialogs.common.preparing");
+    pureRawPending.current = true;
+    setPureRawBusy(true);
+    setStatus(preparing);
+    try {
+      await pendingPluginWrite();
+      if (custom && !currentPlugins.current.includes(cfg)) return;
+      const facts = mode ? [] : await pureRawPreflight(cfg, targets);
+      const initial = mode ? { launch: mode } : planPureRawEdit(facts, cfg, optionHeld);
+      if ("spec" in initial) {
+        setPureRawChoice({ action, targets, focusId, spec: initial.spec });
+        return;
+      }
+      const { launch } = initial;
+      const token = nextJobId();
+      updateWaiting(all => [...all, { token, name: cfg.name, back: 0, total: 0, opened: false }]);
+      try {
+        const count = await commands.pluginPureRaw(cfg.id, token, targets.map(photo => photo.imgid), launch === "rawcopy");
+        updateWaiting(all => all.map(wait => wait.token === token ? { ...wait, total: count } : wait));
+        if (mode) closePureRaw(focusId);
+        setStatus(t("app.status.pluginSentItems", {
+          items: t("dialogs.editIn.photoCount", { n: count, count: formatNumber(count) }), name: cfg.name,
+        }));
+      } catch (error) {
+        updateWaiting(all => all.filter(wait => wait.token !== token));
+        const code = String(error);
+        const folder = code === "pureraw-folder";
+        if (custom || code === "pureraw-copy-kept") {
+          const refreshed = await pureRawPreflight(cfg, targets).catch(() => undefined);
+          const available = refreshed ?? facts;
+          const next = available.length && planPureRawEdit(available, { ...cfg, defaultAction: "ask" },
+            false, folder && refreshed ? launch : undefined);
+          const spec = next && "spec" in next ? next.spec : pureRawChoice?.spec;
+          if (!spec) throw error;
+          const banners = folder && refreshed && available.length ? spec.banners : [
+            { kind: "refusal" as const, text: describeError(error) }, ...spec.banners.filter(banner => banner.kind !== "refusal"),
+          ];
+          setPureRawChoice({ action, targets, focusId, spec: { ...spec, banners } });
+        } else if (folder) {
+          const next = planPureRawEdit(await pureRawPreflight(cfg, targets), cfg, false, launch);
+          if ("spec" in next) setPureRawChoice({ action, targets, focusId, spec: next.spec });
+        } else throw error;
+      }
+    } catch (error) {
+      setStatus(t("app.status.pluginFailedName", { name: cfg.name, message: describeError(error) }));
+    } finally {
+      pureRawPending.current = false;
+      setPureRawBusy(false);
+      setStatus(current => current === preparing ? "" : current);
+    }
+  };
   const [heliconBusy, setHeliconBusy] = useState(false);
-  const editIn = async ({ cfg, mode }: EditInAction, targets: ImageEntry[]) => {
+  const [heliconChoice, setHeliconChoice] = useState<{
+    action: EditInAction; targets: ImageEntry[]; focusId: number; spec: ChooserSpec<HeliconMode>;
+  } | null>(null);
+  const closeHelicon = (focusId: number) => {
+    setHeliconChoice(null);
+    focusEditInSource(focusId);
+  };
+  const heliconPreflight = async (cfg: PluginConfig, targets: ImageEntry[], macro: boolean) => {
+    const folders = targets.map(photo => parentDir(photo.remote?.localPath ?? photo.path));
+    const unique = [...new Set(folders)];
+    const [[writable, raw, volumeReadOnly], mounts] = await Promise.all([
+      commands.pluginHeliconPreflight(targets.map(photo => photo.imgid), macro || cfg.tiffWhere === "beside"),
+      unique.every(folder => volumesRef.current.has(folder))
+        ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
+    ]);
+    return targets.map((photo, i) => ({ file: photo.filename, path: photo.remote?.localPath ?? photo.path, raw: raw[i],
+      writable: writable[i], volumeReadOnly: volumeReadOnly[i], copy: photo.copy,
+      volume: mounts[unique.indexOf(folders[i])]?.name,
+    }));
+  };
+  const readMenuHint = async (cfg: PluginConfig, sources: ImageEntry[], count: number): Promise<string | null> => {
+    const handoff = pluginHandoff(cfg);
+    const custom = cfg.kind === "custom" ? cfg : undefined;
+    if (handoff === "pureraw") {
+      await pendingPluginWrite();
+      const facts = await pureRawPreflight(cfg, pureRawSources(sources));
+      const plan = planPureRawEdit(facts, cfg, false);
+      return "launch" in plan ? t(`dialogs.editIn.pureraw.${plan.launch}`) : null;
+    }
+    if (handoff === "helicon" || handoff === "macrostudio") {
+      const macro = handoff === "macrostudio";
+      const facts = await heliconPreflight(cfg, sources, macro);
+      const plan = planHeliconEdit(facts, cfg, false, undefined, {
+        macro, stacker: custom && { name: cfg.name, renderedOnly: isZereneStacker(cfg.app) },
+      });
+      return "launch" in plan ? t(`plugins.helicon.mode.${plan.launch}`) : null;
+    }
+    const kind = photoCraftChoiceKind(handoff, count, sources);
+    if (!kind) return t("plugins.menu.open");
+    const [photos, psbEstimate, editorTooLarge] = await photoCraftPreflight(sources, custom);
+    const selection: ChoicePhoto = kind === "MULTI" ? { kind, photos } : { kind, photo: photos[0] };
+    const plan = planPhotoCraftEdit(selection, cfg.name, cfg.defaultAction, false, {
+      psbEstimate, editorTooLarge, custom, hiddenModes: cfg.hiddenModes,
+    });
+    if ("spec" in plan) return null;
+    const layers = custom ? custom.strategy === "raster" && custom.editMulti === "layers" && kind === "MULTI" : kind === "RAW" || kind === "MULTI";
+    const label = plan.launch === "copy-with-adjustments" && layers ? "dialogs.editIn.layers"
+      : photoCraftModes.find(mode => mode.value === plan.launch)!.label;
+    return t(label);
+  };
+  const chooseHelicon = async (action: EditInAction, targets: ImageEntry[], focusId: number,
+    optionHeld: boolean, mode?: HeliconMode) => {
+    if (heliconBusy || (!mode && heliconChoice)) return;
+    const preparing = t("dialogs.common.preparing");
+    setHeliconBusy(true);
+    setStatus(preparing);
+    const macro = pluginHandoff(action.cfg) === "macrostudio";
+    let stacker = action.cfg.kind === "custom"
+      ? { name: action.cfg.name, renderedOnly: isZereneStacker(action.cfg.app) } : undefined;
+    try {
+      if (stacker) {
+        await pendingPluginWrite();
+        const cfg = currentPlugins.current.find(row => row.id === action.cfg.id);
+        if (!cfg || pluginHandoff(cfg) !== "helicon") {
+          if (mode) closeHelicon(focusId);
+          setStatus(t("plugins.save.changed"));
+          return;
+        }
+        if (cfg !== action.cfg) {
+          action = { cfg };
+          stacker = { name: cfg.name, renderedOnly: isZereneStacker(cfg.app) };
+          mode = undefined;
+          optionHeld = true;
+        }
+      }
+      const facts = await heliconPreflight(action.cfg, targets, macro);
+      const plan = planHeliconEdit(facts, action.cfg, optionHeld, mode, { macro, stacker });
+      if ("spec" in plan) {
+        setHeliconChoice({ action, targets, focusId, spec: plan.spec });
+        return;
+      }
+      if (stacker) {
+        const failure = await editIn({ ...action, mode: plan.launch }, targets);
+        if (failure?.refusal) {
+          const { refusal, settingsChanged } = failure;
+          await pendingPluginWrite();
+          if (settingsChanged) {
+            const before = currentPlugins.current;
+            const saved = await loadPlugins(before);
+            if (currentPlugins.current === before) {
+              savedPlugins.current = saved;
+              publishPlugins(saved);
+            }
+          }
+          const cfg = currentPlugins.current.find(row => row.id === action.cfg.id);
+          if (!cfg || pluginHandoff(cfg) !== "helicon") {
+            if (mode) closeHelicon(focusId);
+            setStatus(refusal);
+            return;
+          }
+          const triedMode = cfg === action.cfg ? plan.launch : undefined;
+          action = { cfg };
+          stacker = { name: cfg.name, renderedOnly: isZereneStacker(cfg.app) };
+          const next = planHeliconEdit(await heliconPreflight(action.cfg, targets, macro).catch(() => facts), cfg, false, triedMode, { stacker, refusal });
+          if ("spec" in next) setHeliconChoice({ action, targets, focusId, spec: next.spec });
+        } else if (mode) closeHelicon(focusId);
+        return;
+      }
+      if (macro) {
+        try {
+          await editIn({ ...action, mode: plan.launch }, targets);
+          if (mode) closeHelicon(focusId);
+        } catch (error) {
+          setStatus(preparing);
+          const message = error instanceof Error ? error.message : photoCraftErrorText(error);
+          const reason = message.startsWith("macro-")
+            ? t(`dialogs.editIn.macro.launch.${message.slice(6)}`)
+            : t("app.status.pluginFailedName", { name: action.cfg.name, message });
+          const next = planHeliconEdit(await heliconPreflight(action.cfg, targets, macro), action.cfg, false, plan.launch, { macro, refusal: reason });
+          if ("spec" in next) setHeliconChoice({ action, targets, focusId, spec: next.spec });
+        }
+        return;
+      }
+      if (mode) closeHelicon(focusId);
+      mode = plan.launch;
+    } catch (error) {
+      setStatus(t("app.status.pluginFailedName", { name: action.cfg.name, message: photoCraftErrorText(error) }));
+      return;
+    } finally {
+      setHeliconBusy(false);
+      setStatus(current => current === preparing ? "" : current);
+    }
+    return editIn({ ...action, mode }, targets);
+  };
+
+  const editIn = async (action: EditInAction, targets: ImageEntry[], choice: PhotoCraftEdit | null = null,
+    context?: PhotoCraftChoiceContext, allowPsb = false) => {
+    const { cfg, mode } = action;
     const kind = kindOf(cfg.kind);
     if (!kind) return;
     const settleSelectedEdit = async () => {
@@ -5344,56 +5750,136 @@ export default function App() {
       }
     };
     try {
-      if (kind.handoff === "photocraft") {
-        if (photoCraftBusy) return;
-        setPhotoCraftBusy(true);
+      if (pluginHandoff(cfg) === "photocraft") {
+        if (photoCraftBusy || photoCraftPreflighting.current) return;
+        const file = targets[0]?.filename ?? "";
+        setPhotoCraftBusy({ choice, file });
         try {
-          const path = await runRenderedEditIn(t("app.status.pluginRendering", { name: cfg.name }), targets.length,
-            t("app.status.pluginPreparingLayers", { name: cfg.name }), async (job) => {
-              await settleSelectedEdit();
-              return commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid));
-            }, (result) => ({
-              text: t("app.status.pluginSentItems", { items: baseName(result), name: cfg.name }),
-              ok: true,
-            }), cfg.name);
-          const folder = folderRef.current;
-          if (path?.endsWith(".tif") && folder && !immichRef.current &&
-              (parentDir(path) === folder || (includeSubRef.current && within(path, folder)))) {
-            void showFolder(folder, true);
+          const custom = cfg.kind === "custom" ? cfg : undefined;
+          const run = async (job: number): Promise<string[] | { refusal: PhotoCraftRefusal; file?: string } | { psbEstimate: number | null } | { message: string; sent?: string[] }> => {
+            try {
+              if (custom) await pendingPluginWrite();
+              if (choice !== "copy" && choice !== "original") await settleSelectedEdit();
+              return await commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid), choice, allowPsb, custom ?? null);
+            } catch (error) {
+              if (context && error && typeof error === "object" && "kind" in error) {
+                if (error.kind === "shared" || error.kind === "folder-read-only" || custom && (error.kind === "read-only" || error.kind === "missing" || error.kind === "editor-size")) {
+                  return { refusal: error.kind, file: "file" in error && typeof error.file === "string" ? error.file : undefined };
+                }
+                if (choice === "original" && error.kind === "message"
+                  && "message" in error && error.message === "editor-mode-unavailable") {
+                  return { refusal: "original-path" };
+                }
+                if (custom && error.kind === "partial" && "sent" in error && Array.isArray(error.sent)) {
+                  return { message: photoCraftErrorText(error, custom.name), sent: error.sent };
+                }
+                if (error.kind === "psb-required" && "estimate" in error && (error.estimate === null || typeof error.estimate === "number")) {
+                  return { psbEstimate: error.estimate };
+                }
+              }
+              const message = photoCraftErrorText(error, custom?.name);
+              if (photoCraftChoice || custom && context) return { message };
+              throw message;
+            }
+          };
+          const summarize = (result: Awaited<ReturnType<typeof run>>) =>
+            Array.isArray(result) ? summarizePhotoCraft(result[0], cfg.name, choice, generatedAction, result)
+              : "message" in result ? { text: result.message, ok: false } : null;
+          const result = choice === "copy" || choice === "original"
+            ? await runInBackground(t(choice === "copy" ? "app.status.pluginCopying" : "app.status.pluginOpening",
+              { name: cfg.name, file }), () => run(nextJobId()), summarize, cfg.name)
+            : await runRenderedEditIn(t("app.status.pluginRendering", { name: cfg.name }), targets.length,
+              t(custom && custom.editMulti !== "layers" ? "app.status.pluginRendering" : "app.status.pluginPreparingLayers",
+                { name: cfg.name }), run, summarize, cfg.name);
+          if (result && !Array.isArray(result)) {
+            if ("message" in result && result.sent) {
+              if (photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
+              if (choice !== "original") await refreshPluginFiles(result.sent.filter(path => !/\.psd$/i.test(path)));
+              return;
+            }
+            if ("message" in result && context) {
+              const plan = photoCraftChoice ?? planPhotoCraftEdit(context.selection, cfg.name, "ask", true, {
+                ...context, custom, hiddenModes: cfg.hiddenModes,
+              });
+              if ("spec" in plan) setPhotoCraftChoice({ ...context, action, targets, spec: {
+                ...plan.spec, banners: [{ kind: "refusal", text: result.message }, ...plan.spec.banners.filter(banner => banner.kind !== "refusal")],
+              } });
+              return;
+            }
+            if (context && ("refusal" in result || "psbEstimate" in result)) {
+              let { selection, psbEstimate } = context;
+              const refusal = "refusal" in result ? result.refusal : undefined;
+              if ("psbEstimate" in result) psbEstimate = result.psbEstimate ?? "tiff-rejected";
+              if (refusal && (custom || selection.kind === "TIFF")) {
+                const previous = selection.kind === "MULTI" ? selection.photos : [selection.photo];
+                const [photos] = await photoCraftPreflight(targets, custom)
+                  .catch(() => [previous.map(photo => ({ ...photo, otherVersions: null }))] as const);
+                selection = selection.kind === "MULTI" ? { kind: "MULTI", photos } : { kind: selection.kind, photo: photos[0] };
+              }
+              const saved = photoCraftChoice ? undefined : cfg.defaultAction;
+              const next = { ...context, selection, psbEstimate };
+              const plan = planPhotoCraftEdit(selection, cfg.name, saved, false, {
+                ...next, refusal, refusalFile: "file" in result ? result.file : undefined, custom, hiddenModes: cfg.hiddenModes,
+              });
+              if ("spec" in plan) setPhotoCraftChoice({ ...next, action, targets, spec: plan.spec });
+              return;
+            }
+          }
+          if (result && Array.isArray(result)) {
+            if (photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
+            const files = choice === "original" ? [] : result.filter(path => !/\.ps[db]$/i.test(path));
+            if (files.length) await refreshPluginFiles(files);
           }
         } finally {
-          setPhotoCraftBusy(false);
+          setPhotoCraftBusy(null);
         }
         return;
       }
-      if (kind.handoff === "helicon") {
+      if (pluginHandoff(cfg) === "helicon") {
         if (!mode || heliconBusy) return;
         setHeliconBusy(true);
         try {
           const rendered = mode === "tiff";
           const manual = mode !== "auto-dng";
-          const stacking = manual ? t("app.status.pluginFinishInHelicon") : t("app.status.pluginStacking", { name: cfg.name });
+          const stacking = manual && cfg.kind !== "custom" ? t("app.status.pluginFinishInHelicon") : t("app.status.pluginStacking", { name: cfg.name });
           const run = async (job: number) => {
             if (rendered) await settleSelectedEdit();
-            const result = await commands.pluginHeliconFocus(cfg.id, job, targets.map((photo) => photo.imgid), mode);
+            const result = await commands.pluginHeliconFocus(cfg.id, job, targets.map((photo) => photo.imgid), mode, cfg.kind === "custom" ? cfg : null).catch(error => {
+              const message = String(error);
+              if (message === "helicon-no-dng") throw t("plugins.custom.noDng", { name: cfg.name });
+              if (message === "helicon-app-unavailable") throw t("plugins.custom.appUnavailable", { name: cfg.name });
+              if (message === "helicon-temp-unavailable") throw t("plugins.custom.tempUnavailable");
+              if (message.startsWith("helicon-stack-kept:")) throw t("plugins.custom.stackKept", { path: message.slice(19) });
+              if (message === "helicon-raw-off") throw t("plugins.custom.rawOff");
+              if (message === "helicon-auto-dng-off") throw t("dialogs.editIn.helicon.autoDngOff");
+              if (message.startsWith("helicon-folder:")) {
+                const affected = targets.find(photo => message.replace(/[/\\]+$/, "") === `helicon-folder:${parentDir(photo.path)}`);
+                throw t("dialogs.editIn.folderReadOnlyAfterConfirm", { file: (affected ?? targets[0]).filename });
+              }
+              throw error;
+            });
             if (result) {
               returns.current.set(result.result, result);
-              if (folderRef.current && !immichRef.current && imagesRef.current.some((i) => i.path === result.original))
-                await showFolder(folderRef.current, true);
+              await refreshPluginFiles([result.result], result.original);
             }
-            return result;
+            return { result, refusal: undefined, settingsChanged: false };
           };
-          const summarize = (result: PluginReturn | null) => result && ({
+          const runStack = async (job: number) => run(job).catch(error => {
+            if (cfg.kind !== "custom") throw error;
+            const settingsChanged = error === "helicon-settings-changed";
+            const refusal = settingsChanged ? t("plugins.save.changed") : typeof error === "string" ? error : photoCraftErrorText(error);
+            return { result: null, refusal, settingsChanged };
+          });
+          const summarize = ({ result, refusal }: Awaited<ReturnType<typeof runStack>>) => refusal
+            ? { text: refusal, ok: false } : result && ({
             text: t("app.status.pluginStackSaved", { name: cfg.name, file: baseName(result.result) }),
             ok: true,
             action: generatedAction(result.result),
           });
-          if (rendered) {
-            await runRenderedEditIn(t("app.status.pluginRendering", { name: cfg.name }), targets.length,
-              stacking, run, summarize, cfg.name);
-          } else {
-            await runInBackground(stacking, () => run(nextJobId()), summarize, cfg.name);
-          }
+          const finished = rendered
+            ? await runRenderedEditIn(t("app.status.pluginRendering", { name: cfg.name }), targets.length, stacking, runStack, summarize, cfg.name)
+            : await runInBackground(stacking, () => runStack(nextJobId()), summarize, cfg.name);
+          return finished;
         } finally {
           setHeliconBusy(false);
         }
@@ -5405,18 +5891,21 @@ export default function App() {
       let send = originals;
       // TIFFs with the edit, beside each photo as Lightroom's "-Edit" files;
       // a result named from one is still named from its photo
-      if (kind.send === "tiff" || (kind.send === "choice" && cfg.send === "tiff")) {
+      if (mode === "tiff") {
         setStatus(t("app.status.pluginWritingTiffs", { name: cfg.name }));
+        await settleSelectedEdit();
         send = [];
-        for (const [path, t] of photos) {
+        for (const [path, frame] of photos) {
           const r = await track(commands.exportImages(Date.now(),
-            [{ imgid: t.imgid, stem: `${baseName(path).replace(/\.[^.]+$/, "")}-Edit` }],
-            { dir: parentDir(path), format: "tiff", bpp: 16, colorSpace: "prophoto", conflict: "unique" }));
+            [{ imgid: frame.imgid, source_path: path, stem: `${baseName(path).replace(/\.[^.]+$/, "")}-Edit` }],
+            { dir: parentDir(path), format: "tiff", bpp: 16, colorSpace: "prophoto",
+              conflict: "unique", macroPlugin: cfg.id }));
           if (r.failed.length) throw new Error(r.failed[0].error);
-          send.push(...r.written);
+          if (r.written.length !== 1) throw new Error(t("plugins.macro.renderIncomplete", { file: frame.filename }));
+          send.push(r.written[0]);
         }
       }
-      const token = Date.now();
+      const token = nextJobId();
       if (kind.handoff === "macrostudio") {
         // a TIFF names its photo, so the stack is named and placed from it
         const tiffs = send !== originals;
@@ -5425,24 +5914,15 @@ export default function App() {
           files: send.map((path, i) => ({ path, origin_path: tiffs ? originals[i] : null })),
           look: cfg.look || null,
         });
-        setWaiting((w) => [...w, { token, name: cfg.name, back: 0, total: 1, opened: false }]);
+        updateWaiting((w) => [...w, { token, name: cfg.name, back: 0, total: 1, opened: false }]);
         setStatus(t("app.status.pluginSentPhotos", { count: send.length, name: cfg.name }));
         return;
       }
-      await commands.pluginWatch({
-        token, plugin: cfg.id, sources: originals, exts: kind.returns.exts, match: kind.returns.match,
-        subfolders: kind.returns.subfolders, outputDir: cfg.outputDir || null, ignore: send.filter((p) => !originals.includes(p)),
-      });
-      setWaiting((w) => [...w, { token, name: cfg.name, back: 0,
-                                 total: kind.returns.match === "any" ? 1 : originals.length, opened: false }]);
-      try {
-        await commands.pluginLaunch(cfg.id, send);
-      } catch (e) {
-        void commands.pluginCancel(token);
-        throw e;
-      }
-      setStatus(t("app.status.pluginSentItems", { items: send.length === 1 ? baseName(send[0]) : t("app.status.photoCount", { count: send.length }), name: cfg.name }));
     } catch (e) {
+      if (kind.handoff === "macrostudio") throw e;
+      if (cfg.kind === "custom" && pluginHandoff(cfg) === "helicon") {
+        return { refusal: photoCraftErrorText(e), settingsChanged: false };
+      }
       setStatus(t("app.status.pluginFailedName", { name: cfg.name, message: e instanceof Error ? e.message : e }));
     }
   };
@@ -5453,11 +5933,9 @@ export default function App() {
     returns.current.set(r.result, { original: r.original, result: r.result, plugin: r.plugin, applied: r.applied ?? false });
     const w = waitingRef.current.find((x) => x.token === r.token);
     // Claim the first result before awaiting the folder refresh or another return.
-    waitingRef.current = waitingRef.current.map((x) =>
-      x.token === r.token ? { ...x, back: x.back + 1, opened: true } : x);
-    setWaiting(waitingRef.current);
-    if (folderRef.current && !immichRef.current && imagesRef.current.some((i) => i.path === r.original))
-      await showFolder(folderRef.current, true);
+    updateWaiting(all => all.map(x =>
+      x.token === r.token ? { ...x, back: x.back + 1, opened: true } : x));
+    await refreshPluginFiles([r.result], r.original);
     const name = w?.name ?? plugins.find((cfg) => cfg.id === r.plugin)?.name ?? t("app.status.pluginFallbackName");
     void runInBackground(t("app.status.pluginResult", { name }), async () => r, () => ({
       text: t("app.status.pluginResultBack", { name, file: baseName(r.result) }), ok: true,
@@ -5466,10 +5944,13 @@ export default function App() {
   };
   useEffect(() => {
     const offs = [
+      listen<string[]>("plugin-files-changed", (e) => {
+        void pluginFilesChanged.current(e.payload).catch(error => setStatus(t("app.status.error", { error })));
+      }),
       listen<PluginReturn & { token: number }>("plugin-returned", (e) => pluginReturned.current(e.payload)),
       listen<{ token: number; reason: string; message?: string }>("plugin-watch-end", (e) => {
         const w = waitingRef.current.find((x) => x.token === e.payload.token);
-        setWaiting((all) => all.filter((x) => x.token !== e.payload.token));
+        updateWaiting((all) => all.filter((x) => x.token !== e.payload.token));
         if (!w) return;
         const { reason, message } = e.payload;
         if (reason === "timeout")
@@ -5538,12 +6019,19 @@ export default function App() {
   const openGen = useRef(0);
   const openChain = useRef<Promise<unknown>>(Promise.resolve());
   type RemoteOpen = { previewId: number; resolvePath: () => Promise<string> };
-  const openFile = (path: string, imgid: number | null = null, reload = false,
+  const openFile = (path: string, imgid: number | null = null, reload: boolean | Session = false,
                     onFirstFrame?: () => void, remote?: RemoteOpen, keepTethering = false): Promise<boolean> => {
     if (fileKind(path) === "VIDEO") return Promise.resolve(false);
-    const gen = ++openGen.current;
-    const run = openChain.current.then(() => gen !== openGen.current && !reload
-      ? false : openFileNow(path, imgid, reload, onFirstFrame, remote, keepTethering));
+    const refresh = typeof reload !== "boolean" ? reload : null;
+    const gen = refresh ? openGen.current : ++openGen.current;
+    const run = openChain.current.then(() => {
+      if (refresh) {
+        if (gen !== openGen.current || refresh !== session.current || pastingRef.current) return false;
+        if (croppingRef.current) leaveCrop(true);
+      }
+      if (!reload && gen !== openGen.current) return false;
+      return openFileNow(path, imgid, !!reload, onFirstFrame, remote, keepTethering);
+    });
     openChain.current = run.catch(() => false);
     return run;
   };
@@ -5793,10 +6281,9 @@ export default function App() {
       // call raw, as it has no mosaic for capture sharpening or hot pixels
       const pano = back?.plugin === "panorama" && !back.applied && !s.wasEdited;
       // and so does a focus stack made from raws
-      const backCfg = back && plugins.find((p) => p.id === back.plugin);
       const backKind = back && kindOf(back.plugin.split(":")[0]);
       const stacked = !!back && !back.applied && !s.wasEdited && /\.dng$/i.test(path)
-        && !!backKind?.linearDng && (backKind.handoff === "helicon" || backCfg?.send !== "tiff");
+        && !!backKind?.linearDng;
       const raw = s.raw || pano || stacked;
       const toneMappable = s.toneMappable || pano || stacked;
       if (!s.wasEdited && toneMappable && s.values.tm_mode !== TM_AGX) {
@@ -9828,7 +10315,7 @@ export default function App() {
             // the folder's reading, then its thumbnails
             if (immich?.busy) return <div className="activity waiting" {...keepPointer}><span>{t("app.status.searching")}</span>
               <button onClick={() => { combined.current?.cancel(); const prev = immichRef.current; if (prev) setImmich({ ...prev, busy: false, next: null }); setStatus(t("app.status.searchStopped")); }}>{t("app.status.stop")}</button></div>;
-            const w = waiting[waiting.length - 1];
+            const w = [...waiting].reverse().find(wait => wait.total > 0);
             if (w && !reading) return (
               <div className="activity waiting" {...keepPointer}>
                 <span>{t("app.status.waiting", { name: w.name, progress: w.total > 1 ? t("app.status.waitingProgress", { back: w.back, total: w.total }) : "" })}</span>
@@ -10584,6 +11071,18 @@ export default function App() {
     {orderOpen && current && session.current && <ModuleOrderDialog session={session.current}
       onBeforeApply={() => record([`order:${performance.now()}`], t("dialogs.moduleOrder.title"))}
       onClose={() => setOrderOpen(false)} />}
+    {photoCraftChoice && <EditInChoiceDialog spec={photoCraftChoice.spec} busy={!!photoCraftBusy}
+      onClose={() => closePhotoCraftChoice(photoCraftChoice.focusId)}
+      onEdit={(choice) => {
+        const allowPsb = !!photoCraftChoice.spec.modes.find(mode => mode.value === choice)?.tag;
+        void editIn(photoCraftChoice.action, photoCraftChoice.targets, choice, photoCraftChoice, allowPsb);
+      }} />}
+    {pureRawChoice && <EditInChoiceDialog spec={pureRawChoice.spec} busy={pureRawBusy}
+      onClose={() => closePureRaw(pureRawChoice.focusId)}
+      onEdit={(mode) => void choosePureRaw(pureRawChoice.action, pureRawChoice.targets, pureRawChoice.focusId, false, mode)} />}
+    {heliconChoice && <EditInChoiceDialog spec={heliconChoice.spec} busy={heliconBusy}
+      onClose={() => closeHelicon(heliconChoice.focusId)}
+      onEdit={(mode) => void chooseHelicon(heliconChoice.action, heliconChoice.targets, heliconChoice.focusId, false, mode)} />}
     {renameGroups && <RenameDialog groups={renameGroups} onApply={applyRename} onClose={() => setRenameGroups(null)} />}
     {captureDialog && <CaptureTimeDialog {...captureDialog} onApply={applyCaptureTimes} onClose={() => setCaptureDialog(null)} />}
     {fileMenu && (() => {
@@ -10591,7 +11090,7 @@ export default function App() {
       const local = fileMenu.targets.filter(localPhoto);
       // a stacked JPEG or HEIF gets no virtual copy of its own; its raw does
       const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
-      const sources = local.filter((i) => !behindRaw.has(i.imgid));
+      const sources = editInTargets(fileMenu.targets);
       const markable = fileMenu.targets.filter(canMark);
       const denoiseTargets = fileMenu.selected.filter((i) => localPhoto(i) && fileKind(i.filename) === "RAW");
       const denoisePreview = denoiseTargets.find((i) => i.imgid === hit?.imgid) ?? denoiseTargets[0];
@@ -10657,21 +11156,30 @@ export default function App() {
                   parentFolder={immichItems.parentFolder}
                   onImportParent={importImmichParent}
                   onDelete={() => void deleteRejected(local.filter((i) => i.rejected))}
-                  editIn={hit && localPhoto(hit) ? plugins.flatMap((cfg) => {
-                    const kind = kindOf(cfg.kind);
-                    const choices: EditInAction[] = kind?.handoff === "helicon"
-                      ? [{ cfg, mode: "raw" }, { cfg, mode: "tiff" }, { cfg, mode: "auto-dng" }]
-                      : [{ cfg }];
-                    const busy = photoCraftBusy && kind?.handoff === "photocraft"
-                      || heliconBusy && kind?.handoff === "helicon";
-                    return choices.map((action) => ({
-                      action,
-                      label: action.mode ? t(`plugins.helicon.mode.${action.mode}`, { name: cfg.name }) : cfg.name,
-                      why: busy ? t("app.status.pluginBusy", { name: cfg.name }) : unfit(action, sources),
-                    }));
+                  editIn={hit && localPhoto(hit) ? plugins.map((cfg) => {
+                    const action = { cfg };
+                    const handoff = pluginHandoff(cfg);
+                    const busy = handoff === "photocraft" ? photoCraftBusy : null;
+                    const stacker = handoff === "helicon" || handoff === "macrostudio";
+                    const pureRaw = handoff === "pureraw";
+                    const busyReason = busy?.choice === "copy" ? t("app.status.pluginBusyCopying", { name: cfg.name, file: busy.file })
+                      : busy?.choice === "original" ? t("app.status.pluginOpening", { name: cfg.name, file: busy.file })
+                      : busy || (heliconBusy && stacker) || (pureRawBusy && pureRaw) ? t("app.status.pluginBusy", { name: cfg.name }) : null;
+                    const plan = editInMenu;
+                    const hint = plan?.menu === fileMenu && plan.programs === plugins ? plan.hints.get(cfg.id) : undefined;
+                    const needsPreflight = needsMenuPreflight(cfg, sources, fileMenu.selected.length);
+                    const why = busyReason ?? unfit(action, sources)
+                      ?? (needsPreflight && hint === undefined ? t("dialogs.common.preparing") : null)
+                      ?? (hint === false ? t("plugins.menu.unavailable") : null);
+                    const name = cfg.name.replace(/\.{3}/gu, "…").replace(/[\s…]+$/u, "");
+                    const opensChooser = !why && (needsPreflight ? hint === null : handoff !== "photocraft"
+                      || !!photoCraftChoiceKind(handoff, fileMenu.selected.length, sources));
+                    return { action, label: name + (opensChooser ? "…" : ""), why,
+                      hint: why ?? (hint || t(opensChooser ? "plugins.custom.askHint" : "plugins.menu.open")) };
                   }) : null}
-                  onEditIn={(action) => void editIn(action, sources)} onSetUpPlugins={() => setPrefsOpen("plugins")}
-                  onClose={() => setFileMenu(null)} />
+                  onEditInOpen={() => setEditInMenuOpened(fileMenu)}
+                  onEditIn={(action, optionHeld) => void chooseEditIn(action, sources, fileMenu.selected.length, fileMenu.imgid, optionHeld)} onSetUpPlugins={() => setPrefsOpen("plugins")}
+                  onClose={() => { setFileMenu(null); setEditInMenuOpened(null); setEditInMenu(undefined); }} />
       );
     })()}
     <AgxPresetLoader ready={!!current} onPick={(v) => change(controlById.get("profile")!, v)} />
@@ -10691,7 +11199,7 @@ export default function App() {
                          onNewPhotos={(id) => { setNewPhotos(id); storeNewPhotosPreset(id); }}
                          onSaveCurrent={current ? () => setNewPreset("newPhotos") : null}
                          focus={prefsOpen === true ? undefined : prefsOpen} card={prefsCard}
-                         plugins={plugins} onPlugins={setPlugins}
+                         plugins={plugins} onPlugins={setPlugins} addingPlugin={addingPlugin || !pluginsReady} onAddPlugin={addProgram}
                          canvas={canvasColor} onCanvas={(v) => { setCanvasColor(v); storeCanvas(v); }}
                          overlayColor={overlayColor} onOverlayColor={(v) => { setOverlayColor(v); storeOverlayColor(v); }}
                          guideColor={guideColor} onGuideColor={(v) => { setGuideColor(v); storeGuideColor(v); }}

@@ -81,7 +81,7 @@
 <text x="-146.0" y="335.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">settings.json · zips</text>
 <rect x="40" y="285" width="228" height="84" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
 <text x="154.0" y="318.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">plugins.rs</text>
-<text x="154.0" y="335.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Edit In · watcher</text>
+<text x="154.0" y="335.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Edit In preflight · watcher</text>
 <rect x="340" y="285" width="228" height="84" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
 <text x="454.0" y="318.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">*_cmds.rs commands</text>
 <text x="454.0" y="335.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">typed by bindings.rs</text>
@@ -101,8 +101,8 @@
 <text x="2254.0" y="318.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">camera/ · om_capture/</text>
 <text x="2254.0" y="335.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">tether · capture_file</text>
 <rect x="40" y="395" width="228" height="84" rx="10" fill="#e9ecef" stroke="#495057" stroke-width="2"/>
-<text x="154.0" y="428.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">External apps</text>
-<text x="154.0" y="445.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">(DxO PureRAW)</text>
+<text x="154.0" y="428.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">External editors · stackers</text>
+<text x="154.0" y="445.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">RAW preprocessors</text>
 <rect x="340" y="395" width="228" height="84" rx="10" fill="#e9ecef" stroke="#495057" stroke-width="2"/>
 <text x="454.0" y="437.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">morfPhoto server</text>
 <rect x="640" y="395" width="228" height="84" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>

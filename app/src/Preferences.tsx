@@ -509,7 +509,7 @@ function rendererName(active: string): string {
 
 export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurrent, focus, card, canvas, onCanvas, overlayColor, onOverlayColor, guideColor, onGuideColor,
                                     openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering, omCamera, omTransport, onOmTransport,
-                                    accel, plugins, onPlugins, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose }: {
+                                    accel, plugins, onPlugins, addingPlugin, onAddPlugin, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose }: {
   presets: Preset[];
   focus?: Tab;                           // a tab to open at
   card?: string;                         // a card (data-pref-card) to scroll to once it is open
@@ -541,7 +541,9 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   onStackPairs: (on: boolean) => void;
   accel: AccelProvider[] | null;         // null until the engine has said
   plugins: PluginConfig[];
-  onPlugins: (list: PluginConfig[]) => void;
+  onPlugins: (edit: (list: PluginConfig[]) => PluginConfig[], saved?: boolean) => void;
+  addingPlugin: boolean;
+  onAddPlugin: (plugin: PluginConfig) => Promise<boolean>;
   perfHud: boolean;
   onPerfHud: (on: boolean) => void;
   onTune: (() => void) | null;
@@ -809,7 +811,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
             {tab === "immich" && <ImmichPrefs />}
             {tab === "morfphoto" && <MorfPhotoPrefs />}
             {tab === "tethering" && <TetheringPrefs enabled={tethering} onEnabled={onTethering} camera={omCamera} transport={omTransport} onTransport={onOmTransport} />}
-            {tab === "plugins" && <PluginPrefs plugins={plugins} onPlugins={onPlugins} />}
+            {tab === "plugins" && <PluginPrefs plugins={plugins} onPlugins={onPlugins} addingPlugin={addingPlugin} onAddPlugin={onAddPlugin} />}
             {tab === "general" && (
               <>
               <PrefCard title={t("prefs.card.editing")}>

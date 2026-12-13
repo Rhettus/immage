@@ -235,6 +235,12 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .pref-hint .good { color: #7fd18b; }
 .pref-control { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .pref-control > .field, .pref-control > .select { width: 100%; }
+:is([data-plugin-card="macro-studio"], [data-plugin-card="dxo-pureraw"]) .pref-label { flex: 0 1 200px; min-inline-size: 0; overflow-wrap: anywhere; }
+.pref-control:has(.stacker-segments) { min-inline-size: max-content; }
+.stacker-segments { display: inline-flex; white-space: nowrap; }
+.stacker-segments button { flex: auto; padding: 3px 9px; font: inherit; font-size: var(--fs-small); }
+.stacker-segments button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.stacker-fallback { color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; text-align: end; }
 
 /* Menu and menu items (S:2099-2123; SelectMenu S:2965-2972) */
 .context-menu { position: absolute; z-index: 60; min-width: 180px; padding: 4px; background: var(--panel); border: 1px solid var(--border, #333); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
@@ -427,6 +433,8 @@ h3.fold .chevron.open { transform: rotate(180deg); }
   line-height: 1.5;
 }
 .warn-banner[hidden] { display: none; }
+.warn-banner.info { border-left-color: var(--text-2); }
+.warn-banner.block { border-left-color: var(--x-danger); }
 
 /* Radio card: a full-row radio with a title, an explanation, and an optional disabled reason.
    Used by the Edit In dialog; checked state is a filled dot plus an inset accent ring. */
@@ -796,7 +804,7 @@ ul.folders { padding: 0 6px; }
 .modal.prefs { height: min(560px, 86vh); }
 .pref-inline { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; }
 .pref-inline .field { flex: 1 1 80px; min-width: 0; }
-.pref-inline .btn, .plugin-add .btn { white-space: nowrap; }
+.pref-inline .btn { white-space: nowrap; }
 .pref-control [data-paste-panel] { min-width: 0; max-width: 100%; }
 :is([data-pref-service], [data-plugins], #pp2) .pref-hint { line-height: 1.4; }
 [data-pref-service] .pref-hint:has(> [data-http-hint][hidden], > [data-test-hint]:empty) { display: none; }
@@ -805,9 +813,6 @@ ul.folders { padding: 0 6px; }
 .prefs-links { display: flex; gap: 4px; margin: 6px 0 0 -4px; }
 .prefs-tabs .prefs-links button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 6px; color: var(--text-3); }
 .prefs-tabs .prefs-links .icon { width: 18px; height: 18px; }
-.plugin-add { display: inline-block; position: relative; }
-.plugin-add .plugin-kinds { top: calc(100% + 4px); left: 0; }
-.prefs-scroll:has(.plugin-kinds:not([hidden])) [data-plugins] { padding-bottom: 90px; }
 .pill { padding: 2px 9px; border-radius: 999px; font-size: var(--fs-small); }
 .pill.ok { background: rgb(127 209 139 / .15); color: #7fd18b; }
 @media (max-width: 700px) {

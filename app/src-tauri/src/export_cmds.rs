@@ -289,6 +289,23 @@ pub(crate) async fn export_images(
     items: Vec<ExportItem>,
     options: ExportOptions,
 ) -> Result<ExportReply, String> {
+    let macro_source = if let Some(id) = options.macro_plugin.as_ref() {
+        let item = items.first().filter(|item| items.len() == 1 && item.subdir.is_none())
+            .ok_or("macro-export-context")?;
+        let source = state.tagged.known_photo(item.imgid).map(|photo| photo.path)
+            .filter(|path| item.source_path.as_ref() == Some(path))
+            .ok_or("macro-export-context")?;
+        if options.format != "tiff" || options.bpp != Some(16) || options.conflict != "unique"
+            || item.conflict.is_some() || options.subfolder.is_some() || options.immich_album.is_some()
+            || Path::new(&item.stem).file_name().and_then(|name| name.to_str()) != Some(item.stem.as_str()) {
+            return Err("macro-export-context".into());
+        }
+        let (handle, plugin) = (app.clone(), id.clone());
+        let config = tauri::async_runtime::spawn_blocking(move || handle.state::<crate::plugins::Plugins>().ready(&plugin))
+            .await.map_err(|e| e.to_string())??;
+        if config.kind != "macro-studio" { return Err("macro-export-context".into()); }
+        Some((source, id.clone()))
+    } else { None };
     // to Immich: rendered into a folder of the cache, each file uploaded and
     // deleted, then the lot added to the album
     let immich = match &options.immich_album {
@@ -390,8 +407,19 @@ pub(crate) async fn export_images(
                 if !keywords.is_empty() { req["keywords"] = json!(keywords); }
                 let t = tagged.clone();
                 let tag = t.tag();
-                let result = tauri::async_runtime::spawn_blocking(move || t.request(tag, req))
-                    .await.map_err(|e| e.to_string()).and_then(|r| r);
+                let link = macro_source.as_ref().map(|(source, plugin)| (app.clone(), crate::plugins::Return {
+                    original: source.clone(), result: path_text(&target), plugin: plugin.clone(), applied: true,
+                }));
+                let result = tauri::async_runtime::spawn_blocking(move || {
+                    let reply = t.request(tag, req)?;
+                    if let Some((app, link)) = link {
+                        let path = link.result.clone();
+                        let recorded = app.state::<crate::plugins::Plugins>().record(link);
+                        let _ = app.emit("plugin-files-changed", [path]);
+                        recorded?;
+                    }
+                    Ok(reply)
+                }).await.map_err(|e| e.to_string()).and_then(|r| r);
                 if result.is_ok() && tag_original {
                     let req = json!({ "cmd": "keywords_set", "imgid": item.imgid, "add": keywords, "remove": [] });
                     match state.request("export_images", req) {

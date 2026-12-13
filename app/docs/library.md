@@ -222,7 +222,9 @@ The filmstrip under the photo shows the open folder, in the order the
 photos were taken. Photos taken at the same moment, such as a raw and its
 virtual copies, follow by file name. A photo whose camera recorded no
 capture time, as one with a flat clock battery, is placed by the date its
-file was last changed; photos with neither come last. Each thumbnail shows
+file was last changed. Photos with neither come last. The Library grid uses
+the same order. TIFF and DNG results tracked by Edit In follow their original
+when the local folder includes it. Each thumbnail shows
 the file name and type (**ARW**, **JPG**, ...), and a small sliders mark
 beside the type once the photo is edited. Hover over it to see its rating,
 labels and reject button. Once a photo is rated or rejected, those show all

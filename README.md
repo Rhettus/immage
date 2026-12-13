@@ -61,7 +61,19 @@ and Linux. **All builds are alpha; bugs are expected.**
   from a downloaded Immich photo. Use
   [Immage Accelerator](app/docs/immage-accelerator.md) for fast browsing of network shares.
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
-  with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
+  with soft proofing, or hand photos to other editors and focus stackers
+  with [Edit In](app/docs/edit-in.md). Preview the chooser on any program card
+  in Preferences › Plugins.
+  [Add a preset or set up a custom editor, RAW preprocessor, or focus stacker](app/docs/edit-in.md#add-a-program) in Preferences › Plugins.
+  [Set a default, hide chooser options, or reset a preset](app/docs/edit-in.md#customize-a-preset).
+  Send a focus bracket with the [Helicon Focus chooser or a saved default](app/docs/edit-in.md#stack-a-focus-bracket-in-helicon-focus).
+  TIFF and DNG results stay beside their original in the default local folder order.
+  Immage picks up saved TIFF changes and new photos from the handoff.
+  Choose how to open a RAW, TIFF, or selection in PhotoCraft. Immage asks before
+  sending a large render as a .psb, even when you have a default action.
+  Edit a TIFF in place when Immage can confirm it is writable and unshared.
+  The chooser rechecks sharing and folder writability before launch and
+  explains permission changes in place.
 - **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
   copy-and-paste settings across many photos.
 - **Make it yours** with eight themes, seven languages (English, French,

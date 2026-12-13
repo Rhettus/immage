@@ -298,11 +298,18 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             let _ = index.root_state(&observed, Some(&volume.mount), "online", None);
         }).await.map_err(|e| e.to_string())?;
     }
-    let top = dir.clone();
-    let (mut files, listed) = tauri::async_runtime::spawn_blocking(move || {
+    let (top, handle) = (dir.clone(), app.clone());
+    let (files, listed, returns) = tauri::async_runtime::spawn_blocking(move || {
         let (mut out, mut listed) = (Vec::new(), cache::Listed::default());
         folder_files(&dir, recursive, &skip, &mut out, &mut listed);
-        (out, listed)
+        let returns = if !listed.stalled.contains(&dir) && handle.state::<AppState>().folder_token.load(Ordering::SeqCst) == token {
+            let plugins = handle.state::<plugins::Plugins>();
+            plugins.drain_jobs();
+            plugins.beside_originals(&mut out)
+        } else {
+            Vec::new()
+        };
+        (out, listed, returns)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -314,8 +321,11 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         return Err(format!("{path} is not answering: its drive or network share may be disconnected"));
     }
     let listed_cache = std::sync::Arc::new(Mutex::new(listed));
-    app.state::<plugins::Plugins>().drain_jobs();
-    app.state::<plugins::Plugins>().beside_originals(&mut files);
+    let originals: std::collections::HashMap<_, _> = returns.into_iter()
+        .filter(|r| matches!(Path::new(&r.result).extension().and_then(|ext| ext.to_str()),
+                              Some(ext) if ["tif", "tiff"].iter().chain(crate::immich_search::RAW_EXTENSIONS)
+                                  .any(|kind| ext.eq_ignore_ascii_case(kind))))
+        .map(|r| (r.result, r.original)).collect();
     let total = files.len();
     let supplied_count = supplied_files.len();
     supplied_files.extend(files.iter().map(|p| p.to_string_lossy().into_owned()));
@@ -423,6 +433,11 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         // above then finds, or which is resent
         let through = cached_files + reply["done"].as_u64().map_or(requested, |n| (n as usize).min(requested));
         got.append(&mut cached);
+        for image in &mut got {
+            if let Some(original) = image["path"].as_str().and_then(|path| originals.get(path)) {
+                image["derived_from"] = json!(original);
+            }
+        }
         // a batch of about IMPORT_TARGET, however long a file takes to read
         if through > 0 && through < batch_len {
             size = through.max(IMPORT_BATCH.1);
@@ -1162,17 +1177,25 @@ pub(crate) fn video_row(runtime: &Path, path: &Path) -> Option<Value> {
 // here too: the engine still decides whether this build can decode a photo.
 // Checking the name needs no file reads or extra network round trips.
 pub(crate) fn photo_candidate(path: &Path) -> bool {
-    const EXTENSIONS: &[&str] = &[
+    const RAW: &[&str] = &[
         "3fr", "ari", "arw", "bay", "bmq", "cap", "cine", "cr2", "cr3", "crw", "cs1", "dc2",
-        "dcr", "dng", "erf", "fff", "gpr", "hdr", "ia", "iiq", "jfif", "jpeg", "jpg", "k25",
-        "kc2", "kdc", "mdc", "mef", "mos", "mrw", "nef", "nrw", "orf", "ori", "pbm", "pef",
-        "pfm", "pgm", "png", "pnm", "ppm", "pxn", "qoi", "qtk", "raf", "raw", "rdc", "rw2",
-        "rwl", "sr2", "srf", "srw", "sti", "tif", "tiff", "x3f", "exr", "jxl", "webp", "avif",
-        "heif", "heic", "hif", "hej2", "avci", "j2c", "j2k", "jp2", "jpc", "jpf", "jpx",
-        "bmp", "cin", "dcm", "dpx", "fit", "fits", "fts", "gif", "jng", "miff", "mng", "pam",
+        "dcr", "dng", "erf", "fff", "gpr", "ia", "iiq", "k25", "kc2", "kdc", "mdc", "mef",
+        "mos", "mrw", "nef", "nrw", "orf", "ori", "pef", "pxn", "qtk", "raf", "raw", "rdc",
+        "rw2", "rwl", "sr2", "srf", "srw", "sti", "x3f",
+    ];
+    raster_candidate(path) || path.extension().and_then(|e| e.to_str())
+        .is_some_and(|e| RAW.iter().any(|known| e.eq_ignore_ascii_case(known)))
+}
+
+pub(crate) fn raster_candidate(path: &Path) -> bool {
+    const RASTER: &[&str] = &[
+        "hdr", "jfif", "jpeg", "jpg", "pbm", "pfm", "pgm", "png", "pnm", "ppm", "qoi",
+        "tif", "tiff", "exr", "jxl", "webp", "avif", "heif", "heic", "hif", "hej2", "avci",
+        "j2c", "j2k", "jp2", "jpc", "jpf", "jpx", "bmp", "cin", "dcm", "dpx", "fit", "fits",
+        "fts", "gif", "jng", "miff", "mng", "pam",
     ];
     path.extension().and_then(|e| e.to_str())
-        .is_some_and(|e| EXTENSIONS.iter().any(|known| e.eq_ignore_ascii_case(known)))
+        .is_some_and(|e| RASTER.iter().any(|known| e.eq_ignore_ascii_case(known)))
 }
 
 // the files of `dir` by name, then with `recursive` each subfolder's in

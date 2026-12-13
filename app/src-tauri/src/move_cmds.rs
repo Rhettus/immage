@@ -1469,7 +1469,7 @@ fn rename_destinations(unit: &Unit, stem: &str) -> Result<Vec<PathBuf>, String> 
 }
 
 #[cfg(target_os = "linux")]
-fn rename_no_replace(path: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_no_replace(path: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let from = std::ffi::CString::new(path.as_os_str().as_bytes())?;
     let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
@@ -1505,7 +1505,7 @@ fn link_no_replace(from: &std::ffi::CStr, to: &std::ffi::CStr) -> std::io::Resul
 }
 
 #[cfg(target_os = "macos")]
-fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
     let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
@@ -1514,7 +1514,7 @@ fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "windows")]
-fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     unsafe extern "system" {

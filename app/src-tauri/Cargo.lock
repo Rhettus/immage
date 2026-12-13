@@ -2364,6 +2364,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tauri-specta",
  "tempfile",
+ "tiff",
  "tokenizers",
  "tokio",
  "trash",

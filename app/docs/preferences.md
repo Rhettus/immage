@@ -317,8 +317,25 @@ Set the server address, API key, and matching folder. See
 
 ## Plugins
 
-Choose which apps appear in **Edit In**. See [Edit In](edit-in.md) to add
-a plugin or send photos to another app.
+Applications a photo can be sent to with right-click › **Edit In**. The
+PhotoCraft card uses the **Raster Editor** preset. Its **Default action**
+controls what happens when you send photos to PhotoCraft. The chooser opens
+for several photos. If you save **Edit
+Original**, Immage opens the chooser with a banner when the TIFF is shared
+or its sharing status is unknown. If the TIFF is on a read-only volume, the
+chooser explains why the action is unavailable and focuses **Cancel**.
+The chooser also opens when the default would save a .psb.
+The **DxO PureRAW** card uses the **RAW Preprocessor** preset. Set the
+results folder, choose which adjustments to turn off on returned files, and
+save a default action. **Offer Process a RAW Copy** controls whether the
+chooser and the default-action control offer RAW copies.
+
+Use **+ Add Program** to choose an application. Immage applies presets for
+recognized software. For other apps, choose **Raster Editor**, **RAW
+Preprocessor**, **Focus Stacker**, or **Generic**. On a custom card, changing
+**Processing strategy** resets the options and **Default action**. Every
+program card has a **Default action** drop-down and a **Preview Edit In ›**
+link that opens the chooser with sample photos. See [Edit In](edit-in.md).
 
 ## About
 

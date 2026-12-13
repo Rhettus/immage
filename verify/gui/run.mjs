@@ -261,6 +261,20 @@ try {
     await copyFile(fixture, copiedFixture);
     for (const name of ['notes.txt', 'bad-image.jpg.xmp', 'partial.immage-part', 'document.pdf'])
       await writeFile(join(fixtures, name), 'not a photo');
+  } else if (selectedCases.includes('edit-in-choice')) {
+    const layered = join(root, 'app/src-tauri/tests/fixtures/layered.tif');
+    copiedFixture = join(fixtures, 'layered.tif');
+    const readOnly = join(fixtures, 'read-only.TIFF');
+    await copyFile(layered, copiedFixture);
+    await copyFile(layered, readOnly);
+    await chmod(readOnly, 0o444);
+    const editor = join(fixtures, 'test-editor');
+    await writeFile(editor, '#!/bin/sh\nprintf "%s\\n" "$1" >> "$0.launches"\n', { mode: 0o700 });
+    const data = join(profile, 'data', 'app.immage');
+    await mkdir(data, { recursive: true });
+    await writeFile(join(data, 'plugins.json'), JSON.stringify([
+      { id: 'photocraft', kind: 'photocraft', name: 'PhotoCraft', app: editor },
+    ]));
   } else if (selectedCases.includes('dng-thumbnail')) {
     copiedFixture = join(fixtures, 'fallback-preview.dng');
     execFileSync('python3', [join(root, 'verify/gui/support/dng-fixture.py'), copiedFixture], { stdio: 'pipe' });

@@ -878,10 +878,17 @@ GList *library_image_versions(const dt_imgid_t imgid)
   return g_list_reverse(ids);
 }
 
-static void _image_versions_json(JsonBuilder *b, const dt_imgid_t imgid)
+static void _image_versions_json(JsonBuilder *b, const dt_imgid_t imgid, const char *path)
 {
+  const char *ext = strrchr(path, '.');
+  const gboolean tiff = ext && (!g_ascii_strcasecmp(ext, ".tif") || !g_ascii_strcasecmp(ext, ".tiff"));
   GList *ids = library_image_versions(imgid);
-  for(GList *l = ids; l; l = g_list_next(l)) library_image_json(b, GPOINTER_TO_INT(l->data), TRUE);
+  for(GList *l = ids; l; l = g_list_next(l))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    if(tiff) library_refresh_changed(id);
+    library_image_json(b, id, TRUE);
+  }
   g_list_free(ids);
 }
 
@@ -1258,7 +1265,7 @@ gboolean library_folder(const char *dir, const gboolean recursive, JsonBuilder *
     gchar *path = g_build_filename(dir, n->data, NULL);
     // dt_image_import() refuses what darktable cannot read
     const dt_imgid_t imgid = g_file_test(path, G_FILE_TEST_IS_REGULAR) ? library_import(path) : NO_IMGID;
-    if(dt_is_valid_imgid(imgid)) _image_versions_json(b, imgid);
+    if(dt_is_valid_imgid(imgid)) _image_versions_json(b, imgid, path);
     g_free(path);
   }
   json_builder_end_array(b);
@@ -1697,7 +1704,7 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
         imgid = library_import(path);
       }
     }
-    if(dt_is_valid_imgid(imgid)) _image_versions_json(b, imgid);
+    if(dt_is_valid_imgid(imgid)) _image_versions_json(b, imgid, path);
     else if((stuck = drives_path_held(path)))
     {
       // its drive was held while this file waited (library_import refused it)

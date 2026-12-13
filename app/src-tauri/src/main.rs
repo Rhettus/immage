@@ -511,7 +511,10 @@ fn main() {
             std::thread::spawn(move || clip_providers::refresh_share_roots(&handle, &root_runtime));
             // stacks saved in Macro Studio while Immage was closed
             let handle = app.handle().clone();
-            std::thread::spawn(move || handle.state::<plugins::Plugins>().drain_jobs());
+            std::thread::spawn(move || {
+                handle.state::<plugins::Plugins>().drain_jobs();
+                plugins::cleanup_stack_inputs(&handle);
+            });
             app.manage(support_bundle::BundleState::default());
             app.manage(caches);
             // Build the configured pages only after every command dependency
@@ -634,7 +637,7 @@ mod tests {
 
     #[test]
     fn configured_windows_are_deferred_on_every_platform() {
-        let mut context = tauri::generate_context!();
+        let mut context = tauri::generate_context!(test = true);
         defer_window_creation(&mut context);
         assert!(context.config().app.windows.iter().all(|window| !window.create));
         assert_eq!(context.config().app.windows.len(), 2);
