@@ -7138,10 +7138,10 @@ export default function App() {
     crop: values.crop_l === undefined ? null
       : { l: values.crop_l, t: values.crop_t ?? 0, r: values.crop_r ?? 1, b: values.crop_b ?? 1 },
   };
-  const canSetReference = shootingSessions.filmScanning && values.neg_on === 1;
-  const currentCalibration = canSetReference && rollSession && current
+  const showReferenceSetup = shootingSessions.filmScanning && (tetherPanel || values.neg_on === 1);
+  const currentCalibration = showReferenceSetup && rollSession && current
     ? buildRollCalibration(values, current.path, negFrame) : null;
-  const referenceNeeds = currentCalibration ? referenceMissing(values, negFrame) : [];
+  const referenceNeeds = showReferenceSetup && rollSession ? referenceMissing(values, negFrame) : [];
   const [negWarning, setNegWarning] = useState(false);
   const [negNoWarn, setNegNoWarn] = useState(false);
   const filmCard = tetherPanel && shootingSessions.filmScanning && !!current;
@@ -7149,7 +7149,7 @@ export default function App() {
   const negWarnStay = useRef(false);
   const negView = !!current && layout.right && (rightMode === "negative" || negInTether);
   // Reopening the session's reference frame restores its saved border and
-  // photo-area boxes so tweaking sliders and clicking Use as reference works.
+  // photo-area boxes so tweaking sliders and clicking Save reference works.
   useEffect(() => {
     const saved = rollSession?.calibration && current && rollSession.calibration.reference === current.path
       ? rollSession.calibration : null;
@@ -9876,15 +9876,23 @@ export default function App() {
   const negativePanelEl = (
         <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                        onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
-                       rollControls={rollSession && (rollSession.calibration || canSetReference) && <>
-                         {rollSession.calibration && <p className="note-plain">{t(isReference(rollSession.calibration)
+                       rollControls={rollSession && (rollSession.calibration || showReferenceSetup) && <>
+                         <div role="status">{rollSession.calibration && <p className="note-plain">{t(isReference(rollSession.calibration)
                            ? "app.shooting.referenceFrame" : "app.shooting.calibrationReference", {
                            name: baseName(rollSession.calibration.reference),
-                         })}</p>}
+                         })}</p>}</div>
                          {referenceNeeds.length > 0 && <div className="note-plain" data-reference-needs>
-                           {t("app.shooting.referenceNeeds")}
-                           <ul>{referenceNeeds.map((need) => <li key={need}>{t(need === "border" ? "app.shooting.referenceNeedsBorder"
-                             : need === "area" ? "app.shooting.referenceNeedsArea" : "app.shooting.referenceNeedsCrop")}</li>)}</ul>
+                           {t("app.shooting.referenceNeeds", { save: t("app.shooting.saveReference") })}
+                           <ol>{referenceNeeds.map((need) => <li key={need}>{need === "border"
+                             ? t("app.shooting.referenceNeedsBorder", {
+                                 section: t("fields.negative.borderArea"), pick: t("fields.negative.pickFilmBorder"),
+                               })
+                             : need === "area"
+                               ? t("app.shooting.referenceNeedsArea", {
+                                   section: t("fields.negative.borderArea"), pick: t("fields.negative.pickPhotoArea"),
+                                 })
+                               : t("app.shooting.referenceNeedsCrop", { crop: t("fields.negative.cropStraighten") })}
+                           </li>)}</ol>
                          </div>}
                          <div className="neg-step">
                            {rollSession.calibration && <button className="btn small"
@@ -9892,10 +9900,10 @@ export default function App() {
                                const cal = rollSession.calibration;
                                if (cal) void negPicked("border", cal.border ?? NEG_AREA, false, cal, cal.area);
                              }}>{t("app.shooting.applyCalibration")}</button>}
-                           {canSetReference && <button className="btn small"
+                           {showReferenceSetup && <button className="btn small primary"
                              disabled={negBusy || !!negPick || !currentCalibration || referenceNeeds.length > 0}
                              onClick={() => { if (currentCalibration) shootingSessions.calibrate(rollSession.id, currentCalibration); }}>
-                             {t("app.shooting.useAsReference")}
+                             {t("app.shooting.saveReference")}
                            </button>}
                          </div>
                        </>}

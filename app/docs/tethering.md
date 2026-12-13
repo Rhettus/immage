@@ -141,12 +141,13 @@ send a preview and reference frame before its merged RAW. Choose **Tripod** or
 With **Film scanning** on, review stays open until you choose an action:
 
 - Without a named session, choose **Open in Negative**.
-- Before a session has a reference frame, choose **Set as reference**. Convert
-  the photo, set its film border and photo area, crop it, then select **Use as
-  reference**.
-- Later shots use the saved conversion and crop. The live-view crop guide, if
-  set, takes precedence. Review offers **Next frame**, **Open in Negative**,
-  and **Open in editor**. A failed conversion is marked **Not converted**.
+- Before a session has a reference frame, choose **Prepare reference**. Convert
+  the photo by following the steps in **Film scan**. The card shows how to
+  pick the film border and photo area and apply a crop.
+  Select **Save reference** and check for **Reference saved** and the filename.
+- Later RAWs shot with Immage’s shutter use the saved conversion and crop.
+  If you set a live-view crop guide, Immage uses that crop. Review offers
+  **Next frame**, **Open in Negative**, and **Open in editor**. A failed conversion is marked **Not converted**.
 
 The main view briefly shows the new capture, then returns to live view or the
 active photo. If the destination changes during capture, open the saved RAW

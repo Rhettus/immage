@@ -79,9 +79,10 @@ Improvements
   grids with rulers, rotate or flip the view, or align a shot to a library photo
   with adjustable opacity, blend modes and a draggable split line.
 - **Tethered film scanning:** In a named session with **Film scanning** on,
-  use a converted and cropped capture as the reference. Later shots in the
-  session arrive converted and cropped, and capture review shows the positive.
-  Open or clear the reference from the Session card.
+  choose **Prepare reference** in capture review. **Film scan** shows the
+  remaining steps and enables **Save reference** when the frame is ready. After
+  saving, later RAWs shot with Immage’s shutter arrive converted and cropped.
+  Open or clear the reference from the **Session** card.
 - **Smaller DNGs and DNG export:** AI Denoise and HDR Merge save compressed DNGs
   that use less disk space. Choose **DNG** in Export to save a compressed DNG
   with your edits applied.

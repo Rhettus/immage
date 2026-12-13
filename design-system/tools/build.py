@@ -1208,6 +1208,7 @@ OM_VIEW = ('<div class="om-live-view"><div class="photo-fake dusk" style="positi
 C.append(comp('c-tethering','Molecule → Organism','Tethering controls','Camera settings, capture options, and live view tools in the Camera card.',
  [('Camera tiles','<code>.om-exposure-values</code> shows settings from the camera in a three-column grid. A native select sits over each writable value. Read-only values remain visible. Unsupported settings are omitted and the other tiles keep their order.'),
   ('Capture options','<code>.om-opt-button</code> (48px round, beside the shutter) opens a <code>.context-menu.om-opt-menu</code> popover via <code>useCardMenu</code>: <code>.om-opt-row</code> label + segmented (self-timer, bracketing) or <code>NumberField</code> (shots, interval). Dot badge <code>.om-shutter-badge</code> (accent) when a sequence is set. While a sequence runs the shutter shows <code>.om-stop-run</code> with a square icon and acts as Stop.'),
+  ('Film reference','Capture review opens Film scan with <strong>Prepare reference</strong>. Film scan lists the remaining steps above <strong>Save reference</strong> and shows the saved filename after saving.'),
   ('Status lines','<code>.om-session-frames</code> (frame count) and <code>.om-run-status</code> (one line, <code>flex: none</code>) sit above <code>.om-shutter-pill</code>.'),
   ('More settings','<code>.om-more-row-icons</code> of round 40px <code>.om-more-button</code> group icons; each opens an <code>.om-more-menu</code> popover of <code>.om-more-row</code> (label + select) rows in a <code>fieldset</code>, plus <code>.om-more-note</code>. The <code>.om-shutter-badge</code> dot marks a group that is on.'),
   ('Live view tools','<code>.om-live-group</code> with <code>.om-live-tools</code>: <code>.tool</code> buttons for rotate, flip, overlay (Layers) and grid; <code>.on</code> + <code>aria-pressed</code> when active. A momentary AF-ON button appears when the camera supports it. Overlay adds <code>.om-live-overlay-controls</code> (opacity slider, blend select, split checkbox) and a draggable <code>.om-live-split</code> handle in the view. Grid draws <code>.om-live-grid</code>: white 0.7-opacity non-scaling lines with a dark drop-shadow, and a grid type select.'),
@@ -1215,6 +1216,14 @@ C.append(comp('c-tethering','Molecule → Organism','Tethering controls','Camera
  [ex('Camera tiles with writable shutter speed and ISO and read-only white balance',CAMERA_TILES,'stack','on-panel'),
   ex('Shutter pill: idle, sequence set, running',
      '<div class="om-run-status" role="status">Shot 2 of 3</div><div class="om-session-frames">12 frames this session</div>'+om_shutter(False)+om_shutter(False,OM_BADGE)+om_shutter(True),'stack','on-panel'),
+  ex('Film reference actions and saved status',
+     '<button class="btn small primary">Prepare reference</button>'
+     '<div class="note-plain">Complete these steps to enable Save reference.'
+     '<ol><li>In Border &amp; Photo Area, choose Pick Film Border and draw a box on the unexposed film border. This converts the negative.</li>'
+     '<li>In Border &amp; Photo Area, choose Pick Photo Area and draw a box inside the picture.</li>'
+     '<li>Use Crop &amp; Straighten to trim away the film border and apply the crop.</li></ol></div>'
+     '<button class="btn small primary" disabled>Save reference</button>'
+     '<p class="note-plain">Reference saved · Roll-0001.ORF</p>','stack','on-panel'),
   ex('Capture options popover (production)',OM_OPTS,'stack','on-panel'),
   ex('More settings: group icons and popover (production)',OM_MORE,'stack','on-panel'),
   ex('Live view tools, overlay on, with grid and split handle (production)',om_tools(True, True, af_on=True)+OM_OVER+OM_VIEW,'stack','on-panel')],

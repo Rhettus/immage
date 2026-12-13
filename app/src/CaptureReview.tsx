@@ -4,8 +4,8 @@ import { t } from "./i18n";
 import { fetchThumb, type ImageEntry } from "./library";
 
 // the shot just taken. while scanning film it stays until an action: with no
-// reference frame its first action sets one, and with one the shot has
-// arrived converted, so its first action is the next frame
+// reference frame its first action opens Film scan for setup. With a reference
+// its first action advances past the converted shot.
 export function CaptureReview({ photo, seconds, filmScanning, filmReference, unconverted = false, onDismiss, onOpen, onOpenNegative }: {
   photo: ImageEntry;
   seconds: number;
@@ -73,7 +73,7 @@ export function CaptureReview({ photo, seconds, filmScanning, filmReference, unc
         : <>
             <button className="btn small" data-dismiss-review onClick={onDismiss}>{t("app.library.omReviewDismiss")}</button>
             <button className={filmScanning ? "btn small primary" : "btn small"} onClick={onOpenNegative}>
-              {t(needed ? "app.library.omReviewSetReference" : "app.library.omReviewOpenNegative")}</button>
+              {t(needed ? "app.library.omReviewPrepareReference" : "app.library.omReviewOpenNegative")}</button>
           </>}
     </div>
   </section>;

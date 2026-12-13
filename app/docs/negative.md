@@ -14,7 +14,7 @@ until you choose an action and keep your work inside the **Film scan** card in
 the **Tethering** panel. Without a named session, capture review's primary
 action is **Open in Negative**, which stops live view and opens the captured RAW
 in the **Film scan** card. In a named session with no reference frame set yet,
-the primary action is **Set as reference** instead. Once you set a reference
+the primary action is **Prepare reference** instead. Once you set a reference
 frame on the session, every new tethered shot arrives already converted and
 cropped, and capture review offers **Next frame** as its primary action
 alongside **Open in Negative** and **Open in editor**. The Negative panel on
@@ -28,16 +28,17 @@ Use one converted frame to set the crop and color for later tethered shots.
 1. Start or resume a named tethered session and turn on **Film scanning**.
    Keep camera exposure, white balance and light consistent across the roll.
 2. Capture a frame with unexposed film border. In capture review, select
-   **Set as reference** to open it in **Film scan**.
-3. Pick the **Film Border** and **Photo Area**, crop to the picture in
-   **Crop & Straighten**, then adjust profiles, Film Base, Color, Tone, Adjust
-   and Fine Color as needed.
-4. Select **Use as reference**. The button stays disabled until the border,
-   photo area and a crop smaller than the full frame are set; the card lists
-   what is missing.
-5. Advance the film and capture the next frame. Immage applies the reference
-   settings to new USB or Wi-Fi shots and saves an editable conversion on each
-   RAW.
+   **Prepare reference** to open it in **Film scan**. The card shows the
+   remaining steps above **Save reference**.
+3. Open **Border & Photo Area**. Select **Pick Film Border** and draw a box on the unexposed film border.
+   Select **Pick Photo Area** and draw a box inside the picture.
+4. Open the crop tool from **Crop & Straighten**, crop to the picture, and
+   select **Done**. Adjust the conversion as needed.
+5. Select **Save reference** in **Film scan**. The card lists any missing
+   steps above the button. Look for **Reference saved** and the filename
+   in **Film scan** or **Session**.
+6. Advance the film and use Immage’s shutter button to capture the next RAW.
+   Capture review shows the positive. You can still edit the conversion.
 
 When a live-view crop guide is set, new shots use that crop. Clear the guide to
 use the reference frame's crop. The **Session** card shows the reference, with
