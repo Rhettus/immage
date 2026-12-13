@@ -54,9 +54,10 @@ and Linux. **All builds are alpha; bugs are expected.**
   decision in green for **Keep**, red for **Reject**, or yellow for **Make best**.
   Use **Previous** in Compare to go back a set. Use **Reviewed →** or
   **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.
-- **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
-  albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
-  for fast browsing of network shares.
+- **Work with your NAS and Immich**: browse Immich albums and search results.
+  [Mount your Immich external library](app/docs/immich.md#recommended-workflow)
+  to save editable adjustments beside your originals. Use
+  [Immage Accelerator](app/docs/immage-accelerator.md) for fast browsing of network shares.
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
 - **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and

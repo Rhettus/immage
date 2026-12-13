@@ -4,13 +4,39 @@ Connect a self-hosted [Immich](https://immich.app) library to find photos,
 check imports for duplicates, and upload exports to albums. Immage does not
 copy imported photos to Immich.
 
-Use Immich in these ways:
+## Recommended workflow
 
-| Task | What Immage does |
-| --- | --- |
-| Import | Checks whether a photo is already in Immich. |
-| Find | Searches by image content, people, places, tags, or albums. Open results for editing. |
-| Export | Uploads an export to an Immich album. |
+Use an Immich external library and open the same originals in Immage so you
+can return to your edits later.
+
+1. Add the folder that holds your originals as an external library in Immich
+   and scan it.
+2. Mount that same folder on the computer running Immage. Immage needs
+   permission to write to the folder so it can save XMP sidecars.
+3. [Connect Immage to Immich](#setting-it-up). In **Preferences › Immich ›
+   Opening search results**, [match the two folder paths](#open-results-from-an-external-library).
+4. Click **Test** and check the example under **Opening search results**.
+   A check mark shows the matching file on this computer. A cross shows
+   why the example would download.
+5. Open a photo from Immich search in Immage. Immage opens the original in
+   place and saves your adjustments in an XMP sidecar beside it. When you
+   reopen the photo in Immage, you can continue editing. **AI Denoise**
+   saves its DNG beside the original.
+
+### Edit and export without a shared folder
+
+If Immage cannot reach the original through the mapped folder, or the photo
+was uploaded directly to Immich, Immage downloads a temporary copy for editing.
+You can [export the finished photo to an Immich album](#exporting-to-an-album).
+The export saves the finished appearance as a separate photo. The editable
+adjustments and XMP sidecar stay with the temporary copy, so reopening the
+original from Immich does not restore those edits. The status message
+“downloading the original from Immich…” tells you Immage is opening a
+temporary copy.
+
+To use **AI Denoise** or keep editable adjustments without a shared folder,
+[drag the search result onto a folder in **Folders**](#copying-results-into-a-folder).
+Open the saved original from that folder, then edit or denoise it.
 
 Immage works with Immich 3.2 or newer. Search results can include videos.
 Immage can preview and cull them using the same controls as local videos.
@@ -107,9 +133,10 @@ library), Immage can open those files directly instead of downloading them.
 Only one external library can be mapped. Photos uploaded to Immich always
 download.
 
-- **External library path**: the library's folder as Immich sees it on the
-  server, for example `/mnt/photos`, as listed in Immich under
-  Administration › External Libraries.
+- **External library path**: the library's folder as Immich sees it, for
+  example `/mnt/photos`. Use the path listed under **Administration ›
+  External Libraries**. For a container install, this is the path inside
+  the container.
 - **Folder on this computer**: the same photos here: a network share, or a
   local or external drive. Click **Choose…**. Folders inside it are always
   treated as network shares: when the share isn't mounted, Library shows them
@@ -204,8 +231,8 @@ those candidates.
 
 Double-click a result to open it. If the file is in the folder set under
 **Opening search results**, Immage opens it in place and saves the edit beside it,
-like any other photo. Otherwise it downloads the original first ("downloading
-the original from Immich…") and edits the downloaded copy.
+like any other photo. Otherwise it [downloads a temporary copy for
+editing](#edit-and-export-without-a-shared-folder).
 
 To find picked photos from Immage, choose the `Pick` tag in Immich’s
 advanced search, or under **Keywords** in Immage’s Immich search. For
@@ -215,7 +242,8 @@ in Export’s Metadata section. Immich gives its own sidecar tag list
 priority when that field is present. [Immich XMP sidecars](https://docs.immich.app/features/xmp-sidecars/)
 
 Until a result is opened, its stars show Immich's rating and can't be
-changed. After that, ratings and labels go into the photo's sidecar.
+changed. When you open a mapped original in place, ratings and labels go
+into its sidecar.
 
 To find the photos you have edited in Immage with Immich's Tags filter, set
 **Keywords for edited photos** in Preferences › New Photos. Immich sees a
