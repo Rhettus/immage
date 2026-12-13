@@ -718,9 +718,10 @@ fn pureraw_config(plugins: &Plugins, id: &str, copy: bool) -> Result<PluginConfi
 const RAW_RESULTS_SUBFOLDER: &str = "DxO";
 const RAW_RESULTS_SUBFOLDERS: &[&str] = &[RAW_RESULTS_SUBFOLDER, ""];
 
-fn pureraw_folders(parent: &Path, output: Option<&Path>) -> (bool, bool, bool) {
+fn pureraw_folders(parent: &Path, output: Option<&Path>, custom: bool) -> (bool, bool, bool) {
     if !crate::volumes::answering(parent) { return (false, false, false); }
     let source_writable = folder_writable(parent);
+    if custom && output.is_none() && source_writable { return (true, true, false); }
     let dxo = parent.join(RAW_RESULTS_SUBFOLDER);
     let destination = match output {
         Some(dir) => dir,
@@ -750,7 +751,7 @@ pub async fn plugin_pure_raw_preflight(
         Ok(photos.iter().map(|(_, photo)| {
             let path = Path::new(&photo.path);
             let (source, results, read_only) = path.parent().map_or((false, false, false), |parent| {
-                *checked.entry(parent).or_insert_with(|| pureraw_folders(parent, output))
+                *checked.entry(parent).or_insert_with(|| pureraw_folders(parent, output, cfg.kind == CUSTOM_KIND))
             });
             let copy = (source && photos.len() == 1).then(|| photo_craft::next_copy_name(path)).flatten();
             (source, results, read_only, copy)
@@ -789,7 +790,7 @@ pub async fn plugin_pure_raw(
             let source = PathBuf::from(photo.path);
             let parent = source.parent().ok_or("pureraw-folder")?;
             let (source_writable, results_writable, _) =
-                *checked.entry(parent.to_path_buf()).or_insert_with(|| pureraw_folders(parent, output));
+                *checked.entry(parent.to_path_buf()).or_insert_with(|| pureraw_folders(parent, output, custom));
             if !results_writable || copy && !source_writable || !crate::volumes::answering(&source) {
                 return Err("pureraw-folder".into());
             }
@@ -800,7 +801,10 @@ pub async fn plugin_pure_raw(
             if !unique.insert(real.clone()) { continue; }
             let folder = std::fs::canonicalize(output.unwrap_or(parent)).map_err(|_| "pureraw-folder")?;
             let dirs = subfolders.iter().map(|sub| folder.join(sub)).chain(output.map(|_| folder.clone()));
-            let mut dirs: HashSet<_> = dirs.map(|dir| std::fs::canonicalize(&dir).unwrap_or(dir)).collect();
+            let mut dirs: HashSet<_> = dirs.map(|dir| {
+                if crate::volumes::answering(&dir) { std::fs::canonicalize(&dir).unwrap_or(dir) }
+                else { dir }
+            }).collect();
             if copy && app_extension(&source, "dng") {
                 dirs.insert(std::fs::canonicalize(parent).map_err(|_| "pureraw-folder")?);
             }
@@ -839,7 +843,7 @@ pub async fn plugin_pure_raw(
             };
             watch_files(app.clone(), &plugins, watch, false, None, Some(originals.clone()), || {
                 if checked.keys().any(|parent| {
-                    let (source, results, _) = pureraw_folders(parent, output);
+                    let (source, results, _) = pureraw_folders(parent, output, custom);
                     !results || copy && !source
                 }) {
                     return Err("pureraw-folder".into());
@@ -3008,16 +3012,19 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let custom = tempfile::tempdir().unwrap();
         let parent = folder.path();
-        assert_eq!(pureraw_folders(parent, None), (true, true, false));
+        assert_eq!(pureraw_folders(parent, None, false), (true, true, false));
         let dxo = parent.join("DxO");
         std::fs::create_dir(&dxo).unwrap();
         std::fs::set_permissions(&dxo, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let denied = pureraw_folders(parent, None);
+        let denied = pureraw_folders(parent, None, false);
+        assert_eq!(pureraw_folders(parent, None, true), (true, true, false));
+        let explicit_dxo = pureraw_folders(parent, Some(&dxo), true);
         std::fs::set_permissions(&dxo, std::fs::Permissions::from_mode(0o755)).unwrap();
         if unsafe { libc::geteuid() } != 0 {
             assert_eq!(denied, (true, false, false));
+            assert_eq!(explicit_dxo, denied);
         }
-        assert_eq!(pureraw_folders(parent, Some(custom.path())), (true, true, false));
+        assert_eq!(pureraw_folders(parent, Some(custom.path()), true), (true, true, false));
     }
 
     #[test]
