@@ -190,6 +190,13 @@ photos. A photo that starts a row and spans the available width at the target
 height gets its own row. Immage remembers your choice across
 restarts. Grid is the default. Videos remain available in both layouts.
 
+When you return from the editor to the same folder or search, the Library
+returns to where you left off in the grid. When you quit with a folder grid
+open, Immage reopens that folder near the same photo on the next launch.
+If you quit from the editor, Immage reopens the edited photo and remembers
+where you left the folder grid. Use **Show in Library** to jump directly to
+a photo.
+
 In Justified, the thumbnail-size slider sets the target image height for
 each row. Left and Right follow the current sort order. Up and Down move
 to the closest photo horizontally in the adjacent row. Hold Shift to
@@ -432,7 +439,9 @@ Moving or copying a collapsed stack can leave its companions behind; see
 
 To group or separate all pairs in the current Grid view, click the
 stacked-cards button just before **Before / after** in the bottom toolbar.
-The Grid returns to your saved preference when you leave it or change views.
+Immage remembers this Grid choice while the app is open, including when
+you return from editing or change folders, searches, or filters. The next
+time you open Immage, the Grid starts with your saved preference.
 
 <a id="virtual-copies"></a>
 ## Create virtual copies

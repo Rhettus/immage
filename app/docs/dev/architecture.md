@@ -139,11 +139,11 @@ identifiers.
 |---|---|
 | [main.tsx](../../src/main.tsx), [boot.tsx](../../src/boot.tsx) | `main.tsx` only waits for the settings to load (`ready` from [settings.ts](../../src/settings.ts)), then imports `boot.tsx`, which holds the start-up code `main.tsx` had before. The splash waits for `ready` before it renders. |
 | [App.tsx](../../src/App.tsx) | Library, viewer, panels, tools, undo, before/after, compare, keyboard, plugins. Its top-level components live in the files below. Hover previews (`showHover`) render on the preview pipe: Presets tiles at up to 1600 pixels, a panel's swatches (`hoverValues`; grain, B&W filters) at the displayed size up to 3200, so grain is not stretched. |
-| [layoutPrefs.ts](../../src/layoutPrefs.ts) | `loadLibrary`/`saveLibrary` (the library panel's folders and last photo) and `loadLayout`/`saveLayout` (which panels show, and their sizes), in the settings store. |
+| [layoutPrefs.ts](../../src/layoutPrefs.ts) | `loadLibrary`/`saveLibrary` (the library panel's folders and last photo), `loadGridPosition`/`saveGridPosition` (the last folder grid's first photo and scroll position), and `loadLayout`/`saveLayout` (which panels show, and their sizes), in the settings store. |
 | [zoom.ts](../../src/zoom.ts) | The `Zoom` levels and the `Placement` type that App.tsx, Toolbar and Navigator share. |
 | [icons.tsx](../../src/icons.tsx) | `icon()` and every outline icon component (`FolderIcon`, `SlidersIcon`, `PanelIcon`, ...). |
 | [Toolbar.tsx](../../src/Toolbar.tsx) | The bar under the filmstrip (`Toolbar`), `ZoomBar`, `ResetAll` and the panel `Splitter`. |
-| [Filmstrip.tsx](../../src/Filmstrip.tsx) | The filmstrip and grid (`Filmstrip`, `FilmCell`, `KnownCell`, `GhostCell`), the thumbnail canvases (`ThumbCanvas`, `CellCanvas`), `ThumbProgress`, `InfoOverlay` and `pairedRaws`. |
+| [Filmstrip.tsx](../../src/Filmstrip.tsx) | The filmstrip and grid (`Filmstrip`, `FilmCell`, `KnownCell`, `GhostCell`), the thumbnail canvases (`ThumbCanvas`, `CellCanvas`), `ThumbProgress`, `InfoOverlay` and `pairedRaws`. The grid saves its vertical scroll position by view while sharing the scrolling element with the editor filmstrip. On return, it restores that position after the vertical window is ready. On a normal launch, it waits for the folder listing and restores the saved photo anchor and row offset for that folder and layout. It falls back to the saved pixel position if the photo is gone. Explicit thumbnail jumps take precedence. |
 | [filmWindow.ts](../../src/filmWindow.ts) | Which of the filmstrip's and grid's cells are drawn: only those in view and a few lines either side, with spacers for the rest, and the scroll that reveals a cell (`filmWindow`, `revealAt`). The cells are all one size, so positions are arithmetic. |
 | [ActivityBar.tsx](../../src/ActivityBar.tsx) | The activity line's progress bar and a background job's row (`ActivityBar`, `JobActivity`). |
 | [FileMenu.tsx](../../src/FileMenu.tsx), [fileMenuModel.ts](../../src/fileMenuModel.ts) | A photo's right-click menu, with `hdrBrackets` and `panoFrames` for its merge items. `fileMenuModel.ts` holds the photo menu's decisions as pure functions: `showInLibraryTarget` (where "Show in library" jumps from a search hit, `LibraryJumpTarget`), `canShowResultsMenu` and `immichMenuState` (Immich items, from the server base and search source), `findTargetEntry` (a photo by path and version, falling back to path). Used by App.tsx; `verify/file-menu.test.mjs`. |
@@ -283,7 +283,7 @@ and one undo after Done.
 
 ### Library and filmstrip
 
-Grid’s bottom toolbar can override the saved pair-stacking preference for the current library view. App.tsx keeps this override and its expanded badges in grid state and maps selected companions and navigation to their visible RAW when stacking.
+Grid’s bottom toolbar can override the saved pair-stacking preference for the app session. App.tsx keeps the override in memory across editor, folder, search and filter changes. The editor filmstrip reads the saved preference. Grid stack expansions reset on folder and search changes, and enabling stacking maps selected companions and navigation to their visible RAW.
 
 | File | Responsibility |
 |---|---|

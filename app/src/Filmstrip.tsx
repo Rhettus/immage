@@ -17,6 +17,7 @@ import { baseName } from "./paths";
 import { captureDate, known, shutter } from "./MetadataPanel";
 import { isRemote } from "./immich";
 import { settings, type LibraryLayoutMode } from "./settings";
+import { loadGridPosition, saveGridPosition } from "./layoutPrefs";
 import { findRowAtY, type JustifiedLayout } from "./justifiedLayout";
 import { justifiedDestination, justifiedWindow, useJustifiedFilmstrip, type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { SecondaryClickGuard } from "./secondaryClick";
@@ -32,7 +33,7 @@ export const pairedRaws = (files: string[]) => new Set(files.filter((p) => isPri
 // the folder's images along the bottom, as Lightroom's filmstrip: a cell
 // each with the file's name and type above its thumbnail, and its reject
 // flag and stars below, shown on hover or once it has a rating
-export function Filmstrip({ images, stackBadges, pending, empty, current, loader, height, grid, gridSize = 200, onGridZoom, selection, candidate, onPick, onDouble,
+export function Filmstrip({ images, stackBadges, pending, empty, current, loader, height, grid, gridViewKey, gridFolderKey, restoreSavedGrid, readingGrid, gridSize = 200, onGridZoom, selection, candidate, onPick, onDouble,
                      onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation, currentKey = null, arranged = null }: {
   // photos, and those known from the folder's last read (library.ts)
   images: (ImageEntry | Known)[]; current: number | null; loader: ThumbLoader; height: number;
@@ -43,6 +44,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   stackBadges: Map<number, StackBadge>;   // a stacked raw's stack badge info, by its imgid
   empty: string;                          // what an empty grid says
   grid: boolean;                          // spread over the editing area, in rows
+  gridViewKey: string;                    // folder or search whose grid is shown
+  gridFolderKey: string | null;
+  restoreSavedGrid: boolean;
+  readingGrid: boolean;
   gridSize?: number;                      // the grid's cell height, CSS pixels
   onGridZoom?: (factor: number) => void;  // a pinch or ⌘ wheel over the grid
   selection: Set<number>;
@@ -135,6 +140,12 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const rowStart = (root: HTMLElement, index: number) => justified
     ? padding(root) + justified.y[index]
     : cellStart(geometry(root), index);
+  const anchoredTop = (root: HTMLElement, index: number, offset: number) => {
+    const rowHeight = justified ? justified.rowHeights[justified.rowByIndex[index]] : cellSize;
+    // A rebuilt row can be shorter after stacking or thumbnail reflow.
+    // Align it to the top when the old offset would scroll past the photo.
+    return rowStart(root, index) - (offset > -rowHeight ? offset : 0);
+  };
   const reveal = (root: HTMLElement, index: number, center: boolean) => {
     let to: number | null;
     if (justified) {
@@ -157,6 +168,12 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const rowAnchor = useRef<RowAnchor | null>(null);
   const previousRows = useRef(group.geo);
   const [bandRows, setBandRows] = useState<[number, number]>([0, 0]);
+  const viewKey = JSON.stringify([gridViewKey, libraryLayout, !!arranged]);
+  const savedViewKey = gridFolderKey ? JSON.stringify([gridFolderKey, libraryLayout]) : null;
+  const [savedGrid] = useState(loadGridPosition);
+  const consumedSavedGrid = useRef(false);
+  const matchingSavedGrid = restoreSavedGrid && !consumedSavedGrid.current &&
+    savedGrid?.key === savedViewKey ? savedGrid : null;
   const rememberView = (root: HTMLElement) => {
     if (arranged) { reflowAnchor.current = null; return; }
     if (!grid || !count) { reflowAnchor.current = null; return; }
@@ -167,6 +184,11 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       ? justified.rowStarts[findRowAtY(justified, top - pad)]
       : Math.min(Math.floor((count - 1) / fixed!.cols), Math.max(0, Math.floor((top - pad) / fixed!.step))) * fixed!.cols;
     const start = (index: number) => justified ? pad + justified.y[index] : cellStart(fixed!, index);
+    const firstPhoto = images[first];
+    if (savedViewKey && !readingGrid && firstPhoto &&
+        (!matchingSavedGrid || consumedSavedGrid.current)) {
+      saveGridPosition({ key: savedViewKey, top, photo: knownKey(firstPhoto), offset: start(first) - top });
+    }
     const bottom = top + root.clientHeight;
     let chosen: number | undefined;
     let selected: number | undefined;
@@ -187,10 +209,18 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const [win, setWin] = useState<FilmWindow>({ first: 0, last: Math.min(count, 60), before: 0, after: 0 });
   const winRef = useRef(win);
   winRef.current = win;
+  const gridView = useRef<{ key: string; top: number } | null>(null);
+  const wasGrid = useRef(grid);
+  const restoreGrid = useRef<number | null>(null);
+  const restoredGrid = useRef(false);
+  const lastReveal = useRef(0);
+  const sameWindow = (a: FilmWindow, b: FilmWindow) =>
+    a.first === b.first && a.last === b.last && a.before === b.before && a.after === b.after;
   const measure = useRef(() => {});
   measure.current = () => {
     const root = strip.current;
-    if (!root) return;
+    if (!root || restoreGrid.current !== null) return;
+    if (grid) gridView.current = { key: viewKey, top: root.scrollTop };
     const next = justified
       ? justifiedWindow(justified, root.scrollTop - padding(root), root.clientHeight)
       : filmWindow(geometry(root), count, scrollPos(root), viewLength(root), grid ? 3 : 12);
@@ -201,14 +231,56 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       const last = Math.min(group.geo.rows.length - 1, findRowAtY(group.geo, root.scrollTop - padding(root) + root.clientHeight) + 3);
       setBandRows((b) => (b[0] === first && b[1] === last ? b : [first, last]));
     }
-    setWin((w) => (w.first === next.first && w.last === next.last && w.before === next.before && w.after === next.after
-      ? w : next));
+    setWin((w) => sameWindow(w, next) ? w : next);
   };
+  useLayoutEffect(() => {
+    const entering = grid && !wasGrid.current;
+    wasGrid.current = grid;
+    restoredGrid.current = false;
+    if (!grid) {
+      restoreGrid.current = null;
+      return;
+    }
+    if (revealThumb && revealThumb !== lastReveal.current) {
+      consumedSavedGrid.current = true;
+      restoreGrid.current = null;
+      return;
+    }
+    if (gridView.current?.key !== viewKey) {
+      gridView.current = null;
+      restoreGrid.current = null;
+    }
+    if (entering) restoreGrid.current = gridView.current?.top ?? null;
+    const root = strip.current;
+    if (!root || ((arranged || libraryLayout === "justified") && !justified)) return;
+    if (matchingSavedGrid && !readingGrid && !consumedSavedGrid.current) {
+      consumedSavedGrid.current = true;
+      const index = images.findIndex(image => knownKey(image) === matchingSavedGrid.photo);
+      restoreGrid.current = index < 0 ? matchingSavedGrid.top : anchoredTop(root, index, matchingSavedGrid.offset);
+      gridView.current = { key: viewKey, top: restoreGrid.current };
+    }
+    const top = restoreGrid.current;
+    if (top === null) return;
+    if (!justified) {
+      // Commit the vertical spacers before assigning scrollTop. The strip's
+      // horizontal spacers can leave the grid too short on the first commit.
+      const next = filmWindow(geometry(root), count, top, root.clientHeight, 3);
+      if (!sameWindow(win, next)) {
+        setWin(next);
+        return;
+      }
+    }
+    restoreGrid.current = null;
+    restoredGrid.current = true;
+    scrollTo(root, top);
+    measure.current();
+  }, [grid, viewKey, count, justified, win, revealThumb, current, matchingSavedGrid, readingGrid]);
   // rows came or went above the first one in view (a fold, an override, a new width): keep that row where it was
   useLayoutEffect(() => {
     const root = strip.current, old = previousRows.current;
     previousRows.current = group.geo;
-    if (!arranged || !root || !group.geo || !old || old === group.geo || !rowAnchor.current) return;
+    if (!arranged || !root || !group.geo || !old || old === group.geo || !rowAnchor.current ||
+        restoreGrid.current !== null || restoredGrid.current) return;
     const to = scrollFor(group.geo, rowAnchor.current, old);
     if (to !== null) scrollTo(root, to + padding(root));
   }, [group.geo]);
@@ -221,7 +293,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const old = previousLayout.current;
     previousLayout.current = justified;
     const root = strip.current;
-    if (grid && root && old !== justified) {
+    if (grid && root && restoreGrid.current === null && !restoredGrid.current && old !== justified) {
       const a = reflowAnchor.current;
       if (a) {
         const locate = (key: number | string | undefined) => {
@@ -234,7 +306,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
         const first = chosen < 0 ? locate(a.first) : -1;
         const ghost = first < 0 && chosen < 0 && typeof a.first === "string" ? pending.indexOf(a.first) : -1;
         const index = chosen >= 0 ? chosen : first >= 0 ? first : ghost >= 0 ? images.length + ghost : -1;
-        if (index >= 0) scrollTo(root, rowStart(root, index) - (chosen >= 0 ? a.selectedOffset : a.firstOffset));
+        if (index >= 0) scrollTo(root, anchoredTop(root, index, chosen >= 0 ? a.selectedOffset : a.firstOffset));
       }
     }
     measure.current();
@@ -477,13 +549,12 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   // column, then pushes the whole column up out of its overflow: hidden
   useLayoutEffect(() => {
     const root = strip.current;
+    if (!root || (grid && (restoreGrid.current !== null || restoredGrid.current))) return;
     const index = activeIndex();
-    if (!root || index < 0) return;
-    reveal(root, index, false);
+    if (index >= 0) reveal(root, index, false);
   }, [current, grid, !!arranged, !!group.geo]);
   // explicit jump ("Show in Library"): center the active thumbnail inside the
   // strip even if its numeric imgid did not change across folder reload
-  const lastReveal = useRef(0);
   useLayoutEffect(() => {
     if (!revealThumb || revealThumb === lastReveal.current || current === null) return;
     const root = strip.current;
@@ -542,9 +613,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       root.removeEventListener("scroll", scroll);
     };
   }, [grid, libraryLayout, !!arranged]);
-  // the anchor is a grid size change's alone: back from the editor, the grid
-  // shows the open photo (the reveal above), not the cell anchored on the
-  // last visit, which arrows in the editor may have left far behind
+  // The resize anchor belongs to the current visit to the grid.
   const anchorGrid = useRef(grid);
   useLayoutEffect(() => {
     const root = strip.current;

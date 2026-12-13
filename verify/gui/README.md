@@ -182,6 +182,15 @@ copy beside the open photo, finishes the write, and checks that the new
 capture appears once while the original stays open. It checks that another
 ORF arriving after Stop stays outside the filmstrip.
 
+## Library return and pair stacking case
+
+Run `--case grid-return` with a photo fixture, a supported RAW in
+`benchmarking/corpus/`, and `ffmpeg`. The case scrolls down in Grid and
+Justified, opens a photo for editing, and checks that the same photos
+are visible at the same scroll position on return. It also checks that
+the stacked-cards choice lasts through editing. A normal restart must
+reopen the folder at the saved photo and use the saved stacking preference.
+
 ## Local search and Find cases
 
 Find exists only in the grid, in the right-hand column (`.find-pop` in `aside.right`,

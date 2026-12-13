@@ -675,12 +675,9 @@ export default function App() {
   selectionRef.current = selection;
   // Lightroom's Grid (G): the filmstrip spread over the editing area
   const [grid, setGrid] = useState(false);
-  // A grid-only choice temporarily overrides the saved preference.
+  // The toolbar overrides the saved grid preference for this app session.
   const [gridStackOverride, setGridStackOverride] = useState<boolean | null>(null);
   const [gridExpandedStacks, setGridExpandedStacks] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
-    if (!grid) setGridStackOverride(null);
-  }, [grid]);
   const [libraryLayout, changeLibraryLayout] = useState(getLibraryLayout);
   const libraryNavigation = useRef<LibraryNavigation | null>(null);
   const keyboardFocus = useRef<number | null>(null);
@@ -3897,7 +3894,7 @@ export default function App() {
       loader.current!.clear();
       editedPreviews.clear();
       setExpandedStacks(new Set());
-      setGridStackOverride(null);
+      setGridExpandedStacks(new Set());
       // Browse the chosen folder until Find is reopened.
       restoreSearchScope.current = true;
       const fs = folderSearch(immichFormRef.current);
@@ -4266,7 +4263,7 @@ export default function App() {
     loader.current!.clear();
     editedPreviews.clear();
     setReading(null);
-    setGridStackOverride(null);
+    setGridExpandedStacks(new Set());
     setGrid(true);
     // Immich not available: the local part only (reach.skipped)
     const avail = !!immichBaseRef.current;
@@ -4676,6 +4673,7 @@ export default function App() {
   }, []);
 
   const [restoringLibrary, setRestoringLibrary] = useState(false);
+  const [restoreSavedGrid, setRestoreSavedGrid] = useState(false);
   const findVisible = findLocked && rightPanelOpen && findPanelExpanded;
   // Find's own open state, apart from the grid: returning to the grid from
   // the editor shows Find again but is not reopening it, and must keep the
@@ -4721,6 +4719,7 @@ export default function App() {
         return;
       }
       setRestoringLibrary(true);
+      setRestoreSavedGrid(true);
       void restoreLast(lib).finally(() => setRestoringLibrary(false));
     });
     return () => { void off.then((f) => f()); };
@@ -8481,10 +8480,6 @@ export default function App() {
   const overridingGridStacks = grid && gridStackOverride !== null;
   const stackViewEnabled = overridingGridStacks ? gridStackOverride : stackPairs;
   const viewExpandedStacks = overridingGridStacks ? gridExpandedStacks : expandedStacks;
-  // A new folder, search or filter starts with the saved stacking preference.
-  useEffect(() => {
-    setGridStackOverride(null);
-  }, [folder, immichBase, filter]);
   const allPartners = useMemo(() => stackViewEnabled ? pairPartners(images) : new Map<number, ImageEntry[]>(), [stackViewEnabled, images]);
   // results show through the filter their search used: an Immich-only search hides the folder lists
   const passing = useMemo(() => {
@@ -9798,6 +9793,9 @@ export default function App() {
                               : folder ? `no photos in this folder${includeSub ? "" : " (Include subfolders shows its subfolders' photos)"}`
                               : "add a folder to start"} current={inspectedEntry?.imgid ?? null} currentKey={inspectedEntry ? knownKey(inspectedEntry) : null} loader={loader.current!} onMenu={showFileMenu}
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
+                       gridViewKey={JSON.stringify([folder, includeSub, immich?.search, filter])}
+                       gridFolderKey={folder && !immich && !reviewing && !filling ? JSON.stringify([folder, includeSub]) : null}
+                       restoreSavedGrid={restoreSavedGrid} readingGrid={!!reading}
                        libraryLayout={libraryLayout} navigation={libraryNavigation} arranged={arranged}
                        revealThumb={thumbRevealKey} source={folderSource}
                        onPress={(i, e) => pressPhoto(e, {

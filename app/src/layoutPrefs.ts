@@ -24,6 +24,21 @@ export function saveLibrary(change: Partial<Library>) {
   catch { /* not kept */ }
 }
 
+const GRID_POSITION = "immage.library.position";
+export type GridPosition = { key: string; top: number; photo: string; offset: number };
+
+export function loadGridPosition(): GridPosition | null {
+  try {
+    const value = JSON.parse(settings.get(GRID_POSITION) ?? "null");
+    return value && typeof value.key === "string" && typeof value.photo === "string" &&
+      Number.isFinite(value.top) && value.top >= 0 && Number.isFinite(value.offset) ? value : null;
+  } catch { return null; }
+}
+
+export function saveGridPosition(position: GridPosition) {
+  settings.set(GRID_POSITION, JSON.stringify(position));
+}
+
 // which panels show, and how big; remembered between launches. storage can
 // be unavailable, so it is only ever a convenience
 export type PanelKey = "left" | "strip" | "right" | "find";

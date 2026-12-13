@@ -8,8 +8,9 @@ what Immage's update banner shows under Release Notes.
 Improvements
 
 - **Grid pair view:** In the Grid, use the new stacked-cards button beside
-  Before / after to group or separate visible RAW+JPEG pairs for this view.
-  The temporary choice does not change the saved preference.
+  Before / after to group or separate visible RAW+JPEG pairs. The Grid
+  remembers your choice until you quit Immage and starts with your saved
+  preference the next time you open it.
 - **Lens names in JPEGs:** JPEG exports include the detected lens name when
   the photo has no lens model. Edit **Lens** in the Metadata card to name a
   manual lens or correct the name written to the JPEG (#132).
@@ -140,6 +141,8 @@ Performance
 
 Bug fixes
 
+- Returning to the Library grid after editing restores your scroll position.
+  Immage also remembers where you left the folder grid when you quit.
 - Crop stays in the editor so it can no longer block star-rating shortcuts
   in the Grid.
 - Guided and Full Upright perspective correction now rectify skewed frames

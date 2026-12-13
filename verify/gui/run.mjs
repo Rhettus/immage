@@ -398,11 +398,18 @@ try {
     for (const name of gridZoomFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.gridZoomFixtures = gridZoomFixtures.length;
   }
-  // back to the grid from the editor: enough photos for arrows to step well past the first screen
+  // A scrollable library and a real RAW+JPEG pair for re-entering the grid.
   if (selectedCases.includes('grid-return')) {
-    const { gridReturnFixtures } = await import('./specs/grid-return.mjs');
+    const { gridReturnFixtures, gridReturnPair } = await import('./specs/grid-return.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
-    for (const name of gridReturnFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
+    for (const name of gridReturnFixtures) await link(copiedFixture, join(fixtures, name + ext));
+    const corpus = join(root, 'benchmarking/corpus');
+    const names = await readdir(corpus).catch(() => []);
+    const raw = names.includes('P6060404.ORF') ? 'P6060404.ORF' : names.find(name => /\.(orf|arw|cr2|rw2)$/i.test(name));
+    if (!raw) throw new Blocked('grid-return needs a RAW photo in benchmarking/corpus/');
+    await copyFile(join(corpus, raw), join(fixtures, gridReturnPair + raw.match(/\.[^.]+$/)[0]));
+    execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture,
+      '-frames:v', '1', '-q:v', '3', join(fixtures, gridReturnPair + '.JPG')], { stdio: 'pipe', timeout: 60000 });
     report.gridReturnFixtures = gridReturnFixtures.length;
   }
   // Search in must stay on the browsed folder after editing: two subfolders with different photos
@@ -878,7 +885,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     report.cases.push(c); journal.event('case-start', { name }); journal.checkpoint(report);
     const caseDir = join(out, name); await mkdir(caseDir);
     const t = { driver,
-      restart: async between => {
+      restart: async (between, { restoreLibrary = false } = {}) => {
         // Only this runner's app/session, preserving its isolated profile.
         const viewport = await driver.observe(() => ({ width: innerWidth, height: innerHeight }));
         const closing = (await sampleProcesses(processDriver.pid, '/proc', driverStart)).processes
@@ -899,7 +906,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         driver.mainHandle = null; driver.mainUrl = null;
         if (between) await between();
         await memoryPreflight('before-restart-launch');
-        await driver.open(binary, copiedFixture);
+        await driver.open(binary, restoreLibrary ? undefined : copiedFixture);
         await driver.command('POST', '/timeouts', { script: 10000, pageLoad: 15000, implicit: 0 });
         await until(async () => {
           try {
