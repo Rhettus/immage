@@ -13,6 +13,7 @@ Improvements
   RAW Preprocessor, Focus Stacker, or Generic editor. Switch strategy to start
   with fresh settings and preview the chooser on the program card. Add
   Program also discovers custom apps on Windows and Linux.
+  Thanks to @mtomcal for the Edit In overhaul (#111).
 - **Edit In presets:** Hide chooser options for PhotoCraft, Helicon Focus,
   Macro Studio, and DxO PureRAW. A hidden option is removed from Default
   action. Use Reset to preset to restore the original settings.
