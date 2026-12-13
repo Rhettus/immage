@@ -2795,6 +2795,17 @@
               "step": 1,
               "nonlinear": false,
               "status": "pending"
+            },
+            {
+              "id": "tf_constrain",
+              "label": "Constrain crop",
+              "kind": "toggle",
+              "rawOnly": false,
+              "min": 0,
+              "max": 1,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
             }
           ]
         }

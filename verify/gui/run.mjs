@@ -446,7 +446,35 @@ try {
   // auto-cull: sharp copies and two blurred copies (ffmpeg's gblur) so a run has something to reject as blurry.
   // Every run also groups look-alikes, and a photo in a set is rejected as a duplicate, never as blurry
   // (cull_plan.rs), so each blurred copy is also turned (flipped, inverted) until it looks like no other photo
-  if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')) {
+  if (selectedCases.includes('auto-cull-learning')) {
+    // Seed an already useful model, then exercise new reviews through the app.
+    const cull = join(profile, 'data', 'app.immage', 'cull');
+    await mkdir(cull, { recursive: true });
+    execFileSync('python3', ['-I', '-c', `
+import json
+import sqlite3
+import sys
+
+with sqlite3.connect(sys.argv[1]) as db:
+    db.executescript("""
+        CREATE TABLE learning_state (id INTEGER PRIMARY KEY, generation INTEGER NOT NULL);
+        INSERT INTO learning_state VALUES (1, 0);
+        CREATE TABLE learning_examples (
+            ordinal INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE,
+            set_key TEXT NOT NULL, active INTEGER NOT NULL, example TEXT NOT NULL
+        );
+        PRAGMA user_version = 1;
+    """)
+    for i in range(48):
+        key = f'{i:032x}'
+        example = dict(key=key, session=1000 + i, at=i, version='learn-v2/culling-v7-immage',
+                       merit=[0.81, 0.8], x=[[0] * 7, [2, 2, 2, 2, 1, 0, 1]], planned=0, chosen=1)
+        db.execute("INSERT INTO learning_examples (token, set_key, active, example) VALUES (?, ?, 1, ?)",
+                   (f'gui:{i}', key, json.dumps(example)))
+`, join(cull, 'learning.sqlite')], { stdio: 'pipe' });
+  }
+  if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
+      || selectedCases.includes('auto-cull-learning')) {
     const { SHARP, SOFT, NEXT } = await import('./specs/auto-cull.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));
@@ -815,7 +843,9 @@ try {
         report.nativeWindowPreparation = nativeWindowPreparation;
       }
       return (!expectedViewport || (actual.width === expectedViewport.width && actual.height === expectedViewport.height))
-        && (!nativeGate || !!nativeWindowPreparation);
+        && (!nativeGate || (!!nativeWindowPreparation
+          && actual.width >= (nativeWindowPreparation.minimumViewport?.[0] ?? 0)
+          && actual.height >= (nativeWindowPreparation.minimumViewport?.[1] ?? 0)));
     }, expectedViewport ? `prepared viewport ${expectedViewport.width}x${expectedViewport.height}` : 'prepared native window', 30000); }
     catch (error) {
       // Retain app-only evidence if the known main URL/handle still match,

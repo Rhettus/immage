@@ -521,3 +521,87 @@ export async function autoCull(t) {
   await t.evidence('auto-cull-i-reset');
   t.measure({ name: 'auto-cull', sharp: SHARP.length, soft: SOFT.length, setSize: members.length });
 }
+
+export async function autoCullLearning(t) {
+  const preference = '[data-pref-label="Learn from my reviews"]';
+  const prefs = 'button[data-tour="prefs"]';
+  const closePrefs = () => click(t, '.prefs-foot button');
+  const status = (text) => until(() => t.driver.observe((s, word) =>
+    document.querySelector(s + ' .pref-hint')?.textContent.includes(word), preference, text), text);
+  const dot = '.cg-card .cg-dot';
+  const history = '.cull-yours';
+  const undo = () => click(t, history + ' button[aria-label^="Undo"]');
+  const redo = () => click(t, history + ' button[aria-label="Redo"]');
+
+  await click(t, prefs);
+  await status('Off');
+  assert.equal((await t.driver.observe(inspect, preference + ' input')).checked, false);
+  await click(t, preference + ' input');
+  await status('In use, learned from 48 reviewed sets');
+  await closePrefs();
+
+  await t.driver.keys('g');
+  await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'grid view');
+  await openCulling(t);
+  await run(t, 'quick', 'Personalized Quick cull');
+  const name = await until(() => t.driver.observe(() =>
+    document.querySelector('.filmstrip.grid .thumb:has(.cull-badge.best)')?.title.replace(/\.[^.]+$/, '')),
+    'Best photo in the duplicate set');
+  await clickTile(t, name);
+  await t.driver.keys('f');
+  await until(() => t.driver.observe(() => !!document.querySelector('.culling-backdrop')), 'personalized review opens');
+  if (await t.driver.observe(() => document.querySelector('.lbc-switch button:first-child')?.getAttribute('aria-pressed') === 'false'))
+    await click(t, '.lbc-switch button:first-child');
+  if (!await t.driver.observe(() => !!document.querySelector('.cull-factors')))
+    await click(t, '.cull-why');
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.cull-factors strong')].some(e => e.textContent === 'Your reviews')), 'Your reviews explanation');
+  await t.evidence('learning-why');
+  await closeLightbox(t, 'Personalized review');
+  await click(t, '.cull-view [data-view="set"]');
+  await until(() => t.driver.observe(s => !!document.querySelector(s), dot), 'set review control');
+  await click(t, dot);
+  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', dot), 'set marked reviewed');
+  await click(t, prefs);
+  await status('learned from 49 reviewed sets');
+  await closePrefs();
+
+  await undo();
+  await click(t, prefs);
+  await status('learned from 48 reviewed sets');
+  await closePrefs();
+  await redo();
+  await click(t, prefs);
+  await status('learned from 49 reviewed sets');
+
+  const backupButton = '[data-pref-label="Backup"] .pref-control button:first-child';
+  const closeBackup = () => click(t, '.backup-dialog .modal-foot button:first-child');
+  const backupRow = () => t.driver.observe(() => {
+    const labels = [...document.querySelectorAll('.backup-dialog label')];
+    return labels.findIndex(e => e.querySelector('span')?.textContent === 'Auto Cull learning') + 1;
+  });
+  await click(t, backupButton);
+  const index = await until(backupRow, 'Auto Cull learning backup selection');
+  const checkbox = `.backup-dialog label:nth-child(${index}) input`;
+  assert.equal((await t.driver.observe(inspect, checkbox)).checked, true);
+  await click(t, checkbox);
+  assert.equal((await t.driver.observe(inspect, checkbox)).checked, false);
+  await t.evidence('learning-backup-selection');
+  await closeBackup();
+  await closePrefs();
+
+  await undo();
+  await click(t, prefs);
+  await status('learned from 48 reviewed sets');
+  await click(t, preference + ' button.btn');
+  await status('Nothing yet');
+  await t.evidence('learning-forgotten');
+  await closePrefs();
+  await redo();
+  await click(t, prefs);
+  await status('Nothing yet');
+  await click(t, backupButton);
+  await until(() => t.driver.observe(() => !!document.querySelector('.backup-dialog [role="group"]')), 'backup selections load');
+  assert.equal(await backupRow(), 0, 'no learning component after Forget and redo');
+  await closeBackup();
+  await closePrefs();
+}
