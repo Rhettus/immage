@@ -88,24 +88,31 @@ for you to check and retouch, and comes back when you save it there.
 1. In **Preferences › Plugins**, click **Add Plugin ▾** and choose
    **Macro Studio**. Immage looks for it in your Applications folder; if
    it isn't found, click **Choose…** beside **Application**.
-2. **Send**:
-   - **Raws** (the default): the raw files go over as they are, with
-     nothing clipped on the way, and the stack comes back as a raw DNG to
-     edit here from the start. Your edit to the frames doesn't go with
-     them.
-   - **16-bit TIFFs**: each frame is written with its edit so far, as
-     "-Edit" TIFFs beside the photos, and the stack has that edit baked
-     in. Very saturated colors can clip. Takes photos that aren't raws.
+2. Set **Default action**. Choose **Raws** to send eligible RAW frames
+   directly, **16-bit TIFFs** to send rendered frames, or **Ask every
+   time** to use the chooser. Existing Send settings carry over.
 3. **Look**: Macro Studio's finish on the stack. **Natural** leaves it
    as stacked, **Enhanced** sharpens it and adds clarity, and
    **Default** is what Macro Studio's own preferences say.
 
 ### Stacking
 
-Select the frames of one bracket (two or more), right-click, and choose
-**Edit In › Macro Studio**. Macro Studio stacks them and opens the result
-in its editor. The banner reads **Waiting for Macro Studio…** meanwhile,
-and you can keep editing.
+Select at least two frames from different source files. Right-click and
+choose **Edit In › Macro Studio…**. Hold **⌥ Option** to open the
+chooser when you have a saved default. If the default cannot run, Immage
+opens the chooser and explains why.
+
+- **Raws** sends the original files without Immage edits and requires
+  write access to the first frame's folder.
+- **16-bit TIFFs** renders the Immage edits into **-Edit** TIFFs beside
+  each source. It also accepts photos in other formats. Every source
+  folder must be writable. Very saturated colors can clip.
+
+Immage checks the selection again when you click **Stack**. If the job
+cannot start, the chooser stays open and explains what changed. Rendered
+TIFFs appear beside their sources in the default library order.
+Once Macro Studio starts, **Waiting for Macro Studio…** appears while you
+continue editing.
 
 Save the stack in Macro Studio, as DNG for the most latitude. It appears
 in the filmstrip beside the first frame, named after it

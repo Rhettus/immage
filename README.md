@@ -42,7 +42,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
-  with soft proofing, or hand photos to other editors with [Edit In](app/docs/edit-in.md).
+  with soft proofing, or hand photos to other editors and focus stackers
+  with [Edit In](app/docs/edit-in.md).
   Send a focus bracket with the [Helicon Focus chooser or a saved default](app/docs/edit-in.md#stack-a-focus-bracket-in-helicon-focus).
   TIFF and DNG results stay beside their original in the default local folder order.
   Immage picks up saved TIFF changes and new photos from the handoff.

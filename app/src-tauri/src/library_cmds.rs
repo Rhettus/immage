@@ -298,11 +298,18 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             let _ = index.root_state(&observed, Some(&volume.mount), "online", None);
         }).await.map_err(|e| e.to_string())?;
     }
-    let top = dir.clone();
-    let (mut files, listed) = tauri::async_runtime::spawn_blocking(move || {
+    let (top, handle) = (dir.clone(), app.clone());
+    let (files, listed, returns) = tauri::async_runtime::spawn_blocking(move || {
         let (mut out, mut listed) = (Vec::new(), cache::Listed::default());
         folder_files(&dir, recursive, &skip, &mut out, &mut listed);
-        (out, listed)
+        let returns = if !listed.stalled.contains(&dir) && handle.state::<AppState>().folder_token.load(Ordering::SeqCst) == token {
+            let plugins = handle.state::<plugins::Plugins>();
+            plugins.drain_jobs();
+            plugins.beside_originals(&mut out)
+        } else {
+            Vec::new()
+        };
+        (out, listed, returns)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -314,9 +321,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         return Err(format!("{path} is not answering: its drive or network share may be disconnected"));
     }
     let listed_cache = std::sync::Arc::new(Mutex::new(listed));
-    app.state::<plugins::Plugins>().drain_jobs();
-    let originals: std::collections::HashMap<_, _> = app.state::<plugins::Plugins>()
-        .beside_originals(&mut files).into_iter()
+    let originals: std::collections::HashMap<_, _> = returns.into_iter()
         .filter(|r| matches!(Path::new(&r.result).extension().and_then(|ext| ext.to_str()),
                               Some(ext) if ["tif", "tiff", "dng"].iter().any(|kind| ext.eq_ignore_ascii_case(kind))))
         .map(|r| (r.result, r.original)).collect();

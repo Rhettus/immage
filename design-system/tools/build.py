@@ -355,14 +355,11 @@ PREF_COPY = {
     'plugins.row.name.hint': 'as the Edit In menu shows it',
     'plugins.row.results': 'Results folder',
     'plugins.row.results.summary': 'Override the usual location for returned files.',
-    'plugins.row.send': 'Send',
-    'plugins.send.orig.hint': 'TIFFs carry the edit so far; originals suit applications that read raws',
-    'plugins.send.orig.summary': 'TIFFs include edits; originals suit raw-aware apps.',
-    'plugins.send.originals': 'Originals',
-    'plugins.send.raw.hint': 'raws keep the most color and come back as a raw DNG, without the edit; TIFFs carry the edit so far, but very saturated colors can clip',
-    'plugins.send.raw.summary': 'RAWs return without edits; TIFFs bake edits and may clip saturated colors.',
-    'plugins.send.raws': 'Raws',
-    'plugins.send.tiff': '16-bit TIFFs',
+    'plugins.row.defaultAction': 'Default action',
+    'plugins.defaultAction.ask': 'Ask every time',
+    'plugins.macro.raw': 'Raws',
+    'plugins.helicon.mode.tiff': '16-bit TIFFs',
+    'plugins.macro.defaultHint': 'Hold ⌥ Option when choosing Macro Studio to open the chooser.',
     'plugins.usual': 'the usual place',
     'prefs.choose': 'Choose…',
     'prefs.link.discord': 'Immage on Discord',
@@ -474,11 +471,6 @@ def plugin_prefs():
         application = '<span class="pref-value">'+(copy_text('plugins.none') if missing else label)+'</span>'
         body += pref_row(app,pref_inline(application,pref_button(copy_text('prefs.choose'),'data-pref-choose')),
                          copy_text('plugins.notfound',name=label) if missing else '')
-        if kind in ('dxo-pureraw','macro-studio'):
-            mode = 'raw' if kind == 'dxo-pureraw' else 'orig'
-            send = segments([copy_text('plugins.send.raws' if mode=='raw' else 'plugins.send.originals'),copy_text('plugins.send.tiff')],
-                            attrs='aria-label="Send"')
-            body += pref_row(copy_text('plugins.row.send'),send,copy_text(f'plugins.send.{mode}.summary'),copy_text(f'plugins.send.{mode}.hint'))
         if kind == 'dxo-pureraw':
             results = copy_text('plugins.row.results')
             body += pref_row(results,pref_choose(results, copy_text('plugins.usual')),copy_text('plugins.row.results.summary'),
@@ -492,6 +484,9 @@ def plugin_prefs():
                 hint = PREF_COPY[key+'.hint']
                 body += pref_row(return_label,control,copy_text('plugins.onreturn.summary',hint=hint),copy_text('plugins.onreturn.hint',hint=hint))
         if kind == 'macro-studio':
+            default_action = copy_text('plugins.row.defaultAction')
+            choices = [copy_text(key) for key in ('plugins.defaultAction.ask', 'plugins.macro.raw', 'plugins.helicon.mode.tiff')]
+            body += pref_row(default_action, select(default_action, choices, selected=1), copy_text('plugins.macro.defaultHint'))
             look = segments([copy_text('plugins.look.'+item) for item in ('natural','enhanced','default')],attrs='aria-label="Look"')
             body += pref_row(copy_text('plugins.row.look'),look,copy_text('plugins.row.look.summary'),copy_text('plugins.row.look.hint'))
         if (kind,label) in kinds[:2]:
@@ -1503,7 +1498,7 @@ P='''<section id="patterns"><h2 class="ds-h2" id="patterns-title">Patterns</h2><
 <tr><td>Loading</td><td>Spinner in the viewer corner; pulsing thumbnail placeholder; progress bars; status "PhotoCraft: rendering".</td><td>Visibility of system status</td></tr>
 <tr><td>Errors</td><td>Status line "area: message" and saying nothing changed ("Nothing was exported.").</td><td>Help users recover</td></tr>
 <tr><td>Keyboard shortcuts</td><td>Single keys (X reject, K keywords, R crop), ⌘ combos; listed in Keyboard Shortcuts dialog grouped by area.</td><td>Flexibility and efficiency</td></tr>
-<tr><td>Edit In handoff</td><td>Right-click › Edit In › PhotoCraft. A single RAW offers the layers action. A single TIFF offers adjusted copy, byte copy, and original. Preferences › Plugins has the Raster Editor preset and Default action. Several photos offer one layered document. The chooser opens if the default is unavailable, Option is held, or the render would produce a .psb. The Helicon Focus card adds a Focus Stacker preset with a saved default, background Auto DNG, and the TIFF staging destination. The chooser opens when Option is held or the default is unavailable. Beside-source TIFF staging checks every source folder. A read-only destination shows a recovery banner and gray volume chip. <a href="prototypes/edit-in-dialog.html">Chooser prototype</a> and <a href="prototypes/edit-in-settings.html">settings prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
+<tr><td>Edit In handoff</td><td>Right-click › Edit In › PhotoCraft. A single RAW offers the layers action. A single TIFF offers adjusted copy, byte copy, and original. Preferences › Plugins has the Raster Editor preset and Default action. Several photos offer one layered document. The chooser opens if the default is unavailable, Option is held, or the render would produce a .psb. The Helicon Focus card adds a Focus Stacker preset with a saved default, background Auto DNG, and the TIFF staging destination. The chooser opens when Option is held or the default is unavailable. Beside-source TIFF staging checks every source folder. Macro Studio offers Raws and 16-bit TIFFs. The chooser stays open if the launch is refused. A read-only destination shows a recovery banner and a read-only volume chip. <a href="prototypes/edit-in-dialog.html">Chooser prototype</a> and <a href="prototypes/edit-in-settings.html">settings prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
 <tr><td>Theming</td><td>18 tokens per theme, 8 built-ins plus imported JSON. Use the theme picker above to try them.</td><td>Consistency</td></tr></table></div></section>'''
 CL = [
     ('Theme the filmstrip and toolbar',

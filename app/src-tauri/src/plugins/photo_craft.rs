@@ -196,7 +196,7 @@ pub(crate) fn folder_writable(path: &Path) -> bool {
 }
 
 #[cfg(unix)]
-fn volume_read_only(path: &Path) -> bool {
+pub(crate) fn volume_read_only(path: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
     std::ffi::CString::new(path.as_os_str().as_bytes()).ok()
         .and_then(|path| filesystem_stats(&path))
@@ -204,7 +204,7 @@ fn volume_read_only(path: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn volume_read_only(path: &Path) -> bool {
+pub(crate) fn volume_read_only(path: &Path) -> bool {
     use windows::core::HSTRING;
     use windows::Win32::Storage::FileSystem::{
         GetVolumeInformationW, GetVolumePathNameW,

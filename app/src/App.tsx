@@ -5221,7 +5221,7 @@ export default function App() {
   const chooseEditIn = async (action: EditInAction, targets: ImageEntry[], selectedCount: number,
     focusId: number | null, optionHeld: boolean) => {
     const handoff = kindOf(action.cfg.kind)?.handoff;
-    if (handoff === "helicon") return chooseHelicon(action, targets, focusId ?? targets[0].imgid, optionHeld);
+    if (handoff === "helicon" || handoff === "macrostudio") return chooseHelicon(action, targets, focusId ?? targets[0].imgid, optionHeld);
     const kind = photoCraftChoiceKind(handoff, selectedCount, targets);
     if (!kind) return editIn(action, targets);
     if (photoCraftBusy || photoCraftChoice || photoCraftPreflighting.current) return;
@@ -5273,20 +5273,39 @@ export default function App() {
     const preparing = t("dialogs.common.preparing");
     setHeliconBusy(true);
     setStatus(preparing);
-    try {
-      const folders = targets.map(photo => parentDir(photo.path));
+    const macro = kindOf(action.cfg.kind)?.handoff === "macrostudio";
+    const preflight = async () => {
+      const folders = targets.map(photo => parentDir(photo.remote?.localPath ?? photo.path));
       const unique = [...new Set(folders)];
-      const [[writable, raw], mounts] = await Promise.all([
-        commands.pluginHeliconPreflight(targets.map(photo => photo.imgid), action.cfg.tiffWhere === "beside"),
+      const [[writable, raw, volumeReadOnly], mounts] = await Promise.all([
+        commands.pluginHeliconPreflight(targets.map(photo => photo.imgid), macro || action.cfg.tiffWhere === "beside"),
         unique.every(folder => volumesRef.current.has(folder))
           ? unique.map(folder => volumesRef.current.get(folder)) : commands.folderVolumes(unique).catch(() => []),
       ]);
-      const frames = targets.map((photo, i) => ({ file: photo.filename, path: photo.path, raw: raw[i],
-        writable: writable[i], copy: photo.copy, volume: mounts[unique.indexOf(folders[i])]?.name,
+      return targets.map((photo, i) => ({ file: photo.filename, path: photo.remote?.localPath ?? photo.path, raw: raw[i],
+        writable: writable[i], volumeReadOnly: volumeReadOnly[i], copy: photo.copy,
+        volume: mounts[unique.indexOf(folders[i])]?.name,
       }));
-      const plan = planHeliconEdit(frames, action.cfg, optionHeld, mode);
+    };
+    try {
+      const plan = planHeliconEdit(await preflight(), action.cfg, optionHeld, mode, { macro });
       if ("spec" in plan) {
         setHeliconChoice({ action, targets, focusId, spec: plan.spec });
+        return;
+      }
+      if (macro) {
+        try {
+          await editIn({ ...action, mode: plan.launch }, targets);
+          if (mode) closeHelicon(focusId);
+        } catch (error) {
+          setStatus(preparing);
+          const message = error instanceof Error ? error.message : photoCraftErrorText(error);
+          const reason = message.startsWith("macro-")
+            ? t(`dialogs.editIn.macro.launch.${message.slice(6)}`)
+            : t("app.status.pluginFailedName", { name: action.cfg.name, message });
+          const next = planHeliconEdit(await preflight(), action.cfg, false, plan.launch, { macro, refusal: reason });
+          if ("spec" in next) setHeliconChoice({ action, targets, focusId, spec: next.spec });
+        }
         return;
       }
       if (mode) closeHelicon(focusId);
@@ -5422,18 +5441,21 @@ export default function App() {
       let send = originals;
       // TIFFs with the edit, beside each photo as Lightroom's "-Edit" files;
       // a result named from one is still named from its photo
-      if (kind.send === "tiff" || (kind.send === "choice" && cfg.send === "tiff")) {
+      if (mode === "tiff") {
         setStatus(t("app.status.pluginWritingTiffs", { name: cfg.name }));
+        await settleSelectedEdit();
         send = [];
-        for (const [path, t] of photos) {
+        for (const [path, frame] of photos) {
           const r = await track(commands.exportImages(Date.now(),
-            [{ imgid: t.imgid, stem: `${baseName(path).replace(/\.[^.]+$/, "")}-Edit` }],
-            { dir: parentDir(path), format: "tiff", bpp: 16, colorSpace: "prophoto", conflict: "unique" }));
+            [{ imgid: frame.imgid, source_path: path, stem: `${baseName(path).replace(/\.[^.]+$/, "")}-Edit` }],
+            { dir: parentDir(path), format: "tiff", bpp: 16, colorSpace: "prophoto",
+              conflict: "unique", macroPlugin: cfg.id }));
           if (r.failed.length) throw new Error(r.failed[0].error);
-          send.push(...r.written);
+          if (r.written.length !== 1) throw new Error(t("plugins.macro.renderIncomplete", { file: frame.filename }));
+          send.push(r.written[0]);
         }
       }
-      const token = Date.now();
+      const token = nextJobId();
       if (kind.handoff === "macrostudio") {
         // a TIFF names its photo, so the stack is named and placed from it
         const tiffs = send !== originals;
@@ -5460,6 +5482,7 @@ export default function App() {
       }
       setStatus(t("app.status.pluginSentItems", { items: send.length === 1 ? baseName(send[0]) : t("app.status.photoCount", { count: send.length }), name: cfg.name }));
     } catch (e) {
+      if (kind.handoff === "macrostudio") throw e;
       setStatus(t("app.status.pluginFailedName", { name: cfg.name, message: e instanceof Error ? e.message : e }));
     }
   };
@@ -5814,10 +5837,9 @@ export default function App() {
       // call raw, as it has no mosaic for capture sharpening or hot pixels
       const pano = back?.plugin === "panorama" && !back.applied && !s.wasEdited;
       // and so does a focus stack made from raws
-      const backCfg = back && plugins.find((p) => p.id === back.plugin);
       const backKind = back && kindOf(back.plugin.split(":")[0]);
       const stacked = !!back && !back.applied && !s.wasEdited && /\.dng$/i.test(path)
-        && !!backKind?.linearDng && (backKind.handoff === "helicon" || backCfg?.send !== "tiff");
+        && !!backKind?.linearDng;
       const raw = s.raw || pano || stacked;
       const toneMappable = s.toneMappable || pano || stacked;
       if (!s.wasEdited && toneMappable && s.values.tm_mode !== TM_AGX) {
@@ -10391,11 +10413,14 @@ export default function App() {
                     const busy = kind?.handoff === "photocraft" ? photoCraftBusy : null;
                     const busyReason = busy?.choice === "copy" ? t("app.status.pluginBusyCopying", { name: cfg.name, file: busy.file })
                       : busy?.choice === "original" ? t("app.status.pluginOpening", { name: cfg.name, file: busy.file })
-                      : busy || (heliconBusy && kind?.handoff === "helicon") ? t("app.status.pluginBusy", { name: cfg.name }) : null;
+                      : busy || (heliconBusy && (kind?.handoff === "helicon" || kind?.handoff === "macrostudio")) ? t("app.status.pluginBusy", { name: cfg.name }) : null;
+                    const why = busyReason ?? unfit(action, sources);
                     return {
                       action,
-                      label: kind?.handoff === "helicon" ? t("plugins.helicon.menu") : cfg.name,
-                      why: busyReason ?? unfit(action, sources),
+                      label: kind?.handoff === "helicon" ? t("plugins.helicon.menu")
+                        : kind?.handoff === "macrostudio" && cfg.name === kind.label ? t("plugins.macro.menu") : cfg.name,
+                      why,
+                      showReason: why === t("plugins.macro.minimum"),
                     };
                   }) : null}
                   onEditIn={(action, optionHeld) => void chooseEditIn(action, sources, fileMenu.selected.length, fileMenu.imgid, optionHeld)} onSetUpPlugins={() => setPrefsOpen("plugins")}

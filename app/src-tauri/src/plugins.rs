@@ -11,7 +11,7 @@ use std::collections::{hash_map::DefaultHasher, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,22 @@ use photo_craft::{
     copy_to_edit, is_tiff, preflight, PhotoCraftEdit, PhotoCraftError, PhotoCraftPreflight, TiffSource,
 };
 
+// Lock order: no mutex guards nest. File turns can nest only from the job ledger
+// to returns. A turn finishes when its sender drops, including on error.
+#[derive(Default)]
+struct FileTurn(Mutex<Option<mpsc::Receiver<()>>>);
+
+impl FileTurn {
+    fn enter(&self) -> mpsc::Sender<()> {
+        let (release, next) = mpsc::channel();
+        let previous = self.0.lock().unwrap().replace(next);
+        if let Some(previous) = previous {
+            let _ = previous.recv();
+        }
+        release
+    }
+}
+
 pub struct Plugins {
     returns_path: PathBuf,
     // the plugins the user set up (plugins.json). only Rust writes it, and
@@ -39,38 +55,41 @@ pub struct Plugins {
     // plugin_set_app takes
     offered: Mutex<HashSet<String>>,
     // one reader or writer of the configuration at a time
-    config_io: Mutex<()>,
+    config_io: FileTurn,
     // Macro Studio's jobs, each in a folder of its own, and the ledger of
     // those whose results may still come (pending.json)
     jobs_dir: PathBuf,
-    // the hand-offs still waiting, by token; a cancelled one leaves
-    live: Mutex<HashSet<u64>>,
+    // The watcher releases its token. Cancel marks it inactive until then.
+    live: Mutex<HashMap<u64, bool>>,
     // set while a PhotoCraft or Helicon Focus hand-off runs, so a second
     // one is refused. flags, not locks: nothing waits on them, and a
     // hand-off holds one through its renders and the editor's whole session
     photo_craft_busy: AtomicBool,
     helicon_busy: AtomicBool,
     // one reader or writer of the returns file at a time
-    io: Mutex<()>,
+    io: FileTurn,
     // and of the ledger
-    jobs_io: Mutex<()>,
+    jobs_io: FileTurn,
 }
 
 impl Plugins {
     pub fn new(returns_path: PathBuf) -> Self {
         let jobs_dir = returns_path.with_file_name("plugin-jobs");
         let config_path = returns_path.with_file_name("plugins.json");
-        Plugins { returns_path, config_path, offered: Mutex::new(HashSet::new()), config_io: Mutex::new(()),
-                  jobs_dir, live: Mutex::new(HashSet::new()), photo_craft_busy: AtomicBool::new(false),
+        Plugins { returns_path, config_path, offered: Mutex::new(HashSet::new()), config_io: FileTurn::default(),
+                  jobs_dir, live: Mutex::new(HashMap::new()), photo_craft_busy: AtomicBool::new(false),
                   helicon_busy: AtomicBool::new(false),
-                  io: Mutex::new(()), jobs_io: Mutex::new(()) }
+                  io: FileTurn::default(), jobs_io: FileTurn::default() }
     }
 
     // None when there is no file yet; a file that does not parse is as good
     // as an empty one, but still there, so nothing is migrated over it
-    fn config_read(&self) -> Option<Vec<PluginConfig>> {
-        let text = std::fs::read_to_string(&self.config_path).ok()?;
-        Some(serde_json::from_str(&text).unwrap_or_default())
+    fn config_read(&self) -> Result<Option<Vec<PluginConfig>>, String> {
+        match std::fs::read_to_string(&self.config_path) {
+            Ok(text) => Ok(Some(serde_json::from_str(&text).unwrap_or_default())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("plugin settings: {error}")),
+        }
     }
 
     fn config_write(&self, list: &[PluginConfig]) -> Result<(), String> {
@@ -83,10 +102,12 @@ impl Plugins {
     // the plugins. the page's old localStorage list (`legacy`) is taken once,
     // when there is no plugins.json yet, and the file is made even when the
     // page has none, so the program paths in a later call are never believed.
-    // a file there already is never overwritten
     pub fn config(&self, legacy: Option<Vec<PluginConfig>>) -> Result<Vec<PluginConfig>, String> {
-        let _io = self.config_io.lock().unwrap();
-        if let Some(list) = self.config_read() {
+        let _io = self.config_io.enter();
+        if let Some(mut list) = self.config_read()? {
+            if migrate_macro_settings(&mut list) {
+                self.config_write(&list)?;
+            }
             return Ok(list);
         }
         let mut list: Vec<PluginConfig> = Vec::new();
@@ -95,6 +116,7 @@ impl Plugins {
                 list.push(p);
             }
         }
+        migrate_macro_settings(&mut list);
         self.config_write(&list)?;
         Ok(list)
     }
@@ -103,8 +125,8 @@ impl Plugins {
     // program path is kept from what is stored, by id, and is empty for a
     // new plugin: the page cannot set one here
     pub fn config_save(&self, list: Vec<PluginConfig>) -> Result<Vec<PluginConfig>, String> {
-        let _io = self.config_io.lock().unwrap();
-        let stored = self.config_read().unwrap_or_default();
+        let _io = self.config_io.enter();
+        let stored = self.config_read()?.unwrap_or_default();
         let mut out: Vec<PluginConfig> = Vec::new();
         for mut p in list {
             if p.id.is_empty() || out.iter().any(|o| o.id == p.id) {
@@ -118,8 +140,8 @@ impl Plugins {
     }
 
     fn put_app(&self, id: &str, path: &str) -> Result<Vec<PluginConfig>, String> {
-        let _io = self.config_io.lock().unwrap();
-        let mut list = self.config_read().unwrap_or_default();
+        let _io = self.config_io.enter();
+        let mut list = self.config_read()?.unwrap_or_default();
         list.iter_mut().find(|p| p.id == id).ok_or_else(|| format!("unknown plugin {id}"))?.app = path.into();
         self.config_write(&list)?;
         Ok(list)
@@ -134,15 +156,15 @@ impl Plugins {
     }
 
     fn ready_id(&self, id: &str) -> Result<(), String> {
-        let _io = self.config_io.lock().unwrap();
-        self.config_read().unwrap_or_default().iter().any(|p| p.id == id).then_some(())
+        let _io = self.config_io.enter();
+        self.config_read()?.unwrap_or_default().iter().any(|p| p.id == id).then_some(())
             .ok_or_else(|| format!("unknown plugin {id}"))
     }
 
     // the plugin an id names, with its application chosen
-    fn ready(&self, id: &str) -> Result<PluginConfig, String> {
-        let _io = self.config_io.lock().unwrap();
-        let p = self.config_read().unwrap_or_default().into_iter().find(|p| p.id == id)
+    pub(crate) fn ready(&self, id: &str) -> Result<PluginConfig, String> {
+        let _io = self.config_io.enter();
+        let p = self.config_read()?.unwrap_or_default().into_iter().find(|p| p.id == id)
             .ok_or_else(|| format!("unknown plugin {id}"))?;
         if p.app.is_empty() {
             return Err("choose its application in Preferences".into());
@@ -167,7 +189,7 @@ impl Plugins {
     // a result remembered with its original, in place of an earlier record
     // of the same file
     pub fn record(&self, r: Return) -> Result<(), String> {
-        let _io = self.io.lock().unwrap();
+        let _io = self.io.enter();
         let mut returns = self.load();
         returns.retain(|o| o.result != r.result);
         returns.push(r);
@@ -177,7 +199,7 @@ impl Plugins {
     // a result remembered unless it is already, so a stack saved again to
     // the same file keeps what its first open did
     fn record_new(&self, r: Return) -> Result<(), String> {
-        let _io = self.io.lock().unwrap();
+        let _io = self.io.enter();
         let mut returns = self.load();
         if returns.iter().any(|o| o.result == r.result) {
             return Ok(());
@@ -192,16 +214,22 @@ impl Plugins {
     // this folder's originals only: a result on a share that has gone away
     // blocks its stat in the kernel for good, and every folder after it
     pub fn beside_originals(&self, files: &mut Vec<PathBuf>) -> Vec<Return> {
-        let _io = self.io.lock().unwrap();
+        let _io = self.io.enter();
         let mut returns = self.load();
         let before = returns.len();
-        returns.retain(|r| !files.iter().any(|f| f == Path::new(&r.original)) || Path::new(&r.result).is_file());
+        returns.retain(|r| {
+            let result = Path::new(&r.result);
+            !files.iter().any(|f| f == Path::new(&r.original)) || !crate::volumes::answering(result)
+                || std::fs::metadata(result).map_or_else(
+                    |error| error.kind() != std::io::ErrorKind::NotFound, |meta| meta.is_file(),
+                )
+        });
         if returns.len() != before {
             let _ = self.store(&returns);
         }
         for r in &returns {
             let (original, result) = (Path::new(&r.original), Path::new(&r.result));
-            if !files.iter().any(|f| f == original) {
+            if !files.iter().any(|f| f == original) || crate::volumes::cached_offline(result) {
                 continue;
             }
             files.retain(|f| f != result);
@@ -226,6 +254,7 @@ pub struct PluginConfig {
     pub name: String,
     // the application's path; "" until chosen
     pub app: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub send: String,
     pub output_dir: String,
     pub on_return: HashMap<String, bool>,
@@ -239,6 +268,19 @@ pub struct PluginConfig {
     pub auto_dng: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiff_where: Option<String>,
+}
+
+fn migrate_macro_settings(list: &mut [PluginConfig]) -> bool {
+    let mut changed = false;
+    for plugin in list.iter_mut().filter(|p| p.kind == "macro-studio") {
+        if plugin.default_action.is_none() {
+            plugin.default_action = Some(if plugin.send == "tiff" { "tiff" } else { "raw" }.into());
+            changed = true;
+        }
+        changed |= !plugin.send.is_empty();
+        plugin.send.clear();
+    }
+    changed
 }
 
 #[derive(Serialize, Deserialize, Clone, specta::Type)]
@@ -345,33 +387,40 @@ pub fn plugin_find_apps(state: State<'_, Plugins>, patterns: Vec<String>) -> Vec
     out
 }
 
+async fn plugin_io<T: Send + 'static>(app: AppHandle, work: impl FnOnce(&Plugins) -> Result<T, String> + Send + 'static)
+    -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || work(app.state::<Plugins>().inner()))
+        .await.map_err(|error| error.to_string())?
+}
+
 // the page's plugins, from plugins.json. `legacy` is what it kept in
 // localStorage before Rust owned them: used only for the first run
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_config(state: State<'_, Plugins>, legacy: Option<Vec<PluginConfig>>) -> Result<Vec<PluginConfig>, String> {
-    state.config(legacy)
+pub async fn plugin_config(app: AppHandle, legacy: Option<Vec<PluginConfig>>) -> Result<Vec<PluginConfig>, String> {
+    plugin_io(app, move |state| state.config(legacy)).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_config_save(state: State<'_, Plugins>, list: Vec<PluginConfig>) -> Result<Vec<PluginConfig>, String> {
-    state.config_save(list)
+pub async fn plugin_config_save(app: AppHandle, list: Vec<PluginConfig>) -> Result<Vec<PluginConfig>, String> {
+    plugin_io(app, move |state| state.config_save(list)).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_set_app(state: State<'_, Plugins>, id: String, path: String) -> Result<Vec<PluginConfig>, String> {
-    state.set_app(&id, &path)
+pub async fn plugin_set_app(app: AppHandle, id: String, path: String) -> Result<Vec<PluginConfig>, String> {
+    plugin_io(app, move |state| state.set_app(&id, &path)).await
 }
 
 // the file dialog is opened here, so what is stored is what the user picked
 // and not a path the page names. none when it is cancelled
 #[tauri::command]
 #[specta::specta]
-pub async fn plugin_choose_app(app: AppHandle, state: State<'_, Plugins>, id: String)
+pub async fn plugin_choose_app(app: AppHandle, id: String)
     -> Result<Option<Vec<PluginConfig>>, String> {
-    state.ready_id(&id)?;
+    let check = id.clone();
+    plugin_io(app.clone(), move |state| state.ready_id(&check)).await?;
     let handle = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = handle.dialog().file();
@@ -387,7 +436,7 @@ pub async fn plugin_choose_app(app: AppHandle, state: State<'_, Plugins>, id: St
     .await
     .map_err(|e| e.to_string())?;
     match picked {
-        Some(path) => app.state::<Plugins>().put_app(&id, &path.to_string_lossy()).map(Some),
+        Some(path) => plugin_io(app, move |state| state.put_app(&id, &path.to_string_lossy())).await.map(Some),
         None => Ok(None),
     }
 }
@@ -730,21 +779,33 @@ fn helicon_raw(path: &Path) -> bool {
     crate::immich_search::RAW_EXTENSIONS.contains(&ext.as_str())
 }
 
+type StackPreflight = (Vec<bool>, Vec<bool>, Vec<bool>);
+
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_helicon_preflight(
     state: State<'_, AppState>, imgids: Vec<i64>, beside: bool,
-) -> Result<(Vec<bool>, Vec<bool>), String> {
+) -> Result<StackPreflight, String> {
     let photos = plugin_photos(&state, imgids)?;
     let raw = photos.iter().map(|(_, photo)| helicon_raw(Path::new(&photo.path))).collect();
-    let writable = tauri::async_runtime::spawn_blocking(move || {
+    let (writable, read_only) = tauri::async_runtime::spawn_blocking(move || {
         let mut checked = HashMap::new();
         photos.iter().enumerate().map(|(index, (_, photo))| {
-            (index > 0 && !beside) || Path::new(&photo.path).parent().is_some_and(|folder|
-                *checked.entry(folder).or_insert_with(|| helicon_folder_writable(folder)))
-        }).collect()
+            if index > 0 && !beside {
+                return (true, false);
+            }
+            Path::new(&photo.path).parent().map_or((false, false), |folder| {
+                *checked.entry(folder).or_insert_with(|| {
+                    if !crate::volumes::answering(folder) {
+                        return (false, false);
+                    }
+                    let writable = folder_writable(folder);
+                    (writable, !writable && photo_craft::volume_read_only(folder))
+                })
+            })
+        }).unzip()
     }).await.map_err(|e| e.to_string())?;
-    Ok((writable, raw))
+    Ok((writable, raw, read_only))
 }
 
 #[tauri::command]
@@ -1033,14 +1094,15 @@ const DOCUMENT_WATCH: u64 = 1 << 63;
 impl Plugins {
     fn start_watch(&self, token: u64) -> Result<bool, String> {
         let mut live = self.live.lock().unwrap();
-        if live.contains(&token) {
+        if live.contains_key(&token) {
             return Ok(false);
         }
         let group = token & DOCUMENT_WATCH;
-        if live.iter().filter(|id| (**id & DOCUMENT_WATCH) == group).count() >= MAX_WATCHES {
+        if live.keys().filter(|id| (**id & DOCUMENT_WATCH) == group).count() >= MAX_WATCHES {
             return Err(format!("too many plugin watches are running ({MAX_WATCHES}); wait for one to finish or close an application"));
         }
-        Ok(live.insert(token))
+        live.insert(token, true);
+        Ok(true)
     }
 }
 
@@ -1156,7 +1218,7 @@ fn watch_files(
         let started = Instant::now();
         let reason = loop {
             std::thread::sleep(POLL);
-            if !plugins.live.lock().unwrap().contains(&watch.token) {
+            if plugins.live.lock().unwrap().get(&watch.token) != Some(&true) {
                 break "cancelled";
             }
             if started.elapsed() > GIVE_UP {
@@ -1216,27 +1278,34 @@ fn watch_files(
 #[tauri::command]
 #[specta::specta]
 pub fn plugin_cancel(state: State<'_, Plugins>, token: u64) {
-    state.live.lock().unwrap().remove(&token);
+    if let Some(active) = state.live.lock().unwrap().get_mut(&token) {
+        *active = false;
+    }
 }
 
 // every result taken back, with its original and plugin
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_returns(state: State<'_, Plugins>) -> Vec<Return> {
-    let _io = state.io.lock().unwrap();
-    state.load()
+pub async fn plugin_returns(app: AppHandle) -> Result<Vec<Return>, String> {
+    plugin_io(app, |state| {
+        state.drain_jobs();
+        let _io = state.io.enter();
+        Ok(state.load())
+    }).await
 }
 
 // a result's first open has had its plugin's settings
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_return_applied(state: State<'_, Plugins>, result: String) -> Result<(), String> {
-    let _io = state.io.lock().unwrap();
-    let mut returns = state.load();
-    for r in returns.iter_mut().filter(|r| r.result == result) {
-        r.applied = true;
-    }
-    state.store(&returns)
+pub async fn plugin_return_applied(app: AppHandle, result: String) -> Result<(), String> {
+    plugin_io(app, move |state| {
+        let _io = state.io.enter();
+        let mut returns = state.load();
+        for r in returns.iter_mut().filter(|r| r.result == result) {
+            r.applied = true;
+        }
+        state.store(&returns)
+    }).await
 }
 
 // Macro Studio, for focus stacking, speaks a protocol of its own, the one
@@ -1341,13 +1410,13 @@ fn terminal(records: &[serde_json::Value]) -> Option<&serde_json::Value> {
 }
 
 // a saved stack's file, with the first photo it was made from
-fn saved(r: &serde_json::Value, plugin: &str) -> Option<Return> {
+fn saved(r: &serde_json::Value, plugin: &str, rendered: bool) -> Option<Return> {
     if kind_of(r) != "stack_done" {
         return None;
     }
     let result = r["output_path"].as_str()?;
     let original = r["origin_paths"].get(0).or_else(|| r["source_paths"].get(0))?.as_str()?;
-    Some(Return { original: original.into(), result: result.into(), plugin: plugin.into(), applied: false })
+    Some(Return { original: original.into(), result: result.into(), plugin: plugin.into(), applied: rendered })
 }
 
 // the app the job goes to: the one chosen in Preferences, else where Macro
@@ -1355,7 +1424,7 @@ fn saved(r: &serde_json::Value, plugin: &str) -> Option<Return> {
 fn ms_executable(chosen: &str) -> Option<PathBuf> {
     let p = PathBuf::from(chosen);
     let p = if p.extension().is_some_and(|x| x == "app") { p.join("Contents/MacOS/MacroStudio") } else { p };
-    if p.is_file() {
+    if crate::volumes::answering(&p) && p.is_file() {
         return Some(p);
     }
     let integration = if cfg!(windows) {
@@ -1365,7 +1434,7 @@ fn ms_executable(chosen: &str) -> Option<PathBuf> {
     }
     .join("host-integration.json");
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(integration).ok()?).ok()?;
-    Some(PathBuf::from(v["app_path"].as_str()?)).filter(|p| p.is_file())
+    Some(PathBuf::from(v["app_path"].as_str()?)).filter(|p| crate::volumes::answering(p) && p.is_file())
 }
 
 fn now_secs() -> u64 {
@@ -1377,10 +1446,12 @@ impl Plugins {
         self.jobs_dir.join("pending.json")
     }
 
-    fn ledger(&self) -> Vec<Pending> {
-        std::fs::read_to_string(self.ledger_path()).ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+    fn ledger(&self) -> Result<Vec<Pending>, String> {
+        match std::fs::read_to_string(self.ledger_path()) {
+            Ok(text) => serde_json::from_str(&text).map_err(|error| error.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     fn store_ledger(&self, list: &[Pending]) -> Result<(), String> {
@@ -1392,8 +1463,11 @@ impl Plugins {
     }
 
     fn remember_job(&self, p: Pending) -> Result<(), String> {
-        let _io = self.jobs_io.lock().unwrap();
-        let mut list = self.ledger();
+        let _io = self.jobs_io.enter();
+        let mut list = self.ledger()?;
+        if list.iter().any(|job| job.job_id == p.job_id) {
+            return Err("macro-job-busy".into());
+        }
         list.push(p);
         self.store_ledger(&list)
     }
@@ -1402,8 +1476,8 @@ impl Plugins {
     // or closed, or that never started, is retired with its folder. a job
     // still being watched is left to its watcher
     pub fn drain_jobs(&self) {
-        let _io = self.jobs_io.lock().unwrap();
-        let list = self.ledger();
+        let _io = self.jobs_io.enter();
+        let Ok(list) = self.ledger() else { return };
         if list.is_empty() {
             return;
         }
@@ -1411,12 +1485,15 @@ impl Plugins {
         let now = now_secs();
         let mut keep = Vec::new();
         for p in list {
-            if live.contains(&p.token) {
+            if live.contains_key(&p.token) {
                 keep.push(p);
                 continue;
             }
             let records = receipt_records(Path::new(&p.receipt));
-            for r in records.iter().filter_map(|r| saved(r, &p.plugin)) {
+            let rendered = std::fs::read_to_string(Path::new(&p.dir).join("job.msjob")).ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .is_some_and(|job| job["mode"] == "rendered");
+            for r in records.iter().filter_map(|r| saved(r, &p.plugin, rendered)) {
                 if let Err(e) = self.record_new(r) {
                     eprintln!("{e}");
                 }
@@ -1442,31 +1519,21 @@ impl Plugins {
 // message)
 #[tauri::command]
 #[specta::specta]
-pub fn plugin_job(app: AppHandle, state: State<'_, Plugins>, job: Job) -> Result<(), String> {
-    if job.mode != "original-raw" && job.mode != "rendered" {
-        return Err(format!("unknown mode {}", job.mode));
-    }
-    let cfg = state.ready(&job.plugin)?;
-    if cfg.kind != "macro-studio" {
-        return Err(format!("{} does not take jobs", cfg.name));
-    }
-    // refused before anything is written or started; the insert below follows
-    {
-        let live = state.live.lock().unwrap();
-        if !live.contains(&job.token) && live.len() >= MAX_WATCHES {
-            return Err(format!("too many plugin watches are running ({MAX_WATCHES}); wait for one to finish or close an application"));
-        }
-    }
-    for f in &job.files {
-        photo_file(&f.path)?;
-    }
-    let exe = ms_executable(&cfg.app).ok_or("Macro Studio was not found; choose it in Preferences")?;
+pub async fn plugin_job(app: AppHandle, job: Job) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || start_macro_job(app, job))
+        .await.map_err(|error| error.to_string())?
+}
+
+fn publish_and_spawn(version: &str, state: &Plugins, job: &Job, exe: PathBuf)
+    -> Result<(std::process::Child, PathBuf), String> {
     let job_id = format!("immage-{}", job.token);
-    let dir = state.jobs_dir.join(&job_id);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("plugin job: {e}"))?;
+    std::fs::create_dir_all(&state.jobs_dir).map_err(|e| e.to_string())?;
+    let temp = tempfile::Builder::new().prefix(&job_id).tempdir_in(&state.jobs_dir)
+        .map_err(|e| e.to_string())?;
+    let dir = temp.path();
     let receipt = dir.join("job.receipt.jsonl");
     let manifest = dir.join("job.msjob");
-    let text = manifest_json(&job, &job_id, &receipt, &app.package_info().version.to_string()).to_string();
+    let text = manifest_json(job, &job_id, &receipt, version).to_string();
     std::fs::write(&manifest, text).map_err(|e| format!("plugin job: {e}"))?;
     // in the ledger before the app starts, so a stack saved while Immage is
     // closed is still taken back
@@ -1480,12 +1547,60 @@ pub fn plugin_job(app: AppHandle, state: State<'_, Plugins>, job: Job) -> Result
     if !cfg!(windows) {
         cmd.arg("--job");
     }
-    let mut child = cmd.arg(&manifest)
+    let child = cmd.arg(&manifest)
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-        .spawn().map_err(|e| format!("could not start Macro Studio: {e}"))?;
-    std::thread::spawn(move || { let _ = child.wait(); });
+        .spawn().map_err(|e| format!("could not start Macro Studio: {e}"));
+    if child.is_err() {
+        let _turn = state.jobs_io.enter();
+        let cleanup = state.ledger().and_then(|mut jobs| {
+            jobs.retain(|job| Path::new(&job.dir) != dir);
+            state.store_ledger(&jobs)
+        });
+        if let Err(error) = cleanup {
+            let _ = temp.keep();
+            return Err(format!("could not clear the failed Macro Studio job: {error}"));
+        }
+    }
+    let child = child?;
+    let _ = temp.keep();
+    Ok((child, receipt))
+}
 
-    state.live.lock().unwrap().insert(job.token);
+fn start_macro_job(app: AppHandle, job: Job) -> Result<(), String> {
+    let state = app.state::<Plugins>();
+    if job.mode != "original-raw" && job.mode != "rendered" {
+        return Err(format!("unknown mode {}", job.mode));
+    }
+    let cfg = state.ready(&job.plugin)?;
+    if cfg.kind != "macro-studio" {
+        return Err(format!("{} does not take jobs", cfg.name));
+    }
+    if job.files.len() < 2 { return Err("macro-minimum".into()); }
+    let rendered = job.mode == "rendered";
+    let mut sources = HashSet::new();
+    for (i, file) in job.files.iter().enumerate() {
+        let path = Path::new(&file.path);
+        let origin = Path::new(file.origin_path.as_deref().unwrap_or(&file.path));
+        if rendered != file.origin_path.is_some() || (rendered && !is_tiff(path)) || path.parent() != origin.parent() {
+            return Err("macro-export-context".into());
+        }
+        if !crate::volumes::answering(origin) { return Err("macro-source-unavailable".into()); }
+        let source = origin.canonicalize().map_err(|error| error.to_string())?;
+        if !rendered && !helicon_raw(&source) { return Err("macro-raw-required".into()); }
+        if !sources.insert(source) { return Err("macro-distinct".into()); }
+        if (rendered || i == 0) && !origin.parent().is_some_and(folder_writable) {
+            return Err("macro-folder-read-only".into());
+        }
+        photo_file(&file.path)?;
+    }
+    let exe = ms_executable(&cfg.app).ok_or("Macro Studio was not found; choose it in Preferences")?;
+    if job.token & DOCUMENT_WATCH != 0 || !state.start_watch(job.token)? {
+        return Err("macro-job-busy".into());
+    }
+
+    let (mut child, receipt) = publish_and_spawn(&app.package_info().version.to_string(), &state, &job, exe)
+        .inspect_err(|_| { state.live.lock().unwrap().remove(&job.token); })?;
+    std::thread::spawn(move || { let _ = child.wait(); });
     let (token, plugin) = (job.token, job.plugin);
     std::thread::spawn(move || {
         let plugins = app.state::<Plugins>();
@@ -1495,7 +1610,7 @@ pub fn plugin_job(app: AppHandle, state: State<'_, Plugins>, job: Job) -> Result
         let mut message = String::new();
         let reason = 'watch: loop {
             std::thread::sleep(MS_POLL);
-            if !plugins.live.lock().unwrap().contains(&token) {
+            if plugins.live.lock().unwrap().get(&token) != Some(&true) {
                 break "cancelled";
             }
             let records = receipt_records(&receipt);
@@ -1508,12 +1623,12 @@ pub fn plugin_job(app: AppHandle, state: State<'_, Plugins>, job: Job) -> Result
                                       r["v"]);
                     break 'watch "protocol";
                 }
-                let Some(ret) = saved(r, &plugin) else { continue };
+                let Some(ret) = saved(r, &plugin, rendered) else { continue };
                 if let Err(e) = plugins.record_new(ret.clone()) {
                     eprintln!("{e}");
                 }
                 let _ = app.emit("plugin-returned", json!({
-                    "token": token, "plugin": ret.plugin, "original": ret.original, "result": ret.result,
+                    "token": token, "plugin": ret.plugin, "original": ret.original, "result": ret.result, "applied": ret.applied,
                 }));
             }
             consumed = consumed.max(records.len());
@@ -1682,6 +1797,8 @@ mod tests {
             assert!(p.start_watch(DOCUMENT_WATCH | t).unwrap());
         }
         assert!(!p.start_watch(0).unwrap());
+        *p.live.lock().unwrap().get_mut(&0).unwrap() = false;
+        assert!(!p.start_watch(0).unwrap(), "the cancelled watcher still owns its token");
         assert!(!p.start_watch(DOCUMENT_WATCH).unwrap());
         assert!(p.start_watch(limit).is_err());
         assert!(p.start_watch(DOCUMENT_WATCH | limit).is_err());
@@ -1747,6 +1864,61 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir2.join("plugins.json")).unwrap(), "{");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    #[test]
+    fn macro_send_migration_updates_the_stored_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("returns.json");
+        let plugins = Plugins::new(path.clone());
+        let legacy = json!([
+            {"id":"macro:1","kind":"macro-studio","send":"original"},
+            {"id":"macro:2","kind":"macro-studio","send":"tiff"},
+            {"id":"macro:3","kind":"macro-studio"},
+            {"id":"macro:4","kind":"macro-studio","send":"tiff","defaultAction":"ask"},
+            {"id":"other","kind":"dxo-pureraw","send":"original"}
+        ]);
+        std::fs::write(&plugins.config_path, legacy.to_string()).unwrap();
+        let migrated = plugins.config(None).unwrap();
+        assert_eq!(migrated.iter().map(|p| p.default_action.as_deref()).collect::<Vec<_>>(),
+                   [Some("raw"), Some("tiff"), Some("raw"), Some("ask"), None]);
+        let stored: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&plugins.config_path).unwrap()).unwrap();
+        assert!(stored.as_array().unwrap()[..4].iter().all(|p| p.get("send").is_none()));
+        assert_eq!(stored[4]["send"], "original");
+        assert_eq!(Plugins::new(path).config(None).unwrap(), migrated);
+    }
+
+    #[test]
+    fn config_read_failure_never_imports_application_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugins = Plugins::new(dir.path().join("returns.json"));
+        std::fs::create_dir(&plugins.config_path).unwrap();
+        assert!(plugins.config(Some(vec![cfg("untrusted", "/Synthetic.app")])).is_err());
+        assert!(plugins.config_path.is_dir());
+        assert!(!plugins.config_path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn macro_failed_spawn_removes_only_its_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugins = Plugins::new(dir.path().join("returns.json"));
+        let previous = plugins.jobs_dir.join("previous");
+        std::fs::create_dir_all(&previous).unwrap();
+        plugins.remember_job(Pending {
+            job_id: "previous".into(), token: 1, plugin: "macro-studio:test".into(),
+            receipt: String::new(), dir: previous.to_string_lossy().into_owned(), started: 1,
+        }).unwrap();
+        let job = Job {
+            token: 2, plugin: "macro-studio:test".into(), mode: "rendered".into(),
+            files: Vec::new(), look: None,
+        };
+        assert!(publish_and_spawn("test", &plugins, &job, dir.path().join("missing-editor")).is_err());
+        let jobs = plugins.ledger().unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].job_id, "previous");
+        assert!(previous.is_dir());
+        assert_eq!(std::fs::read_dir(&plugins.jobs_dir).unwrap().count(), 2);
     }
 
     #[test]
@@ -1905,7 +2077,7 @@ mod tests {
         // twice counts once
         assert!(terminal(&records).is_some());
         assert_eq!(outstanding(&records), 1);
-        let back: Vec<Return> = records.iter().filter_map(|r| saved(r, "ms")).collect();
+        let back: Vec<Return> = records.iter().filter_map(|r| saved(r, "ms", false)).collect();
         assert_eq!(back.len(), 2);
         assert_eq!(back[0].original, "/p/a.orf");
         assert_eq!(back[1].result, "/p/a-stacked.tif");
@@ -1928,12 +2100,15 @@ mod tests {
         let open = job("open", RECEIPT);
         let finished = job("finished", &format!("{RECEIPT}\n{}\n",
             r#"{"v":1,"type":"stack_error","stack_index":1,"message":"closed without saving"}"#));
+        std::fs::write(Path::new(&open.dir).join("job.msjob"), r#"{"mode":"rendered"}"#).unwrap();
         p.store_ledger(&[open, finished.clone()]).unwrap();
         p.drain_jobs();
         // the saved files are taken back once each; the finished job goes,
         // its folder with it, and the one with a stack still open stays
-        assert_eq!(p.load().len(), 2);
-        let left: Vec<String> = p.ledger().into_iter().map(|j| j.job_id).collect();
+        let results = p.load();
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|r| r.applied));
+        let left: Vec<String> = p.ledger().unwrap().into_iter().map(|j| j.job_id).collect();
         assert_eq!(left, ["open"]);
         assert!(!Path::new(&finished.dir).exists());
         let _ = std::fs::remove_dir_all(&dir);

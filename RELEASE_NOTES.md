@@ -19,6 +19,10 @@ Improvements
   chooser. When the saved action is unavailable, the chooser explains why.
   Immage removes staged TIFF inputs after the handoff and groups the composite
   beside the first photo.
+- **Macro Studio Edit In:** Choose Raws or 16-bit TIFFs, or save a default
+  action in Preferences › Plugins. Option opens the chooser. The chooser
+  explains unavailable actions and keeps your selection open if launch fails.
+  Rendered TIFFs and saved stacks appear beside their source photos.
 - **Edit In results:** Finished TIFF, RAW, and DNG results appear in the
   Library and filmstrip with their own thumbnails and photo information. The
   default local folder order keeps TIFF and DNG results immediately after their

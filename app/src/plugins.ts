@@ -22,12 +22,7 @@ export type PluginKind = {
   accepts: "raw" | "any";
   minPhotos: number;
   maxPhotos?: number;
-  // what is sent: the original files, 16-bit TIFFs with the edit, or the
-  // user's choice of the two (sendDefault)
-  send: "original" | "tiff" | "choice";
   sendDefault: "original" | "tiff";
-  // originals it takes only as raws, though a TIFF can be of any photo
-  rawOriginals?: boolean;
   // what comes back from raws is a demosaiced raw, a linear DNG, and starts
   // with a raw's new-photo defaults, as a panorama does
   linearDng?: boolean;
@@ -49,7 +44,6 @@ const kinds: PluginKind[] = [
     label: "DxO PureRAW",
     accepts: "raw",
     minPhotos: 1,
-    send: "original",
     sendDefault: "original",
     handoff: "files",
     appHints: { mac: ["DxO PureRAW*.app"], win: ["DxO/DxO PureRAW*/*PureRaw*.exe"] },
@@ -71,9 +65,7 @@ const kinds: PluginKind[] = [
     label: "Macro Studio",
     accepts: "any",
     minPhotos: 2,
-    send: "choice",
     sendDefault: "original",
-    rawOriginals: true,
     handoff: "macrostudio",
     linearDng: true,
     appHints: { mac: ["Macro Studio.app"], win: ["Macro Studio/MacroStudio.exe"] },
@@ -85,7 +77,6 @@ const kinds: PluginKind[] = [
     label: "Helicon Focus",
     accepts: "any",
     minPhotos: 2,
-    send: "original",
     sendDefault: "original",
     handoff: "helicon",
     linearDng: true,
@@ -98,7 +89,6 @@ const kinds: PluginKind[] = [
     label: "PhotoCraft",
     accepts: "any",
     minPhotos: 1,
-    send: "tiff",
     sendDefault: "tiff",
     handoff: "photocraft",
     appHints: { mac: ["PhotoCraft.app"], win: ["PhotoCraft/photocraft.exe"], linux: ["photocraft"] },
@@ -112,11 +102,10 @@ export const KINDS = kinds.filter((kind) => kind.handoff !== "helicon" || IS_MAC
 export const kindOf = (id: string) => KINDS.find((k) => k.id === id);
 
 // the generated type marks every field optional, as plugins.rs reads a
-// missing one as empty; it always sends them all, and `send` and `look` take
-// the values the page offers
+// missing one as empty. Macro Studio uses defaultAction instead of send.
 export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction" | "autoDng" | "tiffWhere">> &
   Pick<StoredPlugin, "autoDng" | "tiffWhere"> & {
-  send: "original" | "tiff";
+  send?: "original" | "tiff";
   strategy?: StoredPlugin["strategy"];
   defaultAction?: StoredPlugin["defaultAction"];
   look?: "" | "natural" | "enhanced";  // Macro Studio's Look; "" for its own default
@@ -143,8 +132,9 @@ export async function loadPlugins(): Promise<PluginConfig[]> {
     return list;
   } catch { return []; }
 }
+let pluginWrites: Promise<PluginConfig[] | null> = Promise.resolve(null);
 export const storePlugins = (list: PluginConfig[]) =>
-  commands.pluginConfigSave(list).then(whole).catch(() => null);
+  pluginWrites = pluginWrites.then(() => commands.pluginConfigSave(list)).then(whole).catch(() => null);
 // an application plugin_find_apps returned, or the one the user picks in the
 // dialog Rust opens (null if cancelled); the plugins as stored after
 export const setPluginApp = (id: string, path: string) =>
@@ -155,7 +145,8 @@ export const choosePluginApp = (id: string) =>
 export function newPlugin(kind: PluginKind, app: string): PluginConfig {
   return {
     id: `${kind.id}:${Date.now().toString(36)}`, kind: kind.id, name: kind.label, app,
-    send: kind.sendDefault, outputDir: "",
+    send: kind.handoff === "macrostudio" ? undefined : kind.sendDefault, outputDir: "",
+    ...(kind.handoff === "macrostudio" && { defaultAction: "raw" }),
     ...(kind.handoff === "photocraft" && { strategy: photoCraftStrategy }),
     ...(kind.handoff === "helicon" && { strategy: heliconStrategy, defaultAction: "ask" }),
     onReturn: Object.fromEntries(kind.onReturn.map((o) => [o.id, o.default])),
@@ -177,10 +168,11 @@ export function unfit({ cfg }: EditInAction, targets: ImageEntry[]): string | nu
   if (!cfg.app) return "choose its application in Preferences";
   const local = targets.filter((t) => !t.remote || t.remote.localPath);
   if (local.length < targets.length) return "only photos on this computer";
-  const rawOnly = kind.accepts === "raw" || (kind.rawOriginals && cfg.send === "original");
-  if (rawOnly && targets.some((t) => fileKind(t.filename) !== "RAW")) return "raw files only";
+  if (kind.accepts === "raw" && targets.some((t) => fileKind(t.filename) !== "RAW")) return "raw files only";
   if (!targets.length) return "no photo";
-  if (kind.handoff !== "helicon" && targets.length < kind.minPhotos) return `select at least ${kind.minPhotos} photos`;
+  if (kind.handoff !== "helicon" && targets.length < kind.minPhotos) {
+    return kind.handoff === "macrostudio" ? t("plugins.macro.minimum") : `select at least ${kind.minPhotos} photos`;
+  }
   if (kind.maxPhotos && targets.length > kind.maxPhotos) return `at most ${kind.maxPhotos} photos`;
   return null;
 }

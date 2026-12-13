@@ -302,3 +302,64 @@ test("Helicon checks non-first source folders only for beside-source TIFFs, incl
   assert.equal(recheck.launch, undefined);
   assert.equal(recheck.spec.banners[0].kind, "refusal");
 });
+
+const macro = (photos, defaultAction = "ask", optionHeld = false, confirmed, refusal) =>
+  planHeliconEdit(photos, { defaultAction }, optionHeld, confirmed, { macro: true, refusal });
+
+test("Macro Studio offers Raws and TIFFs with distinct sources and destination-specific checks", () => {
+  const enabled = photos => macro(photos).spec.modes.filter(mode => !mode.reason).map(mode => mode.value);
+  assert.deepEqual(enabled(stack), ["raw", "tiff"]);
+  assert.deepEqual(enabled(stack.slice(0, 1)), []);
+  assert.deepEqual(enabled([stack[0], { ...stack[1], file: "Frame-02.TIF", raw: false }]), ["tiff"]);
+  assert.deepEqual(enabled([stack[0], { ...stack[1], writable: false }]), ["raw"]);
+  assert.deepEqual(enabled([{ ...stack[0], writable: false }, stack[1]]), []);
+  assert.deepEqual(enabled([stack[0], { ...stack[0], copy: true }]), []);
+});
+
+test("Macro Studio launches eligible defaults and waits for an explicit fallback or Option choice", () => {
+  assert.deepEqual(macro(stack, "raw"), { launch: "raw" });
+  assert.deepEqual(macro(stack, "tiff"), { launch: "tiff" });
+  const forced = macro(stack, "tiff", true).spec;
+  assert.equal(forced.defaultMode, "tiff");
+  assert.equal(forced.modes.find(mode => mode.tag).value, "tiff");
+  assert.equal(forced.banners[0].text, "Opened with ⌥ Option. Your default, 16-bit TIFFs, is selected.");
+
+  const mixed = [stack[0], { ...stack[1], file: "Frame-02.TIF", raw: false }];
+  const fallback = macro(mixed, "raw");
+  assert.equal(fallback.launch, undefined);
+  assert.equal(fallback.spec.defaultMode, "tiff");
+  assert.deepEqual(fallback.spec.banners[0], {
+    title: "Your default, RAWs, can’t run on this selection.",
+    text: "1 of 2 selected files isn’t a RAW file (Frame-02.TIF). Nothing has started. Choose another option, or change the default in Preferences › Plugins.",
+  });
+});
+
+test("Macro Studio keeps the chooser open and selects an eligible mode after refusal", () => {
+  const nowReadOnly = [stack[0], { ...stack[1], writable: false }];
+  const refused = macro(nowReadOnly, "ask", false, "tiff");
+  assert.equal(refused.launch, undefined);
+  assert.equal(refused.spec.defaultMode, "raw");
+  assert.equal(refused.spec.banners[0].kind, "refusal");
+  const blocked = macro(stack.map(frame => ({ ...frame, writable: false })), "ask", false, "tiff").spec;
+  assert.equal(blocked.defaultMode, null);
+  assert.doesNotMatch(blocked.banners[0].text, /Choose another option/);
+
+  const failed = macro(stack, "ask", false, "tiff", "The editor failed to open.");
+  assert.equal(failed.spec.defaultMode, "raw");
+  assert.match(failed.spec.banners[0].text, /editor failed to open/);
+});
+
+test("Macro Studio distinguishes folder permissions from a read-only volume", () => {
+  const frames = stack.map(frame => ({ ...frame, volume: "Studio" }));
+  const lockedFolder = [frames[0], { ...frames[1], writable: false }];
+  const folder = macro(lockedFolder).spec;
+  assert.equal(folder.defaultMode, "raw");
+  assert.deepEqual(folder.chips.at(-1), { label: "Studio ×2" });
+  assert.match(folder.modes[1].reason, /1 of 2 selected files is in a read-only folder/);
+  assert.equal(folder.banners.length, 0);
+
+  const archive = frames.map(frame => ({ ...frame, writable: false, volumeReadOnly: true }));
+  const volume = macro(archive).spec;
+  assert.deepEqual(volume.chips.at(-1), { label: "read-only: Studio ×2", warning: true });
+  assert.equal(volume.banners[0].title, "Nothing can run on this read-only volume.");
+});

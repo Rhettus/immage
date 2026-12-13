@@ -134,18 +134,14 @@ export function PluginPrefs({ plugins, onPlugins }: {
                 <span className="helicon-fallback">{t("plugins.helicon.fallback")}</span>
               </PrefRow>
             </>}
-            {kind.send === "choice" && (
-              <PrefRow id="Send" label={t("plugins.row.send")} summary={kind.rawOriginals
-                ? t("plugins.send.raw.summary")
-                : t("plugins.send.orig.summary")}
-                hint={kind.rawOriginals
-                ? t("plugins.send.raw.hint")
-                : t("plugins.send.orig.hint")}>
-                <div className="segmented small">
-                  {([[kind.rawOriginals ? t("plugins.send.raws") : t("plugins.send.originals"), "original"], [t("plugins.send.tiff"), "tiff"]] as const).map(([label, v]) => (
-                    <button key={v} className={p.send === v ? "active" : ""} onClick={() => update(p.id, { send: v })}>{label}</button>
-                  ))}
-                </div>
+            {kind.handoff === "macrostudio" && (
+              <PrefRow label={t("plugins.row.defaultAction")} hint={t("plugins.macro.defaultHint")}>
+                <select aria-label={t("plugins.row.defaultAction")} value={p.defaultAction ?? "raw"}
+                  onChange={e => update(p.id, { defaultAction: e.target.value })}>
+                  <option value="ask">{t("plugins.defaultAction.ask")}</option>
+                  <option value="raw">{t("plugins.macro.raw")}</option>
+                  <option value="tiff">{t("plugins.helicon.mode.tiff")}</option>
+                </select>
               </PrefRow>
             )}
             {kind.handoff === "macrostudio" && (

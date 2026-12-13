@@ -198,54 +198,78 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
 
 export const heliconStrategy = "stacker";
 export const heliconModes = ["raw", "tiff", "auto-dng"] as const;
-type HeliconFrame = { file: string; path: string; raw: boolean; writable: boolean; copy?: boolean; volume?: string };
+type HeliconFrame = { file: string; path: string; raw: boolean; writable: boolean; copy?: boolean; volume?: string; volumeReadOnly?: boolean };
 
 export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig, "defaultAction" | "autoDng" | "tiffWhere">,
-  optionHeld = false, confirmed?: HeliconMode): { launch: HeliconMode } | { spec: ChooserSpec<HeliconMode> } {
+  optionHeld = false, confirmed?: HeliconMode,
+  { macro = false, refusal }: { macro?: boolean; refusal?: string } = {}): { launch: HeliconMode } | { spec: ChooserSpec<HeliconMode> } {
   const [first] = photos;
   const { file, writable: folderWritable } = first;
-  const requested = confirmed ?? prefs.defaultAction;
+  const requested = confirmed ?? prefs.defaultAction ?? (macro ? "raw" : undefined);
   const n = photos.length;
   const count = formatNumber(n);
-  const missingRaw = photos.filter(photo => photoKind(photo.file) !== "RAW");
+  const missingRaw = photos.filter(photo => macro ? !photo.raw : photoKind(photo.file) !== "RAW");
   const unsupportedRaw = photos.some(photo => !photo.raw && photoKind(photo.file) === "RAW");
   const pairedCopy = photos.find(photo => photo.copy && photos.some(other => other !== photo && other.path === photo.path));
-  const repeated = photos.some(photo => photo.copy) || new Set(photos.map(photo => photo.path)).size < n;
+  const sameSource = new Set(photos.map(photo => photo.path)).size < n;
+  const repeated = photos.some(photo => photo.copy) || sameSource;
   const folderReason = folderWritable ? undefined : t("dialogs.editIn.firstFolder", {
     file, volume: first.volume || t("dialogs.editIn.volume"),
   });
-  const rawReason = unsupportedRaw ? t("dialogs.editIn.helicon.unsupportedRaw")
+  const rawReason = !macro && unsupportedRaw ? t("dialogs.editIn.helicon.unsupportedRaw")
     : missingRaw.length ? t("dialogs.editIn.helicon.rawReason", {
     n: missingRaw.length, count: formatNumber(missingRaw.length), total: count, files: missingRaw.map(photo => photo.file).join(", "),
-  }) : pairedCopy ? t("plugins.helicon.pairedCopy", { file: pairedCopy.file })
+  }) : macro ? undefined : pairedCopy ? t("plugins.helicon.pairedCopy", { file: pairedCopy.file })
     : repeated ? t("plugins.helicon.distinctRaws") : undefined;
-  const blocked = prefs.tiffWhere === "beside" ? photos.filter(photo => !photo.writable) : [];
-  const tiffReason = blocked.length ? t("dialogs.editIn.multiFolder", {
+  const blocked = macro || prefs.tiffWhere === "beside" ? photos.filter(photo => !photo.writable) : [];
+  const tiffReason = blocked.length ? t(macro ? "dialogs.editIn.macro.tiffFolder" : "dialogs.editIn.multiFolder", {
     n: blocked.length, count: formatNumber(blocked.length), total: count, files: blocked.map(photo => photo.file).join(", "),
   }) : undefined;
-  const modes = heliconModes.filter(value => value !== "auto-dng" || prefs.autoDng !== false || requested === value).map(value => ({
-    value, label: t(`plugins.helicon.mode.${value}`), description: t(`dialogs.editIn.helicon.${value}`, {
-      file: file.replace(/\.[^.]+$/, "") + "-Helicon.dng",
+  const modePrefix = macro ? "macro" : "helicon";
+  const modes = heliconModes.filter(value => value !== "auto-dng" || (!macro && (prefs.autoDng !== false || requested === value))).map(value => ({
+    value, label: t(value === "raw" && macro ? "plugins.macro.raw" : `plugins.helicon.mode.${value}`),
+    description: t(`dialogs.editIn.${modePrefix}.${value}`, {
+      file: file.replace(/\.[^.]+$/, "") + (macro ? "-stacked.dng" : "-Helicon.dng"),
     }),
+    tag: macro && value === (prefs.defaultAction === "tiff" ? "tiff" : "raw") ? t("dialogs.editIn.macro.tag") : undefined,
     reason: n < 2 ? t("dialogs.editIn.helicon.min")
+      : macro && sameSource ? t("dialogs.editIn.macro.distinct")
       : value === "auto-dng" && prefs.autoDng === false ? t("dialogs.editIn.helicon.autoDngOff")
-      : value === "tiff" ? folderReason ?? tiffReason : rawReason ?? folderReason,
+      : value === "tiff" ? (macro ? tiffReason : folderReason ?? tiffReason) : rawReason ?? folderReason,
     hideReason: value === "auto-dng" && prefs.autoDng !== false && n >= 2 && !rawReason && !folderWritable,
   }));
   const saved = modes.find(mode => mode.value === requested);
-  if (saved && !saved.reason && (!optionHeld || confirmed)) return { launch: saved.value };
-  const defaultMode = saved && !saved.reason ? saved.value : modes.find(mode => !mode.reason)?.value ?? null;
+  if (!refusal && saved && !saved.reason && (!optionHeld || confirmed)) return { launch: saved.value };
+  const eligible = modes.filter(mode => !mode.reason);
+  const defaultMode = refusal
+    ? eligible.find(mode => mode.value !== confirmed)?.value ?? eligible[0]?.value ?? null
+    : saved && !saved.reason ? saved.value : eligible[0]?.value ?? null;
   const banners: ChooserBanner[] = [];
-  if (saved?.reason) {
-    const reason = saved.reason === tiffReason ? tiffReason : saved.reason.replace(/^[^:]+:\s*(.)/u, (_, first: string) => first.toLocaleUpperCase());
+  const defaultLabel = macro && saved?.value === "raw" ? t("plugins.helicon.mode.raw") : saved?.label;
+  if (refusal && !saved?.reason) {
+    banners.push({ kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"), text: refusal });
+  } else if (saved?.reason) {
+    const reason = !macro && saved.reason === tiffReason ? tiffReason : saved.reason.replace(/^[^:]+:\s*(.)/u, (_, first: string) => first.toLocaleUpperCase());
     banners.push(confirmed ? { kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
-      text: folderReason ? t("dialogs.editIn.folderReadOnlyAfterConfirm", { file }) : reason }
-      : { title: t("dialogs.editIn.defaultUnavailable", { mode: saved.label }),
+      text: macro ? t(defaultMode ? "dialogs.editIn.macro.refused" : "dialogs.editIn.macro.refusedBlocked", { reason })
+        : folderReason ? t("dialogs.editIn.folderReadOnlyAfterConfirm", { file }) : reason }
+      : { title: t("dialogs.editIn.defaultUnavailable", { mode: defaultLabel }),
         text: t("dialogs.editIn.defaultReason", { reason }) });
   } else if (saved && optionHeld) {
-    banners.push({ kind: "info", text: t("dialogs.editIn.defaultOption", { mode: saved.label }) });
+    banners.push({ kind: "info", text: t("dialogs.editIn.defaultOption", { mode: defaultLabel }) });
   }
-  if (!folderWritable) banners.push({ kind: "block", title: t("dialogs.editIn.folderBlocked.title"),
+  if (macro) {
+    const onReadOnlyMount = blocked.filter(photo => photo.volumeReadOnly);
+    if (onReadOnlyMount.length === n) banners.push({ kind: "block", title: t("dialogs.editIn.folderBlocked.title"),
+      text: t("dialogs.editIn.macro.folderBlocked", { volume: first.volume || t("dialogs.editIn.volume") }) });
+    else if (onReadOnlyMount.length) {
+      const args = { files: onReadOnlyMount.map(photo => photo.file).join(", "),
+        volume: onReadOnlyMount[0].volume || t("dialogs.editIn.volume"), remaining: formatNumber(n - onReadOnlyMount.length) };
+      if (!defaultMode) banners.push({ kind: "block", title: t("dialogs.editIn.macro.none"),
+        text: t("dialogs.editIn.macro.blockMixed", { ...args, n: onReadOnlyMount.length }) });
+      else banners.push({ text: t("dialogs.editIn.macro.mixed", { ...args, n: onReadOnlyMount.length }) });
+    } else if (!defaultMode) banners.push({ kind: "block", title: t("dialogs.editIn.macro.none"), text: t("dialogs.editIn.macro.block") });
+  } else if (!folderWritable) banners.push({ kind: "block", title: t("dialogs.editIn.folderBlocked.title"),
     text: t("dialogs.editIn.helicon.folderBlocked", { volume: first.volume || t("dialogs.editIn.volume") }) });
   else if (!defaultMode) banners.push({ kind: "block", text: t("dialogs.editIn.helicon.block") });
   const chips: ChooserChip[] = [{ label: t("dialogs.editIn.photoCount", { n, count }) }];
@@ -257,8 +281,10 @@ export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig
     if (!volume) continue;
     const matching = photos.filter(photo => photo.volume === volume).length;
     const label = n > 1 ? t("dialogs.editIn.volumeCount", { volume, count: formatNumber(matching) }) : volume;
-    chips.push({ label: !folderWritable && volume === first.volume ? t("dialogs.editIn.readOnlyVolume", { volume: label }) : label });
+    const warning = macro && photos.some(photo => photo.volume === volume && photo.volumeReadOnly);
+    chips.push({ ...(warning ? { warning: true } : {}), label: warning || (!macro && !folderWritable && volume === first.volume)
+      ? t("dialogs.editIn.readOnlyVolume", { volume: label }) : label });
   }
-  return { spec: { title: t("dialogs.editIn.helicon.title"), verb: t("dialogs.editIn.helicon.go"),
-    lead: { before: t("dialogs.editIn.helicon.lead", { n, count }), file: "", after: "" }, chips, banners, modes, defaultMode } };
+  return { spec: { title: t(`dialogs.editIn.${modePrefix}.title`), verb: t("dialogs.editIn.helicon.go"),
+    lead: { before: t(`dialogs.editIn.${modePrefix}.lead`, { n, count }), file: "", after: "" }, chips, banners, modes, defaultMode } };
 }
