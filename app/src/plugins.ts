@@ -103,8 +103,8 @@ export const kindOf = (id: string) => KINDS.find((k) => k.id === id);
 
 // the generated type marks every field optional, as plugins.rs reads a
 // missing one as empty. Macro Studio uses defaultAction instead of send.
-export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction" | "autoDng" | "tiffWhere">> &
-  Pick<StoredPlugin, "autoDng" | "tiffWhere"> & {
+export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction" | "autoDng" | "tiffWhere" | "rawCopy">> &
+  Pick<StoredPlugin, "autoDng" | "tiffWhere" | "rawCopy"> & {
   send?: "original" | "tiff";
   strategy?: StoredPlugin["strategy"];
   defaultAction?: StoredPlugin["defaultAction"];
@@ -135,6 +135,7 @@ export async function loadPlugins(): Promise<PluginConfig[]> {
 let pluginWrites: Promise<PluginConfig[] | null> = Promise.resolve(null);
 export const storePlugins = (list: PluginConfig[]) =>
   pluginWrites = pluginWrites.then(() => commands.pluginConfigSave(list)).then(whole).catch(() => null);
+export const pendingPluginWrite = () => pluginWrites;
 // an application plugin_find_apps returned, or the one the user picks in the
 // dialog Rust opens (null if cancelled); the plugins as stored after
 export const setPluginApp = (id: string, path: string) =>

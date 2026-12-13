@@ -235,7 +235,7 @@ h3.fold .chevron.open { transform: rotate(180deg); }
 .pref-hint .good { color: #7fd18b; }
 .pref-control { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .pref-control > .field, .pref-control > .select { width: 100%; }
-[data-plugin-card="macro-studio"] .pref-label { flex: 0 1 200px; min-inline-size: 0; overflow-wrap: anywhere; }
+:is([data-plugin-card="macro-studio"], [data-plugin-card="dxo-pureraw"]) .pref-label { flex: 0 1 200px; min-inline-size: 0; overflow-wrap: anywhere; }
 .pref-control:has(.stacker-segments) { min-inline-size: max-content; }
 .stacker-segments { display: inline-flex; white-space: nowrap; }
 .stacker-segments button { flex: auto; padding: 3px 9px; font: inherit; font-size: var(--fs-small); }

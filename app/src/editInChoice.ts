@@ -289,14 +289,17 @@ export function planHeliconEdit(photos: HeliconFrame[], prefs: Pick<PluginConfig
     lead: { before: t(`dialogs.editIn.${modePrefix}.lead`, { n, count }), file: "", after: "" }, chips, banners, modes, defaultMode } };
 }
 
-export const pureRawModes = [
+const pureRawModes = [
   { value: "original", label: "dialogs.editIn.pureraw.original" },
   { value: "rawcopy", label: "dialogs.editIn.pureraw.rawcopy" },
 ] as const;
 export type PureRawMode = typeof pureRawModes[number]["value"];
+export const offeredPureRawModes = (rawCopy: PluginConfig["rawCopy"]) =>
+  pureRawModes.filter(({ value }) => value !== "rawcopy" || rawCopy !== false);
+
 type PureRawFrame = { file: string; volume?: string; copyName?: string | null; sourceWritable: boolean; resultsWritable: boolean; volumeReadOnly: boolean };
 
-export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig, "defaultAction" | "outputDir">,
+export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig, "defaultAction" | "outputDir" | "rawCopy">,
   optionHeld: boolean, refused?: PureRawMode,
 ): { launch: PureRawMode } | { spec: ChooserSpec<PureRawMode> } {
   const [first] = photos;
@@ -316,7 +319,7 @@ export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig
   };
   const resultsReason = resultsBlocked.length && (custom || resultsBlocked.some(photo => photo.sourceWritable))
     ? t("dialogs.editIn.pureraw.resultsDenied") : reasonFor(resultsBlocked);
-  const modes = pureRawModes.map(({ value, label }) => ({
+  const modes = offeredPureRawModes(prefs.rawCopy).map(({ value, label }) => ({
     value, label: t(label),
     description: t(value === "rawcopy" ? "dialogs.editIn.pureraw.copyDesc"
       : custom ? "dialogs.editIn.pureraw.customDesc" : "dialogs.editIn.pureraw.originalDesc", args),

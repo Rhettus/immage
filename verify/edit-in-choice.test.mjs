@@ -366,7 +366,7 @@ test("Macro Studio distinguishes folder permissions from a read-only volume", ()
 });
 
 
-test("Macro Studio's preset card exposes its supported controls and reflects saved choices", async () => {
+async function renderPreset(plugin) {
   const hooks = registerHooks({
     resolve(specifier, context, next) {
       if (specifier === "./immich" && context.parentURL?.endsWith("/library.ts")) {
@@ -379,19 +379,21 @@ test("Macro Studio's preset card exposes its supported controls and reflects sav
   const require = createRequire(new URL("../app/package.json", import.meta.url));
   const { createElement } = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
-  const render = (preferences) => {
-    const plugin = { id: "macro", kind: "macro-studio", name: "Macro Studio", app: "/Applications/Macro Studio.app",
-      onReturn: {}, ...preferences };
-    const html = renderToStaticMarkup(createElement(PluginPrefs, { plugins: [plugin], onPlugins: () => {} }));
-    return html.match(/<section[^>]+data-pref-card="macro-studio">.*?<\/section>/u)?.[0] ?? "";
-  };
-  const segments = (card, label) => {
-    const group = [...card.matchAll(/role="group" aria-label="([^"]+)">(.*?)<\/div>/gu)].find(([, name]) => name === label);
-    assert.ok(group, label);
-    return [...group[2].matchAll(/aria-pressed="(true|false)">([^<]+)<\/button>/gu)]
-      .map(([, pressed, text]) => [text, pressed === "true"]);
-  };
-  const legacy = render({});
+  const html = renderToStaticMarkup(createElement(PluginPrefs, { plugins: [plugin], onPlugins: () => {} }));
+  return html.match(new RegExp(`<section[^>]+data-pref-card="${plugin.kind}">.*?</section>`, "u"))?.[0] ?? "";
+}
+
+function segments(card, label) {
+  const group = [...card.matchAll(/role="group" aria-label="([^"]+)">(.*?)<\/div>/gu)].find(([, name]) => name === label);
+  assert.ok(group, label);
+  return [...group[2].matchAll(/aria-pressed="(true|false)">([^<]+)<\/button>/gu)]
+    .map(([, pressed, text]) => [text, pressed === "true"]);
+}
+
+test("Macro Studio's preset card exposes its supported controls and reflects saved choices", async () => {
+  const render = (preferences) => renderPreset({ id: "macro", kind: "macro-studio", name: "Macro Studio",
+    app: "/Applications/Macro Studio.app", onReturn: {}, ...preferences });
+  const legacy = await render({});
   assert.deepEqual([...legacy.matchAll(/data-pref-label="([^"]*)"/gu)].map(([, label]) => label), [
     "Name", "Application", "Processing strategy", "Look", "Default action", "If the default can’t run", "",
   ]);
@@ -403,7 +405,7 @@ test("Macro Studio's preset card exposes its supported controls and reflects sav
   assert.deepEqual(segments(legacy, "Default action for Macro Studio"), [
     ["Ask every time", false], ["RAWs", true], ["16-bit TIFFs", false],
   ]);
-  const edited = render({ name: "Studio Stacking", app: "/Applications/Macro Studio Copy.app", look: "enhanced", defaultAction: "tiff" });
+  const edited = await render({ name: "Studio Stacking", app: "/Applications/Macro Studio Copy.app", look: "enhanced", defaultAction: "tiff" });
   assert.match(edited, /<h4>Studio Stacking<\/h4>.*value="Studio Stacking"/u);
   assert.match(edited, /Macro Studio Copy\.app.*Macro Studio Copy<\/span>/u);
   assert.deepEqual(segments(edited, "Look"), [["Natural", false], ["Enhanced", true], ["Default", false]]);
@@ -411,12 +413,51 @@ test("Macro Studio's preset card exposes its supported controls and reflects sav
     ["Ask every time", false], ["RAWs", false], ["16-bit TIFFs", true],
   ]);
   assert.match(edited, /Edit In › Studio Stacking runs 16-bit TIFFs immediately/u);
-  const ask = render({ defaultAction: "ask", look: "natural" });
+  const ask = await render({ defaultAction: "ask", look: "natural" });
   assert.deepEqual(segments(ask, "Default action for Macro Studio"), [
     ["Ask every time", true], ["RAWs", false], ["16-bit TIFFs", false],
   ]);
   assert.match(ask, /Edit In › Macro Studio opens the chooser\./u);
   assert.deepEqual(segments(ask, "Look"), [["Natural", true], ["Enhanced", false], ["Default", false]]);
+});
+
+test("PureRAW's preset card reflects the default, results folder, and adjustment settings", async () => {
+  const render = (preferences) => renderPreset({ id: "pureraw", kind: "dxo-pureraw", name: "DxO PureRAW",
+    app: "/Applications/DxO PureRAW 4.app", outputDir: "", onReturn: { lens: true, noise: true, sharpen: false },
+    ...preferences });
+  const defaults = await render({});
+  assert.deepEqual([...defaults.matchAll(/data-pref-label="([^"]*)"/gu)].map(([, label]) => label), [
+    "Name", "Application", "Processing strategy", "Offer Process a RAW Copy", "Results folder",
+    "Turn off lens corrections", "Turn off noise reduction", "Turn off sharpening", "Default action",
+    "If the default can’t run", "",
+  ]);
+  assert.deepEqual(segments(defaults, "Default action for DxO PureRAW"), [
+    ["Ask every time", false], ["Process Original RAW", true], ["Process a RAW Copy", false],
+  ]);
+  assert.match(defaults, /Set by the DxO PureRAW preset\..*RAW Preprocessor/u);
+  assert.match(defaults, /Empty: a DxO folder beside each photo/u);
+  assert.match(defaults, /Hold ⌥ Option to choose instead\. Default is Process Original RAW/u);
+  assert.match(defaults, /aria-label="Offer Process a RAW Copy" checked/u);
+  const edited = await render({ name: "RAW Processing", outputDir: "/Results", rawCopy: false,
+    defaultAction: "ask", onReturn: { lens: false, noise: false, sharpen: true } });
+  assert.match(edited, /<h4>RAW Processing<\/h4>/u);
+  assert.match(edited, /Results go to this folder\..*value="\/Results"/u);
+  assert.match(edited, /aria-label="Turn off sharpening" checked/u);
+  assert.doesNotMatch(edited, /aria-label="(?:Offer Process a RAW Copy|Turn off lens corrections|Turn off noise reduction)" checked/u);
+  assert.deepEqual(segments(edited, "Default action for RAW Processing"), [
+    ["Ask every time", true], ["Process Original RAW", false],
+  ]);
+  assert.match(edited, /Edit In › RAW Processing opens the chooser/u);
+});
+
+test("PureRAW offers only Original when the preset disables RAW copies", () => {
+  const prefs = { rawCopy: false, outputDir: "" };
+  assert.deepEqual(planPureRawEdit([pureRaw], prefs, false), { launch: "original" });
+  for (const [defaultAction, optionHeld] of [["ask", false], ["rawcopy", false], ["original", true]]) {
+    const { spec } = planPureRawEdit([pureRaw], { ...prefs, defaultAction }, optionHeld);
+    assert.equal(spec.defaultMode, "original");
+    assert.deepEqual(spec.modes.map(mode => mode.value), ["original"]);
+  }
 });
 
 const pureRaw = { file: "DSC04812.ARW", volume: "Studio_SSD", sourceWritable: true, resultsWritable: true, volumeReadOnly: false };

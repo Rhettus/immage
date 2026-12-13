@@ -779,7 +779,10 @@ Original**, Immage opens the chooser with a banner when the TIFF is shared
 or its sharing status is unknown. If the TIFF is on a read-only volume, the
 chooser explains why the action is unavailable and focuses **Cancel**.
 The chooser also opens when the default would save a .psb.
-You can change the default here. See [Edit In](edit-in.md).
+The **DxO PureRAW** card uses the **RAW Preprocessor** preset. Set the
+results folder, choose which adjustments to turn off on returned files, and
+save a default action. **Offer Process a RAW Copy** controls whether the
+chooser and the default-action control offer RAW copies. See [Edit In](edit-in.md).
 
 ## About
 

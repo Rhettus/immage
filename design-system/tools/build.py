@@ -327,7 +327,6 @@ PREF_COPY = {
     'morfphoto.testPassed': 'Connected to the Immage Accelerator library.',
     'plugins.add': 'Add Plugin',
     'plugins.empty': 'No plugins yet.',
-    'plugins.kind.dxo-pureraw.note': 'set PureRAW to save DNG files. Immage waits while PureRAW works, and opens each DNG as it is saved',
     'plugins.kind.dxo-pureraw.return.lens.hint': 'PureRAW has corrected the lens already',
     'plugins.kind.dxo-pureraw.return.lens.label': 'Turn off lens corrections',
     'plugins.kind.dxo-pureraw.return.noise.hint': 'PureRAW has removed the noise already',
@@ -339,9 +338,6 @@ PREF_COPY = {
     'plugins.look.default': 'Default',
     'plugins.look.enhanced': 'Enhanced',
     'plugins.look.natural': 'Natural',
-    'plugins.onreturn.hint': 'on a returned file, the first time it opens: {hint}',
-    'plugins.onreturn.summary': 'On first open: {hint}',
-    'plugins.pureraw': 'Save DNGs; Immage opens each when ready.',
     'plugins.remove': 'Remove',
     'plugins.row.app': 'Application',
     'plugins.row.look': 'Look',
@@ -349,7 +345,6 @@ PREF_COPY = {
     'plugins.row.name': 'Name',
     'plugins.row.name.hint': 'as the Edit In menu shows it',
     'plugins.row.results': 'Results folder',
-    'plugins.row.results.summary': 'Override the usual location for returned files.',
     'plugins.row.defaultAction': 'Default action',
     'plugins.defaultAction.ask': 'Ask every time',
     'plugins.helicon.mode.raw': 'RAWs',
@@ -468,21 +463,31 @@ def plugin_prefs():
         body = ''
         if (kind,label) in kinds[:2]:
             body += pref_row(name,pref_field(name,value=label,attrs='data-plugin-name'),copy_text('plugins.row.name.hint'))
-        application = f'<span class="pref-value">{label}</span>'
-        app_path = '/Applications/Macro Studio.app' if kind == 'macro-studio' else ''
+        application = f'<span class="pref-value">{label}{" 4" if kind == "dxo-pureraw" else ""}</span>'
+        app_path = {'macro-studio': '/Applications/Macro Studio.app',
+                    'dxo-pureraw': '/Applications/DxO PureRAW 4.app'}.get(kind, '')
         body += pref_row(app,pref_inline(application,pref_button(copy_text('prefs.choose'),'data-pref-choose')),app_path)
         if kind == 'dxo-pureraw':
             results = copy_text('plugins.row.results')
-            body += pref_row(results,pref_choose(results, copy_text('plugins.usual')),copy_text('plugins.row.results.summary'),
-                             'Choose where PureRAW saves returned files.')
+            body += pref_row(copy_text('plugins.row.strategy'), '<span class="pref-value">RAW Preprocessor</span>',
+                             'Set by the DxO PureRAW preset.')
+            raw_copy = 'Offer Process a RAW Copy'
+            body += pref_row(raw_copy, switch(raw_copy).replace('class="switch"', 'class="switch" checked'),
+                             'duplicates the RAW first, so the returned DNG has its own name')
+            body += pref_row(results, pref_choose(results, 'Usual place'),
+                             'Empty: a DxO folder beside each photo, so that folder must be writable.')
             for setting in ('lens','noise','sharpen'):
                 key = f'plugins.kind.dxo-pureraw.return.{setting}'
                 return_label = copy_text(key+'.label')
                 control = switch(return_label)
                 if setting != 'sharpen':
                     control = control.replace('class="switch"', 'class="switch" checked')
-                hint = PREF_COPY[key+'.hint']
-                body += pref_row(return_label,control,copy_text('plugins.onreturn.summary',hint=hint),copy_text('plugins.onreturn.hint',hint=hint))
+                body += pref_row(return_label, control, copy_text(key+'.hint'))
+            actions = [copy_text('plugins.defaultAction.ask'), 'Process Original RAW', 'Process a RAW Copy']
+            action = segments(actions, selected=1, attrs=f'aria-label="Default action for {label}"', variant='stacker-segments')
+            hint = (copy_text('plugins.stacker.defaultRun', name=label, mode=actions[1])
+                    + ' Default is Process Original RAW, so Edit In › DxO PureRAW still runs immediately, as it does today.')
+            body += pref_row(copy_text('plugins.row.defaultAction'), action, hint)
         if kind == 'macro-studio':
             strategy = f'<span class="pref-value">{copy_text("plugins.strategy.stacker")}</span>'
             body += pref_row(copy_text('plugins.row.strategy'), strategy, copy_text('plugins.macro.strategyHint'))
@@ -494,12 +499,10 @@ def plugin_prefs():
             action = segments(actions, selected=1, attrs=f'aria-label="Default action for {label}"', variant='stacker-segments')
             hint = copy_text('plugins.stacker.defaultRun', name=label, mode=actions[1]) + ' ' + copy_text('plugins.macro.defaultMigration')
             body += pref_row(copy_text('plugins.row.defaultAction'), action, hint)
+        if kind in ('dxo-pureraw', 'macro-studio'):
             fallback = f'<span class="stacker-fallback">{copy_text("plugins.stacker.fallback")}</span>'
             body += pref_row(copy_text('plugins.stacker.fallbackLabel'), fallback)
             body += pref_row('', pref_button(copy_text('plugins.remove'), 'data-plugin-remove', 'small danger'))
-        if kind == 'dxo-pureraw':
-            body += pref_row('', pref_button(copy_text('plugins.remove'), 'data-plugin-remove', 'small danger'),
-                             copy_text('plugins.pureraw'))
         cards.append(f'<div data-plugin-card="{kind}" hidden>'+pref_card(label,body)+'</div>')
     menu = ''.join(f'<button role="menuitem" data-plugin-add="{kind}">{label}</button>' for kind,label in kinds[:2])
     return ('<div data-plugins>'+pref_card('Edit In',integrated)+''.join(cards)

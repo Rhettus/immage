@@ -105,14 +105,19 @@ impl Plugins {
     pub fn config(&self, legacy: Option<Vec<PluginConfig>>) -> Result<Vec<PluginConfig>, String> {
         let _io = self.config_io.enter();
         if let Some(mut list) = self.config_read()? {
-            if migrate_macro_settings(&mut list) {
+            let mut changed = migrate_macro_settings(&mut list);
+            for plugin in &mut list {
+                changed |= normalize_pureraw_default(plugin);
+            }
+            if changed {
                 self.config_write(&list)?;
             }
             return Ok(list);
         }
         let mut list: Vec<PluginConfig> = Vec::new();
-        for p in legacy.unwrap_or_default() {
+        for mut p in legacy.unwrap_or_default() {
             if !p.id.is_empty() && !list.iter().any(|o| o.id == p.id) {
+                normalize_pureraw_default(&mut p);
                 list.push(p);
             }
         }
@@ -133,6 +138,7 @@ impl Plugins {
                 continue;
             }
             p.app = stored.iter().find(|o| o.id == p.id).map(|o| o.app.clone()).unwrap_or_default();
+            normalize_pureraw_default(&mut p);
             out.push(p);
         }
         self.config_write(&out)?;
@@ -268,6 +274,18 @@ pub struct PluginConfig {
     pub auto_dng: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiff_where: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_copy: Option<bool>,
+}
+
+fn normalize_pureraw_default(plugin: &mut PluginConfig) -> bool {
+    if plugin.kind == "dxo-pureraw" && plugin.raw_copy == Some(false)
+        && plugin.default_action.as_deref() == Some("rawcopy")
+    {
+        plugin.default_action = Some("ask".into());
+        return true;
+    }
+    false
 }
 
 fn migrate_macro_settings(list: &mut [PluginConfig]) -> bool {
@@ -475,9 +493,10 @@ fn launch_files(app: &str, files: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
-fn pureraw_config(plugins: &Plugins, id: &str) -> Result<PluginConfig, String> {
+fn pureraw_config(plugins: &Plugins, id: &str, copy: bool) -> Result<PluginConfig, String> {
     let cfg = plugins.ready(id)?;
     if cfg.kind != "dxo-pureraw" { return Err("Choose DxO PureRAW in Preferences".into()); }
+    if copy && cfg.raw_copy == Some(false) { return Err("pureraw-copy-off".into()); }
     Ok(cfg)
 }
 
@@ -507,7 +526,7 @@ pub async fn plugin_pure_raw_preflight(
 ) -> Result<Vec<PureRawPreflight>, String> {
     let photos = plugin_photos(&state, imgids)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let cfg = pureraw_config(&app.state::<Plugins>(), &id)?;
+        let cfg = pureraw_config(&app.state::<Plugins>(), &id, false)?;
         let output = (!cfg.output_dir.is_empty()).then(|| Path::new(&cfg.output_dir));
         let mut checked = HashMap::new();
         Ok(photos.iter().map(|(_, photo)| {
@@ -540,7 +559,7 @@ pub async fn plugin_pure_raw(
     let photos = plugin_photos(&state, imgids)?;
     tauri::async_runtime::spawn_blocking(move || {
         let plugins = app.state::<Plugins>();
-        let cfg = pureraw_config(&plugins, &id)?;
+        let cfg = pureraw_config(&plugins, &id, copy)?;
         let output = (!cfg.output_dir.is_empty()).then(|| Path::new(&cfg.output_dir));
         let mut unique = HashSet::new();
         let mut originals = Vec::new();
@@ -2047,6 +2066,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir2.join("plugins.json")).unwrap(), "{");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    #[test]
+    fn pureraw_preset_choices_survive_reopening_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("returns.json");
+        let plugins = Plugins::new(path.clone());
+        let mut preset = plugins.config(Some(vec![cfg("dxo", "/Applications/DxO PureRAW 4.app")])).unwrap().remove(0);
+        assert!(preset.raw_copy.is_none());
+        preset.name = "RAW Processing".into();
+        preset.output_dir = "/Results".into();
+        preset.on_return = HashMap::from([("lens".into(), false), ("noise".into(), true), ("sharpen".into(), true)]);
+        preset.default_action = Some("rawcopy".into());
+        preset.raw_copy = Some(false);
+        let saved = plugins.config_save(vec![preset.clone()]).unwrap();
+        preset.default_action = Some("ask".into());
+        assert_eq!(saved, vec![preset.clone()]);
+        assert_eq!(pureraw_config(&plugins, "dxo", true).unwrap_err(), "pureraw-copy-off");
+        assert_eq!(pureraw_config(&plugins, "dxo", false).unwrap(), preset);
+        let bytes = std::fs::read(&plugins.config_path).unwrap();
+        let relaunched = Plugins::new(path);
+        assert_eq!(relaunched.config(None).unwrap(), vec![preset]);
+        assert_eq!(std::fs::read(&relaunched.config_path).unwrap(), bytes);
     }
 
     #[test]

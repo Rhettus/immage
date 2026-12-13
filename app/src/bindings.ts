@@ -1744,6 +1744,7 @@ export type PluginConfig = {
 	defaultAction?: string | null,
 	autoDng?: boolean | null,
 	tiffWhere?: string | null,
+	rawCopy?: boolean | null,
 };
 
 export type PluginJob = {

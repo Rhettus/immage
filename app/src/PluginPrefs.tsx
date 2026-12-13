@@ -7,7 +7,7 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { t } from "./i18n";
-import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy, pureRawModes } from "./editInChoice";
+import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy, offeredPureRawModes } from "./editInChoice";
 import { appName, choosePluginApp, findApps, KINDS, kindOf, newPlugin, setPluginApp, storePlugins,
          type PluginConfig, type PluginKind } from "./plugins";
 
@@ -26,7 +26,7 @@ const tiffDestinations = [
   ["temp", "plugins.helicon.temp"],
 ] as const;
 
-function StackerSegments<Value extends string>({ label, options, value, onChange }: {
+function PluginSegments<Value extends string>({ label, options, value, onChange }: {
   label: string;
   options: readonly (readonly [Value, string])[];
   value: Value;
@@ -47,12 +47,15 @@ export function PluginPrefs({ plugins, onPlugins }: {
 }) {
   const [adding, setAdding] = useState(false);
   const [findingApp, setFindingApp] = useState(false);
+  const [rawCopyReset, setRawCopyReset] = useState<string>();
   const photoCraftKind = kindOf("photocraft")!;
   const photoCraft = plugins.find((plugin) => plugin.kind === photoCraftKind.id);
   const helicon = kindOf("helicon-focus");
   const addable = KINDS.filter((kind) => kind.handoff === "pureraw" || kind.handoff === "macrostudio");
-  const update = (id: string, patch: Partial<PluginConfig>) =>
+  const update = (id: string, patch: Partial<PluginConfig>) => {
+    if (rawCopyReset === id) setRawCopyReset(undefined);
     onPlugins(plugins.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  };
   const add = async (kind: PluginKind) => {
     setAdding(false);
     setFindingApp(true);
@@ -119,15 +122,25 @@ export function PluginPrefs({ plugins, onPlugins }: {
         const kindLabel = t(`plugins.kind.${kind.id}`);
         const helicon = kind.handoff === "helicon";
         const macro = kind.handoff === "macrostudio";
+        const pureRaw = kind.handoff === "pureraw";
         const stacker = helicon || macro;
         const name = p.name.trim() ? p.name : kindLabel;
         const saved = heliconModes.find(mode => mode === p.defaultAction);
         const macroAction = macroActions.find(([value]) => value === (p.defaultAction ?? "raw")) ?? macroActions[0];
+        const rawActions = [
+          ["ask", "plugins.defaultAction.ask"],
+          ...offeredPureRawModes(p.rawCopy).map(({ value, label }) => [value, label] as const),
+        ] as const;
+        const rawAction = rawActions.find(([value]) => value === (p.defaultAction ?? "original")) ?? rawActions[0];
+        const rawPresetDefaults = pureRaw && p.name === kind.label && rawAction[0] === "original"
+          && p.rawCopy !== false && !p.outputDir
+          && kind.onReturn.every(({ id, default: initial }) => !!p.onReturn[id] === initial);
         return (
-          <PrefCard key={p.id} title={macro ? name : kindLabel} card={stacker ? kind.id : undefined}>
+          <PrefCard key={p.id} title={macro || pureRaw ? name : kindLabel} card={stacker || pureRaw ? kind.id : undefined}>
+            {pureRaw && rawCopyReset === p.id && <p className="pureraw-notice" role="status">{t("plugins.pureraw.copyReset")}</p>}
             {!helicon && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
               <input className="field" type="text" value={p.name} spellCheck={false}
-                     aria-label={macro ? t("plugins.macro.nameLabel", { name }) : t("plugins.row.name")}
+                     aria-label={macro || pureRaw ? t("plugins.nameLabel", { name }) : t("plugins.row.name")}
                      onChange={(e) => update(p.id, { name: e.target.value })}
                      onBlur={() => { if (!p.name.trim()) update(p.id, { name: kind.label }); }} />
             </PrefRow>}
@@ -137,6 +150,11 @@ export function PluginPrefs({ plugins, onPlugins }: {
                 <button className="btn small" type="button" onClick={() => void chooseApp(p.id)}>{t("prefs.choose")}</button>
               </div>
             </PrefRow>
+            {pureRaw && (
+              <PrefRow label={t("plugins.row.strategy")} hint={t("plugins.pureraw.strategyHint")}>
+                <span className="pref-value">{t("plugins.strategy.raw")}</span>
+              </PrefRow>
+            )}
             {stacker && (
               <PrefRow label={t("plugins.row.strategy")} hint={t(macro ? "plugins.macro.strategyHint" : "plugins.helicon.strategyHint")}>
                 <span className="pref-value">{t("plugins.strategy.stacker")}</span>
@@ -149,7 +167,7 @@ export function PluginPrefs({ plugins, onPlugins }: {
               </PrefRow>
               <PrefRow label={t("plugins.helicon.tiffWhere")} hint={t(p.tiffWhere === "beside"
                 ? "plugins.helicon.besideHint" : "plugins.helicon.tempHint")}>
-                <StackerSegments label={t("plugins.helicon.tiffWhere")} options={tiffDestinations}
+                <PluginSegments label={t("plugins.helicon.tiffWhere")} options={tiffDestinations}
                   value={p.tiffWhere ?? "temp"} onChange={tiffWhere => update(p.id, { strategy: heliconStrategy, tiffWhere })} />
               </PrefRow>
               <PrefRow label={t("plugins.row.defaultAction")} hint={saved
@@ -166,7 +184,7 @@ export function PluginPrefs({ plugins, onPlugins }: {
             </>}
             {macro && <>
               <PrefRow id="Look" label={t("plugins.row.look")} hint={t("plugins.row.look.hint")}>
-                <StackerSegments label={t("plugins.row.look")} options={macroLooks} value={p.look ?? ""}
+                <PluginSegments label={t("plugins.row.look")} options={macroLooks} value={p.look ?? ""}
                   onChange={look => update(p.id, { look })} />
               </PrefRow>
               <PrefRow label={t("plugins.row.defaultAction")} hint={[
@@ -175,41 +193,51 @@ export function PluginPrefs({ plugins, onPlugins }: {
                 p.name === kind.label && p.look === "natural" && macroAction[0] === "raw"
                   ? t("plugins.macro.defaultMigration") : "",
               ].filter(Boolean).join(" ")}>
-                <StackerSegments label={t("plugins.stacker.defaultLabel", { name })} options={macroActions}
+                <PluginSegments label={t("plugins.stacker.defaultLabel", { name })} options={macroActions}
                   value={macroAction[0]} onChange={defaultAction => update(p.id, { defaultAction })} />
               </PrefRow>
             </>}
-            {stacker && (
+            {pureRaw && <>
+              <PrefRow label={t("plugins.pureraw.offerCopy")} hint={t("plugins.pureraw.offerCopyHint")}>
+                <PrefSwitch checked={p.rawCopy !== false} aria-label={t("plugins.pureraw.offerCopy")}
+                  onChange={rawCopy => {
+                    const reset = !rawCopy && p.defaultAction === "rawcopy";
+                    update(p.id, reset ? { rawCopy, defaultAction: "ask" } : { rawCopy });
+                    if (reset) setRawCopyReset(p.id);
+                  }} />
+              </PrefRow>
+              <PrefRow id="Results folder" label={t("plugins.row.results")}
+                hint={t(p.outputDir ? "plugins.pureraw.resultsSet" : "plugins.pureraw.resultsEmpty")}>
+                <div className="pref-inline">
+                  <input className="field" type="text" placeholder={t("plugins.usual")} value={p.outputDir} spellCheck={false}
+                    aria-label={t("plugins.row.results")} onChange={e => update(p.id, { outputDir: e.target.value })} />
+                  <button className="btn small" type="button" onClick={() => void chooseDir(p.id)}>{t("prefs.choose")}</button>
+                </div>
+              </PrefRow>
+              {kind.onReturn.map(({ id }) => {
+                const label = t(`plugins.kind.${kind.id}.return.${id}.label`);
+                return (
+                  <PrefRow key={id} label={label} hint={t(`plugins.kind.${kind.id}.return.${id}.hint`)}>
+                    <PrefSwitch checked={!!p.onReturn[id]} aria-label={label}
+                      onChange={on => update(p.id, { onReturn: { ...p.onReturn, [id]: on } })} />
+                  </PrefRow>
+                );
+              })}
+              <PrefRow label={t("plugins.row.defaultAction")} hint={[
+                rawAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
+                  : t("plugins.stacker.defaultRun", { name, mode: t(rawAction[1]) }),
+                rawPresetDefaults ? t("plugins.pureraw.defaultPreset") : "",
+              ].filter(Boolean).join(" ")}>
+                <PluginSegments label={t("plugins.stacker.defaultLabel", { name })} options={rawActions}
+                  value={rawAction[0]} onChange={defaultAction => update(p.id, { defaultAction })} />
+              </PrefRow>
+            </>}
+            {(stacker || pureRaw) && (
               <PrefRow label={t("plugins.stacker.fallbackLabel")}>
                 <span className="stacker-fallback">{t("plugins.stacker.fallback")}</span>
               </PrefRow>
             )}
-            {kind.handoff === "pureraw" && <PrefRow id="Results folder" label={t("plugins.row.results")} summary={t("plugins.row.results.summary")}
-                     hint={t("plugins.results.hint", { app: appName(p.app || kind.label), list: kind.subfolders
-                       .map((s) => (s ? t("plugins.results.sub", { name: s }) : t("plugins.results.beside"))).join(t("plugins.results.or")) })}>
-              <div className="pref-inline">
-                <input className="field" placeholder={t("plugins.usual")} value={p.outputDir} spellCheck={false}
-                       onChange={(e) => update(p.id, { outputDir: e.target.value })} />
-                <button className="btn small" onClick={() => void chooseDir(p.id)}>{t("prefs.choose")}</button>
-              </div>
-            </PrefRow>}
-            {kind.handoff === "pureraw" && <PrefRow label={t("plugins.row.defaultAction")} hint={t("plugins.pureraw.defaultHint")}>
-              <select aria-label={t("plugins.row.defaultAction")} value={p.defaultAction ?? "original"}
-                onChange={e => update(p.id, { defaultAction: e.target.value })}>
-                <option value="ask">{t("plugins.defaultAction.ask")}</option>
-                {pureRawModes.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}
-              </select>
-            </PrefRow>}
-            {kind.onReturn.map((o) => (
-              <PrefRow key={o.id} label={t(`plugins.kind.${kind.id}.return.${o.id}.label`)}
-                       summary={t("plugins.onreturn.summary", { hint: t(`plugins.kind.${kind.id}.return.${o.id}.hint`) })}
-                       hint={t("plugins.onreturn.hint", { hint: t(`plugins.kind.${kind.id}.return.${o.id}.hint`) })}>
-                <PrefSwitch checked={!!p.onReturn[o.id]}
-                            onChange={(on) => update(p.id, { onReturn: { ...p.onReturn, [o.id]: on } })} />
-              </PrefRow>
-            ))}
-            <PrefRow label="" summary={stacker ? undefined : t("plugins.pureraw")}
-              hint={stacker ? undefined : t(`plugins.kind.${kind.id}.note`)}>
+            <PrefRow label="">
               <button className="btn small danger" type="button" onClick={() => onPlugins(plugins.filter((q) => q.id !== p.id))}>
                 {t("plugins.remove")}</button>
             </PrefRow>

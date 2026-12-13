@@ -26,8 +26,12 @@ and Immage switches off the corrections PureRAW has already made.
    - **Turn off sharpening**: off; turn it on if PureRAW's lens sharpness
      was on
 
-**Name** sets what the Edit In menu calls it. **Default action** lets you
-choose **Process Original RAW**, **Process a RAW Copy**, or **Ask every time**.
+The DxO PureRAW card uses the **RAW Preprocessor** strategy. **Name** sets
+what the Edit In menu calls it. **Default action** lets you choose **Process
+Original RAW**, **Process a RAW Copy**, or **Ask every time**. Turn off
+**Offer Process a RAW Copy** to hide the copy action. If it was your default,
+Immage switches the setting to **Ask every time**. Immage saves these settings
+when you change them.
 
 ![Preferences, Plugins tab with DxO PureRAW set up](images/edit-in-prefs.png)
 <!-- screenshot: Preferences > Plugins with one DxO PureRAW card, application found -->
@@ -36,8 +40,9 @@ choose **Process Original RAW**, **Process a RAW Copy**, or **Ask every time**.
 
 Select one or more RAW photos, right-click, and choose **Edit In › DxO PureRAW…**.
 By default, Immage sends the original RAWs immediately. Hold **⌥ Option**
-to open **Process in DxO PureRAW**, or set **Default action** to **Ask every
-time** to open the chooser on every handoff.
+to open **Process in DxO PureRAW** with your default selected when it can run.
+Set **Default action** to **Ask every time** to open the chooser on every
+handoff. If the saved action can’t run, the chooser opens and explains why.
 
 - **Process Original RAW** sends the RAW to PureRAW. PureRAW reads the original
   and saves a separate DNG.

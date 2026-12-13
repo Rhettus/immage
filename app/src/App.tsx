@@ -103,7 +103,7 @@ import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
 import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadCanvas, loadEditedKeywords, loadEditedMeta, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderRightClick, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
-import { kindOf, loadPlugins, loadReturns, returnValues, storePlugins, unfit, type PluginConfig,
+import { kindOf, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
 import { baseName, parentDir, within } from "./paths";
@@ -5297,6 +5297,7 @@ export default function App() {
       }));
     };
     try {
+      await pendingPluginWrite();
       const initial = mode ? { launch: mode } : planPureRawEdit(await preflight(), cfg, optionHeld);
       if ("spec" in initial) {
         setPureRawChoice({ action, targets, focusId, spec: initial.spec });
@@ -5320,7 +5321,7 @@ export default function App() {
       }
     } catch (error) {
       const code = String(error);
-      const message = code === "pureraw-overlap" || code === "pureraw-ambiguous"
+      const message = code === "pureraw-overlap" || code === "pureraw-ambiguous" || code === "pureraw-copy-off"
         ? t(`dialogs.editIn.${code}`) : photoCraftErrorText(error);
       setStatus(t("app.status.pluginFailedName", { name: cfg.name, message }));
     } finally {
