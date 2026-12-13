@@ -23,6 +23,7 @@ use crate::library_ids::Photo;
 use crate::typed_export::{ExportItem, ExportOptions};
 use crate::AppState;
 
+mod editor_document;
 mod photo_craft;
 pub(crate) use photo_craft::folder_writable;
 use photo_craft::{
@@ -290,6 +291,12 @@ pub struct PluginConfig {
     pub tiff_where: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw_copy: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_multi: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub save_back: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_modes: Vec<String>,
 }
@@ -879,16 +886,28 @@ fn route(edit: Option<PhotoCraftEdit>, count: usize) -> Result<PhotoCraftEdit, P
 #[tauri::command]
 #[specta::specta]
 pub async fn plugin_photo_craft(
-    app: AppHandle, state: State<'_, AppState>,
-    id: String, job: u64, imgids: Vec<i64>, edit: Option<PhotoCraftEdit>, allow_psb: bool,
-) -> Result<String, PhotoCraftError> {
+    app: AppHandle,
+    id: String, job: u64, imgids: Vec<i64>, edit: Option<PhotoCraftEdit>, allow_psb: bool, expected: Option<PluginConfig>,
+) -> Result<Vec<String>, PhotoCraftError> {
+    let plugin = plugin_io(app.clone(), {
+        let id = id.clone();
+        move |plugins| plugins.ready(&id)
+    }).await.map_err(|error| if expected.is_some() { "editor-settings-changed".into() } else { error })?;
     let handle = app.clone();
     let plugins = handle.state::<Plugins>();
-    let plugin = plugins.ready(&id)?;
+    let state = handle.state::<AppState>();
+    let _handoff = Busy::claim(&plugins.photo_craft_busy).ok_or(if expected.is_some() {
+        "editor-handoff-failed"
+    } else { "A PhotoCraft handoff is already running" })?;
+    if expected.is_some() {
+        if expected.as_ref() != Some(&plugin) {
+            return Err("editor-settings-changed".into());
+        }
+        return plugin_external_editor(app, state, job, imgids, edit, plugin).await;
+    }
     if plugin.kind != "photocraft" {
         return Err("Choose PhotoCraft in Preferences".into());
     }
-    let _handoff = Busy::claim(&plugins.photo_craft_busy).ok_or("A PhotoCraft handoff is already running")?;
     let editor = PathBuf::from(plugin.app);
     let edit = route(edit, imgids.len())?;
     let photos = plugin_photos(&state, imgids)?;
@@ -903,10 +922,10 @@ pub async fn plugin_photo_craft(
             if edit == PhotoCraftEdit::Original {
                 tiff.check_original(&first, || app.state::<AppState>().tagged.known_versions(&first.path))?;
                 watch_document(&app, &id, &source, &tiff.real, || open_photocraft(&editor, &tiff.real))?;
-                return Ok(source.to_string_lossy().into_owned());
+                return Ok(vec![source.to_string_lossy().into_owned()]);
             }
             let document = copy_to_edit(&tiff)?;
-            open_photo_craft_copy(&app, &id, &source, &editor, &document)
+            open_photo_craft_copy(&app, &id, &source, &editor, &document).map(|path| vec![path])
         }).await.map_err(|e| e.to_string())?;
     }
 
@@ -930,7 +949,7 @@ pub async fn plugin_photo_craft(
             Ok((cli, staging))
         }
     }).await.map_err(|e| e.to_string())??;
-    let rendered = render_plugin_tiffs(app.clone(), state, job, &photos, staging.path(), &[]).await?;
+    let rendered = render_plugin_tiffs(app.clone(), state, job, &photos, staging.path(), &[], 16).await?;
 
     tauri::async_runtime::spawn_blocking(move || {
         let dimensions = rendered.iter().map(|path| -> Result<_, image::ImageError> {
@@ -947,8 +966,188 @@ pub async fn plugin_photo_craft(
         let document = publish_stack(&stack, &folder, &format!("{name}-Edit"))
             .map_err(|e| PhotoCraftError::destination(&e, &folder, &file)
                 .unwrap_or_else(|| format!("Could not save the PhotoCraft document: {e}").into()))?;
-        open_photo_craft_copy(&app, &id, &source, &editor, &document)
+        open_photo_craft_copy(&app, &id, &source, &editor, &document).map(|path| vec![path])
     }).await.map_err(|e| e.to_string())?
+}
+
+fn external_editor_mode(plugin: &PluginConfig, edit: PhotoCraftEdit) -> bool {
+    use PhotoCraftEdit::{Copy, CopyWithAdjustments, Original};
+    let capable = [
+        (CopyWithAdjustments, "copy-with-adjustments", matches!(plugin.edit_format.as_deref(), Some("8tiff" | "16tiff" | "psd"))),
+        (Copy, "copy", true),
+        (Original, "original", plugin.save_back == Some(true)),
+    ];
+    let offered = |(_, key, can): &(PhotoCraftEdit, &str, bool)| *can && !plugin.hidden_modes.iter().any(|mode| mode == key);
+    let row = capable.iter().find(|(mode, _, _)| *mode == edit).unwrap();
+    offered(row) || (!capable.iter().any(offered) && capable.iter().find(|(_, _, can)| *can) == Some(row))
+}
+
+async fn plugin_external_editor(
+    app: AppHandle, state: State<'_, AppState>, job: u64, imgids: Vec<i64>, edit: Option<PhotoCraftEdit>,
+    plugin: PluginConfig,
+) -> Result<Vec<String>, PhotoCraftError> {
+    let Some(edit) = edit.filter(|edit| plugin.kind == CUSTOM_KIND && plugin.strategy.as_deref() == Some("generic")
+        && !imgids.is_empty() && external_editor_mode(&plugin, *edit))
+    else { return Err("editor-mode-unavailable".into()); };
+    let photos = plugin_photos(&state, imgids).map_err(|_| "editor-handoff-failed")?;
+    folders_answering(&photos).await.map_err(|_| "editor-handoff-failed")?;
+    let psd = plugin.edit_format.as_deref() == Some("psd");
+    let bpp = if plugin.edit_format.as_deref() == Some("8tiff") { 8 } else { 16 };
+    let editor = PathBuf::from(&plugin.app);
+    let staging = tauri::async_runtime::spawn_blocking({
+        let editor = editor.clone();
+        let paths: Vec<_> = photos.iter().map(|(_, photo)| PathBuf::from(&photo.path)).collect();
+        move || -> Result<_, PhotoCraftError> {
+            validate_external_editor(&editor)?;
+            if edit == PhotoCraftEdit::Original { return Ok(None); }
+            for path in &paths {
+                if !path.parent().is_some_and(folder_writable) {
+                    return Err(PhotoCraftError::FolderReadOnly { file: path.file_name().unwrap_or_default().to_string_lossy().into_owned() });
+                }
+            }
+            if edit == PhotoCraftEdit::CopyWithAdjustments {
+                return tempfile::tempdir().map(Some).map_err(|_| "editor-handoff-failed".into());
+            }
+            Ok(None)
+        }
+    }).await.map_err(|_| "editor-handoff-failed")??;
+    let rendered = if let Some(staging) = &staging {
+        render_plugin_tiffs(app.clone(), state, job, &photos, staging.path(), &[], bpp).await
+            .map_err(|_| "editor-handoff-failed")?
+    } else { vec![] };
+    tauri::async_runtime::spawn_blocking(move || {
+        let plugins = app.state::<Plugins>();
+        if plugins.ready(&plugin.id).ok().as_ref() != Some(&plugin) {
+            return Err("editor-settings-changed".into());
+        }
+        validate_external_editor(&editor)?;
+        let paths: Vec<_> = photos.iter().map(|(_, photo)| PathBuf::from(&photo.path)).collect();
+        let mut sent = Vec::new();
+        let mut published = Vec::new();
+        let mut attempted = 0;
+        let mut partial = None;
+        let verify_original = |source: &TiffSource<'_>, photo: &Photo| {
+            if !source.can_edit_original() {
+                return Err("editor-mode-unavailable".into());
+            }
+            source.check_original(photo, || app.state::<AppState>().tagged.known_versions(&photo.path))
+        };
+        let result = (|| -> Result<(), PhotoCraftError> {
+            if let Some(staging) = staging {
+                for (input, source) in rendered.iter().map(Path::new).zip(&paths) {
+                    let folder = source.parent().ok_or("editor-handoff-failed")?;
+                    if !crate::volumes::answering(folder) { return Err("editor-handoff-failed".into()); }
+                    let staged = if psd {
+                        let output = staging.path().join("document.psd");
+                        editor_document::write_psd(input, &output).map_err(|e| {
+                            eprintln!("Could not encode external editor document: {e}");
+                            PhotoCraftError::from("editor-handoff-failed")
+                        })?;
+                        output
+                    } else { input.to_path_buf() };
+                    let name = format!("{}-Edit", source.file_stem().unwrap_or_default().to_string_lossy());
+                    let target = publish_stack(&staged, folder, &name).map_err(|e| {
+                        PhotoCraftError::destination(&e, folder, &source.file_name().unwrap_or_default().to_string_lossy())
+                            .unwrap_or_else(|| "editor-handoff-failed".into())
+                    })?;
+                    published.push(editor_output_stamp(&target));
+                    sent.push(target);
+                }
+            } else {
+                let mut sources = Vec::new();
+                for (path, (_, photo)) in paths.iter().zip(&photos) {
+                    if !crate::volumes::answering(path) { return Err("editor-handoff-failed".into()); }
+                    let source = TiffSource::for_photo(path)?;
+                    if !crate::library_cmds::photo_candidate(&source.real)
+                        && !source.is_supported_raster() && !helicon_raw(&source.real) {
+                        return Err(PhotoCraftError::Missing { file: source.file });
+                    }
+                    if edit == PhotoCraftEdit::Original {
+                        verify_original(&source, photo)?;
+                    }
+                    sources.push(source);
+                }
+                for source in &sources {
+                    if edit == PhotoCraftEdit::Copy {
+                        let target = copy_to_edit(source)?;
+                        published.push(editor_output_stamp(&target));
+                        sent.push(target);
+                    } else {
+                        sent.push(source.real.clone());
+                    }
+                }
+            }
+            if plugins.ready(&plugin.id).ok().as_ref() != Some(&plugin) {
+                return Err("editor-settings-changed".into());
+            }
+            validate_external_editor(&editor)?;
+            let together = plugin.edit_multi.as_deref() == Some("together");
+            let monitored = if edit == PhotoCraftEdit::Original { &paths } else { &sent };
+            let mut refusal = None;
+            let launched = watch_documents(&app, &plugin.id, monitored, None, || {
+                let mut delivered = 0;
+                for files in sent.chunks(if together { sent.len() } else { 1 }) {
+                    if edit == PhotoCraftEdit::Original {
+                        let ready = photos.iter().skip(delivered).take(files.len()).try_for_each(|(_, photo)| {
+                            let source = TiffSource::for_photo(Path::new(&photo.path))?;
+                            verify_original(&source, photo)
+                        });
+                        if let Err(error) = ready {
+                            if delivered == 0 {
+                                refusal = Some(error);
+                                return Err("editor-original-refused".into());
+                            }
+                            partial = Some(delivered);
+                            break;
+                        }
+                    }
+                    attempted += files.len();
+                    if let Err(error) = launch_files(&plugin.app, files) {
+                        if delivered == 0 { return Err(error); }
+                        partial = Some(delivered);
+                        break;
+                    }
+                    delivered += files.len();
+                }
+                Ok(())
+            });
+            if let Some(error) = refusal {
+                return Err(error);
+            }
+            launched.map_err(|_| "editor-handoff-failed".into())
+        })();
+        if result.is_err() || partial.is_some() {
+            for (path, stamp) in sent.iter().zip(published).skip(attempted) {
+                if stamp.is_some_and(|stamp| editor_output_stamp(path) == Some(stamp)) {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        result?;
+        let mut delivered = if edit == PhotoCraftEdit::Original { paths } else { sent };
+        if let Some(count) = partial { delivered.truncate(count); }
+        let sent = delivered.into_iter().map(|path| path.to_string_lossy().into_owned()).collect();
+        if partial.is_some() { Err(PhotoCraftError::Partial { sent }) } else { Ok(sent) }
+    }).await.map_err(|_| "editor-handoff-failed")?
+}
+
+fn editor_output_stamp(path: &Path) -> Option<FileStamp> {
+    if !crate::volumes::answering(path) { return None; }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    meta.is_file().then(|| FileStamp::from(meta))
+}
+
+fn validate_external_editor(editor: &Path) -> Result<(), PhotoCraftError> {
+    if !crate::volumes::answering(editor) { return Err("editor-app-unavailable".into()); }
+    let executable = if cfg!(target_os = "macos") {
+        let name = bundle_executable(editor).ok_or("editor-app-unavailable")?;
+        editor.join("Contents/MacOS").join(name)
+    } else { editor.to_path_buf() };
+    if !crate::volumes::answering(&executable) ||
+        !(if cfg!(unix) { is_unix_executable(&executable) } else { is_selectable_application(&executable) }) {
+        return Err("editor-app-unavailable".into());
+    }
+    Ok(())
 }
 
 fn record_photo_craft_copy(plugins: &Plugins, id: &str, source: &Path, document: &Path) {
@@ -980,11 +1179,19 @@ fn watch_document(
 ) -> Result<(), String> {
     let alias = std::fs::symlink_metadata(path).ok().filter(|m| m.is_symlink())
         .map(|_| (path.to_path_buf(), document.to_path_buf()));
+    watch_documents(app, id, &[path.to_path_buf()], alias, launch)
+}
+
+fn watch_documents(
+    app: &AppHandle, id: &str, paths: &[PathBuf], alias: Option<(PathBuf, PathBuf)>,
+    launch: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let dirs: std::collections::BTreeSet<_> = paths.iter().map(|path| path.parent()).collect();
     let mut hasher = DefaultHasher::new();
-    (path.parent(), &alias).hash(&mut hasher);
+    (&dirs, &alias).hash(&mut hasher);
     let token = hasher.finish() | DOCUMENT_WATCH;
     let watch = Watch {
-        token, plugin: id.to_owned(), sources: vec![path.to_string_lossy().into_owned()],
+        token, plugin: id.to_owned(), sources: paths.iter().map(|path| path.to_string_lossy().into_owned()).collect(),
         exts: vec![], match_: String::new(), subfolders: vec![String::new()],
         output_dir: None, ignore: vec![],
     };
@@ -1098,7 +1305,7 @@ fn helicon_staging(folders: &[PathBuf]) -> Result<Vec<tempfile::TempDir>, String
 }
 
 async fn render_plugin_tiffs(
-    app: AppHandle, state: State<'_, AppState>, job: u64, photos: &[(i64, Photo)], staging: &Path, beside: &[tempfile::TempDir],
+    app: AppHandle, state: State<'_, AppState>, job: u64, photos: &[(i64, Photo)], staging: &Path, beside: &[tempfile::TempDir], bpp: i64,
 ) -> Result<Vec<String>, String> {
     let items = photos.iter().map(|(imgid, photo)| {
         let file = Path::new(&photo.path).file_name().ok_or("A selected photo has no filename")?;
@@ -1115,7 +1322,7 @@ async fn render_plugin_tiffs(
     let rendered = crate::export_cmds::export_images(app, state, job, items, ExportOptions {
         dir: staging.to_string_lossy().into_owned(),
         format: "tiff".into(),
-        bpp: Some(16),
+        bpp: Some(bpp),
         color_space: "prophoto".into(),
         conflict: "unique".into(),
         ..Default::default()
@@ -1247,7 +1454,7 @@ pub async fn plugin_helicon_focus(
         .await.map_err(|e| e.to_string())??;
     let tagged = state.tagged.clone();
     let rendered_inputs = if matches!(mode, HeliconMode::Tiff) {
-        Some(render_plugin_tiffs(app.clone(), state, job, &photos, stages[0].path(), &stages[1..]).await?)
+        Some(render_plugin_tiffs(app.clone(), state, job, &photos, stages[0].path(), &stages[1..], 16).await?)
     } else {
         None
     };
@@ -1479,22 +1686,15 @@ fn build_photocraft_stack(cli: &Path, staging: &Path, photos: &[String], psb: bo
 }
 
 fn publish_stack(stack: &Path, folder: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let local = if stack.parent().and_then(Path::parent) == Some(folder) {
+        None
+    } else {
+        let local = tempfile::NamedTempFile::new_in(folder)?.into_temp_path();
+        std::fs::copy(stack, &local)?;
+        Some(local)
+    };
     photo_craft::publish_named(stack, folder, name, |staged, target| {
-        std::fs::File::create_new(target)?;
-        let moved = std::fs::rename(staged, target).or_else(|error| {
-            if error.kind() != std::io::ErrorKind::CrossesDevices {
-                return Err(error);
-            }
-            let local = tempfile::NamedTempFile::new_in(folder)?.into_temp_path();
-            std::fs::copy(staged, &local)?;
-            std::fs::rename(&local, target)
-        });
-        if let Err(e) = moved {
-            let _ = std::fs::remove_file(target);
-            // A failed rename after claiming the path is not a naming collision.
-            return Err(std::io::Error::other(e));
-        }
-        Ok(())
+        crate::move_cmds::rename_no_replace(local.as_deref().unwrap_or(staged), target)
     })
 }
 

@@ -30,6 +30,7 @@ pub enum PhotoCraftError {
     FolderReadOnly { file: String },
     Shared { file: String },
     PsbRequired { estimate: Option<f64> },
+    Partial { sent: Vec<String> },
     Space { file: String, volume: String },
     Copy { file: String, reason: String },
     Message { message: String },
@@ -66,6 +67,7 @@ pub struct PhotoCraftPreflight {
     folder_writable: bool,
     volume_read_only: bool,
     other_versions: Option<usize>,
+    can_edit_original: bool,
 }
 
 pub(super) struct TiffSource<'a> {
@@ -91,15 +93,18 @@ impl<'a> TiffSource<'a> {
         Ok(source)
     }
 
-    fn for_photo(path: &'a Path) -> Result<Self, PhotoCraftError> {
+    pub(super) fn for_photo(path: &'a Path) -> Result<Self, PhotoCraftError> {
         let file = path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
         let missing = || PhotoCraftError::Missing { file: file.clone() };
+        if !crate::volumes::answering(path) {
+            return Err(missing());
+        }
         let real = fs::canonicalize(path).map_err(|_| missing())?;
-        if !real.is_file() {
+        if !crate::volumes::answering(&real) || !real.is_file() {
             return Err(missing());
         }
         let folder = path.parent().ok_or_else(missing)?;
@@ -120,6 +125,15 @@ impl<'a> TiffSource<'a> {
             edit_stem,
             extension,
         })
+    }
+
+    pub(super) fn is_supported_raster(&self) -> bool {
+        crate::library_cmds::raster_candidate(&self.real) || self.real.extension().and_then(|ext| ext.to_str())
+            .is_some_and(|ext| super::PHOTO_EXTENSIONS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+    }
+
+    pub(super) fn can_edit_original(&self) -> bool {
+        self.is_supported_raster() && same_editor_path(self.path, &self.real) && single_link(&self.real)
     }
 
     pub(super) fn check_original(
@@ -153,6 +167,35 @@ impl<'a> TiffSource<'a> {
             reason: error.to_string(),
         }
     }
+}
+
+#[cfg(not(windows))]
+fn same_editor_path(selected: &Path, resolved: &Path) -> bool {
+    selected == resolved
+}
+
+#[cfg(windows)]
+fn same_editor_path(selected: &Path, resolved: &Path) -> bool {
+    fn without_verbatim_prefix(path: &Path) -> std::borrow::Cow<'_, Path> {
+        let Some(text) = path.to_str() else { return path.into(); };
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}")).into();
+        }
+        Path::new(text.strip_prefix(r"\\?\").unwrap_or(text)).into()
+    }
+    without_verbatim_prefix(selected) == without_verbatim_prefix(resolved)
+}
+
+#[cfg(unix)]
+fn single_link(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).is_ok_and(|meta| meta.nlink() == 1)
+}
+
+#[cfg(windows)]
+fn single_link(path: &Path) -> bool {
+    open_regular(path, false).and_then(|file| windows_file_information(&file))
+        .is_ok_and(|info| info.nNumberOfLinks == 1)
 }
 
 fn open_regular(path: &Path, write: bool) -> io::Result<File> {
@@ -370,6 +413,7 @@ pub(super) fn preflight(
         .next()
         .expect("copy name");
     Ok(PhotoCraftPreflight {
+        can_edit_original: source.can_edit_original(),
         adjusted_name,
         psb_name,
         copy_name,
@@ -433,13 +477,16 @@ impl FileStamp {
             #[cfg(unix)]
             change: (meta.ctime(), meta.ctime_nsec()),
             #[cfg(windows)]
-            identity: windows_identity(file)?,
+            identity: {
+                let info = windows_file_information(file)?;
+                (info.dwVolumeSerialNumber, (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))
+            },
         })
     }
 }
 
 #[cfg(windows)]
-fn windows_identity(file: &File) -> io::Result<(u32, u64)> {
+fn windows_file_information(file: &File) -> io::Result<windows::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{
@@ -450,10 +497,7 @@ fn windows_identity(file: &File) -> io::Result<(u32, u64)> {
     // The borrowed File keeps its handle valid for the call.
     unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
         .map_err(io::Error::other)?;
-    Ok((
-        info.dwVolumeSerialNumber,
-        (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
-    ))
+    Ok(info)
 }
 
 fn recent_write(now: SystemTime, modified: SystemTime) -> bool {
@@ -603,6 +647,30 @@ mod tests {
     // PhotoCraft loadFilesIntoStack on synthetic 3x2 blue and red PNGs,
     // saved with --tiff-layers. The first IFD contains Photoshop layer data.
     const LAYERED: &[u8] = include_bytes!("../../tests/fixtures/layered.tif");
+
+    #[cfg(unix)]
+    #[test]
+    fn external_original_refuses_raw_and_aliased_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = fs::canonicalize(temp.path()).unwrap();
+        let photo = folder.join("photo.TIFF");
+        let raw = folder.join("photo.GPR");
+        fs::write(&photo, LAYERED).unwrap();
+        fs::write(&raw, b"RAW fixture").unwrap();
+        assert!(TiffSource::for_photo(&photo).unwrap().can_edit_original());
+        let jpeg = folder.join("photo.JFIF");
+        fs::write(&jpeg, b"JFIF fixture").unwrap();
+        assert!(TiffSource::for_photo(&jpeg).unwrap().can_edit_original());
+        assert!(!TiffSource::for_photo(&raw).unwrap().can_edit_original());
+
+        let alias = folder.join("alias.TIFF");
+        std::os::unix::fs::symlink(&photo, &alias).unwrap();
+        assert!(!TiffSource::for_photo(&alias).unwrap().can_edit_original());
+        fs::remove_file(&alias).unwrap();
+        fs::hard_link(&photo, &alias).unwrap();
+        assert!(!TiffSource::for_photo(&alias).unwrap().can_edit_original());
+        assert!(!TiffSource::for_photo(&photo).unwrap().can_edit_original());
+    }
 
     fn layered_source(folder: &Path) -> PathBuf {
         let source = folder.join("X.TIFF");

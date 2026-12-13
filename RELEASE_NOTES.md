@@ -9,10 +9,10 @@ Improvements
 
 - **Add Program:** Add PhotoCraft, Helicon Focus, Macro Studio, or DxO PureRAW
   in Preferences › Plugins. Immage applies the recognized preset and adds
-  the program to Edit In immediately. Use a custom app as a RAW Preprocessor
-  or Focus Stacker. Switch strategy to start with fresh settings, and
-  preview the chooser on the program card. Add Program also discovers
-  custom apps on Windows and Linux.
+  the program to Edit In immediately. Use a custom app as a RAW Preprocessor,
+  Focus Stacker, or Generic editor. Switch strategy to start with fresh
+  settings and preview the chooser on the program card. Add Program also
+  discovers custom apps on Windows and Linux.
 - **Edit In presets:** Hide chooser options for PhotoCraft, Helicon Focus,
   Macro Studio, and DxO PureRAW. A hidden option is removed from Default
   action. Use Reset to preset to restore the original settings.

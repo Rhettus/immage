@@ -174,7 +174,7 @@ import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } 
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
-import { offeredPureRawModes, photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
+import { editorModes, offeredModes, offeredPureRawModes, photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
@@ -5270,6 +5270,7 @@ export default function App() {
     if (!kind) return editIn(action, targets);
     if (photoCraftBusy || photoCraftChoice || photoCraftPreflighting.current) return;
     const [target] = targets;
+    const custom = action.cfg.kind === "custom" ? action.cfg : undefined;
     let choice: PhotoCraftEdit;
     let context: PhotoCraftChoiceContext;
     const preparing = t("dialogs.common.preparing");
@@ -5288,7 +5289,7 @@ export default function App() {
       const volumes = folders.map(folder => mounts[unique.indexOf(folder)]?.name || undefined);
       const selection: ChoicePhoto = kind === "MULTI" ? { kind, photos } : { kind, photo: photos[0] };
       context = { selection, focusId: focusId ?? target.imgid, volumes, psbEstimate };
-      const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, { ...context, hiddenModes: action.cfg.hiddenModes });
+      const plan = planPhotoCraftEdit(selection, action.cfg.name, action.cfg.defaultAction, optionHeld, { ...context, hiddenModes: action.cfg.hiddenModes, custom });
       setStatus(current => current === preparing ? "" : current);
       if ("spec" in plan) {
         setPhotoCraftChoice({ action, spec: plan.spec, targets, ...context });
@@ -5296,7 +5297,7 @@ export default function App() {
       }
       choice = plan.launch;
     } catch (error) {
-      setStatus(t("app.status.pluginFailedName", { name: action.cfg.name, message: photoCraftErrorText(error) }));
+      setStatus(t("app.status.pluginFailedName", { name: action.cfg.name, message: photoCraftErrorText(error, custom?.name) }));
       return;
     } finally {
       photoCraftPreflighting.current = false;
@@ -5509,40 +5510,59 @@ export default function App() {
       }
     };
     try {
-      if (kind.handoff === "photocraft") {
+      if (pluginHandoff(cfg) === "photocraft") {
         if (photoCraftBusy || photoCraftPreflighting.current) return;
         const file = targets[0]?.filename ?? "";
         setPhotoCraftBusy({ choice, file });
         try {
-          const run = async (job: number): Promise<string | { refusal: PhotoCraftRefusal } | { psbEstimate: number | null } | { message: string }> => {
+          const custom = cfg.kind === "custom" ? cfg : undefined;
+          const run = async (job: number): Promise<string[] | { refusal: PhotoCraftRefusal; file?: string } | { psbEstimate: number | null } | { message: string; sent?: string[] }> => {
             try {
+              if (custom) await pendingPluginWrite();
               if (choice !== "copy" && choice !== "original") await settleSelectedEdit();
-              return await commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid), choice, allowPsb);
+              return await commands.pluginPhotoCraft(cfg.id, job, targets.map((photo) => photo.imgid), choice, allowPsb, custom ?? null);
             } catch (error) {
               if (context && error && typeof error === "object" && "kind" in error) {
-                if (error.kind === "shared" || error.kind === "folder-read-only") return { refusal: error.kind };
+                if (error.kind === "shared" || error.kind === "folder-read-only" || custom && (error.kind === "read-only" || error.kind === "missing")) {
+                  return { refusal: error.kind, file: "file" in error && typeof error.file === "string" ? error.file : undefined };
+                }
+                if (custom && choice === "original" && error.kind === "message"
+                  && "message" in error && error.message === "editor-mode-unavailable") {
+                  return { refusal: "original-path" };
+                }
+                if (custom && error.kind === "partial" && "sent" in error && Array.isArray(error.sent)) {
+                  return { message: photoCraftErrorText(error, custom.name), sent: error.sent };
+                }
                 if (error.kind === "psb-required" && "estimate" in error && (error.estimate === null || typeof error.estimate === "number")) {
                   return { psbEstimate: error.estimate };
                 }
               }
-              const message = photoCraftErrorText(error);
-              if (photoCraftChoice) return { message };
+              const message = photoCraftErrorText(error, custom?.name);
+              if (photoCraftChoice || custom && context) return { message };
               throw message;
             }
           };
           const summarize = (result: Awaited<ReturnType<typeof run>>) =>
-            typeof result === "string" ? summarizePhotoCraft(result, cfg.name, choice, generatedAction)
+            Array.isArray(result) ? summarizePhotoCraft(result[0], cfg.name, choice, generatedAction, result)
               : "message" in result ? { text: result.message, ok: false } : null;
           const result = choice === "copy" || choice === "original"
             ? await runInBackground(t(choice === "copy" ? "app.status.pluginCopying" : "app.status.pluginOpening",
               { name: cfg.name, file }), () => run(nextJobId()), summarize, cfg.name)
             : await runRenderedEditIn(t("app.status.pluginRendering", { name: cfg.name }), targets.length,
-              t("app.status.pluginPreparingLayers", { name: cfg.name }), run, summarize, cfg.name);
-          if (result && typeof result !== "string") {
-            if ("message" in result && photoCraftChoice) {
-              const { spec } = photoCraftChoice;
-              setPhotoCraftChoice({ ...photoCraftChoice, spec: {
-                ...spec, banners: [{ kind: "refusal", text: result.message }, ...spec.banners.filter(banner => banner.kind !== "refusal")],
+              t(custom ? "app.status.pluginRendering" : "app.status.pluginPreparingLayers",
+                { name: cfg.name }), run, summarize, cfg.name);
+          if (result && !Array.isArray(result)) {
+            if ("message" in result && result.sent) {
+              if (photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
+              if (choice !== "original") await refreshPluginFiles(result.sent.filter(path => !/\.psd$/i.test(path)));
+              return;
+            }
+            if ("message" in result && context) {
+              const plan = photoCraftChoice ?? planPhotoCraftEdit(context.selection, cfg.name, "ask", true, {
+                ...context, custom, hiddenModes: cfg.hiddenModes,
+              });
+              if ("spec" in plan) setPhotoCraftChoice({ ...context, action, targets, spec: {
+                ...plan.spec, banners: [{ kind: "refusal", text: result.message }, ...plan.spec.banners.filter(banner => banner.kind !== "refusal")],
               } });
               return;
             }
@@ -5550,22 +5570,26 @@ export default function App() {
               let { selection, psbEstimate } = context;
               const refusal = "refusal" in result ? result.refusal : undefined;
               if ("psbEstimate" in result) psbEstimate = result.psbEstimate ?? "tiff-rejected";
-              if (refusal && selection.kind === "TIFF") {
-                const previous = selection.photo;
-                const [photo] = await photoCraftPreflight(targets).then(([photos]) => photos)
-                  .catch(() => [{ ...previous, otherVersions: null }]);
-                selection = { kind: "TIFF", photo };
+              if (refusal && (custom || selection.kind === "TIFF")) {
+                const previous = selection.kind === "MULTI" ? selection.photos : [selection.photo];
+                const [photos] = await photoCraftPreflight(targets)
+                  .catch(() => [previous.map(photo => ({ ...photo, otherVersions: null }))] as const);
+                selection = selection.kind === "MULTI" ? { kind: "MULTI", photos } : { kind: selection.kind, photo: photos[0] };
               }
               const saved = photoCraftChoice ? undefined : cfg.defaultAction;
               const next = { ...context, selection, psbEstimate };
-              const plan = planPhotoCraftEdit(selection, cfg.name, saved, false, { ...next, refusal, hiddenModes: cfg.hiddenModes });
+              const plan = planPhotoCraftEdit(selection, cfg.name, saved, false, {
+                ...next, refusal, refusalFile: "file" in result ? result.file : undefined, custom, hiddenModes: cfg.hiddenModes,
+              });
               if ("spec" in plan) setPhotoCraftChoice({ ...next, action, targets, spec: plan.spec });
               return;
             }
           }
-          const path = typeof result === "string" ? result : null;
-          if (path && photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
-          if (choice !== "original" && path && /\.tiff?$/i.test(path)) await refreshPluginFiles([path]);
+          if (result && Array.isArray(result)) {
+            if (photoCraftChoice) closePhotoCraftChoice(photoCraftChoice.focusId);
+            const files = choice === "original" ? [] : result.filter(path => !/\.ps[db]$/i.test(path));
+            if (files.length) await refreshPluginFiles(files);
+          }
         } finally {
           setPhotoCraftBusy(null);
         }
@@ -10589,7 +10613,7 @@ export default function App() {
                     const kind = kindOf(cfg.kind);
                     const action = { cfg };
                     const handoff = pluginHandoff(cfg);
-                    const busy = kind?.handoff === "photocraft" ? photoCraftBusy : null;
+                    const busy = handoff === "photocraft" ? photoCraftBusy : null;
                     const busyReason = busy?.choice === "copy" ? t("app.status.pluginBusyCopying", { name: cfg.name, file: busy.file })
                       : busy?.choice === "original" ? t("app.status.pluginOpening", { name: cfg.name, file: busy.file })
                       : busy || (heliconBusy && (handoff === "helicon" || handoff === "macrostudio")) ? t("app.status.pluginBusy", { name: cfg.name }) : null;
@@ -10597,6 +10621,9 @@ export default function App() {
                     const customRaw = pureRaw && cfg.kind === "custom";
                     const customDefault = customRaw && offeredPureRawModes(cfg.rawCopy === true)
                       .find(mode => mode.value === cfg.defaultAction && !cfg.hiddenModes?.includes(mode.value));
+                    const editor = cfg.kind === "custom" && handoff === "photocraft";
+                    const editorDefault = editor && offeredModes(editorModes(cfg), cfg.hiddenModes, mode => mode.value)
+                      .find(mode => mode.value === cfg.defaultAction);
                     const stacker = cfg.kind === "custom" && handoff === "helicon";
                     const stackDefault = stacker && cfg.defaultAction && cfg.defaultAction !== "ask" ? cfg.defaultAction : undefined;
                     const n = pureRaw ? pureRawSources(sources).length : sources.length;
@@ -10604,11 +10631,12 @@ export default function App() {
                       ?? unfit(action, sources);
                     return {
                       action,
-                      label: (pureRaw && !customDefault) || (stacker && !stackDefault) ? t("plugins.pureraw.menu", { name: cfg.name }) : kind?.handoff === "helicon" ? t("plugins.helicon.menu")
+                      label: (pureRaw && !customDefault) || (stacker && !stackDefault) || (editor && !editorDefault) ? t("plugins.pureraw.menu", { name: cfg.name }) : kind?.handoff === "helicon" ? t("plugins.helicon.menu")
                         : kind?.handoff === "macrostudio" && cfg.name === kind.label ? t("plugins.macro.menu") : cfg.name,
                       why,
                       hint: why === t("plugins.macro.minimum") || why === t("plugins.pureraw.rawOnly") ? why
                         : stacker && !why ? t(stackDefault ? `plugins.helicon.mode.${stackDefault}` : "plugins.custom.askHint")
+                        : editor && !why ? t(editorDefault ? editorDefault.label : "plugins.custom.askHint")
                         : customRaw && !why ? t(customDefault ? customDefault.label : "plugins.custom.askHint")
                         : pureRaw && !why ? t("dialogs.editIn.photoCount", { n, count: formatNumber(n) }) : undefined,
                     };

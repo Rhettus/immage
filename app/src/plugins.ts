@@ -40,7 +40,7 @@ export type PluginKind = {
 const kinds: PluginKind[] = [
   {
     id: "custom",
-    label: "RAW Preprocessor",
+    label: "Custom program",
     accepts: "raw",
     minPhotos: 1,
     sendDefault: "original",
@@ -109,23 +109,29 @@ export const kindOf = (id: string) => KINDS.find((k) => k.id === id);
 
 // the generated type marks every field optional, as plugins.rs reads a
 // missing one as empty. Macro Studio uses defaultAction instead of send.
-export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction" | "autoDng" | "tiffWhere" | "rawCopy" | "hiddenModes">> &
-  Pick<StoredPlugin, "autoDng" | "tiffWhere" | "rawCopy" | "hiddenModes"> & {
+export type PluginConfig = Required<Omit<StoredPlugin, "send" | "look" | "strategy" | "defaultAction" | "autoDng" | "tiffWhere" | "rawCopy" | "hiddenModes" | "editFormat" | "editMulti" | "saveBack">> &
+  Pick<StoredPlugin, "autoDng" | "tiffWhere" | "rawCopy" | "hiddenModes" | "editFormat" | "editMulti" | "saveBack"> & {
   send?: "original" | "tiff";
   strategy?: StoredPlugin["strategy"];
   defaultAction?: StoredPlugin["defaultAction"];
   look?: "" | "natural" | "enhanced";  // Macro Studio's Look; "" for its own default
 };
-export const customStrategies = ["raw", "stacker"] as const;
+export const customStrategies = ["raw", "stacker", "generic"] as const;
 export type CustomStrategy = typeof customStrategies[number];
-export const customStrategy = (cfg: PluginConfig): CustomStrategy => cfg.strategy === "stacker" ? "stacker" : "raw";
-export const pluginHandoff = (cfg: PluginConfig | undefined) =>
-  cfg?.kind === "custom" && customStrategy(cfg) === "stacker" ? "helicon" : cfg && kindOf(cfg.kind)?.handoff;
+export const customStrategy = (cfg: PluginConfig): CustomStrategy =>
+  customStrategies.find(strategy => strategy === cfg.strategy) ?? "raw";
+
+export const pluginHandoff = (cfg: PluginConfig | undefined) => {
+  if (cfg?.kind !== "custom") return cfg && kindOf(cfg.kind)?.handoff;
+  const strategy = customStrategy(cfg);
+  return strategy === "stacker" ? "helicon" : strategy === "raw" ? "pureraw" : "photocraft";
+};
 
 export const resetCustomStrategy = (cfg: PluginConfig, strategy: CustomStrategy): PluginConfig => ({
   id: cfg.id, kind: cfg.kind, name: cfg.name, app: cfg.app, outputDir: "", onReturn: {},
   strategy, defaultAction: "ask",
-  ...(strategy === "raw" ? { rawCopy: false } : { autoDng: false, tiffWhere: "beside" }),
+  ...(strategy === "raw" ? { rawCopy: false } : strategy === "stacker" ? { autoDng: false, tiffWhere: "beside" }
+    : { editFormat: "original", editMulti: "each", saveBack: false }),
 });
 
 const whole = (list: StoredPlugin[]) => (list as PluginConfig[]).filter(p => kindOf(p.kind));
@@ -184,6 +190,12 @@ export function candidateName({ kind, path }: PluginCandidate) {
   return ["heliconfocus", "macrostudio", "photocraft"].includes(name.toLowerCase()) ? kind.label : name;
 }
 
+export function suggestCustomStrategy(path: string): CustomStrategy | undefined {
+  if (isZereneStacker(path)) return "stacker";
+  const name = appName(path);
+  if (/^capture one(?:[ ._-]|$)/i.test(name)) return "generic";
+}
+
 const candidate = ({ kind, path }: PluginApp): PluginCandidate => ({ path, kind: kind ? kindOf(kind) : undefined });
 
 export async function discoverPluginApps(): Promise<PluginCandidate[]> {
@@ -203,11 +215,11 @@ export function unfit({ cfg }: EditInAction, targets: ImageEntry[]): string | nu
   if (!cfg.app) return "choose its application in Preferences";
   const local = targets.filter((t) => !t.remote || t.remote.localPath);
   if (local.length < targets.length) return "only photos on this computer";
-  if (cfg.kind === "custom" && customStrategy(cfg) === "stacker") {
-    return targets.length < 2 ? t("plugins.macro.minimum") : null;
+  if (!targets.length) return "no photo";
+  if (cfg.kind === "custom" && customStrategy(cfg) !== "raw") {
+    return customStrategy(cfg) === "stacker" && targets.length < 2 ? t("plugins.macro.minimum") : null;
   }
   if (kind.accepts === "raw" && targets.some((t) => fileKind(t.filename) !== "RAW")) return t("plugins.pureraw.rawOnly");
-  if (!targets.length) return "no photo";
   if (kind.handoff !== "helicon" && targets.length < kind.minPhotos) {
     return kind.handoff === "macrostudio" ? t("plugins.macro.minimum") : `select at least ${kind.minPhotos} photos`;
   }

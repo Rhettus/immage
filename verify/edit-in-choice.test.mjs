@@ -43,6 +43,52 @@ test("chooser spec uses the same anatomy for RAW and TIFF", () => {
   assert.equal(tiffSpec.defaultMode, "copy-with-adjustments");
 });
 
+test("Generic editor honors copy format, save-back, and hidden modes", () => {
+  const generic = (selection, custom, saved = "ask", option = false, hiddenModes = []) =>
+    planPhotoCraftEdit(selection, "Capture One", saved, option, { custom, hiddenModes });
+  const ask = generic(raw, { editFormat: "original" }).spec;
+  assert.equal(ask.title, "Edit in Capture One");
+  assert.deepEqual(ask.modes.map(mode => mode.value), ["copy"]);
+  assert.equal(ask.defaultMode, "copy");
+
+  const prefs = { editFormat: "psd", saveBack: true };
+  const { spec } = generic(raw, prefs, "original");
+  assert.match(spec.banners[0].title, /Edit Original/);
+  assert.match(spec.modes[0].description, /Sample-Edit.psd/);
+  assert.match(spec.modes[2].reason, /RAW/);
+  assert.deepEqual(generic(tiff, prefs, "original"), { launch: "original" });
+  assert.deepEqual(planPhotoCraftEdit(tiff, "Capture One", "copy-with-adjustments", false, {
+    custom: prefs, psbEstimate: 3,
+  }), { launch: "copy-with-adjustments" });
+  assert.equal(generic(tiff, prefs, "original", true).spec.defaultMode, "original");
+  const unsafe = { ...tiff, photo: { ...tiff.photo, canEditOriginal: false } };
+  assert.match(generic(unsafe, prefs, "original").spec.modes[2].reason, /original path/);
+  assert.deepEqual(generic(tiff, prefs, "ask", false, ["copy-with-adjustments", "original"])
+    .spec.modes.map(mode => mode.value), ["copy"]);
+});
+
+test("Generic rechecks Edit Original after a file-level read-only refusal", () => {
+  const { spec } = planPhotoCraftEdit(tiff, "Capture One", "original", false, {
+    custom: { saveBack: true }, refusal: "read-only", refusalFile: "Sample.TIFF",
+  });
+  assert.equal(spec.defaultMode, "copy");
+  assert.match(spec.modes.find(mode => mode.value === "original").reason, /read-only/);
+  assert.match(spec.banners[0].text, /Sample.TIFF/);
+});
+
+test("Generic disables Edit Original when the original path changes after preflight", () => {
+  const { spec } = planPhotoCraftEdit(tiff, "Capture One", "original", false, {
+    custom: { saveBack: true }, refusal: "original-path",
+  });
+  assert.equal(spec.defaultMode, "copy");
+  assert.match(spec.modes.find(mode => mode.value === "original").reason, /original path/);
+  const missing = planPhotoCraftEdit(tiff, "Capture One", "original", false, {
+    custom: { saveBack: true }, refusal: "missing",
+  }).spec;
+  assert.equal(missing.defaultMode, null);
+  assert.ok(missing.modes.every(mode => mode.reason));
+});
+
 test("an applicable default launches, while Option opens the chooser with that mode selected", () => {
   assert.deepEqual(plan(raw, "copy-with-adjustments"), { launch: "copy-with-adjustments" });
   for (const mode of ["copy-with-adjustments", "copy", "original"]) {

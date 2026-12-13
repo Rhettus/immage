@@ -10,6 +10,19 @@ export const photoCraftModes = [
   { value: "original", label: "dialogs.editIn.original", description: "dialogs.editIn.original.desc" },
 ] as const;
 
+export const editorFormats = ["original", "16tiff", "8tiff", "psd"] as const;
+type EditorOptions = Pick<PluginConfig, "editFormat" | "saveBack">;
+
+export function editorFormat(prefs: EditorOptions) {
+  return editorFormats.find(format => format === prefs.editFormat) ?? "original";
+}
+
+export function editorModes(prefs: EditorOptions) {
+  return photoCraftModes.filter(({ value }) =>
+    (value !== "copy-with-adjustments" || editorFormat(prefs) !== "original")
+    && (value !== "original" || prefs.saveBack === true));
+}
+
 export function offeredModes<Mode>(modes: readonly Mode[], hidden: PluginConfig["hiddenModes"],
   value: (mode: Mode) => string,
 ): Mode[] {
@@ -53,10 +66,12 @@ export function photoCraftChoiceKind(
 export type ChoicePhoto = { kind: "RAW" | "TIFF" | "RASTER"; photo: PhotoCraftPreflight }
   | { kind: "MULTI"; photos: PhotoCraftPreflight[] };
 
-export type PhotoCraftRefusal = "shared" | "folder-read-only";
+export type PhotoCraftRefusal = "shared" | "folder-read-only" | "read-only" | "original-path" | "missing";
 
 export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defaultAction: string | null | undefined,
-  optionHeld: boolean, { volumes = [], refusal, psbEstimate, hiddenModes }: {
+  optionHeld: boolean, { volumes = [], refusal, refusalFile, psbEstimate, hiddenModes, custom }: {
+    refusalFile?: string;
+    custom?: EditorOptions;
     hiddenModes?: PluginConfig["hiddenModes"]; volumes?: (string | undefined)[]; refusal?: PhotoCraftRefusal; psbEstimate?: number | "tiff-rejected" | null;
   } = {},
 ): { launch: PhotoCraftEdit } | { spec: ChooserSpec } {
@@ -76,7 +91,7 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
   const [volume] = volumes;
   const destination = volume || t("dialogs.editIn.volume");
   if (multi) {
-    chips.push(...photos.map(photo => ({ label: photo.file })));
+    if (!custom) chips.push(...photos.map(photo => ({ label: photo.file })));
     for (const name of new Set(volumes)) {
       if (!name) continue;
       const matching = photos.filter((_, i) => volumes[i] === name);
@@ -109,7 +124,36 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
     if (folderReadOnly && !multi) banners.push({ text: t("dialogs.editIn.folderDenied") });
   }
   let modes: ChooserMode<PhotoCraftEdit>[];
-  if (selection.kind === "TIFF") {
+  if (custom) {
+    const format = editorFormat(custom);
+    const folder = photos.some(photo => !photo.folderWritable);
+    const readOnly = photos.find(photo => !photo.writable || photo.volumeReadOnly);
+    const shared = photos.find(photo => photo.otherVersions !== 0);
+    const raw = photos.some(photo => photoKind(photo.file) === "RAW");
+    const newname = format === "psd" ? first.adjustedName.replace(/\.tif$/i, ".psd") : first.adjustedName;
+    const args = { editor, file, newname, count: total, format: t(`plugins.editor.format.${format}`) };
+    const prefix = "dialogs.editIn.editor";
+    const missing = refusal === "missing" ? t("dialogs.editIn.missing", { file: refusalFile ?? file }) : undefined;
+    const folderReason = refusal === "folder-read-only" || folder
+      ? t("dialogs.editIn.folderDenied.reason") : undefined;
+    const sharedReason = shared?.otherVersions ? t("dialogs.editIn.virtualCopy", {
+      n: shared.otherVersions, count: formatNumber(shared.otherVersions),
+    }) : shared || refusal === "shared" ? t("dialogs.editIn.sharedUnknown") : undefined;
+    if (!multi && shared) chips.push({ label: t("dialogs.editIn.sharedChip", { count: formatNumber(1) }), warning: true });
+    if (!multi && readOnly && !folderReadOnly) {
+      chips.push({ label: t("dialogs.editIn.readOnlyChip", { count: formatNumber(1) }), warning: true });
+      banners.push({ text: t("dialogs.editIn.readOnly", { file }), kind: "info" });
+    }
+    modes = editorModes(custom).map(({ value, label }) => ({
+      value, label: t(label),
+      description: value === "copy-with-adjustments" ? t(multi ? `${prefix}.adjustedMany` : format === "16tiff" ? "dialogs.editIn.adjusted.desc" : `${prefix}.adjusted`, args)
+        : value === "copy" ? t(multi ? `${prefix}.copyMany` : "dialogs.editIn.copy.desc", { newname: first.copyName })
+        : t(multi ? `${prefix}.originalMany` : `${prefix}.original`, args),
+      reason: missing ?? (value !== "original" ? folderReason : raw ? t(`${prefix}.rawOriginal`) : sharedReason
+        ?? (readOnly || refusal === "read-only" ? t("dialogs.editIn.readOnly.reason")
+          : refusal === "original-path" || photos.some(photo => photo.canEditOriginal === false) ? t(`${prefix}.originalPath`) : undefined)),
+    }));
+  } else if (selection.kind === "TIFF") {
     const { adjustedName, copyName, writable, otherVersions } = first;
     const shared = otherVersions !== 0 || refusal === "shared";
     let originalReason: string | undefined;
@@ -146,10 +190,10 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
         reason: t("dialogs.editIn.multiReason") },
     );
   }
-  const offered = offeredModes(photoCraftModes, hiddenModes, mode => mode.value);
+  const offered = offeredModes(custom ? editorModes(custom) : photoCraftModes, hiddenModes, mode => mode.value);
   const rendered = modes[0];
   modes = modes.filter(mode => offered.some(({ value }) => value === mode.value));
-  const psb = modes.includes(rendered) && psbEstimate != null && !rendered.reason;
+  const psb = !custom && modes.includes(rendered) && psbEstimate != null && !rendered.reason;
   if (psb) {
     const layered = selection.kind === "RAW" || multi;
     const rename = { count: total, file, newname: first.psbName };
@@ -170,15 +214,18 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
   if (refusal) banners.unshift({
     kind: "refusal", title: t("dialogs.editIn.changedSinceOpen"),
     text: t(refusal === "folder-read-only" ? "dialogs.editIn.folderReadOnlyAfterConfirm"
-      : selection.kind === "TIFF" && selection.photo.otherVersions ? "dialogs.editIn.sharingChanged"
-      : "dialogs.editIn.sharedAfterConfirm", { file }),
+      : refusal === "read-only" ? "dialogs.editIn.readOnlyAfterConfirm"
+      : refusal === "original-path" ? "dialogs.editIn.editor.originalPath"
+      : refusal === "missing" ? "dialogs.editIn.missing"
+      : photos.some(photo => photo.file === (refusalFile ?? file) && !!photo.otherVersions) ? "dialogs.editIn.sharingChanged"
+      : "dialogs.editIn.sharedAfterConfirm", { file: refusalFile ?? file }),
   });
-  if (selection.kind === "RASTER" && modes.includes(rendered) && !psb && !rendered.reason && !optionHeld) return { launch: rendered.value };
-  const copyOnly = selection.kind === "RASTER" && defaultAction !== "copy-with-adjustments";
+  if (!custom && selection.kind === "RASTER" && modes.includes(rendered) && !psb && !rendered.reason && !optionHeld) return { launch: rendered.value };
+  const copyOnly = !custom && selection.kind === "RASTER" && defaultAction !== "copy-with-adjustments";
   const saved = refusal || copyOnly ? undefined : offered.find(({ value }) => value === defaultAction);
   const available = modes.find(({ value }) => value === saved?.value);
   const runnable = available && !available.reason ? available : undefined;
-  if (runnable && !multi && !optionHeld && !runnable.tag) return { launch: runnable.value };
+  if (runnable && (custom || !multi) && !optionHeld && !runnable.tag) return { launch: runnable.value };
   if (runnable?.tag && !optionHeld) {
     banners.unshift({
       title: t("dialogs.editIn.psbDefaultTitle", { mode: runnable.label }),
@@ -188,7 +235,8 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
     banners.unshift({ text: t("dialogs.editIn.defaultOption", { mode: runnable.label }), kind: "info" });
   } else if (saved && !runnable) {
     const reason = available?.reason ?? t("dialogs.editIn.tiffOnly");
-    const shared = saved.value === "original" && selection.kind === "TIFF" && !!selection.photo.otherVersions;
+    const shared = saved.value === "original" && (custom ? photos.some(photo => !!photo.otherVersions)
+      : selection.kind === "TIFF" && !!selection.photo.otherVersions);
     banners.unshift({
       title: t("dialogs.editIn.defaultUnavailable", { mode: t(saved.label) }),
       text: t(shared ? "dialogs.editIn.defaultShared" : "dialogs.editIn.defaultReason", { reason }),
@@ -203,7 +251,8 @@ export function planPhotoCraftEdit(selection: ChoicePhoto, editor: string, defau
     title: t("dialogs.editIn.title", { editor }),
     verb: t("dialogs.editIn.go"),
     lead: { before, file: multi ? "" : file, after },
-    banners, modes, defaultMode: runnable?.value ?? modes.find(mode => mode.value !== "original" && !mode.reason)?.value ?? null,
+    banners, modes, defaultMode: runnable?.value ?? modes.find(mode => mode.value !== "original" && !mode.reason)?.value
+      ?? (custom && !refusal ? modes.find(mode => !mode.reason)?.value : undefined) ?? null,
     chips,
   } };
 }

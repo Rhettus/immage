@@ -9,9 +9,9 @@ import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
 import { t } from "./i18n";
 import { IS_MAC } from "./keys";
-import { heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy, offeredModes, offeredPureRawModes, planHeliconEdit, planPureRawEdit } from "./editInChoice";
+import { editorFormat, editorFormats, editorModes, heliconModes, heliconStrategy, photoCraftModes, photoCraftStrategy, offeredModes, offeredPureRawModes, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit } from "./editInChoice";
 import { appName, candidateName, choosePluginApp, customStrategies, customStrategy, discoverPluginApps, isZereneStacker, kindOf, newPlugin,
-         pickPluginApp, pluginHandoff, resetCustomStrategy, type CustomStrategy,
+         pickPluginApp, pluginHandoff, resetCustomStrategy, suggestCustomStrategy, type CustomStrategy,
          type PluginCandidate, type PluginConfig, type PluginKind } from "./plugins";
 
 const macroActions = [
@@ -24,6 +24,8 @@ const macroLooks = [
   ["enhanced", "plugins.look.enhanced"],
   ["", "plugins.look.default"],
 ] as const;
+const genericDelivery = [["each", "plugins.editor.each"], ["together", "plugins.editor.together"]] as const;
+
 const tiffDestinations = [
   ["beside", "plugins.helicon.beside"],
   ["temp", "plugins.helicon.temp"],
@@ -48,6 +50,7 @@ type ModeOption = { value: string; label: string };
 
 function capableModes(p: PluginConfig): readonly ModeOption[] {
   if (p.kind === "photocraft") return photoCraftModes;
+  if (p.kind === "custom" && pluginHandoff(p) === "photocraft") return editorModes(p);
   if (p.kind === "custom" && customStrategy(p) === "raw") return offeredPureRawModes(p.rawCopy === true);
   if (p.kind === "custom" && isZereneStacker(p.app)) return [{ value: "tiff", label: "plugins.helicon.mode.tiff" }];
   if (p.kind === "dxo-pureraw") return offeredPureRawModes(p.rawCopy);
@@ -130,8 +133,8 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   const alreadyAdded = ({ kind, path }: PluginCandidate) =>
     plugins.some(p => p.app === path || p.kind === kind?.id);
   const preview = picked?.kind && newPlugin(picked.kind, picked.path);
-  const suggestion = picked && !picked.kind && isZereneStacker(picked.path) ? "stacker" : undefined;
-  const chosenStrategy = picked?.strategy ?? suggestion ?? "raw";
+  const suggestion = picked && !picked.kind ? suggestCustomStrategy(picked.path) : undefined;
+  const chosenStrategy = picked?.strategy ?? suggestion ?? "generic";
   const canAdd = picked && !alreadyAdded(picked);
   const previewProgram = plugins.find(p => p.id === previewCard);
   const previewFrames = ["DSC04812.ARW", "DSC04813.ARW", "DSC04814.ARW"].map(file => ({
@@ -139,7 +142,12 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   }));
   const previewPlan = previewProgram && (customStrategy(previewProgram) === "stacker"
     ? planHeliconEdit(previewFrames, previewProgram, true, undefined, { stacker: { name: previewProgram.name, renderedOnly: isZereneStacker(previewProgram.app) } })
-    : planPureRawEdit(previewFrames.slice(0, 1), previewProgram, true));
+    : customStrategy(previewProgram) === "raw" ? planPureRawEdit(previewFrames.slice(0, 1), previewProgram, true)
+      : planPhotoCraftEdit({ kind: "TIFF", photo: {
+        file: "DSC04812.TIF", adjustedName: "DSC04812-Edit.tif", copyName: "DSC04812-Edit.TIF", psbName: "",
+        writable: true, folderWritable: true, volumeReadOnly: false, otherVersions: 0, canEditOriginal: true,
+      } }, previewProgram.name, previewProgram.defaultAction, true,
+      { custom: previewProgram, hiddenModes: previewProgram.hiddenModes }));
   const candidates = picked && !apps?.some(app => app.path === picked.path) ? [...(apps ?? []), picked] : apps;
   const hasSameName = (app: PluginCandidate) =>
     candidates?.some(other => other.path !== app.path && candidateName(other) === candidateName(app));
@@ -425,6 +433,9 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
         const macro = kind.handoff === "macrostudio";
         const pureRaw = handoff === "pureraw";
         const stacker = helicon || macro;
+        const editor = custom && handoff === "photocraft";
+        const format = editorFormat(p);
+        const multi = p.editMulti === "together" ? "together" : "each";
         const name = p.name.trim() ? p.name : kindLabel;
         const offered = offeredModes(capableModes(p), p.hiddenModes, mode => mode.value);
         const legacyAutoDng = helicon && !custom && p.autoDng === false && p.defaultAction === "auto-dng"
@@ -482,6 +493,30 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
                 <span className="pref-value">{t("plugins.strategy.stacker")}</span>
               </PrefRow>
             )}
+            {editor && <>
+              <PrefRow label={t("plugins.editor.sends")}
+                hint={t(format === "original" ? "plugins.editor.originalHint" : "plugins.editor.renderedHint")}>
+                <select aria-label={t("plugins.editor.sends")} value={format}
+                  onChange={e => updateModes(p, { editFormat: e.target.value })}>
+                  {editorFormats.map(value => <option key={value} value={value}>{t(`plugins.editor.format.${value}`)}</option>)}
+                </select>
+              </PrefRow>
+              <PrefRow label={t("plugins.editor.saveBack")} hint={t(p.saveBack ? "plugins.editor.generic.on" : "plugins.editor.generic.off")}>
+                <PrefSwitch checked={p.saveBack === true} aria-label={t("plugins.editor.saveBack")}
+                  onChange={saveBack => updateModes(p, { saveBack })} />
+              </PrefRow>
+              <PrefRow label={t("plugins.editor.multi")} hint={t(`plugins.editor.${multi}Hint`)}>
+                <PluginSegments label={t("plugins.editor.multi")} options={genericDelivery}
+                  value={multi} onChange={editMulti => update(p.id, { editMulti })} />
+              </PrefRow>
+              <PrefRow label={t("plugins.row.defaultAction")} hint={rawAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
+                : t("plugins.stacker.defaultRun", { name, mode: t(rawAction[1]) })}>
+                <select aria-label={t("plugins.stacker.defaultLabel", { name })}
+                  value={rawAction[0]} onChange={e => update(p.id, { defaultAction: e.target.value })}>
+                  {rawActions.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+                </select>
+              </PrefRow>
+            </>}
             {helicon && <>
               {(!custom || !isZereneStacker(p.app)) && <PrefRow label={t("plugins.helicon.autoDng")} hint={t(custom ? "plugins.custom.autoDngHint" : "plugins.helicon.autoDngHint")}>
                 <PrefSwitch checked={custom ? p.autoDng === true : p.autoDng !== false} aria-label={t("plugins.helicon.autoDng")}
@@ -555,7 +590,7 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
                   value={rawAction[0]} onChange={defaultAction => update(p.id, { defaultAction })} />}
               </PrefRow>
             </>}
-            {(stacker || pureRaw) && (
+            {(stacker || pureRaw || editor) && (
               <PrefRow label={t("plugins.stacker.fallbackLabel")}>
                 <span className="stacker-fallback">{t("plugins.stacker.fallback")}</span>
               </PrefRow>

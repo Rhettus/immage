@@ -1177,17 +1177,25 @@ pub(crate) fn video_row(runtime: &Path, path: &Path) -> Option<Value> {
 // here too: the engine still decides whether this build can decode a photo.
 // Checking the name needs no file reads or extra network round trips.
 pub(crate) fn photo_candidate(path: &Path) -> bool {
-    const EXTENSIONS: &[&str] = &[
+    const RAW: &[&str] = &[
         "3fr", "ari", "arw", "bay", "bmq", "cap", "cine", "cr2", "cr3", "crw", "cs1", "dc2",
-        "dcr", "dng", "erf", "fff", "gpr", "hdr", "ia", "iiq", "jfif", "jpeg", "jpg", "k25",
-        "kc2", "kdc", "mdc", "mef", "mos", "mrw", "nef", "nrw", "orf", "ori", "pbm", "pef",
-        "pfm", "pgm", "png", "pnm", "ppm", "pxn", "qoi", "qtk", "raf", "raw", "rdc", "rw2",
-        "rwl", "sr2", "srf", "srw", "sti", "tif", "tiff", "x3f", "exr", "jxl", "webp", "avif",
-        "heif", "heic", "hif", "hej2", "avci", "j2c", "j2k", "jp2", "jpc", "jpf", "jpx",
-        "bmp", "cin", "dcm", "dpx", "fit", "fits", "fts", "gif", "jng", "miff", "mng", "pam",
+        "dcr", "dng", "erf", "fff", "gpr", "ia", "iiq", "k25", "kc2", "kdc", "mdc", "mef",
+        "mos", "mrw", "nef", "nrw", "orf", "ori", "pef", "pxn", "qtk", "raf", "raw", "rdc",
+        "rw2", "rwl", "sr2", "srf", "srw", "sti", "x3f",
+    ];
+    raster_candidate(path) || path.extension().and_then(|e| e.to_str())
+        .is_some_and(|e| RAW.iter().any(|known| e.eq_ignore_ascii_case(known)))
+}
+
+pub(crate) fn raster_candidate(path: &Path) -> bool {
+    const RASTER: &[&str] = &[
+        "hdr", "jfif", "jpeg", "jpg", "pbm", "pfm", "pgm", "png", "pnm", "ppm", "qoi",
+        "tif", "tiff", "exr", "jxl", "webp", "avif", "heif", "heic", "hif", "hej2", "avci",
+        "j2c", "j2k", "jp2", "jpc", "jpf", "jpx", "bmp", "cin", "dcm", "dpx", "fit", "fits",
+        "fts", "gif", "jng", "miff", "mng", "pam",
     ];
     path.extension().and_then(|e| e.to_str())
-        .is_some_and(|e| EXTENSIONS.iter().any(|known| e.eq_ignore_ascii_case(known)))
+        .is_some_and(|e| RASTER.iter().any(|known| e.eq_ignore_ascii_case(known)))
 }
 
 // the files of `dir` by name, then with `recursive` each subfolder's in
