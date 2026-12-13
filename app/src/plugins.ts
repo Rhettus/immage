@@ -39,6 +39,17 @@ export type PluginKind = {
 
 const kinds: PluginKind[] = [
   {
+    id: "custom",
+    label: "RAW Preprocessor",
+    accepts: "raw",
+    minPhotos: 1,
+    sendDefault: "original",
+    handoff: "pureraw",
+    subfolders: ["DxO", ""],
+    onReturn: [],
+    note: "",
+  },
+  {
     id: "dxo-pureraw",
     label: "DxO PureRAW",
     accepts: "raw",
@@ -134,9 +145,12 @@ export const choosePluginApp = (id: string) =>
   pluginWrites = pluginWrites.then(() => commands.pluginChooseApp(id)).then((l) => l && whole(l)).catch(() => null);
 
 export function newPlugin(kind: PluginKind, app: string): PluginConfig {
+  const custom = kind.id === "custom";
   return {
-    id: `${kind.id}:${Date.now().toString(36)}`, kind: kind.id, name: kind.label, app,
+    id: `${kind.id}:${custom ? crypto.randomUUID() : Date.now().toString(36)}`,
+    kind: kind.id, name: custom ? appName(app) : kind.label, app,
     send: kind.handoff === "macrostudio" ? undefined : kind.sendDefault, outputDir: "",
+    ...(custom && { strategy: "raw", rawCopy: false, defaultAction: "ask" }),
     ...(kind.handoff === "macrostudio" && { defaultAction: "raw", look: "natural" }),
     ...(kind.handoff === "photocraft" && { strategy: photoCraftStrategy }),
     ...(kind.handoff === "helicon" && { strategy: heliconStrategy, defaultAction: "ask" }),
@@ -146,22 +160,20 @@ export function newPlugin(kind: PluginKind, app: string): PluginConfig {
 
 export const appName = (path: string) => path.split(/[\\/]/).pop()?.replace(/\.(app|exe|appimage)$/i, "") ?? path;
 
-export type PluginCandidate = { kind: PluginKind; path: string };
+export type PluginCandidate = { kind?: PluginKind; path: string };
 
 export function candidateName({ kind, path }: PluginCandidate) {
   const name = appName(path);
+  if (!kind) return name;
   const parent = path.split(/[\\/]/).at(-2);
   if (IS_WINDOWS && parent?.toLowerCase().startsWith(kind.label.toLowerCase())) return parent;
   return ["heliconfocus", "macrostudio", "photocraft"].includes(name.toLowerCase()) ? kind.label : name;
 }
 
-const candidate = ({ kind, path }: PluginApp) => ({ path, kind: kind ? kindOf(kind) : undefined });
+const candidate = ({ kind, path }: PluginApp): PluginCandidate => ({ path, kind: kind ? kindOf(kind) : undefined });
 
 export async function discoverPluginApps(): Promise<PluginCandidate[]> {
-  return (await commands.pluginFindApps()).flatMap(app => {
-    const { path, kind } = candidate(app);
-    return kind ? [{ path, kind }] : [];
-  });
+  return (await commands.pluginFindApps()).map(candidate);
 }
 
 export async function pickPluginApp() {

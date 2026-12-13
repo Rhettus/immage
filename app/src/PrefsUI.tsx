@@ -8,9 +8,11 @@ import { t } from "./i18n";
 // Preferences' building blocks: a titled card of settings, and a row with
 // the setting's name and a short explanation on the left, its control on
 // the right
-export function PrefCard({ title, card, badges, children }: { title: string; card?: string; badges?: ReactNode; children: ReactNode }) {
+export function PrefCard({ title, card, badges, current, children }: {
+  title: string; card?: string; badges?: ReactNode; current?: boolean; children: ReactNode;
+}) {
   return (
-    <section className="pref-card" data-pref-card={card}>
+    <section className={current ? "pref-card plugin-card-current" : "pref-card"} data-pref-card={card}>
       {badges ? <div className="plugin-card-head"><h4>{title}</h4>{badges}</div> : <h4>{title}</h4>}
       {children}
     </section>

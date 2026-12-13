@@ -46,6 +46,7 @@ type ModeOption = { value: string; label: string };
 
 function capableModes(p: PluginConfig): readonly ModeOption[] {
   if (p.kind === "photocraft") return photoCraftModes;
+  if (p.kind === "custom") return offeredPureRawModes(p.rawCopy === true);
   if (p.kind === "dxo-pureraw") return offeredPureRawModes(p.rawCopy);
   return heliconModes.filter(value => value !== "auto-dng" || (p.kind === "helicon-focus" && p.autoDng !== false))
     .map(value => ({ value, label: `plugins.helicon.mode.${value}` }));
@@ -112,7 +113,7 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   const [picking, setPicking] = useState(false);
   const busy = picking || addingPlugin;
   const [apps, setApps] = useState<PluginCandidate[] | null>(null);
-  const [picked, setPicked] = useState<PluginCandidate & { fromDisk?: boolean }>();
+  const [picked, setPicked] = useState<PluginCandidate & { fromDisk?: boolean; strategy?: "raw" }>();
   const [addStatus, setAddStatus] = useState("");
   const [target, setTarget] = useState<string>();
   const [notice, setNotice] = useState<{ id: string; text: string }>();
@@ -121,8 +122,11 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
   const focusFirstApp = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const added = useRef<string>(undefined);
-  const used = new Set(plugins.map(p => p.kind));
-  const preview = picked && newPlugin(picked.kind, picked.path);
+  const customKind = kindOf("custom")!;
+  const alreadyAdded = ({ kind, path }: PluginCandidate) =>
+    plugins.some(p => p.app === path || p.kind === kind?.id);
+  const preview = picked?.kind && newPlugin(picked.kind, picked.path);
+  const canAdd = picked && !alreadyAdded(picked) && (picked.kind || picked.strategy);
   const candidates = picked && !apps?.some(app => app.path === picked.path) ? [...(apps ?? []), picked] : apps;
   const hasSameName = (app: PluginCandidate) =>
     candidates?.some(other => other.path !== app.path && candidateName(other) === candidateName(app));
@@ -146,7 +150,7 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
     if (picked?.fromDisk) {
       panel.current?.querySelector<HTMLButtonElement>('.plugin-apps button[aria-pressed="true"]')?.focus();
     }
-  }, [picked]);
+  }, [picked?.path, picked?.fromDisk]);
   const jumpToCard = (program: PluginConfig) => {
     const index = plugins.filter(plugin => plugin.kind === program.kind).findIndex(plugin => plugin.id === program.id);
     const card = root.current?.querySelectorAll<HTMLElement>(`[data-pref-card="${program.kind}"]`)[index];
@@ -221,14 +225,14 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
     const app = await pickPluginApp();
     if (!app) return;
     setPicked(undefined);
-    if (!app.kind || used.has(app.kind.id)) {
-      setAddStatus(app.kind ? t("plugins.add.present") : t("plugins.add.unsupported", { name: appName(app.path) }));
+    if (alreadyAdded(app)) {
+      setAddStatus(t("plugins.add.present"));
       return;
     }
-    setPicked({ kind: app.kind, path: app.path, fromDisk: true });
+    setPicked({ ...app, fromDisk: true });
   });
   const add = async ({ kind, path }: PluginCandidate) => {
-    const plugin = newPlugin(kind, path);
+    const plugin = newPlugin(kind ?? customKind, path);
     if (!await onAddPlugin(plugin)) {
       setAddStatus(t("plugins.add.failed"));
       return;
@@ -236,7 +240,8 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
     closeAdd();
     added.current = plugin.id;
     setTarget(plugin.id);
-    setAddStatus(t("plugins.add.success", { name: plugin.name, preset: kind.label }));
+    setAddStatus(kind ? t("plugins.add.success", { name: plugin.name, preset: kind.label })
+      : t("plugins.add.customSuccess", { name: plugin.name, strategy: strategyLabel(customKind) }));
   };
   const chooseApp = async (id: string) => {
     const chosen = (await choosePluginApp(id))?.find(p => p.id === id);
@@ -297,12 +302,15 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
         <ul className="plugin-list" aria-label={t("plugins.add.programs")}>
           {plugins.map(p => {
             const kind = kindOf(p.kind)!;
+            const custom = kind === customKind;
             return <li key={p.id}><button type="button" aria-current={target === p.id || undefined}
               onClick={() => { setTarget(p.id); jumpToCard(p); }}>
-              <strong>{p.name || kind.label}</strong>
-              <span className="plugin-pill preset">{t("plugins.add.preset")}</span>
+              <strong>{p.name || (custom ? appName(p.app) : kind.label)}</strong>
+              <span className={custom ? "plugin-pill custom" : "plugin-pill preset"}>
+                {t(custom ? "plugins.custom.short" : "plugins.add.preset")}
+              </span>
               <span className="plugin-pill strategy">{strategyLabel(kind)}</span>
-              {isCustomized(p, kind) && <span className="plugin-pill">{t("plugins.preset.customized")}</span>}
+              {!custom && isCustomized(p, kind) && <span className="plugin-pill">{t("plugins.preset.customized")}</span>}
               <span>{actionLabel(p)}</span>
             </button></li>;
           })}
@@ -322,19 +330,23 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
           <p className="pref-hint">{t("plugins.add.hint")}</p>
           <div className="plugin-apps" role="group" aria-label={t(IS_MAC ? "plugins.add.found" : "plugins.add.applications")}>
             {candidates?.map(candidate => {
-              const duplicate = used.has(candidate.kind.id);
+              const duplicate = alreadyAdded(candidate);
               return <button type="button" key={candidate.path} title={candidate.path} disabled={duplicate} aria-disabled={busy || undefined}
                 aria-pressed={picked?.path === candidate.path} onClick={() => {
-                  if (!busy) { setPicked(candidate); setAddStatus(""); }
+                  if (!busy) {
+                    if (picked?.path !== candidate.path) setPicked(candidate);
+                    setAddStatus("");
+                  }
                 }}>
-                {candidateName(candidate)}<small>{duplicate ? t("plugins.add.present") : presetLabel(candidate.kind)}</small>
+                {candidateName(candidate)}<small>{duplicate ? t("plugins.add.present")
+                  : candidate.kind ? presetLabel(candidate.kind) : t("plugins.add.noPreset")}</small>
                 {hasSameName(candidate) && <small>{candidate.path}</small>}
               </button>;
             })}
             <button type="button" aria-pressed={false} aria-disabled={busy || undefined}
               onClick={() => { if (!busy) void pickFromDisk(); }}>{t("plugins.add.other")}<small>{t("plugins.add.system")}</small></button>
           </div>
-          {picked && preview && <div className="plugin-detect" role="status">
+          {picked?.kind && preview && <div className="plugin-detect" role="status">
             <b>{t("plugins.add.recognized", { name: candidateName(picked) })}</b>
             {t("plugins.add.applies")}<b>{presetLabel(picked.kind)}</b>
             {t("plugins.add.details", {
@@ -344,11 +356,28 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
             })}
             {(picked.fromDisk || hasSameName(picked)) && <div className="pref-hint">{picked.path}</div>}
           </div>}
+          {picked && !picked.kind && <>
+            <div className="plugin-detect" role="status">
+              <b>{t("plugins.add.unsupported", { name: candidateName(picked) })}</b>{t("plugins.add.chooseStrategy")}
+              {(picked.fromDisk || hasSameName(picked)) && <div className="pref-hint">{picked.path}</div>}
+            </div>
+            <div role="radiogroup" aria-label={t("plugins.row.strategy")}>
+              <button type="button" className="edit-in-option plugin-strategy-choice" role="radio"
+                aria-checked={picked.strategy === "raw"} aria-disabled={busy || undefined}
+                onClick={() => { if (!busy) setPicked({ ...picked, strategy: "raw" }); }}>
+                <span className="edit-in-dot" aria-hidden="true" />
+                <span className="edit-in-option-copy">
+                  <span className="edit-in-label">{strategyLabel(customKind)}</span>
+                  <span className="edit-in-description">{t("plugins.custom.rawHint")}</span>
+                </span>
+              </button>
+            </div>
+          </>}
           <div className="plugin-add-actions">
             <button className="btn" type="button" aria-disabled={busy || undefined}
               onClick={() => { if (!busy) closeAdd(); }}>{t("dialogs.common.cancel")}</button>
-            <button className="btn primary" type="button" disabled={!picked || used.has(picked.kind.id)}
-              aria-disabled={busy || undefined} onClick={() => { if (picked && !busy) void add(picked); }}>
+            <button className="btn primary" type="button" disabled={!canAdd}
+              aria-disabled={busy || undefined} onClick={() => { if (picked && canAdd && !busy) void add(picked); }}>
               {picked ? t("plugins.add.confirm", { name: candidateName(picked) })
                 : t("plugins.add.title")}
             </button>
@@ -359,7 +388,8 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
       {plugins.map((p) => {
         const kind = kindOf(p.kind)!;
         if (p === photoCraft) return photoCraftCard;
-        const kindLabel = t(`plugins.kind.${kind.id}`);
+        const custom = kind === customKind;
+        const kindLabel = custom ? appName(p.app) : t(`plugins.kind.${kind.id}`);
         const helicon = kind.handoff === "helicon";
         const macro = kind.handoff === "macrostudio";
         const pureRaw = kind.handoff === "pureraw";
@@ -377,16 +407,19 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
           ...offered.map(({ value, label }) => [value, label] as const),
         ] as const;
         const rawAction = rawActions.find(([value]) => value === defaultAction(p)) ?? rawActions[0];
-        const customized = isCustomized(p, kind);
+        const customized = !custom && isCustomized(p, kind);
         return (
           <PrefCard key={p.id} title={macro || pureRaw ? name : kindLabel} card={kind.id}
-            badges={presetBadges(p, kind)}>
+            current={custom && target === p.id} badges={custom ? <>
+              <span className="plugin-pill custom">{t("plugins.custom.program")}</span>
+              <span className="plugin-pill strategy">{strategyLabel(kind)}</span>
+            </> : presetBadges(p, kind)}>
             {notice?.id === p.id && <p className="plugin-mode-notice" role="status">{notice.text}</p>}
             {!helicon && <PrefRow id="Name" label={t("plugins.row.name")} hint={t("plugins.row.name.hint")}>
               <input className="field" type="text" value={p.name} spellCheck={false}
                      aria-label={macro || pureRaw ? t("plugins.nameLabel", { name }) : t("plugins.row.name")}
                      onChange={(e) => update(p.id, { name: e.target.value })}
-                     onBlur={() => { if (!p.name.trim()) update(p.id, { name: kind.label }); }} />
+                     onBlur={() => { if (!p.name.trim()) update(p.id, { name: custom ? kindLabel : kind.label }); }} />
             </PrefRow>}
             <PrefRow id="Application" label={t("plugins.row.app")} hint={p.app ? p.app : t("plugins.notfound", { name: kindLabel })}>
               <div className="pref-inline">
@@ -395,7 +428,7 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
               </div>
             </PrefRow>
             {pureRaw && (
-              <PrefRow label={t("plugins.row.strategy")} hint={t("plugins.pureraw.strategyHint")}>
+              <PrefRow label={t("plugins.row.strategy")} hint={t(custom ? "plugins.custom.rawHint" : "plugins.pureraw.strategyHint")}>
                 <span className="pref-value">{t("plugins.strategy.raw")}</span>
               </PrefRow>
             )}
@@ -445,7 +478,7 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
             </>}
             {pureRaw && <>
               <PrefRow label={t("plugins.pureraw.offerCopy")} hint={t("plugins.pureraw.offerCopyHint")}>
-                <PrefSwitch checked={p.rawCopy !== false} aria-label={t("plugins.pureraw.offerCopy")}
+                <PrefSwitch checked={p.rawCopy ?? !custom} aria-label={t("plugins.pureraw.offerCopy")}
                   onChange={rawCopy => updateModes(p, { rawCopy })} />
               </PrefRow>
               <PrefRow id="Results folder" label={t("plugins.row.results")}
@@ -468,10 +501,13 @@ export function PluginPrefs({ plugins, onPlugins, addingPlugin, onAddPlugin }: {
               <PrefRow label={t("plugins.row.defaultAction")} hint={[
                 rawAction[0] === "ask" ? t("plugins.stacker.defaultAsk", { name })
                   : t("plugins.stacker.defaultRun", { name, mode: t(rawAction[1]) }),
-                !customized && t("plugins.pureraw.defaultPreset"),
+                !custom && !customized && t("plugins.pureraw.defaultPreset"),
               ].filter(Boolean).join(" ")}>
-                <PluginSegments label={t("plugins.stacker.defaultLabel", { name })} options={rawActions}
-                  value={rawAction[0]} onChange={defaultAction => update(p.id, { defaultAction })} />
+                {custom ? <select aria-label={t("plugins.stacker.defaultLabel", { name })}
+                  value={rawAction[0]} onChange={e => update(p.id, { defaultAction: e.target.value })}>
+                  {rawActions.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+                </select> : <PluginSegments label={t("plugins.stacker.defaultLabel", { name })} options={rawActions}
+                  value={rawAction[0]} onChange={defaultAction => update(p.id, { defaultAction })} />}
               </PrefRow>
             </>}
             {(stacker || pureRaw) && (

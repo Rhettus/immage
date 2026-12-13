@@ -111,7 +111,9 @@ impl Plugins {
         }
         let mut list: Vec<PluginConfig> = Vec::new();
         for mut p in legacy.unwrap_or_default() {
-            if !p.id.is_empty() && !list.iter().any(|o| o.id == p.id) {
+            if matches!(p.kind.as_str(), "photocraft" | "macro-studio" | "helicon-focus" | "dxo-pureraw")
+                && !p.id.is_empty() && !list.iter().any(|o| o.id == p.id)
+            {
                 normalize_pureraw_default(&mut p);
                 list.push(p);
             }
@@ -132,7 +134,12 @@ impl Plugins {
             if p.id.is_empty() || out.iter().any(|o| o.id == p.id) {
                 continue;
             }
-            p.app = stored.iter().find(|o| o.id == p.id).map(|o| o.app.clone()).unwrap_or_default();
+            if let Some(previous) = stored.iter().find(|o| o.id == p.id) {
+                p.app.clone_from(&previous.app);
+                p.kind.clone_from(&previous.kind);
+            } else {
+                p.app.clear();
+            }
             normalize_pureraw_default(&mut p);
             out.push(p);
         }
@@ -143,7 +150,11 @@ impl Plugins {
     fn put_app(&self, id: &str, path: &str) -> Result<Vec<PluginConfig>, String> {
         let _io = self.config_io.enter();
         let mut list = self.config_read()?.unwrap_or_default();
-        list.iter_mut().find(|p| p.id == id).ok_or_else(|| format!("unknown plugin {id}"))?.app = path.into();
+        let index = list.iter().position(|p| p.id == id).ok_or_else(|| format!("unknown plugin {id}"))?;
+        if list[index].kind == CUSTOM_KIND && list.iter().any(|p| p.id != id && p.app == path) {
+            return Err("Program already added".into());
+        }
+        list[index].app = path.into();
         self.config_write(&list)?;
         Ok(list)
     }
@@ -154,7 +165,8 @@ impl Plugins {
         }
         let _io = self.config_io.enter();
         let mut list = self.config_read()?.unwrap_or_default();
-        if plugin.id.is_empty() || list.iter().any(|p| p.id == plugin.id || p.kind == plugin.kind) {
+        if plugin.id.is_empty() || list.iter().any(|p| p.id == plugin.id || p.app == plugin.app
+            || (p.kind == plugin.kind && plugin.kind != CUSTOM_KIND)) {
             return Err("Program already added or missing an ID".into());
         }
         normalize_pureraw_default(&mut plugin);
@@ -283,7 +295,7 @@ pub struct PluginConfig {
 }
 
 fn normalize_pureraw_default(plugin: &mut PluginConfig) -> bool {
-    if plugin.kind == "dxo-pureraw" && plugin.raw_copy == Some(false)
+    if is_raw_preprocessor(plugin) && !offers_raw_copy(plugin)
         && plugin.default_action.as_deref() == Some("rawcopy")
     {
         plugin.default_action = Some("ask".into());
@@ -393,6 +405,8 @@ const PRESET_APPS: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
     &[("photocraft", &["photocraft"])]
 };
 
+const CUSTOM_KIND: &str = "custom";
+
 #[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginApp {
@@ -402,9 +416,7 @@ pub struct PluginApp {
 
 fn selectable_app(state: &Plugins, path: PathBuf, kind: Option<&str>) -> Option<PluginApp> {
     let path = path.into_os_string().into_string().ok()?;
-    if let Some(kind) = kind {
-        state.selectable_apps.lock().unwrap().insert(path.clone(), kind.into());
-    }
+    state.selectable_apps.lock().unwrap().insert(path.clone(), kind.unwrap_or(CUSTOM_KIND).into());
     Some(PluginApp { path, kind: kind.map(str::to_owned) })
 }
 
@@ -423,7 +435,7 @@ fn preset_app_kind(path: &Path) -> Option<&'static str> {
     if is_appimage(path) && glob("PhotoCraft*.AppImage", file) {
         return Some("photocraft");
     }
-    if cfg!(target_os = "macos") && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app")) {
+    if cfg!(target_os = "macos") && app_extension(path, "app") {
         let executable = std::process::Command::new("/usr/bin/plutil")
             .args(["-extract", "CFBundleExecutable", "raw", "-o", "-"])
             .arg(path.join("Contents/Info.plist")).output().ok()?;
@@ -438,6 +450,26 @@ fn preset_app_kind(path: &Path) -> Option<&'static str> {
         });
     }
     None
+}
+
+fn app_extension(path: &Path, extension: &str) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+}
+
+fn is_selectable_application(path: &Path) -> bool {
+    if cfg!(target_os = "macos") {
+        return app_extension(path, "app") && path.join("Contents/Info.plist").is_file();
+    }
+    if cfg!(windows) {
+        return app_extension(path, "exe") && path.is_file();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    false
 }
 
 #[tauri::command]
@@ -461,6 +493,22 @@ pub async fn plugin_find_apps(app: AppHandle) -> Result<Vec<PluginApp>, String> 
             paths.sort_by_cached_key(|path| std::cmp::Reverse(path.to_string_lossy().to_lowercase()));
             paths.dedup();
             apps.extend(paths.into_iter().filter_map(|path| selectable_app(state, path, Some(kind))));
+        }
+        if cfg!(target_os = "macos") {
+            let mut paths = Vec::new();
+            for base in &bases {
+                if base.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+                    find(base, &["*.app"], &mut paths);
+                }
+            }
+            paths.sort_by_cached_key(|path| path.file_name().unwrap_or_default().to_string_lossy().to_lowercase());
+            let mut seen: HashSet<_> = apps.iter().map(|app| PathBuf::from(&app.path)).collect();
+            apps.extend(paths.into_iter().filter(|path| seen.insert(path.clone()) && crate::volumes::answering(path)
+                && path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+                && is_selectable_application(path)).filter_map(|path| {
+                    let kind = preset_app_kind(&path);
+                    selectable_app(state, path, kind)
+                }));
         }
         Ok(apps)
     }).await
@@ -497,9 +545,6 @@ pub async fn plugin_add_app(app: AppHandle, plugin: PluginConfig) -> Result<Vec<
 pub async fn plugin_pick_app(app: AppHandle) -> Result<Option<PluginApp>, String> {
     let Some(path) = pick_app(app.clone()).await? else { return Ok(None); };
     plugin_io(app, move |state| {
-        if !crate::volumes::answering(&path) {
-            return Err("Application is on an unavailable volume".into());
-        }
         let kind = preset_app_kind(&path);
         selectable_app(state, path, kind).map(Some).ok_or_else(|| "Application path is not UTF-8".into())
     }).await
@@ -526,8 +571,13 @@ async fn pick_app(handle: AppHandle) -> Result<Option<PathBuf>, String> {
         } else {
             dialog
         };
-        dialog.blocking_pick_file().and_then(|f| f.into_path().ok())
-    }).await.map_err(|e| e.to_string())
+        let path = dialog.blocking_pick_file().and_then(|file| file.into_path().ok());
+        if let Some(path) = &path {
+            if !crate::volumes::answering(path) { return Err("Application is on an unavailable volume".into()); }
+            if !is_selectable_application(path) { return Err("Choose an application".into()); }
+        }
+        Ok(path)
+    }).await.map_err(|e| e.to_string())?
 }
 
 const PHOTO_EXTENSIONS: &[&str] = &[
@@ -564,17 +614,27 @@ fn launch_files(app: &str, files: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+fn is_raw_preprocessor(cfg: &PluginConfig) -> bool {
+    cfg.kind == "dxo-pureraw" || cfg.kind == CUSTOM_KIND && cfg.strategy.as_deref() == Some("raw")
+}
+
+fn offers_raw_copy(cfg: &PluginConfig) -> bool {
+    cfg.raw_copy.unwrap_or(cfg.kind != CUSTOM_KIND)
+}
+
 fn pureraw_config(plugins: &Plugins, id: &str, copy: bool) -> Result<PluginConfig, String> {
     let cfg = plugins.ready(id)?;
-    if cfg.kind != "dxo-pureraw" { return Err("Choose DxO PureRAW in Preferences".into()); }
-    if copy && cfg.raw_copy == Some(false) { return Err("pureraw-copy-off".into()); }
+    if !is_raw_preprocessor(&cfg) { return Err("Choose a RAW preprocessor in Preferences".into()); }
+    if copy && !offers_raw_copy(&cfg) { return Err("pureraw-copy-off".into()); }
     Ok(cfg)
 }
+
+const RAW_RESULTS_SUBFOLDER: &str = "DxO";
 
 fn pureraw_folders(parent: &Path, output: Option<&Path>) -> (bool, bool, bool) {
     if !crate::volumes::answering(parent) { return (false, false, false); }
     let source_writable = folder_writable(parent);
-    let dxo = parent.join("DxO");
+    let dxo = parent.join(RAW_RESULTS_SUBFOLDER);
     let destination = match output {
         Some(dir) => dir,
         None if !crate::volumes::answering(&dxo) => return (source_writable, false, false),
@@ -632,6 +692,12 @@ pub async fn plugin_pure_raw(
         let plugins = app.state::<Plugins>();
         let cfg = pureraw_config(&plugins, &id, copy)?;
         let output = (!cfg.output_dir.is_empty()).then(|| Path::new(&cfg.output_dir));
+        let custom = cfg.kind == CUSTOM_KIND;
+        let subfolders: &[&str] = match (output, custom) {
+            (Some(_), _) => &[],
+            (None, true) => &[RAW_RESULTS_SUBFOLDER],
+            (None, false) => &[RAW_RESULTS_SUBFOLDER, ""],
+        };
         let mut unique = HashSet::new();
         let mut originals = Vec::new();
         let mut checked = HashMap::new();
@@ -650,13 +716,16 @@ pub async fn plugin_pure_raw(
             }
             if !unique.insert(real.clone()) { continue; }
             let folder = std::fs::canonicalize(output.unwrap_or(parent)).map_err(|_| "pureraw-folder")?;
-            let dirs = if output.is_some() { vec![folder] } else {
-                let dxo = folder.join("DxO");
-                vec![std::fs::canonicalize(&dxo).unwrap_or(dxo), folder]
-            };
+            let dirs = subfolders.iter().map(|sub| folder.join(sub)).chain(output.map(|_| folder.clone()));
+            let mut dirs: HashSet<_> = dirs.map(|dir| std::fs::canonicalize(&dir).unwrap_or(dir)).collect();
+            if copy && app_extension(&source, "dng") {
+                dirs.insert(std::fs::canonicalize(parent).map_err(|_| "pureraw-folder")?);
+            }
             for folder in dirs {
-                let claim = PureRawClaim { original: real.clone(), folder, stem: stem(&source) };
-                if claims.iter().any(|other: &PureRawClaim| other.folder == claim.folder && other.stem == claim.stem) {
+                let claim = PureRawClaim { original: real.clone(), folder, stem: stem(&source), custom };
+                if claims.iter().any(|other: &PureRawClaim| other.folder == claim.folder
+                    && (other.stem == claim.stem || custom && stems_overlap(&claim.stem, &other.stem))
+                ) {
                     return Err("pureraw-ambiguous".into());
                 }
                 claims.push(claim);
@@ -682,7 +751,7 @@ pub async fn plugin_pure_raw(
             let paths = |list: &[PathBuf]| list.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>();
             let watch = Watch {
                 token, plugin: id.clone(), sources: paths(&sent), exts: vec!["dng".into()],
-                match_: "prefix".into(), subfolders: if output.is_none() { vec!["DxO".into(), String::new()] } else { vec![] },
+                match_: "prefix".into(), subfolders: subfolders.iter().map(|sub| (*sub).into()).collect(),
                 output_dir: output.map(|_| cfg.output_dir.clone()), ignore: paths(&originals),
             };
             watch_files(app.clone(), &plugins, watch, false, None, Some(originals.clone()), || {
@@ -696,10 +765,11 @@ pub async fn plugin_pure_raw(
                 launch_files(&cfg.app, &sent)
             })
         })();
-        if start.is_err() {
+        if let Err(error) = start {
             plugins.live.lock().unwrap().remove(&token);
+            return Err(if copy && !sent.is_empty() { "pureraw-copy-kept".into() } else { error });
         }
-        start.map(|()| sent.len())
+        Ok(sent.len())
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -1310,40 +1380,51 @@ struct PureRawClaim {
     original: PathBuf,
     folder: PathBuf,
     stem: String,
+    custom: bool,
 }
 
 struct LiveWatch {
-    active: bool,
+    cancelled_at: Option<Instant>,
     claims: Vec<PureRawClaim>,
 }
 
 impl Plugins {
     fn watching(&self, token: u64) -> bool {
-        self.live.lock().unwrap().get(&token).is_some_and(|watch| watch.active)
+        self.live.lock().unwrap().get(&token).is_some_and(|watch| watch.cancelled_at.is_none())
     }
 
     fn start_watch(&self, token: u64, claims: Vec<PureRawClaim>) -> Result<bool, String> {
         let mut live = self.live.lock().unwrap();
+        live.retain(|_, watch| watch.claims.is_empty() || watch.cancelled_at.is_none_or(|at| at.elapsed() < GIVE_UP));
         if live.contains_key(&token) {
             return Ok(false);
         }
         let group = token & DOCUMENT_WATCH;
-        if live.keys().filter(|id| (**id & DOCUMENT_WATCH) == group).count() >= MAX_WATCHES {
+        if !claims.is_empty() && live.values().filter(|watch| !watch.claims.is_empty()).count() >= 4 * MAX_WATCHES {
+            return Err("pureraw-reservations-full".into());
+        }
+        if live.iter().filter(|(id, watch)| (**id & DOCUMENT_WATCH) == group
+            && (watch.cancelled_at.is_none() || watch.claims.is_empty())).count() >= MAX_WATCHES
+        {
             return Err(format!("too many plugin watches are running ({MAX_WATCHES}); wait for one to finish or close an application"));
         }
         if claims.iter().any(|claim| live.values().flat_map(|watch| &watch.claims).any(|other|
-            claim.original == other.original || claim.folder == other.folder
-                && (stem_prefix(&claim.stem, &other.stem) || stem_prefix(&other.stem, &claim.stem))
+            (!claim.custom && !other.custom && claim.original == other.original) || claim.folder == other.folder
+                && stems_overlap(&claim.stem, &other.stem)
         )) {
             return Err("pureraw-overlap".into());
         }
-        live.insert(token, LiveWatch { active: true, claims });
+        live.insert(token, LiveWatch { cancelled_at: None, claims });
         Ok(true)
     }
 }
 
 fn stem(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+fn stems_overlap(first: &str, second: &str) -> bool {
+    stem_prefix(first, second) || stem_prefix(second, first)
 }
 
 fn stem_prefix(name: &str, base: &str) -> bool {
@@ -1359,12 +1440,12 @@ fn named_from<'a>(result: &Path, sources: &'a [PathBuf]) -> Option<&'a PathBuf> 
         .max_by_key(|s| stem(s).len())
 }
 
-fn pureraw_result(result: &Path, sources: &[PathBuf], output: Option<&Path>) -> Option<usize> {
+fn pureraw_result(result: &Path, sources: &[PathBuf], output: Option<&Path>, subfolders: &[String]) -> Option<usize> {
     let name = stem(result);
     let mut matches: Vec<_> = sources.iter().enumerate().filter_map(|(index, source)| {
         let parent = source.parent()?;
         let folder = result.parent()?;
-        if !output.map_or_else(|| folder == parent || folder == parent.join("DxO"), |dir| dir == folder) {
+        if !output.map_or_else(|| subfolders.iter().any(|sub| folder == parent.join(sub)), |dir| dir == folder) {
             return None;
         }
         let base = stem(source);
@@ -1494,7 +1575,6 @@ fn watch_files(
                 break "timeout";
             }
             let now = scan(&dirs, &watch.exts, &ignore, documents, alias.as_ref());
-            if origins.is_some() && !plugins.watching(watch.token) { break "cancelled"; }
             let mut fresh: Vec<_> = now.iter().filter(|(path, stamp)|
                 stamp.size > 0 && previous.get(*path) == Some(*stamp) &&
                     seen.get(*path) != Some(*stamp)).collect();
@@ -1511,13 +1591,14 @@ fn watch_files(
                 let index = if any {
                     (!sources.is_empty()).then_some(0)
                 } else if origins.is_some() {
-                    pureraw_result(path, &sources, watch.output_dir.as_deref().map(Path::new))
+                    pureraw_result(path, &sources, watch.output_dir.as_deref().map(Path::new), &watch.subfolders)
                 } else {
                     named_from(path, &sources).and_then(|s| sources.iter().position(|source| source == s))
                 };
                 let Some(index) = index.filter(|index| !done.contains(index)) else { continue };
                 ignore.insert(path.clone());
                 done.insert(index);
+                if !plugins.watching(watch.token) { continue; }
                 let original = &origins.as_ref().unwrap_or(&sources)[index];
                 let r = Return {
                     original: original.to_string_lossy().into_owned(),
@@ -1540,7 +1621,9 @@ fn watch_files(
                 break "done";
             }
         };
-        plugins.live.lock().unwrap().remove(&watch.token);
+        if reason != "cancelled" || origins.is_none() {
+            plugins.live.lock().unwrap().remove(&watch.token);
+        }
         if !documents {
             let _ = app.emit("plugin-watch-end", json!({ "token": watch.token, "reason": reason }));
         }
@@ -1552,7 +1635,7 @@ fn watch_files(
 #[specta::specta]
 pub fn plugin_cancel(state: State<'_, Plugins>, token: u64) {
     if let Some(watch) = state.live.lock().unwrap().get_mut(&token) {
-        watch.active = false;
+        watch.cancelled_at.get_or_insert_with(Instant::now);
     }
 }
 
@@ -2089,7 +2172,7 @@ mod tests {
             assert!(p.start_watch(DOCUMENT_WATCH | t, vec![]).unwrap());
         }
         assert!(!p.start_watch(0, vec![]).unwrap());
-        p.live.lock().unwrap().get_mut(&0).unwrap().active = false;
+        p.live.lock().unwrap().get_mut(&0).unwrap().cancelled_at = Some(Instant::now());
         assert!(!p.start_watch(0, vec![]).unwrap(), "the cancelled watcher still owns its token");
         assert!(!p.start_watch(DOCUMENT_WATCH, vec![]).unwrap());
         assert!(p.start_watch(limit, vec![]).is_err());
@@ -2121,6 +2204,40 @@ mod tests {
         assert!(plugins.add_app(cfg("another-id", app)).is_err());
         assert_eq!(Plugins::new(returns).config(None).unwrap(), expected);
         assert_eq!(std::fs::read(&plugins.config_path).unwrap(), saved);
+    }
+
+    #[test]
+    fn custom_raw_programs_require_authorized_paths_and_survive_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let returns = dir.path().join("returns.json");
+        let plugins = Plugins::new(returns.clone());
+        let custom = |id: &str, app: &str| PluginConfig {
+            kind: CUSTOM_KIND.into(), strategy: Some("raw".into()), default_action: Some("ask".into()),
+            raw_copy: Some(false), name: id.into(), ..cfg(id, app)
+        };
+        let first = "/Applications/First Preprocessor.app";
+        let second = "/Applications/Second Preprocessor.app";
+
+        assert!(plugins.config(Some(vec![custom("unapproved", first)])).unwrap().is_empty());
+        assert!(plugins.add_app(custom("first", first)).is_err());
+        assert!(selectable_app(&plugins, first.into(), None).unwrap().kind.is_none());
+        assert!(plugins.add_app(cfg("no-preset", first)).is_err());
+        plugins.add_app(custom("first", first)).unwrap();
+        assert!(plugins.add_app(custom("duplicate", first)).is_err());
+
+        selectable_app(&plugins, second.into(), None).unwrap();
+        let expected = vec![custom("first", first), custom("second", second)];
+        assert_eq!(plugins.add_app(custom("second", second)).unwrap(), expected);
+        assert!(plugins.put_app("second", first).is_err());
+        assert_eq!(plugins.config_save(vec![cfg("first", first), expected[1].clone()]).unwrap()[0].kind, CUSTOM_KIND);
+        plugins.config_save(expected.clone()).unwrap();
+        let before = std::fs::read(&plugins.config_path).unwrap();
+
+        let reloaded = Plugins::new(returns);
+        assert_eq!(reloaded.config(None).unwrap(), expected);
+        assert_eq!(std::fs::read(&reloaded.config_path).unwrap(), before);
+        assert_eq!(pureraw_config(&reloaded, "second", false).unwrap(), expected[1]);
+        assert_eq!(pureraw_config(&reloaded, "second", true).unwrap_err(), "pureraw-copy-off");
     }
 
     #[test]
@@ -2323,17 +2440,37 @@ mod tests {
     fn pureraw_watches_reserve_overlapping_stems_until_exit() {
         let plugin = Plugins::new(PathBuf::from("/unused/returns.json"));
         let claim = |name: &str, dir: &str| PureRawClaim {
-            original: Path::new("/inputs").join(name), folder: PathBuf::from(dir), stem: name.into(),
+            original: Path::new("/inputs").join(name), folder: PathBuf::from(dir), stem: name.into(), custom: false,
         };
         assert!(plugin.start_watch(1, vec![claim("a", "/results")]).unwrap());
         assert_eq!(plugin.start_watch(2, vec![claim("a-1", "/results")]).unwrap_err(), "pureraw-overlap");
         assert_eq!(plugin.start_watch(2, vec![claim("a", "/other")]).unwrap_err(), "pureraw-overlap");
         assert!(plugin.start_watch(2, vec![claim("a-1", "/other")]).unwrap());
         assert!(plugin.start_watch(3, vec![claim("ab", "/results")]).unwrap());
-        plugin.live.lock().unwrap().get_mut(&1).unwrap().active = false;
-        assert_eq!(plugin.start_watch(4, vec![claim("a-2", "/results")]).unwrap_err(), "pureraw-overlap");
+        plugin.live.lock().unwrap().get_mut(&1).unwrap().cancelled_at = Some(Instant::now());
+        let custom = |name, dir| PureRawClaim { custom: true, ..claim(name, dir) };
+        assert_eq!(plugin.start_watch(4, vec![custom("a-2", "/results")]).unwrap_err(), "pureraw-overlap");
+        assert!(plugin.start_watch(5, vec![custom("a", "/different")]).unwrap());
         plugin.live.lock().unwrap().remove(&1);
         assert!(plugin.start_watch(4, vec![claim("a-2", "/results")]).unwrap());
+    }
+
+    #[test]
+    fn cancelled_raw_watches_reserve_names_without_using_active_slots() {
+        let plugin = Plugins::new(PathBuf::from("/unused/returns.json"));
+        let claim = |token: u64| PureRawClaim {
+            original: PathBuf::from(format!("/input/{token}.DNG")),
+            folder: PathBuf::from(format!("/output/{token}")),
+            stem: token.to_string(),
+            custom: true,
+        };
+        let limit = MAX_WATCHES as u64;
+        for token in 0..limit {
+            assert!(plugin.start_watch(token, vec![claim(token)]).unwrap());
+            plugin.live.lock().unwrap().get_mut(&token).unwrap().cancelled_at = Some(Instant::now());
+        }
+        assert_eq!(plugin.start_watch(limit, vec![claim(0)]).unwrap_err(), "pureraw-overlap");
+        assert!(plugin.start_watch(limit, vec![claim(limit)]).unwrap());
     }
 
     #[test]
@@ -2361,11 +2498,14 @@ mod tests {
         let second = Path::new("/second/frame-1-DxO.dng");
         let custom = Path::new("/results");
         let returned = custom.join("frame-1-DxO.dng");
-        assert_eq!(pureraw_result(first, &sources, None), Some(2));
-        assert_eq!(pureraw_result(second, &sources, None), Some(1));
-        assert_eq!(pureraw_result(first, &sources, Some(custom)), None);
-        assert_eq!(pureraw_result(&returned, &sources[..2], Some(custom)), Some(1));
-        assert_eq!(pureraw_result(&returned, &sources, Some(custom)), None);
+        let preset = [RAW_RESULTS_SUBFOLDER.into(), String::new()];
+        let custom_subfolders = [RAW_RESULTS_SUBFOLDER.into()];
+        assert_eq!(pureraw_result(first, &sources, None, &preset), Some(2));
+        assert_eq!(pureraw_result(second, &sources, None, &preset), Some(1));
+        assert_eq!(pureraw_result(second, &sources, None, &custom_subfolders), None);
+        assert_eq!(pureraw_result(first, &sources, Some(custom), &[]), None);
+        assert_eq!(pureraw_result(&returned, &sources[..2], Some(custom), &[]), Some(1));
+        assert_eq!(pureraw_result(&returned, &sources, Some(custom), &[]), None);
     }
 
     #[cfg(unix)]

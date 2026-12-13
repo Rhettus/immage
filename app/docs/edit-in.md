@@ -14,13 +14,28 @@ and Immage switches off the corrections PureRAW has already made.
 
 1. In **Preferences › Plugins**, click **+ Add Program**.
 2. Select a program from the list or use **Other…** to locate it on disk.
-3. Review the recognized preset, its available modes, and the default action.
-4. Click **Add** followed by the program's name. The program gets its preset
-   settings and appears in **Edit In** right away.
+3. Review the recognized preset or select **RAW Preprocessor** for a custom
+   app that reads RAWs and saves DNGs.
+4. Click **Add** followed by the program's name. The program appears in
+   **Edit In** right away.
 
 Immage saves the program and its settings when you quit and reopen the app.
 Use **Choose…** beside **Application** on the program's card to select a
 different copy later.
+
+## Set up a custom RAW preprocessor
+
+Configure the external app to save DNGs in the **DxO** subfolder beside
+each RAW, or set the same destination in the app and under **Results folder**.
+Start each DNG’s filename with the stem of the RAW you sent. Separate any
+suffix with punctuation or a space. For example, a result for `DSC04812.ARW`
+can be `DSC04812-Processed.dng`.
+
+The **Default action** starts at **Ask every time**. Turn on **Offer
+Process a RAW Copy** if you want an option to send a byte copy beside the
+original and keep the returned DNG under the copy's name. Select RAW photos
+and open the custom program from **Edit In**. Use **Choose what the chooser
+offers** to manage the available actions.
 
 ## Setting up DxO PureRAW
 

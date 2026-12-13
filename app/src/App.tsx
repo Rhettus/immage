@@ -174,7 +174,7 @@ import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } 
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
-import { photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
+import { offeredPureRawModes, photoCraftChoiceKind, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
@@ -5308,6 +5308,15 @@ export default function App() {
     optionHeld: boolean, mode?: PureRawMode) => {
     if (pureRawPending.current || (!mode && pureRawChoice)) return;
     const { cfg } = action;
+    const custom = cfg.kind === "custom";
+    const describeError = (error: unknown) => {
+      const code = String(error);
+      if (code === "pureraw-overlap" && custom) return t("dialogs.editIn.customRaw.overlap");
+      if (["pureraw-overlap", "pureraw-ambiguous", "pureraw-copy-off", "pureraw-copy-kept", "pureraw-reservations-full"].includes(code)) {
+        return t(`dialogs.editIn.${code}`);
+      }
+      return custom ? t("dialogs.editIn.customRaw.launchFailed") : photoCraftErrorText(error);
+    };
     const preparing = t("dialogs.common.preparing");
     pureRawPending.current = true;
     setPureRawBusy(true);
@@ -5328,7 +5337,8 @@ export default function App() {
     };
     try {
       await pendingPluginWrite();
-      const initial = mode ? { launch: mode } : planPureRawEdit(await preflight(), cfg, optionHeld);
+      const facts = mode ? [] : await preflight();
+      const initial = mode ? { launch: mode } : planPureRawEdit(facts, cfg, optionHeld);
       if ("spec" in initial) {
         setPureRawChoice({ action, targets, focusId, spec: initial.spec });
         return;
@@ -5345,15 +5355,26 @@ export default function App() {
         }));
       } catch (error) {
         updateWaiting(all => all.filter(wait => wait.token !== token));
-        if (String(error) !== "pureraw-folder") throw error;
-        const next = planPureRawEdit(await preflight(), cfg, false, launch);
-        if ("spec" in next) setPureRawChoice({ action, targets, focusId, spec: next.spec });
+        const code = String(error);
+        const folder = code === "pureraw-folder";
+        if (custom || code === "pureraw-copy-kept") {
+          const refreshed = await preflight().catch(() => undefined);
+          const available = refreshed ?? facts;
+          const next = available.length && planPureRawEdit(available, { ...cfg, defaultAction: "ask" },
+            false, folder && refreshed ? launch : undefined);
+          const spec = next && "spec" in next ? next.spec : pureRawChoice?.spec;
+          if (!spec) throw error;
+          const banners = folder && refreshed && available.length ? spec.banners : [
+            { kind: "refusal" as const, text: describeError(error) }, ...spec.banners.filter(banner => banner.kind !== "refusal"),
+          ];
+          setPureRawChoice({ action, targets, focusId, spec: { ...spec, banners } });
+        } else if (folder) {
+          const next = planPureRawEdit(await preflight(), cfg, false, launch);
+          if ("spec" in next) setPureRawChoice({ action, targets, focusId, spec: next.spec });
+        } else throw error;
       }
     } catch (error) {
-      const code = String(error);
-      const message = code === "pureraw-overlap" || code === "pureraw-ambiguous" || code === "pureraw-copy-off"
-        ? t(`dialogs.editIn.${code}`) : photoCraftErrorText(error);
-      setStatus(t("app.status.pluginFailedName", { name: cfg.name, message }));
+      setStatus(t("app.status.pluginFailedName", { name: cfg.name, message: describeError(error) }));
     } finally {
       pureRawPending.current = false;
       setPureRawBusy(false);
@@ -10505,15 +10526,19 @@ export default function App() {
                       : busy?.choice === "original" ? t("app.status.pluginOpening", { name: cfg.name, file: busy.file })
                       : busy || (heliconBusy && (kind?.handoff === "helicon" || kind?.handoff === "macrostudio")) ? t("app.status.pluginBusy", { name: cfg.name }) : null;
                     const pureRaw = kind?.handoff === "pureraw";
+                    const customRaw = pureRaw && cfg.kind === "custom";
+                    const customDefault = customRaw && offeredPureRawModes(cfg.rawCopy === true)
+                      .find(mode => mode.value === cfg.defaultAction && !cfg.hiddenModes?.includes(mode.value));
                     const n = pureRaw ? pureRawSources(sources).length : sources.length;
                     const why = (pureRaw && pureRawBusy ? t("app.status.pluginBusy", { name: cfg.name }) : busyReason)
                       ?? unfit(action, sources);
                     return {
                       action,
-                      label: pureRaw ? t("plugins.pureraw.menu", { name: cfg.name }) : kind?.handoff === "helicon" ? t("plugins.helicon.menu")
+                      label: pureRaw && !customDefault ? t("plugins.pureraw.menu", { name: cfg.name }) : kind?.handoff === "helicon" ? t("plugins.helicon.menu")
                         : kind?.handoff === "macrostudio" && cfg.name === kind.label ? t("plugins.macro.menu") : cfg.name,
                       why,
                       hint: why === t("plugins.macro.minimum") || why === t("plugins.pureraw.rawOnly") ? why
+                        : customRaw && !why ? t(customDefault ? customDefault.label : "plugins.custom.askHint")
                         : pureRaw && !why ? t("dialogs.editIn.photoCount", { n, count: formatNumber(n) }) : undefined,
                     };
                   }) : null}

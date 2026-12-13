@@ -44,7 +44,7 @@ and Linux. **All builds are alpha; bugs are expected.**
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or hand photos to other editors and focus stackers
   with [Edit In](app/docs/edit-in.md).
-  [Add a program with its preset](app/docs/edit-in.md#add-a-program) in Preferences › Plugins.
+  [Add a preset or custom RAW preprocessor](app/docs/edit-in.md#add-a-program) in Preferences › Plugins.
   [Set a default, hide chooser options, or reset a preset](app/docs/edit-in.md#customize-a-preset).
   Send a focus bracket with the [Helicon Focus chooser or a saved default](app/docs/edit-in.md#stack-a-focus-bracket-in-helicon-focus).
   TIFF and DNG results stay beside their original in the default local folder order.

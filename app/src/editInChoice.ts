@@ -312,13 +312,14 @@ export const offeredPureRawModes = (rawCopy: PluginConfig["rawCopy"]) =>
 
 type PureRawFrame = { file: string; volume?: string; copyName?: string | null; sourceWritable: boolean; resultsWritable: boolean; volumeReadOnly: boolean };
 
-export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig, "defaultAction" | "outputDir" | "rawCopy" | "hiddenModes">,
+export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig, "defaultAction" | "outputDir" | "rawCopy" | "hiddenModes"> & Partial<Pick<PluginConfig, "kind" | "name">>,
   optionHeld: boolean, refused?: PureRawMode,
 ): { launch: PureRawMode } | { spec: ChooserSpec<PureRawMode> } {
   const [first] = photos;
   const { file } = first;
   const n = photos.length;
   const count = formatNumber(n);
+  const editor = prefs.kind === "custom" ? prefs.name || t("plugins.strategy.raw") : undefined;
   const args = { n, count, file, copy: first.copyName ?? file.replace(/(\.[^.]+)$/, "-1$1") };
   const custom = !!prefs.outputDir;
   const resultsBlocked = photos.filter(photo => !photo.resultsWritable);
@@ -332,13 +333,17 @@ export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig
   };
   const resultsReason = resultsBlocked.length && (custom || resultsBlocked.some(photo => photo.sourceWritable))
     ? t("dialogs.editIn.pureraw.resultsDenied") : reasonFor(resultsBlocked);
-  const modes = offeredModes(offeredPureRawModes(prefs.rawCopy), prefs.hiddenModes, mode => mode.value).map(({ value, label }) => ({
+  const destination = custom ? t("dialogs.editIn.customRaw.destination", { folder: prefs.outputDir })
+    : t("dialogs.editIn.customRaw.beside");
+  const modes = offeredModes(offeredPureRawModes(prefs.rawCopy ?? !editor), prefs.hiddenModes, mode => mode.value).map(({ value, label }) => ({
     value, label: t(label),
-    description: t(value === "rawcopy" ? "dialogs.editIn.pureraw.copyDesc"
-      : custom ? "dialogs.editIn.pureraw.customDesc" : "dialogs.editIn.pureraw.originalDesc", args),
+    description: value === "rawcopy"
+      ? t(editor && n === 1 ? "dialogs.editIn.customRaw.copyDesc_one" : "dialogs.editIn.pureraw.copyDesc", args)
+      : editor ? t("dialogs.editIn.customRaw.originalDesc", { n, count, file, editor, destination })
+      : t(custom ? "dialogs.editIn.pureraw.customDesc" : "dialogs.editIn.pureraw.originalDesc", args),
     reason: resultsReason ?? (value === "rawcopy" ? reasonFor(sourceBlocked) : undefined),
   }));
-  const saved = modes.find(mode => mode.value === (refused ?? prefs.defaultAction ?? "original"));
+  const saved = modes.find(mode => mode.value === (refused ?? prefs.defaultAction ?? (editor ? "ask" : "original")));
   if (!refused && saved && !saved.reason && !optionHeld) return { launch: saved.value };
   const available = modes.filter(mode => !mode.reason);
   const defaultMode = (refused && available.find(mode => mode.value !== saved?.value)?.value)
@@ -378,6 +383,6 @@ export function planPureRawEdit(photos: PureRawFrame[], prefs: Pick<PluginConfig
   }
   const [before, after = ""] = n === 1 ? t("dialogs.editIn.lead", { file: "\u0000" }).split("\u0000")
     : [t("dialogs.editIn.multiLead", { count })];
-  return { spec: { title: t("dialogs.editIn.pureraw.title"), verb: t("dialogs.editIn.pureraw.go"),
+  return { spec: { title: editor ? t("dialogs.editIn.customRaw.title", { editor }) : t("dialogs.editIn.pureraw.title"), verb: t("dialogs.editIn.pureraw.go"),
     lead: { before, file: n === 1 ? file : "", after }, chips, banners, modes, defaultMode } };
 }

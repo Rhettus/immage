@@ -481,6 +481,25 @@ test("PureRAW runs Original by default and opens the same chooser for Ask or Opt
   assert.match(override.banners[0].text, /Opened with ⌥ Option/);
 });
 
+test("a custom RAW preprocessor asks with its own name and offers only enabled modes", () => {
+  const prefs = { kind: "custom", name: "My Preprocessor", outputDir: "" };
+  const { spec } = planPureRawEdit([pureRaw], prefs, false);
+  assert.equal(spec.title, "Process in My Preprocessor");
+  assert.equal(spec.verb, "Process");
+  assert.equal(spec.defaultMode, "original");
+  assert.deepEqual(spec.modes.map(mode => mode.label), ["Process Original RAW"]);
+  assert.equal(spec.modes[0].description,
+    "My Preprocessor reads DSC04812.ARW and saves a DNG in a DxO folder beside each. The RAW is never changed.");
+
+  const copy = { ...prefs, rawCopy: true, defaultAction: "rawcopy" };
+  assert.deepEqual(planPureRawEdit([pureRaw], copy, false), { launch: "rawcopy" });
+  assert.equal(planPureRawEdit([pureRaw], copy, true).spec.defaultMode, "rawcopy");
+  const blocked = planPureRawEdit([{ ...pureRaw, sourceWritable: false }], { ...copy, outputDir: "/Results" }, false);
+  assert.match(blocked.spec.banners[0].title, /your default, Process a RAW Copy, can’t run/i);
+  assert.equal(blocked.spec.defaultMode, "original");
+  assert.match(blocked.spec.modes[0].description, /in \/Results/);
+});
+
 test("PureRAW requires a writable destination for both modes and a writable source folder for copies", () => {
   const resultOnly = pureRawPlan([{ ...pureRaw, resultsWritable: false }], "ask").spec;
   assert.ok(resultOnly.modes.every(mode => mode.reason.includes("the results folder isn’t writable")));
