@@ -939,16 +939,19 @@ C.append(comp('c-panel','Molecule','Panel head, panel card, fold, collapse','The
  'Fold Basic and Presence independently. Use button, aria-expanded and aria-controls as a keyboard recommendation.',
  'Texture in Presence is seen in capture 13. Clarity and mask Color Grading are inferred. Section.group is unused. Subcard heads are captions without fold actions.'))
 C.append(comp('c-editing-presets','Organism','Editing Presets panel','Choose an editing recipe, a built-in Immage preset, or a darktable module preset in Edit or the Library.',
- [('Layout','One preset name per row in the left panel. User and built-in Immage presets are alphabetized separately. Built-in darktable presets are collapsed and searchable.'),
+ [('Layout','Uses the standard side-panel header and trailing chevron. The title, tools, search field, group labels, and preset names share a start inset. User and built-in Immage presets are alphabetized separately.'),
   ('Behavior','The selected row shows its contents and target. Review shows the photo count, saved metadata opt-in, and separate Lens fill/replace controls before applying.'),
-  ('Source','EditingPresets.tsx, App.tsx; styles.css:1627-1637')],
+  ('Source','EditingPresets.tsx, Collapse.tsx, App.tsx; styles.css')],
  [ex('Compact preset list and selection summary',
-  '<div class="editing-presets-demo"><button class="panel-title panel-title-toggle" aria-expanded="true"><span>Editing Presets</span><span>⌄</span></button>'
+  f'<section class="panel editing-presets-demo"><button class="panel-title" data-collapse="epd-body" aria-controls="epd-body" aria-expanded="true"><span>Editing Presets</span>{CH}</button>'
+  '<div id="epd-body" class="collapse open"><div>'
   '<div class="epd-tools"><button class="tool" aria-label="New preset">＋</button><button class="btn small">Manage presets…</button></div>'
+  '<input class="field epd-search" type="search" aria-label="Search presets" placeholder="Search presets">'
   '<div class="preset-group-title">User presets</div><button class="epd-row selected" aria-pressed="true"><span class="name">M.Zuiko 17mm recipe</span><span class="epd-source">Adjustments</span></button>'
   '<div class="preset-group-title">Built-in Immage presets</div><button class="epd-row" aria-pressed="false"><span class="name">Vivid</span><span class="epd-source">Adjustments</span></button>'
-  '<button class="preset-group-title"><span>› Built-in darktable presets</span><span class="count">142</span></button>'
-  '<div class="epd-summary"><p>Exposure · Lens metadata</p><p>3 photos selected</p><button class="btn primary small">Review and apply…</button></div></div>',dcls='on-panel'),
+  f'<button class="preset-group-title" data-collapse="epd-darktable" aria-controls="epd-darktable" aria-expanded="false"><span>Built-in darktable presets</span><span class="count">142</span>{CH.replace("chevron open", "chevron")}</button>'
+  '<div id="epd-darktable" class="collapse"><div><button class="epd-row" aria-pressed="false"><span class="name">Neutral</span><span class="epd-source">Module preset</span></button></div></div>'
+  '<div class="epd-summary"><p>Exposure · Lens metadata</p><p>3 photos selected</p><button class="btn primary">Review and apply…</button></div></div></div></section>',dcls='on-panel'),
   ex('Batch review with optional Lens metadata',
   '<div class="modal-backdrop" style="position:relative;min-height:250px;padding:12px;background:var(--window)"><div class="modal epd-review" role="dialog" aria-modal="true" aria-labelledby="epd-review-title"><div class="modal-head"><h2 id="epd-review-title">Apply M.Zuiko 17mm recipe</h2></div><div class="modal-body"><p>3 photos selected</p><p class="note-plain">Exposure · Rating · Labels · Lens metadata</p><label class="row check"><input type="checkbox"> Apply saved metadata</label><label class="row check"><input type="checkbox"> Apply saved lens name</label><label class="row check"><input type="checkbox" disabled> Replace existing lens names</label><p class="note-plain">Fill missing lens names, including No Lens.</p></div><div class="modal-foot"><button class="btn">Cancel</button><button class="btn primary">Apply preset</button></div></div></div>',dcls='on-panel')],
   'Keep each preset name on one line and show its contents only after selection.','Put preset contents in a second line on every row or mix the Looks rail into this list.',seen='source (production)'))

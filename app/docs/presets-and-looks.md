@@ -8,7 +8,8 @@ darktable styles laid on top of your edit with their own strength.
 elsewhere, with an Amount slider. Looks are closer to creative profiles:
 one at a time, with their own amount.
 
-Expand **Editing Presets** in the left panel in Edit or Library. **Looks** stay
+Click the **Editing Presets** heading or its chevron in the left panel in Edit
+or Library to expand the preset list. **Looks** stay
 on the right rail. Use **Manage presets…** in the left panel for the familiar
 preset and look management panel. To save or import an individual Advanced
 module preset, use its [Module presets](advanced-mode.md#module-presets) menu.

@@ -46,7 +46,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Culling drawer | Organism | CullingPanel.tsx, CullOptions.tsx | Culling | Run Auto Cull, Quick cull as the default above the shoot types, and model setup for unavailable options |
 | Filmstrip / grid / floating drawer | Organism | Filmstrip.tsx, GridCulling.tsx | 590, 1398-1470 | Seen (filmstrip and grid culling) |
 | Dialog (modal) | Organism | RenameDialog, ResetPhotosDialog, MoveDialog, FolderMoveDialog, CaptureTimeDialog, BackupDialog, AgxPresetDialog, HdrDialog, PanoDialog, DenoiseDialog, ModuleOrderDialog, SupportBundleDialog, CopySettings, PerformanceTuner, App.tsx:9058-9110 | 1009-1065 | Seen |
-| Editing Presets panel and apply review | Organism | EditingPresets.tsx, App.tsx, Presets.tsx | 1627-1637 | Source (production) |
+| Editing Presets panel and apply review | Organism | EditingPresets.tsx, Collapse.tsx (shared panel chevron), App.tsx, Presets.tsx | `.editing-presets`, `.panel-title`, `.chevron` | Source (production) |
 | Export dialog | Organism | ExportDialog.tsx, ExportFrame.tsx, ExportFilenamePattern.tsx | 2563-2692 | Seen |
 | Preferences sheet | Organism | Preferences.tsx, PrefsUI.tsx, ThemePrefs, PluginPrefs, CachePrefs, SearchPrefs, ImmichPrefs, MorfPhotoPrefs, ModulePrefs, MapSearchPrefs | 2062-2079, 2462-2518 | Seen (all eight tabs, including the Modules default description) |
 | Masks / Heal / Crop / Zone / Film / Negative / Print panels | Organism | MasksPanel, MaskOverlay, HealPanel, SpotOverlay, CropTool, ZoneSystem, FilmPanel, NegativePanel, PrintPanel, GuidedSteps | various | Seen (Crop includes Simple Transform controls; Film Simulation controls inferred beyond loading) |

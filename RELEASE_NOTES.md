@@ -13,7 +13,8 @@ Improvements
   undo a Library batch as one action. Lens names fill missing values by
   default when opted in; replacing existing names is a separate choice. Find
   user and built-in Immage presets in alphabetical groups, or expand the
-  searchable built-in darktable group. Thanks to @cjoliprsf (#132).
+  searchable built-in darktable group. The panel uses the same heading spacing
+  and chevrons as the neighboring panels. Thanks to @cjoliprsf (#132).
 
 - **Culling:** Choose the JPEG or another stack file from the filename in
   Culling Preview, including in Compare. Auto Cull keeps photos that already

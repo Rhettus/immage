@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
+import { Chevron } from "./Collapse";
 import { formatNumber, t } from "./i18n";
 
 export type EditingPresetEntry = {
@@ -118,7 +119,7 @@ export function EditingPresets({
     <section className="panel editing-presets" data-panel="editing-presets">
       <button className="panel-title panel-title-toggle" type="button" aria-expanded={open} onClick={(event) => onToggle(event.altKey)}>
         <span>{t("editingPresets.title")}</span>
-        <span className={`tri${open ? " open" : ""}`} aria-hidden="true">›</span>
+        <Chevron open={open} />
       </button>
       {open && <>
         <div className="editing-presets-tools">
@@ -141,9 +142,9 @@ export function EditingPresets({
           {(groups.darktable.length > 0 || !hasSearch) && <section className="editing-presets-builtins">
             <button type="button" className="preset-group-title" aria-expanded={builtinsExpanded} disabled={hasSearch}
               onClick={() => setDarktableOpen((value) => !value)}>
-              <span className={`tri${builtinsExpanded ? " open" : ""}`} aria-hidden="true">›</span>
               <span>{t("editingPresets.group.darktable")}</span>
               <span className="count">{formatNumber(groups.darktable.length)}</span>
+              <Chevron open={builtinsExpanded} />
             </button>
             {builtinsExpanded && groups.darktable.map(row)}
           </section>}
