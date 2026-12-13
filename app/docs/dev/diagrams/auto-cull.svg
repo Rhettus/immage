@@ -32,8 +32,9 @@
 <text x="265.0" y="143.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Whole photo · Accurate · Closed eyes off</text>
 <text x="265.0" y="160.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Remembers its own slider settings</text>
 <rect x="520" y="105" width="420" height="80" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
-<text x="730.0" y="136.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run Auto Cull</text>
-<text x="730.0" y="153.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Selected photos or folder scope</text>
+<text x="730.0" y="127.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run Auto Cull</text>
+<text x="730.0" y="145.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Selected photos or folder scope</text>
+<text x="730.0" y="162.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">RAW and companions share one decision</text>
 <rect x="980" y="90" width="410" height="104" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
 <text x="1185.0" y="107.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Defaults after Reset · saved per preset</text>
 <text x="1185.0" y="124.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">General: Check likely blur / eyes off</text>
@@ -72,12 +73,12 @@
 <rect x="520" y="982" width="420" height="70" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
 <text x="730.0" y="999.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Group and rank look-alikes</text>
 <text x="730.0" y="1017.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Use review learning when active</text>
-<text x="730.0" y="1034.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Propose keeps, rejects and highlights</text>
+<text x="730.0" y="1034.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Keep any photo or stack with existing stars</text>
 <rect x="520" y="1100" width="420" height="72" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
 <text x="730.0" y="1127.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Closed eyes on and both models installed?</text>
 <text x="730.0" y="1144.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Needs Faces (YuNet) and Eye state (OCEC)</text>
 <rect x="980" y="1100" width="410" height="72" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
-<text x="1185.0" y="1127.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run YuNet on proposed keepers</text>
+<text x="1185.0" y="1127.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run YuNet on unstarred proposed keepers</text>
 <text x="1185.0" y="1144.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">Is there an eligible main face?</text>
 <rect x="980" y="1218" width="410" height="72" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
 <text x="1185.0" y="1245.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Run OCEC on eligible eye crops</text>

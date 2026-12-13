@@ -764,8 +764,12 @@ an applied cull.
 1. Open **Culling** above Find. Choose a preset and review its options.
 2. Select **Run Auto Cull**. Immage culls the selection when at least two
    photos are selected; otherwise it culls all photos in the grid. Immich-only
-   results are not included. A RAW+JPEG, HEIF, or ORI pair counts as one photo;
-   the RAW is measured and the decision applies to both files.
+   results are not included. The original RAW, its JPEG, HEIF or ORI
+   companions, and its AI Denoise DNGs count as one photo. Auto Cull measures
+   the original RAW and gives every file in the stack the same decision. Keep
+   AI Denoise DNGs beside the original with the filenames Immage gave them.
+   If any file in the stack already has at least one star, Auto Cull proposes
+   **Keep** for the whole stack. A starred photo on its own also gets **Keep**.
 3. Wait for the activity line to finish. Select **Stop** to end early; no
    decisions are made from an incomplete run. Measured photos can make a later
    run faster.
@@ -914,6 +918,11 @@ rating, X toggles rejection, and 6–9 toggle color labels. The top bar keeps
 the filename and position together beside the preview controls. Press **K** or
 click **Keywords** to open keywording over the lightbox for the displayed photo.
 Click **×** to close the dialog and return to the preview.
+To preview another file in a stack, open the filename menu above the photo
+and select its JPEG, AI Denoise DNG or another companion. In **Compare**,
+each pane has its own filename menu when it shows a stack. **Keep** and
+**Reject** apply to the whole stack during Auto Cull review.
+
 The grid selection is preserved. The lightbox bottom bar has the same star icons
 and color swatches as the main grid bar. Click a star to rate (click the same
 star again to clear), or click a swatch to toggle that color label. Rating

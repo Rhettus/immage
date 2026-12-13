@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ArrowRight, Camera, Check, CircleHelp, Flag, SlidersHorizontal, Tag, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { easeZoom, ZOOM_EASE } from "./zoom";
 import { loadReadAhead } from "./Preferences";
 import { BanIcon, StarIcon } from "./icons";
@@ -8,7 +8,7 @@ import { commands, type CullChange } from "./commands";
 import { CullDecide, CullOverlay, CullSide, CullStrip, overrideDecision } from "./CullInspector";
 import type { LightboxScope } from "./cullModel";
 import { reviewTakes } from "./useCullKeys";
-import { cullState, openCheat, openMenu, showToast, useCull, useDecision, useDecisions, useReviewing, useSetNumber } from "./cullStore";
+import { cullState, openCheat, openMenu, showToast, useCull, useDecisions, useReviewing, useSetNumber } from "./cullStore";
 import { comparePreviewSize, LightboxCompare } from "./LightboxCompare";
 import { compareView, INSPECTOR_OPEN_KEY, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
 import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
@@ -16,7 +16,7 @@ import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
 import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
 import { PAN_SLOP, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
-import { LABEL_COLORS, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
+import { LABEL_COLORS, cullStackPartners, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
 import { formatNumber, t } from "./i18n";
@@ -92,31 +92,59 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const setZoom = (value: number | null) => { zoomRef.current = value; setZoomState(value); };
   const detailed = zoom !== null;
   const cameraFit = cameraPreviews && !detailed;
-  const current = gridImages.find(i => i.imgid === photo);
+  const [variants, setVariants] = useState<Record<number, number>>({});
+  const head = gridImages.find(i => i.imgid === photo);
+  const stacks = useMemo(() => cullStackPartners(allImages), [allImages]);
+  const entriesByKey = useMemo(() => new Map(allImages.map((i) => [decisionKey(i.path, i.version), i])), [allImages]);
+  const decisions = useDecisions();
+  const reviewing = useReviewing();
+  const membersOfStack = (entry: ImageEntry) => {
+    const d = reviewing ? decisions.get(decisionKey(entry.path, entry.version)) : undefined;
+    const backing = d ? d.backing.flatMap((p) => {
+      const member = entriesByKey.get(decisionKey(p.path, p.version));
+      return member ? [member] : [];
+    }) : stacks.get(entry.imgid) ?? [];
+    return [entry, ...backing];
+  };
+  const displayEntry = (entry: ImageEntry) => membersOfStack(entry).find((i) => i.imgid === variants[entry.imgid]) ?? entry;
+  const filePicker = (entry: ImageEntry, className: string) => {
+    const members = membersOfStack(entry);
+    const file = displayEntry(entry);
+    if (members.length < 2) return <bdi className={className} title={file.filename}>{file.filename}</bdi>;
+    return <select className={`${className} culling-stack-file`} value={file.imgid}
+      aria-label={t("library.culling.stackFile", { name: entry.filename })} title={file.filename}
+      onChange={(e) => {
+        const id = Number(e.currentTarget.value);
+        zoomAnchor.current = null;
+        setZoom(null);
+        setVariants((old) => ({ ...old, [entry.imgid]: id }));
+      }}>
+      {members.map((i) => <option key={i.imgid} value={i.imgid}>{i.filename}</option>)}
+    </select>;
+  };
+  const current = head && displayEntry(head);
   const video = !!current && isVideo(current);
   const remotePhoto = !!current && isRemote(current) && !video;
   const lightboxOpen = !!current;
   // the photos the arrows walk: the set's, when By set gives one, else the grid's
-  const walk = current && scope ? scope(current.imgid) : null;
+  const walk = head && scope ? scope(head.imgid) : null;
   const images = walk?.list ?? gridImages;
   const walkRef = useRef(walk);
   walkRef.current = walk;
   // an Auto Cull under review: the inspector beside the photo, the softest area outlined over it
-  const reviewing = useReviewing();
-  const decision = useDecision(current?.path ?? "", current?.version);
+  const decision = decisions.get(decisionKey(head?.path ?? "", head?.version));
   const [outline, setOutline] = useState(false);
   // the inspector's column is folded to one line over the photo until it is opened; the choice is kept
   const [inspectorOpen, setInspectorOpenState] = useState(() => { try { return settings.get(INSPECTOR_OPEN_KEY) === "1"; } catch { return false; } });
   const setInspectorOpen = (on: boolean) => { setInspectorOpenState(on); try { settings.set(INSPECTOR_OPEN_KEY, on ? "1" : "0"); } catch { /* not kept */ } };
   // Compare: the set's best beside the suggested reject, or a blur reject beside the nearest kept frame
-  const decisions = useDecisions();
   const [lbView, setLbViewState] = useState<LightboxView>(() => { try { return parseLightboxView(settings.get(LIGHTBOX_VIEW_KEY)); } catch { return "compare"; } });
   const setLbView = (v: LightboxView) => { setLbViewState(v); try { settings.set(LIGHTBOX_VIEW_KEY, v); } catch { /* not kept */ } };
-  const cv = reviewing && current && !video && !remotePhoto ? compareView(current, images, gridImages, decisions) : null;
+  const cv = reviewing && head && !video && !remotePhoto ? compareView(head, images, gridImages, decisions) : null;
   const compareOn = !!cv && lbView === "compare";
   const compareSet = useSetNumber(compareOn && cv.kind === "set" ? decision?.group : null);
   // the photo P, X and B decide: the right-hand one of a set (the left is its best), else the open photo
-  const subject = compareOn && cv.kind === "set" ? cv.right ?? current! : current;
+  const subject = compareOn && cv.kind === "set" ? cv.right ?? head! : head;
   // while the lightbox is open over a review, its photo is what More, its menus and the set keys act on: the
   // right-hand one, or the strip's frame a right-click opened the menu for, until that menu closes
   const openCullMenu = useCull().menu;
@@ -181,7 +209,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     return () => el.removeEventListener("wheel", onWheel);
   }, [current?.imgid, current?.width, current?.height, detail, paintSize, video, remotePhoto, compareOn]);
   const previousIndex = useRef(0);
-  useEffect(() => { if (current) previousIndex.current = images.indexOf(current); else if (photo !== null) setPhoto(fallbackPhoto(images, previousIndex.current)); }, [images, photo]);
+  useEffect(() => { if (head) previousIndex.current = images.indexOf(head); else if (photo !== null) setPhoto(fallbackPhoto(images, previousIndex.current)); }, [images, photo]);
   const keywords = async (items: ImageEntry[]) => {
     const generation = ++keywordGeneration.current;
     setTargets(items); setLists([]); setError("");
@@ -284,6 +312,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         ? (e.shiftKey || e.repeat ? "" : "pick")
         : e.key.toLowerCase();
       const focused = e.target as HTMLElement | null;
+      if (focused?.tagName === "SELECT") return;
       if (video && e.code === "Space" && focused?.closest(".culling-video")) return;
       const adjustSlider = !!focused?.closest('input[type="range"]') && (k === "arrowleft" || k === "arrowright");
       const chosen = keywordTargets(allImages, selection);
@@ -322,7 +351,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
             break;
           }
           direction.current = action.by;
-          const next = images[images.indexOf(current!) + direction.current];
+          const next = images[images.findIndex((i) => i.imgid === photo) + direction.current];
           if (next) setPhoto(next.imgid);
           break;
         }
@@ -407,7 +436,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const w = walkRef.current;
     const nextSet = w ? (direction.current > 0 ? w.next : w.prev) : null;
     const after = nextSet != null && scope ? scope(nextSet)?.list ?? [] : [];
-    return cullingReadAhead(images.filter(i => !isVideo(i)), entry.imgid, direction.current, after.filter(i => !isVideo(i)),
+    return cullingReadAhead(images.filter(i => !isVideo(i)), photo ?? entry.imgid, direction.current, after.filter(i => !isVideo(i)),
       { memory: Math.max(count, CULL_MEMORY_AHEAD), behind: both ? Math.max(count, 1) : 0, disk: CULL_DISK_AHEAD });
   };
   // read-ahead's far half: previews rendered into the disk cache at background priority, never decoded here
@@ -589,7 +618,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       const plan = aheadOf(current);
       keep.current = new Set([key(current, size), ...plan.memory.map(n => key(n, size))]);
       if (!plan.memory.length && !plan.disk.length) return;
-      const next = images[images.indexOf(current) + direction.current];
+      const next = images[images.findIndex((i) => i.imgid === photo) + direction.current];
       // Give the next edited photo the full viewing time to render, once
       // the current Fit preview is ready. Keep the timer cancellable.
       timer = setTimeout(() => {
@@ -681,10 +710,10 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   );
   const shared = lists.length === targets.length ? (lists[0] ?? []).filter(k => lists.every(l => l.includes(k))) : [];
   return <>
-    {current && <div className="modal-backdrop culling-backdrop"
+    {head && current && <div className="modal-backdrop culling-backdrop"
       onClick={e => { if (e.target === e.currentTarget) setPhoto(null); }} role="dialog" aria-modal="true" aria-label={t("library.culling.preview")}>
       {([-1, 1] as const).map(dir => {
-        const next = images[images.indexOf(current) + dir];
+        const next = images[images.indexOf(head) + dir];
         return <button key={dir} className={`culling-arrow ${dir < 0 ? "previous" : "next"}`}
           style={dir < 0 ? { left: `max(4px, calc(50% - ${fitted.width / 2 + 40}px))` }
             : { right: `max(4px, calc(50% - ${fitted.width / 2 + 40}px))` }}
@@ -697,16 +726,16 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
       <div className="culling-lightbox" style={reviewing ? undefined : fitted}>
         {!compareOn && <div className="culling-toolbar">
           <div className="culling-photo-info">
-            <bdi className="culling-filename" title={current.filename}>{current.filename}</bdi>
+            {filePicker(head, "culling-filename")}
             <span className="culling-photo-count">{walk && walk.group !== null
-              ? t("cull.group.lightboxCount", { n: formatNumber(walk.group), at: formatNumber(images.indexOf(current) + 1), total: formatNumber(images.length) })
-              : `${formatNumber(images.indexOf(current) + 1)}/${formatNumber(images.length)}`}</span>
+              ? t("cull.group.lightboxCount", { n: formatNumber(walk.group), at: formatNumber(images.indexOf(head) + 1), total: formatNumber(images.length) })
+              : `${formatNumber(images.indexOf(head) + 1)}/${formatNumber(images.length)}`}</span>
           </div>
           {lightboxActions}
         </div>}
         {!compareOn && reviewing && !inspectorOpen && <CullStrip image={subject ?? current} outline={outline} onOutline={setOutline}
           onOpen={() => setInspectorOpen(true)} />}
-        {compareOn && cv ? <LightboxCompare view={cv} current={current} subject={subject ?? null} decisions={decisions} thumbnail={thumbnail} prepare={prepare}
+        {compareOn && cv ? <LightboxCompare view={cv} current={head} displayEntry={displayEntry} filePicker={filePicker} subject={subject ?? null} decisions={decisions} thumbnail={thumbnail} prepare={prepare}
             outline={outline} canPrev={walk?.prev != null} busy={false} problem="" note={lbNote}
             actions={lightboxActions} setNumber={compareSet}
             onOpen={id => { setPhoto(id); }}
@@ -751,7 +780,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           <div style={{ minWidth: "100%", minHeight: "100%", width: "max-content", height: "max-content", display: "grid", placeItems: "center" }}>
             <div style={{ position: "relative", display: "grid", width: "max-content", height: "max-content" }}>
               <canvas ref={canvas} style={{ maxWidth: "none", flexShrink: 0 }} />
-              {reviewing && <CullOverlay decision={decision} show={outline} />}
+              {reviewing && current === head && <CullOverlay decision={decision} show={outline} />}
             </div>
           </div>
         </div>}
@@ -763,7 +792,11 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
               {[1, 2, 3, 4, 5].map(n => <button key={n} className="tool"
                 aria-label={t("library.culling.stars", { count: n })} aria-pressed={!current.rejected && current.rating >= n}
                 title={t("library.culling.starsClear", { count: n })}
-                onClick={() => onMeta(current, starMeta(current, n))}>
+                onClick={() => {
+                  const fields = starMeta(current, n);
+                  onMeta(current, fields);
+                  if (reviewing && decision?.status === "reject" && fields.rating > 0) decideCull(decision, "keep");
+                }}>
                 <StarIcon filled={!current.rejected && current.rating >= n} />
               </button>)}
             </span>
@@ -781,7 +814,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           </div>}
           {!video && !remotePhoto && zoomBar}
           <div className="culling-bar-end">
-            {reviewing && <CullDecide image={current} onChanges={onCullChanges} />}
+            {reviewing && <CullDecide image={head} onChanges={onCullChanges} />}
             <span className="culling-status" role="status">{lbNote || (busy ? t("library.culling.loading") : "")}</span>
             {nextSet}
           </div>

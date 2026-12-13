@@ -441,7 +441,7 @@ def auto_cull():
         els.append(("zone", "cull_" + kind, 40, y, 1380, h, label, kind))
     boxes = [
         ("quick", 70, 96, 390, 94, "Quick cull · default preset\nWhole photo · Accurate · Closed eyes off\nRemembers its own slider settings", UI),
-        ("run", 520, 105, 420, 80, "Run Auto Cull\nSelected photos or folder scope", UI),
+        ("run", 520, 105, 420, 80, "Run Auto Cull\nSelected photos or folder scope\nRAW and companions share one decision", UI),
         ("defaults", 980, 90, 410, 104, "Defaults after Reset · saved per preset\nGeneral: Check likely blur / eyes off\nPortrait: every photo / eyes on\nWildlife: every photo / eyes off (hidden)\nLandscape: whole photo / eyes off (hidden)", NOTE),
         ("base", 520, 270, 420, 78, "Reuse measurements or measure a preview\nLocal cache → camera JPEG → original render\nSharpness, exposure, layout, hash, time", RUST),
         ("subject", 520, 395, 420, 100, "New Subject focus reading needed?\nWhole photo or cached reading → skip\nCheck likely blur → below blur limit\nCheck every photo → all uncached subjects", NOTE),
@@ -451,9 +451,9 @@ def auto_cull():
         ("clip", 520, 720, 420, 78, "Very accurate and CLIP available?\nDefault with CLIP unless a tier is saved\nAccurate uses layout + time · Fast uses hash", NOTE),
         ("embed", 980, 721, 410, 78, "Reuse a Smart search or Auto Cull embedding\nIf missing, compute one with CLIP", ENGINE),
         ("fallback", 980, 828, 410, 66, "Pairs without embeddings use layout\nPack missing or no vectors → Accurate", RUST),
-        ("plan", 520, 982, 420, 70, "Group and rank look-alikes\nUse review learning when active\nPropose keeps, rejects and highlights", RUST),
+        ("plan", 520, 982, 420, 70, "Group and rank look-alikes\nUse review learning when active\nKeep any photo or stack with existing stars", RUST),
         ("eyes", 520, 1100, 420, 72, "Closed eyes on and both models installed?\nNeeds Faces (YuNet) and Eye state (OCEC)", NOTE),
-        ("eyes_detect", 980, 1100, 410, 72, "Run YuNet on proposed keepers\nIs there an eligible main face?", ENGINE),
+        ("eyes_detect", 980, 1100, 410, 72, "Run YuNet on unstarred proposed keepers\nIs there an eligible main face?", ENGINE),
         ("eyes_model", 980, 1218, 410, 72, "Run OCEC on eligible eye crops\nNo verdict if eyes cannot be judged", ENGINE),
         ("eyes_plan", 980, 1340, 410, 100, "Update the proposal with eye findings\nAll keepers in a set have closed eyes?\nCheck up to 12 rejected duplicates\nfor an open-eyed replacement", RUST),
         ("review", 520, 1354, 420, 72, "Review proposal · By set or Folder order\nApply writes the decisions when requested", UI),

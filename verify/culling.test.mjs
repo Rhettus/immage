@@ -70,6 +70,15 @@ test('lightbox arrows and metadata operate on displayed photo only', () => {
   f.press('ArrowRight'); f.press('5'); f.press('k');
   assert.deepEqual(f.calls, [['photo',3], ['meta',2,{rating:5,rejected:false}], ['keywords',[2]]]);
 });
+test('a stack file receives ratings while arrows navigate from its grid tile', () => {
+  const jpeg = { imgid: 9, labels: 0 };
+  const { press, calls } = fixture({ photo: 2, current: jpeg });
+  press('ArrowRight', { tagName: 'SELECT' });
+  press('3');
+  press('ArrowRight');
+  assert.deepEqual(calls, [['meta', 9, { rating: 3, rejected: false }], ['photo', 3]]);
+});
+
 test('physical P toggles Pick on the displayed photo and ignores held keys', () => {
   const f = fixture({ photo: 2, current: {imgid: 2} });
   f.press('z', {}, {code: 'KeyP'});
@@ -378,7 +387,7 @@ test('cached foreground draws immediately even while native speculative work is 
   const pixels={}; const calls=[];
   const current={imgid:2};
   const next={imgid:3,edited:true};
-  const env={remotePhoto:false,isVideo:()=>false,current,images:[current,next],direction:{current:1},size:800,key:()=> 'second',
+  const env={remotePhoto:false,isVideo:()=>false,photo:2,current,images:[current,next],direction:{current:1},size:800,key:()=> 'second',
     previews:{current:new Map([['second',pixels]])},stale:false,detailed:false,
     q:{enqueue(){throw Error('cached foreground must bypass native queue');}},
     draw:b=>calls.push(b),setDetail(){},setBusy(){},

@@ -63,7 +63,9 @@ and Linux. **All builds are alpha; bugs are expected.**
   You can also opt in to experimental learning from reviewed sets under
   Preferences > General > Auto Cull.
   Browse compact set cards and open Compare in Culling Preview to see each
-  filename above its photo, zoom into detail, and see each photo's current
+  filename above its photo, switch between RAW, JPEG and AI Denoise files in a
+  stack, and zoom into detail. A star on any file keeps the whole stack.
+  See each photo's current
   decision in green for **Keep**, red for **Reject**, or yellow for **Make best**.
   Use **Previous** in Compare to go back a set. Use **Reviewed →** or
   **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.

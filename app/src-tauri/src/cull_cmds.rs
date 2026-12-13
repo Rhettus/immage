@@ -55,8 +55,7 @@ impl Drop for JobEntry {
     }
 }
 
-/// A photo to cull, and the files that take its decision with it (a RAW's
-/// JPEG when the page stacks pairs). Only the first is analyzed.
+/// A photo to cull and the companions that share its decision. Only the head is analyzed.
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CullScopeItem {
@@ -65,6 +64,8 @@ pub struct CullScopeItem {
     pub version: i64,
     #[serde(default)]
     pub backing: Vec<CullTarget>,
+    #[serde(default)]
+    pub starred: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
@@ -614,6 +615,7 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
             .iter()
             .map(|m| cull_plan::Input {
                 path: m.item.path.clone(),
+                starred: m.item.starred,
                 reading: m.got.features.reading.clone(),
                 layout: m.got.features.layout.clone(),
                 histogram: m.got.features.histogram.clone(),
@@ -690,7 +692,7 @@ fn closed_eyes(app: &AppHandle, job: u64, measured: &[Measured], planned: &[cull
     const SET_LOOKS: usize = 12;
     let state = app.state::<AppState>();
     let ai = app.state::<crate::pack_cmds::AiState>();
-    let keep: Vec<usize> = (0..planned.len()).filter(|&i| planned[i].proposed == cull_plan::CullStatus::Keep).collect();
+    let keep: Vec<usize> = (0..planned.len()).filter(|&i| planned[i].proposed == cull_plan::CullStatus::Keep && !measured[i].item.starred).collect();
     let mut eyes: Vec<Option<EyeFinding>> = vec![None; planned.len()];
     let (Ok(faces_root), Some(eyes_root)) = (ai.faces.package(), ai.faces.eyes()) else {
         eprintln!("[cull] closed eyes were not checked: the Faces model or the eye model is not installed");

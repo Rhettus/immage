@@ -177,13 +177,9 @@ export const toSettings = (v: CullDefaults, clipReady = false): CullSettings => 
 
 // the photos a cull runs over: the selection when two or more photos are
 // selected (one selected photo is only the grid's cursor, and a single photo
-// has nothing to compare), else everything listed. Immich results are not on
-// this computer, so they never go. A RAW and its JPEG, HEIF or ORI files
-// (`pairs`: the app's own pairing over every photo in the folder, whether or
-// not pairs are stacked, and `partners`: the collapsed ones) are one photo:
-// the RAW, the stack's cover, is measured, and the companions go as `backing`
-// so they take the decision with it. A selected companion stands for its pair.
-// `pairs` counts the photos that have companions
+// has nothing to compare), else everything listed. Immich-only results stay out.
+// A stack's head is measured, and its local companions share the decision as
+// backing targets. A selected companion stands for the stack.
 export function scopeFor(
   shown: ImageEntry[], selection: Set<number>, partners: Map<number, ImageEntry[]>,
   pairs: Map<number, ImageEntry[]> = new Map(), all: ImageEntry[] = shown,
@@ -197,7 +193,7 @@ export function scopeFor(
   }
   const headOf = new Map<number, number>();
   for (const [head, list] of companions) for (const c of list) headOf.set(c.imgid, head);
-  const byId = new Map(all.concat(shown).map((i) => [i.imgid, i]));
+  const byId = new Map(shown.concat(all).map((i) => [i.imgid, i]));
   const asHead = (i: ImageEntry) => byId.get(headOf.get(i.imgid) ?? i.imgid) ?? i;
   const unique = (list: ImageEntry[]) => {
     const seen = new Set<number>();
@@ -207,9 +203,10 @@ export function scopeFor(
   const picked = unique(shown.filter((i) => !i.remote && selection.has(i.imgid)).map(asHead).filter((i) => !i.remote));
   const chosen = picked.length > 1;
   const items = (chosen ? picked : local).map((i) => {
-    const backing = (companions.get(i.imgid) ?? []).filter((p) => !p.remote)
-      .map((p) => ({ path: p.path, version: p.version ?? 0 }));
-    return { path: i.path, version: i.version ?? 0, ...(backing.length ? { backing } : {}) };
+    const members = (companions.get(i.imgid) ?? []).filter((p) => !p.remote);
+    const backing = members.map((p) => ({ path: p.path, version: p.version ?? 0 }));
+    const starred = [i, ...members].some((p) => p.rating > 0);
+    return { path: i.path, version: i.version ?? 0, ...(backing.length ? { backing } : {}), ...(starred ? { starred } : {}) };
   });
   return { selected: chosen, items, pairs: items.filter((i) => i.backing).length };
 }
@@ -234,7 +231,7 @@ export function scopeKey(dir: string | null, selected: boolean, items: readonly 
 }
 
 // how the decision reads: an override that flipped the verdict is its own reason
-export type ReasonKey = "unique" | "bestInGroup" | "keptInGroup" | "blurry" | "closedEyes" | "duplicateOf" | "keepOverride" | "rejectOverride";
+export type ReasonKey = "starred" | "unique" | "bestInGroup" | "keptInGroup" | "blurry" | "closedEyes" | "duplicateOf" | "keepOverride" | "rejectOverride";
 export function reasonOf(d: CullDecision): ReasonKey {
   if (d.finalStatus && d.finalStatus !== d.proposed) return d.finalStatus === "keep" ? "keepOverride" : "rejectOverride";
   return d.reason;

@@ -233,6 +233,8 @@ pub enum CullReason {
     DuplicateOf,
     /// the main face's eyes are closed; a frame nothing else rejected
     ClosedEyes,
+    /// already rated with stars
+    Starred,
 }
 
 
@@ -305,6 +307,7 @@ pub struct CullGrouping {
 /// One photo to plan, with its measurements.
 pub struct Input {
     pub path: String,
+    pub starred: bool,
     pub reading: FrameReading,
     pub layout: Vec<u8>,
     /// the 64-byte color histogram `cull_group` compares
@@ -484,7 +487,7 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
         Vec::new()
     };
 
-    let finding = |i: usize| eyes.get(i).copied().flatten();
+    let finding = |i: usize| if inputs[i].starred { None } else { eyes.get(i).copied().flatten() };
     let closed = |i: usize| matches!(finding(i), Some(EyeFinding::Closed(_)));
     struct Placement {
         group: u32,
@@ -643,6 +646,15 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
         })
         .collect();
 
+    for (p, input) in planned.iter_mut().zip(inputs) {
+        if input.starred && p.reason != CullReason::BestInGroup {
+            p.proposed = CullStatus::Keep;
+            p.reason = CullReason::Starred;
+            p.best_path = None;
+            p.soft_spot = None;
+            p.factors.retain(|factor| factor.impact != "reject");
+        }
+    }
     // closed eyes: its own reason, for frames nothing above has rejected. When every frame a set would keep has closed
     // eyes, an open-eyed duplicate of the set (`EyeFinding::Open`, checked by the caller) takes over as its best, and
     // without one the best closed frame stays so the set is not emptied. A set whose best was rejected for its eyes
@@ -769,7 +781,24 @@ mod tests {
     use image::{imageops, Rgb, RgbImage};
 
     fn input(path: &str, frame: Features) -> Input {
-        Input { path: path.into(), reading: frame.reading, layout: frame.layout, histogram: frame.histogram, captured: None, embedding: None }
+        Input { starred: false, path: path.into(), reading: frame.reading, layout: frame.layout, histogram: frame.histogram, captured: None, embedding: None }
+    }
+
+    #[test]
+    fn stars_keep_blurry_and_closed_eye_photos() {
+        let mut blur = input("/s/blur.jpg", features_of(&RgbImage::new(320, 240)));
+        let mut sharp = input("/s/sharp.jpg", features_of(&sharp_scene(320, 240, 0)));
+        blur.starred = true;
+        sharp.starred = true;
+        let settings = CullSettings {
+            group_look_alikes: false,
+            reject_blurry: true,
+            reject_closed_eyes: true,
+            ..Default::default()
+        };
+        let planned = plan_with_eyes(&[blur, sharp], &settings, &[None, Some(EyeFinding::Closed(0.9))]);
+        assert!(planned.iter().all(|p| p.proposed == CullStatus::Keep && p.reason == CullReason::Starred));
+        assert!(planned.iter().all(|p| p.soft_spot.is_none()));
     }
 
     fn other_scene() -> RgbImage {
@@ -832,7 +861,7 @@ mod tests {
             e[1] = a.sin();
             e
         });
-        Input { path: path.into(), reading, layout: vec![grey; LAYOUT_LEN], histogram: frame.histogram, captured: Some(100), embedding }
+        Input { starred: false, path: path.into(), reading, layout: vec![grey; LAYOUT_LEN], histogram: frame.histogram, captured: Some(100), embedding }
     }
 
     // the hash tier at its loosest step, which joins every frame of these identical pictures, so the tests choose their own sets

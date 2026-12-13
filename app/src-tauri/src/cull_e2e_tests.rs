@@ -101,7 +101,7 @@ fn shoot(settings: &CullSettings) -> (Shoot, i64, Vec<CullDecision>) {
                 a
             }
         };
-        inputs.push(Input { path: path.clone(), reading: features.reading, layout: features.layout, histogram: features.histogram, captured: None, embedding: None });
+        inputs.push(Input { starred: false, path: path.clone(), reading: features.reading, layout: features.layout, histogram: features.histogram, captured: None, embedding: None });
         identity.push((size, modified));
     }
     let items: Vec<Item> = plan(&inputs, settings)
@@ -294,7 +294,7 @@ fn real_photos_are_measured_and_planned() {
             let scale = (1024.0 / f64::from(img.width().max(img.height()))).min(1.0);
             let small = imageops::resize(&img, (f64::from(img.width()) * scale).round() as u32, (f64::from(img.height()) * scale).round() as u32, imageops::FilterType::Lanczos3);
             let f = features_of(&small);
-            Input { path: name.clone(), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: None, embedding: None }
+            Input { starred: false, path: name.clone(), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: None, embedding: None }
         })
         .collect();
     let settings = CullSettings::default();
@@ -391,7 +391,7 @@ mod run_events {
                     .zip(paths)
                     .map(|(o, p)| {
                         let f = o.unwrap();
-                        Input { path: p.clone(), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: None, embedding: None }
+                        Input { starred: false, path: p.clone(), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: None, embedding: None }
                     })
                     .collect();
                 Ok(plan(&inputs, &settings()).len())
@@ -483,7 +483,7 @@ mod learning {
         for s in sets {
             for (k, image) in frames(s).iter().enumerate() {
                 let f = features_of(image);
-                out.push(Input { path: format!("/s{s}/f{k}.jpg"), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: Some(i64::from(s) * 1000 + k as i64), embedding: None });
+                out.push(Input { starred: false, path: format!("/s{s}/f{k}.jpg"), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: Some(i64::from(s) * 1000 + k as i64), embedding: None });
             }
         }
         out

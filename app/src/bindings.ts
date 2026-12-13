@@ -840,7 +840,9 @@ export type CullReason =
 /**  a lower-ranked frame of a set (`bestPath` names the frame it lost to) */
 "duplicateOf" | 
 /**  the main face's eyes are closed; a frame nothing else rejected */
-"closedEyes";
+"closedEyes" |
+/**  already rated with stars */
+"starred";
 
 export type CullScope = {
 	/**  shown in the History list: a folder's name, "Selection" */
@@ -851,13 +853,13 @@ export type CullScope = {
 };
 
 /**
- *  A photo to cull, and the files that take its decision with it (a RAW's
- *  JPEG when the page stacks pairs). Only the first is analyzed.
+ *  A photo to cull and the companions that share its decision. Only the head is analyzed.
  */
 export type CullScopeItem = {
 	path: string,
 	version?: number,
 	backing?: CullTarget[],
+	starred?: boolean,
 };
 
 /**  One past or current cull run. */

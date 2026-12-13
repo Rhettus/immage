@@ -373,6 +373,14 @@ The [Auto Cull model decision tree](diagrams/auto-cull.svg) ([Excalidraw scene](
 
 ### Auto Cull review
 
+`cullStackPartners` in `library.ts` extends camera pairs for Auto Cull using
+Immage's AI Denoise DNG naming pattern and a unique source RAW in the same
+folder. `scopeFor` sends companions as backing targets and marks a scope item
+as starred if any member has a positive rating. The planner protects starred
+items from automatic rejection before evaluating closed eyes. Review uses
+the saved backing targets for stack membership. Single and Compare render the
+selected file while keeping Auto Cull navigation and decisions tied to the head.
+
 The page files for editing a cull by hand and reading its decisions, beside the Auto Cull page row under Rust layer ([CullCard.tsx](../../src/CullCard.tsx), [cullModel.ts](../../src/cullModel.ts) and the others there). The rules are the backend's `cull_review.rs`; the page only sends `cullEdit` commands and merges the replies.
 
 | File | Responsibility |

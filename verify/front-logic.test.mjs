@@ -227,6 +227,23 @@ test('pairPartners: two raws, a virtual copy, .ORI, other folder and PNG pair no
   assert.deepEqual(ori.get(1).map((x) => x.imgid), [2]);
   assert.equal(L.pairPartners([e(1, '/p/A.ORI')]).size, 0);
 });
+test('Auto Cull stacks numbered denoise DNGs and JPEGs with the original RAW', async () => {
+  const { scopeFor } = await import('../app/src/cullModel.ts');
+  const raw = e(1, '/p/A.CR3'), jpg = e(2, '/p/a.jpg', { rating: 2 });
+  const dn = e(3, '/p/A_raw-denoise.dng'), numbered = e(4, '/p/A_raw-denoise_1.DNG');
+  const again = e(5, '/p/A_raw-denoise_raw-denoise.dng');
+  const other = e(6, '/q/A_raw-denoise.dng', { rating: 1 });
+  const copy = e(7, dn.path, { version: 1, copy: true });
+  const all = [again, raw, jpg, dn, numbered, other, copy];
+  const stacks = L.cullStackPartners(all);
+  assert.deepEqual([...stacks.keys()], [1]);
+  assert.deepEqual(stacks.get(1).map(i => i.imgid).sort(), [2, 3, 4, 5]);
+  const { items, selected } = scopeFor(all, new Set([4, 6]), stacks, undefined, all);
+  assert.equal(selected, true);
+  assert.deepEqual(items[0], { path: raw.path, version: 0, starred: true,
+    backing: stacks.get(1).map(i => ({ path: i.path, version: 0 })) });
+  assert.deepEqual(items[1], { path: other.path, version: 0, starred: true });
+});
 test('byCaptureTime and withKnown ordering', () => {
   const k = (path, datetime, file_datetime) => ({ ...e(0, path), imgid: undefined, exif: exif({ datetime, file_datetime }) });
   const a = k('/a', '2024:01:02 00:00:00'), b = k('/b', '2024:01:01 00:00:00'), c = k('/c', '', '2023:12:31 00:00:00'),

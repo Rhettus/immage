@@ -244,6 +244,37 @@ export function pairPartners(images: ImageEntry[]): Map<number, ImageEntry[]> {
   return out;
 }
 
+// Auto Cull also treats Immage's numbered AI Denoise outputs as companions.
+export function cullStackPartners(images: ImageEntry[]): Map<number, ImageEntry[]> {
+  const local = images.filter((i) => !i.remote);
+  const partners = pairPartners(local);
+  const raws = new Map<string, ImageEntry[]>();
+  const originals = local.filter((i) => !i.copy && isPrimaryRaw(i.filename));
+  for (const raw of originals) {
+    const key = pairKey(raw.path);
+    raws.set(key, [...(raws.get(key) ?? []), raw]);
+  }
+  const parent = new Map<number, ImageEntry>();
+  for (const raw of originals) {
+    if (!/\.dng$/i.test(raw.filename)) continue;
+    const stem = pairKey(raw.path);
+    const source = stem.replace(/_raw-denoise(?:_[1-9]\d*)?$/, "");
+    if (source === stem) continue;
+    const candidates = raws.get(source);
+    if (candidates?.length === 1) parent.set(raw.imgid, candidates[0]);
+  }
+  for (const raw of originals) {
+    let head = parent.get(raw.imgid);
+    if (!head) continue;
+    // Denoising a DNG made by AI Denoise still belongs to the original stack.
+    while (parent.has(head.imgid)) head = parent.get(head.imgid)!;
+    const members = partners.get(raw.imgid) ?? [];
+    partners.delete(raw.imgid);
+    partners.set(head.imgid, [...(partners.get(head.imgid) ?? []), raw, ...members]);
+  }
+  return partners;
+}
+
 const SUBFOLDERS_KEY = "immage.includeSubfolders";
 export function loadIncludeSubfolders(): boolean {
   try { return settings.get(SUBFOLDERS_KEY) === "1"; } catch { return false; }

@@ -517,18 +517,21 @@ with sqlite3.connect(sys.argv[1]) as db:
     // auto-cull-apply: two RAW+JPEG pairs, as a camera writes them (PAIRS.ORF with a .JPG of the same name). Both
     // are copies of one corpus RAW, so they form a set and one pair is a duplicate reject: Apply flags both its files
     if (selectedCases.includes('auto-cull-apply')) {
-      const { PAIRS } = await import('./specs/auto-cull-apply.mjs');
+      const { PAIRS, STARRED_PAIRS, STACK_DENOISE } = await import('./specs/auto-cull-apply.mjs');
       const corpus = join(root, 'benchmarking/corpus');
       const names = await readdir(corpus).catch(() => []);
       const raw = names.includes('P6060404.ORF') ? 'P6060404.ORF' : names.find(n => /\.(orf|arw|cr2|rw2)$/i.test(n));
       if (!raw) throw new Blocked('auto-cull-apply needs a RAW (*.ORF, *.ARW, *.CR2 or *.RW2) in the local benchmarking/corpus/ for its RAW+JPEG pairs');
+      const denoise = names.find(n => /\.dng$/i.test(n));
+      if (!denoise) throw new Blocked('auto-cull-apply needs a valid DNG in benchmarking/corpus/ for the denoise-stack selector fixture');
       const ext = raw.match(/\.[^.]+$/)[0].toUpperCase();
-      for (const stem of PAIRS) {
+      for (const stem of [...PAIRS, ...STARRED_PAIRS]) {
         await copyFile(join(corpus, raw), join(fixtures, stem + ext));
         execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture, '-frames:v', '1', '-q:v', '3',
           join(fixtures, stem + '.JPG')], { stdio: 'pipe', timeout: 60000 });
       }
-      report.autoCullApplyPairs = { raw, pairs: PAIRS.map(s => [s + ext, s + '.JPG']) };
+      await copyFile(join(corpus, denoise), join(fixtures, STACK_DENOISE));
+      report.autoCullApplyPairs = { raw, pairs: [...PAIRS, ...STARRED_PAIRS].map(s => [s + ext, s + '.JPG']), denoiseFixture: denoise, denoiseOutput: STACK_DENOISE };
     }
   }
   if (selectedCases.includes('library-video')) {

@@ -71,7 +71,7 @@ import { AUTO_TONE_IDS, autoExposure, autoTone, type SceneKey } from "./autoTone
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { buildStackView, movedCompanions, selectionAfterCollapse, stackKey, toggleStackKey, type StackBadge } from "./stacking";
 import { MetadataPanel, type TextFields } from "./MetadataPanel";
 import { HistoryPanel, stepName } from "./HistoryPanel";
@@ -9204,13 +9204,10 @@ export default function App() {
       return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: null as ImageEntry[] | null };
     }
     if (reviewing) {
-      // a RAW's JPEG is one photo with it: its twin is not listed as an undecided cell
-      const twins = new Set<number>();
-      for (const [head, list] of pairPartners(images.filter((i) => !i.remote))) {
-        const h = images.find((i) => i.imgid === head);
-        if (h && cull.decisions.has(decisionKey(h.path, h.version))) for (const c of list) twins.add(c.imgid);
-      }
-      const base = view.shown.filter((i) => !twins.has(i.imgid));
+      // A saved run's companions share its decision and occupy one review tile.
+      const backing = new Set([...cull.decisions.values()].flatMap((d) =>
+        d.backing.map((i) => decisionKey(i.path, i.version))));
+      const base = view.shown.filter((i) => !backing.has(decisionKey(i.path, i.version)));
       if (bySet) {
         const blocks = arrangeCompact(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
           { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers }, cullSort);
@@ -9352,9 +9349,8 @@ export default function App() {
   // the photos a run would look at now, and the folder's last cull when it has changes of the user's to keep
   const cullScope = async (folder?: string): Promise<CullAsk | null> => {
     if (!folder && !gridRef.current) return null;
-    // a RAW and its JPEG are one photo for the cull, stacked or not
     const local = imagesRef.current.filter((i) => !i.remote);
-    const { items, selected, pairs } = scopeFor(scopeSource(shownRef.current, reviewListRef.current), folder ? new Set() : selectionRef.current, partnersRef.current, pairPartners(local), local);
+    const { items, selected, pairs } = scopeFor(scopeSource(shownRef.current, reviewListRef.current), folder ? new Set() : selectionRef.current, cullStackPartners(local), undefined, local);
     if (!items.length || (folder && folderRef.current !== folder)) return null;
     const dir = folder ?? folderRef.current;
     const shownPlan = cullState().plan;

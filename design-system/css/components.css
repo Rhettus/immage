@@ -982,6 +982,7 @@ label.om-exposure-row { cursor: pointer; }
 
 /* Auto Cull Compare in Culling Preview */
 .cull-compare-demo .lbc-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min-content, 1fr); align-items: center; gap: 8px; padding-block: 6px; }
+.cull-compare-demo .culling-stack-file { justify-self: start; max-inline-size: 100%; }
 .cull-compare-demo .lbc-header-end, .cull-compare-demo .culling-actions,
 .cull-compare-demo .lbc-nav, .cull-compare-demo .lbc-review,
 .cull-compare-demo .cull-review-row { display: flex; align-items: center; gap: 8px; }

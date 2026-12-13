@@ -15,6 +15,11 @@ Improvements
   user and built-in Immage presets in alphabetical groups, or expand the
   searchable built-in darktable group. Thanks to @cjoliprsf (#132).
 
+- **Culling:** Choose the JPEG or another stack file from the filename in
+  Culling Preview, including in Compare. Auto Cull keeps photos that already
+  have stars and gives AI Denoise DNGs the same decision as their original RAW.
+  Stars on any file in a stack keep the whole stack.
+
 ## 0.51.0
 
 Improvements

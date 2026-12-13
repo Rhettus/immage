@@ -224,7 +224,9 @@ function Pane({ entry, tag, decision, zoom, anchor, onZoom, space, thumbnail, pr
 }
 
 export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, canPrev, busy, problem, note, actions, setNumber,
-  zoom, onZoom, space, fitRef, zoomBar, nextSet, onOpen, onPrevSet, onMore, onChanges }: {
+  zoom, onZoom, space, fitRef, zoomBar, nextSet, onOpen, onPrevSet, onMore, onChanges, displayEntry, filePicker }: {
+  displayEntry: (entry: ImageEntry) => ImageEntry;
+  filePicker: (entry: ImageEntry, className: string) => React.ReactNode;
   view: CompareView<ImageEntry>; current: ImageEntry; subject: ImageEntry | null; decisions: Map<string, CullDecision>;
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
   outline: boolean; canPrev: boolean; busy: boolean; problem: string;
@@ -269,19 +271,21 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
   const leftTag = view.kind === "set" ? t("cull.lightbox.bestOfSet") : t("cull.lightbox.softReject");
   const sd = d(subject);
   const isSet = view.kind === "set";
+  const left = displayEntry(view.left);
+  const right = view.right && displayEntry(view.right);
   return <div className="lbc">
     <div className="lbc-header">
-      <bdi className="lbc-name" title={view.left.filename}>{view.left.filename}</bdi>
+      {filePicker(view.left, "lbc-name")}
       <div className="lbc-header-end">
-        {view.right && <bdi className="lbc-name" title={view.right.filename}>{view.right.filename}</bdi>}
+        {view.right && filePicker(view.right, "lbc-name")}
         {actions}
       </div>
     </div>
     <div className="lbc-panes">
-      <Pane entry={view.left} tag={leftTag} decision={d(view.left)} zoom={zoom} anchor={anchor} onZoom={zoomTo}
+      <Pane entry={left} tag={leftTag} decision={d(view.left)} zoom={zoom} anchor={anchor} onZoom={zoomTo}
             space={space} thumbnail={thumbnail} prepare={prepare} register={(el, size) => { panes.current[0] = el; sizes.current[0] = size; }}
-            onScroll={sync} outline={!isSet && outline} />
-      <Pane entry={view.right} tag={rightTag} decision={d(view.right)}
+            onScroll={sync} outline={!isSet && outline && left === view.left} />
+      <Pane entry={right} tag={rightTag} decision={d(view.right)}
             zoom={zoom} anchor={anchor} onZoom={zoomTo} space={space} thumbnail={thumbnail} prepare={prepare}
             register={(el, size) => { panes.current[1] = el; sizes.current[1] = size; }} onScroll={sync} outline={false} />
     </div>

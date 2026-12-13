@@ -772,14 +772,22 @@ set reviewed and opens the next one, and the drawer opens the same preview. Sing
 the Reviewed button with a forward arrow. A final Reset clears again. Detection waits up to 180 s per run.
 Passed live with culling-panel in run 2026-12-09T04-27-57.484Z_e4e80db9_156cd49f.
 
-`auto-cull-apply` uses the same copies and adds two RAW+JPEG pairs (`cull-pair-01`/`02`: a corpus RAW from
-`benchmarking/corpus/` with a `.JPG` of the same name, blocked without one), which form a set. After a run it makes review changes the way a user does (K in the
-lightbox on a blurred reject and on a frame of the set, X on a kept frame in the By-set grid), applies (the
-dialog asks first and names the rejects), and requires every photo's library reject mark to equal its applied
-decision three times: right after Apply, after the review is closed, and after `t.restart()` relaunches the app
-and reads the folder again. Apply must report every reject and skip no photo. It checks Linux only; the engine
-half of the same write is in `verify/reject-stars.py`.
-Passed live in run 2026-12-09T19-35-21.770Z_5938ecd3_bc8d2373 (with the pairs).
+`auto-cull-apply` adds two unstarred and two starred RAW+JPEG pairs from one
+corpus RAW. The first starred pair also gets a valid corpus DNG named
+`cull-star-01_raw-denoise.dng`, matching Immage's generated filename. The case
+switches files in Single view, checks the selector in Compare, and stars the
+JPEG members before planning. It verifies that the starred stacks stay kept
+and that the DNG shares the RAW's review tile.
+
+The case makes review changes with K in the lightbox and X in the By-set grid,
+then applies the decisions. It checks the library's reject marks after
+Apply, after closing the review, and after relaunching. Apply must report every
+reject and skip no photo. The case requires a RAW and a valid DNG in
+`benchmarking/corpus/`. The engine write is also covered by
+`verify/reject-stars.py`.
+
+Passed in run 2026-12-13T21-35-35.114Z_30df88ae_e636c1e3 on Linux ARM64
+with system WebKitGTK 2.54.2, maximized on workspace 9 at 1706×915.
 
 `slider-right-click` and `slider-right-drag` check that a right-press on a slider
 never leaves the web view's own menu (Reload) unblocked: a right-click without

@@ -1018,8 +1018,8 @@ mod tests {
         let frame = features_of(&sharp_scene(160, 120, 0));
         let other = features_of(&sharp_scene(160, 120, 1));
         let inputs = vec![
-            Input { path: "/p/a.jpg".into(), reading: frame.reading, layout: frame.layout, histogram: frame.histogram, captured: None, embedding: None },
-            Input { path: "/p/b.jpg".into(), reading: other.reading, layout: other.layout, histogram: other.histogram, captured: None, embedding: None },
+            Input { starred: false, path: "/p/a.jpg".into(), reading: frame.reading, layout: frame.layout, histogram: frame.histogram, captured: None, embedding: None },
+            Input { starred: false, path: "/p/b.jpg".into(), reading: other.reading, layout: other.layout, histogram: other.histogram, captured: None, embedding: None },
         ];
         let settings = CullSettings { group_look_alikes: false, ..Default::default() };
         plan(&inputs, &settings)
