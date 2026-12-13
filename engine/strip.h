@@ -43,8 +43,11 @@ typedef enum strip_t
 // (src/common/metadata_export.h). the date taken and the orientation
 // stay. A non-NULL detected_lens enables JPEG LensModel normalization,
 // preferring lens_override, then usable source EXIF, then the detected name.
-// NULL when done, else a message to g_free()
-char *strip_metadata(const char *path, strip_t what, const char *detected_lens, const char *lens_override);
+// detected_distance is in meters; finite positive values may fill a missing
+// or unusable standard SubjectDistance value. NULL when done, else a message
+// to g_free().
+char *strip_metadata(const char *path, strip_t what, const char *detected_lens, const char *lens_override,
+                     double detected_distance);
 
 // the same for a JPEG XL, whose metadata boxes exiv2 cannot rewrite; also
 // takes out the history and location the bits above name. Fails if a box is

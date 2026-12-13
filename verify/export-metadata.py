@@ -16,6 +16,8 @@ capture date must always stay. darktable writes some fields itself and the
 source's EXIF brings the rest (engine/strip.cc), so both paths are covered.
 JPEG LensModel also covers source, detected and manually entered names,
 including a sidecar round trip, clearing and the Camera and lens option.
+JPEG SubjectDistance covers finite and infinity EXIF values, missing distance,
+and MakerNote fallback when the local ORF fixture is available.
 Needs the exiv2 command. No GUI is launched.
 
     python3 -I verify/export-metadata.py [--engine build/bin/darktable-engine]"""
@@ -227,6 +229,53 @@ def check_jpeg_lens(binary, work):
     print('JPEG LensModel, sidecar persistence and format isolation checked')
 
 
+def check_jpeg_subject_distance(binary, work):
+    tag = 'Exif.Photo.SubjectDistance'
+
+    def distance(path):
+        result = exiv2('-K', tag, '-Pv', str(path))
+        return result.stdout.strip()
+
+    def export(engine, imgid, name, camera=True):
+        out = work / f'{name}.jpg'
+        engine.call({'cmd': 'export', 'imgid': imgid, 'out': str(out),
+                     'format': 'jpeg', 'long_edge': 160, 'draft': True, 'camera': camera})
+        return distance(out)
+
+    engine = background.Engine(binary, work)
+    try:
+        # Exiv2's CLI accepts -1 for the maximum unsigned numerator.
+        for name, value, expected in (
+            ('distance-finite', '123/20', '123/20'),
+            ('distance-infinity', '-1/1', '4294967295/1'),
+            ('distance-unknown', None, ''),
+        ):
+            photo = work / f'{name}.tif'
+            photo.write_bytes(background.tiff(320, 240))
+            if value is not None:
+                result = exiv2('-M', f'set {tag} {value}', str(photo))
+                assert result.returncode == 0 and distance(photo) == expected, result.stderr
+            imgid = engine.call({'cmd': 'open', 'path': str(photo)})['imgid']
+            assert export(engine, imgid, name) == expected, name
+            assert export(engine, imgid, f'{name}-camera-off', camera=False) == '', name
+
+        fixture = ROOT / 'benchmarking/corpus/P6060404.ORF'
+        if fixture.is_file():
+            photo = work / fixture.name
+            shutil.copyfile(fixture, photo)
+            assert distance(photo) == ''
+            imgid = engine.call({'cmd': 'open', 'path': str(photo)})['imgid']
+            engine.call({'cmd': 'meta_set', 'imgid': imgid, 'lens_override': 'Manual lens'})
+            assert export(engine, imgid, 'distance-makernote') == '6005/1000'
+            assert export(engine, imgid, 'distance-makernote-camera-off', camera=False) == ''
+            assert photo.read_bytes() == fixture.read_bytes()
+        else:
+            print('ORF MakerNote fixture unavailable, skipping that case')
+    finally:
+        engine.close()
+    print('JPEG SubjectDistance checked')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path, default=ROOT / 'build/bin/darktable-engine')
@@ -277,6 +326,7 @@ def main():
             sys.exit(f'{len(failures)} of {len(runs)} exports kept or lost the wrong fields')
         print('every field was kept or left out as asked')
         check_jpeg_lens(args.engine, work)
+        check_jpeg_subject_distance(args.engine, work)
 
 
 if __name__ == '__main__':

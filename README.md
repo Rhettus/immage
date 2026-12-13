@@ -35,6 +35,7 @@ and Linux. **All builds are alpha; bugs are expected.**
   supported USB cameras appear automatically as import sources through GVfs. The
   [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
   you edit photo details, including the lens name written to JPEG exports.
+  JPEG exports can also include the subject distance recorded by your camera.
 - **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull): it measures the
   photos in the grid, groups look-alikes, and proposes keepers and rejects to
   review, change by hand (mark sets reviewed, move frames, merge or split sets,

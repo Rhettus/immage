@@ -24,6 +24,9 @@
 // and so do a title or keywords another program wrote into the EXIF
 
 #include <cstring>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <map>
@@ -202,7 +205,36 @@ static bool _jpeg_lens_model(Exiv2::ExifData &exif, const char *detected, const 
   return true;
 }
 
-char *strip_metadata(const char *path, const strip_t what, const char *detected_lens, const char *lens_override)
+static bool _jpeg_subject_distance(Exiv2::ExifData &exif, const double detected_meters)
+{
+  const Exiv2::ExifKey key("Exif.Photo.SubjectDistance");
+  auto source = exif.findKey(key);
+  if(source != exif.end())
+  {
+    try
+    {
+      const auto *rational = dynamic_cast<const Exiv2::URationalValue *>(&source->value());
+      // This also preserves EXIF's explicit infinity value, 0xffffffff/1.
+      if(rational && rational->value_.size() == 1
+         && rational->value_.front().first && rational->value_.front().second) return false;
+    }
+    catch(const std::exception &) { }
+  }
+  if(!std::isfinite(detected_meters) || detected_meters <= 0.0) return false;
+
+  // Millimeter precision is ample for camera focus readings. Bound both
+  // operands before conversion so malformed cached values cannot overflow.
+  constexpr uint32_t denominator = 1000;
+  const double scaled = std::round(detected_meters * denominator);
+  if(!std::isfinite(scaled) || scaled < 1.0 || scaled > std::numeric_limits<uint32_t>::max()) return false;
+  const Exiv2::URationalValue value(Exiv2::URational(static_cast<uint32_t>(scaled), denominator));
+  if(source != exif.end()) exif.erase(source);
+  exif.add(key, &value);
+  return true;
+}
+
+char *strip_metadata(const char *path, const strip_t what, const char *detected_lens, const char *lens_override,
+                     const double detected_distance)
 {
   if(!what && !detected_lens) return NULL;
   try
@@ -229,6 +261,7 @@ char *strip_metadata(const char *path, const strip_t what, const char *detected_
         ++i;
 
     if(detected_lens && _jpeg_lens_model(exif, detected_lens, lens_override)) changed = true;
+    if(detected_lens && _jpeg_subject_distance(exif, detected_distance)) changed = true;
 
     Exiv2::XmpData &xmp = image->xmpData();
     for(auto i = xmp.begin(); i != xmp.end();)

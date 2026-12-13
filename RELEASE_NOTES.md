@@ -13,6 +13,8 @@ Improvements
 - **Lens names in JPEGs:** JPEG exports include the detected lens name when
   the photo has no lens model. Edit **Lens** in the Metadata card to name a
   manual lens or correct the name written to the JPEG (#132).
+- **Subject distance in JPEGs:** With **Camera and lens** selected, JPEG
+  exports include the subject distance when Immage can read it from the photo.
 - **Auto Cull review:** Browse compact cards showing the Best frame of each
   set, then zoom in on frames in Culling Preview's Compare view. The filenames
   share a row with the toolbar, and the question mark opens decision details.

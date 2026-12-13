@@ -1406,19 +1406,22 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
     }
     else
     {
-      const gboolean jpeg_lens = !g_strcmp0(format, "jpeg") && !(strip & STRIP_CAMERA);
+      const gboolean jpeg_camera = !g_strcmp0(format, "jpeg") && !(strip & STRIP_CAMERA);
       char detected[sizeof(((dt_image_t *)0)->exif_lens)] = { 0 };
-      if(jpeg_lens && (!override || !*override))
+      double detected_distance = 0.0;
+      if(jpeg_camera)
       {
         const dt_image_t *image = dt_image_cache_get(imgid, 'r');
         if(image)
         {
-          g_strlcpy(detected, image->exif_lens, sizeof(detected));
+          if(!override || !*override) g_strlcpy(detected, image->exif_lens, sizeof(detected));
+          detected_distance = image->exif_focus_distance;
           dt_image_cache_read_release(image);
         }
       }
       *err = strip_metadata(out, (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION)),
-                            jpeg_lens ? detected : NULL, jpeg_lens ? override : NULL);
+                            jpeg_camera ? detected : NULL, jpeg_camera ? override : NULL,
+                            detected_distance);
     }
     if(*err)
     {
