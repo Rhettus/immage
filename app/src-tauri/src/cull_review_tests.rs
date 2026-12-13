@@ -38,6 +38,12 @@ fn d(id: i64, group: Option<u32>, best: bool, status: CullStatus, merit: f64) ->
         applied: false,
         proposed_group: group,
         proposed_best: best,
+        learning: group.map(|group| crate::cull_plan::LearningCandidate {
+            baseline_best: best,
+            eligible: true,
+            tie_order: id as usize,
+            group_size: match group { 1 => 3, 2 => 2, 3 => 4, _ => 0 },
+        }),
         edited: false,
         captured: Some(id * 10),
     }
@@ -843,6 +849,9 @@ mod store_tests {
                     best_path: None,
                     highlight: false,
                     merit: x.merit,
+                    learning: x.learning,
+                    set_score: None,
+                    learned_ranked: false,
                     factors: vec![],
                     soft_spot: None,
                     reading: FrameReading::default(),
@@ -1125,8 +1134,9 @@ fn session() -> crate::cull_store::CullSession {
 }
 
 fn learned(p: &[CullDecision], r: &ReviewFile) -> Vec<crate::cull_learn::Example> {
-    let (decisions, sets) = eff(p, r);
-    crate::cull_learn_log::examples_of(&session(), &decisions, &sets, 5)
+    let proposal = refs(p);
+    let light = resolve(&proposal, &r.manual, &r.sets);
+    light.sets.keys().filter_map(|&group| crate::cull_learn_log::example_of(&session(), &proposal, &light, group, 5)).collect()
 }
 
 #[test]
@@ -1139,7 +1149,7 @@ fn only_a_reviewed_set_teaches_and_a_confirmation_agrees_with_the_planner() {
     assert_eq!(got.len(), 1);
     // set 1 has frames 1, 2, 3; the planner's best was the first and the user left it
     assert_eq!((got[0].merit.len(), got[0].planned, got[0].chosen), (3, 0, 0));
-    assert_eq!(got[0].merit, vec![0.0; 3], "the default reading's merit");
+    assert_eq!(got[0].merit, vec![0.9, 0.8, 0.5]);
     // a single photo is never an example, reviewed or not
     assert!(got.iter().all(|e| e.merit.len() >= 2));
 }
@@ -1174,4 +1184,39 @@ fn an_example_holds_numbers_and_no_path() {
     assert_eq!(got.len(), 3);
     let text = serde_json::to_string(&got).unwrap();
     assert!(!text.contains("IMG_") && !text.contains("/p/"), "{text}");
+}
+
+#[test]
+fn a_confirmation_of_a_personalized_pick_compares_to_the_saved_builtin_pick() {
+    let mut p = plan();
+    p[0].best = false;
+    p[0].proposed_best = false;
+    p[1].best = true;
+    p[1].proposed_best = true;
+    let mut r = fresh();
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1], reviewed: true });
+    let got = learned(&p, &r);
+    assert_eq!((got[0].planned, got[0].chosen), (0, 1));
+}
+
+#[test]
+fn changed_membership_or_missing_metadata_excludes_a_review_from_learning() {
+    let p = plan();
+    let mut r = fresh();
+    ok(&p, &mut r, CullEdit::Merge { a: 1, b: 2, best_decision_id: None });
+    let (_, sets) = eff(&p, &r);
+    let merged = sets.iter().find(|set| set.origin == SetOrigin::Merged).unwrap();
+    ok(&p, &mut r, CullEdit::Review { sets: vec![merged.id], reviewed: true });
+    assert!(learned(&p, &r).is_empty());
+
+    let mut r = fresh();
+    ok(&p, &mut r, CullEdit::Move { decision_ids: vec![3], target: MoveTarget::Single });
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1], reviewed: true });
+    assert!(learned(&p, &r).is_empty());
+
+    let mut p = plan();
+    p[1].learning = None;
+    let mut r = fresh();
+    ok(&p, &mut r, CullEdit::Review { sets: vec![1], reviewed: true });
+    assert!(learned(&p, &r).is_empty());
 }

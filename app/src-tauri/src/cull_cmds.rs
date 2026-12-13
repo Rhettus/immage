@@ -17,6 +17,7 @@
 //! different folders can share a name, so the page matches by `path`;
 //! "waiting": the queue is paused and no photo is being analyzed);
 //! an apply or undo reports as `cull-apply-progress` (see `apply_reporter`).
+use crate::cache::{self, ANALYSIS_PREVIEW_EDGE as ANALYSIS_SIDE};
 use crate::cull_queue;
 use crate::cull_features::{features_of, Features, SimilarityMode};
 use crate::cull_apply::{self, CullApplyOptions, CullApplyResult, CullChange, Library};
@@ -120,10 +121,6 @@ fn file_name(path: &str) -> String {
     Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_string()
 }
 
-/// the long side the measurement is made at: the engine's `analysis_preview` is made at it, and a camera's
-/// own preview is brought to it
-const ANALYSIS_SIDE: u32 = 1024;
-
 fn is_raw(path: &str) -> bool {
     Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| crate::immich_search::RAW_EXTENSIONS.iter().any(|r| r.eq_ignore_ascii_case(e)))
 }
@@ -133,10 +130,7 @@ fn is_raw(path: &str) -> bool {
 /// fast render of the unsharpened sensor data and reads two to four times softer, so a sharp RAW fell
 /// below every blur step. None when the file is not a RAW, holds no preview of at least that size, or
 /// the engine could not give it: the caller then measures the render as before.
-fn camera_preview(app: &AppHandle, target: &CullTarget, background: bool) -> Option<image::RgbImage> {
-    if !is_raw(&target.path) {
-        return None;
-    }
+fn camera_preview(app: &AppHandle, target: &CullTarget, background: bool) -> Option<(u32, u32, Vec<u8>)> {
     let state = app.state::<AppState>();
     let imgid = state.tagged.cached_photo(&target.path, target.version);
     let tag = state.tagged.tag();
@@ -149,22 +143,37 @@ fn camera_preview(app: &AppHandle, target: &CullTarget, background: bool) -> Opt
     );
     let pixels = reply.is_ok().then(|| FrameOutput::read(&out).ok()).flatten();
     output.remove(&out);
-    rgb_from_camera_reply(&reply.ok()?, &pixels?)
+    let reply = reply.ok()?;
+    let pixels = pixels?;
+    let (width, height) = camera_reply_dimensions(&reply, &pixels)?;
+    Some((width, height, pixels))
 }
 
 /// The RGBA frame of an embedded preview as an RGB image; None for a render, a preview shorter than
 /// `ANALYSIS_SIDE` or a frame whose size does not match its reply.
-fn rgb_from_camera_reply(reply: &serde_json::Value, rgba: &[u8]) -> Option<image::RgbImage> {
-    if reply.get("source").and_then(|v| v.as_str()) != Some("embedded") {
+fn camera_reply_dimensions(reply: &serde_json::Value, rgba: &[u8]) -> Option<(u32, u32)> {
+    if reply.get("source").and_then(|v| v.as_str()) != Some("embedded")
+        || reply["stale"].as_bool() == Some(true)
+    {
         return None;
     }
-    let size = |key: &str| reply.get(key).and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok());
-    let (width, height) = (size("width")?, size("height")?);
-    if width.max(height) < ANALYSIS_SIDE || rgba.len() as u64 != 4 * u64::from(width) * u64::from(height) {
+    let dim = |key: &str| reply.get(key).and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok());
+    let (width, height) = (dim("width")?, dim("height")?);
+    cache::is_analysis_camera_frame(width, height, rgba).then_some((width, height))
+}
+
+fn rgb_from_camera_frame(width: u32, height: u32, rgba: &[u8]) -> Option<image::RgbImage> {
+    if !cache::is_analysis_camera_frame(width, height, rgba) {
         return None;
     }
-    let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let rgb = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
     image::RgbImage::from_raw(width, height, rgb)
+}
+
+fn cached_camera(bytes: &[u8]) -> Option<image::RgbImage> {
+    let width = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?);
+    let height = u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?);
+    rgb_from_camera_frame(width, height, bytes.get(8..)?)
 }
 
 /// the analysis preview of one photo as pixels
@@ -176,8 +185,32 @@ fn load_preview(app: &AppHandle, target: &CullTarget) -> Result<image::RgbImage,
     // a network drive is read as before, as the engine refuses background work on a drive it
     // found slow and the user asked for this photo
     let background = !crate::volumes::on_network(Path::new(&target.path));
-    if let Some(preview) = camera_preview(app, target, background) {
-        return Ok(preview);
+    let path = Path::new(&target.path);
+    let caches = app.state::<cache::Caches>();
+    let thumbs = &caches.thumbs;
+    let stamp = crate::volumes::answering(path)
+        .then(|| cache::analysis_preview_stamp(path, target.version)).flatten();
+    let raw = is_raw(&target.path);
+    let camera_name = stamp.as_deref().filter(|_| raw).map(cache::analysis_camera_name);
+    let render_name = stamp.as_deref().map(cache::analysis_render_name);
+    if let Some(image) = camera_name.as_ref().and_then(|name| thumbs.read(name))
+        .as_deref().and_then(cached_camera)
+    {
+        return Ok(image);
+    }
+    if let Some(image) = render_name.as_ref().and_then(|name| thumbs.read(name))
+        .and_then(|bytes| decode_jpeg(&bytes).ok())
+        .filter(|image| image.width().max(image.height()) <= ANALYSIS_SIDE)
+    {
+        return Ok(image);
+    }
+    if let Some((width, height, rgba)) = raw.then(|| camera_preview(app, target, background)).flatten() {
+        if let Some(image) = rgb_from_camera_frame(width, height, &rgba) {
+            if let Some((name, frame)) = camera_name.zip(cache::analysis_camera_frame(width, height, &rgba)) {
+                let _ = thumbs.store_analysis_preview(&name, &frame);
+            }
+            return Ok(image);
+        }
     }
     let imgid = state.tagged.cached_photo(&target.path, target.version);
     let tag = state.tagged.tag();
@@ -186,9 +219,17 @@ fn load_preview(app: &AppHandle, target: &CullTarget) -> Result<image::RgbImage,
     let got = state
         .tagged
         .request(tag, json!({ "cmd": "analysis_preview", "imgid": imgid, "subject": "original", "out": out, "path": target.path, "background": background }))
-        .and_then(|_| FrameOutput::read(&out).map_err(|e| e.to_string()));
+        .and_then(|reply| {
+            let jpeg = FrameOutput::read(&out).map_err(|e| e.to_string())?;
+            Ok((jpeg, reply["stale"].as_bool() == Some(true)))
+        });
     output.remove(&out);
-    decode_jpeg(&got?)
+    let (jpeg, stale) = got?;
+    let image = decode_jpeg(&jpeg)?;
+    if let Some(name) = render_name.filter(|_| !stale) {
+        let _ = thumbs.store_analysis_preview(&name, &jpeg);
+    }
+    Ok(image)
 }
 
 fn decode_jpeg(bytes: &[u8]) -> Result<image::RgbImage, String> {
@@ -541,7 +582,7 @@ fn analyse_all(app: &AppHandle, job: u64, items: &[CullScopeItem], want_clip: bo
 /// nothing and fails with "cancelled".
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settings: CullSettings) -> Result<CullPlan, String> {
+pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settings: CullSettings, learn_from_reviews: bool) -> Result<CullPlan, String> {
     if scope.items.is_empty() {
         return Err("no photos to cull".into());
     }
@@ -587,7 +628,18 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
             untimed: if used == SimilarityMode::Hash { 0 } else { inputs.iter().filter(|i| i.captured.is_none()).count() as u32 },
         });
         // what the user's reviews taught: the frames are ranked with it when it beat the planner on sets it had not seen
-        let (standing, model) = if learn_on(&state_runtime(&app)) { crate::cull_learn::fit(&crate::cull_learn_log::load(&store_path(&app.state::<AppState>()))) } else { Default::default() };
+        let path = store_path(&app.state::<AppState>());
+        let (standing, model) = if learn_from_reviews && learn_on(&state_runtime(&app)) {
+            match Store::open(&path).and_then(|store| store.learning_examples()) {
+                Ok(examples) => crate::cull_learn::fit(&examples),
+                Err(error) => {
+                    eprintln!("[cull] could not load review examples: {error}");
+                    Default::default()
+                }
+            }
+        } else {
+            Default::default()
+        };
         let ranks: Vec<f64> = model.as_ref().map(|m| inputs.iter().map(|i| m.rank(i.reading.ranked(effective.focus()), &crate::cull_learn::features(&i.reading))).collect()).unwrap_or_default();
         let mut planned = cull_plan::plan_ranked(&inputs, &effective, &[], &ranks);
         // closed eyes are their own check, made only on the photos the plan keeps
@@ -650,11 +702,20 @@ fn closed_eyes(app: &AppHandle, job: u64, measured: &[Measured], planned: &[cull
     let ask = |i: usize| -> Option<EyeFinding> {
         use crate::cull_eyes::Outcome;
         let path = &measured[i].item.path;
-        let img = crate::faces_cmds::load_picture(&state.tagged, &state._frame_output, path, 2048, true).ok()?;
-        Some(match crate::cull_eyes::main_face_outcome(&state.tagged, &state.runtime, &faces_root, &eyes_root, &img, how).ok()? {
+        let outcome = crate::faces_cmds::load_picture(&state.tagged, &state._frame_output, path, 2048, true)
+            .and_then(|img| crate::cull_eyes::main_face_outcome(&state.tagged, &state.runtime, &faces_root, &eyes_root, &img, how));
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                eprintln!("[cull] could not check eyes: {error}");
+                return Some(EyeFinding::Unchecked);
+            }
+        };
+        Some(match outcome {
             Outcome::NoFace => EyeFinding::NoFace,
             Outcome::Small(px) => EyeFinding::Small(px),
             Outcome::Turned(fr) => EyeFinding::Turned(fr),
+            Outcome::Tilted => EyeFinding::Tilted,
             Outcome::Unreadable => EyeFinding::Unreadable,
             Outcome::Read(r) if r.closed => EyeFinding::Closed(r.worse),
             Outcome::Read(r) => EyeFinding::Open(r.worse),
@@ -675,7 +736,10 @@ fn closed_eyes(app: &AppHandle, job: u64, measured: &[Measured], planned: &[cull
             continue;
         }
         let mut dups: Vec<usize> = members.into_iter().filter(|&i| planned[i].proposed == cull_plan::CullStatus::Reject && planned[i].reason == cull_plan::CullReason::DuplicateOf).collect();
-        dups.sort_by(|&a, &b| planned[b].merit.partial_cmp(&planned[a].merit).unwrap_or(std::cmp::Ordering::Equal));
+        dups.sort_by(|&a, &b| {
+            let score = |i: usize| planned[i].set_score.unwrap_or(planned[i].merit);
+            score(b).partial_cmp(&score(a)).unwrap_or(std::cmp::Ordering::Equal)
+        });
         for &i in dups.iter().take(SET_LOOKS) {
             if cancel.load(Ordering::SeqCst) {
                 return eyes;
@@ -784,7 +848,7 @@ fn state_runtime(app: &AppHandle) -> PathBuf {
 
 /// Says on every frame of a set that the ranking used what the user's reviews taught, so the Why list is true.
 fn note_learned(planned: &mut [cull_plan::Planned], sets: u32) {
-    for p in planned.iter_mut().filter(|p| p.group.is_some()) {
+    for p in planned.iter_mut().filter(|p| p.learned_ranked) {
         p.factors.push(cull_plan::CullFactor {
             id: "learned".into(),
             label: "Your reviews".into(),
@@ -796,32 +860,12 @@ fn note_learned(planned: &mut [cull_plan::Planned], sets: u32) {
     }
 }
 
-/// What a session's reviewed sets teach: writes them to the learning log, and takes out the ones that are no longer reviewed.
-/// A failure is a line in the log, never an error of the review.
-fn log_reviews(app: &AppHandle, store: &Store, session_id: i64) {
-    if !learn_on(&state_runtime(app)) {
-        return;
-    }
-    let result = (|| {
-        let session = store.session(session_id)?.ok_or("no such cull session")?;
-        let examples = crate::cull_learn_log::examples_of(&session, &store.decisions(session_id)?, &store.sets(session_id)?, now_secs());
-        crate::cull_learn_log::sync(&store_path(&app.state::<AppState>()), session_id, examples)
-    })();
-    if let Err(e) = result {
-        eprintln!("[cull] the learning log was not updated: {e}");
-    }
-}
-
-fn now_secs() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-}
-
 /// What Auto Cull has learned from the user's reviews: how many sets, and whether the model is in use.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cull_learning(state: State<'_, AppState>) -> Result<crate::cull_learn::Standing, String> {
     let path = store_path(&state);
-    blocking(move || Ok(crate::cull_learn::fit(&crate::cull_learn_log::load(&path)).0)).await
+    blocking(move || Ok(crate::cull_learn::fit(&Store::open(&path)?.learning_examples()?).0)).await
 }
 
 /// Forgets what was learned from the user's reviews. Returns how many reviewed sets were forgotten.
@@ -829,7 +873,7 @@ pub(crate) async fn cull_learning(state: State<'_, AppState>) -> Result<crate::c
 #[specta::specta]
 pub(crate) async fn cull_learning_clear(state: State<'_, AppState>) -> Result<u32, String> {
     let path = store_path(&state);
-    blocking(move || crate::cull_learn_log::clear(&path).map(|n| n as u32)).await
+    blocking(move || Store::open(&path)?.forget_learning()).await
 }
 
 /// Forgets every photo's cached measurements, so the next cull measures
@@ -870,7 +914,6 @@ fn run_edit(app: &AppHandle, store: &mut Store, session_id: i64, change: impl Fn
     let applied = session.state == crate::cull_store::CullSessionState::Applied;
     let before: HashMap<i64, CullStatus> = if applied { store.decisions(session_id)?.into_iter().map(|d| (d.id, d.status)).collect() } else { HashMap::new() };
     let mut result = change(store)?;
-    log_reviews(app, store, session_id);
     if applied {
         let library = EngineLibrary::single(app.clone());
         cull_apply::follow_library(store, &mut result, &before, &library);
@@ -882,10 +925,22 @@ fn run_edit(app: &AppHandle, store: &mut Store, session_id: i64, change: impl Fn
 /// An edit that changes nothing returns an empty result and records no history.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn cull_edit(app: AppHandle, session_id: i64, edit: CullEdit) -> Result<CullEditResult, String> {
+pub(crate) async fn cull_edit(app: AppHandle, session_id: i64, edit: CullEdit, learn_from_reviews: bool) -> Result<CullEditResult, String> {
     blocking(move || {
-        let mut store = Store::open(&store_path(&app.state::<AppState>()))?;
-        run_edit(&app, &mut store, session_id, |s| s.edit(session_id, &edit))
+        let path = store_path(&app.state::<AppState>());
+        let generation = if learn_from_reviews && matches!(edit, CullEdit::Review { reviewed: true, .. }) && learn_on(&state_runtime(&app)) {
+            match crate::cull_learn_log::generation(&path) {
+                Ok(generation) => Some(generation),
+                Err(error) => {
+                    eprintln!("[cull] could not read learning generation: {error}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let mut store = Store::open(&path)?;
+        run_edit(&app, &mut store, session_id, |s| s.edit_learning(session_id, &edit, generation))
     })
     .await
 }
@@ -1106,7 +1161,16 @@ mod tests {
     fn a_camera_preview_is_used_only_when_embedded_and_big_enough() {
         let frame = |w: u32, h: u32| vec![200u8; 4 * (w * h) as usize];
         let reply = |source: &str, w: u32, h: u32| json!({ "source": source, "width": w, "height": h });
-        let ok = rgb_from_camera_reply(&reply("embedded", 1024, 768), &frame(1024, 768)).expect("a full-size embedded preview");
+        let rgb_from_camera_reply = |reply: &serde_json::Value, rgba: &[u8]| {
+            let (w, h) = camera_reply_dimensions(reply, rgba)?;
+            rgb_from_camera_frame(w, h, rgba)
+        };
+        let pixels = frame(1024, 768);
+        let ok = rgb_from_camera_reply(&reply("embedded", 1024, 768), &pixels).expect("a full-size embedded preview");
+        let cached = cache::analysis_camera_frame(1024, 768, &pixels).unwrap();
+        assert_eq!(cached_camera(&cached), Some(ok.clone()));
+        assert!(cached_camera(&cached[..cached.len() - 1]).is_none());
+        assert!(cached_camera(&[0; 8]).is_none());
         assert_eq!((ok.width(), ok.height()), (1024, 768));
         assert_eq!(ok.get_pixel(3, 3).0, [200, 200, 200]);
         // a render the engine made instead, a preview smaller than the measurement size, a frame that does not fit

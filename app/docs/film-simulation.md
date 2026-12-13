@@ -43,22 +43,29 @@ the certificates the downloader uses to verify GitHub's connection.
 
 ## Converting the photo
 
-Once the film data is on your computer, the **Convert** step holds
-**Convert to Film**. It switches the module on with darktable's defaults:
-Kodak Gold 200, printed on the paper made for it. When available, the **Start
-from a preset…** menu converts the photo with one of darktable's built-in
-spektrafilm looks instead, so you start from that look rather than the
-defaults.
+### Apply a film stock
+
+Render a digital photo with the measured color, contrast, grain and halation of
+a film and, optionally, a print paper.
+
+1. Open **Film Simulation** from the rail. If film data is missing, select
+   **Download Film Data** in the **Convert** step and wait for it to finish.
+2. Select **Convert to Film**. Immage starts with Kodak Gold 200 and its
+   matching paper. Use **Start from a preset…** when it is available to begin
+   from a built-in darktable look.
+3. Choose a film in **Stock**, then choose **Auto**, **None: scan the film**,
+   or a paper in **Paper**. Hover over tiles to preview them on the photo.
+4. Adjust **Exposure**, **Color**, and **Grain & Halation** in the steps that
+   apply to your film and paper. Select **Done** when you finish.
+
+Set exposure and white balance before conversion when possible. Film
+Simulation replaces the tone mapper, so AgX, sigmoid, filmic rgb and base
+curve switch off while it is on. Exposure, white balance and color calibration
+remain active.
 
 Until the photo is converted, the other steps are listed but locked. Once it
 is converted, the Convert step goes away and **Stock** opens, and the **Frame
 Size** slider appears at the top of the panel.
-
-Film Simulation takes the tone mapper's place: AgX or sigmoid switches
-off, and so does a filmic or base curve from darktable. Exposure, white
-balance and color calibration stay on, because they set the light the film
-sees. Get the exposure right first: the film's response depends on where
-middle gray lands.
 
 While Film Simulation is on, Basic's **Contrast** and **Saturation** run on
 color balance rgb, and **Blacks** on exposure. **Whites** and **Profile**

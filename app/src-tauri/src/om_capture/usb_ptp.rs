@@ -5,7 +5,7 @@ use super::{protocol, PtpEvent};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use super::remaining;
 
 #[cfg(target_os = "macos")]
@@ -56,7 +56,7 @@ impl Drop for FreeBuf {
 }
 
 /// Encodes a standard USB PTP command container (`len`, `type=1`, `code`, `tx_id`, `params...`).
-#[cfg_attr(not(any(target_os = "macos", target_os = "linux", test)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux", target_os = "windows", test)), allow(dead_code))]
 pub(super) fn encode_ptp_command(code: u16, tx_id: u32, params: &[u32]) -> io::Result<Vec<u8>> {
     if params.len() > 5 {
         return Err(protocol());
@@ -74,14 +74,14 @@ pub(super) fn encode_ptp_command(code: u16, tx_id: u32, params: &[u32]) -> io::R
 }
 
 /// Extracts the little-endian PTP response status code at bytes `6..8`.
-#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows", test)), allow(dead_code))]
 pub(super) fn parse_ptp_response_status(response: &[u8]) -> io::Result<u16> {
     let status = response.get(6..8).ok_or_else(protocol)?;
     Ok(u16::from_le_bytes([status[0], status[1]]))
 }
 
 /// Parses a USB PTP interrupt event container (`len >= 12`, `type == 4`).
-#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows", test)), allow(dead_code))]
 pub(super) fn parse_ptp_event(data: &[u8]) -> Option<PtpEvent> {
     if data.len() < 12 {
         return None;
@@ -120,7 +120,7 @@ impl std::fmt::Display for UsbConnectError {
 
 impl std::error::Error for UsbConnectError {}
 
-#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows", test)), allow(dead_code))]
 pub(super) fn usb_connect_error(kind: io::ErrorKind, code: &'static str, what: &'static str) -> io::Error {
     io::Error::new(kind, UsbConnectError { code, what })
 }
@@ -132,7 +132,7 @@ const PTP_HEADER: usize = 12;
 const PTP_RESPONSE_MAX: usize = PTP_HEADER + 20;
 
 /// Encodes one data container (`len`, `type=2`, `code`, `tx_id`, payload).
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 fn encode_ptp_data(code: u16, tx_id: u32, payload: &[u8]) -> io::Result<Vec<u8>> {
     let total = u32::try_from(PTP_HEADER + payload.len()).map_err(|_| protocol())?;
     let mut bytes = Vec::with_capacity(PTP_HEADER + payload.len());
@@ -146,12 +146,12 @@ fn encode_ptp_data(code: u16, tx_id: u32, payload: &[u8]) -> io::Result<Vec<u8>>
 
 /// A transfer whose length is a multiple of the endpoint's packet size needs a
 /// zero-length packet after it, or the camera keeps waiting for the rest.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 fn needs_zero_length_packet(len: usize, max_packet: usize) -> bool {
     max_packet != 0 && len != 0 && len.is_multiple_of(max_packet)
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 enum ReadPhase {
     Header,
     Data(u64),
@@ -161,7 +161,7 @@ enum ReadPhase {
 /// Reads the containers of one transaction from chunks of the bulk IN pipe,
 /// whatever the chunk boundaries, and streams the data phase to a writer. The
 /// data length is checked against the limit before its first byte is written.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 struct ContainerReader {
     transaction: u32,
     limit: u64,
@@ -169,7 +169,7 @@ struct ContainerReader {
     head: Vec<u8>,
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 impl ContainerReader {
     fn new(transaction: u32, limit: u64) -> Self {
         Self { transaction, limit, phase: ReadPhase::Header, head: Vec::new() }
@@ -232,7 +232,7 @@ impl ContainerReader {
 }
 
 /// The status code of a class Get Device Status reply (u16 length, u16 code).
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 fn parse_device_status(reply: &[u8]) -> Option<u16> {
     (reply.len() >= 4).then(|| u16::from_le_bytes([reply[2], reply[3]]))
 }
@@ -397,13 +397,13 @@ impl Drop for UsbTransport {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 struct ParkSlot<T> {
     slot: std::sync::Mutex<Option<T>>,
     occupied: std::sync::atomic::AtomicBool,
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 impl<T> ParkSlot<T> {
     const fn new() -> Self {
         Self {
@@ -447,13 +447,13 @@ impl<T> ParkSlot<T> {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 trait ParkableSession: Sized {
     fn is_unusable(&self) -> bool;
     fn on_unpark(&mut self) -> io::Result<()>;
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 struct ParkedTransport<S: ParkableSession + 'static> {
     session: Option<S>,
     park_on_drop: bool,
@@ -462,7 +462,7 @@ struct ParkedTransport<S: ParkableSession + 'static> {
     on_park: fn(),
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 impl<S: ParkableSession + 'static> ParkedTransport<S> {
     fn connect(
         slot: &'static ParkSlot<S>,
@@ -504,7 +504,7 @@ impl<S: ParkableSession + 'static> ParkedTransport<S> {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 impl<S: ParkableSession + 'static> Drop for ParkedTransport<S> {
     fn drop(&mut self) {
         let Some(session) = self.session.take() else {
@@ -521,8 +521,8 @@ impl<S: ParkableSession + 'static> Drop for ParkedTransport<S> {
     }
 }
 
-#[cfg(target_os = "linux")]
-mod linux {
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod raw_usb {
     use super::*;
     use nusb::descriptors::TransferType;
     use nusb::transfer::{
@@ -582,6 +582,13 @@ mod linux {
 
     fn from_nusb(error: nusb::Error) -> io::Error {
         match error.kind() {
+            #[cfg(target_os = "windows")]
+            ErrorKind::Unsupported => usb_connect_error(
+                io::ErrorKind::Unsupported,
+                "usbDriver",
+                "check the WinUSB driver for the camera interface",
+            ),
+            #[cfg(target_os = "linux")]
             ErrorKind::PermissionDenied => usb_connect_error(
                 io::ErrorKind::PermissionDenied,
                 "usbPermission",
@@ -859,21 +866,50 @@ mod linux {
             let busy_end = deadline.min(Instant::now() + BUSY_WINDOW);
             let mut found = None;
             let mut om_present = false;
+            #[cfg(target_os = "windows")]
+            let mut descriptor_error = None;
             for info in nusb::list_devices().wait().map_err(from_nusb)? {
                 if !OM_VENDORS.contains(&info.vendor_id()) {
                     continue;
                 }
                 om_present = true;
+                #[cfg(target_os = "linux")]
                 let ptp = info
                     .interfaces()
                     .find(|i| i.class() == 6 && i.subclass() == 1 && i.protocol() == 1)
                     .map(|i| i.interface_number());
-                if let Some(number) = ptp {
-                    found = Some((info, number));
+                #[cfg(target_os = "linux")]
+                let candidate = ptp.map(|number| (info, number));
+                // nusb's Windows enumeration summaries omit interfaces for
+                // whole-device WinUSB bindings. Read the active descriptors
+                // from the hub before trying to claim the PTP interface.
+                #[cfg(target_os = "windows")]
+                let candidate = match info.open().wait() {
+                    Ok(device) => match device.active_configuration() {
+                        Ok(config) => config
+                            .interface_alt_settings()
+                            .find(|i| i.class() == 6 && i.subclass() == 1 && i.protocol() == 1)
+                            .map(|i| (device.clone(), i.interface_number())),
+                        Err(error) => {
+                            descriptor_error.get_or_insert_with(|| io::Error::other(error));
+                            continue;
+                        }
+                    },
+                    Err(error) => {
+                        descriptor_error.get_or_insert_with(|| from_nusb(error));
+                        continue;
+                    }
+                };
+                if candidate.is_some() {
+                    found = candidate;
                     break;
                 }
             }
-            let Some((info, number)) = found else {
+            let Some((candidate, number)) = found else {
+                #[cfg(target_os = "windows")]
+                if let Some(error) = descriptor_error {
+                    return Err(error);
+                }
                 return Err(if om_present {
                     usb_connect_error(
                         io::ErrorKind::InvalidInput,
@@ -884,16 +920,20 @@ mod linux {
                     io::Error::new(io::ErrorKind::NotFound, "no usb camera")
                 });
             };
-            // No kernel driver binds still-image class, so none is detached; a
-            // failed claim is reported as it is.
+            // Claim the existing binding without detaching or replacing a driver.
+            // Windows requires this interface to be bound to WinUSB.
             // Our own just-dropped transport may still hold the interface for a
             // moment, so a busy claim is retried briefly before it is reported.
             let mut retried = false;
             let (device, interface) = loop {
-                let attempt = info.open().wait().and_then(|device| {
+                #[cfg(target_os = "linux")]
+                let attempt = candidate.open().wait().and_then(|device| {
                     let interface = device.claim_interface(number).wait()?;
                     Ok((device, interface))
                 });
+                #[cfg(target_os = "windows")]
+                let attempt = candidate.claim_interface(number).wait()
+                    .map(|interface| (candidate.clone(), interface));
                 match attempt {
                     Ok(pair) => {
                         if retried {
@@ -1329,21 +1369,21 @@ mod linux {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(super) use linux::{has_parked, release_parked, UsbTransport};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(super) use raw_usb::{has_parked, release_parked, UsbTransport};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(super) fn has_parked() -> bool {
     false
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(super) fn release_parked() {}
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(super) struct UsbTransport;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 impl UsbTransport {
     pub(super) fn connect(_deadline: Instant) -> io::Result<Self> {
         Err(io::ErrorKind::Unsupported.into())
@@ -1520,7 +1560,7 @@ mod tests {
         assert_eq!(parse_connection(bad_guid).unwrap_err(), "settings");
 
         let usb = parse_connection(OmConnection::Usb);
-        if cfg!(any(target_os = "macos", target_os = "linux")) {
+        if cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows")) {
             assert!(matches!(usb, Ok(ConnectionTarget::Usb)));
         } else {
             assert_eq!(usb.unwrap_err(), "unsupported");

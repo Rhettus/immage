@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
-  runSettings, DEFAULT_SETTINGS, canReset, optionsChanged, showRowsFor, rowOn, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
+  runSettings, DEFAULT_SETTINGS, GENRE_DEFAULTS, SHOOT_TYPES, genreOf, genreVisibility, canReset, optionsChanged, showRowsFor, rowOn, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
-  setAll, arrowTarget, nextSet, spotOf, reasonOf, lightboxScopes, lightboxOrder, compareFrames, compareColumns, headerDetail, anchorAt, scrollFor, BAND_HEIGHT } from '../app/src/cullModel.ts';
+  setAll, arrowTarget, nextSet, spotOf, reasonOf, lightboxScopes, lightboxOrder, headerDetail, anchorAt, scrollFor, BAND_HEIGHT,
+  arrangeCompact, compactRows } from '../app/src/cullModel.ts';
 
 const d = (id, path, o = {}) => ({ id, sessionId: 1, path, version: 0, backing: [], proposed: 'keep', finalStatus: null, status: 'keep',
   reason: 'unique', group: null, bestPath: null, best: false, highlight: false, merit: 1, factors: [], softSpot: null,
@@ -26,6 +27,43 @@ test('scope is two or more selected, else every local photo; stacked JPEGs go as
   assert.deepEqual([s.selected, s.items.map((i) => i.path)], [false, ['a.raf', 'b.raf']]);
   s = scopeFor([a, b, r], new Set([1, 2, 3]), partners);
   assert.deepEqual([s.selected, s.items.map((i) => i.path)], [true, ['a.raf', 'b.raf']]);
+});
+
+test('compact sets pack into cards and place one continuous drawer after its card row', () => {
+  const photos = ['a', 'b', 'c', 'd', 'e'].map((p, n) => img(n + 1, p));
+  const ds = [d(1, 'a', { group: 1, best: true, merit: 1, captured: 10 }), d(2, 'b', { group: 1, merit: 5, captured: 0 }),
+    d(3, 'c', { group: 1, status: 'reject', proposed: 'reject', reason: 'duplicateOf', merit: 3 }),
+    d(4, 'd', { group: 2, best: true }), d(5, 'e', { group: 2, best: true })];
+  const decisionMap = byKey({ session: {}, decisions: ds });
+  const blocks = arrangeCompact(photos, decisionMap, 'all', new Set(), (i) => i.imgid, { open: 1, show: 'all', sets: new Map() });
+  const cards = blocks.find((r) => r.kind === 'cards');
+  assert.deepEqual(cards.cards.map((c) => [c.header.set, c.image, c.header.collapsed]), [[1, 1, false], [2, 4, true]]);
+  assert.deepEqual(compactRows(blocks, 1).filter((r) => r.kind === 'photos' && r.key.includes(':drawer:')).map((r) => r.ids), [[1], [2], [3]]);
+  assert.deepEqual(compactRows(blocks, 2).filter((r) => r.kind === 'cards').map((r) => r.cards.length), [2]);
+  const rows = compactRows(blocks, 2);
+  assert.deepEqual(arrowTarget(rows, { row: rows.findIndex((r) => r.kind === 'cards'), col: 0 }, 'ArrowRight'),
+    { row: rows.findIndex((r) => r.kind === 'cards'), col: 1 });
+  assert.deepEqual(new Set(displayedIds(rows)), new Set([1, 2, 3, 4]));
+  assert.deepEqual(new Set(displayedIds(blocks)), new Set([1, 2, 3, 4]));
+  const geo = groupedGeometry(rows, { cols: 2, cell: 100, column: 100, gap: 6, width: 230, compact: true });
+  assert.deepEqual(geo.ids, [1, 2, 3]);
+  assert.equal(geo.columnWidth, 112);
+  assert.deepEqual([...geo.x], [0, 118, 0]);
+  assert.ok(geo.bands.includes(rows.findIndex((r) => r.kind === 'cards')));
+  assert.equal(rows[spotOf(rows, 1).row].kind, 'photos');
+
+  const review = { open: 1, show: 'all', sets: new Map() };
+  const byTime = arrangeCompact(photos, decisionMap, 'all', new Set(), undefined, review, 'time');
+  assert.deepEqual(byTime.find((r) => r.kind === 'cards').cards[0].ids, [2, 3, 1]);
+  const rejectsHidden = new Set(['drawer-rej:1']);
+  const withoutRejects = arrangeCompact(photos, decisionMap, 'all', rejectsHidden, undefined, review);
+  const hiddenCard = withoutRejects.find((r) => r.kind === 'cards').cards[0];
+  assert.equal(hiddenCard.header.rejects.open, false);
+  assert.deepEqual(hiddenCard.ids, [1, 2]);
+  const rejectsOnly = arrangeCompact(photos, decisionMap, 'rejected', rejectsHidden, undefined, review);
+  const rejectCard = rejectsOnly.find((r) => r.kind === 'cards').cards[0];
+  assert.equal(rejectCard.header.rejects, undefined);
+  assert.deepEqual(rejectCard.ids, [3]);
 });
 
 test('a RAW and its JPEG are one photo, stacked or not', () => {
@@ -143,6 +181,17 @@ test('one run always rejects blurry photos and groups look-alikes', () => {
   // the planner gets exactly its own settings, with no faces fields
   assert.deepEqual(Object.keys(s).sort(), ['blurStep', 'duplicateRatio', 'eyesDown', 'groupLookAlikes', 'highlightPercent', 'lookAlikeStep',
     'rejectBlurry', 'rejectClosedEyes', 'shootType', 'similarityMode', 'subjectFocus']);
+});
+
+test('Quick cull uses whole-photo blur, Accurate grouping, and no eye check', () => {
+  const saved = { ...GENRE_DEFAULTS.portrait, blurStep: 6, lookAlikeStep: 2, rejectClosedEyes: true, eyesDown: true,
+    subjectFocus: 'all', similarityMode: 'clip' };
+  const quick = runSettings({ ...saved, shootType: 'quick' }, true);
+  assert.deepEqual([quick.rejectBlurry, quick.groupLookAlikes, quick.subjectFocus, quick.similarityMode,
+    quick.rejectClosedEyes, quick.eyesDown], [true, true, 'off', 'layout', false, false]);
+  assert.equal(parseDefaults(JSON.stringify(GENRE_DEFAULTS.quick)).shootType, 'quick');
+  assert.deepEqual([quick.blurStep, quick.lookAlikeStep, quick.duplicateRatio], [6, 2, 'moderate']);
+  assert.deepEqual([saved.subjectFocus, saved.similarityMode, saved.rejectClosedEyes, saved.eyesDown], ['all', 'clip', true, true]);
 });
 
 test('the subject check is remembered, and anything else it could be is the default', () => {
@@ -277,12 +326,21 @@ test('runView: the time left follows the recent pace, not the average of a run t
 test('three tiers: the default, what a stored value or a missing model sends, and the time estimate', () => {
   assert.deepEqual([...TIERS], ['hash', 'layout', 'clip']);
   assert.equal(DEFAULT_TIER, 'layout');
-  assert.equal(DEFAULT_SETTINGS.similarityMode, 'layout');
+  assert.equal(DEFAULT_SETTINGS.similarityMode, null);
   // an older stored value has no mode: the default tier; an unknown one too
-  assert.equal(parseDefaults(JSON.stringify({ lookAlikeStep: 5 })).similarityMode, 'layout');
-  assert.equal(parseDefaults(JSON.stringify({ similarityMode: 'x' })).similarityMode, 'layout');
+  assert.equal(parseDefaults(JSON.stringify({ lookAlikeStep: 5 })).similarityMode, null);
+  assert.equal(parseDefaults(JSON.stringify({ similarityMode: 'x' })).similarityMode, null);
   for (const m of TIERS) assert.equal(parseDefaults(JSON.stringify({ similarityMode: m })).similarityMode, m);
   // Very accurate needs the pack: without it the run is Accurate but fast, and the stored value is not rewritten
+  assert.equal(effectiveTier(null, false), 'layout');
+  assert.equal(effectiveTier(null, true), 'clip');
+  assert.equal(effectiveTier('layout', true), 'layout');
+  for (const defaults of Object.values(GENRE_DEFAULTS)) {
+    assert.equal(runSettings(defaults, true).similarityMode, defaults.shootType === 'quick' ? 'layout' : 'clip');
+    assert.equal(runSettings(defaults, false).similarityMode, 'layout');
+    const remembered = parseDefaults(JSON.stringify({ ...defaults, similarityMode: 'layout' }), defaults);
+    assert.equal(runSettings(remembered, true).similarityMode, 'layout');
+  }
   assert.equal(effectiveTier('clip', false), 'layout');
   assert.equal(effectiveTier('clip', true), 'clip');
   assert.equal(effectiveTier('hash', false), 'hash');
@@ -618,18 +676,6 @@ test('the lightbox stays inside a set, rejects included even when folded', () =>
   assert.deepEqual(lightboxOrder(photos, dec, 'all').map((i) => i.imgid), [1, 2, 3, 4, 5, 6, 10, 11, 7, 8, 9, 12]);
 });
 
-test('compareFrames: Best first, at most eight, and what is left', () => {
-  const big = [set(1, 'a', { group: 1, status: 'reject', proposed: 'reject', reason: 'duplicateOf' }),
-    ...Array.from({ length: 11 }, (_, k) => set(k + 2, `p${k}`, { group: 1, reason: 'keptInGroup', best: k === 5 }))];
-  const items = big.map((x) => img(x.id, x.path));
-  const f = compareFrames(items, byKey({ decisions: big }), 1);
-  assert.equal(f.shown.length, 8);
-  assert.equal(f.shown[0].imgid, 7);       // the best, though not first in the folder
-  assert.deepEqual([f.all.length, f.more], [12, 4]);
-  assert.deepEqual(compareFrames(items, byKey({ decisions: big }), 9).shown, []);
-  assert.deepEqual([2, 4, 5, 8].map(compareColumns), [2, 4, 4, 4]);
-});
-
 test('the view: remembered, and By set only for a plan with sets', () => {
   assert.deepEqual([parseView(null), parseView('folder'), parseView('set'), parseView('junk')], ['set', 'folder', 'set', 'set']);
   const p = (decisions, groupLookAlikes = true) => ({ session: { settings: { groupLookAlikes } }, decisions });
@@ -754,7 +800,9 @@ test('the folded-rejects tile is a cell: it takes the next free slot, or a line 
 
 test('Reset needs something to clear and no run going', () => {
   assert.equal(optionsChanged(DEFAULT_SETTINGS), false);
-  assert.equal(optionsChanged({ ...DEFAULT_SETTINGS, shootType: 'wildlife' }), false);
+  for (const g of SHOOT_TYPES) assert.equal(optionsChanged(GENRE_DEFAULTS[g]), false);
+  assert.equal(optionsChanged({ ...GENRE_DEFAULTS.wildlife, blurStep: 1 }), true);
+  assert.equal(optionsChanged({ ...GENRE_DEFAULTS.landscape, rejectClosedEyes: true, subjectFocus: 'all' }), false);
   assert.equal(optionsChanged({ ...DEFAULT_SETTINGS, blurStep: 1 }), true);
   assert.equal(canReset(false, null, null, false), false);
   assert.equal(canReset(false, {}, null, false), true);
@@ -811,4 +859,39 @@ test('the closed-eyes pass has its own phase and reads its time left from its ow
   assert.deepEqual([v.phase, v.done, v.total, v.leftSec], ['eyes', 3, 60, 114]);
   assert.equal(runView({ ...run, done: 3, total: 60 }, 20000).phase, 'measuring');
   assert.equal(runView({ ...run, done: 60, total: 60, eyes: 14000, grouping: true }, 90000).phase, 'grouping');
+});
+
+test('genres: defaults, visibility, parseDefaults, and runSettings stripping hidden checks', () => {
+  assert.deepEqual([...SHOOT_TYPES], ['quick', 'general', 'portrait', 'wildlife', 'landscape']);
+  assert.deepEqual(GENRE_DEFAULTS.general, DEFAULT_SETTINGS);
+  assert.deepEqual(
+    [GENRE_DEFAULTS.portrait.blurStep, GENRE_DEFAULTS.portrait.subjectFocus, GENRE_DEFAULTS.portrait.rejectClosedEyes],
+    [4, 'all', true],
+  );
+  assert.deepEqual(
+    [GENRE_DEFAULTS.wildlife.blurStep, GENRE_DEFAULTS.wildlife.subjectFocus, GENRE_DEFAULTS.wildlife.rejectClosedEyes, GENRE_DEFAULTS.wildlife.duplicateRatio],
+    [5, 'all', false, 'more'],
+  );
+  assert.deepEqual(
+    [GENRE_DEFAULTS.landscape.blurStep, GENRE_DEFAULTS.landscape.subjectFocus, GENRE_DEFAULTS.landscape.rejectClosedEyes, GENRE_DEFAULTS.landscape.lookAlikeStep],
+    [2, 'off', false, 3],
+  );
+  assert.deepEqual(genreVisibility('general'), { subjectFocus: true, closedEyes: true });
+  assert.deepEqual(genreVisibility('portrait'), { subjectFocus: true, closedEyes: true });
+  assert.deepEqual(genreVisibility('wildlife'), { subjectFocus: true, closedEyes: false });
+  assert.deepEqual(genreVisibility('landscape'), { subjectFocus: false, closedEyes: false });
+  assert.equal(genreOf({ shootType: 'landscape' }), 'landscape');
+  assert.equal(genreOf({ shootType: 'unknown' }), 'general');
+
+  // parseDefaults accepts landscape and falls back to an explicit genre base when given
+  assert.equal(parseDefaults(JSON.stringify({ shootType: 'landscape' })).shootType, 'landscape');
+  assert.equal(parseDefaults(JSON.stringify({ blurStep: 99 }), GENRE_DEFAULTS.wildlife).blurStep, 5);
+
+  // runSettings strips detections hidden in the active genre
+  const wildlife = runSettings({ ...GENRE_DEFAULTS.wildlife, rejectClosedEyes: true, eyesDown: true, subjectFocus: 'rescue' });
+  assert.deepEqual([wildlife.rejectClosedEyes, wildlife.eyesDown, wildlife.subjectFocus], [false, false, 'rescue']);
+  const landscape = runSettings({ ...GENRE_DEFAULTS.landscape, rejectClosedEyes: true, eyesDown: true, subjectFocus: 'all' });
+  assert.deepEqual([landscape.rejectClosedEyes, landscape.eyesDown, landscape.subjectFocus], [false, false, 'off']);
+  const portrait = runSettings({ ...GENRE_DEFAULTS.portrait, rejectClosedEyes: true, eyesDown: true, subjectFocus: 'all' });
+  assert.deepEqual([portrait.rejectClosedEyes, portrait.eyesDown, portrait.subjectFocus], [true, true, 'all']);
 });

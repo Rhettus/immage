@@ -3,9 +3,9 @@
 
 //! Auto Cull's learning from the user's reviews. Pure: no files, no locks (`cull_learn_log.rs` keeps the examples).
 //!
-//! A reviewed set is one example: the numbers measured on each of its frames, the frame the planner proposed as
-//! best and the frame the user left as best (the same frame when the user looked and changed nothing; those
-//! confirmations matter as much as the corrections, since without them every example would be a disagreement).
+//! Each reviewed set records its frame measurements, the best frame according to the built-in
+//! planner and the best frame the user confirmed. The user can confirm either the original
+//! suggestion or their own choice.
 //!
 //! The model is a conditional logit within a set: a frame's utility is the planner's own merit (a fixed offset) plus
 //! a weighted sum of its measurements, and the best frame is the one with the highest utility. With every weight
@@ -17,7 +17,7 @@ use crate::cull_measure::FrameReading;
 use serde::{Deserialize, Serialize};
 
 /// The version of the numbers below. An example logged under another version is not used (the log keeps it).
-pub const LEARN_VERSION: &str = "learn-v1";
+pub const LEARN_VERSION: &str = "learn-v2";
 
 /// What one frame contributes: the log of each crispness measure (they span decades), the subject's, whether
 /// there is one, tone and the subject's share of the frame.
@@ -60,9 +60,9 @@ pub fn features(r: &FrameReading) -> [f32; WIDTH] {
 /// One reviewed set.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Example {
-    /// the scope and the set's frames, hashed: the same reviewed set found again replaces its example
+    /// the set's frame identities, hashed to deduplicate repeat reviews
     pub key: String,
-    /// the cull session it was logged from (an edit of that session rewrites its examples)
+    /// the originating cull session, for diagnostic context
     pub session: i64,
     /// seconds since the epoch
     pub at: i64,
@@ -70,17 +70,22 @@ pub struct Example {
     pub version: String,
     /// the planner's merit of each frame
     pub merit: Vec<f64>,
-    /// `features` of each frame
+    /// `features` of each frame, in the planner's tie-breaking order
     pub x: Vec<[f32; WIDTH]>,
-    /// the frame the planner proposed as best, and the one the user left as best
+    /// the frame the built-in planner would choose as best, and the one the user left as best
     pub planned: usize,
     pub chosen: usize,
 }
 
 impl Example {
-    fn usable(&self) -> bool {
+    pub(crate) fn usable(&self) -> bool {
         let n = self.merit.len();
-        n >= 2 && self.x.len() == n && self.planned < n && self.chosen < n && self.merit.iter().all(|m| m.is_finite())
+        n >= 2
+            && self.x.len() == n
+            && self.chosen < n
+            && self.merit.iter().all(|m| (0.0..=1.0).contains(m))
+            && self.x.iter().flatten().all(|v| v.is_finite())
+            && self.planned == pick(self, |i| self.merit[i])
     }
 }
 
@@ -118,8 +123,8 @@ impl Model {
         MERIT_SCALE * merit + (0..WIDTH).map(|k| self.theta[k] * f64::from(x[k]) / self.scale[k]).sum::<f64>()
     }
 
-    /// A ranking number in 0..1 that orders frames by `utility`. It is the planner's merit when the model is
-    /// zero (0.5 at the utility of a mid-merit frame), so what the page shows stays on a familiar scale.
+    /// A ranking number in 0..1 derived from the utility. With zero weights, this preserves the
+    /// order of technical merit and maps mid-merit to 0.5.
     pub fn rank(&self, merit: f64, x: &[f32; WIDTH]) -> f64 {
         1.0 / (1.0 + (-(self.utility(merit, x) - MERIT_SCALE * 0.5)).exp())
     }
@@ -257,7 +262,7 @@ fn held_out(examples: &[&Example]) -> (usize, usize, usize) {
         for (_, e) in examples.iter().copied().enumerate().filter(|(i, _)| i % FOLDS == fold) {
             tried += 1;
             planner += usize::from(e.planned == e.chosen);
-            model += usize::from(pick(e, |i| m.utility(e.merit[i], &e.x[i])) == e.chosen);
+            model += usize::from(pick(e, |i| m.rank(e.merit[i], &e.x[i])) == e.chosen);
         }
     }
     (tried, planner, model)
@@ -344,7 +349,7 @@ mod tests {
         // the learned model picks the user's frame on fresh sets far more often than the planner
         let fresh = sets(200, |x| f64::from(x[1]));
         let right = |f: &dyn Fn(&Example) -> usize| fresh.iter().filter(|e| f(e) == e.chosen).count();
-        let learned = right(&|e| pick(e, |i| model.utility(e.merit[i], &e.x[i])));
+        let learned = right(&|e| pick(e, |i| model.rank(e.merit[i], &e.x[i])));
         let planner = right(&|e| e.planned);
         assert!(learned > planner + 40, "learned {learned}, planner {planner}");
     }
@@ -386,9 +391,11 @@ mod tests {
         }
         examples[70].merit[0] = f64::NAN;
         examples[71].chosen = 99;
+        examples[72].x[0][0] = f32::INFINITY;
+        examples[73].planned = (examples[73].planned + 1) % examples[73].merit.len();
         let (standing, _) = fit(&examples);
-        assert_eq!(standing.sets, 38);
-        assert!(fit(&examples).1.is_none(), "38 usable sets is under the minimum");
+        assert_eq!(standing.sets, 36);
+        assert!(fit(&examples).1.is_none(), "36 usable sets is under the minimum");
     }
 
     #[test]

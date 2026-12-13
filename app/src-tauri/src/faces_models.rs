@@ -16,7 +16,7 @@ use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// opencv_zoo at this commit; the files are Git LFS objects, served by the media host.
 pub const REVISION: &str = "47534e27c9851bb1128ccc0102f1145e27f23f98";
@@ -224,15 +224,54 @@ impl Model {
 }
 
 type Stamp = Vec<(u64, std::time::SystemTime)>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModelOperation {
+    Inspect,
+    Replace,
+}
+
+#[derive(Default)]
+struct ModelAccess {
+    operation: Mutex<Option<ModelOperation>>,
+    finished: Condvar,
+}
+
+struct ModelReservation<'a>(&'a ModelAccess);
+
+impl ModelAccess {
+    fn reserve(&self, requested: ModelOperation) -> Option<ModelReservation<'_>> {
+        let mut operation = self.operation.lock().unwrap();
+        if requested == ModelOperation::Inspect {
+            // Only blocking workers inspect files. A second reader waits for the
+            // cached verification but never waits for a download to finish.
+            operation = self.finished.wait_while(operation, |current| {
+                *current == Some(ModelOperation::Inspect)
+            }).unwrap();
+        }
+        if operation.is_some() {
+            return None;
+        }
+        *operation = Some(requested);
+        Some(ModelReservation(self))
+    }
+}
+
+impl Drop for ModelReservation<'_> {
+    fn drop(&mut self) {
+        *self.0.operation.lock().unwrap() = None;
+        self.0.finished.notify_all();
+    }
+}
+
 pub struct Models {
     store: Arc<PackStore>,
     enabled: Arc<AtomicBool>,
     eyes_root: PathBuf,
     arcface_root: PathBuf,
+    face_access: ModelAccess,
     prepared: Mutex<Option<Stamp>>,
     eyes_ok: Mutex<Option<(u64, std::time::SystemTime, bool)>>,
-    /// set while the eye model downloads, so a second press cannot write the same .part file
-    eyes_busy: AtomicBool,
+    eye_access: ModelAccess,
     arcface_ok: Mutex<Option<(u64, std::time::SystemTime, bool)>>,
     /// The hash the ArcFace file must have (a test can name another, so it need not hold the real 174 MB model).
     arcface_digest: &'static str,
@@ -259,9 +298,10 @@ impl Models {
             enabled: Arc::new(AtomicBool::new(false)),
             eyes_root,
             arcface_root,
+            face_access: ModelAccess::default(),
             prepared: Mutex::new(None),
             eyes_ok: Mutex::new(None),
-            eyes_busy: AtomicBool::new(false),
+            eye_access: ModelAccess::default(),
             arcface_ok: Mutex::new(None),
             arcface_digest: ARCFACE_SHA256,
         }
@@ -280,48 +320,56 @@ impl Models {
     }
     /// The package folder, once its files are whole (hashed again only when they changed). Never downloads.
     pub fn package(&self) -> Result<PathBuf, String> {
-        if self.store.is_downloading() {
-            return Err("The Faces model download is still running".into());
-        }
-        let root = self.store.final_dir();
-        let now = stamps(&root)?;
-        let mut prepared = self.prepared.lock().unwrap();
-        if prepared.as_ref() != Some(&now) {
-            *prepared = None;
-            self.store.set_verified(false);
-            crate::packs::verify_package(&root, ASSETS).map_err(|e| e.to_string())?;
-            write_engine_manifest(&root)?;
-            self.store.record_verified();
-            *prepared = Some(now);
-        }
-        self.store.set_verified(true);
-        Ok(root)
-    }
-    /// The eyes folder, when it holds the exact OCEC file. The user supplies it; there is no download.
-    pub fn eyes(&self) -> Option<PathBuf> {
-        let file = self.eyes_root.join("models").join(EYES_FILE);
-        let m = std::fs::metadata(&file).ok().filter(|m| m.is_file())?;
-        let stamp = (m.len(), m.modified().ok()?);
-        let mut ok = self.eyes_ok.lock().unwrap();
-        if ok.as_ref().is_none_or(|o| (o.0, o.1) != stamp) {
-            let digest = sha256_file(&file).ok();
-            let good = digest.as_deref() == Some(EYES_SHA256);
-            if good && write_manifests(&self.eyes_root, &[("eyes", EYES_ID)]).is_err() {
-                return None;
+        let _inspection = self.face_access.reserve(ModelOperation::Inspect).ok_or("The Faces model is busy")?;
+        self.store.with_preparation(|| {
+            let root = self.store.final_dir();
+            let now = stamps(&root)?;
+            let verified = self.prepared.lock().unwrap().as_ref() == Some(&now);
+            if !verified {
+                *self.prepared.lock().unwrap() = None;
+                self.store.set_verified(false);
+                crate::packs::verify_package(&root, ASSETS).map_err(|e| e.to_string())?;
+                write_engine_manifest(&root)?;
+                if stamps(&root)? != now {
+                    return Err("The Faces model changed; verify the download".into());
+                }
+                self.store.record_verified();
+                *self.prepared.lock().unwrap() = Some(now);
             }
-            *ok = Some((stamp.0, stamp.1, good));
+            Ok(root)
+        })
+    }
+    /// The eyes folder, when it holds the exact OCEC file. This check never downloads.
+    pub fn eyes(&self) -> Option<PathBuf> {
+        let _inspection = self.eye_access.reserve(ModelOperation::Inspect)?;
+        let file = self.eyes_root.join("models").join(EYES_FILE);
+        let stamp = || {
+            let m = std::fs::symlink_metadata(&file).ok().filter(|m| m.is_file())?;
+            Some((m.len(), m.modified().ok()?))
+        };
+        let now = stamp()?;
+        let cached = *self.eyes_ok.lock().unwrap();
+        if let Some((len, modified, good)) = cached {
+            if (len, modified) == now {
+                return good.then(|| self.eyes_root.clone());
+            }
         }
-        ok.as_ref().is_some_and(|o| o.2).then(|| self.eyes_root.clone())
+        let good = sha256_file(&file).ok().as_deref() == Some(EYES_SHA256);
+        if good && write_manifests(&self.eyes_root, &[("eyes", EYES_ID)]).is_err() {
+            return None;
+        }
+        if stamp()? != now {
+            return None;
+        }
+        *self.eyes_ok.lock().unwrap() = Some((now.0, now.1, good));
+        good.then(|| self.eyes_root.clone())
     }
     /// Fetches the eye model from its original repository into the eyes folder. The file is kept only if its
     /// SHA-256 is the pinned one. Called after the user's confirmation, never by itself.
     pub fn eyes_download(&self) -> Result<(), String> {
-        if self.eyes_busy.swap(true, std::sync::atomic::Ordering::AcqRel) {
-            return Err("The eye model is already downloading".into());
-        }
-        let done = self.eyes_fetch();
-        self.eyes_busy.store(false, std::sync::atomic::Ordering::Release);
-        done
+        let _download = self.eye_access.reserve(ModelOperation::Replace).ok_or("The eye model is busy")?;
+        *self.eyes_ok.lock().unwrap() = None;
+        self.eyes_fetch()
     }
     fn eyes_fetch(&self) -> Result<(), String> {
         let dir = self.eyes_root.join("models");
@@ -341,6 +389,7 @@ impl Models {
     }
     /// Deletes the eye model file (the engine manifest with it).
     pub fn eyes_remove(&self) -> Result<(), String> {
+        let _removal = self.eye_access.reserve(ModelOperation::Replace).ok_or("The eye model is busy")?;
         *self.eyes_ok.lock().unwrap() = None;
         match std::fs::remove_dir_all(&self.eyes_root) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
@@ -658,11 +707,15 @@ mod tests {
     }
 
     #[test]
-    fn a_second_eye_model_download_is_refused_while_one_runs() {
+    fn an_eye_model_mutation_excludes_other_mutations_and_inspections() {
         let dir = tempfile::tempdir().unwrap();
         let models = Models::new(dir.path().join("faces"), dir.path().join("eyes"));
-        models.eyes_busy.store(true, Ordering::Release);
-        assert_eq!(models.eyes_download().unwrap_err(), "The eye model is already downloading");
-        assert!(!dir.path().join("eyes").exists(), "the refused call wrote nothing");
+        let download = models.eye_access.reserve(ModelOperation::Replace).unwrap();
+        assert!(models.eyes_download().is_err());
+        assert!(models.eyes_remove().is_err());
+        assert!(models.eyes().is_none());
+        assert!(!dir.path().join("eyes").exists());
+        drop(download);
+        assert!(models.eyes_remove().is_ok());
     }
 }

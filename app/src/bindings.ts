@@ -39,10 +39,10 @@ export const commands = {
 	packVerify: (id: PackId) => __TAURI_INVOKE<PackCheck>("pack_verify", { id }),
 	/**
 	 *  Removes the installed model and its kept partial files (or only the partial
-	 *  files). Removing an installed model turns its analyses off; the results
-	 *  stay unless `keep_results` is false.
+	 *  files). Removing an installed model turns its analyses off and keeps
+	 *  existing results.
 	 */
-	packRemove: (id: PackId, keepResults: boolean, partialOnly: boolean) => __TAURI_INVOKE<PackInfo>("pack_remove", { id, keepResults, partialOnly }),
+	packRemove: (id: PackId, partialOnly: boolean) => __TAURI_INVOKE<PackInfo>("pack_remove", { id, partialOnly }),
 	packLicense: (id: PackId) => __TAURI_INVOKE<string>("pack_license", { id }),
 	analysisGet: () => __TAURI_INVOKE<AnalysisSettings[]>("analysis_get"),
 	/**
@@ -50,7 +50,7 @@ export const commands = {
 	 *  pack is installed and its files are whole (the page also disables the switch).
 	 */
 	analysisSet: (setting: AnalysisSettings) => __TAURI_INVOKE<AnalysisSettings[]>("analysis_set", { setting }),
-	/**  Memory only, like `search_analysis_status`: a 2 s poll feeds the summary strip. */
+	/**  A poll feeds the summary strip. The dormant People fallback checks the installed directory on a worker. */
 	analysisStatus: () => __TAURI_INVOKE<AnalysisStatusAll>("analysis_status"),
 	/**  The same pause as `search_pause` and the Find icon. */
 	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),
@@ -86,6 +86,7 @@ export const commands = {
 	loadOmPairing: () => __TAURI_INVOKE<OmPairing | null>("load_om_pairing"),
 	saveOmPairing: (pairing: OmPairing | null) => __TAURI_INVOKE<null>("save_om_pairing", { pairing }),
 	omUsbPairingSupported: () => __TAURI_INVOKE<boolean>("om_usb_pairing_supported"),
+	omUsbTetheringSupported: () => __TAURI_INVOKE<boolean>("om_usb_tethering_supported"),
 	omUsbReadSlots: () => __TAURI_INVOKE<OmUsbCamera>("om_usb_read_slots"),
 	omUsbPairSlot: (slot: number, name: string) => __TAURI_INVOKE<OmUsbPairResult>("om_usb_pair_slot", { slot, name }),
 	omUsbClearSlot: (slot: number) => __TAURI_INVOKE<null>("om_usb_clear_slot", { slot }),
@@ -255,7 +256,7 @@ export const commands = {
 	 *  `cull_cancel` and the `cull-run-progress` events. A cancelled plan stores
 	 *  nothing and fails with "cancelled".
 	 */
-	cullPlan: (job: number, scope: CullScope, settings: CullSettings) => __TAURI_INVOKE<CullPlan>("cull_plan", { job, scope, settings }),
+	cullPlan: (job: number, scope: CullScope, settings: CullSettings, learnFromReviews: boolean) => __TAURI_INVOKE<CullPlan>("cull_plan", { job, scope, settings, learnFromReviews }),
 	/**
 	 *  Stops a running `cull_plan`: the photo being measured finishes, nothing
 	 *  is recorded.
@@ -294,7 +295,7 @@ export const commands = {
 	 *  One review edit of a cull: keep or reject, make best, move, merge, split, review, limits.
 	 *  An edit that changes nothing returns an empty result and records no history.
 	 */
-	cullEdit: (sessionId: number, edit: CullEdit) => __TAURI_INVOKE<CullEditResult>("cull_edit", { sessionId, edit }),
+	cullEdit: (sessionId: number, edit: CullEdit, learnFromReviews: boolean) => __TAURI_INVOKE<CullEditResult>("cull_edit", { sessionId, edit, learnFromReviews }),
 	/**  Takes the newest review edit back; with nothing to undo, an empty result. */
 	cullEditUndo: (sessionId: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_undo", { sessionId }),
 	cullEditRedo: (sessionId: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_redo", { sessionId }),
@@ -1520,6 +1521,7 @@ export type MetaText = {
 	publisher: string,
 	rights: string,
 	notes: string,
+	lens_override?: string,
 };
 
 export type MirrorStatus = {

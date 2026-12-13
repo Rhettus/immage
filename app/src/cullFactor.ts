@@ -6,7 +6,7 @@
 import type { CullFactor } from "./commands";
 import { formatNumber, t } from "./i18n";
 
-const KNOWN = new Set(["distinct", "duplicate", "crispness", "merit", "eyes", "eyesOpen", "closedKept", "eyesCheck"]);
+const KNOWN = new Set(["distinct", "duplicate", "crispness", "merit", "eyes", "eyesOpen", "closedKept", "eyesCheck", "learned"]);
 // these never came without a worded form, so one with no arguments is still worded here (several have none: no face, models missing)
 const WORDED_WITHOUT_ARGS = new Set(["eyes", "eyesOpen", "closedKept", "eyesCheck"]);
 

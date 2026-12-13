@@ -88,7 +88,7 @@ export async function cullingPanel(t) {
     id: s.dataset.cullSection, head: s.querySelector('.cull-section-head')?.textContent.trim() ?? '',
     visible: s.getBoundingClientRect().height > 20,
   })));
-  assert.deepEqual(groups.map(g => g.id), ['blur', 'duplicates'], 'Blur and Duplicate detection are the two option groups');
+  assert.deepEqual(groups.map(g => g.id), ['blur', 'duplicates'], 'Quick cull shows Blur and Duplicates');
   assert.deepEqual(groups.map(g => g.head), ['Blur detection', 'Duplicate detection'], 'option groups are labelled');
   assert(groups.every(g => g.visible), `both option groups are visible together: ${JSON.stringify(groups)}`);
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.culling-card [data-cull-preset]').length), 0,

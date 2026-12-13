@@ -462,7 +462,6 @@ mod run_events {
 mod learning {
     use super::*;
     use crate::cull_learn::{features, fit, Model};
-    use crate::cull_learn_log::{examples_of, load, sync};
     use crate::cull_plan::plan_ranked;
     use crate::cull_review::CullEdit;
 
@@ -514,6 +513,39 @@ mod learning {
     }
 
     #[test]
+    fn reviewing_a_personalized_pick_after_reopen_preserves_the_builtin_comparison() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cull");
+        let mut store = Store::open(&path).unwrap();
+        let st = settings();
+        let inputs = inputs(0..1);
+        let baseline = plan(&inputs, &st);
+        let (baseline_index, baseline_best) = baseline.iter().enumerate().find(|(_, p)| p.reason == CullReason::BestInGroup).unwrap();
+        let group = baseline_best.group.unwrap();
+        let preferred = baseline.iter().enumerate().find(|(i, p)| *i != baseline_index && p.group == Some(group)).unwrap().0;
+        let mut ranks = vec![0.0; inputs.len()];
+        ranks[preferred] = 1.0;
+        let items = plan_ranked(&inputs, &st, &[], &ranks)
+            .into_iter()
+            .map(|planned| Item { target: CullTarget { path: planned.path.clone(), version: 0 }, backing: vec![], size: 10, modified_ms: 20, captured: planned.captured, planned })
+            .collect();
+        let (session, _) = store.create_session_with("trip", "folder:/trip", &st, items, vec![], None).unwrap();
+        drop(store);
+        Store::forget(&path);
+        let mut store = Store::open(&path).unwrap();
+        let decisions = store.decisions(session.id).unwrap();
+        assert!(decisions.iter().any(|d| d.path == inputs[preferred].path && d.best));
+        assert!(decisions.iter().any(|d| d.path == inputs[baseline_index].path && d.learning.is_some_and(|candidate| candidate.baseline_best)));
+        store.edit_learning(session.id, &CullEdit::Review { sets: vec![group], reviewed: true }, Some(0)).unwrap();
+        let examples = store.learning_examples().unwrap();
+        assert_eq!(examples.len(), 1);
+        let example = &examples[0];
+        assert_ne!(example.planned, example.chosen);
+        assert_eq!(example.x[example.planned], features(&inputs[baseline_index].reading));
+        assert_eq!(example.x[example.chosen], features(&inputs[preferred].reading));
+    }
+
+    #[test]
     fn reviews_teach_the_next_cull_to_pick_the_users_frames() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("cull")).unwrap();
@@ -535,15 +567,12 @@ mod learning {
                 store.edit(session.id, &CullEdit::MakeBest { decision_id: members[want].id }).unwrap();
                 changed += 1;
             }
-            store.edit(session.id, &CullEdit::Review { sets: vec![g], reviewed: true }).unwrap();
+            store.edit_learning(session.id, &CullEdit::Review { sets: vec![g], reviewed: true }, Some(0)).unwrap();
         }
         assert!(changed > 20, "the planner and this user differ often enough to teach something: {changed}");
-        let session = store.session(session.id).unwrap().unwrap();
-        let examples = examples_of(&session, &store.decisions(session.id).unwrap(), &store.sets(session.id).unwrap(), 1);
+        let examples = store.learning_examples().unwrap();
         assert_eq!(examples.len() as u32, sets);
-        let log = dir.path().join("log");
-        sync(&log, session.id, examples).unwrap();
-        let (standing, model) = fit(&load(&log));
+        let (standing, model) = fit(&examples);
         let model = model.unwrap_or_else(|| panic!("a clear taste over {sets} sets passes the gate: {standing:?}"));
         assert!(standing.model_right > standing.planner_right + 10, "{standing:?}");
         // fresh scenes the model never saw: the plain plan against the learned one

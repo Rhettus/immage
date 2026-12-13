@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Press ⌘/ in Immage for this list. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt
+Open this list with ⌘/ in Immage. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt
 and ⇧ is Shift. Most keys are the ones mainstream editors use. The sheet
 includes a search box at the top: start typing to filter to partial matches
 across actions, keys, and sections, clear it (or press Esc once) to return to
@@ -87,7 +87,7 @@ While Auto Cull is reviewed by set and the grid has the keyboard (not in a field
 | / ⌘K | More: search every operation |
 | ? | The list of keys |
 
-In Compare set: **1** to **8** pick a frame, **Y** or **A** keeps, **N** or **D** rejects, **B** makes best, **0** fits, **Esc** closes.
+In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the active frame best. **Z** switches between Fit and 100%, and **Esc** closes the preview. In Single or Compare, **Cmd+Enter** (**Ctrl+Enter** outside macOS) marks the set reviewed and opens the next unreviewed set.
 
 ## Photos
 

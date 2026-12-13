@@ -1898,6 +1898,7 @@ impl VersionText {
             publisher: self.publisher.clone().unwrap_or_default(),
             rights: self.rights.clone().unwrap_or_default(),
             notes: self.notes.clone().unwrap_or_default(),
+            lens_override: String::new(),
         })
     }
 }

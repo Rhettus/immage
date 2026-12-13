@@ -52,6 +52,12 @@ public:
 };
 }
 
+void metadata_register_immage_namespace(void)
+{
+  _lock lock;
+  Exiv2::XmpProperties::registerNs("https://github.com/Rhettus/immage/ns/1.0/", "immage");
+}
+
 static bool _contains(const std::string &s, const char *needle)
 {
   return s.find(needle) != std::string::npos;
@@ -155,14 +161,50 @@ static bool _exif_out(const Exiv2::Exifdatum &d, const strip_t what)
 
 static bool _xmp_out(const Exiv2::Xmpdatum &d, const strip_t what)
 {
-  return ((what & STRIP_SERIALS) && _personal(d.tagName())) || ((what & STRIP_CAMERA) && _camera_xmp(d))
+  return d.key() == IMMAGE_LENS_OVERRIDE_XMP
+         || ((what & STRIP_SERIALS) && _personal(d.tagName())) || ((what & STRIP_CAMERA) && _camera_xmp(d))
          || ((what & STRIP_DESCRIPTION) && _description_xmp(d))
          || ((what & STRIP_KEYWORDS) && _keywords_xmp(d));
 }
 
-char *strip_metadata(const char *path, const strip_t what)
+static bool _usable_lens_name(const char *name)
 {
-  if(!what) return NULL;
+  g_autofree char *clean = g_ascii_strdown(name, -1);
+  g_strstrip(clean);
+  if(!*clean || !strcmp(clean, "n/a") || !strcmp(clean, "none") || !strcmp(clean, "unknown")
+     || !strcmp(clean, "(unknown)") || !strcmp(clean, "other lens") || !strcmp(clean, "manual lens")
+     || g_str_has_prefix(clean, "unknown lens") || g_str_has_prefix(clean, "unknown (")
+     || g_str_has_prefix(clean, "no lens"))
+    return false;
+  if(g_str_has_prefix(clean, "0x") && clean[2] && strspn(clean + 2, "0123456789abcdef") == strlen(clean + 2))
+    return false;
+  return strspn(clean, "0123456789 .-+()/") != strlen(clean);
+}
+
+static bool _jpeg_lens_model(Exiv2::ExifData &exif, const char *detected, const char *override)
+{
+  const Exiv2::ExifKey key("Exif.Photo.LensModel");
+  auto source = exif.findKey(key);
+  if(override && *override)
+  {
+    if(source != exif.end() && source->toString() == override) return false;
+    exif[key.key()] = override;
+    return true;
+  }
+  if(source != exif.end() && _usable_lens_name(source->toString().c_str())) return false;
+  if(_usable_lens_name(detected))
+  {
+    exif[key.key()] = detected;
+    return true;
+  }
+  if(source == exif.end()) return false;
+  exif.erase(source);
+  return true;
+}
+
+char *strip_metadata(const char *path, const strip_t what, const char *detected_lens, const char *lens_override)
+{
+  if(!what && !detected_lens) return NULL;
   try
   {
     _lock lock;
@@ -186,6 +228,8 @@ char *strip_metadata(const char *path, const strip_t what)
       else
         ++i;
 
+    if(detected_lens && _jpeg_lens_model(exif, detected_lens, lens_override)) changed = true;
+
     Exiv2::XmpData &xmp = image->xmpData();
     for(auto i = xmp.begin(); i != xmp.end();)
       if(_xmp_out(*i, what))
@@ -201,7 +245,7 @@ char *strip_metadata(const char *path, const strip_t what)
   }
   catch(const std::exception &e)
   {
-    return g_strdup_printf("could not remove metadata from '%s': %s", path, e.what());
+    return g_strdup_printf("could not update metadata in '%s': %s", path, e.what());
   }
 }
 
@@ -513,7 +557,6 @@ gboolean location_sidecar_mark(const char *path)
   try
   {
     _lock lock;
-    Exiv2::XmpProperties::registerNs("https://github.com/Rhettus/immage/ns/1.0/", "immage");
     auto image = Exiv2::ImageFactory::open(path);
     if(!image.get()) return FALSE;
     image->readMetadata();
@@ -529,7 +572,6 @@ int location_sidecar_missing(const char *path)
   try
   {
     _lock lock;
-    Exiv2::XmpProperties::registerNs("https://github.com/Rhettus/immage/ns/1.0/", "immage");
     auto image = Exiv2::ImageFactory::open(path);
     if(!image.get()) return 0;
     image->readMetadata();

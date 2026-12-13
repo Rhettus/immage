@@ -336,27 +336,6 @@ test('the context key opens the frame menu at the cursor; it moves the frame wit
   await page.close();
 });
 
-test('Compare: A and D decide as Y and N do, B makes best, 1 to 8 pick, Esc closes and returns to the button', { skip }, async () => {
-  const page = await load();
-  await tile(page, 1).click(); await settle(page);
-  await page.keyboard.press('c'); await settle(page);
-  assert.ok(await page.locator('.cc-dialog').isVisible());
-  assert.match(await page.locator('.cc-hint').innerText(), /Y or A keeps, N or D rejects/);
-  await page.keyboard.press('1'); await settle(page);
-  const target = await page.evaluate(() => { const s = window.__h.state(); return s.plan.decisions.filter((d) => d.group === s.compare)[0].id; });
-  void target;
-  const before = (await state(page)).hist;
-  await page.keyboard.press('d'); await settle(page);
-  assert.equal((await state(page)).hist, before + 1);
-  await page.keyboard.press('a'); await settle(page);
-  assert.equal((await state(page)).hist, before + 2);
-  await page.keyboard.press('y'); await settle(page);   // already kept: the same call, nothing to change
-  await page.keyboard.press('Escape'); await settle(page);
-  assert.equal(await page.locator('.cc-dialog').count(), 0);
-  assert.deepEqual(page.errors, []);
-  await page.close();
-});
-
 test('the merge dialog preselects the sharper best, focuses its primary button and returns the focus', { skip }, async () => {
   const page = await load();
   await tile(page, 1).click(); await settle(page);

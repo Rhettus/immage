@@ -16,7 +16,7 @@ const size = (n: number) => n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).to
 const detail = (c: { bytes: number; files: number; id: string }) =>
   c.id === "looks" ? t("dialogs.backup.looksDetail", { count: formatNumber(c.files), size: size(c.bytes) }) : size(c.bytes);
 const componentLabel = (id: string, fallback: string) => {
-  const key: Record<string, string> = { settings: "settings", presets: "presets", export_presets: "exportPresets", looks: "looks", plugins: "plugins", darktable: "darktable" };
+  const key: Record<string, string> = { settings: "settings", presets: "presets", export_presets: "exportPresets", looks: "looks", plugins: "plugins", darktable: "darktable", cull_learning: "cullLearning" };
   return key[id] ? t(`dialogs.backup.component.${key[id]}`) : fallback;
 };
 

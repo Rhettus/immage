@@ -447,7 +447,7 @@ try {
   // Every run also groups look-alikes, and a photo in a set is rejected as a duplicate, never as blurry
   // (cull_plan.rs), so each blurred copy is also turned (flipped, inverted) until it looks like no other photo
   if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')) {
-    const { SHARP, SOFT } = await import('./specs/auto-cull.mjs');
+    const { SHARP, SOFT, NEXT } = await import('./specs/auto-cull.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));
     try {
@@ -458,6 +458,13 @@ try {
       throw new Blocked(`auto-cull needs ffmpeg to blur the fixture (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
     }
     report.autoCullFixtures = { sharp: SHARP.length, soft: SOFT.length };
+    if (selectedCases.includes('auto-cull')) {
+      const second = join(fixtures, NEXT[0] + '.jpg');
+      execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+        'testsrc2=size=1600x1000:rate=1', '-frames:v', '1', '-q:v', '3', second], { stdio: 'pipe', timeout: 60000 });
+      await copyFile(second, join(fixtures, NEXT[1] + '.jpg'));
+      report.autoCullFixtures.nextSet = NEXT.length;
+    }
     // auto-cull-apply: two RAW+JPEG pairs, as a camera writes them (PAIRS.ORF with a .JPG of the same name). Both
     // are copies of one corpus RAW, so they form a set and one pair is a duplicate reject: Apply flags both its files
     if (selectedCases.includes('auto-cull-apply')) {

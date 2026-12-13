@@ -151,6 +151,7 @@ export async function cropStraightenReset(t) {
 
   const { overlay } = await enter(t);
   await click(t, '.crop-angle button');
+  await until(() => t.driver.observe(() => !document.querySelector('.crop-overlay')), 'crop guide hides while straightening');
   const start = { x: overlay.x + overlay.width * .3, y: overlay.y + overlay.height * .45 };
   const end = { x: start.x + 130, y: start.y + 28 };
   let live;
@@ -175,6 +176,18 @@ export async function cropStraightenReset(t) {
   }, 'drawn line applies an angle');
   assert(Math.abs(applied - live.value) < .05, 'release applies the displayed correction');
   await settledPhoto(t, p => p.hash !== baseline.hash);
+  await until(() => t.driver.observe(() => !!document.querySelector('.crop-overlay')), 'crop guide returns after straightening');
+  const rotSlider = await reveal(t, angle);
+  const rotAt = v => ({ x: rotSlider.bounds.x + 8 + (rotSlider.bounds.width - 16) * (v - rotSlider.min) / (rotSlider.max - rotSlider.min), y: rotSlider.y });
+  try {
+    await t.driver.hold(rotAt(applied), rotAt(applied + 5));
+    await until(() => t.driver.observe(() => !document.querySelector('.crop-overlay') && !!document.querySelector('.tf-guides')),
+      'crop guide hides while dragging Rotate slider');
+    await t.evidence('rotate-slider-no-crop-guide');
+  } finally {
+    await t.driver.release();
+  }
+  await until(() => t.driver.observe(() => !!document.querySelector('.crop-overlay')), 'crop guide returns after Rotate slider release');
   const vertical = '.crop-transform [data-control-id="tf_vertical"] input[type=range]';
   const slider = await reveal(t, vertical);
   await t.driver.drag(slider, { x: slider.x + slider.bounds.width / 5, y: slider.y });
@@ -382,6 +395,24 @@ export async function cropGuidedUpright(t) {
   t.measure({ name: 'guided-4-lines', after2Count: after2.lines.length, devs: g4.devs, hash: settled4.hash });
   await t.evidence('guided-4-lines');
 
+  const readOriginalDims = () => {
+    const text = document.querySelectorAll('.crop-dim span:last-child')[1]?.textContent ?? '';
+    const nums = [...text.matchAll(/[\d,.\s]+/g)].map((m) => Number(m[0].replace(/[^\d]/g, ''))).filter((n) => n > 0);
+    return nums.length >= 2 ? { w: nums[0], h: nums[1], text } : null;
+  };
+  const constrainSel = '.crop-transform [data-control-id="tf_constrain"] input[type=checkbox]';
+  assert.equal((await t.driver.observe(inspect, constrainSel)).checked, true, 'Constrain crop starts On');
+  const constrainedDims = await until(() => t.driver.observe(readOriginalDims), 'constrained dimensions');
+  await click(t, constrainSel);
+  await until(async () => (await t.driver.observe(inspect, constrainSel)).checked === false, 'Constrain crop turns Off');
+  const unconstrained = await settledPhoto(t, p => p.hash !== settled4.hash);
+  const unconstrainedDims = await until(async () => {
+    const d = await t.driver.observe(readOriginalDims);
+    return d && (d.w > constrainedDims.w || d.h > constrainedDims.h) && d;
+  }, 'unconstrained dimensions grow to show full transformed image');
+  t.measure({ name: 'guided-4-lines-unconstrained', constrainedDims, unconstrainedDims, hash: unconstrained.hash });
+  await t.evidence('guided-4-lines-unconstrained');
+
   await textButton(t, '.crop-buttons', 'Done');
   await settledPhoto(t, p => p.hash !== baseline.hash);
   await t.evidence('guided-4-lines-done');
@@ -389,6 +420,7 @@ export async function cropGuidedUpright(t) {
   await enter(t);
   await textButton(t, '.crop-buttons', 'Reset');
   await until(async () => (await t.driver.observe(inspect, '.upright-tools button[aria-label="Off"]')).active, 'Reset switches Upright Off');
+  assert.equal((await t.driver.observe(inspect, constrainSel)).checked, true, 'Reset restores Constrain crop On');
   await settledPhoto(t, p => p.hash === baseline.hash);
   await textButton(t, '.crop-buttons', 'Done');
 }

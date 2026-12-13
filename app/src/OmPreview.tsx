@@ -42,6 +42,7 @@ const messages: Record<string, string> = {
   settings: "app.library.omSettings",
   unsupported: "prefs.tethering.usbUnsupported",
   usbMode: "prefs.tethering.usbMode",
+  usbDriver: "prefs.tethering.usbDriver",
   usbPermission: "prefs.tethering.usbPermission",
   usbHeld: "prefs.tethering.usbHeld",
 };
@@ -360,7 +361,7 @@ export function OmPreview({ camera, disabled, recoveryCheck, capturing, reviewSe
         sawLive = true;
         if (camera.driver === "Gphoto") settingsChanged();
       }
-      if (["ended", "failed", "recovery", "usbMode", "usbPermission", "usbHeld"].includes(next.status)) {
+      if (["ended", "failed", "recovery", "usbMode", "usbDriver", "usbPermission", "usbHeld"].includes(next.status)) {
         terminal = true;
         session.current = null;
         setId(null);

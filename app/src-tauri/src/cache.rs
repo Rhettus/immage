@@ -11,7 +11,7 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -153,6 +153,26 @@ impl DiskCache {
             return Err("cache: the disk is nearly full".into());
         }
         self.write_at(name, &path, bytes)
+    }
+
+    // Preview producers can race across browsing and Auto Cull. Publish only
+    // a complete file and let the first writer account for it in the quota.
+    pub(crate) fn store_analysis_preview(&self, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+        let Some(path) = self.path(name) else {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid preview name"));
+        };
+        if path.is_file() || (self.guard_space && !self.space_free()) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(&self.dir)?;
+        let mut temp = tempfile::Builder::new().prefix(".analysis-").tempfile_in(&self.dir)?;
+        temp.write_all(bytes)?;
+        match temp.persist_noclobber(path) {
+            Ok(_) => self.added(name),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.error),
+        }
+        Ok(())
     }
 
     fn write_at(&self, name: &str, path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -406,6 +426,40 @@ fn named(photo: &Path, version: i64, size: u32, (file, side): (String, String)) 
     h.update(photo.to_string_lossy().as_bytes());
     h.update(format!("\0{version}\0{file}\0{side}\0{size}\0srgb"));
     format!("{}.jpg", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+// Long edge used by Auto Cull and the engine's original analysis export.
+pub(crate) const ANALYSIS_PREVIEW_EDGE: u32 = 1024;
+
+// Use the library thumbnail's full file and sidecar stamp, but reserve
+// separate keys for the lossless embedded frame and the original render.
+pub(crate) fn analysis_preview_stamp(photo: &Path, version: i64) -> Option<String> {
+    Some(named(photo, version, ANALYSIS_PREVIEW_EDGE, stamps_now(photo, version)?))
+}
+
+pub(crate) fn analysis_render_name(stamp: &str) -> String {
+    format!("analysis-original-v1-{stamp}")
+}
+
+pub(crate) fn analysis_camera_name(stamp: &str) -> String {
+    format!("analysis-camera-v1-{}.rgba", stamp.trim_end_matches(".jpg"))
+}
+
+pub(crate) fn analysis_camera_frame(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    if !is_analysis_camera_frame(width, height, rgba) {
+        return None;
+    }
+    let mut frame = Vec::with_capacity(8 + rgba.len());
+    frame.extend_from_slice(&width.to_le_bytes());
+    frame.extend_from_slice(&height.to_le_bytes());
+    frame.extend_from_slice(rgba);
+    Some(frame)
+}
+
+pub(crate) fn is_analysis_camera_frame(width: u32, height: u32, rgba: &[u8]) -> bool {
+    width.max(height) == ANALYSIS_PREVIEW_EDGE
+        && width.min(height) > 0
+        && rgba.len() == 4 * (width as usize) * (height as usize)
 }
 
 // Re-key the library grid thumbnail and native-resolution preview using
@@ -1128,6 +1182,34 @@ mod tests {
     fn jpeg_round_trip() {
         let jpeg = encode_jpeg(&[200, 100, 50, 255].repeat(16 * 8), 16, 8).unwrap();
         assert_eq!(&jpeg[..2], &[0xff, 0xd8]);
+    }
+
+    #[test]
+    fn analysis_previews_are_keyed_by_photo_version_and_stamps() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("photo.RAW");
+        std::fs::write(&photo, b"original").unwrap();
+        let first = analysis_preview_stamp(&photo, 0).unwrap();
+        assert_ne!(analysis_camera_name(&first), analysis_render_name(&first));
+        assert_ne!(first, analysis_preview_stamp(&photo, 1).unwrap());
+        std::fs::write(&photo, b"changed original").unwrap();
+        assert_ne!(first, analysis_preview_stamp(&photo, 0).unwrap());
+    }
+
+    #[test]
+    fn analysis_preview_writers_only_publish_one_complete_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = DiskCache::new(dir.path().into(), MB, false);
+        let name = "analysis-preview.jpg";
+        let first = vec![1; 64 * 1024];
+        let second = vec![2; 64 * 1024];
+        std::thread::scope(|scope| {
+            scope.spawn(|| cache.store_analysis_preview(name, &first).unwrap());
+            scope.spawn(|| cache.store_analysis_preview(name, &second).unwrap());
+        });
+        let stored = cache.read(name).unwrap();
+        assert!(stored == first || stored == second);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

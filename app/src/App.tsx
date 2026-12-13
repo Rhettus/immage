@@ -78,14 +78,13 @@ import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullCard } from "./CullCard";
-import { arrange, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
-import { clearedSessions, cullState, startFill, openCompare, openMenu, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
+import { clearedSessions, cullState, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
 import { ReviewOverlays } from "./CullTray";
-import { CullCompare } from "./CullCompare";
 import type { Arranged } from "./CullGroups";
 import { withModel } from "./aiModel";
 import { pixelAt, setProbe, type RGB } from "./probe";
@@ -175,7 +174,7 @@ import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbPr
 import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
-import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, ZonesIcon } from "./icons";
+import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, ZonesIcon } from "./icons";
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
@@ -243,8 +242,8 @@ const storeMoveSubfolders = (pattern: string | null) => {
 const photoOnly = (item: ImageEntry) => !isVideo(item);
 const localPhoto = (item: ImageEntry) => photoOnly(item) && !isRemote(item);
 const canMark = (item: ImageEntry) => !isRemote(item) || isVideo(item);
-const openCulling = (imgid: number) =>
-  window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid } }));
+const openCulling = (imgid: number, compare = false) =>
+  window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid, ...(compare ? { compare: true } : {}) } }));
 // <input> types with no text to copy or paste: the web view's menu is blocked on them
 const NO_TEXT_INPUTS = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
 
@@ -676,6 +675,12 @@ export default function App() {
   selectionRef.current = selection;
   // Lightroom's Grid (G): the filmstrip spread over the editing area
   const [grid, setGrid] = useState(false);
+  // A grid-only choice temporarily overrides the saved preference.
+  const [gridStackOverride, setGridStackOverride] = useState<boolean | null>(null);
+  const [gridExpandedStacks, setGridExpandedStacks] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!grid) setGridStackOverride(null);
+  }, [grid]);
   const [libraryLayout, changeLibraryLayout] = useState(getLibraryLayout);
   const libraryNavigation = useRef<LibraryNavigation | null>(null);
   const keyboardFocus = useRef<number | null>(null);
@@ -3892,6 +3897,7 @@ export default function App() {
       loader.current!.clear();
       editedPreviews.clear();
       setExpandedStacks(new Set());
+      setGridStackOverride(null);
       // Browse the chosen folder until Find is reopened.
       restoreSearchScope.current = true;
       const fs = folderSearch(immichFormRef.current);
@@ -4142,6 +4148,7 @@ export default function App() {
         settings: camera.driver === "Gphoto" ? "app.tethering.gphotoCaptureFailed" : "app.library.omSettings",
         connect: "app.library.omConnect",
         usbMode: "prefs.tethering.usbMode",
+        usbDriver: "prefs.tethering.usbDriver",
         usbPermission: "prefs.tethering.usbPermission",
         usbHeld: "prefs.tethering.usbHeld",
         unsupported: camera.driver === "Gphoto" ? "app.tethering.gphotoCaptureFailed"
@@ -4259,6 +4266,7 @@ export default function App() {
     loader.current!.clear();
     editedPreviews.clear();
     setReading(null);
+    setGridStackOverride(null);
     setGrid(true);
     // Immich not available: the local part only (reach.skipped)
     const avail = !!immichBaseRef.current;
@@ -6453,7 +6461,9 @@ export default function App() {
     crop: values.crop_l === undefined ? null
       : { l: values.crop_l, t: values.crop_t ?? 0, r: values.crop_r ?? 1, b: values.crop_b ?? 1 },
   };
-  const currentCalibration = rollSession && current ? buildRollCalibration(values, current.path, negFrame) : null;
+  const canSetReference = shootingSessions.filmScanning && values.neg_on === 1;
+  const currentCalibration = canSetReference && rollSession && current
+    ? buildRollCalibration(values, current.path, negFrame) : null;
   const referenceNeeds = currentCalibration ? referenceMissing(values, negFrame) : [];
   const [negWarning, setNegWarning] = useState(false);
   const [negNoWarn, setNegNoWarn] = useState(false);
@@ -7337,7 +7347,7 @@ export default function App() {
       setGrainLast(false);
       if (entries.some(([id]) => id.startsWith("vig_") && id !== "vig_amount")) vigMoved();
     }
-    if (entries.some(([id]) => id.startsWith("tf_"))) tfMoved();
+    if (label !== "Crop" && entries.some(([id]) => id.startsWith("tf_") && id !== "tf_constrain")) tfMoved();
     if (gesture !== undefined) setAmount(null);
     record(entries.map(([id]) => id), label, gesture);
     baseStale.current = true;
@@ -7374,7 +7384,7 @@ export default function App() {
     setBaMode("off");
     if (c.id.startsWith("grain_")) setGrainLast(true);
     else if (c.id.startsWith("vig_")) { setGrainLast(false); if (c.id !== "vig_amount") vigMoved(); }
-    if (c.id.startsWith("tf_")) tfMoved();
+    if (c.id.startsWith("tf_") && c.id !== "tf_constrain") tfMoved();
     setAmount(null);
     record([c.id]);
     baseStale.current = true;
@@ -7856,7 +7866,7 @@ export default function App() {
 
   const enterCrop = () => {
     const s = session.current;
-    if (!s || croppingRef.current) return;
+    if (!s || gridRef.current || croppingRef.current) return;
     setBaMode("off");
     setCompare(null);
     // Preserve the displayed crop orientation before clearing its placement.
@@ -7909,7 +7919,7 @@ export default function App() {
     const entries: [string, number][] = [
       ...turned, ["crop_l", 0], ["crop_t", 0], ["crop_r", 1], ["crop_b", 1],
       ["crop_rd", 0], ["crop_rn", 0],
-      ...mapsFor("ashift").flatMap((m) => m.controls.map((id): [string, number] => [id, 0])),
+      ...mapsFor("ashift").flatMap((m) => m.controls.map((id): [string, number] => [id, s.neutral[id] ?? 0])),
     ];
     setAmount(null);
     changeMany(entries, "Crop");
@@ -7955,6 +7965,11 @@ export default function App() {
     s.bypass("crop", false);
     if (areaBox) void negAreaFromCrop(s, areaBox);
   };
+  useLayoutEffect(() => {
+    // Folder and search actions can show the Grid while the crop tool is open.
+    // Finish Crop before the Grid can receive keyboard shortcuts.
+    if (grid && croppingRef.current) leaveCrop(true);
+  }, [grid]);
   // the cropped picture as the photo area: read uncropped, like a picked box,
   // and its auto values go into the crop's undo step
   const negAreaFromCrop = async (s: Session, box: [number, number, number, number]) => {
@@ -8054,7 +8069,7 @@ export default function App() {
   }, [cropping, placement]);
   useLayoutEffect(() => {
     if (cropReady) placeLayers();
-  }, [cropReady, guiding]);
+  }, [cropReady, guiding, tfSliding, straightening]);
 
   // a floating panel comes in at its edge of the window (on the right, the
   // rail), and goes a moment after the pointer leaves it; never while a
@@ -8463,7 +8478,14 @@ export default function App() {
 
   // stacked pairs: a raw's JPEG or HEIF hides behind it, unless the
   // filters leave the raw out or the stack is expanded
-  const allPartners = useMemo(() => stackPairs ? pairPartners(images) : new Map<number, ImageEntry[]>(), [stackPairs, images]);
+  const overridingGridStacks = grid && gridStackOverride !== null;
+  const stackViewEnabled = overridingGridStacks ? gridStackOverride : stackPairs;
+  const viewExpandedStacks = overridingGridStacks ? gridExpandedStacks : expandedStacks;
+  // A new folder, search or filter starts with the saved stacking preference.
+  useEffect(() => {
+    setGridStackOverride(null);
+  }, [folder, immichBase, filter]);
+  const allPartners = useMemo(() => stackViewEnabled ? pairPartners(images) : new Map<number, ImageEntry[]>(), [stackViewEnabled, images]);
   // results show through the filter their search used: an Immich-only search hides the folder lists
   const passing = useMemo(() => {
     const searchFilter = immich ? effectiveFilter(find, !!immichBase) : null;
@@ -8479,26 +8501,27 @@ export default function App() {
     return {
       knownPaths,
       listedPaths: knownPaths && reading!.listed ? new Set(reading!.files) : null,
-      rawNames: stackPairs && reading ? pairedRaws(reading.files) : null,
+      rawNames: stackViewEnabled && reading ? pairedRaws(reading.files) : null,
     };
-  }, [reading, stackPairs]);
+  }, [reading, stackViewEnabled]);
   const { knownPaths, listedPaths } = readingSets;
   // an Auto Cull under review: the chip's photos only, a set's together with its best first
   const cull = useCull();
   const reviewing = grid && cull.plan !== null;
   // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
   const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
-  // By set: the plan's sets as sections (cullModel.ts arrange), whatever the Library layout is
+  // By set: compact set previews and an inline drawer, whatever the Library layout is
   const bySet = reviewing && viewFor(cull.view, cull.plan) === "set";
+  const [cullSort, setCullSort] = useState<"quality" | "time">("quality");
   const { shown, collapsedPartners: partners, badges: stackBadges, allCells, blocks, reviewList } = useMemo(() => {
     const readPaths = knownPaths && new Set(images.map((i) => i.path));
     const unread = !readPaths ? []
       : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
     const stackRaw = (i: Known) => !i.copy && isPrimaryRaw(i.filename);
-    const unreadRaws = stackPairs ? new Set(unread.filter(stackRaw).map((k) => pairKey(k.path))) : null;
+    const unreadRaws = stackViewEnabled ? new Set(unread.filter(stackRaw).map((k) => pairKey(k.path))) : null;
     const stacked = (i: Known) => !i.copy && isCompanion(i.filename) && !!unreadRaws?.has(pairKey(i.path));
-    const view = buildStackView(passing, allPartners, expandedStacks, stacked);
-    const passingRaws = stackPairs ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
+    const view = buildStackView(passing, allPartners, viewExpandedStacks, stacked);
+    const passingRaws = stackViewEnabled ? new Set(passing.filter(stackRaw).map((i) => pairKey(i.path))) : null;
     const provisional = unread.filter((k) => !stacked(k) && !(!k.copy && isCompanion(k.filename) && passingRaws?.has(pairKey(k.path))));
     if (filling) {
       const base = view.shown.filter((i) => cull.fill!.ids.has(i.imgid));
@@ -8516,8 +8539,8 @@ export default function App() {
       }
       const base = view.shown.filter((i) => !twins.has(i.imgid));
       if (bySet) {
-        const blocks = arrange(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
-          { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers });
+        const blocks = arrangeCompact(base, cull.decisions, cull.chip, cull.collapsed, (i) => exifSeconds(i.exif?.datetime),
+          { open: cull.open, show: cull.show, sets: cull.sets, numbers: cull.numbers }, cullSort);
         const byId = new Map(base.map((i) => [i.imgid, i]));
         const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
         return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
@@ -8527,7 +8550,7 @@ export default function App() {
     }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
     return { ...view, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
-  }, [knownPaths, listedPaths, images, reading, filter, stackPairs, passing, allPartners, expandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers]);
+  }, [knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.show, cull.sets, cull.numbers, cullSort]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -8535,7 +8558,27 @@ export default function App() {
       pickAnchor.current = next.anchor;
       setSelection(next.selection);
     }
-    setExpandedStacks((prev) => toggleStackKey(prev, badge.key));
+    const setViewExpandedStacks = overridingGridStacks ? setGridExpandedStacks : setExpandedStacks;
+    setViewExpandedStacks((prev) => toggleStackKey(prev, badge.key));
+  };
+  const toggleGridStacking = () => {
+    const nextEnabled = !stackViewEnabled;
+    if (nextEnabled) {
+      const pairMap = pairPartners(images);
+      const visibleHeads = new Set(passing.filter((i) => isPrimaryRaw(i.filename)).map((i) => i.imgid));
+      const heads = new Map<number, number>();
+      for (const [head, companions] of pairMap) {
+        if (!visibleHeads.has(head)) continue;
+        for (const companion of companions) heads.set(companion.imgid, head);
+      }
+      const nextSelection = new Set<number>();
+      for (const id of selectionRef.current) nextSelection.add(heads.get(id) ?? id);
+      if (pickAnchor.current !== null) pickAnchor.current = heads.get(pickAnchor.current) ?? pickAnchor.current;
+      if (keyboardFocus.current !== null) keyboardFocus.current = heads.get(keyboardFocus.current) ?? keyboardFocus.current;
+      setSelection(nextSelection);
+      setGridExpandedStacks(new Set());
+    }
+    setGridStackOverride(nextEnabled);
   };
   // Auto Cull reviewed by set: what the grid is given to draw it, and what the lightbox walks
   const [cullAnnounce, setCullAnnounce] = useState("");
@@ -8585,25 +8628,39 @@ export default function App() {
     if ((!bySet && !filling) || !blocks) return null;
     const groups = blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : []));
     return {
-      blocks, announce: cullAnnounce,
+      blocks, announce: cullAnnounce, compact: bySet, sort: cullSort, onSort: setCullSort,
       onToggle: (key) => {
-        const row = blocks.find((r) => r.kind === "header" && r.rejects?.key === key);
+        if (bySet && key.startsWith("set:")) {
+          const group = Number(key.slice(4));
+          if (cullState().open === group) { openSet(null); return; }
+          const cards = blocks.find((r) => r.kind === "cards");
+          const card = cards?.kind === "cards" ? cards.cards.find((c) => c.header.set === group) : undefined;
+          if (!card) return;
+          openSet(group);
+          keyboardFocus.current = card.image;
+          pickAnchor.current = card.image;
+          setSelection(new Set([card.image]));
+          return;
+        }
+        const headers = blocks.flatMap((r) => r.kind === "cards" ? r.cards.map((c) => c.header) : r.kind === "header" ? [r] : []);
+        const row = headers.find((r) => r.rejects?.key === key);
         if (row?.kind === "header" && row.rejects) setCullAnnounce(row.rejects.open ? t("cull.group.rejectsHidden", { set: formatNumber(row.set!) })
           : t("cull.group.rejectsShown", { set: formatNumber(row.set!), n: row.counts.rejected }));
         toggleFold(key);
       },
       onFoldAll: (fold) => setFolds(setAll(cullState().collapsed, groups, fold)),
-      onCompare: (g) => openCompare(g),
-      onCompareOf: (id) => {
-        const e = shownRef.current.find((i) => i.imgid === id);
-        const g = e && cullState().decisions.get(decisionKey(e.path, e.version))?.group;
-        if (g !== null && g !== undefined) openCompare(g);
+      onCompare: (g) => {
+        const e = shownRef.current.find((i) => cullState().decisions.get(decisionKey(i.path, i.version))?.group === g
+          && cullState().decisions.get(decisionKey(i.path, i.version))?.best)
+          ?? shownRef.current.find((i) => cullState().decisions.get(decisionKey(i.path, i.version))?.group === g);
+        if (e) openCulling(e.imgid, true);
       },
+      onCompareOf: (id) => openCulling(id, true),
       onSelect: (ids, add) => { if (ids.length) pickAnchor.current = ids[0]; setSelection((old) => new Set(add ? [...old, ...ids] : ids)); },
       onFocusPhoto: (id) => { keyboardFocus.current = id; pickAnchor.current = id; setSelection(new Set([id])); },
       onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
     };
-  }, [bySet, filling, blocks, cullAnnounce, cull.chip]);
+  }, [bySet, filling, blocks, cullAnnounce, cull.chip, cullSort]);
   const hasCullingPhotos = grid && shown.length > 0;
   // Auto Cull measures the photos on this computer, one cull at a time
   const canCull = grid && shown.some((i) => !isRemote(i));
@@ -8663,6 +8720,23 @@ export default function App() {
   };
   const refreshCullScopeRef = useRef(refreshCullScope);
   refreshCullScopeRef.current = refreshCullScope;
+  const [cullModels, setCullModels] = useState<{ subject: boolean; eyes: boolean } | null>(null);
+  useEffect(() => {
+    if (!cullingExpanded || prefsOpen) return;
+    let request = 0;
+    const refresh = () => {
+      const id = ++request;
+      void Promise.all([
+        commands.aiModelStatus("mask-subject-birefnet-lite").then((m) => m.installed, () => false),
+        commands.eyesModelStatus().catch(() => null),
+      ]).then(([subject, eyes]) => {
+        if (id === request) setCullModels({ subject: subject || !!eyes?.detector, eyes: !!(eyes?.detector && eyes.installed) });
+      });
+    };
+    window.addEventListener("ai-models-changed", refresh);
+    refresh();
+    return () => { request++; window.removeEventListener("ai-models-changed", refresh); };
+  }, [cullingExpanded, prefsOpen]);
   // how many of the scope's photos still need their own CLIP embedding (the time estimate of Very accurate)
   const [cullMissing, setCullMissing] = useState<number | null>(null);
   useEffect(() => {
@@ -8967,8 +9041,8 @@ export default function App() {
   const folderTotal = useMemo(() => {
     if (immich || reading) return null;
     if (!allPartners.size) return images.length;
-    return buildStackView(images, allPartners, expandedStacks).shown.length;
-  }, [immich, reading, allPartners, expandedStacks, images]);
+    return buildStackView(images, allPartners, viewExpandedStacks).shown.length;
+  }, [immich, reading, allPartners, viewExpandedStacks, images]);
   const renderFind = () => <>
     <div className="panel-head">
       <h1>{t("app.library.title")}</h1>
@@ -8989,6 +9063,8 @@ export default function App() {
           ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); },
           watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
+          subjectReady: cullModels?.subject ?? null, eyesReady: cullModels?.eyes ?? null,
+          onSetUpModels: () => { setPrefsCard("ai-models"); setPrefsOpen("general"); },
           onRun: (st, keep) => { void runCullFor(st, keep); },
         }} />
       {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={(alt) => toggleLibraryPanel("cullCard", alt)} onChanges={applyCullChanges}
@@ -9071,12 +9147,12 @@ export default function App() {
   const negativePanelEl = (
         <NegativePanel rollCount={selection.size} onCalibrateRoll={() => void calibrateRoll()} embedded={rightMode !== "negative"} raw={session.current?.raw ?? true} wbPicking={picking} onWbAuto={() => { setPicking(false); void startWB(null); }}
                        onWbPick={() => { setNegPick(null); setPicking(!pickingRef.current); }} cropping={cropping} onCrop={() => (cropping ? leaveCrop(true) : enterCrop())} fineColorChanged={advancedEdited(negAdvancedIds(values), values, session.current?.neutral ?? {})}
-                       rollControls={rollSession && (rollSession.calibration || values.neg_on === 1) && <>
+                       rollControls={rollSession && (rollSession.calibration || canSetReference) && <>
                          {rollSession.calibration && <p className="note-plain">{t(isReference(rollSession.calibration)
                            ? "app.shooting.referenceFrame" : "app.shooting.calibrationReference", {
                            name: baseName(rollSession.calibration.reference),
                          })}</p>}
-                         {values.neg_on === 1 && referenceNeeds.length > 0 && <div className="note-plain" data-reference-needs>
+                         {referenceNeeds.length > 0 && <div className="note-plain" data-reference-needs>
                            {t("app.shooting.referenceNeeds")}
                            <ul>{referenceNeeds.map((need) => <li key={need}>{t(need === "border" ? "app.shooting.referenceNeedsBorder"
                              : need === "area" ? "app.shooting.referenceNeedsArea" : "app.shooting.referenceNeedsCrop")}</li>)}</ul>
@@ -9087,7 +9163,7 @@ export default function App() {
                                const cal = rollSession.calibration;
                                if (cal) void negPicked("border", cal.border ?? NEG_AREA, false, cal, cal.area);
                              }}>{t("app.shooting.applyCalibration")}</button>}
-                           {values.neg_on === 1 && <button className="btn small"
+                           {canSetReference && <button className="btn small"
                              disabled={negBusy || !!negPick || !currentCalibration || referenceNeeds.length > 0}
                              onClick={() => { if (currentCalibration) shootingSessions.calibrate(rollSession.id, currentCalibration); }}>
                              {t("app.shooting.useAsReference")}
@@ -9230,8 +9306,6 @@ export default function App() {
       onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} closeSignal={lightboxClose} />}
     {grid && cull.plan && <CullMenus />}
     {grid && cull.plan && <CullDialogs />}
-    {grid && cull.plan && cull.compare !== null && <CullCompare group={cull.compare} photos={reviewList ?? shown} onChanges={applyCullChanges}
-      onClose={() => { openCompare(null); window.setTimeout(() => document.querySelector<HTMLElement>(`[data-band="set:${cull.compare}:compare"]`)?.focus(), 0); }} />}
     {/* the window's title bar is hidden (tauri.conf.json); this strip moves
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}
@@ -9252,6 +9326,7 @@ export default function App() {
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />
         <MetadataPanel image={inspectedEntry} text={metaText}
+                       editableLens={!!inspectedEntry && localPhoto(inspectedEntry) && selection.size <= 1}
                        onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
                        onCaptureTime={() => { if (inspectedEntry && localPhoto(inspectedEntry)) {
                          const sel = selectionRef.current;
@@ -9616,7 +9691,7 @@ export default function App() {
               </>
             );
           })()}
-          {cropping && cropReady && !preview && !guiding && (
+          {cropping && cropReady && !preview && !guiding && !tfSliding && !straightening && (
             <CropOverlay rect={cropRect} overlayRef={cropOverlayBox} frame={frameSize()} onChange={setCropRect}
                          onOrient={setCropPortrait}
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())} />
@@ -9771,6 +9846,13 @@ export default function App() {
                    onMark={(mark) => applyMark(selectedMarkTargets, mark)} />}
                  layout={layout} ref={toolbar} pin={pinButton("strip")}
                  viewTools={<>
+                   {grid && !reviewing && !filling && <>
+                     <button className={`tool view${stackViewEnabled ? " on" : ""}`} aria-pressed={stackViewEnabled}
+                             aria-label={t("library.toolbar.stackPairs")}
+                             title={t(stackViewEnabled ? "library.toolbar.unstackPairs" : "library.toolbar.stackPairs")}
+                             onClick={toggleGridStacking}><StackPairsIcon /></button>
+                     <span className="sep" />
+                   </>}
                    <button className={`tool view${baMode !== "off" || before ? " on" : ""}`} disabled={!current || cropping}
                            title={t("app.beforeAfter.tooltip", { mode: t(`app.beforeAfter.mode.${baMode}`) })}
                            onClick={cycleBaButtonMode}><BeforeAfterIcon /></button>
@@ -10238,6 +10320,13 @@ export default function App() {
                   </div>
                   <div className="row-label">{fieldText("Manual")}</div>
                   {["tf_vertical", "tf_horizontal", "tf_aspect"].map(cropTransformSlider)}
+                  {(() => {
+                    const c = controlById.get("tf_constrain")!;
+                    const s = session.current;
+                    return <Toggle control={c} value={values.tf_constrain ?? c.neutral ?? 1} neutral={s?.neutral.tf_constrain ?? c.neutral ?? 1}
+                                   disabled={!current || !controlUsable(c, values, s?.raw)} values={values}
+                                   onChange={(v) => change(c, v)} />;
+                  })()}
                 </div>
                 <div className="crop-buttons">
                   <button className="btn" disabled={uprightBusy} onClick={resetCrop}>{t("app.action.reset")}</button>
@@ -10369,7 +10458,7 @@ export default function App() {
         <button className={`tool${rightOpen && !cropping && rightMode === "adjust" ? " on" : ""}`} title={t("app.rail.adjustments")}
                 data-tour="adjust" disabled={videoSelected} onClick={() => showRight("adjust")}>
           <SlidersIcon /></button>
-        <button className={`tool${cropping ? " on" : ""}`} title={t("app.rail.crop")} data-tour="crop" disabled={videoSelected || !current}
+        <button className={`tool${cropping ? " on" : ""}`} title={t("app.rail.crop")} data-tour="crop" disabled={grid || !current}
                 onClick={() => (cropping ? leaveCrop(true) : enterCrop())}><CropIcon /></button>
         <button className={`tool${rightOpen && !cropping && masksMode ? " on" : ""}`} title={t("app.rail.masks")} data-tour="masks"
                 disabled={videoSelected || !current} onClick={() => showRight("masks")}><LayersIcon /></button>

@@ -34,13 +34,23 @@ and Linux. **All builds are alpha; bugs are expected.**
   you already imported. Manual marks reuse current file hashes when available. On Linux,
   supported USB cameras appear automatically as import sources through GVfs. The
   [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
-  you edit photo details.
+  you edit photo details, including the lens name written to JPEG exports.
 - **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull): it measures the
   photos in the grid, groups look-alikes, and proposes keepers and rejects to
   review, change by hand (mark sets reviewed, move frames, merge or split sets,
   with undo and redo), and apply or undo. It can judge focus on a photo's
   faces or subject, so a sharp bird against a smooth sky is kept, and reject
-  closed eyes, with optional models you download in Preferences.
+  closed eyes. Set up beside an unavailable option opens its model settings in
+  Preferences. Choose General, Portrait, Wildlife or Landscape to recall the
+  detection settings for that shoot type.
+  With CLIP installed, look-alike matching starts at Very accurate unless you saved a tier.
+  Quick cull is the initial preset, shown above the shoot types. Click Run
+  Auto Cull to check whole-photo sharpness and group look-alikes with Accurate.
+  You can also opt in to experimental learning from reviewed sets under
+  Preferences > General > Auto Cull.
+  Browse compact set cards and open Compare in Culling Preview to see each
+  filename above its photo, zoom into detail, and Keep, Reject or Make Best. Use **Reviewed →**
+  or **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.
 - **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
   albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
   for fast browsing of network shares.
@@ -92,7 +102,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
-- [Experimental tethering](app/docs/tethering.md) with OM live view, autofocus, High Res RAW capture and film-scanning reference frames. On macOS and Linux, other USB cameras can use the live view, focus, settings and remote capture controls their camera supports.
+- [Experimental tethering](app/docs/tethering.md) with OM live view, autofocus, High Res RAW capture and film-scanning reference frames. The OM-1 Mark II also has an unvalidated Windows 11 USB prototype that requires WinUSB. On macOS and Linux, other USB cameras can use the live view, focus, settings and remote capture controls their camera supports.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Design system](design-system/index.html): offline component examples and theme previews.

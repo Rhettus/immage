@@ -8,16 +8,17 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 |---|---|---|---|---|
 | Button (.btn, primary, danger, small) | Atom | used everywhere; e.g. ResetPhotosDialog.tsx | 1066-1077, 1350, 1655, 2511 | Seen |
 | Icon button (.tool, rail tool) | Atom | App.tsx, Toolbar.tsx, icons.tsx | 805-844, 1238-1240 | Seen |
-| Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx, Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
+| Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx (including Lens), Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
 | Number field / value edit | Atom | NumberField.tsx, Controls.tsx:162 | 1941-1944 | Inferred |
 | Select (native, styled) and SelectMenu | Atom/Molecule | SelectMenu.tsx, LensPicker.tsx | 2942, 2965-2983 | Seen |
 | Slider + labeled row | Atom/Molecule | Controls.tsx (SliderWidget), PanelView.tsx | 445-531 | Seen |
 | Switch | Atom | PrefsUI.tsx (PrefSwitch) | 543-569 | Seen |
 | Checkbox row | Atom | ResetPhotosDialog.tsx, App.tsx:9064, ExportDialog.tsx:886 | 1039, 1064 | Seen |
 | Radio group (custom) | Atom | FindEditors.tsx:360, HealPanel.tsx:235 | 2290-2299 | Seen |
-| Segmented control | Atom | FindPanel.tsx:196, Preferences.tsx, ColorZonesCurve.tsx:38 | 421-443, 1354 | Seen |
+| Segmented control | Atom | FindPanel.tsx:196, Preferences.tsx, ColorZonesCurve.tsx:38, CullOptions.tsx (Shoot type) | 421-443, 1354 | Seen |
 | Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
 | Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
+| Set card and inline drawer | Molecule | CullGroups.tsx, Filmstrip.tsx | cull-set-card, cull-inline-drawer (Culling Preview puts filenames on the action row, centers zoom, and shows crispness beside the per-photo controls and review progress with the current set number beside Reviewed) | Seen |
 | Kbd | Atom | Shortcuts.tsx | 1556 | Seen |
 | Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | 3033-3035 | Seen |
 | Edit-mode tooltip, find tip | Atom | App.tsx, FindPanel.tsx | 823, 2317 | Inferred |
@@ -26,7 +27,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Group label / caption | Atom | App.tsx, PrefsUI.tsx | 110, 1874, 2481 | Seen |
 | Panel head / panel card | Molecule | App.tsx, PanelView.tsx | 89-103, 290-293 | Seen |
 | Module card | Molecule | ModuleCard.tsx, AdvancedPanel.tsx, InstanceMenu.tsx, ModuleSwitch.tsx | 3134-3168 | Inferred |
-| Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx | 2480-2498 | Seen |
+| Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx, CullLearnPrefs.tsx | 2480-2498 | Seen (Auto Cull learning reuses the existing card and row pattern; switch, status and Forget action are new) |
 | Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx | 2099-2123 | Seen |
 | Menubar (Windows/Linux) | Organism | MenuBar.tsx, menu.ts | 2077-2098 | Inferred |
 | Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
@@ -40,7 +41,8 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Folder tree | Molecule | FolderTree.tsx | 133-149, 1325 | Seen |
 | Find panel and filters | Organism | FindPanel.tsx, FindFilters.tsx, FindEditors.tsx, SavedFilterMenus.tsx | 2184-2357 | Seen |
 | App shell (titlebar, 3 panels, rail) | Organism | App.tsx, boot.tsx | 60-105, 1226-1243 | Seen |
-| Bottom toolbar | Organism | App.tsx, PhotoMarkControls.tsx, LibraryLayoutToggle.tsx | 753-805, 1715-1734 | Seen |
+| Bottom toolbar | Organism | App.tsx, Toolbar.tsx, PhotoMarkControls.tsx, LibraryLayoutToggle.tsx | 753-805, 1715-1734 | Seen (Grid pair stacking sits before Before / after with a separator) |
+| Culling drawer | Organism | CullingPanel.tsx, CullOptions.tsx | Culling | Run Auto Cull, Quick cull as the default above the shoot types, and model setup for unavailable options |
 | Filmstrip / grid / floating drawer | Organism | Filmstrip.tsx, GridCulling.tsx | 590, 1398-1470 | Seen (filmstrip and grid culling) |
 | Dialog (modal) | Organism | RenameDialog, ResetPhotosDialog, MoveDialog, FolderMoveDialog, CaptureTimeDialog, BackupDialog, AgxPresetDialog, HdrDialog, PanoDialog, DenoiseDialog, ModuleOrderDialog, SupportBundleDialog, CopySettings, PerformanceTuner, App.tsx:9058-9110 | 1009-1065 | Seen |
 | Export dialog | Organism | ExportDialog.tsx, ExportFrame.tsx, ExportFilenamePattern.tsx | 2563-2692 | Seen |

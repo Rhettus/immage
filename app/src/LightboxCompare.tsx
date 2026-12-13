@@ -6,14 +6,16 @@
 // lightbox's own (Fit, or a scale where 1 is 100%), so Z, the wheel, a click, the zoom bar and Space + drag work
 // as they do on one photo. Each pane loads its preview the way the lightbox loads a photo (the cached preview,
 // else a render at the pane's size) and, zoomed in, the photo at full resolution.
-import { MoreHorizontal } from "lucide-react";
+import { CullReviewProgress } from "./CullCard";
+import { useCull } from "./cullStore";
+import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PAN_SLOP, wheelZoom } from "./culling";
 import { easeZoom } from "./zoom";
-import type { CullDecision } from "./commands";
-import { badgeOf, decisionKey } from "./cullModel";
+import type { CullChange, CullDecision } from "./commands";
+import { badgeOf, decisionKey, reviewProgress } from "./cullModel";
 import { paneSize, type CompareView, type Size } from "./cullLightbox";
-import { CullOverlay } from "./CullInspector";
+import { CullDecide, CullOverlay } from "./CullInspector";
 import { fetchCachedThumb, fetchThumb, fileKind, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 
@@ -105,8 +107,8 @@ function StripThumb({ entry, thumbnail, prepare }: { entry: ImageEntry; thumbnai
   return <canvas ref={ref} aria-hidden="true" />;
 }
 
-function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbnail, prepare, register, onScroll, outline }: {
-  entry: ImageEntry | null; tag: string; tone: "best" | "reject" | "keep" | "plain"; decision?: CullDecision;
+function Pane({ entry, tag, decision, zoom, anchor, onZoom, space, thumbnail, prepare, register, onScroll, outline }: {
+  entry: ImageEntry | null; tag: string; decision?: CullDecision;
   zoom: number | null; anchor: React.RefObject<ZoomAnchor>; onZoom: (z: number | null, a: ZoomAnchor, fit: number) => void;
   space: { held: boolean; current: React.RefObject<boolean> };
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
@@ -190,8 +192,7 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
     return () => el.removeEventListener("wheel", wheel);
   });
   const zoomed = zoom !== null;
-  return <figure className="lbc-pane">
-    <figcaption className={`lbc-tag ${tone}`}>{tag}</figcaption>
+  return <figure className="lbc-pane" aria-label={entry ? `${entry.filename} · ${tag}` : tag}>
     <div className="lbc-view" ref={(el) => { box.current = el; register(el, () => sizeRef.current); }} onScroll={(e) => onScroll(e.currentTarget)}
          style={{ cursor: zoomed ? (panning ? "grabbing" : "grab") : "zoom-in" }}
          onClick={(e) => {
@@ -219,27 +220,28 @@ function Pane({ entry, tag, tone, decision, zoom, anchor, onZoom, space, thumbna
         : <p className="lbc-empty">{tag}</p>}
       {state === "failed" && <p className="lbc-empty" role="alert">{t("cull.compare.failed")}</p>}
     </div>
-    {entry && <figcaption className="lbc-meta">
-      <bdi className="lbc-name" title={entry.filename}>{entry.filename}</bdi>
-      {decision && <span>{t("cull.compare.crispness", { n: formatNumber(Math.round(decision.reading.crispness ?? 0)) })}</span>}
-    </figcaption>}
   </figure>;
 }
 
-export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, setNumber, canPrev, busy, problem, note,
-  zoom, onZoom, space, fitRef, zoomBar, onOpen, onReject, onPick, onBest, onPrevSet, onNextSet, onMore }: {
+export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, canPrev, busy, problem, note, actions, setNumber,
+  zoom, onZoom, space, fitRef, zoomBar, nextSet, onOpen, onPrevSet, onMore, onChanges }: {
   view: CompareView<ImageEntry>; current: ImageEntry; subject: ImageEntry | null; decisions: Map<string, CullDecision>;
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
-  outline: boolean; setNumber: number | null; canPrev: boolean; busy: boolean; problem: string;
+  outline: boolean; canPrev: boolean; busy: boolean; problem: string;
+  actions: React.ReactNode; setNumber: number | null;
   note: string;               // what the last action did (the review's toast is drawn under the lightbox)
   zoom: number | null; onZoom: (z: number | null) => void;    // the lightbox's zoom: null is Fit, 1 is 100%
   space: { held: boolean; current: React.RefObject<boolean> }; // Space held: a drag pans
   fitRef: React.RefObject<() => number>;                       // filled here: the Fit scale, for the zoom bar
   zoomBar: React.ReactNode;
-  onOpen: (id: number) => void; onReject: () => void; onPick: () => void; onBest: () => void; onPrevSet: () => void; onNextSet: () => void;
+  nextSet: React.ReactNode;
+  onOpen: (id: number) => void; onPrevSet: () => void;
   // every other operation of the review (cullActions.ts) at a point, for a frame of the strip or the right-hand photo
   onMore: (at: { x: number; y: number; opener: HTMLElement | null }, id?: number) => void;
+  onChanges: (changes: CullChange[]) => void;
 }) {
+  const { sets } = useCull();
+  const progress = reviewProgress(sets.values());
   const panes = useRef<(HTMLDivElement | null)[]>([null, null]);
   const sizes = useRef<(() => Size | null)[]>([() => null, () => null]);
   const anchor = useRef<ZoomAnchor>(null);
@@ -268,14 +270,30 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
   const sd = d(subject);
   const isSet = view.kind === "set";
   return <div className="lbc">
-    {isSet && setNumber !== null && <p className="lbc-set">{t("cull.lightbox.setNo", { n: formatNumber(setNumber) })}</p>}
+    <div className="lbc-header">
+      <bdi className="lbc-name" title={view.left.filename}>{view.left.filename}</bdi>
+      <div className="lbc-header-end">
+        {view.right && <bdi className="lbc-name" title={view.right.filename}>{view.right.filename}</bdi>}
+        {actions}
+      </div>
+    </div>
     <div className="lbc-panes">
-      <Pane entry={view.left} tag={leftTag} tone={isSet ? "best" : "reject"} decision={d(view.left)} zoom={zoom} anchor={anchor} onZoom={zoomTo}
+      <Pane entry={view.left} tag={leftTag} decision={d(view.left)} zoom={zoom} anchor={anchor} onZoom={zoomTo}
             space={space} thumbnail={thumbnail} prepare={prepare} register={(el, size) => { panes.current[0] = el; sizes.current[0] = size; }}
             onScroll={sync} outline={!isSet && outline} />
-      <Pane entry={view.right} tag={rightTag} tone={view.tag === "reject" ? "reject" : view.tag === "keep" ? "keep" : "plain"} decision={d(view.right)}
+      <Pane entry={view.right} tag={rightTag} decision={d(view.right)}
             zoom={zoom} anchor={anchor} onZoom={zoomTo} space={space} thumbnail={thumbnail} prepare={prepare}
             register={(el, size) => { panes.current[1] = el; sizes.current[1] = size; }} onScroll={sync} outline={false} />
+    </div>
+    <div className="lbc-pane-decisions">
+      {([["left", view.left], ["right", view.right]] as const).map(([side, entry]) => {
+        if (!entry) return null;
+        const decision = d(entry);
+        return <div className="lbc-pane-controls" key={side}>
+          <CullDecide image={entry} onChanges={onChanges} />
+          {decision && <span className="lbc-meta">{t("cull.compare.crispness", { n: formatNumber(Math.round(decision.reading.crispness ?? 0)) })}</span>}
+        </div>;
+      })}
     </div>
     <div className="lbc-strip" role="list" aria-label={t("cull.lightbox.strip")}>
       {view.strip.map((i) => {
@@ -292,21 +310,19 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
     </div>
     {problem && <p role="alert" className="lbc-problem">{problem}</p>}
     <div className="lbc-actions">
-      <button type="button" className="btn" aria-pressed={sd?.status === "reject"} disabled={!sd || busy} title={t("cull.lightbox.rejectHint")}
-              onClick={onReject}>{t("cull.inspector.reject")}</button>
-      <button type="button" className="btn" aria-pressed={sd?.status === "keep"} disabled={!sd || busy || sd.status === "keep"}
-              title={t("cull.lightbox.pickHint")} onClick={onPick}>{t("cull.lightbox.pick")}</button>
-      {isSet && <button type="button" className="btn" disabled={!sd || busy || sd.best} title={t("cull.inspector.bestHint")}
-              onClick={onBest}>{t("cull.inspector.best")}</button>}
-      {isSet && <button type="button" className="btn" disabled={!canPrev} title={t("cull.lightbox.prevSetHint")}
-              onClick={onPrevSet}>{t("cull.lightbox.prevSet")}</button>}
-      {isSet && <button type="button" className="btn primary" disabled={busy} title={t("cull.lightbox.reviewedHint")}
-              onClick={onNextSet}>{t("cull.lightbox.reviewedNext")}</button>}
-      <button type="button" className="btn lbc-more" aria-haspopup="menu" aria-keyshortcuts="/" disabled={!sd || busy} title={t("cull.lightbox.moreHint")}
-              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMore({ x: r.left, y: r.top - 8, opener: e.currentTarget }); }}>
-        <MoreHorizontal size={16} aria-hidden="true" />{t("cull.viewer.more")}</button>
-      <span className="lbc-note" role="status">{note}</span>
+      <div className="lbc-nav">
+        {isSet && <button type="button" className="culling-set-button" disabled={!canPrev} title={t("cull.lightbox.prevSetHint")}
+          onClick={onPrevSet}><ArrowLeft className="culling-set-arrow" size={15} aria-hidden="true" />{t("cull.lightbox.prevSet")}</button>}
+        <button type="button" className="btn lbc-more" aria-label={t("cull.viewer.more")} aria-haspopup="menu" aria-keyshortcuts="/" disabled={!sd || busy} title={t("cull.lightbox.moreHint")}
+                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMore({ x: r.left, y: r.top - 8, opener: e.currentTarget }); }}>
+          <MoreHorizontal size={16} aria-hidden="true" /></button>
+      </div>
+      <span className="sr-only" role="status">{note}</span>
       {zoomBar}
+      <div className="lbc-review">
+        <CullReviewProgress {...progress} setNumber={setNumber} />
+        {nextSet}
+      </div>
     </div>
   </div>;
 }

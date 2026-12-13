@@ -246,8 +246,10 @@ pub enum EyeFinding {
     NoFace,
     /// the main face is this many pixels wide, under the least the check reads
     Small(f32),
-    /// the main face is too turned (this frontal score) or tilted to read
+    /// the main face is too turned (this frontal score) to read
     Turned(f32),
+    /// the main face is tilted too far to read
+    Tilted,
     /// the eye model's crops disagreed too much to read an eye
     Unreadable,
     /// the eyes are open; the number is the model's score for the worse eye (or crop)
@@ -313,6 +315,21 @@ pub struct Input {
     pub embedding: Option<Vec<f32>>,
 }
 
+/// The original ranking context recorded with a decision for later explicit review.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub struct LearningCandidate {
+    /// The built-in pick in a set where the ranking can be replayed.
+    pub baseline_best: bool,
+    /// Whether the built-in and learned ordering can be compared from saved scores.
+    pub eligible: bool,
+    /// The original frame order used to break equal scores within the set.
+    pub tie_order: usize,
+    /// The original number of frames, for checking whether a reviewed set kept its membership.
+    #[serde(default)]
+    pub group_size: usize,
+}
+
 /// A planned decision, before it has a database id.
 #[derive(Debug, Clone)]
 pub struct Planned {
@@ -327,6 +344,10 @@ pub struct Planned {
     pub best_path: Option<String>,
     pub highlight: bool,
     pub merit: f64,
+    pub learning: Option<LearningCandidate>,
+    /// The score used within the set, for ordering eye checks of alternate frames.
+    pub set_score: Option<f64>,
+    pub learned_ranked: bool,
     pub factors: Vec<CullFactor>,
     /// where the frame is softest, for a frame rejected as soft
     pub soft_spot: Option<Patch>,
@@ -433,14 +454,14 @@ pub fn plan_with_eyes(inputs: &[Input], settings: &CullSettings, eyes: &[Option<
     plan_ranked(inputs, settings, eyes, &[])
 }
 
-/// `plan_with_eyes`, ranking the frames by `ranks[i]` (0..1, higher is better) in place of the technical merit, which is
-/// what the learning from the user's reviews supplies (`cull_learn`). `ranks` is empty, or as long as `inputs`.
+/// Plans with optional learned ranks (0..1), used only for decisions within look-alike sets.
 pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<EyeFinding>], ranks: &[f64]) -> Vec<Planned> {
-    let score: Vec<f64> = inputs.iter().enumerate().map(|(i, input)| ranks.get(i).copied().unwrap_or(input.reading.ranked(settings.focus())).max(0.0)).collect();
+    let merit: Vec<f64> = inputs.iter().map(|input| input.reading.ranked(settings.focus()).max(0.0)).collect();
+    let mut score = merit.clone();
     let prints: Vec<Option<Fingerprint>> = inputs.iter().map(|input| input.reading.fingerprint()).collect();
     let items: Vec<cull_group::Item> = inputs
         .iter()
-        .zip(&score)
+        .zip(&merit)
         .zip(&prints)
         .map(|((i, q), print)| cull_group::Item {
             quality: *q,
@@ -463,11 +484,49 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
         Vec::new()
     };
 
-    // per input: (group number, verdict, the set's best)
-    let mut placement: HashMap<usize, (u32, Verdict, usize)> = HashMap::new();
+    let finding = |i: usize| eyes.get(i).copied().flatten();
+    let closed = |i: usize| matches!(finding(i), Some(EyeFinding::Closed(_)));
+    struct Placement {
+        group: u32,
+        verdict: Verdict,
+        best: usize,
+        learning: LearningCandidate,
+        learned_ranked: bool,
+    }
+    let mut placement: HashMap<usize, Placement> = HashMap::new();
+    let mut tie_orders = vec![0; inputs.len()];
     for (g, group) in groups.iter().enumerate() {
-        for (&member, verdict) in group.members.iter().zip(judge_set(&group.members, inputs, settings.duplicate_ratio)) {
-            placement.insert(member, (g as u32 + 1, verdict, group.members[0]));
+        let baseline_best = group.members[0];
+        // Eye replacement depends on which keepers the ranker selected and which alternatives
+        // were checked. Keep the held-out comparison to sets the saved scores can replay.
+        let eligible = !settings.reject_closed_eyes || !group.members.iter().copied().any(closed);
+        let mut members = group.members.clone();
+        members.sort_by(|&a, &b| cull_group::natural_cmp(&inputs[a].path, &inputs[b].path).then(a.cmp(&b)));
+        let learned_ranked = ranks.len() == inputs.len() && members.iter().all(|&i| ranks[i].is_finite());
+        for (tie_order, &member) in members.iter().enumerate() {
+            tie_orders[member] = tie_order;
+            if learned_ranked {
+                score[member] = ranks[member].max(0.0);
+            }
+        }
+        if learned_ranked {
+            members.sort_by(|&a, &b| score[b].partial_cmp(&score[a]).unwrap_or(std::cmp::Ordering::Equal));
+        } else {
+            members.clone_from(&group.members);
+        }
+        for (&member, verdict) in members.iter().zip(judge_set(&members, inputs, settings.duplicate_ratio)) {
+            placement.insert(member, Placement {
+                group: g as u32 + 1,
+                verdict,
+                best: members[0],
+                learning: LearningCandidate {
+                    baseline_best: eligible && member == baseline_best,
+                    eligible,
+                    tie_order: tie_orders[member],
+                    group_size: members.len(),
+                },
+                learned_ranked,
+            });
         }
     }
 
@@ -477,8 +536,9 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
         .map(|(index, input)| {
             let a = &input.reading;
             let mut factors = Vec::new();
-            let (proposed, reason, group, best_path) = match placement.get(&index) {
-                Some((group, verdict, best)) => {
+            let place = placement.get(&index);
+            let (proposed, reason, group, best_path) = match place {
+                Some(Placement { group, verdict, best, .. }) => {
                     let best_input = &inputs[*best];
                     match verdict {
                         Verdict::Best => (CullStatus::Keep, CullReason::BestInGroup, Some(*group), None),
@@ -553,12 +613,12 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
                 label: "Technical merit".into(),
                 detail: format!(
                     "Score {:.2} from crispness {:.0}, crispness in the middle of the frame {:.0} and tone {:.2} (1 means no clipped shadows or highlights)",
-                    score[index], a.crispness, a.crispness_centre, a.tone
+                    merit[index], a.crispness, a.crispness_centre, a.tone
                 ),
                 impact: if keep { "context" } else { "supporting" }.into(),
                 variant: String::new(),
                 args: args(&[
-                    ("numMerit", format!("{:.2}", score[index])),
+                    ("numMerit", format!("{:.2}", merit[index])),
                     ("numCrisp", format!("{:.0}", a.crispness)),
                     ("numCenter", format!("{:.0}", a.crispness_centre)),
                     ("numTone", format!("{:.2}", a.tone)),
@@ -571,7 +631,10 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
                 group,
                 best_path,
                 highlight: false,
-                merit: score[index],
+                merit: merit[index],
+                learning: place.map(|p| p.learning),
+                set_score: group.map(|_| score[index]),
+                learned_ranked: place.is_some_and(|p| p.learned_ranked),
                 factors,
                 soft_spot: if reason == CullReason::Blurry { if matches!(soft_verdict(a, settings.blur_limit(), settings.focus()), Some(SoftWhy::Subject(_))) { a.subject_box } else { a.soft_patch } } else { None },
                 reading: a.clone(),
@@ -586,9 +649,7 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
     // but still has a keeper gives the best to that keeper. Every photo the check looked at and that stays says
     // why it stayed
     if settings.reject_closed_eyes && eyes.iter().any(|e| e.is_some()) {
-        let finding = |i: usize| eyes.get(i).copied().flatten();
-        let closed = |i: usize| matches!(finding(i), Some(EyeFinding::Closed(_)));
-        let by_merit = |planned: &[Planned], a: &usize, b: &usize| planned[*a].merit.partial_cmp(&planned[*b].merit).unwrap_or(std::cmp::Ordering::Equal).then(b.cmp(a));
+        let by_score = |a: &usize, b: &usize| score[*a].partial_cmp(&score[*b]).unwrap_or(std::cmp::Ordering::Equal).then(b.cmp(a));
         let mut explained: std::collections::HashSet<usize> = std::collections::HashSet::new();
         let groups: std::collections::BTreeSet<u32> = planned.iter().filter_map(|p| p.group).collect();
         for g in groups {
@@ -603,11 +664,11 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
             let mut survivors: Vec<usize> = keepers.iter().copied().filter(|i| !doomed.contains(i)).collect();
             let mut promoted = None;
             if survivors.is_empty() {
-                let open = members.iter().copied().filter(|&i| planned[i].proposed == CullStatus::Reject && planned[i].reason == CullReason::DuplicateOf && matches!(finding(i), Some(EyeFinding::Open(_)))).max_by(|a, b| by_merit(&planned, a, b));
+                let open = members.iter().copied().filter(|&i| planned[i].proposed == CullStatus::Reject && planned[i].reason == CullReason::DuplicateOf && matches!(finding(i), Some(EyeFinding::Open(_)))).max_by(by_score);
                 if let Some(o) = open {
                     promoted = Some(o);
                     survivors.push(o);
-                } else if let Some(keep) = doomed.iter().copied().max_by(|a, b| by_merit(&planned, a, b)) {
+                } else if let Some(keep) = doomed.iter().copied().max_by(by_score) {
                     // closed eyes, but kept: the set's best, and no frame with open eyes was found to take its place
                     doomed.retain(|&i| i != keep);
                     survivors.push(keep);
@@ -624,7 +685,7 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
                 continue;
             }
             // the set's best now: an old best that stays, else the best of the others
-            let new_best = survivors.iter().copied().find(|&i| planned[i].reason == CullReason::BestInGroup).or_else(|| survivors.iter().copied().max_by(|a, b| by_merit(&planned, a, b)));
+            let new_best = survivors.iter().copied().find(|&i| planned[i].reason == CullReason::BestInGroup).or_else(|| survivors.iter().copied().max_by(by_score));
             let Some(new_best) = new_best else { continue };
             let new_best_path = planned[new_best].path.clone();
             if planned[new_best].reason != CullReason::BestInGroup || promoted == Some(new_best) {
@@ -680,6 +741,7 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
                 EyeFinding::NoFace => ("noFace", "Eyes not judged: no face was found", vec![]),
                 EyeFinding::Small(px) => ("small", "Eyes not judged: its main face is too small to read the eyes", vec![("numPx", format!("{px:.0}")), ("numMin", format!("{:.0}", crate::cull_eyes::MIN_FACE_PX))]),
                 EyeFinding::Turned(fr) => ("turned", "Eyes not judged: its main face is turned too far from the camera", vec![("numFrontal", format!("{fr:.2}"))]),
+                EyeFinding::Tilted => ("tilted", "Eyes not judged: its main face is tilted too far to read the eyes", vec![]),
                 EyeFinding::Unreadable => ("unreadable", "Eyes not judged: the eye model could not read them reliably", vec![]),
                 EyeFinding::Unchecked => ("unchecked", "Eyes not checked: the Faces model or the eye model is not downloaded", vec![]),
                 EyeFinding::Closed(_) => continue,
@@ -804,6 +866,58 @@ mod tests {
         assert_eq!(loser.best_path.as_deref(), Some("/s/f9.jpg"));
         // the technical merit shown on a frame is still the measured one
         assert_eq!(by_path(&ranked, "/s/f9.jpg").reading.merit, inputs[9].reading.merit);
+    }
+
+    #[test]
+    fn learned_ranks_leave_merit_blur_and_global_highlight_order_to_the_builtin_scores() {
+        let mut inputs = near_identical_burst();
+        let start = 1_700_000_000;
+        for (i, input) in inputs.iter_mut().enumerate() {
+            input.captured = Some(start + i as i64);
+        }
+        let mut unique = synthetic("/s/unique.jpg", 0.6, 100, None);
+        unique.captured = Some(start + 100_000);
+        inputs.push(unique);
+        let mut blurry = synthetic("/s/blurry.jpg", 1.0, 100, None);
+        blurry.captured = Some(start + 200_000);
+        blurry.reading = FrameReading { merit: 1.0, ..FrameReading::default() };
+        inputs.push(blurry);
+        let st = CullSettings { reject_blurry: true, highlight_percent: 50, ..settings(DuplicateRatio::More) };
+        let mut ranks = vec![0.0; inputs.len()];
+        ranks[9] = 0.2;
+        ranks[10] = 0.9;
+        ranks[11] = 1.0;
+        let plain = plan(&inputs, &st);
+        let ranked = plan_ranked(&inputs, &st, &[], &ranks);
+        for (before, after) in plain.iter().zip(&ranked) {
+            assert_eq!(before.group, after.group);
+            assert_eq!(before.merit, after.merit);
+            let merit = |p: &Planned| p.factors.iter().find(|f| f.id == "merit").unwrap().args["numMerit"].clone();
+            assert_eq!(merit(before), merit(after));
+        }
+        assert!(ranked[9].highlight);
+        assert_eq!(ranked[10].reason, CullReason::Unique);
+        assert!(!ranked[10].highlight);
+        assert_eq!(ranked[11].reason, CullReason::Blurry);
+        assert!(ranked[..10].iter().all(|p| p.learned_ranked));
+        assert!(ranked[10..].iter().all(|p| !p.learned_ranked && p.learning.is_none()));
+    }
+
+    #[test]
+    fn learning_records_the_builtin_pick_and_natural_ties_only_for_replayable_sets() {
+        let inputs = vec![synthetic("/s/f10.jpg", 0.7, 100, None), synthetic("/s/f2.jpg", 0.7, 100, None)];
+        let st = CullSettings { reject_closed_eyes: true, ..settings(DuplicateRatio::More) };
+        let ranked = plan_ranked(&inputs, &st, &[], &[0.8, 0.2]);
+        assert_eq!(kept(&ranked), vec!["/s/f10.jpg"]);
+        let learning = |i: usize| ranked[i].learning.unwrap();
+        assert!(!learning(0).baseline_best && learning(1).baseline_best);
+        assert!(learning(0).eligible && learning(1).eligible);
+        assert_eq!((learning(0).tie_order, learning(1).tie_order), (1, 0));
+        let tied = plan_ranked(&inputs, &st, &[], &[0.6, 0.6]);
+        assert_eq!(kept(&tied), vec!["/s/f2.jpg"]);
+        let with_eyes = plan_ranked(&inputs, &st, &[Some(EyeFinding::Closed(0.1)), Some(EyeFinding::Open(0.9))], &[0.8, 0.2]);
+        assert_eq!(kept(&with_eyes), vec!["/s/f2.jpg"]);
+        assert!(with_eyes.iter().all(|p| !p.learning.unwrap().eligible));
     }
 
     #[test]
@@ -1113,8 +1227,8 @@ mod tests {
     #[test]
     fn a_kept_photo_says_why_its_eyes_did_not_reject_it() {
         let settings = CullSettings { group_look_alikes: false, highlight_percent: 0, reject_closed_eyes: true, reject_blurry: false, ..Default::default() };
-        let inputs: Vec<Input> = (0..6).map(|n| input(&format!("/p/{n}.jpg"), features_of(&sharp_scene(320, 240, n)))).collect();
-        let eyes = [Some(EyeFinding::Open(0.91)), Some(EyeFinding::NoFace), Some(EyeFinding::Small(88.0)), Some(EyeFinding::Turned(0.41)), Some(EyeFinding::Unreadable), Some(EyeFinding::Unchecked)];
+        let inputs: Vec<Input> = (0..7).map(|n| input(&format!("/p/{n}.jpg"), features_of(&sharp_scene(320, 240, n)))).collect();
+        let eyes = [Some(EyeFinding::Open(0.91)), Some(EyeFinding::NoFace), Some(EyeFinding::Small(88.0)), Some(EyeFinding::Turned(0.41)), Some(EyeFinding::Tilted), Some(EyeFinding::Unreadable), Some(EyeFinding::Unchecked)];
         let got = plan_with_eyes(&inputs, &settings, &eyes);
         let why: Vec<(String, String)> = got.iter().map(|p| {
             assert_eq!(p.proposed, CullStatus::Keep);
@@ -1123,11 +1237,11 @@ mod tests {
             (f.variant.clone(), f.args.values().cloned().collect::<Vec<_>>().join(","))
         }).collect();
         let variants: Vec<&str> = why.iter().map(|w| w.0.as_str()).collect();
-        assert_eq!(variants, ["open", "noFace", "small", "turned", "unreadable", "unchecked"]);
+        assert_eq!(variants, ["open", "noFace", "small", "turned", "tilted", "unreadable", "unchecked"]);
         assert_eq!(why[0].1, "0.91");
         assert!(why[2].1.contains("88") && why[2].1.contains("150"), "the size it saw and the least it reads: {}", why[2].1);
         // a photo the check was not asked about says nothing about eyes, and the check off says nothing at all
-        let none = plan_with_eyes(&inputs, &settings, &[None, None, None, None, None, None]);
+        let none = plan_with_eyes(&inputs, &settings, &[None, None, None, None, None, None, None]);
         assert!(none.iter().all(|p| p.factors.iter().all(|f| !f.id.starts_with("eyes"))));
         let off = plan_with_eyes(&inputs, &CullSettings { reject_closed_eyes: false, ..settings }, &eyes);
         assert!(off.iter().all(|p| p.factors.iter().all(|f| !f.id.starts_with("eyes"))));

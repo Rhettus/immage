@@ -931,11 +931,17 @@ const DRAWN = (i: number) => `last_drawn_lines[${i}]`;
 // the aspect (ashift.c, commit_params)
 const transformMap: ModuleMap = {
   op: "ashift", keepOn: false, frame: "sensor",
-  controls: ["tf_vertical", "tf_horizontal", "tf_rotate", "tf_aspect",
+  controls: ["tf_vertical", "tf_horizontal", "tf_rotate", "tf_aspect", "tf_constrain",
              "tf_upright", "tf_base_r", "tf_base_v", "tf_base_h", "tf_base_s", "tf_gn", ...GUIDE_IDS],
-  fields: ["rotation", "lensshift_v", "lensshift_h", "shear", "cl", "cr", "ct", "cb",
+  fields: ["rotation", "lensshift_v", "lensshift_h", "shear", "cropmode", "cl", "cr", "ct", "cb",
            "mode", "f_length", "crop_factor", "orthocorr", "aspect", "last_drawn_lines_count",
            ...[0, 1, 2, 3, 4, 5].map(QUAD), ...GUIDE_IDS.map((_, i) => DRAWN(i))],
+  enabled: (v) =>
+    (v.tf_vertical ?? 0) !== 0 || (v.tf_horizontal ?? 0) !== 0 || (v.tf_rotate ?? 0) !== 0
+    || (v.tf_aspect ?? 0) !== 0 || (v.tf_upright ?? 0) !== 0
+    || (v.tf_base_r ?? 0) !== 0 || (v.tf_base_v ?? 0) !== 0
+    || (v.tf_base_h ?? 0) !== 0 || (v.tf_base_s ?? 0) !== 0
+    || (v.tf_gn ?? 0) !== 0,
   read: (p, _d, ctx) => {
     const tagged = p[QUAD(0)] === UPRIGHT_TAG;
     const [br, bv, bh] = tagged ? [p[QUAD(2)], p[QUAD(3)], p[QUAD(4)]] : [0, 0, 0];
@@ -949,6 +955,7 @@ const transformMap: ModuleMap = {
       ? p[DRAWN(i)] / (i % 2 ? ctx.sensorHeight : ctx.sensorWidth) : 0]));
     return { tf_rotate: rotateOf(p.rotation, br, ctx), tf_vertical: vs * v * 100, tf_horizontal: hs * h * 100,
              tf_aspect: (swapsAxes(ctx) ? -100 : 100) * Math.log2(aspect),
+             tf_constrain: p.cropmode === 0 ? 0 : 1,
              tf_upright: tagged ? p[QUAD(1)] : 0, tf_base_r: br, tf_base_v: bv, tf_base_h: bh, tf_base_s: bs,
              tf_gn: gn, ...guides };
   },
@@ -960,11 +967,16 @@ const transformMap: ModuleMap = {
     const lensshift_v = (v.tf_base_v ?? 0) + sv, lensshift_h = (v.tf_base_h ?? 0) + sh;
     const shear = v.tf_base_s ?? 0;
     const aspect = uprightAspect(v, ctx);
+    const constrain = (v.tf_constrain ?? 1) !== 0;
+    const crop = constrain
+      ? autoCrop(rotation, lensshift_v, lensshift_h, ctx.sensorWidth, ctx.sensorHeight, aspect, shear)
+      : { cl: 0, cr: 1, ct: 0, cb: 1 };
     const mode = v.tf_upright ?? 0, gn = mode ? v.tf_gn ?? 0 : 0;
     const quad = mode ? [UPRIGHT_TAG, mode, v.tf_base_r ?? 0, v.tf_base_v ?? 0, v.tf_base_h ?? 0, shear] : [0, 0, 0, 0, 0, 0];
     return {
       rotation, lensshift_v, lensshift_h, shear, mode: 1, f_length: 28, crop_factor: 1, orthocorr: 0, aspect,
-      ...autoCrop(rotation, lensshift_v, lensshift_h, ctx.sensorWidth, ctx.sensorHeight, aspect, shear),
+      cropmode: constrain ? 2 : 0,
+      ...crop,
       ...Object.fromEntries(quad.map((x, i) => [QUAD(i), x])),
       last_drawn_lines_count: gn,
       ...Object.fromEntries(GUIDE_IDS.map((id, i) => [DRAWN(i), i < 4 * gn
@@ -2040,6 +2052,7 @@ export const panels: Panel[] = [
           // Lightroom's crop Angle range, which the crop tool and Straighten share
           { id: "tf_rotate", label: "Rotate", min: -45, max: 45, step: 0.1, neutral: 0, format: signed(1, "°") },
           { ...lr("tf_aspect", "Aspect"), note: "darktable: rotate and perspective's aspect adjust, 0.5x to 2x" },
+          { ...toggle("tf_constrain", "Constrain crop", 1), note: "automatically crop to avoid black edges" },
         ],
       },
     ],

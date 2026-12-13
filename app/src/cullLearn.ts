@@ -5,9 +5,8 @@ import settings from "./settings";
 // (experimental: off until turned on) whether Auto Cull logs the sets the user reviews and learns from them (cull_cmds.rs `learn_on` reads the same key)
 const KEY = "immage.cullLearn";
 export function loadCullLearn(): boolean {
-  try { return settings.get(KEY) === "1"; } catch { return false; }
+  try { return ["1", "true"].includes(settings.get(KEY) ?? ""); } catch { return false; }
 }
 export function storeCullLearn(on: boolean) {
-  try { settings.set(KEY, on ? "1" : "0"); } catch { /* not kept */ }
+  try { settings.set(KEY, on ? "1" : "0"); void settings.flush(); } catch { /* not kept */ }
 }
-

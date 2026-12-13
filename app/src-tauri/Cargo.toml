@@ -87,7 +87,9 @@ wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 # the webview's GTK events, for the touchpad pinch (pinch.rs); the version
 # tauri uses (already in the tree)
 gtk = "0.19"
-# the OM camera's PTP over USB (om_capture/usb_ptp.rs); macOS uses ImageCaptureCore
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+# OM PTP over USB; Windows requires WinUSB, macOS uses ImageCaptureCore.
 nusb = "0.2"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

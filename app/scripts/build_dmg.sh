@@ -35,6 +35,9 @@ sh app/scripts/build_libgphoto2.sh "$root/build/libgphoto2"
 gphoto_config='{"bundle":{"resources":{"../../build/libgphoto2/":"gphoto/"}}}'
 (cd app && npm run tauri build -- --config "$gphoto_config" ${IMMAGE_TAURI_CONFIG:+--config "$IMMAGE_TAURI_CONFIG"})
 
+echo "== checking the packaged USB camera runtime"
+python3 -I app/scripts/check_libgphoto2.py "$app/Contents/Resources/gphoto"
+
 echo "== disk image"
 version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$conf" | head -1)
 dmg="build/dmg/${product}_${version}_aarch64.dmg"

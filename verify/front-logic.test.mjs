@@ -33,6 +33,8 @@ const P = await import('../app/src/paths.ts');
 const F = await import('../app/src/filter.ts');
 const L = await import('../app/src/library.ts');
 const K = await import('../app/src/keys.ts');
+const M = await import('../app/src/manifest.ts');
+const AL = await import('../app/src/advancedLayout.ts');
 const PN = await import('../app/src/presetName.ts');
 const TR = await import('../app/src/transform.ts');
 
@@ -381,4 +383,36 @@ test('autoCrop returns an interior rectangle when shear is non-zero', () => {
   for (const v of [crop.cl, crop.cr, crop.ct, crop.cb]) {
     assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, JSON.stringify(crop));
   }
+});
+
+test('transformMap Constrain crop toggles ashift auto-cropping and keeps ashift off when idle', () => {
+  const map = M.mapsFor('ashift')[0];
+  const ctx = { orientation: 0, camera: 0, sensorWidth: 1800, sensorHeight: 1200 };
+  const base = {
+    tf_vertical: 0, tf_horizontal: 0, tf_rotate: 0, tf_aspect: 0, tf_constrain: 1,
+    tf_upright: 0, tf_base_r: 0, tf_base_v: 0, tf_base_h: 0, tf_base_s: 0, tf_gn: 0,
+  };
+  assert.equal(map.enabled(base), false);
+  assert.equal(map.enabled({ ...base, tf_constrain: 0 }), false, 'turning Constrain crop off alone does not enable ashift');
+  assert.equal(map.enabled({ ...base, tf_rotate: 5, tf_constrain: 0 }), true);
+
+  const constrained = map.write({ ...base, tf_rotate: 5, tf_horizontal: 30, tf_constrain: 1 }, {}, ctx);
+  assert.equal(constrained.cropmode, 2);
+  assert.ok(constrained.cl > 0 || constrained.cr < 1 || constrained.ct > 0 || constrained.cb < 1);
+
+  const full = map.write({ ...base, tf_rotate: 5, tf_horizontal: 30, tf_constrain: 0 }, {}, ctx);
+  assert.equal(full.cropmode, 0);
+  assert.deepEqual({ cl: full.cl, cr: full.cr, ct: full.ct, cb: full.cb }, { cl: 0, cr: 1, ct: 0, cb: 1 });
+
+  assert.equal(map.read(full, {}, ctx).tf_constrain, 0);
+  assert.equal(map.read(constrained, {}, ctx).tf_constrain, 1);
+  assert.equal(map.read({ ...constrained, cropmode: 1 }, {}, ctx).tf_constrain, 1);
+
+  const adv = AL.layoutFor('ashift', 'transform');
+  assert.deepEqual(
+    adv.derive({ rotation: 5, lensshift_v: 0, lensshift_h: 0.3, aspect: 1, shear: 0, cropmode: 0 }, { width: 1800, height: 1200 }),
+    { cl: 0, cr: 1, ct: 0, cb: 1 },
+  );
+  const advCropped = adv.derive({ rotation: 5, lensshift_v: 0, lensshift_h: 0.3, aspect: 1, shear: 0, cropmode: 2 }, { width: 1800, height: 1200 });
+  assert.ok(advCropped.cl > 0 || advCropped.cr < 1 || advCropped.ct > 0 || advCropped.cb < 1);
 });

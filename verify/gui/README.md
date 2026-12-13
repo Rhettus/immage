@@ -735,19 +735,23 @@ detection are always-visible option groups (`[data-cull-section]`, not
 `auto-cull` drives the Auto Cull UI in that card. The runner copies the fixture to
 `cull-sharp-01..03` and blurs it with ffmpeg (`gblur=sigma=12`, one copy flipped and one inverted so neither joins a set of look-alikes) into
 `cull-soft-01..02.jpg` (blocked when ffmpeg cannot read the fixture; use a JPEG,
-PNG or TIFF fixture then). The case checks that both option groups are visible
+PNG or TIFF fixture then). Two copies of a generated test pattern form a
+second set so the shortcut can be tested across sets. The case checks that both option groups are visible
 together and stay inside the card unclipped; that
 Very accurate is `aria-disabled` but focusable, the line under the tier control names
 the missing model with a Set up button, and clicking it does not select it (the isolated
-profile has no CLIP model). It uses the card's one Run (blur and duplicates together)
+profile has no CLIP model). It selects the Quick cull preset, then uses the
+card's one Run (blur and duplicates together)
 and requires the blurred copies to be suggested rejects, opens one in the lightbox's Compare view (soft
 reject with the softest-area outline beside the nearest kept frame, both panes
 drawn), and checks that X and P change only the cull decision and never the
 library reject flag. Reset must ask first (changes exist), Escape cancels, and
 confirming clears the plan, the badges and the options. A second Fast run
 must group the sharp copies into one set; Compare shows the best beside a
-suggested reject, B makes the opened photo best and Ctrl+Enter marks the set
-reviewed; a final Reset clears again. Detection waits up to 180 s per run.
+suggested reject. Both panes draw detail-sized images at 100% zoom and have
+separate decision controls. B makes the opened photo best, Ctrl+Enter marks the
+set reviewed and opens the next one, and the drawer opens the same preview. Single view also offers
+the Reviewed button with a forward arrow. A final Reset clears again. Detection waits up to 180 s per run.
 Passed live with culling-panel in run 2026-12-09T04-27-57.484Z_e4e80db9_156cd49f.
 
 `auto-cull-apply` uses the same copies and adds two RAW+JPEG pairs (`cull-pair-01`/`02`: a corpus RAW from

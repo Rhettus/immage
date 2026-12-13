@@ -15,6 +15,22 @@ Advanced module, use its [Module presets](advanced-mode.md#module-presets) menu.
 ![The Presets panel with the Basics tiles previewing the photo, and the Film groups below](images/presets-panel.png)
 <!-- screenshot: Presets mode, Basics expanded, live previews of the photo, the Film groups listed -->
 
+## Save and apply a preset
+
+Save a repeatable set of adjustments, then apply it to another photo.
+
+1. Edit a photo and open **Presets** on the rail.
+2. Select **+** in the panel toolbar, enter a name and group, then choose the
+   settings to include.
+3. Select **Create**. The new preset appears in its group.
+4. Open another photo and select the preset tile. Adjust **Amount** to blend
+   the preset with the photo's existing edit.
+
+Crop is never included. **White Balance**, **Transform**, **Negative** and
+**Film Simulation** start unticked. Negative includes its conversion and both
+color profiles. Film Simulation includes its on/off state, film, paper and
+panel settings.
+
 ## Presets
 
 Every preset shows as a small tile of the open photo with the preset
@@ -34,15 +50,10 @@ way from where the photo was, 200% goes twice as far. Double-click it for
 
 **Your own presets**
 
-1. Edit a photo the way you want.
-2. Click **+** in the panel's toolbar.
-3. Name it, and choose or type a group.
-4. Tick the settings to include. **White Balance**, **Transform**, **Negative**
-   and **Film Simulation** start unticked. Negative includes the film conversion
-   and both color profiles; Film Simulation includes whether it is on, the film
-   and paper, and every setting in its panel. Crop is never included.
-5. Tick **Use for new photos** to have photos start from it.
-6. Click **Create**.
+To make a preset the starting point for new photos, tick **Use for new
+photos** before selecting **Create**. The preset's **⋯** menu lets you rename
+it, change whether new photos use it, update it from the current settings,
+export it or delete it.
 
 The **⋯** on one of your presets has **Rename**, **Apply to new photos**
 (or **Stop applying**), **Update with current settings**, **Export…** and

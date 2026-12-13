@@ -351,17 +351,6 @@ test('cullKey: nothing while typing, in a dialog, applying, outside the area or 
   assert.equal(ck(ev('Escape'), { selected: 1, tray: 0 }), null);
 });
 
-test('Compare\'s keys: K keeps, X toggles reject and keep, B makes best; the rest are its own', () => {
-  const c = (key, o) => K.compareKey(ev(key, o));
-  assert.deepEqual(['k', 'K'].map((k) => c(k)), ['keep', 'keep']);
-  assert.deepEqual(['x', 'X'].map((k) => c(k)), ['toggle', 'toggle']);
-  assert.equal(c('b'), 'best');
-  for (const key of ['1', '8', '0', 'Escape', 'ArrowLeft', 'y', 'n', 'a', 'd', 'p', ' ']) assert.equal(c(key), null);
-  assert.equal(c('k', { ctrlKey: true }), null);
-  assert.equal(c('x', { metaKey: true }), null);
-  assert.equal(c('x', { altKey: true }), null);
-});
-
 // ---- cullEdits against a scripted backend ----------------------------------------------------------------------
 function world(extra = {}) {
   const f = fixture();
@@ -385,7 +374,7 @@ test('runEdit merges the reply into the plan, says what it did and offers Undo',
       notes: [{ key: 'cull.note.single', args: { name: '9.jpg' } }], history: { cursor: 1, entries: [{ seq: 1, at: 1, label: { key: 'cull.history.reject_one', args: { name: '2.jpg', n: '1' } } }] } }),
   });
   const r = await E.runEdit({ type: 'setStatus', decisionIds: [2], status: 'reject' });
-  assert.deepEqual(calls[0], ['cull_edit', { sessionId: 1, edit: { type: 'setStatus', decisionIds: [2], status: 'reject' } }]);
+  assert.deepEqual(calls[0], ['cull_edit', { sessionId: 1, learnFromReviews: false, edit: { type: 'setStatus', decisionIds: [2], status: 'reject' } }]);
   assert.ok(r);
   const s = S.cullState();
   assert.equal(s.plan.decisions[1].status, 'reject');

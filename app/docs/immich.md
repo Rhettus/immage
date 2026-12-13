@@ -1,30 +1,26 @@
 # Immich
 
-[Immich](https://immich.app) is a self-hosted photo library. Immage uses it
-in three ways:
+Connect a self-hosted [Immich](https://immich.app) library to find photos,
+check imports for duplicates, and upload exports to albums. Immage does not
+copy imported photos to Immich.
 
-- **Importing** asks Immich whether each new photo is already there and marks
-  the ones it is. Immage does not send imported photos to Immich.
-- **Searching**, from **Find** in the toolbar, finds
-  photos by what is in them, by people, places, tags or albums. You then
-  edit them as if they were local.
-- **Exporting** can upload straight into an Immich album.
+Use Immich in these ways:
 
-**If you've used another editor:** Immich takes the place of an editor's
-catalog and collections, and of publishing to a photo service. Immage itself keeps
-no catalog.
+| Task | What Immage does |
+| --- | --- |
+| Import | Checks whether a photo is already in Immich. |
+| Find | Searches by image content, people, places, tags, or albums. Open results for editing. |
+| Export | Uploads an export to an Immich album. |
 
-Immage works with Immich 3.2 or newer.
-
-Immich search results can include videos. Immage can preview and cull them,
-with the same decoder-dependent playback and culling controls as local videos.
-Video marks from Immich-only results are kept in Immage's local catalog. For
-mounted, writable external-library folders, marks can be written to a video
-XMP sidecar.
+Immage works with Immich 3.2 or newer. Search results can include videos.
+Immage can preview and cull them using the same controls as local videos.
+Marks for Immich-only videos are saved in Immage; writable mounted folders
+can store them in XMP sidecars.
 
 ## Setting it up
 
-### 1. Make an API key in Immich
+<a id="1-make-an-api-key-in-immich"></a>
+### Create an API key in Immich
 
 In Immich's web page, open **Account Settings › API Keys** and create a
 key. Give it the permissions for what you want to do:
@@ -45,7 +41,8 @@ Only `asset.read` is needed to check imports. Copy the key: Immich shows
 it only once.
 <!-- check: the menu path in Immich's web page for API keys -->
 
-### 2. Enter it in Immage
+<a id="2-enter-it-in-immage"></a>
+### Enter the key in Immage
 
 Open **Preferences** (⌘,) and the **Immich** tab.
 
@@ -78,7 +75,8 @@ Existing setups keep working without entering the key again.
 ![Preferences, Immich tab, with the path settings filled in](images/immich-prefs.png)
 <!-- screenshot: Preferences > Immich, Server card filled in, Test result showing the version and key -->
 
-### 3. Duplicates during import (optional)
+<a id="3-duplicates-during-import-optional"></a>
+### Check for duplicates during import (optional)
 
 - **Match the folder path**: a photo only counts as already in Immich if
   Immich has it at the path the import would give it. Leave it off to match
@@ -101,7 +99,8 @@ Import destination                     Destination as Immich sees it
                                             already there: counts as a duplicate
 ```
 
-### 4. Opening search results (for external libraries)
+<a id="4-opening-search-results-for-external-libraries"></a>
+### Open results from an external library
 
 If Immich reads photos from a folder this computer also has (an external
 library), Immage can open those files directly instead of downloading them.

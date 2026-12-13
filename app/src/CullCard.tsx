@@ -38,6 +38,19 @@ function applyText(p: ApplyProgress, now: number) {
 
 type Note = { kind: "applied" | "undone" | "error"; text: string; skipped?: string[] };
 
+export function CullReviewProgress({ done, total, setNumber = null }: ReturnType<typeof reviewProgress> & { setNumber?: number | null }) {
+  const labelId = useId();
+  if (!total) return null;
+  const reviewed = t("cull.review.progress", { done: formatNumber(done), n: total });
+  const label = setNumber === null ? reviewed : `${t("cull.lightbox.setNo", { n: formatNumber(setNumber) })} · ${reviewed}`;
+  return <div className="cull-review-row">
+    <div className="cull-progress" role="progressbar" aria-labelledby={labelId} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+      <div style={{ width: `${(100 * done) / total}%` }} />
+    </div>
+    <span className="cull-progress-text" id={labelId}>{label}</span>
+  </div>;
+}
+
 export function CullCard({ expanded, onToggle, onChanges, onClose }: {
   expanded: boolean; onToggle: (alt: boolean) => void;
   onChanges: (changes: CullChange[]) => void;   // library entries Apply or Undo rewrote
@@ -162,11 +175,7 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
           onClick={() => { if (sets && v !== view) setView(v); }}>{t(`cull.view.${v}`)}</button>)}
       </div>
       {!sets && <p className="cull-summary cull-view-note">{t(grouped ? "cull.view.noSets" : "cull.view.notGrouped")}</p>}
-      {reviewing && <div className="cull-review-row">
-        <div className="cull-progress" role="progressbar" aria-labelledby={`${optionsId}-progress`} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
-          <div style={{ width: `${progress.total ? (100 * progress.done) / progress.total : 0}%` }} /></div>
-        <span className="cull-progress-text" id={`${optionsId}-progress`}>{t("cull.review.progress", { done: formatNumber(progress.done), n: progress.total })}</span>
-      </div>}
+      {reviewing && <CullReviewProgress {...progress} />}
       <h2 className="group-label" id={`${optionsId}-show`}>{t("cull.panel.show")}</h2>
       <div className="cull-list" ref={list} role="radiogroup" aria-labelledby={`${optionsId}-show`} onKeyDown={keys}>
         {shown.map((c) => {

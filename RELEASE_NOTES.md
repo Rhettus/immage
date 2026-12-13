@@ -7,6 +7,21 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Grid pair view:** In the Grid, use the new stacked-cards button beside
+  Before / after to group or separate visible RAW+JPEG pairs for this view.
+  The temporary choice does not change the saved preference.
+- **Lens names in JPEGs:** JPEG exports include the detected lens name when
+  the photo has no lens model. Edit **Lens** in the Metadata card to name a
+  manual lens or correct the name written to the JPEG (#132).
+- **Auto Cull review:** Browse compact cards showing the Best frame of each
+  set, then zoom in on frames in Culling Preview's Compare view. The filenames
+  share a row with the toolbar, and the question mark opens decision details.
+  The zoom slider sits in the center, and each crispness score sits beside
+  **Keep**, **Reject** and **Make Best**. Compare shows
+  the current set number and how many sets you’ve reviewed beside
+  **Reviewed →**. In Single or Compare, choose **Reviewed →** or press
+  Cmd+Enter on Mac (Ctrl+Enter elsewhere) to mark the set reviewed and move on.
+- **Tethering support bundles:** Include details when a USB camera scan fails.
 - **Simple Blacks:** The Blacks slider now uses exposure by default. Existing
   Blacks edits keep their module, and AgX remains available in Preferences › Modules.
 - **Jump to Advanced module:** Command+click (macOS) or Ctrl+click
@@ -28,6 +43,8 @@ Improvements
   tether mode on the camera; the Tethering guide covers the one-line setup for
   systems that need it. Support bundles also include camera logs to help
   troubleshoot settings issues.
+- **Windows USB tethering (experimental):** Select **USB** for the OM-1 Mark II
+  on Windows 11 with WinUSB. Camera hardware validation is pending.
 - **Tethering live view overlays and framing:** Turn on composition grids with
   edge rulers (thirds, golden ratio, 4 x 4, diagonals or a center cross),
   rotate live view in quarter turns or flip it, and overlay a library photo
@@ -50,8 +67,11 @@ Improvements
   **Transform** to rotate clockwise, rotate counter-clockwise, flip
   horizontal, or flip vertical across all selected photos in one batch.
 - **Crop:** The Crop panel now shows the cropped and original pixel dimensions
-  live, and you can zoom in and pan (Space + drag or middle-mouse drag) while
-  cropping.
+  live, lets you zoom in and pan (Space + drag or middle-mouse drag) while
+  cropping, adds a **Constrain crop** toggle so you can view the complete
+  transformed image after Upright or perspective corrections and crop it
+  manually, and hides the crop guide while straightening or dragging the Rotate
+  and perspective sliders.
 - **AI models:** Preferences > General has an AI models group for the
   optional models Auto Cull's focus and eye checks use. The **Faces** model
   (YuNet detector and SFace recognizer, about 39 MB) is a download with a
@@ -59,31 +79,52 @@ Improvements
   checked, repaired and removed. The **Select Subject** model and the new
   **Eye state** model (OCEC, about 0.5 MB) have their own cards, each saying
   what it does and that nothing is uploaded. Nothing downloads until you press
-  Download.
+  Download. Removing the Faces model keeps existing cull results. The Faces
+  download and removal dialogs keep keyboard focus while open. Download
+  cancellation stays responsive during setup, and the Eye state model can
+  be removed once its download has finished.
 - **Auto Cull subject focus:** A sharp bird against a smooth sky is no longer
   rejected as blurry, and a portrait is judged on its faces. **Subject focus**,
   under Blur detection, measures focus on the faces in a photo, or on the
   subject found by the Select Subject model when there are none (several
   seconds per photo). A photo judged this way says so in its Why list. A cull
-  never downloads a model, and skips a check whose model is not there.
-- **Auto Cull closed eyes:** A new **Closed eyes** option (off by default, with
-  a second level that also takes someone looking down) rejects a photo whose
-  main face has a closed eye, as a check of its own on the photos nothing else
-  rejected. It uses the Faces model and the eye model. A set whose best frame
+  never downloads a model. If a model is missing, the activity line and run
+  summary show which checks were skipped.
+- **Auto Cull shoot types:** Choose **General**, **Portrait**, **Wildlife** or
+  **Landscape** for detection settings suited to the shoot. Immage remembers
+  your adjustments for each type, and Reset restores the selected type's defaults.
+  General starts with **Check likely blur**, which checks subject focus when
+  the whole photo looks blurry. Options that need a model are grayed out
+  until it is installed. **Set up** opens the model settings.
+- **Quick cull:** The preset above the shoot types is selected by default.
+  Click **Run Auto Cull** for whole-photo sharpness and Accurate look-alike
+  matching.
+- **Auto Cull:** Reuses matching cached previews when a photo needs additional
+  analysis.
+- **Auto Cull look-alikes:** With the CLIP model installed, a shoot type without
+  a saved matching tier starts at **Very accurate**. Saved choices are remembered.
+- **Auto Cull set review:** Browse compact cards showing the Best frame from
+  each set, then open Compare in Culling Preview to zoom into photo detail.
+  Use **Keep**, **Reject** or **Make Best** on each displayed photo. In Single
+  or Compare, select **Reviewed →** or press **Cmd+Enter** on Mac
+  (**Ctrl+Enter** elsewhere) to mark the set reviewed and open the next one.
+- **Auto Cull closed eyes:** A new **Closed eyes** option rejects a photo whose
+  main face has closed eyes. Portrait enables it by default. A second level
+  also catches someone looking down. It runs on photos that passed the other
+  checks and uses the Faces model and the eye model. A set whose best frame
   has closed eyes gives its place to its best frame with open eyes, and every
   kept photo says in its Why list what the check found. The rejected photos
-  have their own Closed eyes chip and group in the review.
+  have their own Closed eyes chip and group in the review. Small background
+  faces are skipped when choosing which face to check, and photos on an
+  unresponsive volume skip the eye check.
 - **Crop and Transform:** Upright, perspective correction and rotation now
   live together in Crop, with a live angle readout while you straighten. Reset
   restores the full camera-oriented frame and clears all crop and transform
   adjustments. Lens Corrections stays in Adjustments.
-- **Auto Cull learns from your reviews (experimental, off by default):** With
-  it on, marking a set reviewed also teaches Auto Cull which frame you prefer,
-  as numbers only (no photos or names), on this computer. After 40 reviewed
-  sets it ranks the frames of a set the way you do, but only if on sets it has
-  not seen it picks your frame clearly more often than the built-in ranking; a
-  frame ranked this way says so in its Why list. Preferences > General > Auto Cull turns it on, shows where
-  it stands and forgets it.
+- **Auto Cull learning (experimental):** Turn on **Learn from my reviews** in
+  Preferences to let your reviewed sets guide the **Best** frame in future
+  look-alike sets. The **Why** list shows when Auto Cull used your reviews.
+  Use **Forget** to clear what it learned, or include the examples in a backup.
 
 Performance
 
@@ -95,10 +136,14 @@ Performance
 
 Bug fixes
 
+- Crop stays in the editor so it can no longer block star-rating shortcuts
+  in the Grid.
 - Guided and Full Upright perspective correction now rectify skewed frames
   into right rectangles (#131).
 - Grid thumbnails now reflect each rotation or flip, including when you
   rotate a photo back to its original orientation.
+- **Tethering:** Setting a film reference frame requires **Film scanning** to
+  be on.
 - Roll calibration in the Negative panel now keeps the Negative panel open
   instead of switching to Adjustments.
 - Preferences > Modules and the Export dialog (including built-in preset names
@@ -132,9 +177,8 @@ Bug fixes
 - In Advanced mode, B&W's Color calibration and Detail's Diffuse or sharpen
   cards can now be deleted again after being deleted and added back (the same
   fix applies to mask cards). Thanks to @J-GMann (#112).
-- Auto Cull's time left follows the recent pace instead of the whole run's
-  average, so photos measured on an earlier run no longer make it promise a
-  time it then overshoots. It says nothing while it cannot tell.
+- Auto Cull estimates time left from recent progress. It hides the estimate
+  when it has too little progress to calculate one.
 
 ## 0.50.1
 

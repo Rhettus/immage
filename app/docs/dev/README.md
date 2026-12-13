@@ -18,6 +18,9 @@ the headless darktable engine. The photographer's guide is
   - [entities](diagrams/entities.svg) ([.excalidraw](diagrams/entities.excalidraw)): the things the code passes
     around (Control, ModuleMap, Session, Mask, Frame, ...) and how they relate,
     down to darktable's develop, pipes and the XMP sidecar
+  - [Auto Cull decision tree](diagrams/auto-cull.svg) ([.excalidraw](diagrams/auto-cull.excalidraw)):
+    shoot-type defaults, model gates, cache reuse and fallbacks from Measuring through review.
+    See [Auto Cull analysis](auto-cull-analysis.md) for timing diagnosis.
   - [one slider move](diagrams/slider-sequence.svg) ([.excalidraw](diagrams/slider-sequence.excalidraw)): the
     sequence from an input event to pixels on screen
   - [one mask in darktable's pipe](diagrams/masks.svg) ([.excalidraw](diagrams/masks.excalidraw)): a

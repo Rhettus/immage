@@ -30,7 +30,7 @@ export type ViewProps = {
   onAction: (id: PackId, action: ActionId) => void;
   onShowFolder: () => void;
   onConsent: (id: PackId) => void;
-  onRemove: (id: PackId, keepResults: boolean) => void;
+  onRemove: (id: PackId) => void;
   onClose: () => void;
   license: (id: PackId) => Promise<string>;
   /** more cards below the packs (the connected page adds the single-file models) */
@@ -74,7 +74,7 @@ export function AiModelsView(p: ViewProps) {
       {p.dialog?.kind === "consent" && dialogPack && <PackConsentDialog info={dialogPack} name={NAMES[dialogPack.id]().name} what={NAMES[dialogPack.id]().what}
         license={() => p.license(dialogPack.id)} onConfirm={() => p.onConsent(dialogPack.id)} onClose={p.onClose} />}
       {p.dialog?.kind === "remove" && dialogPack && <PackRemoveDialog info={dialogPack} name={NAMES[dialogPack.id]().name} analysis={NAMES[dialogPack.id]().analysis}
-        onConfirm={(keep) => p.onRemove(dialogPack.id, keep)} onClose={p.onClose} />}
+        onConfirm={() => p.onRemove(dialogPack.id)} onClose={p.onClose} />}
     </div>
   );
 }
@@ -82,7 +82,7 @@ export function AiModelsView(p: ViewProps) {
 const FLASH_MS = 6000;
 
 export function AiModelsPrefs() {
-  const { packs, error: listError, refresh, setPacks } = usePacks();
+  const { packs, error: listError, refresh } = usePacks();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [flash, setFlash] = useState<Partial<Record<PackId, string>>>({});
   const [busy, setBusy] = useState(false);
@@ -96,15 +96,19 @@ export function AiModelsPrefs() {
   };
   const guard = useCallback(async (job: () => Promise<void>) => {
     setBusy(true); setError("");
-    try { await job(); } catch (e) { setError(String(e)); } finally { setBusy(false); void refresh(); }
+    try { await job(); } catch (e) { setError(String(e)); } finally {
+      setBusy(false);
+      void refresh();
+      window.dispatchEvent(new Event("ai-models-changed"));
+    }
   }, [refresh]);
 
   const onAction = (id: PackId, action: ActionId) => {
     if (action === "download") setDialog({ kind: "consent", id });
     else if (action === "remove") setDialog({ kind: "remove", id });
     else if (action === "cancel") void commands.packCancel(id).catch((e) => setError(String(e)));
-    else if (action === "resume" || action === "repair") void guard(async () => { setPacks((l) => l && l.map((p) => (p.id === id ? { ...p, state: "downloading", error: null } : p))); await commands.packDownload(id, false); });
-    else if (action === "removePartial") void guard(async () => { await commands.packRemove(id, true, true); });
+    else if (action === "resume" || action === "repair") void guard(async () => { await commands.packDownload(id, false); });
+    else if (action === "removePartial") void guard(async () => { await commands.packRemove(id, true); });
     else if (action === "check") void guard(async () => {
       const r = await commands.packVerify(id);
       showFlash(id, r.failed.length ? t("aimodels.check.bad", { bad: r.failed.length, n: r.files }) : t("aimodels.check.ok", { n: r.files }));
@@ -114,7 +118,7 @@ export function AiModelsPrefs() {
     onAction={onAction}
     onShowFolder={() => { const folder = packs?.find((p) => p.bytes_on_disk > 0)?.folder; if (folder) void revealItemInDir(folder).catch(() => {}); }}
     onConsent={(id) => { setDialog(null); void guard(async () => { await commands.packDownload(id, true); }); }}
-    onRemove={(id, keep) => { setDialog(null); void guard(async () => { await commands.packRemove(id, keep, false); }); }}
+    onRemove={(id) => { setDialog(null); void guard(async () => { await commands.packRemove(id, false); }); }}
     onClose={() => setDialog(null)}
     license={(id) => commands.packLicense(id)}
     extra={<><SubjectModel /><EyesModel /></>} />;
