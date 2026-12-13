@@ -2,6 +2,12 @@ import { generated, generatedNames } from './generated.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These are coverage claims for cases, not proof they have passed on a platform.
 export const cases = {
+  'edit-in-choice': {
+    scope: 'PhotoCraft Edit In context menu, fixed default, labelled radios, arrow and Tab navigation, disabled Original on a read-only TIFF, Escape and Cancel, one byte copy or original launch, and the Open action without auto-opening',
+    fixture: 'synthetic layered TIFF and a read-only copy, with an isolated test launcher',
+    liveValidated: false,
+    limitation: 'The Linux visible-app runner refuses macOS. The case and its keyboard mutants still need a Linux WebKitGTK run. Uses a local launch recorder. PhotoCraft rendering and in-place Save need a separate run.',
+  },
   menus: { scope: 'Windows/Linux drawn menus: five titles inside the 34px title bar, click open, hover switch, Escape and outside click, label and shortcut text of every item, and the effects of Export, Print, Keyboard Shortcuts, Preferences, Import Photos, Undo/Redo, Zoom In, Grid View, Show Clipping and Create Virtual Copy', liveValidated: true, verification: 'Linux ARM64 system WebKitGTK; empty workspace 9 floating/maximized, viewport 1596x840, original workspace 3 restored. Run 2026-11-10T02-59-06.431Z_113e595_340e02b9.',
     limitation: 'Quit and Add Folder (native dialog or closing the app) and User Guide (opens a browser) are outside the app-only boundary. The virtual copy stays in the run fixture folder.' },
   'menus-view-mode': { scope: 'Drawn View menu dims Culling Preview in Edit and editor-only actions in the grid; a disabled click leaves the menu open; the grid menu opens the culling preview; returning to Edit restores the original availability', liveValidated: true, verification: 'Linux ARM64, system WebKitGTK, disposable JPEG fixture. Run 2026-11-18T22-39-44.201Z_1a109e6_cece5786, workspace 2 restored.',

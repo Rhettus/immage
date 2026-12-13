@@ -1,3 +1,4 @@
+import { editInChoice } from './specs/edit-in-choice.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
 import { metadataLabels } from './specs/metadata-labels.mjs';
@@ -116,6 +117,7 @@ import { hslCustom } from './specs/hsl-custom.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
   'batch-denoise': batchDenoise,
+  'edit-in-choice': editInChoice,
   'metadata-labels': metadataLabels,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,

@@ -44,12 +44,12 @@ def tool(label, glyph, attrs=''):
 
     return f'<button type="button" class="tool" aria-label="{label}" {attrs}>{mark}</button>'
 
-def segments(labels, selected=0, attrs=''):
+def segments(labels, selected=0, attrs='', variant='small'):
     buttons = ''.join(
         f'<button type="button" class="{"active" if i == selected else ""}" aria-pressed="{str(i == selected).lower()}">{label}</button>'
         for i, label in enumerate(labels)
     )
-    return f'<div class="segmented small" role="group" data-single {attrs}>{buttons}</div>'
+    return f'<div class="segmented {variant}" role="group" data-single {attrs}>{buttons}</div>'
 
 def accordion(id, title, body, opened=False, actions=''):
     return (
@@ -266,8 +266,6 @@ PREF_COPY = {
     'prefs.row.expcomp.hint': "added to a raw's exposure on a module of its own: Exposure still starts at 0 and adds to it, and Auto allows for it; JPEGs get none",
     'prefs.row.autotone.summary': 'Apply Auto to new RAW photos.',
     'prefs.row.autotone.hint': "Basic's Auto once a raw has rendered: Exposure, AgX's range, Contrast, Highlights, Shadows, Whites and Blacks",
-    'plugins.none': 'none',
-    'plugins.notfound': '{name} was not found on this computer',
     'immich.lead': 'Immage checks new photos against your Immich library while importing, can export to its albums, and searches it from the Library panel.',
     'morfphoto.lead': 'Use Immage Accelerator to browse, filter, and search a mapped network share.',
     'plugins.lead': 'Send photos to external editors with right-click › Edit In. Returned files appear beside their photo, ready to edit.',
@@ -327,10 +325,8 @@ PREF_COPY = {
     'morfphoto.syncThumbnailsHint': 'Download available thumbnails for the mapped catalog in the background. Changes are saved automatically.',
     'morfphoto.testFailed': 'Could not read the Immage Accelerator library. Check the URL, key and server configuration.',
     'morfphoto.testPassed': 'Connected to the Immage Accelerator library.',
-    'plugins.add': 'Add Plugin',
-    'plugins.bracket': 'Choose a focus bracket; saved stacks return as DNG.',
-    'plugins.empty': 'No plugins yet.',
-    'plugins.kind.dxo-pureraw.note': 'set PureRAW to save DNG files. Immage waits while PureRAW works, and opens each DNG as it is saved',
+    'plugins.add': '+ Add Program',
+    'plugins.empty': 'No programs yet. Add one with + Add Program.',
     'plugins.kind.dxo-pureraw.return.lens.hint': 'PureRAW has corrected the lens already',
     'plugins.kind.dxo-pureraw.return.lens.label': 'Turn off lens corrections',
     'plugins.kind.dxo-pureraw.return.noise.hint': 'PureRAW has removed the noise already',
@@ -338,31 +334,28 @@ PREF_COPY = {
     'plugins.kind.dxo-pureraw.return.sharpen.hint': 'if PureRAW’s lens sharpness was on',
     'plugins.kind.dxo-pureraw.return.sharpen.label': 'Turn off sharpening',
     'plugins.kind.helicon-focus.note': 'Choose RAWs, 16-bit TIFFs, or Auto DNG each time you use Edit In.',
-    'plugins.kind.macro-studio.note': 'select a focus bracket. Each stack opens in Macro Studio to check and retouch, and comes back here when it is saved there, as a DNG for the most latitude',
     'plugins.kind.photocraft.note': 'Each selected photo opens as an editable layer in a TIFF or PSB beside the first photo.',
     'plugins.look.default': 'Default',
     'plugins.look.enhanced': 'Enhanced',
     'plugins.look.natural': 'Natural',
-    'plugins.onreturn.hint': 'on a returned file, the first time it opens: {hint}',
-    'plugins.onreturn.summary': 'On first open: {hint}',
-    'plugins.pureraw': 'Save DNGs; Immage opens each when ready.',
     'plugins.remove': 'Remove',
     'plugins.row.app': 'Application',
     'plugins.row.look': 'Look',
-    'plugins.row.look.hint': "Macro Studio's finish on the stack; Enhanced sharpens and adds clarity",
-    'plugins.row.look.summary': 'Macro Studio finish; Enhanced adds sharpness and clarity.',
+    'plugins.row.look.hint': 'Macro Studio’s finish on the stack',
     'plugins.row.name': 'Name',
     'plugins.row.name.hint': 'as the Edit In menu shows it',
     'plugins.row.results': 'Results folder',
-    'plugins.row.results.summary': 'Override the usual location for returned files.',
-    'plugins.row.send': 'Send',
-    'plugins.send.orig.hint': 'TIFFs carry the edit so far; originals suit applications that read raws',
-    'plugins.send.orig.summary': 'TIFFs include edits; originals suit raw-aware apps.',
-    'plugins.send.originals': 'Originals',
-    'plugins.send.raw.hint': 'raws keep the most color and come back as a raw DNG, without the edit; TIFFs carry the edit so far, but very saturated colors can clip',
-    'plugins.send.raw.summary': 'RAWs return without edits; TIFFs bake edits and may clip saturated colors.',
-    'plugins.send.raws': 'Raws',
-    'plugins.send.tiff': '16-bit TIFFs',
+    'plugins.row.defaultAction': 'Default action',
+    'plugins.defaultAction.ask': 'Ask every time',
+    'plugins.helicon.mode.raw': 'RAWs',
+    'plugins.helicon.mode.tiff': '16-bit TIFFs',
+    'plugins.row.strategy': 'Processing strategy',
+    'plugins.strategy.stacker': 'Focus Stacker',
+    'plugins.macro.strategyHint': 'Set by the Macro Studio preset.',
+    'plugins.stacker.defaultRun': 'Edit In › {name} runs {mode} immediately. Hold ⌥ Option to choose instead.',
+    'plugins.macro.defaultMigration': 'Default action replaces the old Send setting. Raws was the Send default, so Edit In › Macro Studio still runs immediately.',
+    'plugins.stacker.fallbackLabel': 'If the default can’t run',
+    'plugins.stacker.fallback': 'The chooser opens and says why. Immage never switches to another option on its own.',
     'plugins.usual': 'the usual place',
     'prefs.choose': 'Choose…',
     'prefs.link.discord': 'Immage on Discord',
@@ -460,9 +453,6 @@ def plugin_prefs():
         ('dxo-pureraw','DxO PureRAW'),('macro-studio','Macro Studio'),
         ('helicon-focus','Helicon Focus'),('photocraft','PhotoCraft')
     ]
-    integrated = ''.join(pref_row(label,
-        f'<input type="checkbox" class="switch" data-plugin-toggle="{kind}" aria-label="{label}">',
-        copy_text(f'plugins.kind.{kind}.note')) for kind,label in kinds[2:])
     cards = []
     name = copy_text('plugins.row.name')
     app = copy_text('plugins.row.app')
@@ -470,41 +460,51 @@ def plugin_prefs():
         body = ''
         if (kind,label) in kinds[:2]:
             body += pref_row(name,pref_field(name,value=label,attrs='data-plugin-name'),copy_text('plugins.row.name.hint'))
-        missing = kind == 'macro-studio'
-        application = '<span class="pref-value">'+(copy_text('plugins.none') if missing else label)+'</span>'
-        body += pref_row(app,pref_inline(application,pref_button(copy_text('prefs.choose'),'data-pref-choose')),
-                         copy_text('plugins.notfound',name=label) if missing else '')
-        if kind in ('dxo-pureraw','macro-studio'):
-            mode = 'raw' if kind == 'dxo-pureraw' else 'orig'
-            send = segments([copy_text('plugins.send.raws' if mode=='raw' else 'plugins.send.originals'),copy_text('plugins.send.tiff')],
-                            attrs='aria-label="Send"')
-            body += pref_row(copy_text('plugins.row.send'),send,copy_text(f'plugins.send.{mode}.summary'),copy_text(f'plugins.send.{mode}.hint'))
+        application = f'<span class="pref-value">{label}{" 4" if kind == "dxo-pureraw" else ""}</span>'
+        app_path = {'macro-studio': '/Applications/Macro Studio.app',
+                    'dxo-pureraw': '/Applications/DxO PureRAW 4.app'}.get(kind, '')
+        body += pref_row(app,pref_inline(application,pref_button(copy_text('prefs.choose'),'data-pref-choose')),app_path)
         if kind == 'dxo-pureraw':
             results = copy_text('plugins.row.results')
-            body += pref_row(results,pref_choose(results, copy_text('plugins.usual')),copy_text('plugins.row.results.summary'),
-                             'Choose where PureRAW saves returned files.')
+            body += pref_row(copy_text('plugins.row.strategy'), '<span class="pref-value">RAW Preprocessor</span>',
+                             'Set by the DxO PureRAW preset.')
+            raw_copy = 'Offer Process a RAW Copy'
+            body += pref_row(raw_copy, switch(raw_copy).replace('class="switch"', 'class="switch" checked'),
+                             'duplicates the RAW first, so the returned DNG has its own name')
+            body += pref_row(results, pref_choose(results, 'Usual place'),
+                             'Empty: a DxO folder beside each photo, so that folder must be writable.')
             for setting in ('lens','noise','sharpen'):
                 key = f'plugins.kind.dxo-pureraw.return.{setting}'
                 return_label = copy_text(key+'.label')
                 control = switch(return_label)
                 if setting != 'sharpen':
                     control = control.replace('class="switch"', 'class="switch" checked')
-                hint = PREF_COPY[key+'.hint']
-                body += pref_row(return_label,control,copy_text('plugins.onreturn.summary',hint=hint),copy_text('plugins.onreturn.hint',hint=hint))
+                body += pref_row(return_label, control, copy_text(key+'.hint'))
+            actions = [copy_text('plugins.defaultAction.ask'), 'Process Original RAW', 'Process a RAW Copy']
+            action = segments(actions, selected=1, attrs=f'aria-label="Default action for {label}"', variant='stacker-segments')
+            hint = (copy_text('plugins.stacker.defaultRun', name=label, mode=actions[1])
+                    + ' Default is Process Original RAW, so Edit In › DxO PureRAW still runs immediately, as it does today.')
+            body += pref_row(copy_text('plugins.row.defaultAction'), action, hint)
         if kind == 'macro-studio':
-            look = segments([copy_text('plugins.look.'+item) for item in ('natural','enhanced','default')],attrs='aria-label="Look"')
-            body += pref_row(copy_text('plugins.row.look'),look,copy_text('plugins.row.look.summary'),copy_text('plugins.row.look.hint'))
-        if (kind,label) in kinds[:2]:
-            body += pref_row('',pref_button(copy_text('plugins.remove'),'data-plugin-remove','small danger'),
-                             copy_text('plugins.pureraw' if kind=='dxo-pureraw' else 'plugins.bracket'))
+            strategy = f'<span class="pref-value">{copy_text("plugins.strategy.stacker")}</span>'
+            body += pref_row(copy_text('plugins.row.strategy'), strategy, copy_text('plugins.macro.strategyHint'))
+            look_label = copy_text('plugins.row.look')
+            looks = [copy_text('plugins.look.'+item) for item in ('natural', 'enhanced', 'default')]
+            look = segments(looks, attrs=f'aria-label="{look_label}"', variant='stacker-segments')
+            body += pref_row(look_label, look, copy_text('plugins.row.look.hint'))
+            actions = [copy_text(key) for key in ('plugins.defaultAction.ask', 'plugins.helicon.mode.raw', 'plugins.helicon.mode.tiff')]
+            action = segments(actions, selected=1, attrs=f'aria-label="Default action for {label}"', variant='stacker-segments')
+            hint = copy_text('plugins.stacker.defaultRun', name=label, mode=actions[1]) + ' ' + copy_text('plugins.macro.defaultMigration')
+            body += pref_row(copy_text('plugins.row.defaultAction'), action, hint)
+        if kind in ('dxo-pureraw', 'macro-studio'):
+            fallback = f'<span class="stacker-fallback">{copy_text("plugins.stacker.fallback")}</span>'
+            body += pref_row(copy_text('plugins.stacker.fallbackLabel'), fallback)
+            body += pref_row('', pref_button(copy_text('plugins.remove'), 'disabled', 'small danger'))
         cards.append(f'<div data-plugin-card="{kind}" hidden>'+pref_card(label,body)+'</div>')
-    menu = ''.join(f'<button role="menuitem" data-plugin-add="{kind}">{label}</button>' for kind,label in kinds[:2])
-    return ('<div data-plugins>'+pref_card('Edit In',integrated)+''.join(cards)
-        +'<p class="prefs-lead" data-plugins-empty>'+copy_text('plugins.empty')+'</p>'
-        '<div class="plugin-add"><button class="btn small" type="button" aria-haspopup="menu" aria-expanded="false" '
-        'aria-controls="plugin-kinds" data-menu="plugin-kinds">'+copy_text('plugins.add')
-        +' <span class="plugin-caret" aria-hidden="true">▾</span></button>'
-        '<div class="context-menu plugin-kinds" id="plugin-kinds" role="menu" hidden>'+menu+'</div></div>'
+    return ('<div data-plugins>'
+        '<p class="prefs-lead">Choose a discovered application to apply its preset or pick a strategy for a custom program. '
+        '<a href="prototypes/edit-in-settings.html">Try the Add Program prototype</a>.</p>'
+        + ''.join(card.replace(' hidden>', '>', 1) for card in cards) +
         '<p class="prefs-status" role="status"></p></div>')
 
 PREF_REVEAL_COPY = {
@@ -1503,7 +1503,7 @@ P='''<section id="patterns"><h2 class="ds-h2" id="patterns-title">Patterns</h2><
 <tr><td>Loading</td><td>Spinner in the viewer corner; pulsing thumbnail placeholder; progress bars; status "PhotoCraft: rendering".</td><td>Visibility of system status</td></tr>
 <tr><td>Errors</td><td>Status line "area: message" and saying nothing changed ("Nothing was exported.").</td><td>Help users recover</td></tr>
 <tr><td>Keyboard shortcuts</td><td>Single keys (X reject, K keywords, R crop), ⌘ combos; listed in Keyboard Shortcuts dialog grouped by area.</td><td>Flexibility and efficiency</td></tr>
-<tr><td>Edit In handoff</td><td>Right-click › Edit In › editor; status while preparing; returned file lands beside the source. PhotoCraft with one local TIFF adds the Original/Copy dialog (plan v2): <a href="prototypes/edit-in-dialog.html">prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
+<tr><td>Edit In handoff</td><td>Right-click › Edit In › PhotoCraft. A single RAW offers the layers action. A single TIFF offers adjusted copy, byte copy, and original. Preferences › Plugins has the Raster Editor preset and Default action. Several photos offer one layered document. The chooser opens if the default is unavailable, Option is held, or the render would produce a .psb. The Helicon Focus card adds a Focus Stacker preset with a saved default, background Auto DNG, and the TIFF staging destination. The chooser opens when Option is held or the default is unavailable. Beside-source TIFF staging checks every source folder. Macro Studio uses the Focus Stacker preset card with Name, Application, Look, and a single-row Default action for Ask every time, RAWs, and 16-bit TIFFs. Immage always writes these TIFFs beside the source photos. The chooser stays open if the launch is refused. A read-only destination shows a recovery banner and a read-only volume chip. DxO PureRAW sends original RAWs by default. Hold Option for Process Original RAW and Process a RAW Copy. Both check the results destination. RAW copies also require write access beside the source. All four preset cards have a collapsed Choose what the chooser offers disclosure. Hidden modes are absent from Default action and the chooser. Edited presets show Customized and Reset to preset. Every program card has a Default action select and a Preview Edit In link. The submenu shows each program’s action or asks hint, or the reason it is disabled. An ellipsis marks entries that open the chooser. Raster cards set the copy format and layer delivery. Generic cards set the file format and send several photos separately or together. Both editor cards can offer Edit Original. Changing a custom program’s strategy resets its options and default action. <a href="prototypes/edit-in-dialog.html">Chooser prototype</a> and <a href="prototypes/edit-in-settings.html">settings prototype</a>.</td><td>Jakob's law (Lightroom)</td></tr>
 <tr><td>Theming</td><td>18 tokens per theme, 8 built-ins plus imported JSON. Use the theme picker above to try them.</td><td>Consistency</td></tr></table></div></section>'''
 CL = [
     ('Theme the filmstrip and toolbar',
@@ -1560,9 +1560,9 @@ TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c
 TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
 TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
 TOC.insert(TOC.index(('patterns','Patterns')), ('c-captured-dialogs','Captured dialogs'))
-toc=''.join(f'<a href="#{i}" class="{"l1" if not i.startswith("c-") else ""}">{t}</a>' for i,t in TOC)+'<a class="l1" href="prototypes/edit-in-dialog.html">Prototype: Edit In dialog</a>'
-WARN='<article class="ds-comp" id="c-warn"><h3>Warning banner<span class="lvl">Atom</span><span class="seen">new · plan v2</span></h3>\n<p class="purpose">A short, persistent note above a set of choices, for a consequence the user can’t see from the current view (a shared file, a read-only original).</p>\n<dl class="ds-meta">\n<dt>Anatomy</dt><dd>One sentence on <code>--card</code>, 12px <code>--text</code>, a 3px left bar in the warning color.</dd>\n<dt>States</dt><dd>Default only. Hidden when there is no condition to report. Two banners can stack (shared file and read-only together).</dd>\n<dt>Copy</dt><dd>Owner’s shared-file wording: “1 other version uses this file and will change too.” / “{count} other versions use this file and will change too.” Read-only: “{file} is read-only, so it can’t be edited in place.”</dd>\n<dt>A11y</dt><dd>Text is <code>--text</code> on card (16.5:1 in Dark), not <code>--text-3</code>. The bar is not the only cue (WCAG 1.4.1). Include the banner in the dialog’s <code>aria-describedby</code>.</dd>\n<dt>Source</dt><dd>Not in the app yet. Added for the Edit In dialog (plan v2, <code>edit-in-dialog-spec.md</code> §4.3). Warning color is the existing hard-coded <code>#f5b041</code> (<code>--x-warn</code>).</dd>\n</dl>\n<div class="ds-ex "><div class="label">Shared-file and read-only notes</div><div class="demo on-panel col"><div class="warn-banner">2 other versions use this file and will change too.</div><div class="warn-banner">Mountain trail-Edit.tif is read-only, so it can’t be edited in place.</div></div><div class="code"><button class="btn small copy" data-copy="snip-warn1">Copy</button><pre id="snip-warn1"><code>&lt;div class=&quot;warn-banner&quot;&gt;2 other versions use this file and will change too.&lt;/div&gt;&lt;div class=&quot;warn-banner&quot;&gt;Mountain trail-Edit.tif is read-only, so it can’t be edited in place.&lt;/div&gt;</code></pre></div></div>\n<div class="ds-dodont"><div class="do"><b>Do</b>Put the note above the choices, and keep the affected row’s own explanation too.</div><div class="dont"><b>Don\'t</b>Use <code>--text-3</code>, or rely on the amber bar without the sentence.</div></div>\n</article>'
-RADIO='<article class="ds-comp" id="c-radiocard"><h3>Radio card<span class="lvl">Molecule</span><span class="seen">new · plan v2</span></h3>\n<p class="purpose">A full-row radio for a choice that needs a sentence of explanation, used in the Edit In dialog. The whole row is the hit target.</p>\n<dl class="ds-meta">\n<dt>Anatomy</dt><dd>Custom radio dot, bold label, 12px <code>--text-2</code> description, optional disabled reason under the description.</dd>\n<dt>States</dt><dd>Default, hover, checked (filled dot plus 1px inset accent ring on <code>--inset</code>), disabled (label faded, reason stays at full contrast), focus-visible (2px <code>--focus</code> ring, 2px offset).</dd>\n<dt>Behavior</dt><dd>One tab stop for the group; arrows and Space move and check enabled rows; disabled rows are skipped. The checked choice is the dialog’s default action.</dd>\n<dt>Copy</dt><dd>Label is Title Case. Description is one or two sentences that name the file and the consequence. Disabled reason starts with “Not available:”.</dd>\n<dt>A11y</dt><dd>Parent is <code>role="radiogroup"</code> labelled by the lead. Each radio’s <code>aria-describedby</code> points at its description and, when disabled, its reason. Selection is never colour alone. Reason text is not faded (spec §7).</dd>\n<dt>Source</dt><dd>Not in the app yet (the app has Find’s <code>.fe-radios</code> and segmented pills). Added for Edit In (plan v2). Builds on <code>.fe-dot</code>.</dd>\n</dl>\n<div class="ds-ex stack"><div class="label">Checked default, a disabled Original with a visible reason</div><div class="demo on-panel col"><div class="warn-banner">Mountain trail-Edit.tif is read-only, so it can’t be edited in place.</div>\n<div role="radiogroup" aria-labelledby="rc-lead" style="width:100%;max-width:480px">\n<p id="rc-lead" style="margin:0 0 8px;color:var(--text)">How do you want to open <b>Mountain trail-Edit.tif</b>?</p>\n<div class="radio-card" role="radio" aria-checked="true" tabindex="0" aria-describedby="rc-d1">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit a Copy with Immage Adjustments</span>\n  <span class="radio-card-desc" id="rc-d1">Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.</span></span>\n</div>\n<div class="radio-card" role="radio" aria-checked="false" tabindex="-1" aria-describedby="rc-d2">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit a Copy</span>\n  <span class="radio-card-desc" id="rc-d2">Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.</span></span>\n</div>\n<div class="radio-card" role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" aria-describedby="rc-d3 rc-r3">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit Original</span>\n  <span class="radio-card-desc" id="rc-d3">Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made.</span>\n  <span class="radio-card-reason" id="rc-r3">Not available: the file is read-only.</span></span>\n</div>\n</div></div><div class="code"><button class="btn small copy" data-copy="snip-radio1">Copy</button><pre id="snip-radio1"><code>&lt;div class=&quot;warn-banner&quot;&gt;Mountain trail-Edit.tif is read-only, so it can’t be edited in place.&lt;/div&gt;\n&lt;div role=&quot;radiogroup&quot; aria-labelledby=&quot;rc-lead&quot; style=&quot;width:100%;max-width:480px&quot;&gt;\n&lt;p id=&quot;rc-lead&quot; style=&quot;margin:0 0 8px;color:var(--text)&quot;&gt;How do you want to open &lt;b&gt;Mountain trail-Edit.tif&lt;/b&gt;?&lt;/p&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;true&quot; tabindex=&quot;0&quot; aria-describedby=&quot;rc-d1&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit a Copy with Immage Adjustments&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d1&quot;&gt;Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;false&quot; tabindex=&quot;-1&quot; aria-describedby=&quot;rc-d2&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit a Copy&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d2&quot;&gt;Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;false&quot; aria-disabled=&quot;true&quot; tabindex=&quot;-1&quot; aria-describedby=&quot;rc-d3 rc-r3&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit Original&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d3&quot;&gt;Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made.&lt;/span&gt;\n  &lt;span class=&quot;radio-card-reason&quot; id=&quot;rc-r3&quot;&gt;Not available: the file is read-only.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;/div&gt;</code></pre></div></div>\n<div class="ds-dodont"><div class="do"><b>Do</b>Keep the safe default selected when Original is unavailable, and leave the reason readable.</div><div class="dont"><b>Don\'t</b>Preselect Edit Original because the copies are unavailable, or hide the reason in a tooltip.</div></div>\n</article>'
+toc=''.join(f'<a href="#{i}" class="{"l1" if not i.startswith("c-") else ""}">{t}</a>' for i,t in TOC)+'<a class="l1" href="prototypes/edit-in-dialog.html">Prototype: Edit In chooser</a><a class="l1" href="prototypes/edit-in-settings.html">Prototype: Edit In settings</a>'
+WARN='<article class="ds-comp" id="c-warn"><h3>Warning banner<span class="lvl">Atom</span><span class="seen">PhotoCraft chooser</span></h3>\n<p class="purpose">A short, persistent note above a set of choices, for a consequence the user can’t see from the current view (an unavailable default, a read-only destination or a change before launch).</p>\n<dl class="ds-meta">\n<dt>Anatomy</dt><dd>A heading and explanation on <code>--card</code>, 12px <code>--text</code>, a 3px left bar in the warning color.</dd>\n<dt>States</dt><dd>A saved default can be unavailable. When the launch recheck refuses an action, keep the chooser open and announce the warning. Use the red bar when every action is unavailable.</dd>\n<dt>Copy</dt><dd>Start the launch refusal with “Changed since you opened this.” Name the file, say that nothing started, and invite a different choice.</dd>\n<dt>A11y</dt><dd>Text is <code>--text</code> on card (16.5:1 in Dark), not <code>--text-3</code>. The bar is not the only cue (WCAG 1.4.1). Include the banner in the dialog’s <code>aria-describedby</code>.</dd>\n<dt>Source</dt><dd><code>EditInChoiceDialog.tsx</code> renders the <code>.edit-in-warning</code> style. The warning color is <code>#f5b041</code>.</dd>\n</dl>\n<div class="ds-ex "><div class="label">Sharing refusal, read-only notes, and large output</div><div class="demo on-panel col"><div class="warn-banner" role="alert"><b>Changed since you opened this.</b> Mountain trail.tif now shares its file with another version, so Edit Original is no longer available. Nothing was started. Choose another option.</div><div class="warn-banner info">Mountain trail-Edit.tif is read-only, so it can’t be edited in place. Its folder is writable, so copies work.</div><div class="warn-banner block"><b>Nothing can run on this read-only volume.</b> Archive_RO is mounted read-only, so Immage can’t save anything beside this photo or change the original. Mount it with write access, or copy the photos to a local folder and open them from there. Cancel closes this.</div><div class="warn-banner"><b>This layered stack exceeds the 2 GiB classic TIFF limit (~2.6 GiB estimated),</b> so Immage will hand it to PhotoCraft as a <b>.psb</b> file instead of .tif. Immage can’t display .psb files yet, so the result won’t appear here. To bring the finished image back into Immage, save a flattened 16-bit TIFF from PhotoCraft beside the source (e.g. DSC04812-flattened.tif). You can still launch PhotoCraft.</div></div><div class="code"><button class="btn small copy" data-copy="snip-warn1">Copy</button><pre id="snip-warn1"><code>&lt;div class=&quot;warn-banner&quot; role=&quot;alert&quot;&gt;&lt;b&gt;Changed since you opened this.&lt;/b&gt; Mountain trail.tif now shares its file with another version, so Edit Original is no longer available. Nothing was started. Choose another option.&lt;/div&gt;&lt;div class=&quot;warn-banner info&quot;&gt;Mountain trail-Edit.tif is read-only, so it can’t be edited in place. Its folder is writable, so copies work.&lt;/div&gt;</code></pre></div></div>\n<div class="ds-dodont"><div class="do"><b>Do</b>Put the note above the choices, and keep the affected row’s own explanation too.</div><div class="dont"><b>Don\'t</b>Use <code>--text-3</code>, or rely on the amber bar without the sentence.</div></div>\n</article>'
+RADIO='<article class="ds-comp" id="c-radiocard"><h3>Radio card<span class="lvl">Molecule</span><span class="seen">PhotoCraft chooser</span></h3>\n<p class="purpose">A full-row radio for a choice that needs a sentence of explanation, used in the Edit In dialog. The whole row is the hit target.</p>\n<dl class="ds-meta">\n<dt>Anatomy</dt><dd>Custom radio dot, bold label, 12px <code>--text-2</code> description, optional disabled reason under the description.</dd>\n<dt>States</dt><dd>Default, hover, checked (filled dot plus 1px inset accent ring on <code>--inset</code>), disabled (label faded, reason stays at full contrast), focus-visible (2px <code>--focus</code> ring, 2px offset).</dd>\n<dt>Behavior</dt><dd>One tab stop for the group. Arrows, Home, and End move and check enabled rows. Space checks the focused row. A launch refusal focuses the first available option, or Cancel when every action is unavailable.</dd>\n<dt>Copy</dt><dd>Label is Title Case. Description is one or two sentences that name the file and the consequence. Keep the disabled reason readable below the description.</dd>\n<dt>A11y</dt><dd>Parent is <code>role="radiogroup"</code> labelled by the lead. Each radio’s <code>aria-describedby</code> points at its description and, when disabled, its reason. Selection is never colour alone. Reason text is not faded (spec §7).</dd>\n<dt>Source</dt><dd><code>EditInChoiceDialog.tsx</code> renders the <code>.edit-in-option</code> style.</dd>\n</dl>\n<div class="ds-ex stack"><div class="label">Checked default, a disabled Original with a visible reason</div><div class="demo on-panel col"><div class="warn-banner info">Mountain trail-Edit.tif is read-only, so it can’t be edited in place. Its folder is writable, so copies work.</div>\n<div role="radiogroup" aria-labelledby="rc-lead" style="width:100%;max-width:480px">\n<p id="rc-lead" style="margin:0 0 8px;color:var(--text)">How do you want to open <b>Mountain trail-Edit.tif</b>?</p>\n<div class="radio-card" role="radio" aria-checked="true" tabindex="0" aria-describedby="rc-d1">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit a Copy with Immage Adjustments</span>\n  <span class="radio-card-desc" id="rc-d1">Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.</span></span>\n</div>\n<div class="radio-card" role="radio" aria-checked="false" tabindex="-1" aria-describedby="rc-d2">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit a Copy</span>\n  <span class="radio-card-desc" id="rc-d2">Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.</span></span>\n</div>\n<div class="radio-card" role="radio" aria-checked="false" aria-disabled="true" tabindex="-1" aria-describedby="rc-d3 rc-r3">\n  <span class="fe-dot"></span>\n  <span><span class="radio-card-label">Edit Original</span>\n  <span class="radio-card-desc" id="rc-d3">Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made.</span>\n  <span class="radio-card-reason" id="rc-r3">Not available: the file is read-only.</span></span>\n</div>\n</div></div><div class="code"><button class="btn small copy" data-copy="snip-radio1">Copy</button><pre id="snip-radio1"><code>&lt;div class=&quot;warn-banner info&quot;&gt;Mountain trail-Edit.tif is read-only, so it can’t be edited in place. Its folder is writable, so copies work.&lt;/div&gt;\n&lt;div role=&quot;radiogroup&quot; aria-labelledby=&quot;rc-lead&quot; style=&quot;width:100%;max-width:480px&quot;&gt;\n&lt;p id=&quot;rc-lead&quot; style=&quot;margin:0 0 8px;color:var(--text)&quot;&gt;How do you want to open &lt;b&gt;Mountain trail-Edit.tif&lt;/b&gt;?&lt;/p&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;true&quot; tabindex=&quot;0&quot; aria-describedby=&quot;rc-d1&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit a Copy with Immage Adjustments&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d1&quot;&gt;Saves Mountain trail-Edit-Edit.tif beside this photo with your Immage edits baked in. Layers are merged.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;false&quot; tabindex=&quot;-1&quot; aria-describedby=&quot;rc-d2&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit a Copy&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d2&quot;&gt;Saves Mountain trail-Edit-Edit.tif beside this photo with its layers and metadata. It starts without your Immage edits.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;div class=&quot;radio-card&quot; role=&quot;radio&quot; aria-checked=&quot;false&quot; aria-disabled=&quot;true&quot; tabindex=&quot;-1&quot; aria-describedby=&quot;rc-d3 rc-r3&quot;&gt;\n  &lt;span class=&quot;fe-dot&quot;&gt;&lt;/span&gt;\n  &lt;span&gt;&lt;span class=&quot;radio-card-label&quot;&gt;Edit Original&lt;/span&gt;\n  &lt;span class=&quot;radio-card-desc&quot; id=&quot;rc-d3&quot;&gt;Opens Mountain trail-Edit.tif itself. Saving in PhotoCraft overwrites it; no new file is made.&lt;/span&gt;\n  &lt;span class=&quot;radio-card-reason&quot; id=&quot;rc-r3&quot;&gt;Not available: the file is read-only.&lt;/span&gt;&lt;/span&gt;\n&lt;/div&gt;\n&lt;/div&gt;</code></pre></div></div>\n<div class="ds-dodont"><div class="do"><b>Do</b>Keep the safe default selected when Original is unavailable, and leave the reason readable.</div><div class="dont"><b>Don\'t</b>Preselect Edit Original because the copies are unavailable, or hide the reason in a tooltip.</div></div>\n</article>'
 atoms=''.join(C[:9])+WARN; mols=''.join(C[9:15])+RADIO; orgs=''.join(C[15:])
 mols += ''.join(component(id,'Molecule',title,purpose,demo) for id,title,purpose,demo in AUDIT_MOLECULES)
 orgs += ''.join(component(id,'Organism',title,purpose,demo,label='Example' if id=='c-collections' else 'Try the controls') for id,title,purpose,demo in AUDIT_ORGANISMS)
@@ -1581,7 +1581,7 @@ F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead
 COV='''<section id="coverage"><h2 class="ds-h2">Seen vs inferred</h2>
 <p><b>Seen in Immage 0.49.1 audit captures.</b> Dark, Light and Darktable Grey themes. Editor and Library shells, Navigator, Folders, Collections, Find, grid culling, filmstrip, toolbar, Metadata, History, Basic adjustments, Tone Curve Point and Parametric, and the Advanced stack. Masks, Crop, Heal, Zone System, Film Simulation loading, Film Negative and Print. The Preferences help popover and the seven-step tour with spotlight and callouts.</p>
 <p><b>New Photos and About.</b> Capture 37 shows Profile, Exposure and the Auto Tone heading. The Apply Auto row follows the app source below the capture boundary. Capture 42 shows the Immage license notice and the Maps attribution. The two Maps buttons preview their actions on this site.</p>
-<p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin cards and Add Plugin menu, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The Performance and Modules disclosures follow fresh installed-app captures and share one markup pattern with the reveal molecule. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
+<p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin preset cards, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The Performance and Modules disclosures follow fresh installed-app captures and share one markup pattern with the reveal molecule. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
 <p><b>Folder tree.</b> The three folder levels and selected row follow the installed-app capture. Hover the row to see Remove from List. The plus on the selected day-folder row was seen in the owner reference. Its action is illustrative. Keyboard navigation in this example is a recommendation.</p>
 <p><b>Seen dialogs.</b> Export, Rename, Capture Time, HDR Merge, Panorama Merge, Denoise, Backup, Keyboard Shortcuts, Support Bundle, Copy Settings, Module Order, Performance tuner, and the Film Negative warning. Move uses a native picker outside the browser example scope.</p>
 <p><b>Inferred.</b> Update banner, Film Simulation controls beyond loading, Reset Photos confirmation, expanded Keywording, toasts, toolbar tooltips, per-control focus states, individual module cards, Windows menubar, number field, color wheel, keyword chips, curve RGB channels, and preset and film tiles.</p></section>'''

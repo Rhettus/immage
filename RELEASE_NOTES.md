@@ -3,6 +3,63 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## Unreleased
+
+Improvements
+
+- **Add Program:** Add PhotoCraft, Helicon Focus, Macro Studio, or DxO PureRAW
+  in Preferences › Plugins. Immage applies the recognized preset and adds
+  the program to Edit In immediately. Use a custom app as a Raster Editor,
+  RAW Preprocessor, Focus Stacker, or Generic editor. Switch strategy to start
+  with fresh settings and preview the chooser on the program card. Add
+  Program also discovers custom apps on Windows and Linux.
+- **Edit In presets:** Hide chooser options for PhotoCraft, Helicon Focus,
+  Macro Studio, and DxO PureRAW. A hidden option is removed from Default
+  action. Use Reset to preset to restore the original settings.
+- **PhotoCraft Edit In:** Choose how to open one RAW or TIFF, or save a default
+  action in Preferences › Plugins. Hold Option to open the chooser. If the
+  default is unavailable, the chooser explains why.
+- **PhotoCraft layers and large files:** The chooser lists selected photos and
+  identifies shared or read-only files. Open the photos as layers beside the
+  first photo. If a stack or rendered copy exceeds an estimated 2 GiB, confirm
+  the .psb handoff in the chooser, even with a saved default.
+- **Helicon Focus Edit In:** Save a default action, control background Auto
+  DNG, and choose where Immage stages 16-bit TIFFs. Hold Option to open the
+  chooser. When the saved action is unavailable, the chooser explains why.
+  Immage removes staged TIFF inputs after the handoff and groups the composite
+  beside the first photo.
+- **Macro Studio Edit In:** The Focus Stacker preset in Preferences › Plugins
+  groups Name, Application, Look and Default action. Choose Ask every time,
+  RAWs or 16-bit TIFFs. Hold Option to open the chooser. If the default or
+  launch fails, the chooser explains why. Rendered TIFFs and saved stacks
+  appear beside their source photos.
+- **DxO PureRAW Edit In:** The RAW Preprocessor preset in Preferences › Plugins
+  groups the Results folder, return adjustments, and Default action. Send
+  original RAWs or separate copies immediately, or ask every time. Turn off
+  Offer Process a RAW Copy to hide that choice. Hold Option to open the
+  chooser with the saved action selected when it can run.
+- **Edit In results:** Finished TIFF, RAW, and DNG results appear in the
+  Library and filmstrip with their own thumbnails and photo information. The
+  default local folder order keeps TIFF and DNG results immediately after their
+  original when Edit In reports the results and when you reopen the folder.
+
+Bug fixes
+
+- **Edit In:** Every program has a chooser preview and a Default action
+  drop-down. The submenu shows action hints and marks chooser entries with
+  an ellipsis. DxO PureRAW uses the same subtle dividers as the other cards.
+- **External TIFF saves:** Saving a TIFF in PhotoCraft refreshes its preview,
+  thumbnail, dimensions, and EXIF while Immage stays open.
+- **PhotoCraft Edit Original:** Shared TIFFs and TIFFs whose sharing status
+  cannot be checked have a disabled Edit Original option with an inline
+  reason. A saved Edit Original default opens the chooser with a banner.
+  If sharing blocks the launch, the chooser explains what changed and
+  focuses the first copy option.
+- **PhotoCraft copy destinations:** A read-only TIFF can still be copied into
+  a writable folder. A read-only folder disables both copy options. A
+  read-only volume disables all actions and moves focus to Cancel. If the folder becomes read-only before launch, the
+  chooser stays open and explains what changed.
+
 ## 0.50.1
 
 Improvements

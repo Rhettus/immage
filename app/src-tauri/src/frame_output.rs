@@ -27,9 +27,9 @@ impl FrameOutput {
             Err(error) => eprintln!("memory-backed engine frames unavailable; using {}: {error}", runtime.display()),
         }
         #[cfg(any(target_os = "macos", windows))]
-        { return Self { dir: runtime.to_owned(), private: false,
+        { Self { dir: runtime.to_owned(), private: false,
             shared: Some(Shared { id: uuid::Uuid::new_v4().simple().to_string(),
-                                  names: std::sync::Mutex::new(std::collections::HashSet::new()) }) }; }
+                                  names: std::sync::Mutex::new(std::collections::HashSet::new()) }) } }
         #[cfg(not(any(target_os = "macos", windows)))]
         Self { dir: runtime.to_owned(), private: false,
             #[cfg(unix)]

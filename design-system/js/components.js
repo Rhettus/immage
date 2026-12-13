@@ -454,27 +454,6 @@
     e.preventDefault();
     if (next) focusTreeItem(next);
   });
-  function syncPluginCards(pane) {
-    pane.querySelector("[data-plugins-empty]").hidden = !!pane.querySelector("[data-plugin-card]:not([hidden])");
-    $$("[data-plugin-add]", pane).forEach(function (button) {
-      button.disabled = !pane.querySelector('[data-plugin-card="' + button.dataset.pluginAdd + '"]').hidden;
-    });
-  }
-  on("click", "[data-plugin-add]", function (e, button) {
-    var pane = button.closest("[data-plugins]");
-    pane.querySelector('[data-plugin-card="' + button.dataset.pluginAdd + '"]').hidden = false;
-    syncPluginCards(pane);
-  });
-  on("click", "[data-plugin-remove]", function (e, button) {
-    var pane = button.closest("[data-plugins]");
-    button.closest("[data-plugin-card]").hidden = true;
-    syncPluginCards(pane); $(".plugin-add > button", pane).focus();
-  });
-  on("change", "[data-plugin-toggle]", function (e, input) {
-    var pane = input.closest("[data-plugins]");
-    pane.querySelector('[data-plugin-card="' + input.dataset.pluginToggle + '"]').hidden = !input.checked;
-    syncPluginCards(pane);
-  });
   on("focusout", "[data-plugin-name]", function (e, input) {
     if (!input.value.trim()) input.value = input.defaultValue;
   });

@@ -300,14 +300,18 @@ export const commands = {
 	morfPhotoForget: () => __TAURI_INVOKE<null>("morf_photo_forget"),
 	morfMirrorStatus: () => __TAURI_INVOKE<MirrorStatus>("morf_mirror_status"),
 	morfMirrorResync: () => __TAURI_INVOKE<void>("morf_mirror_resync"),
-	pluginFindApps: (patterns: string[]) => __TAURI_INVOKE<string[]>("plugin_find_apps", { patterns }),
+	pluginFindApps: () => __TAURI_INVOKE<PluginApp[]>("plugin_find_apps"),
 	pluginConfig: (legacy: PluginConfig[] | null) => __TAURI_INVOKE<PluginConfig[]>("plugin_config", { legacy }),
 	pluginConfigSave: (list: PluginConfig[]) => __TAURI_INVOKE<PluginConfig[]>("plugin_config_save", { list }),
-	pluginSetApp: (id: string, path: string) => __TAURI_INVOKE<PluginConfig[]>("plugin_set_app", { id, path }),
+	pluginAddApp: (plugin: PluginConfig) => __TAURI_INVOKE<PluginConfig[]>("plugin_add_app", { plugin }),
+	pluginPickApp: () => __TAURI_INVOKE<PluginApp | null>("plugin_pick_app"),
 	pluginChooseApp: (id: string) => __TAURI_INVOKE<PluginConfig[] | null>("plugin_choose_app", { id }),
-	pluginLaunch: (id: string, files: string[]) => __TAURI_INVOKE<null>("plugin_launch", { id, files }),
-	pluginPhotoCraft: (id: string, job: number, imgids: number[]) => __TAURI_INVOKE<string>("plugin_photo_craft", { id, job, imgids }),
-	pluginHeliconFocus: (id: string, job: number, imgids: number[], mode: HeliconMode) => __TAURI_INVOKE<PluginReturn | null>("plugin_helicon_focus", { id, job, imgids, mode }),
+	pluginPureRaw: (id: string, token: number, imgids: number[], copy: boolean) => __TAURI_INVOKE<number>("plugin_pure_raw", { id, token, imgids, copy }),
+	pluginPureRawPreflight: (id: string, imgids: number[]) => __TAURI_INVOKE<([boolean, boolean, boolean, string | null])[]>("plugin_pure_raw_preflight", { id, imgids }),
+	pluginPhotoCraft: (id: string, job: number, imgids: number[], edit: PhotoCraftEdit | null, allowPsb: boolean, expected: PluginConfig | null) => __TAURI_INVOKE<string[]>("plugin_photo_craft", { id, job, imgids, edit, allowPsb, expected }),
+	pluginPhotoCraftPreflight: (imgids: number[], dimensions: ([number, number])[], editor: PluginConfig | null) => __TAURI_INVOKE<[PhotoCraftPreflight[], number | null, boolean]>("plugin_photo_craft_preflight", { imgids, dimensions, editor }),
+	pluginHeliconPreflight: (imgids: number[], beside: boolean) => __TAURI_INVOKE<[boolean[], boolean[], boolean[]]>("plugin_helicon_preflight", { imgids, beside }),
+	pluginHeliconFocus: (id: string, job: number, imgids: number[], mode: HeliconMode, expected: PluginConfig | null) => __TAURI_INVOKE<PluginReturn | null>("plugin_helicon_focus", { id, job, imgids, mode, expected }),
 	pluginWatch: (watch: PluginWatch) => __TAURI_INVOKE<null>("plugin_watch", { watch }),
 	pluginCancel: (token: number) => __TAURI_INVOKE<void>("plugin_cancel", { token }),
 	pluginJob: (job: PluginJob) => __TAURI_INVOKE<null>("plugin_job", { job }),
@@ -895,6 +899,7 @@ export type ExportOptions = {
 	longEdge?: number | null,
 	conflict: string,
 	immichAlbum?: string | null,
+	macroPlugin?: string | null,
 	upscale?: number | null,
 	aiProvider?: string | null,
 	aiDevice?: number | null,
@@ -1189,6 +1194,7 @@ export type LibraryImage = {
 	video_fingerprint?: string | null,
 	path: string,
 	filename: string,
+	derived_from?: string | null,
 	rating: number,
 	rejected: boolean,
 	labels: number,
@@ -1684,6 +1690,22 @@ export type PendingCall = {
 
 export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
 
+export type PhotoCraftEdit = "copy-with-adjustments" | "copy" | "original";
+
+export type PhotoCraftError = { kind: "missing"; file: string } | { kind: "changed"; file: string } | { kind: "recent"; file: string } | { kind: "read-only"; file: string } | { kind: "folder-read-only"; file: string } | { kind: "shared"; file: string } | { kind: "psb-required"; estimate: number | null } | { kind: "partial"; sent: string[] } | { kind: "editor-size" } | { kind: "space"; file: string; volume: string } | { kind: "copy"; file: string; reason: string } | { kind: "message"; message: string };
+
+export type PhotoCraftPreflight = {
+	file: string,
+	adjustedName: string,
+	psbName: string,
+	copyName: string,
+	writable: boolean,
+	folderWritable: boolean,
+	volumeReadOnly: boolean,
+	otherVersions: number | null,
+	canEditOriginal: boolean,
+};
+
 export type PickerStats = {
 	min: [number, number, number],
 	mean: [number, number, number],
@@ -1711,6 +1733,11 @@ export type PlanUnit = {
 	folder: string,
 };
 
+export type PluginApp = {
+	path: string,
+	kind: string | null,
+};
+
 export type PluginConfig = {
 	id?: string,
 	kind?: string,
@@ -1720,6 +1747,15 @@ export type PluginConfig = {
 	outputDir?: string,
 	onReturn?: { [key in string]: boolean },
 	look?: string | null,
+	strategy?: string | null,
+	defaultAction?: string | null,
+	autoDng?: boolean | null,
+	tiffWhere?: string | null,
+	rawCopy?: boolean | null,
+	editFormat?: string | null,
+	editMulti?: string | null,
+	saveBack?: boolean | null,
+	hiddenModes?: string[],
 };
 
 export type PluginJob = {

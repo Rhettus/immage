@@ -35,6 +35,8 @@ pub struct LibraryImage {
     pub video_fingerprint: Option<String>,
     pub path: String,
     pub filename: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived_from: Option<String>,
     // 0-5; 0 when rejected
     pub rating: u8,
     pub rejected: bool,

@@ -57,6 +57,8 @@ pub struct ExportOptions {
     // instead of the folder: uploaded to this Immich album
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub immich_album: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub macro_plugin: Option<String>,
     // AI upscaling, 2 or 4 times the width and height, on this GPU
     // provider and device (Preferences)
     #[serde(default, skip_serializing_if = "Option::is_none")]
