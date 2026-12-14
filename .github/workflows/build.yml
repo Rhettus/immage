@@ -165,6 +165,23 @@ jobs:
             verify/gpu-check.test.mjs \
             verify/grid-browse.test.mjs \
             verify/grid-size.test.mjs \
+            verify/accel-connection.test.mjs \
+            verify/advanced-search.test.mjs \
+            verify/batch-transform.test.mjs \
+            verify/clip-luminance.test.mjs \
+            verify/cull-actions.test.mjs \
+            verify/cull-lightbox.test.mjs \
+            verify/custom-hsl.test.mjs \
+            verify/hidden-modules.test.mjs \
+            verify/justified-layout.test.mjs \
+            verify/lens-method.test.mjs \
+            verify/negative-adjust.test.mjs \
+            verify/negative-profiles.test.mjs \
+            verify/negative-wb.test.mjs \
+            verify/photo-marks.test.mjs \
+            verify/roll-calibration.test.mjs \
+            verify/shooting-sessions.test.mjs \
+            verify/slider-slow-drag.test.mjs \
             app/tests/aspectRatio.test.mjs \
             app/tests/justifiedLayout.test.mjs \
             app/tests/justifiedThumbnails.test.mjs \

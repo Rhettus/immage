@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { registerHooks, createRequire } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { withNodeLocales } from './vite-locales.mjs';
 
 const require = createRequire(new URL('../app/package.json', import.meta.url));
 const { transformSync } = await import(require.resolve('rolldown/experimental'));
@@ -12,6 +13,7 @@ const data = source => 'data:text/javascript,' + encodeURIComponent(source);
 
 registerHooks({
   resolve(spec, ctx, next) {
+    if (spec === '@immporter/api') return { url: data('export const api = {};'), shortCircuit: true };
     if (spec === '@tauri-apps/api/core') {
       return { url: data('export const invoke = (...args) => globalThis.transformInvoke(...args);'), shortCircuit: true };
     }
@@ -44,7 +46,7 @@ registerHooks({
     if (!url.startsWith('file:') || !url.endsWith('.ts')) return next(url, ctx);
     return {
       format: 'module',
-      source: transformSync(fileURLToPath(url), readFileSync(fileURLToPath(url), 'utf8')).code,
+      source: transformSync(fileURLToPath(url), withNodeLocales(url, readFileSync(fileURLToPath(url), 'utf8'))).code,
       shortCircuit: true,
     };
   },

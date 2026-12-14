@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withNodeLocales } from "./vite-locales.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(new URL("../app/package.json", import.meta.url));
@@ -16,7 +17,7 @@ registerHooks({
   load(url, ctx, next) {
     if (!url.startsWith("file:") || !/\.tsx?$/.test(url)) return next(url, ctx);
     const path = fileURLToPath(url);
-    return { format: "module", source: transformSync(path, readFileSync(path, "utf8"), { jsx: { runtime: "automatic" } }).code,
+    return { format: "module", source: transformSync(path, withNodeLocales(url, readFileSync(path, "utf8")), { jsx: { runtime: "automatic" } }).code,
              shortCircuit: true };
   },
   resolve(spec, ctx, next) {
