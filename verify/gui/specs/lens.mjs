@@ -53,6 +53,18 @@ export async function lensPick(t) {
   }
   const first = await settledPhoto(t);
   const label = async () => (await t.driver.observe(inspect, button)).text;
+  // 120b8b69: the Correction method control is always shown, and an Auto lens
+  // with no Lensfun profile for the camera reads "(no profile for this camera)".
+  // The fixture's camera is in the database, so the message is only checked
+  // for consistency (a raw whose lens Lensfun lists only for other mounts is
+  // needed to see it)
+  const method = await reveal(t, `${root} [data-control-id="lens_method"]`);
+  assert(method.visible, 'the Correction method control is shown');
+  const shownLabel = await label();
+  const noProfile = /\(no profile for this camera\)$/.test(shownLabel);
+  t.measure({ name: 'lens-method-shown', label: shownLabel, noProfile });
+  assert(/^Auto/.test(shownLabel) && (noProfile || /^Auto(: .+)?$/.test(shownLabel)), `Auto label reads sensibly: "${shownLabel}"`);
+  await t.evidence('lens-method-shown');
   assert(/^Auto/.test(await label()), `starts on Auto, shows "${await label()}"`);
   const open = async () => {
     await click(t, button);

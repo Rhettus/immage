@@ -2,7 +2,11 @@ import { editInChoice } from './specs/edit-in-choice.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
 import { metadataLabels } from './specs/metadata-labels.mjs';
-import { italianScreens } from './specs/italian-screens.mjs';
+import { italianScreens, japaneseScreens, portugueseScreens } from './specs/italian-screens.mjs';
+import { exportDng } from './specs/export-dng.mjs';
+import { exportCaptionFit } from './specs/export-caption-fit.mjs';
+import { presetTileMenu } from './specs/preset-tile-menu.mjs';
+import { aiModelsPage } from './specs/ai-models-page.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
 import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
@@ -50,7 +54,7 @@ import { hostileText } from './specs/hostile-text.mjs';
 import { settingsStore } from './specs/settings-store.mjs';
 import { editingMode } from './specs/editing-mode.mjs';
 import { advancedExposure } from './specs/advanced-exposure.mjs';
-import { advancedInstances } from './specs/advanced-instances.mjs';
+import { advancedInstances, advancedNamedInstance } from './specs/advanced-instances.mjs';
 import { advancedMaskCards } from './specs/advanced-mask-cards.mjs';
 import { advancedPresets } from './specs/advanced-presets.mjs';
 import { editingPresets } from './specs/editing-presets.mjs';
@@ -116,6 +120,7 @@ import { autoCullApply } from './specs/auto-cull-apply.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
+import { gridTransform, batchMetadata, collectionsMenu, cropRatingKeys } from './specs/release-0510.mjs';
 import { hslCustom } from './specs/hsl-custom.mjs';
 
 const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRange, 'batch-paste': batchPaste, 'editing-presets': editingPresets, startup, splash, exposure, 'slider-input': sliderInput, 'slider-click': sliderClick, 'slider-advanced-jump': sliderAdvancedJump, history, rail, sliders, 'module-options': moduleOptions, 'module-switch': moduleSwitch,
@@ -123,6 +128,12 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'edit-in-choice': editInChoice,
   'metadata-labels': metadataLabels,
   'italian-screens': italianScreens,
+  'japanese-screens': japaneseScreens,
+  'portuguese-screens': portugueseScreens,
+  'export-dng': exportDng,
+  'export-caption-fit': exportCaptionFit,
+  'preset-tile-menu': presetTileMenu,
+  'ai-models-page': aiModelsPage,
   'panel-scroll': panelScroll,
   'left-scroll': leftScroll,
   'history-paint': historyPaint,
@@ -180,6 +191,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'folder-menu': folderMenu,
   'remove-drive': removeDrive,
   'library-menu-rate': libraryMenuRate,
+  'grid-transform': gridTransform,
+  'batch-metadata': batchMetadata,
+  'collections-menu': collectionsMenu,
+  'crop-rating-keys': cropRatingKeys,
   'immich-prefs': immichPrefs,
   'shared-cache-prefs': sharedCachePrefs,
   'morfphoto-prefs': morfphotoPrefs,
@@ -237,6 +252,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'editing-mode': editingMode,
   'advanced-exposure': advancedExposure,
   'advanced-instances': advancedInstances,
+  'advanced-named-instance': advancedNamedInstance,
   'advanced-module-order': advancedModuleOrder,
   'advanced-mask-cards': advancedMaskCards,
   'advanced-presets': advancedPresets,

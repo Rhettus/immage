@@ -13,6 +13,16 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 
 | Case | Checks | Verification status |
 |---|---|---|
+| grid-transform | 0.51.0 Grid Transform submenu: two of three copies rotated twice, flipped and turned back, each step redrawing both thumbnails (successive rotations), the third unchanged | Written, not yet run |
+| batch-metadata | 0.51.0 Caption and Lens applied to two selected Library photos, the third unchanged; a single photo's Lens override kept and cleared | Written, not yet run |
+| collections-menu | 0.51.0 Collections saved-filter right-click menu: Rename, Update from current Find, Move up and down, Delete; the remove button only on hover | Written, not yet run |
+| crop-rating-keys | 0.51.0 Crop no longer blocks the Grid's 1-5 rating keys | Written, not yet run |
+| japanese-screens, portuguese-screens | 0.51.0 languages: the italian-screens walk in Japanese and Portuguese | Written, not yet run |
+| export-dng | 0.51.0 DNG in Export's Format menu and the options it hides; settings only | Written, not yet run |
+| export-caption-fit | 0.51.0 Export caption controls stay inside their card, with a long caption | Written, not yet run |
+| preset-tile-menu | 0.51.0 a preset tile's menu stays inside the Presets panel in each column | Written, not yet run |
+| ai-models-page | 0.51.0 AI models cards, dialog focus trap and Escape, and Auto Cull's Set up link; no download | Written, not yet run |
+| advanced-named-instance | 0.51.0 (#112) B&W Color calibration, Detail Diffuse or sharpen and a mask card deleted, added back and deleted again | Written, not yet run |
 | hsl-custom | Issue #103 Custom Picked Colors in HSL: HSL / Color -> Custom tab, `+ Pick color`, chip and Hue/Saturation/Lightness/Uniformity + Color range controls, slider adjustments, Range overlay eye toggle (yellow non-transparent pixels), adding and removing a second picked color, Masks -> HSL -> Custom picking inside a mask, and reset/cleanup | Passed 2026-12-07T05-16-06.056Z_94b899e0_6eebc6cc (`verify/results/gui/2026-12-07T05-16-06.056Z_94b899e0_6eebc6cc/report.md`) on Linux ARM64 system WebKitGTK 2.54.2, maximized workspace 9 (1675x900) |
 | shooting-sessions | Save and resume across restart, retained destination, filename pattern, sequence and review duration, original fixture byte check, preset reuse and watch stop, card focus, and Film scanning persistence | Original session workflow passed on Linux WebKitGTK in run 2026-12-06T06-50-16.982Z_1228a9cb_83963cdb. The updated sidebar awaits live verification. |
 | advanced-exposure | Advanced mode Basic group's Exposure card: present (initial switch state recorded), +1 EV typed turns it on and brightens the frame, undo restores value and frame, redo reapplies, reset returns darktable's defaults with the module on, switching to Simple leaves the photo unchanged | Passed 2026-11-13T02-18-12.473Z_c42c29f_ae9f4d7f |

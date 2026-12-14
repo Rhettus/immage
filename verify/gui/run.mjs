@@ -459,6 +459,13 @@ try {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `rate-menu-${i}${ext}`));
   }
+  // 0.51.0 Library cases: copies beside the fixture for the transform, batch metadata and Crop-rating cases
+  {
+    const { release0510Fixtures } = await import('./specs/release-0510.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const [name, stems] of Object.entries(release0510Fixtures))
+      if (selectedCases.includes(name)) for (const stem of stems) await copyFile(copiedFixture, join(fixtures, stem + ext));
+  }
   if (selectedCases.includes('grid-culling') || selectedCases.includes('grid-culling-controls') || selectedCases.includes('culling-panel')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
@@ -791,11 +798,14 @@ with sqlite3.connect(sys.argv[1]) as db:
     });
     await writeFile(settings, JSON.stringify({ ...JSON.parse(existing), 'immage.tour.done': '1' }, null, 2));
   }
-  if (selectedCases.includes('italian-screens')) {
+  // italian-screens, japanese-screens, portuguese-screens: the isolated profile starts in that language
+  const screenLanguage = { 'italian-screens': 'it', 'japanese-screens': 'ja', 'portuguese-screens': 'pt' };
+  const screenCase = selectedCases.find(name => screenLanguage[name]);
+  if (screenCase) {
     const runtime = join(profile, 'data', 'app.immage');
     await mkdir(runtime, { recursive: true });
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({
-      'immage.language': 'it', 'immage.tour.done': '1',
+      'immage.language': screenLanguage[screenCase], 'immage.tour.done': '1',
     }));
   }
   if (selectedCases.includes('metadata-labels')) {

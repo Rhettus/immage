@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
-import { until } from '../support/webdriver.mjs';
+import { until, pause } from '../support/webdriver.mjs';
 import * as read from '../support/observations.mjs';
 import { panel } from '../support/scenario.mjs';
-import { reveal, rangeSelector } from '../support/controls.mjs';
+import { reveal, rangeSelector, click, openTool, inspect } from '../support/controls.mjs';
+import { textButton } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 
 const RESTARTED = 'The engine restarted. The photo was reopened from its last save; undo history was cleared.';
@@ -63,6 +64,48 @@ export async function engineRestart(t) {
   const darker = await settledPhoto(t, p => p.hash !== restored.hash && p.luma < restored.luma - 2);
   t.measure({ name: 'edit-after-restart', slider: again, photo: summary(darker) });
   assert(!(await failed(t)), 'no "The engine keeps stopping" message');
+
+  // fe87f665: a photo with a mask reopens with the mask after an engine restart
+  await openTool(t, 'masks');
+  await click(t, '.create-mask'); await textButton(t, '.shape-menu-list', 'Linear Gradient');
+  const area = await reveal(t, 'svg.mask-svg');
+  await t.driver.drag({ x: area.x, y: area.y - area.bounds.height * .2 }, { x: area.x, y: area.y + area.bounds.height * .2 });
+  await until(() => t.driver.observe(() => document.querySelectorAll('.mask-list > li').length === 1), 'mask created');
+  const unmasked = await settledPhoto(t);
+  const sidecarBefore = await sidecarText(t);
+  const maskSlider = await reveal(t, rangeSelector('l_exposure'));
+  await t.driver.point(maskSlider.bounds.x + maskSlider.bounds.width * (+maskSlider.value - maskSlider.min) / (maskSlider.max - maskSlider.min), maskSlider.y);
+  await t.driver.keys(...Array(50).fill('\uE014')); // ArrowRight raises the mask's Exposure
+  await until(async () => +(await t.driver.observe(inspect, rangeSelector('l_exposure'))).value > +maskSlider.value + .05, 'mask Exposure raised');
+  const masked = await settledPhoto(t, p => p.hash !== unmasked.hash);
+  const maskedValue = +(await t.driver.observe(inspect, rangeSelector('l_exposure'))).value;
+  await savedSince(t, sidecarBefore);
+  await pause(1500); // let a later save of the same edit finish before the engine is killed
+  await t.evidence('mask-before-restart');
+
+  const startedAt = Date.now();
+  const pid2 = await t.killEngine();
+  t.measure({ name: 'engine-killed-with-mask', pid: pid2, maskedValue });
+  let sawAgain = false;
+  await until(async () => {
+    const s = await status(t);
+    if (/Restarting the engine/.test(s)) sawAgain = true;
+    assert(!(await failed(t)), 'the app gave up after the second kill: The engine keeps stopping');
+    // the status still reads the first restart until the second one starts
+    return s === RESTARTED && (sawAgain || Date.now() - startedAt > 8000);
+  }, 'the engine restart message after the second kill', 90000);
+  await openTool(t, 'masks');
+  await until(() => t.driver.observe(() => document.querySelectorAll('.mask-list > li').length === 1), 'the mask is listed after the restart', 30000);
+  await click(t, '.mask-list > li:nth-child(1) .mask-thumb');
+  const reopened = await until(async () => { const s = await t.driver.observe(inspect, rangeSelector('l_exposure')); return s && Math.abs(+s.value - maskedValue) < .1 && s; }, 'the mask keeps its Exposure after the restart', 30000);
+  const after = await settledPhoto(t);
+  assert(after.alpha > 250 && after.luma > 1, 'the canvas renders after the restart with a mask');
+  assert(Math.abs(after.luma - masked.luma) < Math.abs(after.luma - unmasked.luma), `the masked edit shows after the restart (luma ${after.luma}, masked ${masked.luma}, unmasked ${unmasked.luma})`);
+  const notice = await status(t);
+  assert(!/error|fail|could not|unable/i.test(notice), `no error message after the restart: ${notice}`);
+  t.measure({ name: 'restored-with-mask', maskedValue, reopened: reopened.value, photo: summary(after), sawAgain });
+  await t.evidence('mask-after-restart');
+
   const log = await t.engineLog();
   assert(log.length > 0, 'engine.log still exists');
   await t.evidence('engine-restart-edited');

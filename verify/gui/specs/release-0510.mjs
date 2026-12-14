@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+// 0.51.0 Library features: the grid's Transform submenu (686d1bbb, 1c757362), batch
+// Caption and Lens (511a42c9, f43f7104), the Collections right-click menu (af22be3f)
+// and Crop no longer swallowing the grid's rating keys (20a8009d). The cases run in
+// English, which the isolated profile defaults to. They have not been run yet.
+import assert from 'node:assert/strict';
+import { click, reveal, inspect } from '../support/controls.mjs';
+import { Blocked, textButton } from '../support/scenario.mjs';
+import { until, pause } from '../support/webdriver.mjs';
+import { category, openFind, setupSavedFilters } from './find.mjs';
+import { settledPhoto } from './smoke.mjs';
+
+const ESC = '', ENTER = '', BACKSPACE = '', CONTROL = '', SHIFT = '';
+const GRID = '.filmstrip.grid';
+const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
+const thumb = title => `${GRID} .thumb[data-imgid][title=${JSON.stringify(title)}]`;
+
+// copies the runner makes beside the fixture, by case
+export const release0510Fixtures = {
+  'grid-transform': ['tf-1', 'tf-2', 'tf-3'],
+  'batch-metadata': ['bm-1', 'bm-2', 'bm-3'],
+  'crop-rating-keys': ['cr-1', 'cr-2'],
+};
+
+async function enterGrid(t, count) {
+  await until(() => t.driver.observe((s, n) => document.querySelectorAll(s).length >= n, '.filmstrip .thumb[data-imgid]', count),
+    `${count} photos listed`, 120000);
+  if (!await present(t, GRID)) await t.driver.keys('g');
+  await until(() => present(t, GRID), 'Library grid');
+  await pause(1200);
+}
+const titles = t => t.driver.observe(s => [...document.querySelectorAll(s)].map(e => e.title), `${GRID} .thumb[data-imgid]`);
+const selected = t => t.driver.observe(s => [...document.querySelectorAll(s)].filter(e => e.classList.contains('selected')).map(e => e.title),
+  `${GRID} .thumb[data-imgid]`);
+// the copies' titles in grid order (the runner names them with the fixture's extension)
+async function named(t, stems) {
+  const all = await titles(t);
+  const found = stems.map(stem => all.find(n => n.startsWith(`${stem}.`)));
+  if (found.some(n => !n)) throw new Blocked(`the grid does not list the ${stems.join(', ')} copies: ${all}`);
+  return found;
+}
+async function selectOnly(t, title) {
+  const c = await reveal(t, thumb(title));
+  await t.driver.point(c.x, c.y);
+  await until(async () => JSON.stringify(await selected(t)) === JSON.stringify([title]), `only ${title} selected`);
+}
+// click the first, Shift-click the second (they sit next to each other in name order)
+async function selectPair(t, first, second) {
+  const a = await reveal(t, thumb(first));
+  await t.driver.point(a.x, a.y);
+  const b = await reveal(t, thumb(second));
+  await t.driver.modifiedPoint(SHIFT, b.x, b.y);
+  await until(async () => {
+    const now = await selected(t);
+    return now.length === 2 && now.includes(first) && now.includes(second);
+  }, `${first} and ${second} selected`);
+}
+
+// ---- Grid: Transform submenu --------------------------------------------------
+
+// a small fingerprint of a grid thumbnail's drawn picture: its size and an 8x8 luminance grid
+const fingerprint = (title) => {
+  const c = [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')].find(e => e.title === title)?.querySelector('.thumb-image canvas');
+  if (!c || !c.width || !c.height) return null;
+  const o = document.createElement('canvas');
+  o.width = 8; o.height = 8;
+  const x = o.getContext('2d', { willReadFrequently: true });
+  x.drawImage(c, 0, 0, 8, 8);
+  const d = x.getImageData(0, 0, 8, 8).data, g = [];
+  for (let i = 0; i < 64; i++) g.push((d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3);
+  return { w: c.width, h: c.height, g };
+};
+const read = (t, title) => t.driver.observe(fingerprint, title);
+const distance = (a, b) => a.g.reduce((s, v, i) => s + Math.abs(v - b.g[i]), 0) / a.g.length;
+const differs = (a, b) => a.w !== b.w || a.h !== b.h || distance(a, b) >= 4;
+const nearest = (cur, list) => list.map(s => (cur.w !== s.w || cur.h !== s.h ? 1000 : 0) + distance(cur, s))
+  .reduce((best, d, i, all) => d < all[best] ? i : best, 0);
+
+async function transform(t, menuTitle, label) {
+  const c = await reveal(t, thumb(menuTitle));
+  await t.driver.rightClick(c.x, c.y);
+  await until(() => present(t, '.context-menu'), 'the photo menu');
+  const p = await reveal(t, '.context-menu .has-sub > button', 'Transform');
+  await t.driver.move(p.x, p.y);
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.context-menu.submenu')]
+    .some(e => getComputedStyle(e).display !== 'none')), 'Transform submenu');
+  const rows = await t.driver.observe(() => [...document.querySelectorAll('.context-menu.submenu button')]
+    .filter(b => b.offsetParent !== null).map(b => b.textContent.trim()));
+  assert.deepEqual(rows, ['Rotate Clockwise', 'Rotate Counter-Clockwise', 'Flip Horizontal', 'Flip Vertical'], 'Transform rows');
+  await textButton(t, '.context-menu.submenu', label);
+  await until(async () => !await present(t, '.context-menu'), 'menu closed after choosing');
+}
+
+export async function gridTransform(t) {
+  if (!t.fixtureDir) throw new Blocked('no fixture folder');
+  await enterGrid(t, 4);
+  const [a, b, c] = await named(t, release0510Fixtures['grid-transform']);
+  await selectPair(t, a, b);
+  assert(!(await selected(t)).includes(c), 'the third copy is not selected');
+  const start = { a: await until(() => read(t, a), `${a} thumbnail drawn`, 60000), b: await until(() => read(t, b), `${b} thumbnail drawn`, 60000) };
+  const control = await until(() => read(t, c), `${c} thumbnail drawn`, 60000);
+  await t.evidence('grid-transform-before');
+
+  // each step: the whole selection turns, and the thumbnails keep refreshing (1c757362). The
+  // next step waits for the thumbnails: a transform that is still running ignores a new one
+  const history = { a: [start.a], b: [start.b] };
+  const step = async (label, what) => {
+    await transform(t, b, label);
+    for (const k of ['a', 'b']) {
+      const previous = history[k].at(-1);
+      const title = k === 'a' ? a : b;
+      const now = await until(async () => { const s = await read(t, title); return s && differs(previous, s) ? s : false; },
+        `${title} thumbnail changes after ${what}`, 90000);
+      history[k].push(now);
+    }
+    assert(!differs(control, await read(t, c)), `the unselected ${c} is unchanged after ${what}`);
+    assert.deepEqual((await selected(t)).sort(), [a, b].sort(), `the selection survives ${what}`);
+  };
+  await step('Rotate Clockwise', 'the first rotation');
+  const s1 = history.a[1];
+  if (start.a.w !== start.a.h) assert.equal(s1.w > s1.h, start.a.w < start.a.h, 'a quarter turn swaps landscape and portrait');
+  await t.evidence('grid-transform-rotated-once');
+  await step('Rotate Clockwise', 'the second rotation');
+  for (const k of ['a', 'b']) assert(differs(history[k][0], history[k][2]), `${k}: a half turn is not the original picture`);
+  await t.evidence('grid-transform-rotated-twice');
+  await step('Flip Horizontal', 'the flip');
+  await t.evidence('grid-transform-flipped');
+
+  // the reverse steps bring each thumbnail back through the same pictures
+  await step('Flip Horizontal', 'the flip back');
+  await step('Rotate Counter-Clockwise', 'the first turn back');
+  await step('Rotate Counter-Clockwise', 'the second turn back');
+  for (const k of ['a', 'b']) {
+    const h = history[k];
+    assert.equal(nearest(h[4], h.slice(0, 4)), 2, `${k}: the flip back returns the half-turned picture`);
+    assert.equal(nearest(h[5], h.slice(0, 4)), 1, `${k}: the first turn back returns the quarter-turned picture`);
+    assert.equal(nearest(h[6], h.slice(0, 4)), 0, `${k}: the second turn back returns the original picture`);
+  }
+  assert(!differs(control, await read(t, c)), `${c} was never changed`);
+  await t.evidence('grid-transform-restored');
+  t.measure({ name: 'grid-transform', steps: history.a.length });
+}
+
+// ---- Metadata: Caption and Lens for the selected photos -------------------------
+
+const FIELD = label => `.metadata input.field[aria-label=${JSON.stringify(label)}]`;
+const fieldValue = (t, label) => t.driver.observe(s => document.querySelector(s)?.value ?? null, FIELD(label));
+async function openMetadata(t) {
+  if (!await present(t, '.metadata .meta-grid')) await click(t, '.metadata .panel-title');
+  await until(() => present(t, '.metadata .meta-grid'), 'Metadata card open');
+}
+const enabledField = (t, label) => until(async () => await present(t, FIELD(label))
+  && !(await t.driver.observe(inspect, FIELD(label)))?.disabled, `${label} field enabled`, 30000);
+async function replaceText(t, label, text) {
+  await enabledField(t, label);
+  await click(t, FIELD(label));
+  await t.driver.chord(CONTROL, 'a');
+  if (text) await t.driver.keys(...text); else await t.driver.keys(BACKSPACE);
+  await until(async () => await fieldValue(t, label) === text, `${label} field reads ${JSON.stringify(text)}`);
+}
+// the field's value for one photo selected alone, once its text has loaded
+async function valueFor(t, title, label, expected) {
+  await selectOnly(t, title);
+  await enabledField(t, label);
+  if (expected !== undefined) await until(async () => await fieldValue(t, label) === expected, `${title}: ${label} reads ${JSON.stringify(expected)}`);
+  return fieldValue(t, label);
+}
+
+export async function batchMetadata(t) {
+  if (!t.fixtureDir) throw new Blocked('no fixture folder');
+  await enterGrid(t, 4);
+  const [a, b, c] = await named(t, release0510Fixtures['batch-metadata']);
+  await openMetadata(t);
+  const lens0 = await valueFor(t, c, 'Lens');
+  const caption0 = await valueFor(t, c, 'Caption');
+
+  // two photos selected: a Caption and a Lens, each applied to both
+  await selectPair(t, a, b);
+  await enabledField(t, 'Caption');
+  const applyButtons = await t.driver.observe(() => [...document.querySelectorAll('.metadata .meta-text-control .btn')].map(e => e.textContent.trim()));
+  assert.deepEqual(applyButtons.filter(x => x === 'Apply to selected (2)'), ['Apply to selected (2)', 'Apply to selected (2)'], 'Caption and Lens each offer Apply to selected (2)');
+  await replaceText(t, 'Caption', 'Batch caption');
+  await click(t, '.metadata .meta-text-control:has(input[aria-label="Caption"]) .btn');
+  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
+    .some(e => e.textContent.trim() === 'Applying…')), 'the caption has been applied', 60000);
+  await t.evidence('batch-metadata-caption');
+  await replaceText(t, 'Lens', 'Batch Lens 35mm');
+  await t.driver.keys(ENTER);
+  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
+    .some(e => e.textContent.trim() === 'Applying…')), 'the lens has been applied', 60000);
+  await t.evidence('batch-metadata-lens');
+
+  // each applied photo shows both; the third shows neither
+  for (const title of [a, b]) {
+    await valueFor(t, title, 'Caption', 'Batch caption');
+    assert.equal(await fieldValue(t, 'Lens'), 'Batch Lens 35mm', `${title} shows the Lens name`);
+  }
+  assert.equal(await valueFor(t, c, 'Caption', caption0), caption0, `${c} keeps its own Caption`);
+  assert.equal(await fieldValue(t, 'Lens'), lens0, `${c} keeps its own Lens`);
+  await t.evidence('batch-metadata-unselected');
+
+  // one photo alone: Lens edits commit on Enter, persist across selections, and clearing restores the first value
+  await replaceText(t, 'Lens', 'Solo Lens 85mm');
+  await t.driver.keys(ENTER);
+  await valueFor(t, a, 'Lens', 'Batch Lens 35mm');
+  assert.equal(await valueFor(t, c, 'Lens', 'Solo Lens 85mm'), 'Solo Lens 85mm', 'the single-photo Lens edit persists after selecting another photo and back');
+  await replaceText(t, 'Lens', '');
+  await t.driver.keys(ENTER);
+  await until(async () => await fieldValue(t, 'Lens') === lens0, `clearing the Lens field restores ${JSON.stringify(lens0)}`);
+  await valueFor(t, a, 'Lens', 'Batch Lens 35mm');
+  assert.equal(await valueFor(t, c, 'Lens', lens0), lens0, 'the cleared Lens stays cleared after selecting another photo and back');
+
+  // leave the two copies as found
+  await selectPair(t, a, b);
+  await replaceText(t, 'Caption', '');
+  await click(t, '.metadata .meta-text-control:has(input[aria-label="Caption"]) .btn');
+  await until(async () => await t.driver.observe(() => ![...document.querySelectorAll('.metadata .meta-text-control .btn')]
+    .some(e => e.textContent.trim() === 'Applying…')), 'the caption has been cleared', 60000);
+  await replaceText(t, 'Lens', '');
+  await t.driver.keys(ENTER);
+  await until(async () => !(await t.driver.observe(() => [...document.querySelectorAll('.metadata .meta-text-control .btn')]
+    .some(e => e.textContent.trim() === 'Applying…'))), 'the lens override has been cleared', 60000);
+  await valueFor(t, a, 'Caption', caption0);
+  t.measure({ name: 'batch-metadata', lens0, caption0 });
+}
+
+// ---- Collections: the saved filter's right-click menu --------------------------------
+
+const ROWS = '.saved-filter-rows';
+const rowName = i => `${ROWS} > li:nth-child(${i}) .saved-filter-name`;
+const readRows = t => t.driver.observe(() => [...document.querySelectorAll('.saved-filter-rows .saved-filter-label')].map(e => e.textContent));
+const expectRows = (t, expected, message) => until(async () => JSON.stringify(await readRows(t)) === JSON.stringify(expected),
+  `${message} (wanted ${expected})`);
+const menuRows = t => t.driver.observe(() => [...document.querySelectorAll('.saved-filter-menu button')].map(b => ({ name: b.textContent.trim(), disabled: b.disabled })));
+async function openRowMenu(t, i) {
+  const r = await reveal(t, rowName(i));
+  await t.driver.rightClick(r.x, r.y);
+  await until(() => present(t, '.saved-filter-menu'), `the menu of row ${i}`);
+  return menuRows(t);
+}
+const pickMenu = async (t, label) => {
+  await textButton(t, '.saved-filter-menu', label);
+  await until(async () => !await present(t, '.saved-filter-menu'), `${label} closes the menu`);
+};
+
+export async function collectionsMenu(t) {
+  await setupSavedFilters(t, true);
+  const title = '.saved-filters-panel .panel-title';
+  await until(() => present(t, title), 'Collections title');
+  if (!await present(t, ROWS)) await click(t, title);
+  await until(() => present(t, ROWS), 'Collections rows');
+  await expectRows(t, ['Find test', 'Second filter'], 'the two saved filters');
+
+  // the first row: Move up is off, Move down is on; Escape closes the menu and returns focus to the row
+  let items = await openRowMenu(t, 1);
+  assert.deepEqual(items.map(i => i.name), ['Rename', 'Update from current Find', 'Move up', 'Move down', 'Delete'], 'menu items in order');
+  assert.equal(items.find(i => i.name === 'Move up').disabled, true, 'the first row cannot move up');
+  assert.equal(items.find(i => i.name === 'Move down').disabled, false, 'the first row can move down');
+  await t.evidence('collections-menu');
+  await t.driver.keys(ESC);
+  await until(async () => !await present(t, '.saved-filter-menu'), 'Escape closes the menu');
+  await until(() => t.driver.observe(() => document.activeElement?.title === 'Find test'), 'focus returns to the row');
+
+  // Move down, then the last row: Move down is off, Move up puts it back
+  await openRowMenu(t, 1);
+  await pickMenu(t, 'Move down');
+  await expectRows(t, ['Second filter', 'Find test'], 'Move down swaps the rows');
+  items = await openRowMenu(t, 2);
+  assert.equal(items.find(i => i.name === 'Move down').disabled, true, 'the last row cannot move down');
+  await pickMenu(t, 'Move up');
+  await expectRows(t, ['Find test', 'Second filter'], 'Move up swaps them back');
+  await t.evidence('collections-menu-moved');
+
+  // Rename types a new name into the row
+  await openRowMenu(t, 1);
+  await pickMenu(t, 'Rename');
+  await until(() => present(t, '.saved-filter-input'), 'the rename field');
+  await t.driver.chord(CONTROL, 'a');
+  await t.driver.keys(...'Menu renamed', ENTER);
+  await expectRows(t, ['Menu renamed', 'Second filter'], 'Rename commits on Enter');
+
+  // Update from current Find: apply the second filter, change Find to 5 stars, update, clear, apply again
+  await click(t, rowName(2));
+  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', rowName(2)), 'Second filter applied');
+  await openFind(t);
+  await category(t, 'Rating & flags');
+  await click(t, '.find-pop .fe-stars button[aria-label="5 stars and up"]');
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.find-pop .fr-row.on .fr-sum')].some(e => e.textContent.includes('5'))), 'Find on 5 stars');
+  items = await openRowMenu(t, 2);
+  assert.equal(items.find(i => i.name === 'Update from current Find').disabled, false, 'Update is on once Find differs from the filter');
+  await t.evidence('collections-menu-update');
+  await pickMenu(t, 'Update from current Find');
+  await click(t, '.find-pop .find-clear');
+  await until(() => t.driver.observe(() => ![...document.querySelectorAll('.find-pop .fr-row.on')].length), 'Find cleared');
+  await click(t, rowName(2));
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.find-pop .fr-row.on .fr-sum')].some(e => e.textContent.includes('5'))),
+    'the updated filter brings back 5 stars');
+  await click(t, '.find-pop .find-clear');
+
+  // the delete cross shows only while the pointer is on the row
+  const away = await reveal(t, '.saved-filters-panel .panel-title');
+  await t.driver.move(away.x, away.y);
+  const hiddenAway = await t.driver.observe(s => getComputedStyle(document.querySelector(s)).visibility, `${ROWS} > li:nth-child(1) .saved-filter-delete`);
+  assert.equal(hiddenAway, 'hidden', `the delete cross is hidden while the pointer is elsewhere`);
+  const over = await reveal(t, rowName(1));
+  await t.driver.move(over.x, over.y);
+  await until(async () => await t.driver.observe(s => getComputedStyle(document.querySelector(s)).visibility, `${ROWS} > li:nth-child(1) .saved-filter-delete`) === 'visible',
+    'the delete cross shows on hover');
+
+  // Delete from the menu asks first; Cancel keeps it, Delete removes it
+  const dialog = 'dialog.saved-filter-confirm[open]';
+  await openRowMenu(t, 1);
+  await pickMenu(t, 'Delete');
+  await until(() => present(t, dialog), 'delete confirmation');
+  assert((await t.driver.observe(s => document.querySelector(s).textContent, dialog)).includes('Menu renamed'), 'the confirmation names the filter');
+  await t.evidence('collections-menu-delete');
+  await textButton(t, dialog, 'Cancel');
+  await until(async () => !await present(t, dialog), 'Cancel closes the confirmation');
+  await expectRows(t, ['Menu renamed', 'Second filter'], 'Cancel keeps both filters');
+  await openRowMenu(t, 1);
+  await pickMenu(t, 'Delete');
+  await until(() => present(t, dialog), 'delete confirmation again');
+  await textButton(t, dialog, 'Delete');
+  await expectRows(t, ['Second filter'], 'Delete removes the filter');
+  await t.evidence('collections-menu-deleted');
+  t.measure({ name: 'collections-menu' });
+}
+
+// ---- Crop does not swallow the grid's rating keys ---------------------------------
+
+const stars = (t, title) => t.driver.observe((s, n) => [...document.querySelectorAll(s)].find(e => e.title === n)
+  ?.querySelectorAll('.thumb-stars button.on').length ?? -1, `${GRID} .thumb[data-imgid]`, title);
+
+export async function cropRatingKeys(t) {
+  if (!t.fixtureDir) throw new Blocked('no fixture folder');
+  await settledPhoto(t);
+  await click(t, 'button[data-tour="crop"]');
+  await until(() => present(t, '.crop-overlay'), 'the crop overlay');
+  await t.evidence('crop-rating-keys-cropping');
+  await click(t, '.rail .library-toggle');
+  await until(() => present(t, GRID), 'Library grid');
+  await pause(1200);
+  const [target] = await named(t, release0510Fixtures['crop-rating-keys'].slice(0, 1));
+  assert(!await present(t, '.crop-overlay'), 'the crop overlay is gone in the grid');
+  await selectOnly(t, target);
+  if (await stars(t, target) !== 0) throw new Blocked(`${target} already has a rating`);
+  // 1 to 5: every key rates the selected photo
+  for (const n of [1, 2, 3, 4, 5]) {
+    await t.driver.keys(String(n));
+    await until(async () => await stars(t, target) === n, `key ${n} gives ${n} stars`);
+  }
+  await t.evidence('crop-rating-keys-rated');
+  await t.driver.keys('0');
+  await until(async () => await stars(t, target) === 0, 'key 0 clears the rating');
+  // back to the editor, and out of Crop, as found
+  await t.driver.keys('g');
+  await until(async () => !await present(t, GRID), 'back in the editor');
+  if (await present(t, '.crop-buttons')) await textButton(t, '.crop-buttons', 'Cancel');
+  t.measure({ name: 'crop-rating-keys' });
+}

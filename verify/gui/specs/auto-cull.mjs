@@ -12,6 +12,32 @@ export const NEXT = [1, 2].map(n => `cull-next-0${n}`);
 const CTRL = '', ENTER = '', ESC = '', HOME = '', DOWN = '';
 const RUN_MS = 180000;
 
+// 77963e38, 526edd36: the decision buttons of Culling Preview (Single's bottom bar and each Compare pane) use
+// the cull colors when pressed: Keep green (--cull-keep), Reject red (--cull-reject), Make best yellow
+// (--cull-best). Read only: computed colors against the CSS variables the cull badges use
+const decisionButtons = scope => {
+  const hex = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const rgb = h => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h); return m ? `rgb(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)})` : h; };
+  const want = { keep: rgb(hex('--cull-keep')), reject: rgb(hex('--cull-reject')), best: rgb(hex('--cull-best')) };
+  return { want, buttons: [...document.querySelectorAll(`${scope} .cull-decide .cull-btn`)].map(b => {
+    const kind = ['keep', 'reject', 'best'].find(k => b.classList.contains(k));
+    return { kind, pressed: b.getAttribute('aria-pressed') === 'true', bg: getComputedStyle(b).backgroundColor, color: getComputedStyle(b).color };
+  }) };
+};
+async function assertDecisionColors(t, scope, pressed, label) {
+  const { want, buttons } = await until(async () => {
+    const r = await t.driver.observe(decisionButtons, scope);
+    return r.buttons.some(b => b.kind === pressed && b.pressed) && r;
+  }, `${label}: the ${pressed} button shows pressed`);
+  for (const b of buttons.filter(x => x.pressed))
+    assert.equal(b.bg, want[b.kind], `${label}: the pressed ${b.kind} button is the cull color ${want[b.kind]} (read ${b.bg})`);
+  assert(buttons.filter(x => x.pressed).some(b => b.kind === pressed), `${label}: ${pressed} is pressed`);
+  for (const b of buttons.filter(x => !x.pressed))
+    assert.notEqual(b.bg, want[b.kind], `${label}: the unpressed ${b.kind} button is not filled with its cull color`);
+  assert(want.keep !== want.reject && want.best !== want.keep, `${label}: the three cull colors differ (${JSON.stringify(want)})`);
+  return { want, buttons };
+}
+
 const section = id => `.culling-card [data-cull-section="${id}"]`;
 const go = () => '.culling-card .cull-go';   // the card's one Run, for blur and duplicates together
 const resetButton = '.culling-card .panel-title .find-clear';
@@ -328,14 +354,19 @@ export async function autoCull(t) {
   assert.deepEqual(bar.buttons, ['Keep', 'Reject', 'Make best'], 'the bottom bar has Keep, Reject and Make best');
   assert(bar.inside && bar.oneRow, `the decision buttons fit in the bottom bar (${JSON.stringify(bar)})`);
   await t.evidence('auto-cull-f2-single-bar');
+  // the kept photo's Keep button is the cull green in Single view
+  await assertDecisionColors(t, '.culling-bottom-bar', 'keep', 'Single bar');
   // the bar's Reject rejects; the reject gets its Compare back, and Single shows the bar again for Keep
   await click(t, '.culling-bottom-bar .cull-decide button:nth-child(2)');
   await until(async () => (await verdict()) === 'reject', 'the bottom bar Reject rejects the photo (cull decision)');
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the reject opens in Compare again');
+  await assertDecisionColors(t, '.lbc-pane-decisions', 'reject', 'Compare (blur reject)');
+  await t.evidence('auto-cull-f2-compare-reject-colors');
   await click(t, '.lbc-switch button:first-child');
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-bottom-bar .cull-decide')), 'Single view shows the bottom bar');
   await click(t, '.culling-bottom-bar .cull-decide button:nth-child(1)');
   await until(async () => (await verdict()) === 'keep', 'the bottom bar Keep keeps it again');
+  await assertDecisionColors(t, '.culling-bottom-bar', 'keep', 'Single bar after Keep');
   // f3. Why opens the column, the fold button closes it
   await click(t, '.culling-backdrop .cull-why');
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-backdrop .cull-side .cull-factors') && !document.querySelector('.culling-backdrop .cull-strip')),
@@ -430,12 +461,17 @@ export async function autoCull(t) {
     'each displayed photo has its own decisions');
   await click(t, `${actions} button:first-child`);
   await until(async () => (await tile(t, rejectName)).badge === 'keep', 'the right photo’s Keep changes its proposal');
+  await assertDecisionColors(t, '.lbc-pane-decisions', 'keep', 'Compare (set) after Keep');
+  await t.evidence('auto-cull-h-keep-colors');
   assert.equal((await t.driver.observe(pane, 0)).name, bestBefore, 'keeping the right photo leaves the Best frame in place');
   await click(t, `${actions} button:nth-child(2)`);
   await until(async () => (await tile(t, rejectName)).badge === 'reject', 'the right photo’s Reject changes its proposal');
+  await assertDecisionColors(t, '.lbc-pane-decisions', 'reject', 'Compare (set) after Reject');
+  await t.evidence('auto-cull-h-reject-colors');
   await t.driver.keys('b');
   await until(async () => (await t.driver.observe(pane, 0))?.name?.startsWith(rejectName + '.'), 'B makes the right-hand photo the best (left pane changes)');
   assert.notEqual((await t.driver.observe(pane, 0)).name, bestBefore, 'the left pane no longer shows the old best');
+  await assertDecisionColors(t, '.lbc-pane-decisions', 'best', 'Compare (set) after Make best');
   await t.evidence('auto-cull-h-made-best');
   const nextButton = await t.driver.observe(() => {
     const button = document.querySelector('.lbc-actions .culling-next-set');

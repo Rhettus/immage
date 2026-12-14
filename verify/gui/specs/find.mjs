@@ -414,7 +414,7 @@ export async function findPanelMemory(t) {
 
 // Save filter… and its name line, "changed" and Update, Alt+1 on a cleared
 // filter, and shared setup for both management paths.
-async function setupSavedFilters(t, second = false) {
+export async function setupSavedFilters(t, second = false) {
   await until(() => present(t, cells), 'a photo in the library', 120000);
   await openFind(t);
   await settle(t);

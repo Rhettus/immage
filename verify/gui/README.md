@@ -112,6 +112,33 @@ Heal, Presets and Print tools, the Export dialog, every Preferences tab and the
 Library. For each it records English interface text still on screen and labels
 cut off by their box, for review.
 
+Run `--case startup,japanese-screens` or `--case startup,portuguese-screens` for
+the same walk in Japanese (`ja`) or Portuguese (`pt`). Both share
+`specs/language-screens.mjs` with the Italian case; the runner writes the
+language into the isolated profile's settings, so run one language per launch.
+
+## Export format, caption fit, preset menus and AI models
+
+Four cases cover 0.51.0 interface changes. None needs a native chooser, and
+none has been run live yet (`liveValidated: false`).
+
+- `export-dng`: in the Export dialog, Format and size lists DNG, and choosing
+  it hides Quality, Bit depth and Color space and puts `.dng` on the file name
+  example. The other formats show their own options and JPEG gets its own back.
+  Nothing is exported, because a destination needs a native folder chooser.
+- `export-caption-fit`: adds a caption in Frame & Captions and checks that
+  every control stays inside the caption card with More open and with a long
+  caption typed. It removes the caption afterwards.
+- `preset-tile-menu`: opens a Presets tile's ... menu in the first and last
+  tile columns (and a look tile if there is one) and checks the menu lies inside
+  the panel and window. It creates "GUI Menu n" presets when the panel has fewer
+  than four user presets, and deletes them at the end.
+- `ai-models-page`: checks the Faces, Select Subject and Eye state cards in
+  Preferences > General > AI models, opens the Faces card's Download (or Remove)
+  dialog by keyboard, checks that Tab stays inside and that Escape returns focus,
+  then follows Auto Cull's Set up link to the page. It never confirms a
+  download; the Auto Cull part is blocked if the models are installed.
+
 ## Video playback case
 
 Run `--case library-video` with approval and `ffmpeg` available. The runner
@@ -258,6 +285,21 @@ left out of autocomplete; the runner copies `kwsel-a` and `kwsel-b`),
 `heal-range-hover` (Shift+O in Heal) and `advanced-module-order` (a name on
 every row). `morfphoto-mirror` also checks Rescan and NAS activity counts; it
 runs alone.
+
+`grid-transform`, `batch-metadata`, `collections-menu` and `crop-rating-keys`
+(in `specs/release-0510.mjs`, also in suite `release-0510`; written, not yet
+run) cover 0.51.0 Library work. `grid-transform` rotates and flips two selected
+grid photos from the right-click Transform submenu, checks that each thumbnail's
+drawn picture changes after every step and returns to the original on the
+reverse steps, and that the unselected copy never changes (runner copies
+`tf-1` to `tf-3`). `batch-metadata` applies a Caption and a Lens name to two
+selected photos, reads them back one photo at a time, and edits and clears one
+photo's Lens (copies `bm-1` to `bm-3`). `collections-menu` drives the saved
+filter right-click menu: Rename, Update from current Find, Move up and down,
+Delete with its confirmation, and the hover-only delete cross.
+`crop-rating-keys` enters Crop, returns to the grid and presses 1 to 5 and 0 on
+a selected photo (copies `cr-1` and `cr-2`). They right-click, so they keep to
+the usual caveat that later drags in the same launch may lose their press.
 
 `--case photo-marks` checks single-tile and selection marking, Find result
 counts and reset, compact thumbnails, keyboard focus, pointer isolation, and whether
@@ -658,6 +700,9 @@ parameters. One Undo must return `roll-1` to its own conversion and the others t
 unconverted. The box coordinates fit one roll's border position; adjust them in
 `specs/negative-roll.mjs` for another.
 
+0.51.0 addition (fe459df4, not yet run): once the roll is calibrated, the Negative
+tool button stays active and its panel stays open (the bug switched away).
+
 ## Moving photos by drag
 
 `--case move-photos,move-copy` works with any fixture. Before launch the runner
@@ -771,6 +816,13 @@ separate decision controls. B makes the opened photo best, Ctrl+Enter marks the
 set reviewed and opens the next one, and the drawer opens the same preview. Single view also offers
 the Reviewed button with a forward arrow. A final Reset clears again. Detection waits up to 180 s per run.
 Passed live with culling-panel in run 2026-12-09T04-27-57.484Z_e4e80db9_156cd49f.
+
+0.51.0 addition (77963e38, 526edd36, not yet run): in Culling Preview the
+decision buttons use the cull colors when pressed (computed background compared
+with `--cull-keep` green, `--cull-reject` red, `--cull-best` yellow). The case
+checks the Single bottom bar after the bar's Keep, the Compare panes of a blur
+reject, and the Compare panes of a set after Keep, Reject and B (Make best);
+unpressed buttons must not carry a cull fill.
 
 `auto-cull-apply` adds two unstarred and two starred RAW+JPEG pairs from one
 corpus RAW. The first starred pair also gets a valid corpus DNG named
@@ -1008,3 +1060,23 @@ another case in the same launch is an ordering effect, so rerun it alone:
   and `control-lens-hp_threshold`.
 - Each launch writes about 8 MB per case; clear `fixtures/` and `profile/cache`
   of finished runs when disk is short.
+
+## 0.51.0 additions to existing cases
+
+None of these assertions has run live yet.
+
+- `advanced-named-instance` (49d7d444, new case in `specs/advanced-instances.mjs`,
+  suite `release-0510`): in Advanced mode, delete B&W's Color calibration and
+  Detail's Diffuse or sharpen cards, add each back with Add module and delete it
+  again (Delete must be enabled and the card must go both times), then Undo. The
+  same for a gradient mask's Exposure card with Remove from mask. Whether Delete
+  is enabled on these first named instances is read from the commit message.
+- `lens-pick` (120b8b69, `specs/lens.mjs`): the Correction method control
+  (`lens_method`) is shown, and the Auto label is either `Auto` or `Auto: name`,
+  with an optional "(no profile for this camera)" suffix. The raw fixture's camera
+  has a profile, so the no-profile message itself is not forced.
+- `engine-restart` (fe87f665, `specs/engine-restart.mjs`): after the existing
+  checks, a gradient mask with a raised Exposure is made, saved, and the engine is
+  killed again through the runner's `killEngine`; the photo must reopen with the
+  mask listed, its Exposure kept, the canvas rendered with the masked edit, and no
+  error status.
