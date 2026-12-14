@@ -2840,7 +2840,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .export-presets .icon-picker .auto:hover { background: var(--hover); color: var(--text); }
 .export-presets .icon-picker .auto.on { color: var(--text); }
 .export-presets li.empty { padding: 4px 10px; color: var(--text-3); font-size: var(--fs-small); }
-.export-sections { flex: none; width: 460px; padding: 8px 14px 12px; border-right: 1px solid var(--inset, #262626); }
+/* the scrollbar is always there: when a caption makes the column tall
+   enough for it to appear, WebKitGTK keeps the sections at their full width
+   and they scroll sideways by its width (scrollbar-gutter does not help) */
+.export-sections { flex: none; width: 460px; padding: 8px 14px 12px; border-right: 1px solid var(--inset, #262626);
+                   overflow-y: scroll; }
 .export-section { border-bottom: 1px solid var(--inset, #262626); }
 .export-section-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 10px 2px; border: none;
                        background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
