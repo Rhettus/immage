@@ -108,10 +108,22 @@ test("Advanced named instances can be deleted, re-added, and deleted again (#112
       assert.equal(revived.priority, inst.priority, `${c.label}: revived at same priority`);
 
       // 4. Second delete (must not be ignored by stale instancesDeleted)
+      const beforeDelete = s.instanceLayout();
       s.instanceAction({ action: "delete", op: c.op, priority: revived.priority });
       await settle();
       assert.equal(findNamed(c.op, c.name), undefined, `${c.label}: hidden after second delete`);
       assert.ok(c.offCheck(), `${c.label}: Simple state reads off after second delete`);
+
+      // 4b. Undo the second delete as App's restore() does: the Simple
+      // values go to the engine first and revive the instance, then the
+      // restore follows; it must not be refused
+      s.setMany(c.add);
+      s.restoreInstances(beforeDelete);
+      await settle();
+      assert.ok(findNamed(c.op, c.name), `${c.label}: back after undoing the second delete`);
+      s.instanceAction({ action: "delete", op: c.op, priority: revived.priority });
+      await settle();
+      assert.equal(findNamed(c.op, c.name), undefined, `${c.label}: hidden after deleting it again`);
 
       // 5. Third activation + undo via restoreInstances
       s.setMany(c.add);

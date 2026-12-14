@@ -41,6 +41,10 @@ Bug fixes
 - The **⋯** menu of a preset or look near the edge of the Presets panel now
   opens toward the panel instead of being cut off. Thanks to @cjoliprsf
   (#132).
+- In Advanced mode, undoing the second delete of B&W's or Detail's card no
+  longer shows an error.
+- The Export settings column no longer scrolls sideways after you add a
+  caption.
 
 ## 0.51.0
 

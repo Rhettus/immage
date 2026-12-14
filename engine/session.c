@@ -2158,9 +2158,18 @@ gboolean session_instance(const char *action, const char *op, const int priority
   dt_iop_module_t *mod = session_module_at(op, priority, err);
   if(!mod) return FALSE;
   GList *gone = g_list_find(_s.deleted, mod);
-  if((gone != NULL) != restore)
+  // a restore finds the instance live when undo's Simple values reached it
+  // first: a `set` of a named instance revives it (masks_named_instance()),
+  // so the restore has nothing left to do
+  if(restore && !gone)
   {
-    *err = g_strdup_printf("instance %d of '%s' is %s", priority, op, gone ? "deleted" : "not deleted");
+    engine_add_int(b, "priority", mod->multi_priority);
+    session_instances(b);
+    return TRUE;
+  }
+  if(gone && !restore)
+  {
+    *err = g_strdup_printf("instance %d of '%s' is deleted", priority, op);
     return FALSE;
   }
   const char *owner = masks_instance_owner(mod);
