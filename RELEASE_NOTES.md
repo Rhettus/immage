@@ -20,6 +20,10 @@ Improvements
   Culling Preview, including in Compare. Auto Cull keeps photos that already
   have stars and gives AI Denoise DNGs the same decision as their original RAW.
   Stars on any file in a stack keep the whole stack.
+- **Collections:** Right-click a saved filter to rename it, update it from
+  the current Find, move it up or down, or delete it. The delete **×** appears
+  when you hover a filter, and the list grows with the card instead of
+  scrolling inside it. Thanks to @J-GMann (#136).
 - **Side panels:** Every card in the side panels has the same title row. Click
   anywhere on it to fold the card, find the card's buttons beside the chevron,
   and watch the Metadata, History, Folders, Keywording and Collections cards

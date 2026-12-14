@@ -6247,6 +6247,7 @@
   "library.find.saved.manage": "Manage saved filters…",
   "library.find.saved.changed": "changed",
   "library.find.saved.update": "Update",
+  "library.find.saved.updateFromFind": "Update from current Find",
   "library.find.saved.saveAsNew": "Save as new…",
   "library.find.saved.detach": "Stop using this saved filter",
   "library.find.saved.saveTitle": "Save filter",

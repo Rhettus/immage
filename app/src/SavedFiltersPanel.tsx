@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { X } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { commands, type Album } from "./commands";
 import { immichAlbumFind, sameFind, type FindState, type SavedFilter } from "./findModel";
-import { deleteSaved, loadSaved, moveSaved, renameSaved, useSaved } from "./savedFilters";
+import { deleteSaved, loadSaved, moveSaved, renameSaved, updateSaved, useSaved } from "./savedFilters";
 import { t } from "./i18n";
 import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
 import { GroupHeading } from "./GroupHeading";
+import { RemoveButton } from "./RemoveButton";
+import { useMenuClose } from "./FileMenu";
+import { menuKeys } from "./cardMenu";
 
 // The webview does not expose the system double-click interval.
 const CLICK_DELAY = 500;
@@ -38,12 +40,12 @@ export function SavedFiltersPanel({ current, open, onToggle, onApply, immichServ
   }}>
     <PanelHead title={t("library.find.saved.collectionsTitle")} open={open} onToggle={onToggle} controls={listId} />
     <Collapse open={open}>
-    {!immichServer && <SavedFilterRows id={listId} current={current} onApply={onApply}
+    {!immichServer && <SavedFilterRows id={listId} current={current} find={find} onApply={onApply}
                                                 focusTitle={() => card.current?.querySelector<HTMLButtonElement>(".panel-title-label")?.focus()} />}
     {immichServer && <div id={listId} ref={groupsBox} className="collections-groups">
       <GroupHeading label={t("library.cache.provider.local")} open={localOpen} controls={localId}
                     onToggle={() => setLocalOpen(!localOpen)} />
-      {localOpen && <SavedFilterRows id={localId} current={current} onApply={onApply}
+      {localOpen && <SavedFilterRows id={localId} current={current} find={find} onApply={onApply}
                                     focusTitle={() => groupsBox.current?.querySelector<HTMLButtonElement>(".group-heading > button")?.focus()} />}
       <GroupHeading label={t("prefs.tab.immich")} open={immichOpen} controls={immichId}
                     onToggle={() => setImmichOpen(!immichOpen)} />
@@ -90,13 +92,15 @@ function ImmichAlbumRows({ id, prefsOpen, find, onAlbum }: {
   </div>;
 }
 
-function SavedFilterRows({ id, current, onApply, focusTitle }: {
-  id: string; current: string | null; onApply: (filter: SavedFilter) => void; focusTitle: () => void;
+function SavedFilterRows({ id, current, find, onApply, focusTitle }: {
+  id: string; current: string | null; find: FindState; onApply: (filter: SavedFilter) => void; focusTitle: () => void;
 }) {
   const saved = useSaved();
   const [edit, setEdit] = useState<SavedFilter | null>(null);
   const [confirm, setConfirm] = useState<SavedFilter | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const list = useRef<HTMLUListElement>(null);
   const press = useRef<Press | null>(null);
   const pending = useRef<number | undefined>(undefined);
@@ -154,6 +158,17 @@ function SavedFilterRows({ id, current, onApply, focusTitle }: {
     if (from !== index) moveSaved(active.id, index);
   };
 
+  // right-click, or the menu key and Shift+F10 on a focused row, which come
+  // without a pointer position
+  const openMenu = (e: MouseEvent<HTMLElement>, filterId: string) => {
+    e.preventDefault();
+    cancelClick();
+    resetDrag();
+    const box = e.currentTarget.getBoundingClientRect();
+    const keyed = e.clientX === 0 && e.clientY === 0;
+    setMenu({ x: keyed ? box.left + 12 : e.clientX, y: keyed ? box.bottom : e.clientY, id: filterId });
+  };
+
   const askDelete = (filter: SavedFilter) => {
     cancelClick();
     resetDrag();
@@ -187,6 +202,7 @@ function SavedFilterRows({ id, current, onApply, focusTitle }: {
                       else if (e.detail === 1) pending.current = window.setTimeout(() => applyFilter(f.id), CLICK_DELAY);
                     }}
                     onDoubleClick={() => { cancelClick(); setEdit(f); }}
+                    onContextMenu={(e) => openMenu(e, f.id)}
                     onKeyDown={(e) => {
                       if (e.code === "F2" || e.code === "Delete") {
                         e.preventDefault();
@@ -199,10 +215,12 @@ function SavedFilterRows({ id, current, onApply, focusTitle }: {
               <span className="saved-filter-check" aria-hidden="true">{current === f.id ? "✓" : ""}</span>
               <span className="saved-filter-label">{f.name}</span>
             </button>}
-        <button type="button" className="saved-filter-delete"
-                title={t("library.find.saved.deleteNamed", { name: f.name })}
-                aria-label={t("library.find.saved.deleteNamed", { name: f.name })}
-                onClick={() => askDelete(f)}><X size={14} aria-hidden="true" /></button>
+        {editing?.id !== f.id && <RemoveButton className="saved-filter-delete" label={t("library.find.saved.deleteNamed", { name: f.name })} onClick={() => askDelete(f)} />}
+        {menu?.id === f.id && <SavedFilterMenu x={menu.x} y={menu.y} first={i === 0} last={i === saved.length - 1}
+          canUpdate={!sameFind(f.state, find)} onClose={closeMenu} onEscape={() => focusRow(f.id)}
+          onRename={() => setEdit(f)} onUpdate={() => updateSaved(f.id, find)}
+          onMove={(to) => { moveSaved(f.id, to === "up" ? i - 1 : i + 1); requestAnimationFrame(() => focusRow(f.id)); }}
+          onDelete={() => askDelete(f)} />}
         {confirm?.id === f.id && <DeleteFilterDialog name={f.name} onClose={() => {
           setConfirm(null);
           requestAnimationFrame(() => focusRow(f.id));
@@ -215,6 +233,42 @@ function SavedFilterRows({ id, current, onApply, focusTitle }: {
       </li>)}
     </ul>
   </div>;
+}
+
+// a saved filter's right-click menu: rename it, save the current Find into
+// it, move it, delete it. keyboard: the arrows move, Escape closes, focus
+// goes back to the row
+function SavedFilterMenu({ x, y, first, last, canUpdate, onClose, onEscape, onRename, onUpdate, onMove, onDelete }: {
+  x: number; y: number; first: boolean; last: boolean; canUpdate: boolean; onClose: () => void; onEscape: () => void;
+  onRename: () => void; onUpdate: () => void; onMove: (to: "up" | "down") => void; onDelete: () => void;
+}) {
+  const ref = useMenuClose(onClose);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    el.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;
+    el.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
+    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, [ref, x, y]);
+  const run = (fn: () => void) => () => { onClose(); fn(); };
+  return (
+    <div ref={ref} className="context-menu saved-filter-menu" role="menu" style={{ left: x, top: y }}
+         onKeyDown={(e) => {
+           // the app's keys (arrows to the next photo) stay out of the menu
+           e.stopPropagation();
+           if (e.key === "Escape") { e.preventDefault(); onClose(); onEscape(); return; }
+           menuKeys(e);
+         }}>
+      <button type="button" role="menuitem" onClick={run(onRename)}>{t("library.find.saved.rename")}</button>
+      <button type="button" role="menuitem" disabled={!canUpdate} onClick={run(onUpdate)}>{t("library.find.saved.updateFromFind")}</button>
+      <div className="menu-sep" />
+      <button type="button" role="menuitem" disabled={first} onClick={run(() => onMove("up"))}>{t("library.find.saved.moveUp")}</button>
+      <button type="button" role="menuitem" disabled={last} onClick={run(() => onMove("down"))}>{t("library.find.saved.moveDown")}</button>
+      <div className="menu-sep" />
+      <button type="button" role="menuitem" onClick={run(onDelete)}>{t("library.find.saved.delete")}</button>
+    </div>
+  );
 }
 
 function FilterNameInput({ filter, close }: {

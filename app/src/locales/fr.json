@@ -6247,6 +6247,7 @@
   "library.find.saved.manage": "Gérer les filtres enregistrés…",
   "library.find.saved.changed": "modifié",
   "library.find.saved.update": "Mettre à jour",
+  "library.find.saved.updateFromFind": "Mettre à jour avec la recherche actuelle",
   "library.find.saved.saveAsNew": "Enregistrer comme nouveau…",
   "library.find.saved.detach": "Ne plus utiliser ce filtre enregistré",
   "library.find.saved.saveTitle": "Enregistrer le filtre",

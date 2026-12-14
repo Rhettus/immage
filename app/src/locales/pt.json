@@ -5974,6 +5974,7 @@
   "library.find.saved.manage": "Gerenciar filtros salvos…",
   "library.find.saved.changed": "alterado",
   "library.find.saved.update": "Atualizar",
+  "library.find.saved.updateFromFind": "Atualizar com a pesquisa atual",
   "library.find.saved.saveAsNew": "Salvar como novo…",
   "library.find.saved.detach": "Parar de usar este filtro salvo",
   "library.find.saved.saveTitle": "Salvar filtro",

@@ -6245,6 +6245,7 @@
   "library.find.saved.manage": "Gespeicherte Filter verwalten…",
   "library.find.saved.changed": "geändert",
   "library.find.saved.update": "Aktualisieren",
+  "library.find.saved.updateFromFind": "Mit aktueller Suche aktualisieren",
   "library.find.saved.saveAsNew": "Als neu speichern…",
   "library.find.saved.detach": "Diesen gespeicherten Filter nicht mehr verwenden",
   "library.find.saved.saveTitle": "Filter speichern",

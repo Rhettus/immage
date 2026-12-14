@@ -637,6 +637,9 @@ export async function savedFiltersSidebar(t) {
   await click(t, '.saved-list .saved-item:nth-child(2)');
   await expectRows([['Second filter', false], ['Renamed filter', true]], 'Find menu applies and checks a sidebar row after restart');
 
+  // a row's remove button shows only while the pointer is on the row
+  const hoverRow = async (r) => { const n = await reveal(t, `${r} .saved-filter-name`); await t.driver.move(n.x, n.y); };
+  await hoverRow(row(2));
   await click(t, `${row(2)} .saved-filter-delete`);
   await until(() => present(t, confirm), 'delete opens confirmation');
   assert((await t.driver.observe(s => document.querySelector(s).textContent, confirm)).includes('Renamed filter'),
@@ -645,6 +648,7 @@ export async function savedFiltersSidebar(t) {
   await textButton(t, confirm, 'Cancel');
   await until(async () => !await present(t, confirm), 'Cancel dismisses deletion');
   assert.equal((await readRows()).length, 2, 'Cancel leaves both filters');
+  await hoverRow(row(2));
   await click(t, `${row(2)} .saved-filter-delete`);
   await until(() => present(t, confirm), 'delete confirmation reopens');
   await textButton(t, confirm, 'Delete');

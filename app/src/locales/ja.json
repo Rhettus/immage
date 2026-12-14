@@ -6247,6 +6247,7 @@
   "library.find.saved.manage": "保存済みフィルターの管理…",
   "library.find.saved.changed": "変更済み",
   "library.find.saved.update": "更新",
+  "library.find.saved.updateFromFind": "現在の検索で更新",
   "library.find.saved.saveAsNew": "新規として保存…",
   "library.find.saved.detach": "この保存済みフィルターの使用を停止",
   "library.find.saved.saveTitle": "フィルターを保存",

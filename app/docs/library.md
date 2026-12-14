@@ -431,7 +431,19 @@ Filters remain active when you hide the sidebar or leave the grid.
 Select **Save filter…** to name the current search. A **This folder** filter
 works in any open folder. In the left sidebar, use **Collections** to open a
 saved filter or Immich album. Select a filter to apply it; double-click its
-name to rename it, or drag it to reorder. Select **×** and confirm to delete.
+name to rename it, or drag it to reorder. Hover a filter and select **×**, then
+confirm, to delete it.
+
+Right-click a saved filter for more choices:
+
+- **Rename**: edit the name in place.
+- **Update from current Find**: replace the filter's search with the one Find
+  shows now. It is unavailable when they already match.
+- **Move up** and **Move down**: change the order without dragging.
+- **Delete**: asks before removing the filter.
+
+On Windows and Linux, the menu key or Shift+F10 also opens this menu for the
+focused filter.
 You can also load filters from Find's **Load** menu or use Alt+1 to Alt+9
 (Option+1 to Option+9 on Mac). If you change a loaded filter, choose **Update**
 to replace it or **Save as new…** to keep both. Saved filters are included in
