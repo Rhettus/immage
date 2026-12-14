@@ -26,10 +26,12 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Spinner / working / progress | Atom | App.tsx, AnalysisStatus.tsx, PanoDialog.tsx | 232-248, 389, 1059, 2313 | Seen |
 | Chevron + Collapse | Atom/Molecule | Collapse.tsx | 331-351, 1566-1575 | Seen |
 | Group label / caption | Atom | App.tsx, PrefsUI.tsx | 110, 1874, 2481 | Seen |
-| Panel head / panel card | Molecule | App.tsx, PanelView.tsx | 89-103, 290-293 | Seen |
+| Panel head / panel card | Molecule | PanelCard.tsx (PanelHead, PanelAction, PanelCard), PanelView.tsx, App.tsx | `.panel-title`, `.panel-title-label`, `.panel-action`, `.chevron` | Seen (every card's title row: label button, 26px icon buttons, chevron last) |
+| Group heading | Molecule | GroupHeading.tsx | `.group-heading`, `.count` | Source (production; start-side chevron, › shut and ⌄ open, optional count) |
+| Row remove button | Atom | RemoveButton.tsx | `.remove-button` | Source (production; X hidden until row hover or focus; chips keep an always-shown X) |
 | Module card | Molecule | ModuleCard.tsx, AdvancedPanel.tsx, InstanceMenu.tsx, ModuleSwitch.tsx | 3134-3168 | Inferred |
 | Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx, CullLearnPrefs.tsx | 2480-2498 | Seen (Auto Cull learning reuses the existing card and row pattern; switch, status and Forget action are new) |
-| Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx | 2099-2123 | Seen |
+| Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx, SavedFiltersPanel.tsx (Collections row menu: Rename, Update from current Find, Move up, Move down, Delete) | 2099-2123, `.saved-filter-menu` | Seen |
 | Menubar (Windows/Linux) | Organism | MenuBar.tsx, menu.ts | 2077-2098 | Inferred |
 | Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
 | Histogram | Molecule | HistogramView.tsx, histogram.ts | 256-289 | Seen |
@@ -46,7 +48,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Culling drawer | Organism | CullingPanel.tsx, CullOptions.tsx | Culling | Run Auto Cull, Quick cull as the default above the shoot types, and model setup for unavailable options |
 | Filmstrip / grid / floating drawer | Organism | Filmstrip.tsx, GridCulling.tsx | 590, 1398-1470 | Seen (filmstrip and grid culling) |
 | Dialog (modal) | Organism | RenameDialog, ResetPhotosDialog, MoveDialog, FolderMoveDialog, CaptureTimeDialog, BackupDialog, AgxPresetDialog, HdrDialog, PanoDialog, DenoiseDialog, ModuleOrderDialog, SupportBundleDialog, CopySettings, PerformanceTuner, App.tsx:9058-9110 | 1009-1065 | Seen |
-| Editing Presets panel and apply review | Organism | EditingPresets.tsx, Collapse.tsx (shared panel chevron), App.tsx, Presets.tsx | `.editing-presets`, `.panel-title`, `.chevron` | Source (production) |
+| Editing Presets panel and apply review | Organism | EditingPresets.tsx, PanelCard.tsx, GroupHeading.tsx, App.tsx, Presets.tsx | `.editing-presets-body`, `.editing-preset-row`, `.editing-presets-selection`, `.panel-action`, `.group-heading` | Source (production) |
 | Export dialog | Organism | ExportDialog.tsx, ExportFrame.tsx, ExportFilenamePattern.tsx | 2563-2692 | Seen |
 | Preferences sheet | Organism | Preferences.tsx, PrefsUI.tsx, ThemePrefs, PluginPrefs, CachePrefs, SearchPrefs, ImmichPrefs, MorfPhotoPrefs, ModulePrefs, MapSearchPrefs | 2062-2079, 2462-2518 | Seen (all eight tabs, including the Modules default description) |
 | Masks / Heal / Crop / Zone / Film / Negative / Print panels | Organism | MasksPanel, MaskOverlay, HealPanel, SpotOverlay, CropTool, ZoneSystem, FilmPanel, NegativePanel, PrintPanel, GuidedSteps | various | Seen (Crop includes Simple Transform controls; Film Simulation controls inferred beyond loading) |

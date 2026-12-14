@@ -18,6 +18,26 @@ IC={'sliders':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="current
 'ban':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></svg>',
 'power':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v8M7 6a7 7 0 1 0 10 0"/></svg>'}
 CH='<svg class="chevron open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg>'
+
+CH_SHUT=CH.replace("chevron open","chevron")
+def panel_head(title, id, opened=True, actions='', group='', cls=''):
+    """PanelHead (PanelCard.tsx): a .panel-title row, its label button, the icon buttons, the chevron last."""
+    g = f' data-group="{group}"' if group else ''
+    return (f'<div class="panel-title foldable{" open" if opened else ""}{" "+cls if cls else ""}">'
+            f'<button type="button" class="panel-title-label" data-collapse="{id}"{g} aria-controls="{id}" aria-expanded="{str(opened).lower()}">{title}</button>'
+            f'{actions}{CH if opened else CH_SHUT}</div>')
+def panel_action(label, icon, attrs='', disabled=False):
+    """PanelAction: a 26px icon button on a title row."""
+    return f'<button type="button" class="panel-action" aria-label="{label}" title="{label}" {attrs}{" disabled" if disabled else ""}>{icon}</button>'
+def group_heading(label, id, opened=True, count=None, cls=''):
+    """GroupHeading (GroupHeading.tsx): a folding group inside a card, chevron on the start side."""
+    n = f'<span class="count">{count}</span>' if count is not None else ''
+    return (f'<h3 class="group-heading{" "+cls if cls else ""}"><button type="button" data-collapse="{id}" aria-controls="{id}" aria-expanded="{str(opened).lower()}">'
+            f'{CH if opened else CH_SHUT}<span class="group-heading-label">{label}</span>{n}</button></h3>')
+REMOVE_X='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="14" height="14"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+def remove_button(label, cls=''):
+    """RemoveButton: a row's X, hidden until the row is hovered or focused."""
+    return f'<button type="button" class="remove-button{" "+cls if cls else ""}" title="{label}" aria-label="{label}">{REMOVE_X}</button>'
 def sl(lbl,mn,mx,v,neu,f='int',step=1,cls='',compact=False,glyph=''):
     return f'<div class="slider{" compact" if compact else ""}"><label title="{lbl}"><span>{lbl}</span>{glyph}</label><input type="range" class="{cls}" min="{mn}" max="{mx}" step="{step}" value="{v}" data-neutral="{neu}" data-format="{f}" aria-label="{lbl}"><button type="button" class="value"></button></div>'
 
@@ -96,10 +116,9 @@ def folder_items(nodes, depth=0, parents=()):
     return ''.join(rows)
 
 def folders(id):
-    return (f'<section class="panel folders-panel" data-folder-tree><div class="panel-title">'
-            '<span>Folders</span><button type="button" class="folder-refresh" aria-label="Refresh" data-folder-refresh>'
-            + FOLDER_REFRESH + f'</button><button type="button" class="folder-fold" aria-label="Folders" data-collapse="{id}" aria-controls="{id}" aria-expanded="true">'
-            + CH + f'</button></div><div class="collapse open" id="{id}"><div><div class="folders-body">'
+    return (f'<section class="panel folders-panel" data-folder-tree>'
+            + panel_head('Folders', id, True, panel_action('Refresh', FOLDER_REFRESH, 'data-folder-refresh'))
+            + f'<div class="collapse open" id="{id}"><div><div class="folders-body">'
             '<label class="sub-toggle">Include subfolders <input type="checkbox" class="switch"></label>'
             '<ul class="folders" role="tree" aria-label="Folders">' + folder_items(FOLDER_SAMPLE) + '</ul>'
             '<button type="button" class="folder-add" data-folder-add>+ Add folder…</button>'
@@ -144,7 +163,6 @@ HISTORY_STEPS = (
 def history(id):
     reset = outline('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>')
     compress = outline('<path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3-3-3 3M15 5l-3 3-3-3"/>')
-    fold = outline('<path d="m6 15 6-6 6 6"/>', 2.2, 'chevron open')
     current_step = len(HISTORY_STEPS) - 1
     rows = ''.join(
         f'<li><button type="button" data-history-step="{step}"'
@@ -157,13 +175,9 @@ def history(id):
     )
     return (
         '<section class="panel history" data-history>'
-        '<div class="history-header">'
-        f'<button type="button" class="panel-title" data-collapse="{id}" aria-controls="{id}" aria-expanded="true">'
-        f'<span>History</span>{fold}</button>'
-        '<div class="history-actions">'
-        f'<button type="button" class="compress" data-history-action="reset" aria-label="Start over" title="Start over">{reset}</button>'
-        f'<button type="button" class="compress" data-history-action="compress" aria-label="Compress history" title="Compress history">{compress}</button>'
-        '</div></div>'
+        + panel_head('History', id, True,
+            panel_action('Start over', reset, 'data-history-action="reset"')
+            + panel_action('Compress history', compress, 'data-history-action="compress"')) +
         f'<div id="{id}" class="collapse open"><div><ol class="history-list" aria-label="History">{rows}</ol></div></div>'
         '</section>'
     )
@@ -924,34 +938,59 @@ def presence_panel():
         return (f'<div class="subcard"><div class="subcard-head">{title}</div>'
                 + sl(label,-100,100,0,0,'signed')+'</div>')
     return (
-        '<div class="panel adjust presence-example"><button type="button" class="panel-title" data-collapse="presence-basic" '
-        'aria-controls="presence-basic" aria-expanded="true">Basic'+CH+'</button>'
+        '<div class="panel adjust presence-example">' + panel_head('Basic','presence-basic') +
         '<div id="presence-basic" class="collapse open"><div><div class="panel-body"><section>'
-        '<h3 class="fold"><button type="button" data-collapse="presence-section" aria-controls="presence-section" '
-        'aria-expanded="true">'+CH+'Presence</button></h3>'
+        + group_heading('Presence','presence-section') +
         '<div id="presence-section" class="collapse open"><div><div class="section-body">'
         + subcard('Texture','Medium details') + subcard('Clarity','Medium details')
         + '</div></div></div></section></div></div></div></div>'
     )
 
-C.append(comp('c-panel','Molecule','Panel head, panel card, fold, collapse','The expand/collapse structure of every side panel.',[('Behavior','Click a title to toggle; ⌥-click opens one alone; body eases 0.22s.'),('A11y','Titles are buttons with aria-expanded here; the app uses clickable divs in places.'),('Source','Collapse.tsx; styles.css:89-103, 290-351, 1566')],
- [ex('Basic · Presence · Texture and Clarity',presence_panel(),'stack')],
+def collections_panel():
+    def row(name, checked=False, hover=False):
+        return ('<li' + (' class="hover"' if hover else '') + '><button type="button" class="saved-filter-name" aria-pressed="' + str(checked).lower() + '">'
+                '<span class="saved-filter-check" aria-hidden="true">' + ('✓' if checked else '') + '</span><span class="saved-filter-label">' + name + '</span></button>'
+                + remove_button('Delete ' + name, 'saved-filter-delete') + '</li>')
+    menu = ('<div class="context-menu saved-filter-menu" role="menu" style="inset-block-start:70px;inset-inline-start:60px">'
+            '<button type="button" role="menuitem">Rename</button><button type="button" role="menuitem">Update from current Find</button>'
+            '<div class="menu-sep"></div><button type="button" role="menuitem" disabled>Move up</button><button type="button" role="menuitem">Move down</button>'
+            '<div class="menu-sep"></div><button type="button" role="menuitem">Delete</button></div>')
+    return ('<section class="panel saved-filters-panel" style="position:relative;max-width:276px;min-height:250px">'
+            + panel_head('Collections','collections-demo')
+            + '<div id="collections-demo" class="collapse open"><div><div class="saved-filter-body"><ul class="saved-filter-rows">'
+            + row('Five stars, 2025', True) + row('Unedited portraits', False, True) + '</ul></div></div></div>' + menu + '</section>')
+
+C.append(comp('c-panel','Molecule','Panel head, panel card, group heading, row remove, collapse','The expand/collapse structure of every side panel: a title row (label button, icon buttons, chevron last), groups that fold under a start-side chevron, and rows whose X shows on hover.',[('Behavior','Click a title row to toggle; ⌥-click opens one alone; body eases 0.22s. Row X buttons show on hover or focus; Collections rows also open a right-click menu.'),('A11y','The title is a button with aria-expanded; icon buttons sit beside it and do not fold the card.'),('Source','PanelCard.tsx (PanelHead, PanelAction), GroupHeading.tsx, RemoveButton.tsx, SavedFiltersPanel.tsx; styles.css "PanelHead:", "GroupHeading:", "RemoveButton:"')],
+ [ex('Basic · Presence · Texture and Clarity',presence_panel(),'stack'),
+  ex('Collections: hovered row shows its X, right-click menu open',collections_panel(),'stack')],
  'Fold Basic and Presence independently. Use button, aria-expanded and aria-controls as a keyboard recommendation.',
  'Texture in Presence is seen in capture 13. Clarity and mask Color Grading are inferred. Section.group is unused. Subcard heads are captions without fold actions.'))
 C.append(comp('c-editing-presets','Organism','Editing Presets panel','Choose an editing recipe, a built-in Immage preset, or a darktable module preset in Edit or the Library.',
- [('Layout','Uses the standard side-panel header and trailing chevron. The title, tools, search field, group labels, and preset names share a start inset. User and built-in Immage presets are alphabetized separately.'),
+ [('Layout','The title row carries New preset… (+) and Manage presets… as icon buttons, then the chevron. The search field is always shown. Groups fold under a group heading with a count; rows look like Collections rows, with an aperture or tag mark when a preset carries a Lens name or metadata. Below the list: contents, a label and value grid, Amount (dimmed until applied), a full-width Review and apply…, and the target caption.'),
   ('Behavior','The selected row shows its contents and target. Review shows the photo count, saved metadata opt-in, and separate Lens fill/replace controls before applying.'),
-  ('Source','EditingPresets.tsx, Collapse.tsx, App.tsx; styles.css')],
+  ('Source','EditingPresets.tsx, PanelCard.tsx, GroupHeading.tsx; styles.css')],
  [ex('Compact preset list and selection summary',
-  f'<section class="panel editing-presets-demo"><button class="panel-title" data-collapse="epd-body" aria-controls="epd-body" aria-expanded="true"><span>Editing Presets</span>{CH}</button>'
-  '<div id="epd-body" class="collapse open"><div>'
-  '<div class="epd-tools"><button class="tool" aria-label="New preset">＋</button><button class="btn small">Manage presets…</button></div>'
-  '<input class="field epd-search" type="search" aria-label="Search presets" placeholder="Search presets">'
-  '<div class="preset-group-title">User presets</div><button class="epd-row selected" aria-pressed="true"><span class="name">M.Zuiko 17mm recipe</span><span class="epd-source">Adjustments</span></button>'
-  '<div class="preset-group-title">Built-in Immage presets</div><button class="epd-row" aria-pressed="false"><span class="name">Vivid</span><span class="epd-source">Adjustments</span></button>'
-  f'<button class="preset-group-title" data-collapse="epd-darktable" aria-controls="epd-darktable" aria-expanded="false"><span>Built-in darktable presets</span><span class="count">142</span>{CH.replace("chevron open", "chevron")}</button>'
-  '<div id="epd-darktable" class="collapse"><div><button class="epd-row" aria-pressed="false"><span class="name">Neutral</span><span class="epd-source">Module preset</span></button></div></div>'
-  '<div class="epd-summary"><p>Exposure · Lens metadata</p><p>3 photos selected</p><button class="btn primary">Review and apply…</button></div></div></div></section>',dcls='on-panel'),
+  '<section class="panel editing-presets-demo">'
+  + panel_head('Editing Presets','epd-body',True,
+      panel_action('New preset…', outline('<path d="M12 6v12M6 12h12"/>',2))
+      + panel_action('Manage presets…', outline('<circle cx="12" cy="12" r="3"/><path d="M4 12h5M15 12h5M4 6h9M17 6h3M4 18h3M11 18h9"/>',1.8)))
+  + '<div id="epd-body" class="collapse open"><div><div class="editing-presets-body">'
+  '<input class="field editing-presets-search" type="search" aria-label="Search presets" placeholder="Search presets">'
+  '<div class="editing-presets-group">' + group_heading('User presets','epd-user',True,2) +
+  '<div class="collapse open" id="epd-user"><div>'
+  '<button class="editing-preset-row" aria-pressed="true"><span class="name">M.Zuiko 17mm recipe</span><span class="editing-preset-mark" title="Lens name">'
+  + outline('<circle cx="12" cy="12" r="9"/><path d="m12 3 3.5 6M20 9h-7M18.5 17.5 15 11.5M12 21l-3.5-6M4 15h7M5.5 6.5 9 12.5"/>',1.6) +
+  '</span></button><button class="editing-preset-row" aria-pressed="false"><span class="name">Wedding warm</span><span class="editing-preset-mark" title="Metadata">'
+  + outline('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/>',1.6) + '</span></button></div></div></div>'
+  '<div class="editing-presets-group">' + group_heading('Built-in Immage presets','epd-immage',True,1) +
+  '<div class="collapse open" id="epd-immage"><div><button class="editing-preset-row" aria-pressed="false"><span class="name">Vivid</span></button></div></div></div>'
+  '<div class="editing-presets-group">' + group_heading('Built-in darktable presets','epd-darktable',False,142) +
+  '<div class="collapse" id="epd-darktable"><div><button class="editing-preset-row" aria-pressed="false"><span class="name">Neutral</span></button></div></div></div>'
+  '<div class="editing-presets-selection"><p>Exposure · Lens metadata</p>'
+  '<dl class="meta-grid"><dt class="k">Lens</dt><dd>Olympus M.Zuiko 17mm f/1.8</dd><dt class="k">Metadata</dt><dd>Rating, labels</dd></dl>'
+  '<div class="editing-presets-amount off"><span class="label">Amount</span><span class="value">100%</span><input type="range" min="0" max="100" value="100" disabled aria-label="Amount"></div>'
+  '<button class="btn primary editing-presets-apply">Review and apply…</button>'
+  '<p class="editing-presets-target">3 photos selected</p></div></div></div></div></section>',dcls='on-panel'),
   ex('Batch review with optional Lens metadata',
   '<div class="modal-backdrop" style="position:relative;min-height:250px;padding:12px;background:var(--window)"><div class="modal epd-review" role="dialog" aria-modal="true" aria-labelledby="epd-review-title"><div class="modal-head"><h2 id="epd-review-title">Apply M.Zuiko 17mm recipe</h2></div><div class="modal-body"><p>3 photos selected</p><p class="note-plain">Exposure · Rating · Labels · Lens metadata</p><label class="row check"><input type="checkbox"> Apply saved metadata</label><label class="row check"><input type="checkbox"> Apply saved lens name</label><label class="row check"><input type="checkbox" disabled> Replace existing lens names</label><p class="note-plain">Fill missing lens names, including No Lens.</p></div><div class="modal-foot"><button class="btn">Cancel</button><button class="btn primary">Apply preset</button></div></div></div>',dcls='on-panel')],
   'Keep each preset name on one line and show its contents only after selection.','Put preset contents in a second line on every row or mix the Looks rail into this list.',seen='source (production)'))
@@ -1105,9 +1144,7 @@ def advanced():
                 module_text('fields.addModule.darktableModules'),'add',''.join(choices),'add-module-button')+'</div>'
         else:
             content += f'<div class="advanced-empty">{module_text("fields.advanced.noModules")}</div>'
-        groups.append(f'<section class="panel adjust"><button class="panel-title" type="button" data-collapse="{group_id}" '
-                      f'data-group="advanced-groups" aria-controls="{group_id}" aria-expanded="{str(opened).lower()}">'
-                      f'<span>{safe_group}</span>{CH if opened else CH.replace("chevron open","chevron")}</button>'
+        groups.append('<section class="panel adjust">' + panel_head(safe_group, group_id, opened, group='advanced-groups') +
                       f'<div class="collapse{" open" if opened else ""}" id="{group_id}"><div><div class="panel-body">{content}</div></div></div></section>')
     title = module_text('fields.advanced.search')
     search_icon = outline('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>', 2.2)
@@ -1301,8 +1338,8 @@ def masks(id):
     plus = outline('<path d="M12 6v12M6 12h12"/>',2.2)
     eye = outline('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>'
                   '<circle cx="12" cy="12" r="3"/><path class="mask-eye-slash" d="m3 3 18 18"/>', 1.7)
-    return ('<section class="panel adjust mask-panel"><div class="panel-title"><span>Masks</span>'
-        '<button type="button" class="mask-eye" data-toggle aria-label="Show overlay" aria-pressed="false">'
+    return ('<section class="panel adjust mask-panel"><div class="panel-title"><span class="panel-title-label">Masks</span>'
+        '<button type="button" class="panel-action mask-eye" data-toggle aria-label="Show overlay" aria-pressed="false">'
         + eye + '</button></div><div class="mask-panel-body">'
         f'<div class="mask-picker"><button type="button" class="create-mask" data-menu="{id}" aria-haspopup="menu" aria-expanded="false" aria-controls="{id}">'
         f'<span class="plus">{plus}</span><span>Create New Mask</span></button>'
