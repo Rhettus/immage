@@ -8,10 +8,11 @@ darktable styles laid on top of your edit with their own strength.
 elsewhere, with an Amount slider. Looks are closer to creative profiles:
 one at a time, with their own amount.
 
-Click the **Editing Presets** heading or its chevron in the left panel in Edit
-or Library to expand the preset list. **Looks** stay
-on the right rail. Use **Manage presets…** in the left panel for the familiar
-preset and look management panel. To save or import an individual Advanced
+Click the **Editing Presets** title row in the left panel in Edit or Library
+to expand the preset list. **Looks** stay on the right rail. The title row
+holds **New preset…** (＋) and **Manage presets…** (the settings icon), which
+opens the familiar preset and look management panel. Both are available in
+Edit only. To save or import an individual Advanced
 module preset, use its [Module presets](advanced-mode.md#module-presets) menu.
 
 ![Preset management panel with the Basics tiles previewing the photo, and the Film groups below](images/presets-panel.png)
@@ -22,7 +23,7 @@ module preset, use its [Module presets](advanced-mode.md#module-presets) menu.
 Save adjustment groups from the open photo, with an optional Lens name.
 
 1. Open a photo and expand **Editing Presets** in the left panel.
-2. Select **New preset…** (＋). Enter a name and group. The adjustment
+2. Select **New preset…** (＋) in the card's title row. Enter a name and group. The adjustment
    groups start clear, so select each group you want the recipe to include.
 3. To include the current Lens name, select **Include Lens metadata**. Open
    **Metadata** to choose rating, color labels, location, capture time, and
@@ -30,8 +31,10 @@ Save adjustment groups from the open photo, with an optional Lens name.
    each module you want the recipe to include. Select one preset per module.
    Select **Create**. You can save metadata alone or combine it with
    adjustment groups and module presets.
-4. Select the new one-line preset in **Editing Presets**. Its summary shows the
-   included adjustments and Lens metadata.
+4. Select the new one-line preset in **Editing Presets**. Below the list, the
+   card shows the included adjustments, then the Lens name and metadata as
+   label and value pairs. In the list, an aperture icon marks a preset with a
+   Lens name and a tag icon marks one with metadata.
 
 Crop is never included. Negative includes its conversion and both color
 profiles. Film Simulation includes its on/off state, film, paper and panel
@@ -44,8 +47,8 @@ camera. Save and import darktable presets in an Advanced module's
 
 Apply a preset to the open photo or to an explicit selection in the grid.
 
-1. Select a preset in **Editing Presets**. The panel shows the settings it
-   contains and the current target.
+1. Select a preset in **Editing Presets**. The card shows the settings it
+   contains, and the current target under **Review and apply…**.
 2. In Edit, select **Review and apply…** to apply it to the open photo. In the
    Library grid, select the photos first, then select **Review and apply…**.
 3. Check the target count and the preset contents, then select **Apply preset**.
@@ -68,15 +71,17 @@ checks this for each photo while applying the batch.
 ## Presets
 
 Immage adjustment presets still appear as preview tiles in **Manage presets…**.
-The compact **Editing Presets** list shows one preset name per row. Use its
-search field when the list has more than eight entries. User presets and
+The compact **Editing Presets** list shows one preset name per row. Type in
+the search field at the top to find presets by name, contents or metadata.
+User presets and
 built-in Immage presets have separate alphabetical groups, and each group
 heading shows how many presets it holds. Click a heading to fold or open the
 group. Built-in darktable presets start folded; a search opens every group.
 
 After you apply an adjustment preset to the open photo, **Amount** (0-200%)
 sets how strongly: 50% goes half way from where the photo was, 200% goes twice
-as far. Double-click it for 100%.
+as far. Double-click it for 100%. In **Editing Presets**, **Amount** sits above
+**Review and apply…** and stays dimmed until you apply the selected preset.
 
 **Built-in presets**
 

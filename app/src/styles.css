@@ -1651,17 +1651,35 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .preset-metadata-labels .swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .preset-module-choices summary { cursor: pointer; margin-block: 8px; }
 .preset-module-choices select { max-inline-size: 60%; }
-.editing-presets-tools, .editing-presets-selection { padding: 6px 14px; }
-.editing-presets-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding-block-start: 0; }
-.editing-presets-group > .group-heading { margin: 2px 0; padding-inline: 14px; }
+/* Editing Presets: search, the groups, then the chosen preset and Apply. rows
+   look and select as Collections' saved filters do */
+.editing-presets-body { padding: 0 8px 12px; }
+.editing-presets-search { inline-size: 100%; margin: 0 0 6px; }
+.editing-presets-group > .group-heading { margin: 4px 0 2px; padding-inline: 6px; }
+.editing-presets-body > .note-plain { margin-inline: 6px; }
+.editing-preset-row {
+  display: flex; align-items: center; gap: 6px; inline-size: 100%; min-block-size: 28px; padding: 2px 5px;
+  padding-inline-start: 26px; border: 0; border-radius: 5px; background: none; color: var(--text-2);
+  font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer;
+}
+.editing-preset-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editing-preset-row:hover { background: var(--hover); color: var(--text); }
+.editing-preset-row[aria-pressed="true"] { background: var(--inset); color: var(--text); }
+.editing-preset-row:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }
+.editing-preset-mark { flex: none; color: var(--text-3); }
+.editing-presets-selection { display: grid; gap: 8px; margin-block-start: 8px; padding: 10px 6px 0; border-block-start: 1px solid var(--border, #333); }
+.editing-presets-selection p { margin: 0; overflow-wrap: anywhere; }
+.editing-presets-selection .meta-grid { margin: 0; padding: 0; }
+.editing-presets-selection .meta-grid dd { margin: 0; }
+.editing-presets-selection .meta-grid .k { text-align: end; }
+.editing-presets-amount { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: var(--fs-small); }
+.editing-presets-amount .label { color: var(--text-2); }
+.editing-presets-amount .value { color: var(--text); font-variant-numeric: tabular-nums; }
+.editing-presets-amount input { grid-column: 1 / -1; inline-size: 100%; margin: 0; accent-color: var(--accent); }
+.editing-presets-amount.off { opacity: 0.45; }
+.editing-presets-apply { inline-size: 100%; }
+.editing-presets-target { color: var(--text-2); font-size: var(--fs-small); text-align: center; }
 .editing-presets-metadata { padding-inline-start: 20px; }
-.editing-presets-search { inline-size: calc(100% - 28px); margin: 0 14px 6px; }
-.editing-presets-list { max-block-size: 240px; overflow: auto; }
-.editing-presets-list > .note-plain { margin-inline: 14px; }
-.editing-preset-row { inline-size: calc(100% - 8px); background: transparent; border: 0; color: var(--text); padding: 5px 10px; gap: 6px; text-align: start; }
-.editing-preset-row.applied { background: var(--inset); }
-.editing-preset-source, .editing-presets-target { color: var(--text-2); font-size: var(--fs-small); }
-.editing-presets-selection p { margin-block: 0 6px; overflow-wrap: anywhere; }
 .editing-presets-dialog { margin: auto; color: var(--text); }
 .editing-presets-dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .preset-row .del { visibility: hidden; background: none; border: none; color: var(--text-2); cursor: pointer; padding: 0 4px; font-size: 14px; }

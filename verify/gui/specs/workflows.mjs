@@ -340,9 +340,9 @@ export async function film(t) {
   assert.equal(await open(),'grain','a folded step opens by its heading');
   const savedFilm = await settledPhoto(t);
   const editing = '[data-panel="editing-presets"]';
-  if (!await t.driver.observe(s => !!document.querySelector(`${s} .editing-presets-tools`), editing))
+  if (!await t.driver.observe(s => !!document.querySelector(`${s} .editing-presets-body`), editing))
     await click(t, `${editing} .panel-title-label`);
-  await click(t, `${editing} .editing-presets-tools button[title="New preset…"]`);
+  await click(t, `${editing} .panel-title .panel-action[aria-label="New preset…"]`);
   const filmCheckbox = '.new-preset .preset-parts input[type="checkbox"]';
   const filmChecked = () => t.driver.observe(selector =>
     [...document.querySelectorAll(selector)].find(input => input.parentElement.textContent.trim() === 'Film Simulation')?.checked,
@@ -358,17 +358,14 @@ export async function film(t) {
   await openTool(t, 'film');
   await textButton(t, '.positive-foot', 'Turn Off Film Simulation');
   await settledPhoto(t, p => p.hash === baseline.hash);
-  const presetRow = await t.driver.observe((scope, name) => {
-    const rows = [...document.querySelectorAll(`${scope} .editing-preset-row`)];
-    return rows.findIndex(row => row.querySelector('.name')?.textContent === name) + 1;
-  }, editing, 'Film simulation round trip');
-  assert(presetRow > 0, 'saved Film Simulation recipe is listed');
-  await click(t, `${editing} .editing-preset-row:nth-of-type(${presetRow})`);
+  const presetRow = `${editing} .editing-preset-row[data-preset="Film simulation round trip"]`;
+  assert(await t.driver.observe(s => !!document.querySelector(s), presetRow), 'saved Film Simulation recipe is listed');
+  await click(t, presetRow);
   await textButton(t, editing, 'Review and apply…');
   await textButton(t, '.editing-presets-dialog[open]', 'Apply preset');
   await settledPhoto(t, p => p.hash === savedFilm.hash);
   await t.evidence('develop-film-preset-applied');
-  const amount = `${editing} .preset-amount input[type="range"]`;
+  const amount = `${editing} .editing-presets-amount input[type="range"]`;
   await click(t, amount);
   await t.driver.keys('\uE011');  // Home sets Amount to zero.
   assert.equal(await t.driver.observe(s => document.querySelector(s)?.value, amount), '0');

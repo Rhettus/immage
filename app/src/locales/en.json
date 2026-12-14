@@ -6980,8 +6980,6 @@
   "editingPresets.create": "New preset…",
   "editingPresets.manage": "Manage presets…",
   "editingPresets.search": "Search presets",
-  "editingPresets.source.editing": "Adjustments",
-  "editingPresets.source.module": "Module presets",
   "editingPresets.empty": "No presets found",
   "editingPresets.lensIncluded": "Lens: {lens}",
   "editingPresets.targetCount_one": "{count} photo",

@@ -6980,8 +6980,6 @@
   "editingPresets.create": "Nova predefinição…",
   "editingPresets.manage": "Gerir predefinições…",
   "editingPresets.search": "Pesquisar predefinições",
-  "editingPresets.source.editing": "Ajustes",
-  "editingPresets.source.module": "Predefinições do módulo",
   "editingPresets.empty": "Nenhuma predefinição encontrada",
   "editingPresets.lensIncluded": "Lente: {lens}",
   "editingPresets.targetCount_one": "{count} foto",

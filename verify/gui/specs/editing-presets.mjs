@@ -16,7 +16,7 @@ const has = (t, selector) => t.driver.observe(sel => !!document.querySelector(se
 export async function editingPresets(t) {
   if (t.fixture.raw) throw new Blocked('editing-presets uses the isolated JPEG fixture');
   await settledPhoto(t);
-  if (!await has(t, `${left} .editing-presets-tools`)) await click(t, `${left} .panel-title-label`);
+  if (!await has(t, `${left} .editing-presets-body`)) await click(t, `${left} .panel-title-label`);
   const builtins = `${left} .editing-presets-group[data-group="darktable"]`;
   const heading = `${builtins} > .group-heading > button`;
   await until(() => has(t, `${left} .editing-presets-search`), 'installed preset catalog');
@@ -34,7 +34,7 @@ export async function editingPresets(t) {
   await until(() => has(t, `${heading}[aria-expanded="false"]`), 'clearing search restores the collapsed group');
   await t.evidence('editing-presets-catalog');
 
-  await click(t, `${left} .editing-presets-tools button[title="New preset…"]`);
+  await click(t, `${left} .panel-title .panel-action[aria-label="New preset…"]`);
   const dialog = '.modal-backdrop .modal.new-preset';
   await until(() => has(t, dialog), 'new editing preset dialog');
   await click(t, `${dialog} .field:not([list])`);

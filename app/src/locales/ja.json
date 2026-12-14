@@ -6980,8 +6980,6 @@
   "editingPresets.create": "新しいプリセット…",
   "editingPresets.manage": "プリセットを管理…",
   "editingPresets.search": "プリセットを検索",
-  "editingPresets.source.editing": "調整",
-  "editingPresets.source.module": "モジュールプリセット",
   "editingPresets.empty": "プリセットが見つかりません",
   "editingPresets.lensIncluded": "レンズ: {lens}",
   "editingPresets.targetCount_one": "{count} 枚",

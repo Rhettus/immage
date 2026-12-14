@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Aperture, Plus, Settings2, Tag } from "lucide-react";
 import { GroupHeading } from "./GroupHeading";
-import { PanelHead } from "./PanelCard";
+import { Collapse } from "./Collapse";
+import { PanelAction, PanelHead } from "./PanelCard";
 import { formatNumber, t } from "./i18n";
 
 export type EditingPresetEntry = {
@@ -115,26 +116,31 @@ export function EditingPresets({
 
   const row = (entry: EditingPresetEntry) => (
     <button key={entry.id} type="button" aria-pressed={selected?.id === entry.id}
-      className={`preset-row editing-preset-row${selected?.id === entry.id ? " applied" : ""}`}
-      title={entry.details || entry.name} onClick={() => { onPick(); setSelectedId(entry.id); }}>
+      className="editing-preset-row" data-preset={entry.name} title={entry.details || entry.name}
+      onClick={() => { onPick(); setSelectedId(entry.id); }}>
       <span className="name">{entry.name}</span>
-      <span className="editing-preset-source">{t(`editingPresets.source.${entry.source}`)}</span>
+      {entry.lensName && <Aperture className="editing-preset-mark" size={13} aria-hidden="true" />}
+      {!!entry.metadata?.length && <Tag className="editing-preset-mark" size={13} aria-hidden="true" />}
     </button>
   );
+  const applied = !!selected && amount?.name === selected.name;
+  const anyMatch = groups.user.length + groups.immage.length + groups.darktable.length > 0;
 
   return (
     <section className="panel editing-presets" data-panel="editing-presets">
-      <PanelHead title={t("editingPresets.title")} open={open} onToggle={onToggle} />
-      {open && <>
-        <div className="editing-presets-tools">
-          <button type="button" className="tool" disabled={!canCreate} title={t("editingPresets.create")}
-            aria-label={t("editingPresets.create")} onClick={onCreate}><Plus size={16} /></button>
-          {onManage && <button type="button" className="btn small" onClick={onManage}>{t("editingPresets.manage")}</button>}
-        </div>
-        {(entries.length > 8 || entries.some((entry) => entry.builtin && entry.source === "module")) && <input className="field editing-presets-search" type="search" value={query}
-          placeholder={t("editingPresets.search")} aria-label={t("editingPresets.search")}
-          onChange={(event) => setQuery(event.target.value)} />}
-        <div className="editing-presets-list">
+      <PanelHead title={t("editingPresets.title")} open={open} onToggle={onToggle}>
+        <PanelAction label={t("editingPresets.create")} disabled={!canCreate} onClick={onCreate}>
+          <Plus size={16} aria-hidden="true" />
+        </PanelAction>
+        <PanelAction label={t("editingPresets.manage")} disabled={!onManage} onClick={() => onManage?.()}>
+          <Settings2 size={16} aria-hidden="true" />
+        </PanelAction>
+      </PanelHead>
+      <Collapse open={open}>
+        <div className="editing-presets-body">
+          <input className="field editing-presets-search" type="search" value={query}
+            placeholder={t("editingPresets.search")} aria-label={t("editingPresets.search")}
+            onChange={(event) => setQuery(event.target.value)} />
           {(["user", "immage", "darktable"] as const).map((key) => groups[key].length > 0 && (
             <section key={key} className="editing-presets-group" data-group={key}>
               <GroupHeading label={t(`editingPresets.group.${key}`)} count={groups[key].length}
@@ -142,25 +148,27 @@ export function EditingPresets({
               {groupOpen(key) && groups[key].map(row)}
             </section>
           ))}
-          {groups.user.length === 0 && groups.immage.length === 0 && groups.darktable.length === 0 && <p className="note-plain">{t("editingPresets.empty")}</p>}
+          {!anyMatch && <p className="note-plain">{t("editingPresets.empty")}</p>}
+          {selected && <div className="editing-presets-selection">
+            {selected.details && <p className="note-plain">{selected.details}</p>}
+            {(selected.lensName || !!selected.metadata?.length) && <dl className="meta-grid">
+              {selected.lensName && <><dt className="k">{t("dialogs.metadata.exif.lens")}</dt><dd className="v">{selected.lensName}</dd></>}
+              {selected.metadata?.map(({ label, value }) => <Fragment key={label}><dt className="k">{label}</dt><dd className="v">{value}</dd></Fragment>)}
+            </dl>}
+            {selected.details && canCreate && <label className={`editing-presets-amount${applied ? "" : " off"}`}>
+              <span className="label">{t("dialogs.presets.amount")}</span>
+              <span className="value">{applied ? `${formatNumber(amount!.value)}%` : ""}</span>
+              <input type="range" min={0} max={200} value={applied ? amount!.value : 100} disabled={!applied}
+                onChange={(event) => onAmount(Number(event.target.value))} onDoubleClick={() => onAmount(100)} />
+            </label>}
+            <button type="button" className="btn primary editing-presets-apply" disabled={targetCount < 1}
+              onClick={beginReview}>{t("editingPresets.review")}</button>
+            <p className="editing-presets-target">{targetLabel ?? t("editingPresets.targetCount", {
+              n: targetCount, count: formatNumber(targetCount),
+            })}</p>
+          </div>}
         </div>
-        {selected && <div className="editing-presets-selection">
-          {selected.details && <p className="note-plain">{selected.details}</p>}
-          {selected.metadata?.map(({ label, value }) => <p className="note-plain" key={label}><strong>{label}</strong> {value}</p>)}
-          {selected.lensName && <p className="note-plain">{t("editingPresets.lensIncluded", { lens: selected.lensName })}</p>}
-          <p className="editing-presets-target">{targetLabel ?? t("editingPresets.targetCount", {
-            n: targetCount, count: formatNumber(targetCount),
-          })}</p>
-          <button type="button" className="btn primary" disabled={targetCount < 1}
-            onClick={beginReview}>{t("editingPresets.review")}</button>
-          {amount?.name === selected.name && <label className="preset-amount">
-            <span className="label">{t("dialogs.presets.amount")}</span>
-            <span className="value">{formatNumber(amount.value)}%</span>
-            <input type="range" min={0} max={200} value={amount.value}
-              onChange={(event) => onAmount(Number(event.target.value))} onDoubleClick={() => onAmount(100)} />
-          </label>}
-        </div>}
-      </>}
+      </Collapse>
       {review && <dialog ref={dialog} className="modal editing-presets-dialog" aria-labelledby="editing-presets-review-title"
         onKeyDown={(event) => event.stopPropagation()}
         onCancel={(event) => { event.preventDefault(); setReview(null); }}>

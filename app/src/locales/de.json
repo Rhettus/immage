@@ -6980,8 +6980,6 @@
   "editingPresets.create": "Neue Vorgabe…",
   "editingPresets.manage": "Vorgaben verwalten…",
   "editingPresets.search": "Vorgaben suchen",
-  "editingPresets.source.editing": "Anpassungen",
-  "editingPresets.source.module": "Modulvorgaben",
   "editingPresets.empty": "Keine Vorgaben gefunden",
   "editingPresets.lensIncluded": "Objektiv: {lens}",
   "editingPresets.targetCount_one": "{count} Foto",

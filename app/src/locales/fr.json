@@ -6980,8 +6980,6 @@
   "editingPresets.create": "Nouveau préréglage…",
   "editingPresets.manage": "Gérer les préréglages…",
   "editingPresets.search": "Rechercher des préréglages",
-  "editingPresets.source.editing": "Réglages",
-  "editingPresets.source.module": "Préréglages de module",
   "editingPresets.empty": "Aucun préréglage trouvé",
   "editingPresets.lensIncluded": "Objectif : {lens}",
   "editingPresets.targetCount_one": "{count} photo",
