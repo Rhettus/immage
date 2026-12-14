@@ -364,6 +364,18 @@ export const presetPartLabels = (preset: Pick<Preset, "values" | "customHsl" | "
   ...(preset.lensName ? [t("dialogs.presets.lensMetadata")] : []),
 ];
 
+// a tile's menu opens toward the tile's start from its ⋯ button; on a tile
+// near the panel's edge it would run past the panel and be cut off, so it
+// opens the other way there
+function keepMenuInside(menu: HTMLDivElement | null) {
+  if (!menu) return;
+  const panel = menu.closest(".presets-panel")?.getBoundingClientRect();
+  if (!panel) return;
+  const r = menu.getBoundingClientRect();
+  if (r.left < panel.left) { menu.style.right = "auto"; menu.style.left = "3px"; }
+  else if (r.right > panel.right) { menu.style.left = "auto"; menu.style.right = "3px"; }
+}
+
 // the presets and looks in the right-hand panel, by group, each as a
 // preview of the open image; a click applies one
 export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, onApply, onLook, onCreate, onDelete,
@@ -570,7 +582,7 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
                                 onClick={(e) => { e.stopPropagation(); setMenu(menu === key ? null : key); setConfirming(null); }}>⋯</button>
                       )}
                       {menu === key && it.kind === "preset" && (
-                        <div className="tile-menu" onClick={(e) => e.stopPropagation()}>
+                        <div className="tile-menu" ref={keepMenuInside} onClick={(e) => e.stopPropagation()}>
                           <button onClick={() => { setMenu(null); setRenaming(key); }}>{t("dialogs.presets.rename")}</button>
                           {!it.p.lensName && !it.p.modulePresets?.length && <button title={t("dialogs.presets.applyNewPhotoHint")}
                                   onClick={() => { setMenu(null); onNewPhotos(newPhotos === it.p.id ? null : it.p.id); }}>
@@ -587,7 +599,7 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
                         </div>
                       )}
                       {menu === key && it.kind === "look" && (
-                        <div className="tile-menu" onClick={(e) => e.stopPropagation()}>
+                        <div className="tile-menu" ref={keepMenuInside} onClick={(e) => e.stopPropagation()}>
                           <button title={t("dialogs.presets.exportLookHint")}
                                   onClick={() => { setMenu(null); onExportLook(it.l); }}>{t("dialogs.presets.export")}</button>
                           {it.l.user && (

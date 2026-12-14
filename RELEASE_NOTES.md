@@ -36,6 +36,12 @@ Improvements
   appears when you hover the row, and every remove button uses the same
   icon. Screen readers announce whether each card and group is open.
 
+Bug fixes
+
+- The **⋯** menu of a preset or look near the edge of the Presets panel now
+  opens toward the panel instead of being cut off. Thanks to @cjoliprsf
+  (#132).
+
 ## 0.51.0
 
 Improvements
