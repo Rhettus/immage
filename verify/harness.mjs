@@ -2114,9 +2114,10 @@ async function decisions(photo) {
 
   if (photo !== args.photos[0]) return;
 
-  // Default in Preferences › Modules is darktable's AgX workflow (README)
+  // Default in Preferences › Modules is darktable's AgX workflow (README),
+  // except Blacks, which takes exposure
   await decide("default modules", async () => {
-    const want = { contrast: "agx", tone_regions: "toneequal", blacks: "agx", saturation: "agx",
+    const want = { contrast: "agx", tone_regions: "toneequal", blacks: "exposure", saturation: "agx",
                    bw: "channelmixerrgb#bw", clarity: "contrastntexture", texture: "contrastntexture#texture",
                    sharpening: "sharpen" };
     const wrong = m.MODULE_CHOICES.map((c) => [c.id, c.options.find((x) => x.value === m.preferredChoice(c)).op])
@@ -2406,11 +2407,16 @@ async function choices(photo) {
       if (forMasks) settings.set("immage.modules.choices.masks", JSON.stringify({ [c.id]: opt.value }));
       try {
         const o = await maskOpen(photo);
-        if (o.s.values[c.control] !== opt.value) {
+        // a photo with no tone mapper (JPEG, TIFF) can't take a tone mapper
+        // option: it gets the tool's fallback module (nonTmModuleChoice)
+        const fallback = !o.s.raw && opt.value === 0 ? m.NO_TM_CHOICES[c.control] : undefined;
+        const expected = fallback ?? opt.value;
+        if (o.s.values[c.control] !== expected) {
           record({ check: "choices", photo: name, id: tag, status: "fail",
                    detail: `a new photo took ${o.s.values[c.control]}, not the module Preferences picked` });
           continue;
         }
+        if (fallback !== undefined) continue;
         const maskValue = o.s.masks.find((x) => x.name === "Verify").values[c.control];
         if (forMasks && maskValue !== opt.value) {
           record({ check: "choices", photo: name, id: tag, status: "fail",
