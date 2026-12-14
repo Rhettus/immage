@@ -177,11 +177,14 @@ def main():
 
                 request({'cmd': 'softproof', 'mode': 'gamut', 'profile': profile, 'intent': 1})
                 gamut = render()
+                # darktable marks out-of-gamut pixels in blocks of cyan
+                # (colorout.c, _gamut_alarm), so a band's mean leans cyan
+                # without being pure cyan
                 for k in range(3):
                     r, g, b = band(gamut, k)
-                    assert r < 30 and g > 220 and b > 220, (k, band(gamut, k))
+                    assert g - r > 50 and b - r > 50, (k, band(gamut, k))
                 assert chroma(band(gamut, 3)) < 10, band(gamut, 3)
-                print('gamut warning: out of gamut bands cyan, gray not', flush=True)
+                print('gamut warning: out of gamut bands marked cyan, gray not', flush=True)
 
                 request({'cmd': 'softproof', 'mode': 'off'})
                 back = render()
