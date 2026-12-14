@@ -55,13 +55,13 @@ ROOT = background.ROOT
 COMMANDS = sorted('''
 agx_auto agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
 ai_object analysis_preview baseline_end before cancel_base capture_times clip_embed close color_profiles
-checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_hold export_release folder fonts forget forget_folder get
+checker_analyze colormapping_acquire combine copy data_backup dtdata_sweep export export_hold export_release faces_infer folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 presets print print_profile_add print_profiles printer printers quit range_map
 remove_copy render sample save set sidecars softproof spektra_fetch
-spektra_stocks spot_source spots spots_enable spots_fill style_forget thumb thumb_threads tone_key watermarks wb_presets
+spektra_stocks spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key watermarks wb_presets
 unpack upright version zones
 '''.split())
 
@@ -417,6 +417,10 @@ def tagged(img):
           label='clip_embed tagged invalid'),
         T('clip_embed', tower='text', model_root='/', input='/no-such-clip-tensor',
           label='clip_embed tagged missing tensor'),
+        T('faces_infer', model_root='{tmp}/no-model', model_id='bogus', model_file='none.onnx',
+          input='{tmp}/no-input', label='faces_infer tagged invalid'),
+        T('subject_mask', input='{tmp}/no-input', out='{out}/ts.png', width=0, height=0,
+          label='subject_mask tagged invalid'),
         T('export', '{out}/te.jpg', imgid=img, out='{out}/te.jpg'),
         T('export', imgid=0, out='{out}/te.jpg', label='export tagged invalid id'),
         T('export_release', job=9),
