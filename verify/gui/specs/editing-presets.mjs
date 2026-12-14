@@ -16,7 +16,7 @@ const has = (t, selector) => t.driver.observe(sel => !!document.querySelector(se
 export async function editingPresets(t) {
   if (t.fixture.raw) throw new Blocked('editing-presets uses the isolated JPEG fixture');
   await settledPhoto(t);
-  if (!await has(t, `${left} .editing-presets-tools`)) await click(t, `${left} .panel-title-toggle`);
+  if (!await has(t, `${left} .editing-presets-tools`)) await click(t, `${left} .panel-title-label`);
   const builtins = `${left} .editing-presets-builtins`;
   const heading = `${builtins} > button`;
   await until(() => has(t, `${left} .editing-presets-search`), 'installed preset catalog');

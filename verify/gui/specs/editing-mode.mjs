@@ -13,7 +13,7 @@ const meanError = (a, b) => { let e = 0; for (let i = 0; i < a.rgba.length; i++)
 // what the Adjustments list shows: group titles in order, the Advanced search
 // box, and how many history rows exist
 const layout = t => t.driver.observe(() => ({
-  titles: [...document.querySelectorAll('[data-panel-id] > .panel-title > span:first-child')].map(e => e.textContent.trim()),
+  titles: [...document.querySelectorAll('[data-panel-id] > .panel-title > .panel-title-label')].map(e => e.textContent.trim()),
   ids: [...document.querySelectorAll('[data-panel-id]')].map(e => e.dataset.panelId),
   search: !!document.querySelector('.advanced-search input[type=search][aria-label="Search modules"]'),
   searchFirst: (() => {

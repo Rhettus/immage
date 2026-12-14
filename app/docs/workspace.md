@@ -45,7 +45,9 @@ Hover over the dot or focus the button to see which adjustments.
 | **Collections** | Open saved filters and Immich albums. |
 | **History** | Review edit steps. |
 
-Select a card title to expand or collapse it. Use **Mark** in the bottom
+Select a card's title row to expand or collapse it. A card's own buttons,
+such as the refresh button in **Folders**, sit in the title row beside the chevron.
+Use **Mark** in the bottom
 toolbar to add a rating, color label, Pick, or Reject. To search or filter
 photos, open the grid with **Library** in the tool rail and use **Find**
 on the right. Select the reset icon in **Find** to clear the search and

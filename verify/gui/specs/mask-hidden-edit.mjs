@@ -13,7 +13,7 @@ const hidden = () => !!document.querySelector('.mask-list > li:nth-child(1).off'
 const meanError = (a, b) => { let e = 0; for (let i = 0; i < a.rgba.length; i++) e += Math.abs(a.rgba[i] - b.rgba[i]); return e / a.rgba.length; };
 // the photo away from a mask row, whose hover shows that mask in red
 async function settledAway(t, predicate) {
-  const title = await reveal(t, '.masks-panel .panel-title span');
+  const title = await reveal(t, '.masks-panel .panel-title .panel-title-label');
   await t.driver.move(title.x, title.y);
   return settledPhoto(t, predicate);
 }

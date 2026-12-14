@@ -9,6 +9,7 @@ import type { EditMode } from "./Preferences";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, isModuleSetting, routedControl, mapOf, mapsWith, moduleOpFor, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
 import { Chevron, Collapse } from "./Collapse";
+import { PanelHead } from "./PanelCard";
 import { Choice, CurveGraph, OptionPreview, Slider, Toggle, markOnCurve } from "./Controls";
 import { CircleOff, Eye, EyeOff, Grid2x2, MoveHorizontal, MoveVertical, PenLine, Sparkles, WandSparkles } from "lucide-react";
 import { ContrastEqualizer } from "./ContrastEqualizer";
@@ -332,8 +333,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
   const foreign = p.graph === "tonecurve" && [...(session?.foreign ?? [])].some((m) => m.op === "tonecurve");
   return (
     <div className="panel adjust" data-panel-id={p.id}>
-      <div className={`panel-title${open ? " open" : ""}`} onClick={(e) => onToggle(e.altKey)}>
-        <span>{fieldText(p.title)}</span>
+      <PanelHead title={fieldText(p.title)} open={open} onToggle={onToggle}>
         {curveMark && (
           <span className="probe-chip" title={t("fields.panel.probeCurveHint")}>
             {`R ${Math.round(probe!.rgb[0])} G ${Math.round(probe!.rgb[1])} B ${Math.round(probe!.rgb[2])}`}
@@ -358,8 +358,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                       disabled={disabled || (!advancedEdited(peekIds(p), values, session?.neutral ?? {})
                         && !(p.id === "hsl" && (customHsl?.colors.length ?? 0) > 0))} />
         )}
-        <Chevron open={open} />
-      </div>
+      </PanelHead>
       <Collapse open={open}>
         <div className="panel-body">
           {detailLoupe}

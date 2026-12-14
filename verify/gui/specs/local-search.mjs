@@ -122,7 +122,7 @@ export async function localSearch(t) {
   const expectAllFolders = description => until(() => t.driver.observe((scope, result) =>
     document.querySelector(scope)?.value === 'library' && !!document.querySelector(result)
       && !document.querySelector('.find-pop .find-spin'), searchIn, cell), description, 60000);
-  const title = `${pop} .panel-title-toggle`;
+  const title = `${pop} .panel-title-label`;
   await click(t, title);
   await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-expanded') === 'false', title),
     'Find collapses');

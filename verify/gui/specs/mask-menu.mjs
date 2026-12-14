@@ -21,7 +21,7 @@ const shapeCount = () => document.querySelectorAll('.mask-list > li.on .mask-ops
 const itemDisabled = text => [...document.querySelectorAll('.mask-more-list button')].find(b => b.textContent.trim() === text)?.disabled;
 
 async function settledAway(t, predicate) {
-  const title = await reveal(t, '.masks-panel .panel-title span');
+  const title = await reveal(t, '.masks-panel .panel-title .panel-title-label');
   await t.driver.move(title.x, title.y);
   return settledPhoto(t, predicate);
 }

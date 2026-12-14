@@ -52,7 +52,7 @@ const oneMore = async (t, n0, what, ms) => until(async () => (await maskCount(t)
 // the panel's overlay switch says whether it is on; the tint canvas may not be
 // drawn yet, so reading it would toggle an overlay that is already on back off
 async function overlayOn(t) {
-  const on = () => t.driver.observe(() => !!document.querySelector('.masks-panel .panel-title button.eye.on'));
+  const on = () => t.driver.observe(() => !!document.querySelector('.masks-panel .panel-title .panel-action.on'));
   if (!(await on())) await t.driver.keys('o');
   await until(on, 'mask overlay on');
 }

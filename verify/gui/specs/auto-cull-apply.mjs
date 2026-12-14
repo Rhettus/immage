@@ -188,8 +188,8 @@ export async function autoCullApply(t) {
   await t.evidence('auto-cull-apply-b-decided');
 
   // c. Apply: the card asks first, since there are changes; its button names the rejects
-  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-expanded') !== 'true', `${card} .panel-title-toggle`))
-    await click(t, `${card} .panel-title-toggle`);
+  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-expanded') !== 'true', `${card} .panel-title-label`))
+    await click(t, `${card} .panel-title-label`);
   await until(async () => !(await t.driver.observe(inspect, applyButton))?.disabled, 'Apply is enabled');
   await click(t, applyButton);
   const confirm = '.modal-backdrop .modal .modal-foot .btn.primary';
@@ -210,7 +210,7 @@ export async function autoCullApply(t) {
   await t.evidence('auto-cull-apply-c-applied');
 
   // d. closing the review leaves the library's marks
-  await click(t, `${card} .head-tools .tool`);
+  await click(t, `${card} .panel-title .panel-action`);
   await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid .cull-badge')), 'closing the review clears the cull badges');
   await flagsMatch(t, expected, 'Review closed');
   await t.evidence('auto-cull-apply-d-closed');

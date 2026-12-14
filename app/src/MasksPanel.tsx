@@ -22,6 +22,7 @@ import { DROPPER, ParametricEditor, type Picked } from "./ParametricEditor";
 import { useEffect, useRef, useState } from "react";
 import { keys } from "./keys";
 import { Chevron, Collapse } from "./Collapse";
+import { PanelAction, PanelHead } from "./PanelCard";
 import { bandWeights, useProbe } from "./probe";
 import type { BrushSettings, MaskTool } from "./MaskOverlay";
 import { t } from "./i18n";
@@ -421,11 +422,10 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   return (
     <div className="masks-panel">
       <div className="panel adjust">
-        <div className="panel-title">
-          <span>{t("fields.masks.title")}</span>
-          <button className={`eye${overlay ? " on" : ""}`} title={t("fields.masks.showOverlay")}
-                  onClick={(e) => { e.stopPropagation(); onOverlay(!overlay); }}>{eyeIcon(overlay)}</button>
-        </div>
+        <PanelHead title={t("fields.masks.title")}>
+          <PanelAction label={t("fields.masks.showOverlay")} on={overlay}
+                       onClick={() => onOverlay(!overlay)}>{eyeIcon(overlay)}</PanelAction>
+        </PanelHead>
         <section>
           {menu("new")}
           {masks.length > 0 && (
@@ -591,14 +591,12 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
 
       {tool === "brush" && (
         <div className="panel adjust">
-          <div className={`panel-title${open.has("brush") ? " open" : ""}`}
-               onClick={() => setOpen((old) => {
-                 const next = new Set(old);
-                 if (next.has("brush")) next.delete("brush"); else next.add("brush");
-                 return next;
-               })}>
-            <span>{fieldText("Brush")}</span><Chevron open={open.has("brush")} />
-          </div>
+          <PanelHead title={fieldText("Brush")} open={open.has("brush")}
+                     onToggle={() => setOpen((old) => {
+                       const next = new Set(old);
+                       if (next.has("brush")) next.delete("brush"); else next.add("brush");
+                       return next;
+                     })} />
           <Collapse open={open.has("brush")}>
             <section>
               {renderSlider({ id: "b_size", label: "Size", min: 0.5, max: 40, step: 0.5, neutral: 5,
@@ -623,9 +621,9 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
       {m && (
         // what the mask does: its adjustments, in one card apart from the masks
         <div className="panel adjust">
-          <div className="panel-title adj-title" onClick={advancedMode ? (e) => toggle("advanced", e.altKey) : undefined}>
-            <span>{t("fields.masks.adjustments")} <span className="of">· {m.name.replace(/^mask/, `${t("fields.masks.mask")} `)}</span></span>
-            {advancedMode && <Chevron open={open.has("advanced")} />}
+          <PanelHead className="adj-title" open={open.has("advanced")}
+                     onToggle={advancedMode ? (alt) => toggle("advanced", alt) : undefined}
+                     title={<>{t("fields.masks.adjustments")} <span className="of">· {m.name.replace(/^mask/, `${t("fields.masks.mask")} `)}</span></>}>
             {!advancedMode && advancedIds.length > 0 && (
               <AdvancedToggle on={advanced} onToggle={toggleAdvanced}
                 edited={advancedEdited(advancedIds, m.values,
@@ -637,7 +635,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                 <span className="advanced-dot" /><span>{t(m.extra.length === 1 ? "fields.panel.advancedEdit" : "fields.panel.advancedEdits", { count: m.extra.length })}</span>
               </button>
             )}
-          </div>
+          </PanelHead>
           {advancedMode
             ? <Collapse open={open.has("advanced")}><section><AdvancedMaskCards mask={m.name} session={session} revision={sessionRevision} pick={pick?.mask === m.name ? pick : null} onPicked={onPicked} record={onAdvancedEdit} photos={photos} /></section></Collapse>
             : (mono ? MONO_GROUPS : LOCAL_GROUPS).map(([title, ids]) => (

@@ -8,6 +8,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { settings } from "./settings";
 import { t } from "./i18n";
+import { Collapse } from "./Collapse";
+import { PanelHead } from "./PanelCard";
 
 const RECENT_KEY = "immage.recentKeywords";
 const HIDDEN_KEY = "immage.hiddenKeywordSuggestions";
@@ -183,12 +185,8 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
   if (!onToggle) return content;
   return (
     <div className="panel keywording">
-      <div className={`panel-title${open ? " open" : ""}`} onClick={(e) => onToggle(e.altKey)}>
-        <span>{t("library.keywording.title")}</span>
-        <svg className={`chevron${open ? " open" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
-      </div>
-      {open && content}
+      <PanelHead title={t("library.keywording.title")} open={open} onToggle={onToggle} />
+      <Collapse open={open}>{content}</Collapse>
     </div>
   );
 }

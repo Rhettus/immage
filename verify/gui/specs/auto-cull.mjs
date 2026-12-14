@@ -14,7 +14,7 @@ const RUN_MS = 180000;
 
 const section = id => `.culling-card [data-cull-section="${id}"]`;
 const go = () => '.culling-card .cull-go';   // the card's one Run, for blur and duplicates together
-const resetButton = '.culling-card .head-tools .find-clear';
+const resetButton = '.culling-card .panel-title .find-clear';
 
 // a grid tile by its photo's file name (the tile's title begins with it), with its cull verdict and set
 const tileOf = name => {
@@ -46,8 +46,8 @@ const settled = t => until(() => t.driver.observe(() => !document.getAnimations(
 
 export async function openCulling(t) {
   await revealCulling(t);
-  if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-toggle')?.getAttribute('aria-expanded') !== 'true'))
-    await click(t, '.culling-card .panel-title-toggle');
+  if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-label')?.getAttribute('aria-expanded') !== 'true'))
+    await click(t, '.culling-card .panel-title-label');
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-card .culling-panel')), 'Culling card is open');
   await settled(t);
 }

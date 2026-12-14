@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { commands } from "./commands";
 import { CullingIcon, ResetIcon } from "./icons";
-import { Chevron } from "./Collapse";
+import { PanelAction, PanelHead } from "./PanelCard";
 import type { CullSettings } from "./bindings";
 import { clearGenreDefaults, loadCullDefaults, loadGenreDefaults, storeCullSetup } from "./cullDefaults";
 import { BlurOptions, DuplicateOptions, EyesOptions, GenreOptions, Highlights, ScopeLine } from "./CullOptions";
@@ -190,15 +190,13 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
   };
   const common = (id: string) => ({ idp: `cull-${id}`, v, set });
   return <section className={`culling-card panel${expanded ? " expanded" : ""}`}>
-    <div className="panel-head"><button type="button" className="panel-title panel-title-toggle" aria-expanded={expanded}
-      onClick={(e) => onToggle(e.altKey)}>{t("app.panel.culling")}{statusText && <span className="cull-head-status">{statusText}</span>}<Chevron open={expanded} /></button>
-      <div className="head-tools">
-        <button type="button" className="tool culling-action" disabled={disabled} onClick={onPreview}
-          aria-label={t("menu.culling-preview")} title={`${t("menu.culling-preview")} (F)`}><CullingIcon /></button>
-        <button type="button" className="tool find-clear" disabled={!canReset(!!cull.running, cull.plan, cull.notice, changed)}
-          onClick={() => (lose > 0 ? setConfirming(true) : reset())}
-          aria-label={t("cull.reset")} title={t("cull.reset")}><ResetIcon /></button>
-      </div></div>
+    <PanelHead open={expanded} onToggle={onToggle}
+      title={<>{t("app.panel.culling")}{statusText && <span className="cull-head-status">{statusText}</span>}</>}>
+      <PanelAction className="culling-action" label={t("menu.culling-preview")} hint={`${t("menu.culling-preview")} (F)`} disabled={disabled}
+        onClick={onPreview}><CullingIcon /></PanelAction>
+      <PanelAction className="find-clear" label={t("cull.reset")} disabled={!canReset(!!cull.running, cull.plan, cull.notice, changed)}
+        onClick={() => (lose > 0 ? setConfirming(true) : reset())}><ResetIcon /></PanelAction>
+    </PanelHead>
     {confirming && cull.plan && <ResetDialog name={cull.plan.session.scopeLabel} n={lose} applied={cull.plan.session.state === "applied"}
       onConfirm={reset} onClose={() => setConfirming(false)} />}
     {expanded && <div className="culling-panel">

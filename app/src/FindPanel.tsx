@@ -15,7 +15,7 @@ import {
 } from "./findModel";
 import type { ImageEntry } from "./library";
 import { AnalysisStatus } from "./AnalysisStatus";
-import { Chevron } from "./Collapse";
+import { PanelAction, PanelHead } from "./PanelCard";
 import { ResetIcon } from "./icons";
 import type { ImmichSearch } from "./immich";
 import { formatNumber, t } from "./i18n";
@@ -163,12 +163,10 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
   </>;
   return (
     <section className={`panel find-pop${panelExpanded ? " expanded" : ""}`} ref={pop} role="search" aria-label={t("library.find.title")}>
-      <div className="panel-head"><button type="button" className="panel-title panel-title-toggle" aria-expanded={panelExpanded}
-        onClick={(e) => onPanelToggle?.(e.altKey)}>{t("library.find.title")}<Chevron open={panelExpanded} /></button>
-        <div className="head-tools">
-          <button type="button" className="tool find-clear" disabled={!active.length && !s.text} onClick={() => send(clearAll(state))}
-                  aria-label={t("library.find.clearAll")} title={t("library.find.clearAll")}><ResetIcon /></button>
-        </div></div>
+      <PanelHead title={t("library.find.title")} open={panelExpanded} onToggle={(alt) => onPanelToggle?.(alt)}>
+        <PanelAction className="find-clear" label={t("library.find.clearAll")} disabled={!active.length && !s.text}
+                     onClick={() => send(clearAll(state))}><ResetIcon /></PanelAction>
+      </PanelHead>
       {panelExpanded && <>
       <div className="find-head">
         <div className="find-row">

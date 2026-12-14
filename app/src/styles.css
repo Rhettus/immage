@@ -95,10 +95,6 @@ button { font: inherit; color: inherit; }
   padding: 14px 16px 10px;
 }
 .panel-head h1 { margin: 0; font-size: var(--fs-title); font-weight: 700; }
-.panel-title-toggle { flex: 1; gap: 8px; margin: 0; border: 0; background: none; text-align: start; }
-.library-right-panels .panel-head { position: relative; padding: 0; }
-.library-right-panels .find-pop .head-tools { position: absolute; inset-inline-end: 40px; }
-.panel-title-toggle:hover { color: var(--text-2); }
 .panel-head .subtitle { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; margin-top: 1px; }
 
 .icon { width: 16px; height: 16px; flex: none; }
@@ -305,6 +301,27 @@ button { font: inherit; color: inherit; }
   font-weight: 600;
   cursor: pointer;
 }
+/* PanelHead: the title takes the room the row's buttons leave, and is the
+   button the keyboard folds the card with */
+.panel .panel-title { gap: 2px; }
+.panel .panel-title:not(.foldable) { cursor: default; }
+.panel-title-label {
+  flex: 1; min-width: 0; display: block; margin: 0; padding: 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: inherit;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; border-radius: 4px; }
+.panel-title > .chevron { flex: none; margin-inline-start: 4px; }
+/* PanelAction: every title row's icon buttons, beside the chevron */
+.panel-action {
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
+  border: none; border-radius: 6px; background: none; color: var(--text-2); cursor: pointer;
+}
+.panel-action .icon, .panel-action > svg { width: 16px; height: 16px; }
+.panel-action:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.panel-action:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }
+.panel-action.on { color: var(--text); }
+.panel-action:disabled { opacity: 0.35; cursor: default; }
 /* a panel's Advanced switch, in the module switch's muted color, brighter
    when hovered or on */
 .advanced-toggle {
@@ -1624,8 +1641,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .preset-row.applied .name { color: var(--accent); }
 .preset-row.disabled { opacity: 0.45; cursor: default; }
 .preset-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.editing-presets .panel-title { inline-size: 100%; border-radius: inherit; }
-.editing-presets .chevron { flex: none; }
 .preset-metadata-toggle { display: flex; gap: 7px; align-items: center; }
 .preset-metadata-toggle svg:not(.open) { transform: rotate(-90deg); }
 .preset-metadata-fields { margin-block-start: 8px; }
@@ -1733,15 +1748,12 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   flex: none; width: 36px; height: 24px; object-fit: contain; background: #000; border: 1.5px solid var(--focus, #555); border-radius: 4px;
 }
 .mask-list > li.on .mask-thumb { border-color: #3d8bfd; }
-.mask-row .eye, .masks-panel .panel-title .eye {
+.mask-row .eye {
   display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: none; border-radius: 5px;
   background: none; color: var(--text-3); cursor: pointer;
 }
 .mask-row .eye .icon { width: 15px; height: 15px; }
-.mask-row .eye:hover, .masks-panel .panel-title .eye:hover { background: var(--hover); color: var(--text); }
-.masks-panel .panel-title .eye { width: 26px; height: 26px; margin-left: auto; }
-.masks-panel .panel-title .eye .icon { width: 17px; height: 17px; }
-.masks-panel .panel-title .eye.on { color: var(--text); }
+.mask-row .eye:hover { background: var(--hover); color: var(--text); }
 .mask-more { position: relative; display: inline-flex; }
 .mask-more .more-btn {
   padding: 0 5px; border: none; border-radius: 5px; background: none; color: var(--text-3); cursor: pointer;
@@ -2035,8 +2047,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .tile-menu button.danger { color: #ff6b6b; }
 .tile-menu button:disabled { opacity: 0.4; cursor: default; background: none; }
 /* the masks panel's adjustments card, named for the mask it acts through */
-.masks-panel .adj-title { cursor: default; }
-.masks-panel .adj-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .masks-panel .adj-title .of { color: var(--text-2); font-weight: 500; }
 .masks-panel .adj-title .advanced-edits { width: auto; margin: 0 0 0 auto; padding: 3px 7px; border-style: solid; font-size: var(--fs-micro); white-space: nowrap; }
 .masks-panel .mask-advanced-cards { margin: 0 -4px; }
@@ -2192,18 +2202,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .context-menu .submenu { display: none; position: absolute; top: -5px; left: 100%; }
 .context-menu .has-sub:hover > .submenu { display: block; }
 .context-menu.flip .submenu { left: auto; right: 100%; }
-
-/* the Folders card's refresh and the History card's start over, compress and eye, by their chevrons */
-.folders-panel .panel-title .refresh, .history .panel-title .eye, .history .panel-title .compress {
-  margin-left: auto; margin-right: 6px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
-  border: none; border-radius: 6px; background: none; color: var(--text-2); cursor: pointer;
-}
-.history .panel-title .compress + .eye, .history .panel-title .compress + .compress { margin-left: 0; }
-.folders-panel .panel-title .refresh .icon, .history .panel-title .eye .icon,
-.history .panel-title .compress .icon { width: 16px; height: 16px; }
-.folders-panel .panel-title .refresh:hover, .history .panel-title .eye:hover,
-.history .panel-title .compress:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.history .panel-title .compress:disabled { opacity: 0.35; cursor: default; }
 
 /* background exports, then reading a folder or loading its thumbnails:
    bottom left of the photo, and over the grid (25), where merges are
@@ -2457,9 +2455,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .saved-manage .saved-move { display: inline-grid; place-items: center; flex: none; padding-inline: 5px; }
 
 /* Collections card */
-.saved-filters-panel .panel-title {
-  width: 100%; border: 0; border-radius: inherit; background: none; color: var(--text);
-}
 .collections-groups { padding: 0 8px 8px; }
 .collections-group {
   display: flex; align-items: center; gap: 5px; width: 100%; min-height: 28px;
@@ -2518,11 +2513,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .om-take-photo:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .om-take-photo:disabled { opacity: .45; cursor: default; }
 .om-take-photo[aria-busy="true"] { opacity: 1; }
-.tethering-card > .panel-title {
-  inline-size: 100%; border: 0; border-radius: inherit; background: none; color: inherit;
-  text-align: start; font-family: inherit;
-}
-.tethering-card > .panel-title:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .tethering-card .panel-body, .shooting-session-form fieldset {
   display: grid; gap: 8px; min-inline-size: 0;
 }
@@ -3955,8 +3945,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* the review card between Culling and Find: a list that scrolls and a footer that does not */
 .library-right-panels > .cull-card.expanded { flex: 1 1 0; min-block-size: 240px; display: flex; flex-direction: column; overflow: hidden; }
 .library-right-panels { overflow-y: auto; }
-.library-right-panels .cull-card .head-tools,
-.library-right-panels .culling-card .head-tools { position: absolute; inset-inline-end: 40px; }
 .cull-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 12px 12px; }
 .cull-summary { margin: 4px 4px 0; color: var(--text-2); font-size: var(--fs-body); line-height: 1.4; min-height: calc(var(--fs-body) * 1.4); }
 .cull-summary.warn { color: #f5b041; min-height: 0; }

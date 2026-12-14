@@ -31,7 +31,7 @@ async function drawOn(t) {
 }
 // the photo away from a mask row, whose hover shows that mask in red
 async function settledAway(t, predicate) {
-  const title = await reveal(t, '.masks-panel .panel-title span');
+  const title = await reveal(t, '.masks-panel .panel-title .panel-title-label');
   await t.driver.move(title.x, title.y);
   return settledPhoto(t, predicate);
 }

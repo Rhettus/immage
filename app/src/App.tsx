@@ -72,6 +72,8 @@ import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { Collapse } from "./Collapse";
+import { PanelAction, PanelHead } from "./PanelCard";
 import { buildStackView, movedCompanions, selectionAfterCollapse, stackKey, toggleStackKey, type StackBadge } from "./stacking";
 import { MetadataPanel, type TextFields } from "./MetadataPanel";
 import { HistoryPanel, stepName } from "./HistoryPanel";
@@ -10097,18 +10099,14 @@ export default function App() {
         {/* a card as Metadata and Keywording are, open until folded, and
             kept as it was left */}
         <div className="panel folders-panel" data-tour="folders">
-          <div className={`panel-title${foldersOpen ? " open" : ""}`} onClick={(e) => toggleLeft("folders", e.altKey)}>
-            <span>{t("app.library.folders")}</span>
-            <button className="refresh" title={t("app.library.refreshFolders")}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFolderRefresh((n) => n + 1);
-                      if (folder) void showFolder(folder, true);
-                    }}><RefreshIcon /></button>
-            <svg className={`chevron${foldersOpen ? " open" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
-          </div>
-          {foldersOpen && (
+          <PanelHead title={t("app.library.folders")} open={foldersOpen} onToggle={(alt) => toggleLeft("folders", alt)}>
+            <PanelAction label={t("app.library.refreshFolders")}
+                         onClick={() => {
+                           setFolderRefresh((n) => n + 1);
+                           if (folder) void showFolder(folder, true);
+                         }}><RefreshIcon /></PanelAction>
+          </PanelHead>
+          <Collapse open={foldersOpen}>
             <div className="folders-body">
               <label className="sub-toggle" title={t("app.library.includeSubfoldersHint")}>
                 <span>{t("app.library.includeSubfolders")}</span>
@@ -10149,7 +10147,7 @@ export default function App() {
                           }} />
               <button className="folder add" onClick={addFolder}><span>{t("app.library.addFolder")}</span></button>
             </div>
-          )}
+          </Collapse>
         </div>
         <SavedFiltersPanel current={checkedSavedId} open={leftOpen.has("savedFilters")}
                            onToggle={(alt) => toggleLeft("savedFilters", alt)} onApply={applySaved}
@@ -10852,9 +10850,9 @@ export default function App() {
           )}
           {rightMode === "zones" && !cropping && (
             <div className="panel">
-              <div className="panel-title"><span>{t("app.panel.zoneSystem")}</span>
+              <PanelHead title={t("app.panel.zoneSystem")}>
                 {values.bw_mode === 1 && <AdvancedToggle on={zonesAdvanced} onToggle={toggleZonesAdvanced} />}
-              </div>
+              </PanelHead>
               {values.bw_mode === 1 ? (
                 <ZoneSystem advanced={zonesAdvanced} data={zoneData} unplaced={zoneUnplaced} stale={zoneStale} error={zoneError}
                             disabled={!current} pinned={zonePinned} onPin={setZonePinned} onHover={setZoneHover}
@@ -10984,7 +10982,7 @@ export default function App() {
           )}
           {cropping && (
             <div className="panel crop-card">
-              <div className="panel-title"><span>{t("app.panel.crop")}</span></div>
+              <PanelHead title={t("app.panel.crop")} />
               <section>
                 <div className="row-label">{t("app.panel.aspect")}</div>
                 <div className="crop-aspect">

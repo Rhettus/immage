@@ -13,6 +13,7 @@ import { FillSection } from "./FillSection";
 import type { ShowSpots, SpotTool } from "./SpotOverlay";
 import { FILL_LAYERS, fillColorHsl, fillColorRgb, hasSource, type FillSettings, type Spot } from "./spots";
 import { formatNumber, t } from "./i18n";
+import { PanelHead } from "./PanelCard";
 
 const MODES = ["heal", "clone", "fill", "blur"] as const;
 
@@ -130,7 +131,7 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   const pct = (v: number) => `${Math.round(v)}`;
   return (
     <div className="panel">
-      <div className="panel-title"><span>{t("fields.heal.title")}</span></div>
+      <PanelHead title={t("fields.heal.title")} />
       <section>
         <div className="seg heal-mode">
           {MODES.map((m) => (

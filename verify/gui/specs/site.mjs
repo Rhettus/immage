@@ -217,7 +217,7 @@ export async function siteShots(t) {
     if (burst.length < 4) throw Error(`no burst in the folder (${burst.length} photos): set SITE_BURST`);
     const restore = async () => {
       try {
-        const reset = '.culling-card .head-tools .find-clear';
+        const reset = '.culling-card .panel-title .find-clear';
         if (await t.driver.observe(s => document.querySelector(s)?.disabled === false, reset)) {
           await click(t, reset);
           await pause(800);
@@ -238,8 +238,8 @@ export async function siteShots(t) {
       await until(async () => await t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .thumb.selected').length) === burst.length,
         'the burst is selected');
       await revealCulling(t);
-      if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-toggle')?.getAttribute('aria-expanded') !== 'true'))
-        await click(t, '.culling-card .panel-title-toggle');
+      if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-label')?.getAttribute('aria-expanded') !== 'true'))
+        await click(t, '.culling-card .panel-title-label');
       await until(() => present('.culling-card .cull-go'), 'Culling card is open');
       await until(async () => !(await t.driver.observe(inspect, '.culling-card .cull-go'))?.disabled, 'Run is enabled');
       await click(t, '.culling-card .cull-go');

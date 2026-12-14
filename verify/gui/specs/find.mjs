@@ -173,7 +173,7 @@ export async function findLive(t) {
   // Smart/Filename mode stay as they were
   const clearButton = () => t.driver.observe(() => {
     const b = document.querySelector('.find-pop .find-clear');
-    return { inTitle: !!b?.closest('.panel-head'), disabled: !!b?.disabled, label: b?.getAttribute('aria-label'), title: b?.title,
+    return { inTitle: !!b?.closest('.panel-title'), disabled: !!b?.disabled, label: b?.getAttribute('aria-label'), title: b?.title,
       inFilters: !!document.querySelector('.find-pop .find-filters-head .find-clear') };
   });
   const before = await clearButton();
@@ -209,7 +209,7 @@ export async function findLive(t) {
   await until(async () => await count(t, cells) === all, 'clearing the words restores the grid');
 
   // With auto-hide, the shared column pin sits in the Library title row (67af85c).
-  assert.equal(await t.driver.observe(s => document.querySelector(`${s} .panel-title-toggle`)?.textContent, pop), 'Find', 'the column is titled Find');
+  assert.equal(await t.driver.observe(s => document.querySelector(`${s} .panel-title-label`)?.textContent, pop), 'Find', 'the column is titled Find');
   await preference(t, 'Auto-hide panels', true);
   try {
     const HEAD = '.panel-head:has(~ .library-right-panels)';
@@ -251,7 +251,7 @@ export async function findLive(t) {
   // the Culling panel action opens the culling lightbox without changing Find's selection
   const lightbox = '.modal-backdrop[aria-label="Culling preview"]';
   // nothing is selected or hovered here: it opens the first photo
-  await click(t, '.library-right-panels .culling-card .panel-title-toggle[aria-expanded="false"]');
+  await click(t, '.library-right-panels .culling-card .panel-title-label[aria-expanded="false"]');
   await until(() => present(t, '.right .culling-action:not(:disabled)'), 'Culling panel action is available');
   await click(t, '.right .culling-action:not(:disabled)');
   await until(() => present(t, lightbox), 'the Culling panel opens the culling preview');

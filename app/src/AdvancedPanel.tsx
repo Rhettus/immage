@@ -2,7 +2,8 @@
 // Copyright (C) 2026 the Immage authors
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { LayoutList } from "lucide-react";
-import { Chevron, Collapse } from "./Collapse";
+import { Collapse } from "./Collapse";
+import { PanelHead } from "./PanelCard";
 import { commands, type ModuleSchema } from "./commands";
 import { ModuleCard } from "./ModuleCard";
 import type { InstanceChoice } from "./InstanceMenu";
@@ -405,10 +406,7 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   }, [focused]);
   return (
     <div className="panel adjust" data-panel-id={id}>
-      <div className={`panel-title${open ? " open" : ""}`} onClick={(e) => onToggle(e.altKey)}>
-        <span>{fieldText(title)}</span>
-        <Chevron open={open} />
-      </div>
+      <PanelHead title={fieldText(title)} open={open} onToggle={onToggle} />
       <Collapse open={open}>
         <div className="panel-body">
           {cards.length === 0 && choices.length === 0 && <div className="advanced-empty">{t("fields.advanced.noModules")}</div>}

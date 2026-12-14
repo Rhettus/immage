@@ -2,11 +2,13 @@
 // Copyright (C) 2026 the Immage authors
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { commands, type Album } from "./commands";
 import { immichAlbumFind, sameFind, type FindState, type SavedFilter } from "./findModel";
 import { deleteSaved, loadSaved, moveSaved, renameSaved, useSaved } from "./savedFilters";
 import { t } from "./i18n";
+import { Collapse } from "./Collapse";
+import { PanelHead } from "./PanelCard";
 
 // The webview does not expose the system double-click interval.
 const CLICK_DELAY = 500;
@@ -22,24 +24,21 @@ export function SavedFiltersPanel({ current, open, onToggle, onApply, immichServ
   immichServer: string | null; prefsOpen: boolean; find: FindState;
   onAlbum: (id: string) => void;
 }) {
-  const title = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const localTitle = useRef<HTMLButtonElement>(null);
   const [localOpen, setLocalOpen] = useState(true);
   const [immichOpen, setImmichOpen] = useState(true);
   const listId = useId();
   const localId = useId();
   const immichId = useId();
-  return <div className="panel saved-filters-panel" onKeyDown={(e) => {
+  return <div ref={card} className="panel saved-filters-panel" onKeyDown={(e) => {
     // Keep button navigation and activation inside the card.
     if (e.code === "Tab" || e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter") e.stopPropagation();
   }}>
-    <button ref={title} type="button" className={`panel-title${open ? " open" : ""}`}
-            aria-expanded={open} aria-controls={open ? listId : undefined} onClick={(e) => onToggle(e.altKey)}>
-      <span>{t("library.find.saved.collectionsTitle")}</span>
-      <ChevronUp className={`chevron${open ? " open" : ""}`} aria-hidden="true" />
-    </button>
+    <PanelHead title={t("library.find.saved.collectionsTitle")} open={open} onToggle={onToggle} controls={listId} />
+    <Collapse open={open}>
     {open && !immichServer && <SavedFilterRows id={listId} current={current} onApply={onApply}
-                                                focusTitle={() => title.current?.focus()} />}
+                                                focusTitle={() => card.current?.querySelector<HTMLButtonElement>(".panel-title-label")?.focus()} />}
     {open && immichServer && <div id={listId} className="collections-groups">
       <button ref={localTitle} type="button" className="collections-group" aria-expanded={localOpen}
               aria-controls={localOpen ? localId : undefined} onClick={() => setLocalOpen(!localOpen)}>
@@ -54,6 +53,7 @@ export function SavedFiltersPanel({ current, open, onToggle, onApply, immichServ
       {immichOpen && <ImmichAlbumRows key={immichServer} id={immichId} prefsOpen={prefsOpen}
                                      find={find} onAlbum={onAlbum} />}
     </div>}
+    </Collapse>
   </div>;
 }
 

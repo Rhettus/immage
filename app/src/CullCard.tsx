@@ -12,6 +12,7 @@
 import { Clock, Redo2, Undo2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Chevron } from "./Collapse";
+import { PanelAction, PanelHead } from "./PanelCard";
 import { commands, type CullApplyResult, type CullChange } from "./commands";
 import { loadCullDefaults, storeCullDefaults } from "./cullDefaults";
 import { applyView, canApply, canRedoEdit, canUndoEdit, chipCounts, groupingNote, hasSets, nextChip, reviewProgress, rowOn, showRowsFor, SUB_CHIPS, undoEntry, viewFor,
@@ -150,13 +151,9 @@ export function CullCard({ expanded, onToggle, onChanges, onClose }: {
     : t("cull.panel.idle", { n: session.rejectCount });
 
   return <section className={`panel cull-card${expanded ? " expanded" : ""}`} aria-label={t("cull.review.title")}>
-    <div className="panel-head">
-      <button type="button" className="panel-title panel-title-toggle" aria-expanded={expanded}
-        onClick={(e) => onToggle(e.altKey)}>{t("cull.review.title")}<Chevron open={expanded} /></button>
-      <div className="head-tools">
-        <button type="button" className="tool" onClick={onClose} aria-label={t("cull.panel.close")} title={t("cull.panel.close")}><X size={14} aria-hidden="true" /></button>
-      </div>
-    </div>
+    <PanelHead title={t("cull.review.title")} open={expanded} onToggle={onToggle}>
+      <PanelAction label={t("cull.panel.close")} onClick={onClose}><X size={14} aria-hidden="true" /></PanelAction>
+    </PanelHead>
     {expanded && <>
     <div className="cull-body" aria-busy={busy || !!run}>
       <p className={`cull-summary${how?.fellBack ? " warn" : ""}`}>{summary}</p>

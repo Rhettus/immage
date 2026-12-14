@@ -121,7 +121,7 @@ export async function advancedGroups(t) {
     // instance, Gray page first, and the photo loses its color; undo returns it
     const bwSel = '[data-panel-id="bw"] [data-module^="channelmixerrgb#"]';
     await panel(t, 'bw');
-    const title = await t.driver.observe(() => document.querySelector('[data-panel-id="bw"] .panel-title span')?.textContent.trim());
+    const title = await t.driver.observe(() => document.querySelector('[data-panel-id="bw"] .panel-title .panel-title-label')?.textContent.trim());
     assert.equal(title, 'B&W', 'the B&W group shows, titled B&W');
     const color = await settledPhoto(t);
     const cal = await addAndCheck(t, 'bw', 'channelmixerrgb', 'Color calibration',

@@ -341,7 +341,7 @@ export async function film(t) {
   const savedFilm = await settledPhoto(t);
   const editing = '[data-panel="editing-presets"]';
   if (!await t.driver.observe(s => !!document.querySelector(`${s} .editing-presets-tools`), editing))
-    await click(t, `${editing} .panel-title-toggle`);
+    await click(t, `${editing} .panel-title-label`);
   await click(t, `${editing} .editing-presets-tools button[title="New preset…"]`);
   const filmCheckbox = '.new-preset .preset-parts input[type="checkbox"]';
   const filmChecked = () => t.driver.observe(selector =>

@@ -17,7 +17,7 @@ export function button(text) {
     ? { x, y } : null;
 }
 export function exposure() {
-  const panel = [...document.querySelectorAll('.panel.adjust')].find(p => p.querySelector('.panel-title > span')?.textContent === 'Basic');
+  const panel = [...document.querySelectorAll('.panel.adjust')].find(p => p.querySelector('.panel-title > .panel-title-label')?.textContent === 'Basic');
   const e = [...(panel?.querySelectorAll('.slider') ?? [])].find(e => e.querySelector('label')?.textContent === 'Exposure');
   const range = e?.querySelector('input[type=range]');
   if (!range) return null;

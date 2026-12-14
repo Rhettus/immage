@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { Chevron } from "./Collapse";
+import { PanelHead } from "./PanelCard";
 import { formatNumber, t } from "./i18n";
 
 export type EditingPresetEntry = {
@@ -117,10 +118,7 @@ export function EditingPresets({
 
   return (
     <section className="panel editing-presets" data-panel="editing-presets">
-      <button className="panel-title panel-title-toggle" type="button" aria-expanded={open} onClick={(event) => onToggle(event.altKey)}>
-        <span>{t("editingPresets.title")}</span>
-        <Chevron open={open} />
-      </button>
+      <PanelHead title={t("editingPresets.title")} open={open} onToggle={onToggle} />
       {open && <>
         <div className="editing-presets-tools">
           <button type="button" className="tool" disabled={!canCreate} title={t("editingPresets.create")}

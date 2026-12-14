@@ -20,6 +20,11 @@ Improvements
   Culling Preview, including in Compare. Auto Cull keeps photos that already
   have stars and gives AI Denoise DNGs the same decision as their original RAW.
   Stars on any file in a stack keep the whole stack.
+- **Side panels:** Every card in the side panels has the same title row. Click
+  anywhere on it to fold the card, find the card's buttons beside the chevron,
+  and watch the Metadata, History, Folders, Keywording and Collections cards
+  ease open and shut like the adjustment panels. Screen readers announce
+  whether each card is open.
 
 ## 0.51.0
 

@@ -204,7 +204,7 @@ export async function leftScroll(t) {
     await t.evidence(name);
   };
   // fold History by its name, clear of the header's buttons
-  const title = await t.driver.observe(() => { const e = document.querySelector('.panel.history > .panel-title > span')?.getBoundingClientRect();
+  const title = await t.driver.observe(() => { const e = document.querySelector('.panel.history > .panel-title > .panel-title-label')?.getBoundingClientRect();
     return e && { x: e.left + 10, y: e.top + e.height / 2 }; });
   await t.driver.point(title.x, title.y);
   await check('history-folded');

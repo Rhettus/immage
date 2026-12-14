@@ -10,6 +10,8 @@ import { LocationEditor } from "./LocationEditor";
 import { baseName } from "./paths";
 import { LABEL_COLORS, isVideo, usableLensLabel, type Exif, type ImageEntry } from "./library";
 import { starMeta } from "./starRating";
+import { Collapse } from "./Collapse";
+import { PanelHead } from "./PanelCard";
 
 
 export type TextFields = { title: string; description: string; rights: string; creator: string; lens_override?: string };
@@ -108,12 +110,8 @@ export function MetadataPanel({ image, text, editableLens, captionBatchCount = 0
   ];
   return (
     <div className="panel metadata">
-      <div className={`panel-title${open ? " open" : ""}`} onClick={(e) => onToggle(e.altKey)}>
-        <span>{t("dialogs.metadata.title")}</span>
-        <svg className={`chevron${open ? " open" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
-      </div>
-      {open && (
+      <PanelHead title={t("dialogs.metadata.title")} open={open} onToggle={onToggle} />
+      <Collapse open={open}>
         <>
         <div className="meta-grid">
           <span className="k">{t("dialogs.metadata.fileName")}</span><span className="v" title={image.filename}>{image.filename}</span>
@@ -157,7 +155,7 @@ export function MetadataPanel({ image, text, editableLens, captionBatchCount = 0
         </div>
         {!video && <LocationEditor key={image.imgid} image={image} onSaved={onLocationSaved} />}
         </>
-      )}
+      </Collapse>
     </div>
   );
 }
