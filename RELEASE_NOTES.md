@@ -26,8 +26,9 @@ Improvements
   ease open and shut like the adjustment panels. Groups inside a card, such
   as an adjustment panel's sections, Collections' Local and Immich lists and
   the preset groups, fold under the same gray heading with an arrow, and
-  preset groups show their counts. Screen readers announce whether each card
-  and group is open.
+  preset groups show their counts. A row's **×** in Folders, Masks and Heal
+  appears when you hover the row, and every remove button uses the same
+  icon. Screen readers announce whether each card and group is open.
 
 ## 0.51.0
 

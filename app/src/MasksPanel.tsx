@@ -20,6 +20,7 @@ import { isPixel, isRange, maskThumb, NO_REFINE, neutralLocal, shapeLabel, type 
          type Range, type RangeMap, type Refine, type Shape } from "./masks";
 import { DROPPER, ParametricEditor, type Picked } from "./ParametricEditor";
 import { useEffect, useRef, useState } from "react";
+import { RemoveButton } from "./RemoveButton";
 import { keys } from "./keys";
 import { Chevron, Collapse } from "./Collapse";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -448,8 +449,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                     <MaskMenu onDuplicate={(inv, adj) => onDuplicate(x.name, inv, adj)} onRename={() => setRenaming(x.name)}
                               onReset={() => onResetAdjustments(x.name)} adjusted={maskHasAdjustments(x)}
                               onDelete={() => onDelete(x.name)} />
-                    <button className="mask-del" title={t("fields.masks.delete")}
-                            onClick={(e) => { e.stopPropagation(); onDelete(x.name); }}>×</button>
+                    <RemoveButton className="mask-del" label={t("fields.masks.delete")} onClick={() => onDelete(x.name)} />
                   </div>
                   {x.name === selected && !folded.has(x.name) && (
                     <div className="mask-parts">
@@ -465,8 +465,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                                       onClick={(e) => { e.stopPropagation(); onShapeMode(k); }}>
                                 {(s.mode === "subtract") !== x.invert ? "−" : "+"}</button>
                             )}
-                            <button className="del" title={t("fields.masks.deleteShape")}
-                                    onClick={(e) => { e.stopPropagation(); onShapeDelete(k); }}>×</button>
+                            <RemoveButton label={t("fields.masks.deleteShape")} onClick={() => onShapeDelete(k)} />
                           </li>
                         ))}
                       </ul>}

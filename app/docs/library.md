@@ -48,8 +48,8 @@ Right-click a folder for **New Folder…**, **Show in Finder** (Explorer on
 Windows, the file manager on Linux), or **Remove from List**. New folders are
 created on disk. Hover a folder and select **×** to remove it from the list;
 files remain on disk. Removing a subfolder also excludes it from
-**Include subfolders**. Remove all listed folders on a drive by selecting **×**
-on its heading and confirming. You can rename a network share's heading by
+**Include subfolders**. Remove all listed folders on a drive by hovering its
+heading, selecting **×** and confirming. You can rename a network share's heading by
 double-clicking its name or address.
 
 Drive headings distinguish folders with the same name. Offline folders stay

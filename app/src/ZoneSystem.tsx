@@ -6,6 +6,7 @@
 // (shift-click or a drag pinning a run of zones), and the zone of the
 // photo under the pointer lit in the histogram
 import { useEffect, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
 import type { Control } from "./manifest";
 import type { ObjectPrompt } from "./MaskOverlay";
 import { useProbe } from "./probe";
@@ -364,7 +365,7 @@ export function ZoneAdjust({ pinned, offsets, onPlace, zoneMasks, selected: sel,
                 <span key={m.name} className={`zone-chip${m.name === sel?.name ? " on" : ""}`}>
                   <button onClick={() => onPickMask(m.range, m.part)} title={t("fields.zone.pinZones")}>{m.name}</button>
                   <button className="x" onClick={() => onDeleteMask(m.name)} aria-label={t("fields.zone.deleteAdjustment", { name: m.name })}
-                          title={t("fields.zone.deleteAdjustment", { name: m.name })}>×</button>
+                          title={t("fields.zone.deleteAdjustment", { name: m.name })}><X size={12} aria-hidden="true" /></button>
                 </span>
               ))}
             </div>

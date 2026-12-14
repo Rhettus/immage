@@ -6,6 +6,7 @@
 // darktable's tags, "|" between the levels of a hierarchy; the engine keeps
 // them in the sidecar and remembers every one ever used
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { X } from "lucide-react";
 import { settings } from "./settings";
 import { t } from "./i18n";
 import { Collapse } from "./Collapse";
@@ -123,7 +124,8 @@ export function KeywordChips({ keywords, onRemove }: { keywords: string[]; onRem
       {keywords.map((k) => (
         <span key={k} className="kw-chip" title={path(k)}>
           {leaf(k)}
-          <button title={t("library.keywording.remove", { keyword: path(k) })} onClick={() => onRemove(k)}>×</button>
+          <button title={t("library.keywording.remove", { keyword: path(k) })} aria-label={t("library.keywording.remove", { keyword: path(k) })}
+                  onClick={() => onRemove(k)}><X size={12} aria-hidden="true" /></button>
         </span>
       ))}
     </div>
@@ -174,7 +176,7 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
                 <button type="button" className="kw-recent-remove"
                         title={t("library.keywording.removeRecent", { keyword: path(k) })}
                         aria-label={t("library.keywording.removeRecent", { keyword: path(k) })}
-                        onClick={() => hide(k)}>×</button>
+                        onClick={() => hide(k)}><X size={12} aria-hidden="true" /></button>
               </div>
             ))}
           </div>

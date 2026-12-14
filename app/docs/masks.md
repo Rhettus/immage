@@ -119,8 +119,8 @@ it. For example, add a Sky mask, then intersect a Luminance Range to keep
 only its bright clouds. **Background** works here too: subtract it from a
 Radial Gradient to keep the change on the subject alone.
 
-Each part of the mask is listed under it, with a **+** / **−** switch and
-**×** to delete it.
+Each part of the mask is listed under it, with a **+** / **−** switch. Hover
+a part to show **×**, which deletes it.
 
 On the photo, drag a shape's handles: the center moves it, the edges size
 it, the arrow rotates it, and the outer ring sets its feather. The

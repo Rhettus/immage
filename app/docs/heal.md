@@ -110,7 +110,7 @@ the photo has such a spot.
   Blur spots, and how many. Click a row to select the layer. Its settings
   are shown below, and **Select spots** lists its spots.
 - **+** adds an empty layer and selects it. A photo holds up to 8 layers.
-- **×** removes a layer and its spots.
+- **×**, shown when you hover a layer, removes the layer and its spots.
 - Selecting a fill or blur spot on the photo selects its layer.
 - A new spot goes to the selected layer when that layer is empty or holds
   spots of the same mode. Otherwise it goes to the last layer of that mode,
