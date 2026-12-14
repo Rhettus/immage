@@ -464,7 +464,7 @@ fn mount_of(table: &str, path: &Path) -> Option<(String, String, String)> {
         .max_by_key(|(_, at, _)| at.len())
 }
 
-#[cfg(any(target_os = "linux", test))]
+// a file system type as mountinfo names it; Catalog sources store it on every platform
 pub(crate) fn is_network_fs(fs: &str) -> bool {
     // pooling and cluster file systems count too: any of them may be slow or
     // away. an autofs entry says nothing of what is behind it, so it is

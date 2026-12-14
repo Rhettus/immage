@@ -177,7 +177,7 @@ fn list_now(dir: &Path) -> Result<Vec<FsEntry>, FsError> {
         } else {
             EntryKind::Other
         };
-        let (mut size, mut mtime_ns, mut dev) = (0, 0, 0);
+        let (mut size, mut mtime_ns, mut dev) = (0, 0, 0u64);
         // only what the walk may keep is stat'ed: directories, photos, sidecars. on a
         // network share the listing already carries these, so this is not a round trip
         let wanted = match kind {
@@ -192,11 +192,7 @@ fn list_now(dir: &Path) -> Result<Vec<FsEntry>, FsError> {
                 Ok(m) => {
                     size = if kind == EntryKind::File { m.len() } else { 0 };
                     mtime_ns = nanos(m.modified());
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::MetadataExt;
-                        dev = m.dev();
-                    }
+                    dev = device_of(&m);
                 }
                 // vanished between the listing and the stat: the next scan sees what is there
                 Err(_) => continue,
@@ -206,6 +202,16 @@ fn list_now(dir: &Path) -> Result<Vec<FsEntry>, FsError> {
     }
     Ok(out)
 }
+
+// the device a file is on, which tells a mount point inside a source; 0 where
+// the platform does not say
+#[cfg(unix)]
+fn device_of(m: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    m.dev()
+}
+#[cfg(not(unix))]
+fn device_of(_m: &std::fs::Metadata) -> u64 { 0 }
 
 impl ScanFs for RealFs {
     fn list(&self, dir: &Path, deadline: Duration) -> Result<Vec<FsEntry>, FsError> {
