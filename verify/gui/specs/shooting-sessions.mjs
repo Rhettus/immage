@@ -40,7 +40,7 @@ export async function shootingSessions(t) {
   await click(t, '.prefs-foot button');
   await openPanel();
   const openCards = () => t.driver.observe(scope => Array.from(
-    document.querySelectorAll(`${scope} .panel-title[aria-expanded="true"]`),
+    document.querySelectorAll(`${scope} .panel-title-label[aria-expanded="true"]`),
     node => node.textContent.trim()), panel);
   assert.deepEqual(await openCards(), ['Session', 'Camera']);
   await button('Camera');

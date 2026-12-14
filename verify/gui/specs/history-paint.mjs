@@ -69,7 +69,7 @@ function stray(png, g) {
 }
 
 function title(name) {
-  const e = document.querySelector(`.panel.${name} > .panel-title`), r = e?.querySelector('span')?.getBoundingClientRect();
+  const e = document.querySelector(`.panel.${name} > .panel-title`), r = e?.querySelector('.panel-title-label')?.getBoundingClientRect();
   return e && r && { open: e.classList.contains('open'), x: r.left + 10, y: r.top + r.height / 2 };
 }
 

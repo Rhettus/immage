@@ -48,7 +48,7 @@ export function photo() {
     rgba: Array.from(rgba) };
 }
 export function panelTitle() {
-  const e = [...document.querySelectorAll('.panel.adjust .panel-title')].find(e => e.querySelector('span')?.textContent === 'Basic');
+  const e = [...document.querySelectorAll('.panel.adjust .panel-title')].find(e => e.querySelector('.panel-title-label')?.textContent === 'Basic');
   if (!e) return null;
   const r = e.getBoundingClientRect();
   return { open: e.classList.contains('open'), x: r.x + r.width / 2, y: r.y + r.height / 2 };

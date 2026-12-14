@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { click, reveal, undoRedo } from '../support/controls.mjs';
+import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { textButton, Blocked } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -19,7 +19,8 @@ export async function editingPresets(t) {
   if (!await has(t, `${left} .editing-presets-body`)) await click(t, `${left} .panel-title-label`);
   const builtins = `${left} .editing-presets-group[data-group="darktable"]`;
   const heading = `${builtins} > .group-heading > button`;
-  await until(() => has(t, `${left} .editing-presets-search`), 'installed preset catalog');
+  // the search field is always there: wait for the catalog's darktable group itself
+  await until(() => has(t, heading), 'installed preset catalog');
   assert(await has(t, `${heading}[aria-expanded="false"]`), 'darktable presets start collapsed');
   await click(t, heading);
   const catalog = await t.driver.observe(sel => [...document.querySelectorAll(sel)].map(row =>
@@ -30,7 +31,8 @@ export async function editingPresets(t) {
   await click(t, query);
   await t.driver.keys(...catalog[0]);
   await until(() => has(t, `${builtins} .editing-preset-row`), 'search reveals matching darktable presets');
-  await t.driver.keys('', 'a', '');
+  await t.driver.chord('\uE009', 'a');  // keys() presses one key at a time: Ctrl+A needs a chord
+  await t.driver.keys('\uE003');
   await until(() => has(t, `${heading}[aria-expanded="false"]`), 'clearing search restores the collapsed group');
   await t.evidence('editing-presets-catalog');
 
@@ -75,4 +77,10 @@ export async function editingPresets(t) {
   await until(async () => (await lensSidecars()).length === 0
     && !await has(t, '[data-batch-paste="busy"]'), 'batch Lens metadata undone', 120000);
   await t.evidence('editing-presets-lens-batch-undone');
+
+  // leave the editor on the fixture photo alone, as the case found it: the
+  // next case would otherwise start in the grid with two photos selected
+  await click(t, cell(t.fixture.file));
+  await openTool(t, 'adjust');
+  await settledPhoto(t);
 }

@@ -48,6 +48,10 @@ export async function openFind(t) {
   await until(() => present(t, pop), 'Find column');
   if (await present(t, '.right-slot.closed')) await click(t, '[data-panel-toggle="find"]');
   await until(async () => !await present(t, '.right-slot.closed'), 'Find column opens');
+  // the Find card folds when another card in the column opens (find-live ends on Culling)
+  const folded = `${pop} .panel-title-label[aria-expanded="false"]`;
+  if (await present(t, folded)) await click(t, folded);
+  await until(async () => !await present(t, folded), 'Find card open');
 }
 // Find lives in the grid only: leaving the grid (the Library button) hides it
 async function closeFind(t) {

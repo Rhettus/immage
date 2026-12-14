@@ -169,12 +169,12 @@ export async function leftScroll(t) {
       rows: document.querySelectorAll('.panel.history .history-list li').length }; };
   // a fresh profile starts with History folded; in focus mode (the default)
   // opening it folds the other cards
-  const head = await t.driver.observe(() => { const e = document.querySelector('.panel.history > .panel-title'); const r = e?.querySelector('span')?.getBoundingClientRect();
+  const head = await t.driver.observe(() => { const e = document.querySelector('.panel.history > .panel-title'); const r = e?.querySelector('.panel-title-label')?.getBoundingClientRect();
     return e && r && { open: e.classList.contains('open'), x: r.left + 10, y: r.top + r.height / 2 }; });
   if (head && !head.open) { await t.driver.point(head.x, head.y); await pause(500); }
   // Alt+click adds Metadata beside it (focus mode's additive click), so the
   // column is taller than the window
-  const meta = await t.driver.observe(() => { const e = document.querySelector('.panel.metadata > .panel-title'); const r = e?.querySelector('span')?.getBoundingClientRect();
+  const meta = await t.driver.observe(() => { const e = document.querySelector('.panel.metadata > .panel-title'); const r = e?.querySelector('.panel-title-label')?.getBoundingClientRect();
     return e && r && { open: e.classList.contains('open'), x: r.left + 10, y: r.top + r.height / 2 }; });
   if (meta && !meta.open) { await t.driver.modifiedPoint('\uE00A', meta.x, meta.y); await pause(500); }
   await basic(t);

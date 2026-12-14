@@ -22,7 +22,8 @@ export async function revealCulling(t) {
 export async function cullingPanel(t) {
   await until(() => t.driver.observe(() => document.querySelectorAll('.filmstrip .thumb[data-imgid]').length >= 3),
     'three photos in the folder', 120000);
-  await t.driver.keys('g');
+  // G toggles the grid: press it only when the case starts outside it
+  if (!await t.driver.observe(() => !!document.querySelector('.filmstrip.grid'))) await t.driver.keys('g');
   await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'grid view');
   const cells = await t.driver.observe(() => [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')].map(c => {
     const r = c.getBoundingClientRect();
@@ -42,11 +43,11 @@ export async function cullingPanel(t) {
     const title = aside?.querySelector('.culling-card .panel-title-label');
     const action = aside?.querySelector('.culling-action');
     const find = aside?.querySelector('.find-pop');
-    const chevron = find?.querySelector('.panel-title-label .chevron');
+    const chevron = find?.querySelector('.panel-title > .chevron');
     const reset = find?.querySelector('.find-clear');
     return aside && title?.textContent === 'Culling' && action && { grid: !!document.querySelector('.filmstrip.grid'),
       find: !!aside.querySelector('[role="search"][aria-label="Find"]'),
-      chevrons: aside.querySelectorAll('.library-right-panels .panel-title-label .chevron').length,
+      chevrons: aside.querySelectorAll('.library-right-panels .panel-title > .chevron').length,
       chevronAfterReset: chevron && reset && chevron.getBoundingClientRect().left >= reset.getBoundingClientRect().right,
       findGap: find?.getBoundingClientRect().top - aside.querySelector('.library-right-panels .culling-card').getBoundingClientRect().bottom, preview: !!document.querySelector('.culling-lightbox') };
   }), 'Culling panel opens over the grid');
@@ -151,7 +152,7 @@ export async function cullingPanel(t) {
   for (const name of themes) {
     await click(t, `[role="group"][aria-label="Theme"] button[aria-label=${JSON.stringify(name)}]`);
     const appearance = await t.driver.observe(() => {
-      const tray = document.querySelector('.culling-card .cull-tier');
+      const tray = document.querySelector('.culling-card .segmented');  // the preset choice: always shown
       const style = getComputedStyle(tray);
       return { theme: document.documentElement.dataset.theme, color: style.color, background: style.backgroundColor };
     });
