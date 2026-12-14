@@ -90,6 +90,17 @@ def turned(width, height, pixels, orientation):
     return out_w, out_h, bytes(out)
 
 
+def scaled(width, height, pixels, to_width, to_height):
+    # nearest-neighbour resample of RGBA, for comparing two fits of one picture
+    out = bytearray(to_width * to_height * 4)
+    for y in range(to_height):
+        sy = y * height // to_height
+        for x in range(to_width):
+            at = (sy * width + x * width // to_width) * 4
+            out[(y * to_width + x) * 4:(y * to_width + x) * 4 + 4] = pixels[at:at + 4]
+    return to_width, to_height, bytes(out)
+
+
 def cropped(width, height, pixels, to_width, to_height):
     return b''.join(pixels[y * width * 4:(y * width + to_width) * 4] for y in range(to_height))
 
@@ -120,10 +131,16 @@ def check(engine, work, path, imgid, label):
                          'quality': 100, 'long_edge': max(width, height)}, 300)
     assert reply.get('ok'), reply
     reference = decoded(engine, work, rendered.read_bytes(), f'{label}-render')
-    # an HDR copy drops up to a few pattern periods, so a fitted size may
-    # round a pixel apart
-    assert all(abs(p - r) <= 1 for p, r in zip(preview[:2], reference[:2])), \
-        f'{label}: preview {preview[:2]}, render {reference[:2]}'
+    # the decode fits the stored picture, so a preview stored on its side
+    # (orientation 5-8) comes out at another scale than the upright render:
+    # match the shapes, then compare at the smaller size. an HDR copy drops
+    # up to a few pattern periods, so a fitted size may round a pixel apart
+    ratio = (preview[0] / preview[1]) / (reference[0] / reference[1])
+    assert abs(ratio - 1) < 0.01, f'{label}: preview {preview[:2]}, render {reference[:2]}'
+    if preview[0] > reference[0] + 1:
+        preview = scaled(*preview, reference[0], reference[1])
+    elif reference[0] > preview[0] + 1:
+        reference = scaled(*reference, preview[0], preview[1])
     w, h = min(preview[0], reference[0]), min(preview[1], reference[1])
     diff = blocks_diff(w, h, cropped(*preview, w, h), cropped(*reference, w, h))
     print(f'{label}: preview {width}x{height} at byte {start}, {len(jpeg)} bytes, orientation {orientation}; '
