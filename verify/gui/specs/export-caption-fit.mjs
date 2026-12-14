@@ -32,7 +32,14 @@ function fit(cardSelector) {
   }
   const scrolled = [];
   for (let p = c; p && p !== document.body; p = p.parentElement)
-    if (getComputedStyle(p).overflowX !== 'visible' && p.scrollWidth > p.clientWidth + 1) scrolled.push(p.className || p.tagName);
+    if (getComputedStyle(p).overflowX !== 'visible' && p.scrollWidth > p.clientWidth + 1) {
+      // name what runs past the content box (into the end padding, which counts
+      // as scrollable), so a failure says where to look
+      const edge = p.getBoundingClientRect().left + p.clientWidth - parseFloat(getComputedStyle(p).paddingRight);
+      const wide = [...p.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > edge + 1 && ![...e.children].some(k => k.getBoundingClientRect().right > edge + 1))
+        .slice(0, 4).map(e => `${e.tagName.toLowerCase()}.${e.className} +${Math.round(e.getBoundingClientRect().right - edge)}`.slice(0, 80));
+      scrolled.push({ what: p.className || p.tagName, by: p.scrollWidth - p.clientWidth, wide });
+    }
   const selects = [...body.querySelectorAll('select')].map(s => ({ cls: s.className, width: Math.round(s.getBoundingClientRect().width) }));
   return { card: { width: Math.round(box.width) }, outside: out, scrolled, selects, controls: body.querySelectorAll('select, input, button, textarea').length };
 }

@@ -75,7 +75,8 @@ export async function lensPick(t) {
     await until(async () => { const n = await names(); return n.length > 0 && n.every(x => x.toLowerCase().includes(text.toLowerCase())); }, `lenses matching ${text}`);
   };
   await open();
-  const all = await names();
+  // the lens list arrives after the menu opens (the engine's lenses reply)
+  const all = await until(async () => { const n = await names(); return n.length > 5 && n; }, 'the lens list loads').catch(() => names());
   assert(/^Auto/.test(all[0]) && all.length > 5, `the list leads with Auto and holds the camera's lenses: ${all.length}`);
   await typeQuery('12-32');
   const filtered = await names();

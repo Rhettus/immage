@@ -107,16 +107,34 @@ export async function aiModelsPage(t) {
   if (!await has(t, '.filmstrip.grid')) await t.driver.keys('g');
   await until(() => has(t, '.filmstrip.grid'), 'grid view');
   await openCulling(t);
+  // Quick cull, a new profile's preset, has no Subject or Eye options: General has both
+  const generalPreset = '.cull-genre [data-genre="general"]';
+  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') !== 'true', generalPreset)) {
+    await click(t, generalPreset);
+    await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', generalPreset), 'General is the preset');
+  }
   const link = await until(() => t.driver.observe(() => {
     const b = document.querySelector('.culling-card [data-cull-section="blur"] .cull-radio-setup, .culling-card [data-cull-section="eyes"] .cull-radio-setup');
     return b ? b.closest('[data-cull-section]').dataset.cullSection : null;
-  }), 'a model setup link in Auto Cull', 15000).catch(() => null);
-  if (!link) throw new Blocked('The Subject and Eye state models are installed, so Auto Cull shows no setup link');
+  }), 'a model setup link in Auto Cull', 30000).catch(() => null);
+  if (!link) {
+    // a model's options are disabled until it is known to be installed; with
+    // no link either, Auto Cull has not learned whether the models are there
+    const seen = await t.driver.observe(() => {
+      const sel = id => document.querySelector(`.culling-card select#${id}`);
+      const opts = s => s ? [...s.options].map(o => `${o.value}${o.disabled ? '-' : '+'}`).join(' ') : null;
+      return { preset: document.querySelector('.cull-genre [aria-checked="true"]')?.dataset.genre ?? null,
+        subject: opts(sel('cull-blur-subject')), eyes: opts(sel('cull-eyes-eyes')),
+        sections: [...document.querySelectorAll('.culling-card [data-cull-section]')].map(e => e.dataset.cullSection) };
+    });
+    t.measure({ name: 'cull-no-link', ...seen, packs: Object.fromEntries(Object.entries(cards).map(([k, v]) => [k, v.state])) });
+    throw new Blocked('The Subject and Eye state models are installed, so Auto Cull shows no setup link');
+  }
   await t.evidence('ai-models-cull-link');
   await click(t, `.culling-card [data-cull-section="${link}"] .cull-radio-setup`);
   await until(() => has(t, page), 'Preferences opens at AI models');
   const shown = await reveal(t, `${page} .ai-head`);
-  const general = await t.driver.observe(() => [...document.querySelectorAll('.prefs-tabs button')].find(b => b.textContent.trim() === 'General')?.classList.contains('active'));
+  const general = await t.driver.observe(() => [...document.querySelectorAll('.prefs-tabs button')].find(b => b.textContent.trim() === 'General')?.classList.contains('on'));
   t.measure({ name: 'cull-link', section: link, general, visible: shown.visible });
   assert(general, 'the General tab is the open one');
   assert(shown.visible, 'the AI models card is in view');

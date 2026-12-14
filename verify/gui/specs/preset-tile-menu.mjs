@@ -60,8 +60,10 @@ async function menuInside(t, tile, label) {
 
 export async function presetTileMenu(t) {
   if (t.fixture.raw) throw new Blocked('preset-tile-menu uses the isolated JPEG fixture');
-  await openTool(t, 'presets');
-  await until(() => has(t, panel), 'the Presets panel');
+  // #132: the Presets tool shows only Looks; Editing Presets' Manage presets
+  // opens it with the user presets and the New preset button
+  await click(t, '[data-panel="editing-presets"] button[aria-label="Manage presets…"]');
+  await until(() => has(t, `${panel} .preset-tools button.tool`), 'the Presets panel with its preset tools');
   const made = [];
   for (const name of NAMES) {
     if ((await menuTiles(t)).filter(x => !x.look).length >= 4) break;

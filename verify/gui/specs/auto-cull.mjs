@@ -161,7 +161,9 @@ async function reset(t, { expectConfirm, cancelFirst = false, label }) {
 const fitScale = () => [...document.querySelectorAll('.culling-backdrop canvas')].filter(c => c.closest('.lbc-view, .culling-lightbox') && !c.closest('.lbc-strip') && c.width > 1)
   .map(c => { const r = c.getBoundingClientRect(); return { css: [r.width, r.height], pixels: [c.width, c.height], dpr: devicePixelRatio }; });
 const upscaled = (list) => list.filter(x => x.css[0] * x.dpr > x.pixels[0] + 2 || x.css[1] * x.dpr > x.pixels[1] + 2);
-const lightboxName = () => document.querySelector('.culling-backdrop .culling-filename')?.textContent ?? null;
+// the lightbox's photo names: Single's toolbar name, or each Compare pane's name
+// (Compare draws no toolbar)
+const lightboxNames = () => [...document.querySelectorAll('.culling-backdrop .culling-filename, .culling-backdrop .lbc-name')].map(e => e.textContent);
 const pane = (i) => { // read-only view of a Compare pane
   const p = document.querySelectorAll('.lbc-pane')[i];
   if (!p) return null;
@@ -171,14 +173,23 @@ const pane = (i) => { // read-only view of a Compare pane
     const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
     for (let k = 3; k < d.length; k += 4 * 97) if (d[k] > 0) ink++;
   }
-  const tag = p.querySelector('.lbc-tag');
-  return { tag: tag?.textContent, tone: tag?.className.replace('lbc-tag', '').trim(), name: p.querySelector('.lbc-name')?.textContent ?? null,
+  // 526edd36: a pane names its photo and tag in its label ("name · tag"); the
+  // tone is the pressed decision under it
+  const [name, ...rest] = (p.getAttribute('aria-label') ?? '').split(' · ');
+  const pressed = document.querySelectorAll('.lbc-pane-controls')[i]?.querySelector('.cull-btn[aria-pressed="true"]');
+  return { tag: rest.join(' · ') || null, tone: pressed ? ['best', 'keep', 'reject'].find(k => pressed.classList.contains(k)) : null, name: rest.length ? name : null,
     outline: !!p.querySelector('.cull-region'), loaded: ink > 0 };
 };
 export async function openLightbox(t, name, label) {
   await clickTile(t, name);
   await t.driver.keys('f');
-  await until(() => t.driver.observe(lightboxName).then(n => n?.startsWith(name + '.')), `${label}: F opens ${name} in the lightbox`);
+  await until(() => t.driver.observe(lightboxNames).then(n => n.some(x => x.startsWith(name + '.'))), `${label}: F opens ${name} in the lightbox`)
+    .catch(async e => {
+      const seen = await t.driver.observe(() => { const a = document.activeElement, b = document.querySelector('.culling-backdrop');
+        return { active: a ? `${a.tagName}.${a.className}` : null, backdrop: !!b, names: [...document.querySelectorAll('.culling-backdrop .culling-filename, .culling-backdrop .lbc-name')].map(x => x.textContent),
+          modals: [...document.querySelectorAll('[role=dialog], .modal-backdrop')].map(x => x.getAttribute('aria-label') ?? x.className) }; });
+      throw Error(`${e.message}; seen ${JSON.stringify(seen)}`);
+    });
 }
 export async function closeLightbox(t, label) {
   await t.driver.keys(ESC);
@@ -297,7 +308,11 @@ export async function autoCull(t) {
   await t.evidence('auto-cull-d-blur-result');
   for (const n of SOFT) assert.equal((await tile(t, n)).badge, 'reject', `${n} (blurred) is a suggested reject`);
   const afterBlur = await allTiles(t);
-  assert(SHARP.some(n => afterBlur.find(x => x.name.startsWith(n))?.badge !== 'reject'), 'at least one sharp copy is kept');
+  // other cases' fixtures add identical copies of the same photo (bm-, cr-, tf-),
+  // so the kept photo of the sharp copies' set can be one of those
+  const sharpSet = afterBlur.find(x => x.name.startsWith(SHARP[0]))?.group;
+  const kept = afterBlur.filter(x => (sharpSet ? x.group === sharpSet : SHARP.some(n => x.name.startsWith(n))) && x.badge !== 'reject');
+  assert(kept.length > 0, `the sharp copies' set keeps a photo: ${JSON.stringify(afterBlur)}`);
   assert(afterBlur.every(x => !x.rejectedFlag), 'the cull suggestion did not mark any photo rejected in the library');
 
   // e. Compare in the lightbox on a soft reject
@@ -305,6 +320,9 @@ export async function autoCull(t) {
   await openLightbox(t, soft, 'Blur');
   await showCompare(t, 'Blur');
   const sw = '.culling-backdrop .cull-switch';
+  // 526edd36: Compare keeps the switch in the side panel that its "why" button opens
+  const why = '.culling-backdrop button.tool[aria-expanded="false"][aria-label^="Show why Auto Cull decided this"]';
+  if (!await t.driver.observe(s => !!document.querySelector(s), sw) && await t.driver.observe(s => !!document.querySelector(s), why)) await click(t, why);
   await until(() => t.driver.observe(s => !!document.querySelector(s), sw), 'the review pane offers the softest-area outline');
   if (await t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked'), sw) !== 'true') await click(t, sw);
   await until(() => t.driver.observe(() => !!document.querySelector('.lbc-pane .cull-region')), 'the softest-area outline is drawn');
@@ -322,6 +340,13 @@ export async function autoCull(t) {
   assert(compareScales.length >= 2, 'both Compare panes have a canvas');
   assert.deepEqual(upscaled(compareScales), [], `Compare panes are not upscaled at Fit (${JSON.stringify(compareScales)})`);
   await t.evidence('auto-cull-e-compare-blur');
+  // 526edd36 (GridCulling.tsx lightboxActions, CullStrip only when !compareOn): Compare draws no one-line strip; the
+  // inspector is the side column behind the toolbar's button. The open state is kept across photos, so fold it again
+  // here and let f2 check that Single starts with the one-line strip
+  assert(await t.driver.observe(() => !document.querySelector('.culling-backdrop .cull-strip') && !!document.querySelector('.culling-backdrop .cull-side')),
+    'Compare shows the inspector as the side column, not the one-line strip');
+  await click(t, '.culling-backdrop .lbc-header button.tool[aria-expanded="true"]');
+  await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop .cull-side')), 'the Compare inspector button folds the side column');
 
   // f. X toggles the cull's decision, K keeps; the library flag is untouched
   const verdict = () => tile(t, soft).then(x => x.badge);
@@ -337,7 +362,7 @@ export async function autoCull(t) {
   await until(async () => (await verdict()) === 'keep', 'K keeps the photo (cull decision)');
   await t.evidence('auto-cull-f-k-keep');
 
-  // f2. the inspector folded to one line; a kept blur photo has no Compare, so Single view shows it with Keep,
+  // f2. the inspector folded to one line (Single only); a kept blur photo has no Compare, so Single view shows it with Keep,
   // Reject and Make best in the bottom bar, not upscaled at Fit
   assert(await t.driver.observe(() => !!document.querySelector('.culling-backdrop .cull-strip') && !document.querySelector('.culling-backdrop .cull-side')),
     'the inspector starts folded to one line over the photo');
@@ -358,7 +383,14 @@ export async function autoCull(t) {
   await assertDecisionColors(t, '.culling-bottom-bar', 'keep', 'Single bar');
   // the bar's Reject rejects; the reject gets its Compare back, and Single shows the bar again for Keep
   await click(t, '.culling-bottom-bar .cull-decide button:nth-child(2)');
-  await until(async () => (await verdict()) === 'reject', 'the bottom bar Reject rejects the photo (cull decision)');
+  await until(async () => (await verdict()) === 'reject', 'the bottom bar Reject rejects the photo (cull decision)')
+    .catch(async e => {
+      const seen = await t.driver.observe(() => ({
+        problems: [...document.querySelectorAll('.culling-backdrop .cull-note.warn, [role=alert], .status')].map(x => `${x.className}: ${x.title || x.textContent}`.slice(0, 300)),
+        buttons: [...document.querySelectorAll('.culling-bottom-bar .cull-decide button')].map(b => `${b.className} disabled=${b.disabled} pressed=${b.getAttribute('aria-pressed')}`),
+        name: document.querySelector('.culling-backdrop .culling-filename')?.textContent ?? null }));
+      throw Error(`${e.message}; seen ${JSON.stringify(seen)}`);
+    });
   await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the reject opens in Compare again');
   await assertDecisionColors(t, '.lbc-pane-decisions', 'reject', 'Compare (blur reject)');
   await t.evidence('auto-cull-f2-compare-reject-colors');
@@ -456,7 +488,8 @@ export async function autoCull(t) {
     const v = await t.driver.observe(views);
     return v.every(p => p.w <= p.cw + 1 && p.h <= p.ch + 1) && /Fit/.test(v[0].label ?? '') && 'ok';
   }, 'Z again fits both panes');
-  const actions = '.lbc-pane-decisions .cull-decide:last-child';
+  // each pane's controls hold its decisions and a crispness note, so the decisions are not the last child
+  const actions = '.lbc-pane-decisions .lbc-pane-controls:last-child .cull-decide';
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.lbc-pane-decisions .cull-decide').length), 2,
     'each displayed photo has its own decisions');
   await click(t, `${actions} button:first-child`);
@@ -474,14 +507,17 @@ export async function autoCull(t) {
   await assertDecisionColors(t, '.lbc-pane-decisions', 'best', 'Compare (set) after Make best');
   await t.evidence('auto-cull-h-made-best');
   const nextButton = await t.driver.observe(() => {
-    const button = document.querySelector('.lbc-actions .culling-next-set');
+    // 526edd36: the button is a .culling-set-button at the end of .lbc-review (the footer's last block);
+    // Compare omits the check mark that Single's button has (GridCulling.tsx nextSet)
+    const button = document.querySelector('.lbc-actions .lbc-review .culling-set-button');
     return { label: button?.textContent.trim(), shortcut: button?.title,
-      check: !!button?.querySelector('.culling-next-check'), arrow: !!button?.querySelector('.culling-next-arrow'),
-      atEnd: button === document.querySelector('.lbc-actions')?.lastElementChild };
+      check: !!button?.querySelector('.culling-next-check'), arrow: !!button?.querySelector('.culling-set-arrow'),
+      atEnd: button === document.querySelector('.lbc-actions .lbc-review')?.lastElementChild
+        && document.querySelector('.lbc-actions .lbc-review') === document.querySelector('.lbc-actions')?.lastElementChild };
   });
   assert.equal(nextButton.label, 'Reviewed');
   assert.match(nextButton.shortcut, /Ctrl\+Enter/);
-  assert(nextButton.check && nextButton.arrow && nextButton.atEnd, 'the advance button is at the end of the Compare footer');
+  assert(!nextButton.check && nextButton.arrow && nextButton.atEnd, `the advance button is at the end of the Compare footer, with an arrow and no check mark (${JSON.stringify(nextButton)})`);
   // every frame of Compare's strip shows its photo
   const frames = await until(async () => {
     const r = await t.driver.observe(() => [...document.querySelectorAll('.lbc-strip canvas')].map(c => {
@@ -528,7 +564,7 @@ export async function autoCull(t) {
   // in Folder order, a double-click on a photo of the review opens it in the lightbox, not the editor
   const again = await tile(t, rejectName);
   await click(t, `.filmstrip.grid .thumb[data-imgid="${again.id}"]`, 2);
-  await until(() => t.driver.observe(lightboxName).then(n => n?.startsWith(rejectName + '.')), 'a double-click opens the photo in the lightbox');
+  await until(() => t.driver.observe(lightboxNames).then(n => n.some(x => x.startsWith(rejectName + '.'))), 'a double-click opens the photo in the lightbox');
   await closeLightbox(t, 'Double-click');
   // The drawer's Compare action opens the set comparison with the best first.
   const bySet = '.cull-card .cull-view [data-view="set"]';
@@ -541,11 +577,11 @@ export async function autoCull(t) {
   assert.equal(drawerBest.tone, 'best', 'the drawer opens Culling Preview with the best frame first');
   await t.evidence('auto-cull-compact-compare');
   await t.driver.chord(CTRL, ENTER);
-  await until(async () => { const name = await t.driver.observe(lightboxName); return nextSet.some(x => x.name === name); }, 'Ctrl+Enter opens the next unreviewed set');
+  await until(async () => { const names = await t.driver.observe(lightboxNames); return nextSet.some(x => names.includes(x.name)); }, 'Ctrl+Enter opens the next unreviewed set');
   await t.evidence('auto-cull-h-reviewed');
   await click(t, '.lbc-switch button:first-child');
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-bottom-bar .cull-decide')), 'Single view is visible');
-  await click(t, '.culling-bar-end .culling-next-set');
+  await click(t, '.culling-bar-end .culling-set-button');
   await until(() => t.driver.observe(() => [...document.querySelectorAll('.culling-backdrop [role="status"]')]
     .some(el => el.textContent === "Every set is reviewed.")), 'the visible next-set button works in Single');
   await closeLightbox(t, 'Drawer Compare');

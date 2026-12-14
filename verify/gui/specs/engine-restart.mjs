@@ -46,6 +46,7 @@ export async function engineRestart(t) {
     assert(!(await failed(t)), 'the app gave up: The engine keeps stopping');
     return s === RESTARTED;
   }, 'the engine restart message', 90000);
+  const reopenedAt = Date.now();
   t.measure({ name: 'restart-status', sawRestarting });
   await t.evidence('engine-restarted');
 
@@ -83,6 +84,9 @@ export async function engineRestart(t) {
   await pause(1500); // let a later save of the same edit finish before the engine is killed
   await t.evidence('mask-before-restart');
 
+  // an engine that dies within 30 s of a reopen is blamed on the photo, which
+  // is then not reopened (REOPEN_GUARD_MS, engineState.ts): wait it out
+  await pause(Math.max(0, 31000 - (Date.now() - reopenedAt)));
   const startedAt = Date.now();
   const pid2 = await t.killEngine();
   t.measure({ name: 'engine-killed-with-mask', pid: pid2, maskedValue });

@@ -31,8 +31,12 @@ async function enterGrid(t, count) {
   await pause(1200);
 }
 const titles = t => t.driver.observe(s => [...document.querySelectorAll(s)].map(e => e.title), `${GRID} .thumb[data-imgid]`);
-const selected = t => t.driver.observe(s => [...document.querySelectorAll(s)].filter(e => e.classList.contains('selected')).map(e => e.title),
-  `${GRID} .thumb[data-imgid]`);
+// a tile is marked `selected` only in a selection of two or more (Filmstrip.tsx);
+// one selected photo is the `active` one
+const selected = t => t.driver.observe(s => {
+  const all = [...document.querySelectorAll(s)], many = all.filter(e => e.classList.contains('selected'));
+  return (many.length ? many : all.filter(e => e.classList.contains('active'))).map(e => e.title);
+}, `${GRID} .thumb[data-imgid]`);
 // the copies' titles in grid order (the runner names them with the fixture's extension)
 async function named(t, stems) {
   const all = await titles(t);
@@ -284,9 +288,15 @@ export async function collectionsMenu(t) {
   await click(t, rowName(2));
   await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', rowName(2)), 'Second filter applied');
   await openFind(t);
+  // the saved filter's 4+ stars reach Find after the row shows applied; a 5
+  // chosen before that is overwritten
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.find-pop .fr-row.on .fr-sum')].some(e => e.textContent.includes('4'))), 'Find on the saved 4 stars');
   await category(t, 'Rating & flags');
   await click(t, '.find-pop .fe-stars button[aria-label="5 stars and up"]');
-  await until(() => t.driver.observe(() => [...document.querySelectorAll('.find-pop .fr-row.on .fr-sum')].some(e => e.textContent.includes('5'))), 'Find on 5 stars');
+  const onFive = () => t.driver.observe(() => [...document.querySelectorAll('.find-pop .fr-row.on .fr-sum')].some(e => e.textContent.includes('5')));
+  await until(onFive, 'Find on 5 stars');
+  await pause(500);
+  assert(await onFive(), 'Find stays on 5 stars');
   items = await openRowMenu(t, 2);
   assert.equal(items.find(i => i.name === 'Update from current Find').disabled, false, 'Update is on once Find differs from the filter');
   await t.evidence('collections-menu-update');
@@ -334,11 +344,17 @@ const stars = (t, title) => t.driver.observe((s, n) => [...document.querySelecto
 
 export async function cropRatingKeys(t) {
   if (!t.fixtureDir) throw new Blocked('no fixture folder');
+  // a case before may have left the Library grid open, where Crop is off
+  if (await present(t, GRID)) { await t.driver.keys('g'); await until(async () => !await present(t, GRID), 'back in the editor first'); }
   await settledPhoto(t);
   await click(t, 'button[data-tour="crop"]');
   await until(() => present(t, '.crop-overlay'), 'the crop overlay');
   await t.evidence('crop-rating-keys-cropping');
-  await click(t, '.rail .library-toggle');
+  // the Library button and G are off while cropping; opening a folder in
+  // Folders is what shows the Grid then (20a8009d finishes Crop on that)
+  const folderRow = `.folder-row[data-folder-path=${JSON.stringify(t.fixtureDir)}]`;
+  if (!await present(t, folderRow)) await click(t, '.folders-panel .panel-title, [data-panel="folders"] .panel-title').catch(() => {});
+  await click(t, folderRow);
   await until(() => present(t, GRID), 'Library grid');
   await pause(1200);
   const [target] = await named(t, release0510Fixtures['crop-rating-keys'].slice(0, 1));

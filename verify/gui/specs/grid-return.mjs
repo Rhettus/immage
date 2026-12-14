@@ -73,7 +73,17 @@ export async function gridReturn(t) {
     assert.equal(badge.grouped, choice === 'true', 'the pair matches the toolbar choice');
     await t.driver.wheel(start.x, start.y, 651);
     await pause(1000);
-    const before = await t.driver.observe(state);
+    // the scroll and late thumbnails can still move the tiles: a double-click
+    // whose two clicks land on different spots is no double-click
+    let was = null;
+    const before = await until(async () => {
+      await pause(300);
+      const now = await t.driver.observe(state);
+      const still = was && now?.target && now.top === was.top && now.target.title === was.target?.title
+        && Math.abs(now.target.y - was.target.y) < 1;
+      was = now;
+      return still && now;
+    }, `the ${layout} grid settles before the double-click`);
     t.measure({ name: `${layout}-before`, choice, ...before });
     assert(before.top > 100 && before.target, 'a fully visible photo partway down the grid');
 
