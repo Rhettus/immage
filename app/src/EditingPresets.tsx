@@ -127,7 +127,7 @@ export function EditingPresets({
   const anyMatch = groups.user.length + groups.immage.length + groups.darktable.length > 0;
 
   return (
-    <section className="panel editing-presets" data-panel="editing-presets">
+    <div className="panel editing-presets" data-panel="editing-presets">
       <PanelHead title={t("editingPresets.title")} open={open} onToggle={onToggle}>
         <PanelAction label={t("editingPresets.create")} disabled={!canCreate} onClick={onCreate}>
           <Plus size={16} aria-hidden="true" />
@@ -142,11 +142,11 @@ export function EditingPresets({
             placeholder={t("editingPresets.search")} aria-label={t("editingPresets.search")}
             onChange={(event) => setQuery(event.target.value)} />
           {(["user", "immage", "darktable"] as const).map((key) => groups[key].length > 0 && (
-            <section key={key} className="editing-presets-group" data-group={key}>
+            <div key={key} className="editing-presets-group" data-group={key}>
               <GroupHeading label={t(`editingPresets.group.${key}`)} count={groups[key].length}
                             open={groupOpen(key)} onToggle={() => { if (!hasSearch) toggleGroup(key); }} />
               {groupOpen(key) && groups[key].map(row)}
-            </section>
+            </div>
           ))}
           {!anyMatch && <p className="note-plain">{t("editingPresets.empty")}</p>}
           {selected && <div className="editing-presets-selection">
@@ -207,6 +207,6 @@ export function EditingPresets({
             onClick={confirmApply}>{t("editingPresets.apply")}</button>
         </div>
       </dialog>}
-    </section>
+    </div>
   );
 }

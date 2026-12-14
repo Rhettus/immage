@@ -116,13 +116,13 @@ def folder_items(nodes, depth=0, parents=()):
     return ''.join(rows)
 
 def folders(id):
-    return (f'<section class="panel folders-panel" data-folder-tree>'
+    return (f'<div class="panel folders-panel" data-folder-tree>'
             + panel_head('Folders', id, True, panel_action('Refresh', FOLDER_REFRESH, 'data-folder-refresh'))
             + f'<div class="collapse open" id="{id}"><div><div class="folders-body">'
             '<label class="sub-toggle">Include subfolders <input type="checkbox" class="switch"></label>'
             '<ul class="folders" role="tree" aria-label="Folders">' + folder_items(FOLDER_SAMPLE) + '</ul>'
             '<button type="button" class="folder-add" data-folder-add>+ Add folder…</button>'
-            '<p class="folder-status pref-hint" role="status"></p></div></div></div></section>')
+            '<p class="folder-status pref-hint" role="status"></p></div></div></div></div>')
 
 
 def thumb(number, state='', negative=False):
@@ -174,12 +174,12 @@ def history(id):
         for step in range(current_step, -1, -1)
     )
     return (
-        '<section class="panel history" data-history>'
+        '<div class="panel history" data-history>'
         + panel_head('History', id, True,
             panel_action('Start over', reset, 'data-history-action="reset"')
             + panel_action('Compress history', compress, 'data-history-action="compress"')) +
         f'<div id="{id}" class="collapse open"><div><ol class="history-list" aria-label="History">{rows}</ol></div></div>'
-        '</section>'
+        '</div>'
     )
 
 def shell():
@@ -955,10 +955,10 @@ def collections_panel():
             '<button type="button" role="menuitem">Rename</button><button type="button" role="menuitem">Update from current Find</button>'
             '<div class="menu-sep"></div><button type="button" role="menuitem" disabled>Move up</button><button type="button" role="menuitem">Move down</button>'
             '<div class="menu-sep"></div><button type="button" role="menuitem">Delete</button></div>')
-    return ('<section class="panel saved-filters-panel" style="position:relative;max-width:276px;min-height:250px">'
+    return ('<div class="panel saved-filters-panel" style="position:relative;max-width:276px;min-height:250px">'
             + panel_head('Collections','collections-demo')
             + '<div id="collections-demo" class="collapse open"><div><div class="saved-filter-body"><ul class="saved-filter-rows">'
-            + row('Five stars, 2025', True) + row('Unedited portraits', False, True) + '</ul></div></div></div>' + menu + '</section>')
+            + row('Five stars, 2025', True) + row('Unedited portraits', False, True) + '</ul></div></div></div>' + menu + '</div>')
 
 C.append(comp('c-panel','Molecule','Panel head, panel card, group heading, row remove, collapse','The expand/collapse structure of every side panel: a title row (label button, icon buttons, chevron last), groups that fold under a start-side chevron, and rows whose X shows on hover.',[('Behavior','Click a title row to toggle; ⌥-click opens one alone; body eases 0.22s. Row X buttons show on hover or focus; Collections rows also open a right-click menu.'),('A11y','The title is a button with aria-expanded; icon buttons sit beside it and do not fold the card.'),('Source','PanelCard.tsx (PanelHead, PanelAction), GroupHeading.tsx, RemoveButton.tsx, SavedFiltersPanel.tsx; styles.css "PanelHead:", "GroupHeading:", "RemoveButton:"')],
  [ex('Basic · Presence · Texture and Clarity',presence_panel(),'stack'),
@@ -970,7 +970,7 @@ C.append(comp('c-editing-presets','Organism','Editing Presets panel','Choose an 
   ('Behavior','The selected row shows its contents and target. Review shows the photo count, saved metadata opt-in, and separate Lens fill/replace controls before applying.'),
   ('Source','EditingPresets.tsx, PanelCard.tsx, GroupHeading.tsx; styles.css')],
  [ex('Compact preset list and selection summary',
-  '<section class="panel editing-presets-demo">'
+  '<div class="panel editing-presets-demo">'
   + panel_head('Editing Presets','epd-body',True,
       panel_action('New preset…', outline('<path d="M12 6v12M6 12h12"/>',2))
       + panel_action('Manage presets…', outline('<circle cx="12" cy="12" r="3"/><path d="M4 12h5M15 12h5M4 6h9M17 6h3M4 18h3M11 18h9"/>',1.8)))
@@ -990,7 +990,7 @@ C.append(comp('c-editing-presets','Organism','Editing Presets panel','Choose an 
   '<dl class="meta-grid"><dt class="k">Lens</dt><dd>Olympus M.Zuiko 17mm f/1.8</dd><dt class="k">Metadata</dt><dd>Rating, labels</dd></dl>'
   '<div class="editing-presets-amount off"><span class="label">Amount</span><span class="value">100%</span><input type="range" min="0" max="100" value="100" disabled aria-label="Amount"></div>'
   '<button class="btn primary editing-presets-apply">Review and apply…</button>'
-  '<p class="editing-presets-target">3 photos selected</p></div></div></div></div></section>',dcls='on-panel'),
+  '<p class="editing-presets-target">3 photos selected</p></div></div></div></div></div>',dcls='on-panel'),
   ex('Batch review with optional Lens metadata',
   '<div class="modal-backdrop" style="position:relative;min-height:250px;padding:12px;background:var(--window)"><div class="modal epd-review" role="dialog" aria-modal="true" aria-labelledby="epd-review-title"><div class="modal-head"><h2 id="epd-review-title">Apply M.Zuiko 17mm recipe</h2></div><div class="modal-body"><p>3 photos selected</p><p class="note-plain">Exposure · Rating · Labels · Lens metadata</p><label class="row check"><input type="checkbox"> Apply saved metadata</label><label class="row check"><input type="checkbox"> Apply saved lens name</label><label class="row check"><input type="checkbox" disabled> Replace existing lens names</label><p class="note-plain">Fill missing lens names, including No Lens.</p></div><div class="modal-foot"><button class="btn">Cancel</button><button class="btn primary">Apply preset</button></div></div></div>',dcls='on-panel')],
   'Keep each preset name on one line and show its contents only after selection.','Put preset contents in a second line on every row or mix the Looks rail into this list.',seen='source (production)'))

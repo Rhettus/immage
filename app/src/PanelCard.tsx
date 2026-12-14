@@ -69,14 +69,14 @@ export function PanelCard({ title, open, onToggle, actions, headClassName, bodyC
   bodyClassName?: string;
   keepMounted?: boolean;
   children: ReactNode;
-} & Omit<HTMLAttributes<HTMLElement>, "title" | "children" | "onToggle">) {
+} & Omit<HTMLAttributes<HTMLDivElement>, "title" | "children" | "onToggle">) {
   const id = useId();
   return (
-    <section className={`panel${className ? ` ${className}` : ""}`} {...rest}>
+    <div className={`panel${className ? ` ${className}` : ""}`} {...rest}>
       <PanelHead title={title} open={open} onToggle={onToggle} controls={id} className={headClassName}>{actions}</PanelHead>
       <Collapse open={open} keepMounted={keepMounted}>
         <div id={id} className={bodyClassName} inert={keepMounted && !open ? true : undefined}>{children}</div>
       </Collapse>
-    </section>
+    </div>
   );
 }
