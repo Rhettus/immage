@@ -155,6 +155,10 @@ Bug fixes
 
 - **Custom RAW preprocessors:** Leave **Results folder** empty to pick up DNGs
   saved beside the RAW or in its DxO subfolder. Thanks to @mtomcal (#135).
+- A photo opened from the file manager, the command line or by dragging it
+  onto Immage opens at once, while its folder is still being read. Before,
+  it waited for the read to reach it, which in a large folder or on a
+  network share could take minutes.
 - Auto Cull updates the time remaining based on recent progress and hides
   the estimate until it has enough progress to calculate one.
 - Returning to the Library grid after editing restores your scroll position.

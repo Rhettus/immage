@@ -751,8 +751,8 @@ open -a Immage /path/to/photo.arw     # macOS
 /path/to/Immage.AppImage /path/to/folder
 ```
 
-For a photo, Immage adds its folder to the library, shows the folder and
-opens the photo. For a folder, Immage adds it to the library and shows it
+For a photo, Immage adds its folder to the library and opens the photo at
+once, while the folder's other photos are read into the filmstrip. For a folder, Immage adds it to the library and shows it
 as a grid; the photos stay where they are, nothing is copied. Dragging a
 photo or folder from Finder or Explorer onto Immage's window does the same,
 and so should dropping it on Immage's Dock icon. Only the first path is
