@@ -2,13 +2,14 @@
 // Copyright (C) 2026 the Immage authors
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { ChevronDown, ChevronRight, X } from "lucide-react";
+import { X } from "lucide-react";
 import { commands, type Album } from "./commands";
 import { immichAlbumFind, sameFind, type FindState, type SavedFilter } from "./findModel";
 import { deleteSaved, loadSaved, moveSaved, renameSaved, useSaved } from "./savedFilters";
 import { t } from "./i18n";
 import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
+import { GroupHeading } from "./GroupHeading";
 
 // The webview does not expose the system double-click interval.
 const CLICK_DELAY = 500;
@@ -25,7 +26,7 @@ export function SavedFiltersPanel({ current, open, onToggle, onApply, immichServ
   onAlbum: (id: string) => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
-  const localTitle = useRef<HTMLButtonElement>(null);
+  const groupsBox = useRef<HTMLDivElement>(null);
   const [localOpen, setLocalOpen] = useState(true);
   const [immichOpen, setImmichOpen] = useState(true);
   const listId = useId();
@@ -37,29 +38,20 @@ export function SavedFiltersPanel({ current, open, onToggle, onApply, immichServ
   }}>
     <PanelHead title={t("library.find.saved.collectionsTitle")} open={open} onToggle={onToggle} controls={listId} />
     <Collapse open={open}>
-    {open && !immichServer && <SavedFilterRows id={listId} current={current} onApply={onApply}
+    {!immichServer && <SavedFilterRows id={listId} current={current} onApply={onApply}
                                                 focusTitle={() => card.current?.querySelector<HTMLButtonElement>(".panel-title-label")?.focus()} />}
-    {open && immichServer && <div id={listId} className="collections-groups">
-      <button ref={localTitle} type="button" className="collections-group" aria-expanded={localOpen}
-              aria-controls={localOpen ? localId : undefined} onClick={() => setLocalOpen(!localOpen)}>
-        <CollectionChevron open={localOpen} />{t("library.cache.provider.local")}
-      </button>
+    {immichServer && <div id={listId} ref={groupsBox} className="collections-groups">
+      <GroupHeading label={t("library.cache.provider.local")} open={localOpen} controls={localId}
+                    onToggle={() => setLocalOpen(!localOpen)} />
       {localOpen && <SavedFilterRows id={localId} current={current} onApply={onApply}
-                                    focusTitle={() => localTitle.current?.focus()} />}
-      <button type="button" className="collections-group" aria-expanded={immichOpen}
-              aria-controls={immichOpen ? immichId : undefined} onClick={() => setImmichOpen(!immichOpen)}>
-        <CollectionChevron open={immichOpen} />{t("prefs.tab.immich")}
-      </button>
+                                    focusTitle={() => groupsBox.current?.querySelector<HTMLButtonElement>(".group-heading > button")?.focus()} />}
+      <GroupHeading label={t("prefs.tab.immich")} open={immichOpen} controls={immichId}
+                    onToggle={() => setImmichOpen(!immichOpen)} />
       {immichOpen && <ImmichAlbumRows key={immichServer} id={immichId} prefsOpen={prefsOpen}
                                      find={find} onAlbum={onAlbum} />}
     </div>}
     </Collapse>
   </div>;
-}
-
-function CollectionChevron({ open }: { open: boolean }) {
-  const Icon = open ? ChevronDown : ChevronRight;
-  return <Icon size={14} aria-hidden="true" />;
 }
 
 function ImmichAlbumRows({ id, prefsOpen, find, onAlbum }: {

@@ -48,8 +48,8 @@ export async function batchPaste(t) {
   await presets(t);
   // Open the film group through a real pointer click if it was folded.
   const group=await t.driver.observe(()=>{
-    const e=[...document.querySelectorAll('.preset-group-title')].find(e=>e.textContent.includes('Color Negative'));
-    if(!e || e.querySelector('.tri.open'))return null;
+    const e=[...document.querySelectorAll('.preset-group > .group-heading > button')].find(e=>e.textContent.includes('Color Negative'));
+    if(!e || e.querySelector('.chevron.open'))return null;
     const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};
   });
   if(group)await t.driver.point(group.x,group.y);

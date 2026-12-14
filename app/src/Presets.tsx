@@ -16,6 +16,7 @@ import { settings } from "./settings";
 import { formatDate, formatNumber, t } from "./i18n";
 import { captureMillis, captureStamp } from "./captureTime";
 import { LABEL_COLORS } from "./starRating";
+import { GroupHeading } from "./GroupHeading";
 import type { PresetMetadata, PresetMetadataField } from "./presetMetadata";
 export type { PresetMetadata } from "./presetMetadata";
 
@@ -521,10 +522,7 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
         const open = !shut.has(g.title);
         return (
           <div key={g.title} className="preset-group">
-            <div className="preset-group-title" onClick={(e) => toggleGroup(g.title, e.altKey)}>
-              <span className={`tri${open ? " open" : ""}`}>▸</span>{g.title}
-              <span className="count">{g.items.length}</span>
-            </div>
+            <GroupHeading label={g.title} count={g.items.length} open={open} onToggle={(alt) => toggleGroup(g.title, alt)} />
             {open && (
               <div className="tiles" onPointerLeave={() => onHover(null)}>
                 {g.items.map((it) => {

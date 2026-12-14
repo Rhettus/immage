@@ -17,8 +17,8 @@ export async function editingPresets(t) {
   if (t.fixture.raw) throw new Blocked('editing-presets uses the isolated JPEG fixture');
   await settledPhoto(t);
   if (!await has(t, `${left} .editing-presets-tools`)) await click(t, `${left} .panel-title-label`);
-  const builtins = `${left} .editing-presets-builtins`;
-  const heading = `${builtins} > button`;
+  const builtins = `${left} .editing-presets-group[data-group="darktable"]`;
+  const heading = `${builtins} > .group-heading > button`;
   await until(() => has(t, `${left} .editing-presets-search`), 'installed preset catalog');
   assert(await has(t, `${heading}[aria-expanded="false"]`), 'darktable presets start collapsed');
   await click(t, heading);

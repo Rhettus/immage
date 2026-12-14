@@ -194,10 +194,10 @@ export async function presetsHoverRelease(t){
  const a=await reveal(t,tile(tiles[0]));await t.driver.move(a.x,a.y);
  await until(on,'hover preview shown for the first tile');await t.evidence('presets-hover-a');
  // shut the group the tile is in, with the pointer ending on its title
- const title=await reveal(t,'.preset-group:has(.tile) .preset-group-title');
- await click(t,'.preset-group:has(.tile) .preset-group-title');
+ const title=await reveal(t,'.preset-group:has(.tile) .group-heading > button');
+ await click(t,'.preset-group:has(.tile) .group-heading > button');
  await until(async()=>!await on(),'hover preview cleared when the group shuts');
- await click(t,'.preset-group .preset-group-title');
+ await click(t,'.preset-group .group-heading > button');
  const b=await reveal(t,tile(tiles[1]));await t.driver.move(b.x,b.y);
  await until(on,'hover preview shown for the second tile');await t.evidence('presets-hover-b');
  // off the tiles entirely

@@ -8,8 +8,9 @@ import { loadPinnedModules } from "./hiddenModules";
 import type { EditMode } from "./Preferences";
 import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 import { BANDS, type Control, type ControlPreset, type CurveChannel, MODULE_CHOICES, type ModuleChoice, NEG_GREYED, NON_RAW_PROFILE_GROUPS, NON_RAW_PROFILE_OPTIONS, nonTmModuleChoice, type Panel, SF_GREYED, type Section, TM_AGX, TM_NONE, type Turn, type Values, choiceCovers, choiceOn, choiceShows, controlById, controlUsable, isModuleSetting, routedControl, mapOf, mapsWith, moduleOpFor, parametricOf, pointValues, pointsOf, preferredChoice, profileLabel } from "./manifest";
-import { Chevron, Collapse } from "./Collapse";
+import { Collapse } from "./Collapse";
 import { PanelHead } from "./PanelCard";
+import { GroupHeading } from "./GroupHeading";
 import { Choice, CurveGraph, OptionPreview, Slider, Toggle, markOnCurve } from "./Controls";
 import { CircleOff, Eye, EyeOff, Grid2x2, MoveHorizontal, MoveVertical, PenLine, Sparkles, WandSparkles } from "lucide-react";
 import { ContrastEqualizer } from "./ContrastEqualizer";
@@ -483,11 +484,8 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
             const shut = closed.has(`${p.id}/${title}`);
             return (
               <section key={title} data-section-id={title}>
-                <h3 className="fold" onClick={() => toggleSection(title)}>
-                  {fieldText(title)}
-                  {!s.group && s.tag && <span className="tag"><Sparkles size={11} strokeWidth={2} />{fieldText(s.tag)}</span>}
-                  <Chevron open={!shut} />
-                </h3>
+                <GroupHeading className="fold" label={fieldText(title)} open={!shut} onToggle={() => toggleSection(title)}
+                  extra={!s.group && s.tag && <span className="tag"><Sparkles size={11} strokeWidth={2} />{fieldText(s.tag)}</span>} />
                 <Collapse open={!shut}><div className="section-body">{s.title === "Presence" && presenceLoupe}{body}</div></Collapse>
               </section>
             );

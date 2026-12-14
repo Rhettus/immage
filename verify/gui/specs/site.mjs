@@ -334,10 +334,10 @@ export async function siteShots(t) {
     }
     await tool(t, 'presets');
     const nth = await t.driver.observe(() => {
-      const g = [...document.querySelectorAll('.preset-group')].find(e => e.querySelector('.preset-group-title')?.textContent.includes('Color Slide'));
-      return g && !g.querySelector('.tri.open') ? [...g.parentElement.children].indexOf(g) + 1 : 0;
+      const g = [...document.querySelectorAll('.preset-group')].find(e => e.querySelector('.group-heading')?.textContent.includes('Color Slide'));
+      return g && !g.querySelector('.group-heading .chevron.open') ? [...g.parentElement.children].indexOf(g) + 1 : 0;
     });
-    if (nth) await click(t, `.preset-group:nth-child(${nth}) > .preset-group-title`);
+    if (nth) await click(t, `.preset-group:nth-child(${nth}) > .group-heading > button`);
     await click(t, '.tile[title="Kodak Kodakchrome 64"]');
     await until(() => t.driver.observe(() => /Kodakchrome 64/.test(document.querySelector('.look-chip b')?.textContent ?? '')), 'Kodachrome 64 applied');
     await tool(t, 'adjust');

@@ -70,8 +70,9 @@ checks this for each photo while applying the batch.
 Immage adjustment presets still appear as preview tiles in **Manage presets…**.
 The compact **Editing Presets** list shows one preset name per row. Use its
 search field when the list has more than eight entries. User presets and
-built-in Immage presets have separate alphabetical groups. Built-in darktable
-presets are in a collapsed group; search also finds presets in that group.
+built-in Immage presets have separate alphabetical groups, and each group
+heading shows how many presets it holds. Click a heading to fold or open the
+group. Built-in darktable presets start folded; a search opens every group.
 
 After you apply an adjustment preset to the open photo, **Amount** (0-200%)
 sets how strongly: 50% goes half way from where the photo was, 200% goes twice

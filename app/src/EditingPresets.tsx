@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
-import { Chevron } from "./Collapse";
+import { GroupHeading } from "./GroupHeading";
 import { PanelHead } from "./PanelCard";
 import { formatNumber, t } from "./i18n";
 
@@ -72,8 +72,14 @@ export function EditingPresets({
     const byName = (left: EditingPresetEntry, right: EditingPresetEntry) => collator.compare(left.name, right.name);
     return { user: user.sort(byName), immage: immage.sort(byName), darktable: darktable.sort(byName) };
   }, [entries, query, collator]);
-  const [darktableOpen, setDarktableOpen] = useState(false);
-  const builtinsExpanded = hasSearch || darktableOpen;
+  // yours and Immage's start open, darktable's many start folded; a search opens them all
+  const [shut, setShut] = useState<Set<string>>(() => new Set(["darktable"]));
+  const groupOpen = (key: string) => hasSearch || !shut.has(key);
+  const toggleGroup = (key: string) => setShut((old) => {
+    const next = new Set(old);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
   useEffect(() => {
     if (selected && selected.id !== selectedId) setSelectedId(selected.id);
@@ -129,23 +135,13 @@ export function EditingPresets({
           placeholder={t("editingPresets.search")} aria-label={t("editingPresets.search")}
           onChange={(event) => setQuery(event.target.value)} />}
         <div className="editing-presets-list">
-          {groups.user.length > 0 && <>
-            <div className="preset-group-title">{t("editingPresets.group.user")}</div>
-            {groups.user.map(row)}
-          </>}
-          {groups.immage.length > 0 && <>
-            <div className="preset-group-title">{t("editingPresets.group.immage")}</div>
-            {groups.immage.map(row)}
-          </>}
-          {(groups.darktable.length > 0 || !hasSearch) && <section className="editing-presets-builtins">
-            <button type="button" className="preset-group-title" aria-expanded={builtinsExpanded} disabled={hasSearch}
-              onClick={() => setDarktableOpen((value) => !value)}>
-              <span>{t("editingPresets.group.darktable")}</span>
-              <span className="count">{formatNumber(groups.darktable.length)}</span>
-              <Chevron open={builtinsExpanded} />
-            </button>
-            {builtinsExpanded && groups.darktable.map(row)}
-          </section>}
+          {(["user", "immage", "darktable"] as const).map((key) => groups[key].length > 0 && (
+            <section key={key} className="editing-presets-group" data-group={key}>
+              <GroupHeading label={t(`editingPresets.group.${key}`)} count={groups[key].length}
+                            open={groupOpen(key)} onToggle={() => { if (!hasSearch) toggleGroup(key); }} />
+              {groupOpen(key) && groups[key].map(row)}
+            </section>
+          ))}
           {groups.user.length === 0 && groups.immage.length === 0 && groups.darktable.length === 0 && <p className="note-plain">{t("editingPresets.empty")}</p>}
         </div>
         {selected && <div className="editing-presets-selection">

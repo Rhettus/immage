@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { keys } from "./keys";
 import { Chevron, Collapse } from "./Collapse";
 import { PanelAction, PanelHead } from "./PanelCard";
+import { GroupHeading } from "./GroupHeading";
 import { bandWeights, useProbe } from "./probe";
 import type { BrushSettings, MaskTool } from "./MaskOverlay";
 import { t } from "./i18n";
@@ -481,7 +482,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
         {m && (
           // what the mask is: the selected one's own settings
           <section>
-            <h3 className="fold" onClick={(e) => toggle("mask", e.altKey)}>{t("fields.masks.settings")}<Chevron open={open.has("mask")} /></h3>
+            <GroupHeading className="fold" label={t("fields.masks.settings")} open={open.has("mask")} onToggle={(alt) => toggle("mask", alt)} />
             <Collapse open={open.has("mask")}>
               <label className="toggle">
                 <span>{t("fields.masks.invert")}</span>
@@ -640,16 +641,15 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
             ? <Collapse open={open.has("advanced")}><section><AdvancedMaskCards mask={m.name} session={session} revision={sessionRevision} pick={pick?.mask === m.name ? pick : null} onPicked={onPicked} record={onAdvancedEdit} photos={photos} /></section></Collapse>
             : (mono ? MONO_GROUPS : LOCAL_GROUPS).map(([title, ids]) => (
             <section key={title}>
-              <h3 data-mask-group={title} className="fold" onClick={(e) => toggle(title, e.altKey)}>
-                {fieldText(title)}
+              <GroupHeading data-mask-group={title} className="fold" label={fieldText(title)} open={open.has(title)}
+                onToggle={(alt) => toggle(title, alt)} extra={<>
                 {title === "HSL" && probe && (
                   <span className="probe-chip" title={t("fields.panel.probeColorHint")}>
                     <i style={{ background: `rgb(${probe.rgb.map(Math.round).join(",")})` }} />
                     {weights ? fieldText(BANDS[weights.indexOf(Math.max(...weights))][1]) : t("fields.panel.neutral")}
                   </span>
                 )}
-                <Chevron open={open.has(title)} />
-              </h3>
+                </>} />
               <Collapse open={open.has(title)}>
                 {title === "Tone" && m.values.mod_contrast === 2
                   ? <>{groupBody(title, ids.filter((id) => id !== "l_contrast"))}
