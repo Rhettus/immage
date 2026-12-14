@@ -250,7 +250,11 @@ export class AppDriver {
     await this.guard();
     this.log({ action: 'keys', keys });
     await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard',
-      actions: keys.flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+      // WebKitWebDriver types an uppercase letter as lowercase unless Shift is
+      // held for it ("Menu renamed" arrived as "menu renamed")
+      actions: keys.flatMap(value => /^[A-Z]$/.test(value)
+        ? [{ type: 'keyDown', value: '\uE008' }, { type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'keyUp', value: '\uE008' }]
+        : [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
   }
   async chord(modifier, key) {
     await this.guard(); this.log({ action: 'chord', modifier, key });
