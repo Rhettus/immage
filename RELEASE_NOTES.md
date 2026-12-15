@@ -20,84 +20,48 @@ Bug fixes
 
 Improvements
 
-- **Auto Cull:** Choose General, Portrait, Wildlife or Landscape, each with its
-  own remembered settings, or the default **Quick cull**. Subject focus checks
-  sharpness on faces or the main subject, and Portrait rejects closed eyes and
-  downward glances. Photos with stars are kept, and AI Denoise DNGs follow
-  their RAW. Download the Faces, Select Subject and Eye state models from
-  Preferences › General; analysis stays on your device. Thanks to @ssarangi
-  (#129).
-- **Auto Cull review:** After a run, a bar over the grid says what Auto Cull
-  found and offers one next step: **Start review**. Check each set of
-  look-alikes in a side-by-side view with zoom, **Keep**, **Reject** and
-  **Make best**, and follow your progress along a strip of sets. Choose
-  **Reviewed →** or press Cmd+Enter (Ctrl+Enter) to move to the next set.
-  Blurry photos that are in no set are a last stop, where **Reject all
-  blurry** rejects them at once. **Blurry** and **Duplicates** chips in the
-  bar show only the photos rejected for that reason. The grid stays as it
-  was, the editing filmstrip shows photos without the review's badges,
-  **Apply…** shows the flags it will set, and you can keep a review for
-  later or discard it. Opening Find or switching to editing keeps the
-  review for later and returns the grid to its usual view. Pick a stack's
-  JPEG from its filename. Turn on **Learn from my reviews** (experimental) in
-  Preferences › General › Auto Cull to let Auto Cull learn which frames you
-  prefer. Thanks to @ssarangi (#130).
-- **Edit In:** Add PhotoCraft, Helicon Focus, Macro Studio, DxO PureRAW, or
-  your own editor, RAW preprocessor or focus stacker in Preferences › Plugins,
-  and set a default action. Edit a TIFF in PhotoCraft in place or as a copy,
-  or send several photos as layers. Results come back beside their originals.
-  Thanks to @mtomcal (#111, #135).
-- **Crop & Geometry:** Crop now includes Upright, perspective correction and
-  rotation. See pixel dimensions and the angle as you work, zoom while
-  cropping, turn off **Constrain crop** to crop freely, and switch the guides
-  between thirds and a 6×6 grid. Thanks to @cjoliprsf (#127, #131).
-- **RAW+JPEG crop:** A RAW shot at an in-camera aspect ratio, such as XPAN,
-  16:9 or 1:1, now opens with the crop of its JPEG. Change it in Crop &
-  Geometry, or turn it off in Preferences › New Photos.
-- **Editing Presets:** Save adjustments, darktable module presets and metadata
-  such as a lens name in one preset. Apply it to the open photo or to selected
-  photos, review them first, and undo the batch in one step. Thanks to
+- **Auto Cull:** Choose General, Portrait, Wildlife or Landscape, each with
+  its own settings, or the default **Quick cull**. Subject focus checks faces
+  or the main subject, and Portrait rejects closed eyes. Download the models
+  in Preferences › General; analysis stays on your device. Thanks to
+  @ssarangi (#129).
+- **Auto Cull review:** A bar over the grid shows what Auto Cull found and the
+  next step. Review each set of look-alikes side by side with **Keep**,
+  **Reject** and **Make best**, see what **Apply…** will flag, or keep the
+  review for later. **Learn from my reviews** (experimental) learns which
+  frames you prefer. Thanks to @ssarangi (#130).
+- **Edit In:** Send photos to PhotoCraft, Helicon Focus, Macro Studio, DxO
+  PureRAW or your own app from Preferences › Plugins. Results come back
+  beside their originals. Thanks to @mtomcal (#111, #135).
+- **Crop & Geometry:** Crop now includes Upright, perspective and rotation,
+  shows pixel size and angle, zooms while cropping and can crop freely. A RAW
+  shot at an in-camera aspect ratio, such as XPAN or 1:1, opens with its
+  JPEG's crop. Thanks to @cjoliprsf (#127, #131).
+- **Editing Presets:** Save adjustments, darktable module presets and
+  metadata in one preset. Apply it to selected photos, review them first and
+  undo the batch in one step. Thanks to @cjoliprsf (#132).
+- **Tethering:** The OM-1 Mark II works over USB on Linux, and experimentally
+  on Windows 11; other USB cameras work experimentally on macOS and Linux.
+  Shoot with a self-timer, intervals or bracketing, and frame with grids or a
+  photo overlay. Film scanning sessions convert and crop each new scan.
+- **Compare:** Both photos zoom and pan together. Hold Shift and middle-drag
+  to line up one photo. In the Library grid, press C to compare one or two
+  selected photos.
+- **Lens Corrections:** Lenses that Lensfun lists only for other mounts
+  appear under **Other mounts**, for adapted lenses or lenses with no profile
+  for your camera. Thanks to @cjoliprsf (#116).
+- **DNG and metadata:** Export edited photos as DNG. Apply a caption or lens
+  name to selected photos, and JPEG exports include the lens name. Thanks to
   @cjoliprsf (#132).
-- **Tethering:** The OM-1 Mark II works over USB on Linux, and other USB
-  cameras work experimentally on macOS and Linux. Windows 11 has an
-  experimental OM-1 Mark II USB mode. Shoot with a self-timer, intervals or
-  bracketing, and frame with grids, rotation, flipping or a library photo
-  overlay.
-- **Tethered film scanning:** Save a reference frame in a **Film scanning**
-  session, and later scans arrive converted and cropped.
-- **DNG:** Export edited photos as DNG. AI Denoise and HDR Merge save smaller,
-  compressed DNGs.
-- **Metadata:** Apply a caption or lens name to selected photos. JPEG exports
-  include the lens name and subject distance, and you can correct the lens
-  name in the Metadata card. Thanks to @cjoliprsf (#132).
-- **Panels:** Cards share one title row that folds with a click. The
-  Navigator's zoom buttons run Fit, Fill, 1:2, 1:1, 2:1, then a button that
-  zooms to 75%, 150%, 300% or 400% and remembers the last one you picked.
-  Right-click a saved filter in Collections to rename, update, move
-  or delete it. The Library grid gives the left panel's space to its cards:
-  the Navigator and History cards show only while editing. Thanks to
-  @cjoliprsf (#127) and @J-GMann (#136).
-- **Grid:** Right-click to rotate or flip selected photos, and group or
-  separate RAW+JPEG pairs with the new stacked-cards button.
-- **Simple adjustments:** Cmd+click (Ctrl+click) a Simple slider to jump to its
-  module in Advanced mode. Blacks now uses Exposure for new edits.
-- **AI Denoise for Immich photos:** Save a downloaded RAW with its edits to a
-  folder and denoise the copy. Thanks to @lexastrom for the report (#98).
-- **Compare:** Both photos zoom and pan together in the editor's Compare view
-  and in Auto Cull's review. To line up a subject that moved between two shots,
-  hold Shift and drag with the middle mouse button on one photo. The alignment
-  holds until either photo changes. In the Library grid, select one or two
-  photos and press C or the Compare button to compare them.
+- **Panels and grid:** Cards fold from one title row, the Navigator adds 2:1
+  and more zoom levels, and saved filters can be renamed and moved.
+  Right-click the grid to rotate or flip photos, and stack RAW+JPEG pairs.
+  Thanks to @cjoliprsf (#127) and @J-GMann (#136).
 - **Italian, Japanese and Portuguese:** Choose them in Preferences › General ›
   Language.
-- **Lens Corrections:** Lenses that Lensfun lists only for other mounts now
-  appear under **Other mounts** in the **Lens** menu. Choose one to correct a
-  lens used on an adapter, or one with no profile for your camera's mount.
-  The profile is used at your camera's crop factor, so it may be less accurate
-  at the corners. Thanks to @cjoliprsf (#116).
-- **Hold \ for Before:** The Before view now shows only while you hold the
-  backslash key, so you can no longer get stuck in it. It is labeled like the
-  Before and After views.
+- **Smaller additions:** Cmd+click (Ctrl+click) a Simple slider to open its
+  module in Advanced mode. Hold \ to see the Before view. AI Denoise works on
+  Immich photos. Thanks to @lexastrom for the report (#98).
 
 Performance
 
@@ -106,35 +70,25 @@ Performance
 
 Bug fixes
 
-- In Auto Cull's Compare, keeping the second photo of a set or making it the
-  best no longer leaves the right side empty. The other photo of the set stays
-  beside the best.
 - A photo opened from the file manager, the command line or by dragging opens
-  at once, without waiting for a large or network folder to load.
-- The Library grid keeps its scroll position after editing and after a
-  restart, and its thumbnails stay current through repeated rotations.
-- Star-rating shortcuts in the Grid work again after using Crop.
+  at once, without waiting for its folder to load.
 - Photos with masks open again after an engine restart, such as after sleep.
+- The Library grid keeps its scroll position, and thumbnails stay current
+  through repeated rotations.
 - Guided and Full Upright straighten skewed frames into rectangles. Thanks to
   @cjoliprsf for the report (#131).
-- Auto Cull's time remaining is more accurate.
-- Tethered live view shows setting changes made on the camera, and shutter
-  speed and ISO apply on an OM-1 Mark II over USB.
-- Panel focus keeps one card open per side in Library and Tethering, and Roll
-  calibration keeps the Negative panel open.
-- The left panel's pin stays at the top while its cards scroll, so it stays in
-  reach when panels auto-hide. Thanks to @cjoliprsf (#127).
-- Preset menus near the panel edge are no longer cut off. Thanks to
-  @cjoliprsf (#132).
-- Export and Preferences › Modules show translated labels, and Export's
-  caption controls fit their card without sideways scrolling. Thanks to
-  @J-GMann (#123).
+- Tethered live view shows changes made on the camera, and shutter speed and
+  ISO apply on an OM-1 Mark II over USB.
 - Lens Corrections always shows the correction method and says when Lensfun
   has no profile for your lens. Thanks to @cjoliprsf (#116).
-- In Advanced mode, B&W and Detail cards can be deleted again after being
-  re-added, and **Add module** opens them like other cards. Thanks to @J-GMann
-  (#128, #112).
-- PhotoCraft TIFF saves refresh the preview and details while Immage is open.
+- Panels keep one card open per side, the left panel's pin stays in reach,
+  and preset menus are no longer cut off. Thanks to @cjoliprsf (#127, #132).
+- Export and Preferences › Modules are fully translated, and Export's caption
+  controls fit their card. Thanks to @J-GMann (#123).
+- In Advanced mode, B&W and Detail cards can be deleted and opened again after
+  being re-added. Thanks to @J-GMann (#128, #112).
+- Star-rating shortcuts work after using Crop, PhotoCraft TIFF saves refresh
+  the preview, and Auto Cull's Compare and time remaining are more reliable.
 
 ## 0.50.1
 
