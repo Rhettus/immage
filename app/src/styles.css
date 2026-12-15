@@ -162,9 +162,16 @@ button { font: inherit; color: inherit; }
   color: var(--text-2);
   font-size: var(--fs-small);
 }
+.nav-zoomset { display: flex; align-items: center; gap: 4px; min-inline-size: 0; }
+.nav-percent {
+  padding: 2px 4px; font-size: var(--fs-micro); font-weight: 500; color: var(--text);
+  background: var(--hover); border: none; border-radius: 7px; cursor: pointer;
+}
+.nav-percent.active { background: var(--accent); color: var(--on-accent, #111); }
+.nav-percent:disabled { color: var(--text-3); cursor: default; }
 .nav-head .pin { grid-column: 3; grid-row: 1; }
 @container (max-width: 220px) {
-  .nav-head .nav-zooms { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+  .nav-head .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
 }
 /* a fixed 3:2 box, the thumbnail fitted inside it, so a portrait photo
    doesn't stretch the navigator down the panel */

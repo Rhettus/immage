@@ -3674,6 +3674,8 @@
   "library.location.hideMap": "Karte ausblenden",
   "library.location.showMap": "Karte anzeigen",
   "library.location.localOnly": "Öffnen Sie ein lokales Foto, um seinen Ort zu bearbeiten.",
+  "library.navigator.fill": "Füllen",
+  "library.navigator.percent": "Zoomstufe in Prozent",
   "library.navigator.title": "Navigator",
   "library.activity.progress": "{what} {done} von {total}",
   "library.activity.reading": "Ordner wird gelesen …",

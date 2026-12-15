@@ -83,7 +83,9 @@ def accordion(id, title, body, opened=False, actions=''):
 def navigator(id):
     return (
         '<div class="navigator"><div class="nav-head"><span>Navigator</span>'
-        + segments(['1:2','FIT','FILL','1:1','2:1'], 1, f'aria-label="Navigator zoom" data-navigator="{id}"')
+        + '<span class="nav-zoomset">'
+        + segments(['Fit','Fill','1:2','1:1'], 0, f'aria-label="Navigator zoom" data-navigator="{id}"')
+        + '<select class="nav-percent" aria-label="Zoom percentage"><option>%</option><option>50%</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option><option>300%</option><option>400%</option></select></span>'
         + f'</div><div class="nav-image" id="{id}"><div class="photo-fake dusk"></div></div></div>'
     )
 

@@ -35,6 +35,10 @@ Improvements
   preset groups show their counts. A row's **×** in Folders, Masks and Heal
   appears when you hover the row, and every remove button uses the same
   icon. Screen readers announce whether each card and group is open.
+- **Navigator:** The zoom buttons now run from smallest to largest (Fit, Fill,
+  1:2, 1:1), and a new **%** menu picks other zoom levels from 50% to 400%.
+  The menu shows the current zoom after you zoom with the wheel. Thanks to
+  @cjoliprsf (#127).
 
 Bug fixes
 

@@ -3559,6 +3559,8 @@
   "library.location.hideMap": "Ocultar mapa",
   "library.location.showMap": "Mostrar mapa",
   "library.location.localOnly": "Abra uma foto local para editar sua localização.",
+  "library.navigator.fill": "Preencher",
+  "library.navigator.percent": "Porcentagem de zoom",
   "library.navigator.title": "Navegador",
   "library.activity.progress": "{what} {done} de {total}",
   "library.activity.reading": "Lendo pasta…",

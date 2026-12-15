@@ -3559,6 +3559,8 @@
   "library.location.hideMap": "Nascondi mappa",
   "library.location.showMap": "Mostra mappa",
   "library.location.localOnly": "Apri una foto locale per modificarne la posizione.",
+  "library.navigator.fill": "Riempi",
+  "library.navigator.percent": "Percentuale di zoom",
   "library.navigator.title": "Navigatore",
   "library.activity.progress": "{what} {done} di {total}",
   "library.activity.reading": "Lettura della cartella…",

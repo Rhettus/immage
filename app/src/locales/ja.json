@@ -3832,6 +3832,8 @@
   "library.location.hideMap": "マップを隠す",
   "library.location.showMap": "マップを表示",
   "library.location.localOnly": "位置情報を編集するにはローカルの写真を開いてください。",
+  "library.navigator.fill": "フィル",
+  "library.navigator.percent": "ズーム率",
   "library.navigator.title": "ナビゲーター",
   "library.activity.progress": "{what} {done} / {total}",
   "library.activity.reading": "フォルダーを読み込み中…",

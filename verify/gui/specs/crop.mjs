@@ -304,7 +304,7 @@ export async function cropZoomDims(t) {
   await t.evidence('crop-zoomed');
 
   // Return to Fit and drag a corner handle to verify live cropped pixel dimensions
-  await textButton(t, '.nav-zooms', 'FIT');
+  await textButton(t, '.nav-zooms', 'Fit');
   await until(async () => {
     const g = await t.driver.observe(geometry);
     return g && Math.abs(g.overlay.width - fitGeom.overlay.width) <= 3;
