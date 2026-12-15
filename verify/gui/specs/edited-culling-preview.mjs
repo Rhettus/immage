@@ -146,7 +146,16 @@ export async function editedCullingPreview(t) {
   t.measure({ name: 'edit-files-before', before });
 
   // 2. edit ecp-a in the editor
-  const a = await tile(t, 'ecp-a');
+  // a tile that moves between the two clicks (late thumbnails, a re-render)
+  // makes them no double-click: aim only at a tile that held still
+  let was = null;
+  const a = await until(async () => {
+    await pause(300);
+    const now = await tile(t, 'ecp-a');
+    const still = was && Math.abs(now.x - was.x) < 1 && Math.abs(now.y - was.y) < 1;
+    was = now;
+    return still && now;
+  }, 'ecp-a holds still before the double-click');
   await t.driver.point(a.x, a.y, 2);
   await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid')), 'double-click opens the editor');
   await until(() => t.driver.observe(n => document.querySelector('.filmstrip .thumb.active')?.title === n, a.title), 'ecp-a active');
