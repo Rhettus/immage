@@ -1898,6 +1898,7 @@ impl VersionText {
             publisher: self.publisher.clone().unwrap_or_default(),
             rights: self.rights.clone().unwrap_or_default(),
             notes: self.notes.clone().unwrap_or_default(),
+            lens_override: String::new(),
         })
     }
 }
@@ -1992,6 +1993,9 @@ impl Photo {
 
 #[cfg(test)]
 mod tests {
+    /// One mocked reply: status, headers, body.
+    type RawResponse = (u16, Vec<(&'static str, String)>, Vec<u8>);
+
     use super::*;
     use crate::cache::Caches;
     use std::{
@@ -2104,7 +2108,7 @@ mod tests {
     }
 
     fn mock_raw(
-        responses: Vec<(u16, Vec<(&'static str, String)>, Vec<u8>)>,
+        responses: Vec<RawResponse>,
     ) -> (String, thread::JoinHandle<Vec<String>>) {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.local_addr().unwrap());

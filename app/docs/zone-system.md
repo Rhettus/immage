@@ -8,6 +8,17 @@ band of tones on its own.
 ![A black and white photo with the Zone System panel: the zones histogram from 0 to X and the placement curve](images/zone-system.png)
 <!-- screenshot: Zone System mode on a black and white photo, zones histogram and Placement curve showing -->
 
+## Place a shadow and highlight
+
+1. Open **Zone System** on a black and white photo. Point at a shadow and
+   note its zone.
+2. Pin that zone in the histogram. In **Placement**, move it to a brighter
+   zone to reveal texture.
+3. Pin an important highlight and place it lower to preserve detail. Use
+   **Local** when only one part of the photo needs a change.
+
+The worked example below shows these steps on a landscape.
+
 ## What it is
 
 The Zone System was devised by Ansel Adams and Fred Archer in the 1930s to

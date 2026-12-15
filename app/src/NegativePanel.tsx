@@ -8,6 +8,7 @@
 // alone (negadoctor.ts), as the steps of an accordion (GuidedSteps.tsx), the
 // ones after the border locked until it is picked. Export to Library and
 // turning the conversion off are its last step, `footer` (PositiveFooter.tsx)
+import { PanelHead } from "./PanelCard";
 import { useEffect, useState } from "react";
 import { Crop, Film, Pipette, WandSparkles } from "lucide-react";
 import { GuidedSteps, useStepOpen, type Step } from "./GuidedSteps";
@@ -237,7 +238,7 @@ export function NegativePanel({ photo, raw, values, disabled, converted, picking
   ];
   return (
     <div className={`panel negative${embedded ? " embedded" : ""}`}>
-      {!embedded && <div className="panel-title"><span>{t("fields.negative.title")}</span></div>}
+      {!embedded && <PanelHead title={t("fields.negative.title")} />}
       {rollControls && <div className="neg-roll">{rollControls}</div>}
       <GuidedSteps steps={steps} open={stepOpen} onOpen={setStepOpen} />
     </div>

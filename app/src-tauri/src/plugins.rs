@@ -716,10 +716,12 @@ fn pureraw_config(plugins: &Plugins, id: &str, copy: bool) -> Result<PluginConfi
 }
 
 const RAW_RESULTS_SUBFOLDER: &str = "DxO";
+const RAW_RESULTS_SUBFOLDERS: &[&str] = &[RAW_RESULTS_SUBFOLDER, ""];
 
-fn pureraw_folders(parent: &Path, output: Option<&Path>) -> (bool, bool, bool) {
+fn pureraw_folders(parent: &Path, output: Option<&Path>, custom: bool) -> (bool, bool, bool) {
     if !crate::volumes::answering(parent) { return (false, false, false); }
     let source_writable = folder_writable(parent);
+    if custom && output.is_none() && source_writable { return (true, true, false); }
     let dxo = parent.join(RAW_RESULTS_SUBFOLDER);
     let destination = match output {
         Some(dir) => dir,
@@ -749,7 +751,7 @@ pub async fn plugin_pure_raw_preflight(
         Ok(photos.iter().map(|(_, photo)| {
             let path = Path::new(&photo.path);
             let (source, results, read_only) = path.parent().map_or((false, false, false), |parent| {
-                *checked.entry(parent).or_insert_with(|| pureraw_folders(parent, output))
+                *checked.entry(parent).or_insert_with(|| pureraw_folders(parent, output, cfg.kind == CUSTOM_KIND))
             });
             let copy = (source && photos.len() == 1).then(|| photo_craft::next_copy_name(path)).flatten();
             (source, results, read_only, copy)
@@ -779,11 +781,7 @@ pub async fn plugin_pure_raw(
         let cfg = pureraw_config(&plugins, &id, copy)?;
         let output = (!cfg.output_dir.is_empty()).then(|| Path::new(&cfg.output_dir));
         let custom = cfg.kind == CUSTOM_KIND;
-        let subfolders: &[&str] = match (output, custom) {
-            (Some(_), _) => &[],
-            (None, true) => &[RAW_RESULTS_SUBFOLDER],
-            (None, false) => &[RAW_RESULTS_SUBFOLDER, ""],
-        };
+        let subfolders = if output.is_some() { &[] } else { RAW_RESULTS_SUBFOLDERS };
         let mut unique = HashSet::new();
         let mut originals = Vec::new();
         let mut checked = HashMap::new();
@@ -792,7 +790,7 @@ pub async fn plugin_pure_raw(
             let source = PathBuf::from(photo.path);
             let parent = source.parent().ok_or("pureraw-folder")?;
             let (source_writable, results_writable, _) =
-                *checked.entry(parent.to_path_buf()).or_insert_with(|| pureraw_folders(parent, output));
+                *checked.entry(parent.to_path_buf()).or_insert_with(|| pureraw_folders(parent, output, custom));
             if !results_writable || copy && !source_writable || !crate::volumes::answering(&source) {
                 return Err("pureraw-folder".into());
             }
@@ -803,7 +801,10 @@ pub async fn plugin_pure_raw(
             if !unique.insert(real.clone()) { continue; }
             let folder = std::fs::canonicalize(output.unwrap_or(parent)).map_err(|_| "pureraw-folder")?;
             let dirs = subfolders.iter().map(|sub| folder.join(sub)).chain(output.map(|_| folder.clone()));
-            let mut dirs: HashSet<_> = dirs.map(|dir| std::fs::canonicalize(&dir).unwrap_or(dir)).collect();
+            let mut dirs: HashSet<_> = dirs.map(|dir| {
+                if crate::volumes::answering(&dir) { std::fs::canonicalize(&dir).unwrap_or(dir) }
+                else { dir }
+            }).collect();
             if copy && app_extension(&source, "dng") {
                 dirs.insert(std::fs::canonicalize(parent).map_err(|_| "pureraw-folder")?);
             }
@@ -842,7 +843,7 @@ pub async fn plugin_pure_raw(
             };
             watch_files(app.clone(), &plugins, watch, false, None, Some(originals.clone()), || {
                 if checked.keys().any(|parent| {
-                    let (source, results, _) = pureraw_folders(parent, output);
+                    let (source, results, _) = pureraw_folders(parent, output, custom);
                     !results || copy && !source
                 }) {
                     return Err("pureraw-folder".into());
@@ -2843,7 +2844,7 @@ mod tests {
         let l: Vec<PluginConfig> = serde_json::from_str(r#"[{"id":"x:1","kind":"dxo-pureraw","name":"N","app":"/A.app",
             "send":"original","outputDir":"/o","onReturn":{"lens":true},"futureField":true}]"#).unwrap();
         assert_eq!(l[0].output_dir, "/o");
-        assert_eq!(l[0].on_return["lens"], true);
+        assert!(l[0].on_return["lens"]);
         assert!(l[0].look.is_none());
         assert_eq!(l[0].send, "original");
         let encoded = serde_json::to_value(&l[0]).unwrap();
@@ -2973,14 +2974,35 @@ mod tests {
         let second = Path::new("/second/frame-1-DxO.dng");
         let custom = Path::new("/results");
         let returned = custom.join("frame-1-DxO.dng");
-        let preset = [RAW_RESULTS_SUBFOLDER.into(), String::new()];
-        let custom_subfolders = [RAW_RESULTS_SUBFOLDER.into()];
-        assert_eq!(pureraw_result(first, &sources, None, &preset), Some(2));
-        assert_eq!(pureraw_result(second, &sources, None, &preset), Some(1));
-        assert_eq!(pureraw_result(second, &sources, None, &custom_subfolders), None);
+        let subfolders: Vec<_> = RAW_RESULTS_SUBFOLDERS.iter().map(|sub| (*sub).into()).collect();
+        assert_eq!(pureraw_result(first, &sources, None, &subfolders), Some(2));
+        assert_eq!(pureraw_result(second, &sources, None, &subfolders), Some(1));
         assert_eq!(pureraw_result(first, &sources, Some(custom), &[]), None);
         assert_eq!(pureraw_result(&returned, &sources[..2], Some(custom), &[]), Some(1));
         assert_eq!(pureraw_result(&returned, &sources, Some(custom), &[]), None);
+    }
+
+    #[test]
+    fn pureraw_matches_results_named_for_the_original_or_copy_in_the_watched_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        let parent = folder.path();
+        let raw = parent.join("frame.ARW");
+        std::fs::write(&raw, b"raw").unwrap();
+        let copy = pureraw_copy(&raw, parent).unwrap();
+        let output = parent.join("elsewhere");
+        let subfolders: Vec<_> = RAW_RESULTS_SUBFOLDERS.iter().map(|sub| (*sub).into()).collect();
+
+        for (sent, filename) in [(raw, "frame_DxO.dng"), (copy, "frame-1_DxO.dng")] {
+            let sources = [sent];
+            for sub in ["", "DxO"] {
+                let result = parent.join(sub).join(filename);
+                assert_eq!(pureraw_result(&result, &sources, None, &subfolders), Some(0));
+                assert_eq!(pureraw_result(&result, &sources, Some(&output), &[]), None);
+            }
+            let result = output.join(filename);
+            assert_eq!(pureraw_result(&result, &sources, None, &subfolders), None);
+            assert_eq!(pureraw_result(&result, &sources, Some(&output), &[]), Some(0));
+        }
     }
 
     #[cfg(unix)]
@@ -2990,16 +3012,19 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let custom = tempfile::tempdir().unwrap();
         let parent = folder.path();
-        assert_eq!(pureraw_folders(parent, None), (true, true, false));
+        assert_eq!(pureraw_folders(parent, None, false), (true, true, false));
         let dxo = parent.join("DxO");
         std::fs::create_dir(&dxo).unwrap();
         std::fs::set_permissions(&dxo, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let denied = pureraw_folders(parent, None);
+        let denied = pureraw_folders(parent, None, false);
+        assert_eq!(pureraw_folders(parent, None, true), (true, true, false));
+        let explicit_dxo = pureraw_folders(parent, Some(&dxo), true);
         std::fs::set_permissions(&dxo, std::fs::Permissions::from_mode(0o755)).unwrap();
         if unsafe { libc::geteuid() } != 0 {
             assert_eq!(denied, (true, false, false));
+            assert_eq!(explicit_dxo, denied);
         }
-        assert_eq!(pureraw_folders(parent, Some(custom.path())), (true, true, false));
+        assert_eq!(pureraw_folders(parent, Some(custom.path()), true), (true, true, false));
     }
 
     #[test]

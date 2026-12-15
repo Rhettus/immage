@@ -10,7 +10,8 @@ import { click } from '../support/controls.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { choose } from '../support/scenario.mjs';
 import { openFind } from './find.mjs';
-import { settledPhoto } from './smoke.mjs';
+import { dismissTour, settledPhoto } from './smoke.mjs';
+import { waitSetting } from '../support/settings.mjs';
 
 const searchIn = '.find-pop select[aria-label="Search in"]';
 const row = path => `.folders [data-folder-path=${JSON.stringify(path)}]`;
@@ -79,4 +80,20 @@ export async function findFolderReturn(t) {
   assert(back.titles.length > 0 && back.titles.every(x => x.startsWith(SUB.a)),
     `the grid shows only the chosen folder's photos (${back.titles})`);
   assert(!back.titles.some(x => x.startsWith(SUB.b)), 'no photo of the other folder');
+
+  // Close from Edit with a broader Find preference still saved, as on macOS.
+  await t.driver.keys('g');
+  await settledPhoto(t);
+  await waitSetting(t, 'immage.library', value => {
+    const saved = JSON.parse(value ?? '{}');
+    return saved.current === a && saved.grid === false && saved.searching === false;
+  }, 'saved editor session in the browsed folder');
+  await t.restart(undefined, { restoreLibrary: true });
+  await dismissTour(t);
+  await settledPhoto(t);
+  await t.driver.keys('g');
+  const restored = await until(() => t.driver.observe(gridState).then(s => inFolder(s) ? s : null),
+    'leaving the restored editor returns to the browsed folder', 30000);
+  t.measure({ name: 'grid-after-editor-restart', ...restored });
+  await t.evidence('find-folder-return-restarted');
 }

@@ -96,7 +96,7 @@ jobs:
         env:
           # for its online audits: known-vulnerable and impostor action pins
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
           cache: npm
@@ -118,6 +118,7 @@ jobs:
         run: |
           node --test \
             verify/agx-profiles.test.mjs \
+            verify/ai-packs.test.mjs \
             verify/ai-mask-paste.test.mjs \
             verify/pixel-mask-page.test.mjs \
             verify/batch-reset.test.mjs \
@@ -125,10 +126,15 @@ jobs:
             verify/chord-actions.test.mjs \
             verify/color-range.test.mjs \
             verify/locales.test.mjs \
+            verify/capture-sequence.test.mjs \
+            verify/om-more-values.test.mjs \
+            verify/live-grid.test.mjs \
+            verify/live-view-transform.test.mjs \
             verify/negative-roll.test.mjs \
             verify/field-text.test.mjs \
             verify/contrast-equalizer.test.mjs \
             verify/cull-model.test.mjs \
+            verify/cull-learn.test.mjs \
             verify/cull-edit.test.mjs \
             verify/cull-keys.test.mjs \
             verify/cull-strings.test.mjs \
@@ -136,6 +142,7 @@ jobs:
             verify/selection-identity.test.mjs \
             verify/culling-zoom.test.mjs \
             verify/crop-corner.test.mjs \
+            verify/jpeg-crop.test.mjs \
             verify/crop-transition.test.mjs \
             verify/demosaic-options.test.mjs \
             verify/curves.test.mjs \
@@ -160,6 +167,24 @@ jobs:
             verify/gpu-check.test.mjs \
             verify/grid-browse.test.mjs \
             verify/grid-size.test.mjs \
+            verify/accel-connection.test.mjs \
+            verify/advanced-search.test.mjs \
+            verify/batch-transform.test.mjs \
+            verify/clip-luminance.test.mjs \
+            verify/cull-actions.test.mjs \
+            verify/cull-lightbox.test.mjs \
+            verify/compare-align.test.mjs \
+            verify/custom-hsl.test.mjs \
+            verify/hidden-modules.test.mjs \
+            verify/justified-layout.test.mjs \
+            verify/lens-method.test.mjs \
+            verify/negative-adjust.test.mjs \
+            verify/negative-profiles.test.mjs \
+            verify/negative-wb.test.mjs \
+            verify/photo-marks.test.mjs \
+            verify/roll-calibration.test.mjs \
+            verify/shooting-sessions.test.mjs \
+            verify/slider-slow-drag.test.mjs \
             app/tests/aspectRatio.test.mjs \
             app/tests/justifiedLayout.test.mjs \
             app/tests/justifiedThumbnails.test.mjs \
@@ -250,12 +275,12 @@ jobs:
           persist-credentials: false
       - name: homebrew packages
         run: brew bundle install --file .github/Brewfile
-      - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           save: ${{ github.event_name != 'pull_request' }}
           key: macos-arm64
           max-size: 2G
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
           cache: npm
@@ -328,7 +353,7 @@ jobs:
           path: .ccache
           key: ccache-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-windows-x64-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
           cache: npm
@@ -440,12 +465,12 @@ jobs:
         with:
           path: build/webkitgtk/install
           key: webkitgtk-2.54.2-ubuntu22-${{ matrix.arch }}-${{ matrix.cc }}-${{ hashFiles('app/scripts/build_webkitgtk.sh', 'patches/webkitgtk-*.patch') }}
-      - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           save: ${{ github.event_name != 'pull_request' }}
           key: linux-ubuntu22-webkit254-${{ matrix.arch }}
           max-size: 2G
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
           cache: npm
@@ -482,6 +507,24 @@ jobs:
           trap 'rm -rf "$extracted"' EXIT
           (cd "$extracted" && "$image" --appimage-extract > /dev/null)
           python3 -I app/scripts/check_engine_private_runtimes.py "$extracted/squashfs-root" --bundled
+          # The engine writes lossless-JPEG DNGs only when built against
+          # libjpeg-turbo 3 (jpeg_enable_lossless); older ones silently fall
+          # back to uncompressed DNGs. Fail if the bundle lacks the new library.
+          # libjpeg-turbo 3 versions its symbols: nm prints
+          # jpeg_enable_lossless@@LIBJPEG_8.0, and @LIBJPEG_8.0 where used.
+          # The engine's own copy, not another component's
+          root="$extracted/squashfs-root/usr/lib/Immage/darktable"
+          jpeg=$(find "$root" -name 'libjpeg.so.8*' -type f | head -n 1)
+          [ -n "$jpeg" ] || { echo "no libjpeg.so.8 in the engine's bundle"; exit 1; }
+          nm -D --defined-only "$jpeg" | grep -Eq ' jpeg_enable_lossless(@.*)?$' ||
+            { echo "$jpeg lacks jpeg_enable_lossless (libjpeg-turbo < 3)"; exit 1; }
+          nm -D --defined-only "$jpeg" | grep -Eq ' jpeg16_write_scanlines(@.*)?$' ||
+            { echo "$jpeg lacks jpeg16_write_scanlines"; exit 1; }
+          used=0
+          for bin in "$root/bin/darktable-engine" $(find "$root" -name 'libdarktable.so*' -type f); do
+            nm -D --undefined-only "$bin" | grep -Eq ' jpeg_enable_lossless(@.*)?$' && used=1
+          done
+          [ "$used" = 1 ] || { echo "no darktable binary calls jpeg_enable_lossless: built without lossless DNG"; exit 1; }
           # The bundled engine must start: a library bundled at the wrong
           # version fails only at load time (exit 127, symbol lookup error).
           timeout 300 "$extracted/squashfs-root/usr/lib/Immage/darktable/bin/darktable-engine" < /dev/null > /dev/null

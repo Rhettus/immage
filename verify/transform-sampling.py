@@ -144,16 +144,52 @@ def main():
                                  'rgba': str(work / 'frame.rgba')})
                         for mode in ['auto', 'level', 'vertical', 'full']:
                             result = request({'cmd': 'upright', 'mode': mode, 'aspect': 1})
-                            for key in ['rotation', 'lensshift_v', 'lensshift_h']:
+                            for key in ['rotation', 'lensshift_v', 'lensshift_h', 'shear']:
                                 assert math.isfinite(result[key]), result
                             if mode == 'level':
-                                assert result['lensshift_v'] == result['lensshift_h'] == 0, result
+                                assert result['lensshift_v'] == result['lensshift_h'] == result['shear'] == 0, result
                             # Apply the returned correction before the next fit,
                             # including its automatic crop and changed cache ROI.
                             request({'cmd': 'set', 'op': 'ashift', 'enabled': True,
                                      'params': {key: result[key] for key in
-                                                ['rotation', 'lensshift_v', 'lensshift_h']}})
+                                                ['rotation', 'lensshift_v', 'lensshift_h', 'shear']}})
                             count += 1
+                    if name == 'landscape':
+                        # Reset ashift and crop, then verify Guided Upright fits shear
+                        # and squares a sheared 4-line quadrilateral into a right rectangle.
+                        request({'cmd': 'set', 'op': 'crop', 'enabled': False})
+                        request({'cmd': 'set', 'op': 'ashift', 'enabled': False,
+                                 'params': {'rotation': 0, 'lensshift_v': 0,
+                                            'lensshift_h': 0, 'shear': 0}})
+                        request({'cmd': 'render', 'width': 400, 'height': 300,
+                                 'rgba': str(work / 'frame.rgba')})
+                        sheared_guides = [
+                            0.25, 0.20, 0.75, 0.25,
+                            0.20, 0.80, 0.70, 0.85,
+                            0.25, 0.20, 0.20, 0.80,
+                            0.75, 0.25, 0.70, 0.85,
+                        ]
+                        guided = request({'cmd': 'upright', 'mode': 'guided',
+                                          'guides': sheared_guides, 'aspect': 1})
+                        assert abs(guided['shear']) > 1e-3, guided
+                        request({'cmd': 'set', 'op': 'ashift', 'enabled': True,
+                                 'params': {key: guided[key] for key in
+                                            ['rotation', 'lensshift_v', 'lensshift_h', 'shear']}
+                                 | {'mode': 1, 'f_length': 28, 'crop_factor': 1,
+                                    'orthocorr': 0, 'aspect': 1}})
+                        rendered = request({'cmd': 'render', 'width': 400, 'height': 300,
+                                            'rgba': str(work / 'frame.rgba')})
+                        mapped = request({'cmd': 'points', 'points': sheared_guides,
+                                          'to': 'shown'})['points']
+                        fw, fh = rendered['full_width'], rendered['full_height']
+                        for i in range(4):
+                            x1, y1, x2, y2 = mapped[4 * i:4 * i + 4]
+                            dx = (x2 - x1) * fw
+                            dy = (y2 - y1) * fh
+                            ang = abs(math.degrees(math.atan2(dy, dx)))
+                            err = min(ang, abs(ang - 90), abs(ang - 180))
+                            assert err < 0.5, (i, ang, err, guided)
+                        count += 1
                     print(f'{name}: Fill sampling and Upright passed', flush=True)
                 request({'cmd': 'quit'})
                 child.wait(timeout=15)

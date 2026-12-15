@@ -8,6 +8,10 @@ const {transformSync} = await import(require.resolve('rolldown/experimental'));
 const source = readFileSync(new URL('../app/src/CropTool.tsx', import.meta.url), 'utf8');
 const {code} = transformSync('crop.ts', source.slice(source.indexOf('function constrain(')));
 const constrain = new Function(`${code}; return constrain;`)();
+const pxStart = source.indexOf('export function cropPixels(');
+const pxEnd = source.indexOf('export function CropOverlay(', pxStart);
+const {code: pxCode} = transformSync('cropPixels.ts', source.slice(pxStart, pxEnd).replace(/^export /, ''));
+const cropPixels = new Function(`${pxCode}; return cropPixels;`)();
 
 test('every locked corner shrinks on the first single-axis inward pull', () => {
   const start = {l: 0, t: 0, r: 1, b: 1};
@@ -38,4 +42,10 @@ test('portrait edge drags preserve the ratio and opposite edge on a tiny inward 
     const opposite = {n: 'b', s: 't', w: 'r', e: 'l'}[handle];
     assert.equal(result[opposite], start[opposite]);
   }
+});
+
+test('cropPixels returns rounded cropped dimensions clamped to at least 1 px', () => {
+  assert.deepEqual(cropPixels({l: 0, t: 0, r: 1, b: 1}, {w: 7128, h: 4752}), {w: 7128, h: 4752});
+  assert.deepEqual(cropPixels({l: 0.25, t: 0.1, r: 0.75, b: 0.9}, {w: 6000, h: 4000}), {w: 3000, h: 3200});
+  assert.deepEqual(cropPixels({l: 0.5, t: 0.5, r: 0.50001, b: 0.50001}, {w: 100, h: 100}), {w: 1, h: 1});
 });

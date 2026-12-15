@@ -9,30 +9,34 @@
 // and cullStore.ts.
 import type {
   CullDecision, CullEditResult, CullHistory, CullPlan, CullScope, CullScopeItem, CullSession, CullSet, CullSettings, DuplicateRatio, Label,
-  SimilarityMode,
+  SimilarityMode, SubjectFocus,
 } from "./bindings";
 import type { ImageEntry } from "./library";
 
 // the rows of the review's Show list, in the order they are drawn
-export type CullChip = "all" | "keep" | "highlights" | "rejected" | "blurry" | "duplicateOf" | "duplicates";
-export const CHIPS: readonly CullChip[] = ["all", "keep", "highlights", "rejected", "blurry", "duplicateOf", "duplicates"];
+export type CullChip = "all" | "keep" | "highlights" | "rejected" | "blurry" | "closedEyes" | "duplicateOf" | "duplicates";
+export const CHIPS: readonly CullChip[] = ["all", "keep", "highlights", "rejected", "blurry", "closedEyes", "duplicateOf", "duplicates"];
 // the rows indented under Keep and Reject
-export const SUB_CHIPS: readonly CullChip[] = ["highlights", "blurry", "duplicateOf"];
+export const SUB_CHIPS: readonly CullChip[] = ["highlights", "blurry", "closedEyes", "duplicateOf"];
 
 // a photo as a decision names it: the file and its version (0 for the original)
 export const decisionKey = (path: string, version?: number | null) => `${path}\u0000${version ?? 0}`;
 
-export const SHOOT_TYPES = ["general", "portrait", "wildlife"] as const;
+export const SHOOT_TYPES = ["quick", "general", "portrait", "wildlife", "landscape"] as const;
+export type CullGenre = (typeof SHOOT_TYPES)[number];
 export const RATIOS: readonly DuplicateRatio[] = ["more", "moderate", "less"];
+export const SUBJECT_FOCUS: readonly SubjectFocus[] = ["off", "rescue", "all"];
 
 // how look-alikes are found, cheapest first: the picture's hash alone, capture time plus a coarse
-// color layout (the default), and capture time plus CLIP embeddings (needs the CLIP pack)
+// color layout, and capture time plus CLIP embeddings (needs the CLIP pack)
 export const TIERS: readonly SimilarityMode[] = ["hash", "layout", "clip"];
 export const DEFAULT_TIER: SimilarityMode = "layout";
 // the tier a run is sent with: Very accurate needs the pack, so without it the run is the
 // second tier (the remembered choice is kept for when the pack is installed)
-export const effectiveTier = (mode: SimilarityMode, clipReady: boolean): SimilarityMode =>
-  mode === "clip" && !clipReady ? "layout" : mode;
+export const effectiveTier = (mode: SimilarityMode | null, clipReady: boolean): SimilarityMode => {
+  if (mode === null) return clipReady ? "clip" : DEFAULT_TIER;
+  return mode === "clip" && !clipReady ? DEFAULT_TIER : mode;
+};
 // the CLIP step costs about 45 ms a photo that has no stored embedding yet (the cull keeps its own per file and
 // reuses Smart search's); say so rounded up to 5 s, for `clipMissing` photos
 export const CLIP_MS_PER_PHOTO = 45;
@@ -53,36 +57,85 @@ export const STEP_DEFAULT = 3;
 // two say what to look for; at least one is always on
 export type CullDefaults = {
   rejectBlurry: boolean; groupLookAlikes: boolean;
+  // a separate check on the photos nothing else rejected: the main face has closed eyes
+  rejectClosedEyes: boolean;
+  // with it: also eyes that look shut in only one crop (someone looking down), at the cost of more open eyes rejected
+  eyesDown: boolean;
   shootType: string; duplicateRatio: DuplicateRatio; highlightPercent: number;
   // the two sliders' positions, 1 to 7 (the steps' names are below)
-  blurStep: number; lookAlikeStep: number; similarityMode: SimilarityMode;
+  blurStep: number; lookAlikeStep: number; similarityMode: SimilarityMode | null;
+  // how far the subject's own focus is looked at when blur is: not at all, in the photos the whole frame
+  // would reject, or in every photo
+  subjectFocus: SubjectFocus;
   // what Apply gives the highlights: a minimum rating (0 none) and a color label bit (0 none)
   highlightRating: number; highlightLabel: number;
 };
 // the planner's own defaults (cull_plan.rs)
 export const DEFAULT_SETTINGS: CullDefaults = {
-  rejectBlurry: true, groupLookAlikes: true,
+  rejectBlurry: true, groupLookAlikes: true, rejectClosedEyes: false, eyesDown: false,
   shootType: "general", duplicateRatio: "moderate", highlightPercent: 15, blurStep: STEP_DEFAULT + 1, lookAlikeStep: STEP_DEFAULT + 1,
-  similarityMode: DEFAULT_TIER,
+  // null means the photographer has not chosen a tier for this shoot type
+  similarityMode: null, subjectFocus: "rescue",
   highlightRating: 0, highlightLabel: 0,
 };
 
+export const GENRE_DEFAULTS: Record<CullGenre, CullDefaults> = {
+  quick: { ...DEFAULT_SETTINGS, shootType: "quick", similarityMode: "layout", subjectFocus: "off" },
+  general: DEFAULT_SETTINGS,
+  portrait: {
+    ...DEFAULT_SETTINGS,
+    shootType: "portrait", blurStep: 4, subjectFocus: "all", rejectClosedEyes: true, eyesDown: false,
+    duplicateRatio: "moderate", lookAlikeStep: 4, highlightPercent: 15,
+  },
+  wildlife: {
+    ...DEFAULT_SETTINGS,
+    shootType: "wildlife", blurStep: 5, subjectFocus: "all", rejectClosedEyes: false, eyesDown: false,
+    duplicateRatio: "more", lookAlikeStep: 4, highlightPercent: 15,
+  },
+  landscape: {
+    ...DEFAULT_SETTINGS,
+    shootType: "landscape", blurStep: 2, subjectFocus: "off", rejectClosedEyes: false, eyesDown: false,
+    duplicateRatio: "moderate", lookAlikeStep: 3, highlightPercent: 15,
+  },
+};
+
+/** Normalize any stored shootType string to a known CullGenre (defaulting to "general"). */
+export const genreOf = (v: Pick<CullDefaults, "shootType">): CullGenre =>
+  (SHOOT_TYPES as readonly string[]).includes(v.shootType) ? v.shootType as CullGenre : "general";
+
+/** Which genre-specific detection controls are shown and active for a genre. */
+export function genreVisibility(genre: CullGenre): { subjectFocus: boolean; closedEyes: boolean } {
+  switch (genre) {
+    case "general":
+    case "portrait":
+      return { subjectFocus: true, closedEyes: true };
+    case "wildlife":
+      return { subjectFocus: true, closedEyes: false };
+    case "landscape":
+    case "quick":
+      return { subjectFocus: false, closedEyes: false };
+  }
+}
+
 // a stored value, kept to what the dialog could have set; anything else is the default
-export function parseDefaults(raw: string | null | undefined): CullDefaults {
+export function parseDefaults(raw: string | null | undefined, base: CullDefaults = DEFAULT_SETTINGS): CullDefaults {
   let v: Partial<Record<keyof CullDefaults, unknown>> = {};
   try { v = JSON.parse(raw ?? "null") ?? {}; } catch { /* the defaults */ }
   const num = (x: unknown, lo: number, hi: number, d: number) =>
     typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi ? x : d;
-  const d = DEFAULT_SETTINGS;
+  const d = base;
   const out: CullDefaults = {
     rejectBlurry: typeof v.rejectBlurry === "boolean" ? v.rejectBlurry : d.rejectBlurry,
     groupLookAlikes: typeof v.groupLookAlikes === "boolean" ? v.groupLookAlikes : d.groupLookAlikes,
+    rejectClosedEyes: typeof v.rejectClosedEyes === "boolean" ? v.rejectClosedEyes : d.rejectClosedEyes,
+    eyesDown: typeof v.eyesDown === "boolean" ? v.eyesDown : d.eyesDown,
     shootType: (SHOOT_TYPES as readonly unknown[]).includes(v.shootType) ? v.shootType as string : d.shootType,
     duplicateRatio: (RATIOS as readonly unknown[]).includes(v.duplicateRatio) ? v.duplicateRatio as DuplicateRatio : d.duplicateRatio,
     highlightPercent: Math.round(num(v.highlightPercent, 0, 100, d.highlightPercent)),
     blurStep: Math.round(num(v.blurStep, 1, STEP_COUNT, d.blurStep)),
     lookAlikeStep: Math.round(num(v.lookAlikeStep, 1, STEP_COUNT, d.lookAlikeStep)),
     similarityMode: (TIERS as readonly unknown[]).includes(v.similarityMode) ? v.similarityMode as SimilarityMode : d.similarityMode,
+    subjectFocus: (SUBJECT_FOCUS as readonly unknown[]).includes(v.subjectFocus) ? v.subjectFocus as SubjectFocus : d.subjectFocus,
     highlightRating: Math.round(num(v.highlightRating, 0, 5, 0)),
     highlightLabel: [0, 1, 2, 4, 8, 16].includes(v.highlightLabel as number) ? v.highlightLabel as number : 0,
   };
@@ -93,9 +146,20 @@ export function parseDefaults(raw: string | null | undefined): CullDefaults {
 
 // where Auto Cull is opened from (a run always looks for both)
 export type CullPreset = "blur" | "duplicates" | "both";
-// what one run sends: it always rejects blurry photos and groups look-alikes
-export const runSettings = (v: CullDefaults, clipReady = false): CullSettings =>
-  toSettings({ ...v, rejectBlurry: true, groupLookAlikes: true }, clipReady);
+// what one run sends: it always rejects blurry photos and groups look-alikes,
+// and strips detections that are hidden in the active genre
+export const runSettings = (v: CullDefaults, clipReady = false): CullSettings => {
+  const genre = genreOf(v);
+  const vis = genreVisibility(genre);
+  return toSettings({
+    ...v,
+    rejectBlurry: true,
+    groupLookAlikes: true,
+    ...(genre === "quick" ? { similarityMode: "layout" as const } : {}),
+    ...(!vis.closedEyes ? { rejectClosedEyes: false, eyesDown: false } : {}),
+    ...(!vis.subjectFocus ? { subjectFocus: "off" as SubjectFocus } : {}),
+  }, clipReady);
+};
 
 // the photos a run would look at, as the card shows and sends them
 export type CullAsk = {
@@ -108,18 +172,14 @@ export const toSettings = (v: CullDefaults, clipReady = false): CullSettings => 
   shootType: v.shootType, duplicateRatio: v.duplicateRatio, highlightPercent: v.highlightPercent,
   blurStep: v.blurStep, lookAlikeStep: v.lookAlikeStep,
   similarityMode: effectiveTier(v.similarityMode, clipReady),
-  groupLookAlikes: v.groupLookAlikes, rejectBlurry: v.rejectBlurry,
+  groupLookAlikes: v.groupLookAlikes, rejectBlurry: v.rejectBlurry, subjectFocus: v.subjectFocus, rejectClosedEyes: v.rejectClosedEyes, eyesDown: v.rejectClosedEyes && v.eyesDown,
 });
 
 // the photos a cull runs over: the selection when two or more photos are
 // selected (one selected photo is only the grid's cursor, and a single photo
-// has nothing to compare), else everything listed. Immich results are not on
-// this computer, so they never go. A RAW and its JPEG, HEIF or ORI files
-// (`pairs`: the app's own pairing over every photo in the folder, whether or
-// not pairs are stacked, and `partners`: the collapsed ones) are one photo:
-// the RAW, the stack's cover, is measured, and the companions go as `backing`
-// so they take the decision with it. A selected companion stands for its pair.
-// `pairs` counts the photos that have companions
+// has nothing to compare), else everything listed. Immich-only results stay out.
+// A stack's head is measured, and its local companions share the decision as
+// backing targets. A selected companion stands for the stack.
 export function scopeFor(
   shown: ImageEntry[], selection: Set<number>, partners: Map<number, ImageEntry[]>,
   pairs: Map<number, ImageEntry[]> = new Map(), all: ImageEntry[] = shown,
@@ -133,7 +193,7 @@ export function scopeFor(
   }
   const headOf = new Map<number, number>();
   for (const [head, list] of companions) for (const c of list) headOf.set(c.imgid, head);
-  const byId = new Map(all.concat(shown).map((i) => [i.imgid, i]));
+  const byId = new Map(shown.concat(all).map((i) => [i.imgid, i]));
   const asHead = (i: ImageEntry) => byId.get(headOf.get(i.imgid) ?? i.imgid) ?? i;
   const unique = (list: ImageEntry[]) => {
     const seen = new Set<number>();
@@ -143,9 +203,10 @@ export function scopeFor(
   const picked = unique(shown.filter((i) => !i.remote && selection.has(i.imgid)).map(asHead).filter((i) => !i.remote));
   const chosen = picked.length > 1;
   const items = (chosen ? picked : local).map((i) => {
-    const backing = (companions.get(i.imgid) ?? []).filter((p) => !p.remote)
-      .map((p) => ({ path: p.path, version: p.version ?? 0 }));
-    return { path: i.path, version: i.version ?? 0, ...(backing.length ? { backing } : {}) };
+    const members = (companions.get(i.imgid) ?? []).filter((p) => !p.remote);
+    const backing = members.map((p) => ({ path: p.path, version: p.version ?? 0 }));
+    const starred = [i, ...members].some((p) => p.rating > 0);
+    return { path: i.path, version: i.version ?? 0, ...(backing.length ? { backing } : {}), ...(starred ? { starred } : {}) };
   });
   return { selected: chosen, items, pairs: items.filter((i) => i.backing).length };
 }
@@ -170,7 +231,7 @@ export function scopeKey(dir: string | null, selected: boolean, items: readonly 
 }
 
 // how the decision reads: an override that flipped the verdict is its own reason
-export type ReasonKey = "unique" | "bestInGroup" | "keptInGroup" | "blurry" | "duplicateOf" | "keepOverride" | "rejectOverride";
+export type ReasonKey = "starred" | "unique" | "bestInGroup" | "keptInGroup" | "blurry" | "closedEyes" | "duplicateOf" | "keepOverride" | "rejectOverride";
 export function reasonOf(d: CullDecision): ReasonKey {
   if (d.finalStatus && d.finalStatus !== d.proposed) return d.finalStatus === "keep" ? "keepOverride" : "rejectOverride";
   return d.reason;
@@ -182,6 +243,7 @@ export function inChip(d: CullDecision, chip: CullChip): boolean {
     case "keep": return d.status !== "reject";
     case "highlights": return d.highlight && d.status === "keep";
     case "blurry": return d.reason === "blurry";
+    case "closedEyes": return d.reason === "closedEyes";
     case "duplicateOf": return d.reason === "duplicateOf";
     case "duplicates": return d.group !== null;
     case "rejected": return d.status === "reject";
@@ -198,15 +260,15 @@ export function chipCounts(ds: CullDecision[]): Record<CullChip, number> {
 // the rows a plan shows, decided from the settings it was made with so the list
 // does not change while it is reviewed: Blurry only when blur was looked for,
 // the two duplicate rows only when look-alikes were grouped
-export function chipsFor(s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes">): CullChip[] {
-  return CHIPS.filter((c) => (c !== "blurry" || s.rejectBlurry !== false)
+export function chipsFor(s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes"> & { rejectClosedEyes?: boolean }): CullChip[] {
+  return CHIPS.filter((c) => (c !== "blurry" || s.rejectBlurry !== false) && (c !== "closedEyes" || s.rejectClosedEyes === true)
     && ((c !== "duplicateOf" && c !== "duplicates") || s.groupLookAlikes !== false));
 }
 
 // the rows the review card's Show list draws: the plan's rows without the look-alike sets row, and, while
 // reviewing by set, "Sets to review" after All (it filters the sets, not the photos)
 export type ShowRow = CullChip | "todo";
-export function showRowsFor(s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes">, review: boolean): ShowRow[] {
+export function showRowsFor(s: Pick<CullSettings, "rejectBlurry" | "groupLookAlikes"> & { rejectClosedEyes?: boolean }, review: boolean): ShowRow[] {
   const rows: ShowRow[] = chipsFor(s).filter((c) => c !== "duplicates");
   return review ? ["all", "todo", ...rows.slice(1)] : rows;
 }
@@ -292,17 +354,43 @@ export const clampPercent = (n: number) => Math.min(100, Math.max(0, Math.round(
 // the status slot beside the card's Auto Cull heading: nothing while idle
 export type CardStatus = { kind: "none" } | { kind: "running" } | { kind: "review"; n: number } | { kind: "applied" };
 // how far a running cull is, as the card and the grid's pill show it
-export type CullProgress = { job: number; done: number; total: number; grouping: boolean; startedAt: number; stopping: boolean };
-export type RunView = { phase: "starting" | "measuring" | "grouping"; done: number; total: number; fraction: number; leftSec: number | null };
+// `eyes` is when the closed-eyes pass began (set from its first progress event): that pass counts the photos the plan
+// keeps, so it starts a new progress history. Each mark records the time and completed count.
+export type PaceMark = [number, number];
+export type CullProgress = { job: number; done: number; total: number; grouping: boolean; startedAt: number; stopping: boolean; eyes?: number; marks?: PaceMark[] };
+export type RunView = { phase: "starting" | "measuring" | "eyes" | "grouping"; done: number; total: number; fraction: number; leftSec: number | null };
+
+// The time left is the recent pace, not the run's average: photos measured before (kept in the analysis cache) arrive
+// at once and would make every later photo look as quick, and a slow stretch (a network drive) would be hidden by
+// a fast start. It needs `PACE_MIN_SPAN` seconds of the window to be worth saying, and is left out when nothing
+// was measured in the window, rather than promising a time.
+export const PACE_WINDOW_MS = 30000;
+const PACE_MIN_SPAN = 8;
+export function addMark(marks: PaceMark[] | undefined, t: number, done: number): PaceMark[] {
+  const last = marks?.[marks.length - 1];
+  const next = marks ?? [];
+  const updated: PaceMark[] = last?.[1] === done ? next : [...next, [t, done]];
+  return updated.filter(([at]) => t - at <= PACE_WINDOW_MS).slice(-400);
+}
 
 // `leftSec` needs a few measured photos to be worth saying; grouping is a short
 // last step with no count, shown as a full bar
 export function runView(p: CullProgress, now: number): RunView {
   const total = Math.max(0, p.total), done = Math.min(Math.max(0, p.done), total);
   if (p.grouping) return { phase: "grouping", done: total, total, fraction: 1, leftSec: null };
-  const phase = done === 0 ? "starting" : "measuring";
-  const elapsed = Math.max(0, now - p.startedAt) / 1000;
-  const leftSec = done >= 3 && done < total && elapsed >= 2 ? Math.round((elapsed / done) * (total - done)) : null;
+  const phase = p.eyes !== undefined ? "eyes" : done === 0 ? "starting" : "measuring";
+  const elapsed = Math.max(0, now - (p.eyes ?? p.startedAt)) / 1000;
+  let leftSec: number | null = null;
+  if (done >= 3 && done < total) {
+    const recent = (p.marks ?? []).filter(([at]) => now - at <= PACE_WINDOW_MS);
+    if (p.marks === undefined) {
+      leftSec = elapsed >= 2 ? Math.round((elapsed / done) * (total - done)) : null;
+    } else if (recent.length > 0) {
+      const [from, base] = recent[0];
+      const span = (now - from) / 1000, gained = done - base;
+      if (span >= PACE_MIN_SPAN && gained > 0) leftSec = Math.round(((total - done) * span) / gained);
+    }
+  }
   return { phase, done, total, fraction: total ? done / total : 0, leftSec };
 }
 
@@ -361,9 +449,18 @@ export function statusOf(running: boolean, plan: CullPlan | null): CardStatus {
   return plan.session.state === "applied" ? { kind: "applied" } : { kind: "review", n: plan.session.rejectCount };
 }
 
-// whether the panel's options differ from the defaults (Shoot type is not shown, so it is not compared)
-export const optionsChanged = (v: CullDefaults): boolean =>
-  (Object.keys(DEFAULT_SETTINGS) as (keyof CullDefaults)[]).some((k) => k !== "shootType" && v[k] !== DEFAULT_SETTINGS[k]);
+// whether the panel's visible options differ from the active genre's defaults
+export const optionsChanged = (v: CullDefaults): boolean => {
+  const genre = genreOf(v);
+  const d = GENRE_DEFAULTS[genre];
+  const vis = genreVisibility(genre);
+  return (Object.keys(d) as (keyof CullDefaults)[]).some((k) => {
+    if (k === "shootType" || k === "highlightRating" || k === "highlightLabel") return false;
+    if (!vis.subjectFocus && k === "subjectFocus") return false;
+    if (!vis.closedEyes && (k === "rejectClosedEyes" || k === "eyesDown")) return false;
+    return v[k] !== d[k];
+  });
+};
 
 // Reset in the Culling card: something to clear (a plan, the run's note or changed options), and no run going
 export const canReset = (running: boolean, plan: unknown, notice: unknown, changed: boolean): boolean =>
@@ -399,7 +496,8 @@ export function planIsOf(plan: CullPlan, folder: string): boolean {
 // Folder order is the grid as it always was; By set is the sectioned grid
 export type CullView = "set" | "folder";
 export const CULL_VIEW_KEY = "immage.cullView";
-export const parseView = (raw: string | null | undefined): CullView => (raw === "folder" ? "folder" : "set");
+// Folder order unless By set was chosen: a finished run leaves the grid as it was, and the review bar offers the sets
+export const parseView = (raw: string | null | undefined): CullView => (raw === "set" ? "set" : "folder");
 
 // a plan has sets to show when look-alikes were grouped and at least one was found
 export const hasSets = (plan: CullPlan | null): boolean =>
@@ -410,7 +508,7 @@ export const viewFor = (asked: CullView, plan: CullPlan | null): CullView => (as
 type Item = { imgid: number; path: string; version?: number };
 
 export type SetBuckets<T> = {
-  group: number; best: T[]; kept: T[]; dups: T[]; blurry: T[];
+  group: number; best: T[]; kept: T[]; dups: T[]; blurry: T[]; eyes: T[];
   firstAt: number;          // where its first photo is in the list given: sets go in folder order
   hasKeeper: boolean;       // in the whole plan, whatever the Show list hides
 };
@@ -418,6 +516,7 @@ export type Sections<T> = {
   sets: SetBuckets<T>[];    // in folder order of their first frame
   singles: T[];             // in no set, kept
   blurrySingles: T[];       // in no set, rejected
+  eyesSingles: T[];         // in no set, rejected for closed eyes
   added: T[];               // the cull did not see these (added since)
 };
 
@@ -428,29 +527,29 @@ export type Sections<T> = {
 export function setsOf<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>, chip: CullChip = "all"): Sections<T> {
   const sets = new Map<number, SetBuckets<T>>();
   const keepers = new Set<number>();
-  const out: Sections<T> = { sets: [], singles: [], blurrySingles: [], added: [] };
+  const out: Sections<T> = { sets: [], singles: [], blurrySingles: [], eyesSingles: [], added: [] };
   items.forEach((i, at) => {
     const d = decisions.get(decisionKey(i.path, i.version));
     if (!d) { if (chip === "all") out.added.push(i); return; }
     if (d.group !== null && d.status === "keep") keepers.add(d.group);
     if (!inChip(d, chip)) return;
-    if (d.group === null) { (d.status === "reject" ? out.blurrySingles : out.singles).push(i); return; }
+    if (d.group === null) { (d.status === "reject" ? (d.reason === "closedEyes" ? out.eyesSingles : out.blurrySingles) : out.singles).push(i); return; }
     let s = sets.get(d.group);
-    if (!s) sets.set(d.group, s = { group: d.group, best: [], kept: [], dups: [], blurry: [], firstAt: at, hasKeeper: false });
+    if (!s) sets.set(d.group, s = { group: d.group, best: [], kept: [], dups: [], blurry: [], eyes: [], firstAt: at, hasKeeper: false });
     if (d.status === "keep") (d.best ? s.best : s.kept).push(i);
-    else (d.reason === "blurry" ? s.blurry : s.dups).push(i);
+    else (d.reason === "blurry" ? s.blurry : d.reason === "closedEyes" ? s.eyes : s.dups).push(i);
   });
   out.sets = [...sets.values()].sort((a, b) => a.firstAt - b.firstAt);
   for (const s of out.sets) s.hasKeeper = keepers.has(s.group);
   return out;
 }
 
-export type SectionCounts = { photos: number; best: number; kept: number; rejected: number; highlights: number; dups: number; blurry: number };
-export function sectionSummary<T extends Item>(s: Pick<SetBuckets<T>, "best" | "kept" | "dups" | "blurry">, decisions: Map<string, CullDecision>): SectionCounts {
+export type SectionCounts = { photos: number; best: number; kept: number; rejected: number; highlights: number; dups: number; blurry: number; eyes: number };
+export function sectionSummary<T extends Item>(s: Pick<SetBuckets<T>, "best" | "kept" | "dups" | "blurry" | "eyes">, decisions: Map<string, CullDecision>): SectionCounts {
   const keep = [...s.best, ...s.kept];
   return {
-    photos: keep.length + s.dups.length + s.blurry.length, best: s.best.length, kept: s.kept.length,
-    rejected: s.dups.length + s.blurry.length, dups: s.dups.length, blurry: s.blurry.length,
+    photos: keep.length + s.dups.length + s.blurry.length + s.eyes.length, best: s.best.length, kept: s.kept.length,
+    rejected: s.dups.length + s.blurry.length + s.eyes.length, dups: s.dups.length, blurry: s.blurry.length, eyes: s.eyes.length,
     highlights: keep.filter((i) => decisions.get(decisionKey(i.path, i.version))?.highlight).length,
   };
 }
@@ -458,12 +557,13 @@ export function sectionSummary<T extends Item>(s: Pick<SetBuckets<T>, "best" | "
 // the sizes of what is not a photo, in CSS pixels; constant, so no text can move the grid
 export const BAND_HEIGHT = { header: 44, label: 28, join: 36 } as const;
 
-export type HeaderId = "sets" | "set" | "singles" | "blurrySingles";
-export type LabelId = "dups" | "blurry" | "highlights" | "others" | "added";
+export type HeaderId = "sets" | "set" | "singles" | "blurrySingles" | "eyesSingles";
+export type LabelId = "dups" | "blurry" | "eyes" | "highlights" | "others" | "added";
 export type SetTag = "merged" | "split" | "large" | "limits";
 // a set with this many photos or more is a "Large set"
 export const LARGE_SET = 10;
 export type Row =
+  | { kind: "cards"; key: string; cards: { header: SetHeader; image: number; ids: number[] }[] }
   | { kind: "header"; key: string; id: HeaderId; level: 1 | 2; h: number; set?: number; counts: SectionCounts; sets?: number;
       collapsed: boolean; collapsible: boolean; noKeeper: boolean;
       // a set's review: the number it is called by (its rank by first frame), whether the user marked it
@@ -481,6 +581,7 @@ export type Row =
   // `tile` is the placeholder cell at the end of the run for rejects folded away (or, open, to fold them):
   // it takes a normal cell slot, so a run with one is a cell longer; `toggle` is the collapse key it flips
   | { kind: "photos"; key: string; ids: number[]; dim: boolean; set?: number; tile?: RejectTile };
+export type SetHeader = Extract<Row, { kind: "header" }>;
 export type RejectTile = { toggle: string; open: boolean; count: number; set?: number };
 // a photo's capture time as the page has it (EXIF "YYYY:MM:DD HH:MM:SS"), in wall-clock seconds: no zone is
 // known, so none is applied. A file time or a zero date is not a capture time
@@ -500,15 +601,15 @@ export const SPAN_RANGE_SECONDS = 3;
 export const spanIsRange = (s: Span) => s.to - s.from >= SPAN_RANGE_SECONDS;
 
 // a row the keyboard stops on (a button), as against a plain heading or label
-export const isStop = (r: Row) => (r.kind === "photos" && r.ids.length > 0) || (r.kind === "header" && r.collapsible);
+export const isStop = (r: Row) => r.kind === "cards" || (r.kind === "photos" && r.ids.length > 0) || (r.kind === "header" && r.collapsible);
 
 // what a Show list row that is about rejects asks for: their rows open, not folded behind a button
-const OPENS_REJECTS: readonly CullChip[] = ["rejected", "blurry", "duplicateOf"];
+const OPENS_REJECTS: readonly CullChip[] = ["rejected", "blurry", "closedEyes", "duplicateOf"];
 
 // the collapse state a new plan starts with: every set's rejects folded (except a set with no
 // keeper, which would be a header over nothing) and the blurry singles
 export function defaultCollapsed(decisions: Iterable<CullDecision>): Set<string> {
-  const out = new Set<string>(["sec:blurry"]);
+  const out = new Set<string>(["sec:blurry", "sec:eyes"]);
   const keeper = new Set<number>(), seen = new Set<number>();
   for (const d of decisions) {
     if (d.group === null) continue;
@@ -558,7 +659,7 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
   const s = setsOf(items, decisions, chip);
   const idsOf = (list: T[]) => list.map((i) => i.imgid);
   const forced = OPENS_REJECTS.includes(chip);
-  const zero: SectionCounts = { photos: 0, best: 0, kept: 0, rejected: 0, highlights: 0, dups: 0, blurry: 0 };
+  const zero: SectionCounts = { photos: 0, best: 0, kept: 0, rejected: 0, highlights: 0, dups: 0, blurry: 0, eyes: 0 };
   const out: Row[] = [];
   const plain = { reviewed: false, edited: 0, tags: [] as SetTag[], limits: null };
   const show = review?.show ?? "all";
@@ -580,7 +681,7 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
       if (counts.photos >= LARGE_SET) tags.push("large");
       const limits = rec && (rec.min !== null || rec.max !== null) ? { min: rec.min, max: rec.max } : null;
       if (limits) tags.push("limits");
-      const span = time ? spanOf([...x.best, ...x.kept, ...x.dups, ...x.blurry].map(time)) : null;
+      const span = time ? spanOf([...x.best, ...x.kept, ...x.dups, ...x.blurry, ...x.eyes].map(time)) : null;
       // a previous set of the list gets a merge band, only when the whole list shows (a filter hides neighbors)
       if (review && n > 0 && chip === "all" && show === "all") {
         const a = wanted[n - 1].group;
@@ -589,24 +690,39 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
       out.push({ kind: "header", key, id: "set", level: 2, h: BAND_HEIGHT.header, set: x.group, counts, collapsed: folded,
         collapsible: true, noKeeper: !x.hasKeeper, span,
         number: numbers?.get(x.group) ?? x.group, reviewed: rec?.reviewed ?? false, edited: rec?.edited ?? 0, tags, limits,
-        ...(counts.rejected ? { rejects: { key: `rej:${x.group}`, open: open && !folded, ids: idsOf([...x.dups, ...x.blurry]) } } : {}) });
+        ...(counts.rejected ? { rejects: { key: `rej:${x.group}`, open: open && !folded, ids: idsOf([...x.dups, ...x.blurry, ...x.eyes]) } } : {}) });
       if (folded) return;
       // the tile that says the rejects are folded (or folds them again): not when a Show row forces them open
       const tile: RejectTile | undefined = counts.rejected && !forced ? { toggle: `rej:${x.group}`, open, count: counts.rejected, set: x.group } : undefined;
-      const keep = [...x.best, ...x.kept], dups = x.dups, blurry = x.blurry;
+      const keep = [...x.best, ...x.kept], dups = x.dups, blurry = x.blurry, eyes = x.eyes;
       if (keep.length) out.push({ kind: "photos", key: `${key}:keep`, ids: idsOf(keep), dim: false, set: x.group, ...(tile && !open ? { tile } : {}) });
       else if (tile && !open) out.push({ kind: "photos", key: `${key}:keep`, ids: [], dim: false, set: x.group, tile });
       if (!open) return;
       if (dups.length) {
         out.push({ kind: "label", key: `${key}:dups`, id: "dups", h: BAND_HEIGHT.label });
-        out.push({ kind: "photos", key: `${key}:dups-photos`, ids: idsOf(dups), dim: true, set: x.group, ...(tile && !blurry.length ? { tile } : {}) });
+        out.push({ kind: "photos", key: `${key}:dups-photos`, ids: idsOf(dups), dim: true, set: x.group, ...(tile && !blurry.length && !eyes.length ? { tile } : {}) });
       }
       if (blurry.length) {
         out.push({ kind: "label", key: `${key}:blurry`, id: "blurry", h: BAND_HEIGHT.label });
-        out.push({ kind: "photos", key: `${key}:blurry-photos`, ids: idsOf(blurry), dim: true, set: x.group, ...(tile ? { tile } : {}) });
+        out.push({ kind: "photos", key: `${key}:blurry-photos`, ids: idsOf(blurry), dim: true, set: x.group, ...(tile && !eyes.length ? { tile } : {}) });
+      }
+      if (eyes.length) {
+        out.push({ kind: "label", key: `${key}:eyes`, id: "eyes", h: BAND_HEIGHT.label });
+        out.push({ kind: "photos", key: `${key}:eyes-photos`, ids: idsOf(eyes), dim: true, set: x.group, ...(tile ? { tile } : {}) });
       }
     });
   }
+  out.push(...arrangeSingles(s, decisions, collapsed, forced));
+  return out;
+}
+
+// Single-photo sections are shared by both set layouts.
+function arrangeSingles<T extends Item>(s: Sections<T>, decisions: Map<string, CullDecision>,
+    collapsed: ReadonlySet<string>, forced: boolean): Row[] {
+  const out: Row[] = [];
+  const zero: SectionCounts = { photos: 0, best: 0, kept: 0, rejected: 0, highlights: 0, dups: 0, blurry: 0, eyes: 0 };
+  const plain = { reviewed: false, edited: 0, tags: [] as SetTag[], limits: null };
+  const idsOf = (list: T[]) => list.map((i) => i.imgid);
   if (s.singles.length) {
     out.push({ kind: "header", key: "sec:singles", id: "singles", level: 1, h: BAND_HEIGHT.header, counts: { ...zero, photos: s.singles.length, kept: s.singles.length },
       collapsed: false, collapsible: false, noKeeper: false, ...plain });
@@ -630,6 +746,15 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
     if (!folded) out.push({ kind: "photos", key: "sec:blurry:photos", ids: idsOf(s.blurrySingles), dim: true, ...(tile ? { tile } : {}) });
     else out.push({ kind: "photos", key: "sec:blurry:photos", ids: [], dim: true, tile: tile! });
   }
+  if (s.eyesSingles.length) {
+    const folded = !forced && collapsed.has("sec:eyes");
+    out.push({ kind: "header", key: "sec:eyes", id: "eyesSingles", level: 1, h: BAND_HEIGHT.header,
+      counts: { ...zero, photos: s.eyesSingles.length, rejected: s.eyesSingles.length, eyes: s.eyesSingles.length },
+      collapsed: folded, collapsible: true, noKeeper: false, ...plain });
+    const tile: RejectTile | undefined = forced ? undefined : { toggle: "sec:eyes", open: !folded, count: s.eyesSingles.length };
+    if (!folded) out.push({ kind: "photos", key: "sec:eyes:photos", ids: idsOf(s.eyesSingles), dim: true, ...(tile ? { tile } : {}) });
+    else out.push({ kind: "photos", key: "sec:eyes:photos", ids: [], dim: true, tile: tile! });
+  }
   if (s.added.length) {
     out.push({ kind: "label", key: "sec:added", id: "added", h: BAND_HEIGHT.label });
     out.push({ kind: "photos", key: "sec:added:photos", ids: idsOf(s.added), dim: false });
@@ -637,8 +762,78 @@ export function arrange<T extends Item>(items: readonly T[], decisions: Map<stri
   return out;
 }
 
+// Dense By set arrangement. Cards stay unchunked here; `compactRows` packs them for the
+// current width and puts the active set's continuous frame row after its card row.
+export function arrangeCompact<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>, chip: CullChip,
+    collapsed: ReadonlySet<string>, time?: (i: T) => number | null, review?: ReviewArg,
+    sort: "quality" | "time" = "quality"): Row[] {
+  const sections = setsOf(items, decisions, chip);
+  const show = review?.show ?? "all";
+  const wanted = sections.sets.filter((s) => show === "all" || (review?.sets.get(s.group)?.reviewed ?? false) === (show === "done"));
+  const numbers = review ? (review.numbers ?? setNumbers([...decisions.values()])) : null;
+  const rows: Row[] = [];
+  if (wanted.length) {
+    const zero: SectionCounts = { photos: wanted.reduce((n, s) => n + sectionSummary(s, decisions).photos, 0), best: 0, kept: 0,
+      rejected: 0, highlights: 0, dups: 0, blurry: 0, eyes: 0 };
+    rows.push({ kind: "header", key: "sec:sets", id: "sets", level: 1, h: BAND_HEIGHT.header, counts: zero, sets: wanted.length,
+      collapsed: false, collapsible: false, noKeeper: false, reviewed: false, edited: 0, tags: [], limits: null });
+    const cards = wanted.map((s): { header: SetHeader; image: number; ids: number[] } | null => {
+      const summary = sectionSummary(s, decisions), groupKey = `set:${s.group}`;
+      const rejects = [...s.dups, ...s.blurry, ...s.eyes];
+      const frames = [...s.best, ...s.kept, ...rejects];
+      if (!frames.length) return null;
+      const decisionOf = (i: T) => decisions.get(decisionKey(i.path, i.version))!;
+      const byTime = (a: T, b: T) => compareFrameKeys(decisionOf(a), decisionOf(b));
+      const byQuality = (a: T, b: T) => ((decisionOf(b).merit ?? 0) - (decisionOf(a).merit ?? 0)) || byTime(a, b);
+      const best = s.best[0] ?? s.kept.slice().sort(byQuality)[0] ?? rejects.slice().sort(byQuality)[0];
+      const forced = OPENS_REJECTS.includes(chip);
+      const rejectKey = `drawer-rej:${s.group}`;
+      const showsRejects = forced || !collapsed.has(rejectKey);
+      const rec = review?.sets.get(s.group), tags: SetTag[] = [];
+      if (rec?.origin === "merged") tags.push("merged");
+      if (rec?.origin === "split") tags.push("split");
+      if (summary.photos >= LARGE_SET) tags.push("large");
+      const limits = rec && (rec.min !== null || rec.max !== null) ? { min: rec.min, max: rec.max } : null;
+      if (limits) tags.push("limits");
+      const span = time ? spanOf(frames.map(time)) : null;
+      // Only one set opens a drawer, with rejects shown by default.
+      const open = review?.open === s.group;
+      const header: SetHeader = { kind: "header", key: groupKey, id: "set", level: 2, h: BAND_HEIGHT.header, set: s.group,
+        counts: summary, collapsed: !open, collapsible: true, noKeeper: !s.hasKeeper, span,
+        number: numbers?.get(s.group) ?? s.group, reviewed: rec?.reviewed ?? false, edited: rec?.edited ?? 0, tags, limits,
+        ...(summary.rejected && !forced ? { rejects: { key: rejectKey, open: showsRejects, ids: rejects.map((i) => i.imgid) } } : {}) };
+      if (!open) return { header, image: best.imgid, ids: [] };
+      const visibleRejects = showsRejects ? rejects : [];
+      const visible = sort === "time"
+        ? [...s.best, ...s.kept, ...visibleRejects].sort(byTime)
+        : [...s.best, ...s.kept.slice().sort(byQuality), ...visibleRejects.sort(byQuality)];
+      return { header, image: best.imgid, ids: visible.map((i) => i.imgid) };
+    }).filter((x): x is NonNullable<typeof x> => !!x);
+    rows.push({ kind: "cards", key: "compact:sets", cards });
+  }
+  rows.push(...arrangeSingles(sections, decisions, collapsed, OPENS_REJECTS.includes(chip)));
+  return rows;
+}
+
+export function compactRows(blocks: readonly Row[], cols: number): Row[] {
+  const width = Math.max(1, Math.floor(cols)), out: Row[] = [];
+  for (const r of blocks) {
+    if (r.kind !== "cards") { out.push(r); continue; }
+    for (let at = 0, n = 0; at < r.cards.length; at += width, n++) {
+      const cards = r.cards.slice(at, at + width);
+      out.push({ ...r, key: `${r.key}:${n}`, cards });
+      const active = cards.find((c) => !c.header.collapsed);
+      if (active) {
+        out.push({ ...active.header, key: `${active.header.key}:drawer-header` });
+        out.push({ kind: "photos", key: `${active.header.key}:drawer`, ids: active.ids, dim: false, set: active.header.set });
+      }
+    }
+  }
+  return chunkRows(out, width);
+}
+
 // the photos on screen, in order: what the grid's cells, ranges and arrows run over
-export const displayedIds = (rows: readonly Row[]): number[] => rows.flatMap((r) => (r.kind === "photos" ? r.ids : []));
+export const displayedIds = (rows: readonly Row[]): number[] => [...new Set(rows.flatMap((r) => r.kind === "photos" ? r.ids : r.kind === "cards" ? r.cards.flatMap((c) => c.header.collapsed ? [c.image] : [...c.ids, c.image]) : []))];
 
 // whole runs cut into lines of `cols` cells, the last one short and left aligned
 export function chunkRows(blocks: readonly Row[], cols: number): Row[] {
@@ -665,34 +860,37 @@ export const groupedRows = <T extends Item>(items: readonly T[], decisions: Map<
 // grid's windowing, scrolling and arrow keys run on it unchanged. Photos are `cell` tall and
 // `column` wide in `cols` columns centered in `width`; bands span the width.
 export type GroupedGeometry = {
-  ids: number[]; width: number; gapY: number; rowDecorationHeight: number;
+  ids: number[]; width: number; columnWidth: number; cols: number; gapY: number; rowDecorationHeight: number;
   x: Float64Array; y: Float64Array; photoWidth: Float64Array; photoHeight: Float64Array; rowByIndex: Uint32Array;
   rowStarts: Uint32Array; rowCounts: Uint32Array; rowTops: Float64Array; rowHeights: Float64Array; contentHeight: number;
   rows: Row[];
   bands: number[];             // the rows that are not photos
   tiles: { row: number; x: number; y: number; w: number; h: number; tile: RejectTile }[];   // the placeholder cells, each in a normal slot
 };
-export function groupedGeometry(rows: readonly Row[], o: { cols: number; cell: number; column: number; gap: number; width: number }): GroupedGeometry {
+export function groupedGeometry(rows: readonly Row[], o: { cols: number; cell: number; column: number; gap: number; width: number; compact?: boolean }): GroupedGeometry {
   const photos = rows.reduce((n, r) => n + (r.kind === "photos" ? r.ids.length : 0), 0);
   const x = new Float64Array(photos), y = new Float64Array(photos), pw = new Float64Array(photos).fill(o.column);
   const ph = new Float64Array(photos).fill(o.cell), rowByIndex = new Uint32Array(photos);
   const starts = new Uint32Array(rows.length), counts = new Uint32Array(rows.length);
   const tops = new Float64Array(rows.length), heights = new Float64Array(rows.length);
   const ids: number[] = [], bands: number[] = [], tiles: GroupedGeometry["tiles"] = [];
-  const used = o.cols * o.column + (o.cols - 1) * o.gap;
-  const left = Math.max(0, (o.width - used) / 2);
+  const compact = o.compact ?? rows.some((r) => r.kind === "cards");
+  const gaps = (o.cols - 1) * o.gap;
+  const columnWidth = compact ? (o.width - gaps) / o.cols : o.column;
+  const left = compact ? 0 : Math.max(0, (o.width - o.cols * columnWidth - gaps) / 2);
+  pw.fill(columnWidth);
   let top = 0, at = 0;
   rows.forEach((r, n) => {
-    const h = r.kind === "photos" ? o.cell : r.h;
+    const h = r.kind === "photos" || r.kind === "cards" ? o.cell : r.h;
     tops[n] = top; heights[n] = h; starts[n] = at;
     if (r.kind === "photos") {
       counts[n] = r.ids.length;
-      r.ids.forEach((id, c) => { ids.push(id); x[at] = left + c * (o.column + o.gap); y[at] = top; rowByIndex[at] = n; at++; });
-      if (r.tile) tiles.push({ row: n, x: left + r.ids.length * (o.column + o.gap), y: top, w: o.column, h: o.cell, tile: r.tile });
+      r.ids.forEach((id, c) => { ids.push(id); x[at] = left + c * (columnWidth + o.gap); y[at] = top; rowByIndex[at] = n; at++; });
+      if (r.tile) tiles.push({ row: n, x: left + r.ids.length * (columnWidth + o.gap), y: top, w: columnWidth, h: o.cell, tile: r.tile });
     } else bands.push(n);
     top += h + o.gap;
   });
-  return { ids, width: o.width, gapY: o.gap, rowDecorationHeight: 0, x, y, photoWidth: pw, photoHeight: ph, rowByIndex,
+  return { ids, width: o.width, columnWidth, cols: o.cols, gapY: o.gap, rowDecorationHeight: 0, x, y, photoWidth: pw, photoHeight: ph, rowByIndex,
     rowStarts: starts, rowCounts: counts, rowTops: tops, rowHeights: heights, contentHeight: rows.length ? Math.max(0, top - o.gap) : 0,
     rows: rows.slice(), bands, tiles };
 }
@@ -700,18 +898,20 @@ export function groupedGeometry(rows: readonly Row[], o: { cols: number; cell: n
 // a cell: its line and place in it
 export type Spot = { row: number; col: number };
 export const spotOf = (rows: readonly Row[], id: number): Spot | null => {
+  let card: Spot | null = null;
   for (let n = 0; n < rows.length; n++) {
     const r = rows[n];
     if (r.kind === "photos") { const col = r.ids.indexOf(id); if (col >= 0) return { row: n, col }; }
+    if (r.kind === "cards") { const col = r.cards.findIndex((c) => c.image === id); if (col >= 0) card = { row: n, col }; }
   }
-  return null;
+  return card;
 };
-const isCells = (r: Row) => r.kind === "photos" && r.ids.length > 0;
+const isCells = (r: Row) => (r.kind === "photos" && r.ids.length > 0) || (r.kind === "cards" && r.cards.length > 0);
 const photoRow = (rows: readonly Row[], from: number, by: 1 | -1) => {
   for (let n = from; n >= 0 && n < rows.length; n += by) if (isCells(rows[n])) return n;
   return -1;
 };
-const lineLength = (rows: readonly Row[], n: number) => { const r = rows[n]; return r.kind === "photos" ? r.ids.length : 1; };
+const lineLength = (rows: readonly Row[], n: number) => { const r = rows[n]; return r.kind === "photos" ? r.ids.length : r.kind === "cards" ? r.cards.length : 1; };
 
 // where an arrow key, Home, End, PageUp or PageDown goes from a cell or a band (a stop). Left and
 // Right walk the photos, across sections; Up and Down walk the lines, stopping on a set's header or
@@ -723,6 +923,15 @@ export function arrowTarget(rows: readonly Row[], from: Spot | null, key: string
   if (key === "End") return { row: last, col: lineLength(rows, last) - 1 };
   if (!from) return key === "ArrowLeft" || key === "ArrowUp" || key === "PageUp" ? { row: last, col: 0 } : { row: first, col: 0 };
   const here = rows[from.row];
+  if (here?.kind === "cards") {
+    const by = key === "ArrowRight" ? 1 : key === "ArrowLeft" ? -1 : 0;
+    if (by && from.col + by >= 0 && from.col + by < here.cards.length) return { row: from.row, col: from.col + by };
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      const row = photoRow(rows, from.row + (key === "ArrowDown" ? 1 : -1), key === "ArrowDown" ? 1 : -1);
+      if (row >= 0) return { row, col: Math.min(from.col, lineLength(rows, row) - 1) };
+      return null;
+    }
+  }
   if (key === "ArrowRight" || key === "ArrowLeft") {
     const by = key === "ArrowRight" ? 1 : -1;
     if (here?.kind === "photos" && from.col + by >= 0 && from.col + by < here.ids.length) return { row: from.row, col: from.col + by };
@@ -745,7 +954,7 @@ export function arrowTarget(rows: readonly Row[], from: Spot | null, key: string
 // `]` and `[`: the next or previous set's header, with its Best frame (its first photo) to land on.
 // `Shift` + those: the next or previous section of the three
 export function nextSet(rows: readonly Row[], from: number, dir: 1 | -1, sections = false): { header: number; photo: Spot | null } | null {
-  const is = (r: Row) => (sections ? r.kind === "header" && (r.level === 1 || r.id === "blurrySingles") : r.kind === "header" && r.id === "set");
+  const is = (r: Row) => (sections ? r.kind === "header" && (r.level === 1 || r.id === "blurrySingles" || r.id === "eyesSingles") : r.kind === "header" && r.id === "set");
   for (let n = from + dir; n >= 0 && n < rows.length; n += dir) {
     if (!is(rows[n])) continue;
     const m = photoRow(rows, n + 1, 1);
@@ -758,17 +967,22 @@ export function nextSet(rows: readonly Row[], from: number, dir: 1 | -1, section
 // the set a lightbox browses: its photos in the order it shows them (Best, keepers, then rejects,
 // folded or not); for a photo in no set, its section (the keepers, or the blurry ones). `prev` and
 // `next` are the Best frame of the neighboring sets, for `[` and `]`. Built once for a plan, then asked by photo
-export type LightboxScope<T> = { group: number | null; list: T[]; prev: number | null; next: number | null };
+// `blur`: the list is the review's last stop, the blurry photos in no set
+export type LightboxScope<T> = { group: number | null; list: T[]; prev: number | null; next: number | null; blur?: boolean };
 export function lightboxScopes<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>): (id: number) => LightboxScope<T> | null {
   const s = setsOf(items, decisions);
-  const lists = s.sets.map((x) => [...x.best, ...x.kept, ...x.dups, ...x.blurry]);
+  const lists = s.sets.map((x) => [...x.best, ...x.kept, ...x.dups, ...x.blurry, ...x.eyes]);
   const at = new Map<number, number>();
   lists.forEach((l, n) => l.forEach((i) => at.set(i.imgid, n)));
   const leads = lists.map((l) => l[0]?.imgid ?? null);
+  // the Blurry photos stop: stable under Keep and Reject (it holds by the planner's reason, not by the status)
+  const blurry = items.filter((i) => { const d = decisions.get(decisionKey(i.path, i.version)); return !!d && inBlurStop(d); });
+  const inStop = new Set(blurry.map((i) => i.imgid));
   return (id) => {
+    if (inStop.has(id)) return { group: null, list: blurry, prev: leads.at(-1) ?? null, next: null, blur: true };
     const n = at.get(id);
     if (n !== undefined) return { group: s.sets[n].group, list: lists[n], prev: leads[n - 1] ?? null, next: leads[n + 1] ?? null };
-    for (const list of [s.singles, s.blurrySingles]) if (list.some((i) => i.imgid === id)) return { group: null, list, prev: leads.at(-1) ?? null, next: null };
+    for (const list of [s.singles, s.blurrySingles, s.eyesSingles]) if (list.some((i) => i.imgid === id)) return { group: null, list, prev: leads.at(-1) ?? null, next: null };
     return null;
   };
 }
@@ -778,15 +992,6 @@ export function lightboxOrder<T extends Item>(items: readonly T[], decisions: Ma
   const byId = new Map(items.map((i) => [i.imgid, i]));
   return displayedIds(arrange(items, decisions, chip, new Set())).map((id) => byId.get(id)!).filter(Boolean);
 }
-
-// the frames Compare shows: Best first, then the keepers, then the rest, at most `cap`
-export function compareFrames<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>, group: number, cap = 8): { shown: T[]; all: T[]; more: number } {
-  const s = setsOf(items, decisions).sets.find((x) => x.group === group);
-  const all = s ? [...s.best, ...s.kept, ...s.dups, ...s.blurry] : [];
-  return { shown: all.slice(0, cap), all, more: Math.max(0, all.length - cap) };
-}
-// how many rows Compare uses: one for 2 to 4 frames, two for 5 to 8
-export const compareColumns = (n: number) => (n <= 4 ? Math.max(1, n) : 4);
 
 // the line a collapsed or open band says, shortened as the grid gets narrow (heights never change):
 // "full" under no pressure, "photos" below 480 px, "name" below 360 px
@@ -864,11 +1069,19 @@ export function setsInOrder(decisions: Iterable<CullDecision>, sets: Iterable<Cu
   return [...sets].filter((s) => nums.has(s.id)).sort((a, b) => nums.get(a.id)! - nums.get(b.id)!);
 }
 
-export const reviewProgress = (sets: Iterable<CullSet>): { done: number; total: number } => {
+// `blur`: the Blurry photos stop as one more step (null when there is none): whether it is checked
+export const reviewProgress = (sets: Iterable<CullSet>, blur: boolean | null = null): { done: number; total: number } => {
   let done = 0, total = 0;
   for (const s of sets) { total++; if (s.reviewed) done++; }
+  if (blur !== null) { total++; if (blur) done++; }
   return { done, total };
 };
+// the photos of the Blurry photos stop: not in a set, rejected by Auto Cull for blur. A photo the user then keeps stays in it
+export const inBlurStop = (d: Pick<CullDecision, "group" | "reason">): boolean => d.group === null && d.reason === "blurry";
+export const blurStopOf = (decisions: Iterable<CullDecision>): CullDecision[] => [...decisions].filter(inBlurStop);
+export const hasBlurStop = (decisions: Iterable<CullDecision>): boolean => { for (const d of decisions) if (inBlurStop(d)) return true; return false; };
+// the stop's checked state for reviewProgress: null when there are no blurry photos
+export const blurStopState = (decisions: Iterable<CullDecision>, checked: boolean): boolean | null => hasBlurStop(decisions) ? checked : null;
 // the next set to review after `from` (a set id, or null for the start), wrapping; null when none is left
 export function nextToReview(ordered: readonly CullSet[], from: number | null): number | null {
   if (!ordered.length) return null;
@@ -878,6 +1091,54 @@ export function nextToReview(ordered: readonly CullSet[], from: number | null): 
     if (!s.reviewed && s.id !== from) return s.id;
   }
   return null;
+}
+// The review bar's stage, from the plan alone: nothing checked yet, some sets checked, every set checked, applied, or a plan
+// with no sets (grouping off, or no look-alikes), which has nothing to step through
+export type BarStage = "start" | "progress" | "reviewed" | "applied" | "plain";
+export function barStage(plan: Pick<CullPlan, "session" | "sets" | "decisions">, blurChecked = false): BarStage {
+  if (plan.session.state === "applied") return "applied";
+  if (!hasSets(plan as CullPlan) || plan.sets.length === 0) return "plain";
+  const p = reviewProgress(plan.sets, blurStopState(plan.decisions, blurChecked));
+  return p.done === 0 ? "start" : p.done < p.total ? "progress" : "reviewed";
+}
+// A stop of the review: a set (by id) or the last one, the blurry photos that are in no set
+export const BLUR = "blur" as const;
+export type Stop = number | typeof BLUR;
+// the stops in the order the review walks them: the sets, then Blurry photos when there are any
+export function reviewStops(plan: Pick<CullPlan, "sets" | "decisions">, blurChecked: boolean): { id: Stop; reviewed: boolean }[] {
+  const out: { id: Stop; reviewed: boolean }[] = setsInOrder(plan.decisions, plan.sets).map((s) => ({ id: s.id, reviewed: s.reviewed }));
+  if (hasBlurStop(plan.decisions)) out.push({ id: BLUR, reviewed: blurChecked });
+  return out;
+}
+// the stop Start review and Resume open: the first one not checked, in walking order
+export function firstToReview(plan: Pick<CullPlan, "sets" | "decisions">, blurChecked = false): Stop | null {
+  const stops = reviewStops(plan, blurChecked);
+  return stops.find((s) => !s.reviewed)?.id ?? null;
+}
+// where "Reviewed" goes from a set: the next stop not checked after it (from the last set, the Blurry photos until they are
+// checked), then any stop left before it (wrapping); else null, the end of the review
+export function stopAfterSet(plan: Pick<CullPlan, "sets" | "decisions">, from: number, blurChecked: boolean): Stop | null {
+  const stops = reviewStops(plan, blurChecked);
+  const at = stops.findIndex((s) => s.id === from);
+  const after = stops.slice(at + 1).find((s) => !s.reviewed);
+  if (after) return after.id;
+  return stops.slice(0, at).find((s) => !s.reviewed)?.id ?? null;
+}
+
+// what Apply is about to flag, from the decisions that count: the rejects by reason, the highlights, and the photos left as they are
+export type ApplyBreakdown = { reject: number; duplicates: number; blurry: number; closedEyes: number; highlights: number; kept: number };
+export function applyBreakdown(ds: Iterable<CullDecision>): ApplyBreakdown {
+  const n: ApplyBreakdown = { reject: 0, duplicates: 0, blurry: 0, closedEyes: 0, highlights: 0, kept: 0 };
+  for (const d of ds) {
+    if (d.status === "reject") {
+      n.reject++;
+      if (d.reason === "duplicateOf") n.duplicates++;
+      else if (d.reason === "blurry") n.blurry++;
+      else if (d.reason === "closedEyes") n.closedEyes++;
+    } else if (d.highlight) n.highlights++;
+    else n.kept++;
+  }
+  return n;
 }
 export const reviewChips = (p: { done: number; total: number }): { id: ReviewShow; n: number }[] =>
   [{ id: "all", n: p.total }, { id: "todo", n: p.total - p.done }, { id: "done", n: p.done }];

@@ -217,7 +217,7 @@ export async function siteShots(t) {
     if (burst.length < 4) throw Error(`no burst in the folder (${burst.length} photos): set SITE_BURST`);
     const restore = async () => {
       try {
-        const reset = '.culling-card .head-tools .find-clear';
+        const reset = '.culling-card .panel-title .find-clear';
         if (await t.driver.observe(s => document.querySelector(s)?.disabled === false, reset)) {
           await click(t, reset);
           await pause(800);
@@ -238,8 +238,8 @@ export async function siteShots(t) {
       await until(async () => await t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .thumb.selected').length) === burst.length,
         'the burst is selected');
       await revealCulling(t);
-      if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-toggle')?.getAttribute('aria-expanded') !== 'true'))
-        await click(t, '.culling-card .panel-title-toggle');
+      if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-label')?.getAttribute('aria-expanded') !== 'true'))
+        await click(t, '.culling-card .panel-title-label');
       await until(() => present('.culling-card .cull-go'), 'Culling card is open');
       await until(async () => !(await t.driver.observe(inspect, '.culling-card .cull-go'))?.disabled, 'Run is enabled');
       await click(t, '.culling-card .cull-go');
@@ -250,6 +250,17 @@ export async function siteShots(t) {
       // the set's rejects are folded into one tile: unfold them so every frame shows its verdict
       if (await present('.cg-tile[aria-expanded="false"]')) { await click(t, '.cg-tile[aria-expanded="false"]'); }
       if (await present('.cull-finish-x')) await click(t, '.cull-finish-x');
+      // selecting the burst can leave the grid scrolled part of a row: wheel it back to its top
+      for (let i = 0; ; i++) {
+        const g = await t.driver.observe(s => {
+          const p = document.querySelector(s), r = p?.getBoundingClientRect();
+          return r && { x: r.x + r.width / 2, y: r.y + r.height / 2, top: p.scrollTop };
+        }, grid);
+        if (!g || g.top <= 0) break;
+        if (i === 20) throw Error('the grid did not scroll to its top');
+        await t.driver.wheel(g.x, g.y, -600);
+        await pause(150);
+      }
       await t.driver.move(4, 4);
       await pause(3000); // thumbnails and the set bands
       await shot(t, 'auto-cull');
@@ -334,10 +345,10 @@ export async function siteShots(t) {
     }
     await tool(t, 'presets');
     const nth = await t.driver.observe(() => {
-      const g = [...document.querySelectorAll('.preset-group')].find(e => e.querySelector('.preset-group-title')?.textContent.includes('Color Slide'));
-      return g && !g.querySelector('.tri.open') ? [...g.parentElement.children].indexOf(g) + 1 : 0;
+      const g = [...document.querySelectorAll('.preset-group')].find(e => e.querySelector('.group-heading')?.textContent.includes('Color Slide'));
+      return g && !g.querySelector('.group-heading .chevron.open') ? [...g.parentElement.children].indexOf(g) + 1 : 0;
     });
-    if (nth) await click(t, `.preset-group:nth-child(${nth}) > .preset-group-title`);
+    if (nth) await click(t, `.preset-group:nth-child(${nth}) > .group-heading > button`);
     await click(t, '.tile[title="Kodak Kodakchrome 64"]');
     await until(() => t.driver.observe(() => /Kodakchrome 64/.test(document.querySelector('.look-chip b')?.textContent ?? '')), 'Kodachrome 64 applied');
     await tool(t, 'adjust');

@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Press ⌘/ in Immage for this list. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt
+Open this list with ⌘/ in Immage. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt
 and ⇧ is Shift. Most keys are the ones mainstream editors use. The sheet
 includes a search box at the top: start typing to filter to partial matches
 across actions, keys, and sections, clear it (or press Esc once) to return to
@@ -51,6 +51,7 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 | \ | Before |
 | Y | Next before / after view: side by side, split left / right, split top / bottom |
 | C | Compare with another photo (← → step it, Esc leaves) |
+| Shift+middle-drag, or Shift+Space-drag | In Compare, pan only the photo you drag, to line it up with the other |
 | J | Show or hide shadow and highlight clipping |
 | H | Next scope: histogram, waveform, RGB parade, vectorscope, waveform + vectorscope (⇧H back) |
 | I | Cycle the info over the photo: file and capture, exposure and lens, none |
@@ -87,7 +88,7 @@ While Auto Cull is reviewed by set and the grid has the keyboard (not in a field
 | / ⌘K | More: search every operation |
 | ? | The list of keys |
 
-In Compare set: **1** to **8** pick a frame, **Y** or **A** keeps, **N** or **D** rejects, **B** makes best, **0** fits, **Esc** closes.
+In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the active frame best. **Z** switches between Fit and 100%, and **Esc** closes the preview. In Single or Compare, **Cmd+Enter** (**Ctrl+Enter** outside macOS) marks the set reviewed and opens the next unreviewed set.
 
 ## Photos
 
@@ -112,9 +113,10 @@ In Compare set: **1** to **8** pick a frame, **Y** or **A** keeps, **N** or **D*
 | Double-click | A slider or its name: reset it |
 | Double-click | A slider's value: type one |
 | ⇧-drag | A slider: a tenth of the movement, for fine changes |
-| Right-drag | A slider: fine changes, when Preferences allows |
+| Right-drag | A slider: fine changes at a tenth of the speed |
 | Scroll | Over a slider: nudge it, when Preferences allows |
 | ⌥-drag | Some sliders: show what they affect |
+| ⌘-click / Ctrl-click | A slider: jump to its Advanced module card (switches to Advanced mode, opens, scrolls to, and highlights the module) |
 | ⌥-click | A panel's title: open it alone (in focus mode, alongside the others) |
 
 ## Adjust mode
@@ -136,11 +138,12 @@ letters below replace their usual shortcuts; other keys keep working. See
 | Backspace | Reset the picked slider |
 | Esc | Cancel a typed value; again, leave adjust mode |
 
-## Crop
+<a id="crop"></a>
+## Crop & Geometry
 
 | Key | Action |
 | --- | --- |
-| R | Crop tool; R or Enter applies |
+| R | Crop & Geometry tool; R or Enter applies |
 | Esc | Leave the crop tool without applying |
 | X | Swap the aspect between landscape and portrait |
 | ⇧-drag | Straighten: along what should be level or upright |

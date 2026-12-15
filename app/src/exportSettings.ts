@@ -41,9 +41,9 @@ export type TextItem = {
   beforeBorders: boolean;
 };
 
-export type ExportFormat = "jpeg" | "tiff" | "png" | "webp" | "jxl";
+export type ExportFormat = "jpeg" | "tiff" | "png" | "webp" | "jxl" | "dng";
 export type BitDepth = 8 | 10 | 12 | 16;
-export const EXPORT_FORMATS: readonly ExportFormat[] = ["jpeg", "tiff", "png", "webp", "jxl"];
+export const EXPORT_FORMATS: readonly ExportFormat[] = ["jpeg", "tiff", "png", "webp", "jxl", "dng"];
 const BIT_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16];
 
 export type Settings = {

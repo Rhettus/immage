@@ -6,8 +6,11 @@
 // darktable's tags, "|" between the levels of a hierarchy; the engine keeps
 // them in the sidecar and remembers every one ever used
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { X } from "lucide-react";
 import { settings } from "./settings";
 import { t } from "./i18n";
+import { Collapse } from "./Collapse";
+import { PanelHead } from "./PanelCard";
 
 const RECENT_KEY = "immage.recentKeywords";
 const HIDDEN_KEY = "immage.hiddenKeywordSuggestions";
@@ -121,7 +124,8 @@ export function KeywordChips({ keywords, onRemove }: { keywords: string[]; onRem
       {keywords.map((k) => (
         <span key={k} className="kw-chip" title={path(k)}>
           {leaf(k)}
-          <button title={t("library.keywording.remove", { keyword: path(k) })} onClick={() => onRemove(k)}>×</button>
+          <button title={t("library.keywording.remove", { keyword: path(k) })} aria-label={t("library.keywording.remove", { keyword: path(k) })}
+                  onClick={() => onRemove(k)}><X size={12} aria-hidden="true" /></button>
         </span>
       ))}
     </div>
@@ -172,7 +176,7 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
                 <button type="button" className="kw-recent-remove"
                         title={t("library.keywording.removeRecent", { keyword: path(k) })}
                         aria-label={t("library.keywording.removeRecent", { keyword: path(k) })}
-                        onClick={() => hide(k)}>×</button>
+                        onClick={() => hide(k)}><X size={12} aria-hidden="true" /></button>
               </div>
             ))}
           </div>
@@ -183,12 +187,8 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
   if (!onToggle) return content;
   return (
     <div className="panel keywording">
-      <div className={`panel-title${open ? " open" : ""}`} onClick={(e) => onToggle(e.altKey)}>
-        <span>{t("library.keywording.title")}</span>
-        <svg className={`chevron${open ? " open" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
-      </div>
-      {open && content}
+      <PanelHead title={t("library.keywording.title")} open={open} onToggle={onToggle} />
+      <Collapse open={open}>{content}</Collapse>
     </div>
   );
 }

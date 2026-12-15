@@ -1,30 +1,63 @@
 # Immich
 
-[Immich](https://immich.app) is a self-hosted photo library. Immage uses it
-in three ways:
+Connect a self-hosted [Immich](https://immich.app) library to find photos,
+check imports for duplicates, and upload exports to albums. Immage does not
+copy imported photos to Immich.
 
-- **Importing** asks Immich whether each new photo is already there and marks
-  the ones it is. Immage does not send imported photos to Immich.
-- **Searching**, from **Find** in the toolbar, finds
-  photos by what is in them, by people, places, tags or albums. You then
-  edit them as if they were local.
-- **Exporting** can upload straight into an Immich album.
+## Recommended workflow
 
-**If you've used another editor:** Immich takes the place of an editor's
-catalog and collections, and of publishing to a photo service. Immage itself keeps
-no catalog.
+Use an Immich external library and open the same originals in Immage so you
+can return to your edits later.
 
-Immage works with Immich 3.2 or newer.
+1. Add the folder that holds your originals as an external library in Immich
+   and scan it.
+2. Mount that same folder on the computer running Immage. Immage needs
+   permission to write to the folder so it can save XMP sidecars.
+3. [Connect Immage to Immich](#setting-it-up). In **Preferences › Immich ›
+   Opening search results**, [match the two folder paths](#open-results-from-an-external-library).
+4. Click **Test** and check the example under **Opening search results**.
+   A check mark shows the matching file on this computer. A cross shows
+   why the example would download.
+5. Open a photo from Immich search in Immage. Immage opens the original in
+   place and saves your adjustments in an XMP sidecar beside it. When you
+   reopen the photo in Immage, you can continue editing. **AI Denoise**
+   saves its DNG beside the original.
 
-Immich search results can include videos. Immage can preview and cull them,
-with the same decoder-dependent playback and culling controls as local videos.
-Video marks from Immich-only results are kept in Immage's local catalog. For
-mounted, writable external-library folders, marks can be written to a video
-XMP sidecar.
+### Edit and export without a shared folder
+
+If Immage cannot reach the original through the mapped folder, or the photo
+was uploaded directly to Immich, Immage downloads a temporary copy for editing.
+You can [export the finished photo to an Immich album](#exporting-to-an-album).
+The export saves the finished appearance as a separate photo. The editable
+adjustments and XMP sidecar stay with the temporary copy, so reopening the
+original from Immich does not restore those edits. The status message
+“downloading the original from Immich…” tells you Immage is opening a
+temporary copy.
+
+### Save an Immich RAW with its edits
+
+Save a downloaded RAW and its current adjustments in a folder you choose.
+
+1. Open the RAW and select **Detail** in **Adjustments**.
+2. Select **Save local copy…** under **Detail** and choose a folder.
+3. Confirm the copy. If the folder already contains a different file with the
+   same name, choose to keep both to save the RAW with a numbered name.
+   Immage opens the saved RAW with its edits and shows **AI Denoise**.
+4. Set **Amount** and select **Denoise** to save a DNG beside the local RAW.
+   Close the dialog if you only want the editable copy.
+
+Immich keeps the original. You can also
+[copy search results into a folder](#copying-results-into-a-folder) from the grid.
+
+Immage works with Immich 3.2 or newer. Search results can include videos.
+Immage can preview and cull them using the same controls as local videos.
+Marks for Immich-only videos are saved in Immage; writable mounted folders
+can store them in XMP sidecars.
 
 ## Setting it up
 
-### 1. Make an API key in Immich
+<a id="1-make-an-api-key-in-immich"></a>
+### Create an API key in Immich
 
 In Immich's web page, open **Account Settings › API Keys** and create a
 key. Give it the permissions for what you want to do:
@@ -45,7 +78,8 @@ Only `asset.read` is needed to check imports. Copy the key: Immich shows
 it only once.
 <!-- check: the menu path in Immich's web page for API keys -->
 
-### 2. Enter it in Immage
+<a id="2-enter-it-in-immage"></a>
+### Enter the key in Immage
 
 Open **Preferences** (⌘,) and the **Immich** tab.
 
@@ -78,7 +112,8 @@ Existing setups keep working without entering the key again.
 ![Preferences, Immich tab, with the path settings filled in](images/immich-prefs.png)
 <!-- screenshot: Preferences > Immich, Server card filled in, Test result showing the version and key -->
 
-### 3. Duplicates during import (optional)
+<a id="3-duplicates-during-import-optional"></a>
+### Check for duplicates during import (optional)
 
 - **Match the folder path**: a photo only counts as already in Immich if
   Immich has it at the path the import would give it. Leave it off to match
@@ -101,16 +136,18 @@ Import destination                     Destination as Immich sees it
                                             already there: counts as a duplicate
 ```
 
-### 4. Opening search results (for external libraries)
+<a id="4-opening-search-results-for-external-libraries"></a>
+### Open results from an external library
 
 If Immich reads photos from a folder this computer also has (an external
 library), Immage can open those files directly instead of downloading them.
 Only one external library can be mapped. Photos uploaded to Immich always
 download.
 
-- **External library path**: the library's folder as Immich sees it on the
-  server, for example `/mnt/photos`, as listed in Immich under
-  Administration › External Libraries.
+- **External library path**: the library's folder as Immich sees it, for
+  example `/mnt/photos`. Use the path listed under **Administration ›
+  External Libraries**. For a container install, this is the path inside
+  the container.
 - **Folder on this computer**: the same photos here: a network share, or a
   local or external drive. Click **Choose…**. Folders inside it are always
   treated as network shares: when the share isn't mounted, Library shows them
@@ -143,9 +180,8 @@ this computer, or a cross and why it would download: no folder on this
 computer, the folder is not reachable, or the path is not inside the external
 library path.
 
-Photos outside that library are downloaded before they open. Only photos
-opened from the mapped folder can be denoised with AI Denoise, since the DNG
-is written beside the raw.
+Photos outside that library are downloaded before they open. To use AI Denoise
+on a downloaded RAW, [save a local copy](#save-an-immich-raw-with-its-edits).
 
 ## Searching
 
@@ -205,8 +241,8 @@ those candidates.
 
 Double-click a result to open it. If the file is in the folder set under
 **Opening search results**, Immage opens it in place and saves the edit beside it,
-like any other photo. Otherwise it downloads the original first ("downloading
-the original from Immich…") and edits the downloaded copy.
+like any other photo. Otherwise it [downloads a temporary copy for
+editing](#edit-and-export-without-a-shared-folder).
 
 To find picked photos from Immage, choose the `Pick` tag in Immich’s
 advanced search, or under **Keywords** in Immage’s Immich search. For
@@ -216,7 +252,8 @@ in Export’s Metadata section. Immich gives its own sidecar tag list
 priority when that field is present. [Immich XMP sidecars](https://docs.immich.app/features/xmp-sidecars/)
 
 Until a result is opened, its stars show Immich's rating and can't be
-changed. After that, ratings and labels go into the photo's sidecar.
+changed. When you open a mapped original in place, ratings and labels go
+into its sidecar.
 
 To find the photos you have edited in Immage with Immich's Tags filter, set
 **Keywords for edited photos** in Preferences › New Photos. Immich sees a

@@ -6,13 +6,15 @@
 // fill and blur spots and the settings each layer's spots share, which spots
 // show, and Visualize Spots
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
+import { RemoveButton } from "./RemoveButton";
 import type { Control } from "./manifest";
 import { DROPPER } from "./ParametricEditor";
 import { FillSection } from "./FillSection";
 import type { ShowSpots, SpotTool } from "./SpotOverlay";
 import { FILL_LAYERS, fillColorHsl, fillColorRgb, hasSource, type FillSettings, type Spot } from "./spots";
 import { formatNumber, t } from "./i18n";
+import { PanelHead } from "./PanelCard";
 
 const MODES = ["heal", "clone", "fill", "blur"] as const;
 
@@ -130,7 +132,7 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   const pct = (v: number) => `${Math.round(v)}`;
   return (
     <div className="panel">
-      <div className="panel-title"><span>{t("fields.heal.title")}</span></div>
+      <PanelHead title={t("fields.heal.title")} />
       <section>
         <div className="seg heal-mode">
           {MODES.map((m) => (
@@ -244,12 +246,8 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
                     <span className="heal-layer-kind">{row.kind}{row.count ? ` · ${t("fields.heal.layer.spots", { n: row.count, count: formatNumber(row.count) })}` : ""}</span>
                   </button>
                   {layers.length > 1 && (
-                    <button type="button" className="pm-tool" disabled={disabled}
-                            title={t("fields.heal.layer.remove", { number: formatNumber(k + 1) })}
-                            aria-label={t("fields.heal.layer.remove", { number: formatNumber(k + 1) })}
-                            onClick={() => onRemoveLayer(k)}>
-                      <X size={14} aria-hidden="true" />
-                    </button>
+                    <RemoveButton label={t("fields.heal.layer.remove", { number: formatNumber(k + 1) })} disabled={disabled}
+                                  onClick={() => onRemoveLayer(k)} />
                   )}
                 </div>
               );

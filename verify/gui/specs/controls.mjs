@@ -164,17 +164,17 @@ export async function panelScroll(t) {
 // (here History folded) its offset must not stay past the new end, or the
 // column is left blank below its cards (#41)
 export async function leftScroll(t) {
-  const left = () => { const p = document.querySelector('aside.left'), r = p?.getBoundingClientRect();
+  const left = () => { const p = document.querySelector('aside.left .left-scroll'), r = p?.getBoundingClientRect();
     return r && { x: r.left + r.width / 2, y: r.top + 40, top: p.scrollTop, room: p.scrollHeight - p.clientHeight,
       rows: document.querySelectorAll('.panel.history .history-list li').length }; };
   // a fresh profile starts with History folded; in focus mode (the default)
   // opening it folds the other cards
-  const head = await t.driver.observe(() => { const e = document.querySelector('.panel.history > .panel-title'); const r = e?.querySelector('span')?.getBoundingClientRect();
+  const head = await t.driver.observe(() => { const e = document.querySelector('.panel.history > .panel-title'); const r = e?.querySelector('.panel-title-label')?.getBoundingClientRect();
     return e && r && { open: e.classList.contains('open'), x: r.left + 10, y: r.top + r.height / 2 }; });
   if (head && !head.open) { await t.driver.point(head.x, head.y); await pause(500); }
   // Alt+click adds Metadata beside it (focus mode's additive click), so the
   // column is taller than the window
-  const meta = await t.driver.observe(() => { const e = document.querySelector('.panel.metadata > .panel-title'); const r = e?.querySelector('span')?.getBoundingClientRect();
+  const meta = await t.driver.observe(() => { const e = document.querySelector('.panel.metadata > .panel-title'); const r = e?.querySelector('.panel-title-label')?.getBoundingClientRect();
     return e && r && { open: e.classList.contains('open'), x: r.left + 10, y: r.top + r.height / 2 }; });
   if (meta && !meta.open) { await t.driver.modifiedPoint('\uE00A', meta.x, meta.y); await pause(500); }
   await basic(t);
@@ -204,7 +204,7 @@ export async function leftScroll(t) {
     await t.evidence(name);
   };
   // fold History by its name, clear of the header's buttons
-  const title = await t.driver.observe(() => { const e = document.querySelector('.panel.history > .panel-title > span')?.getBoundingClientRect();
+  const title = await t.driver.observe(() => { const e = document.querySelector('.panel.history > .panel-title > .panel-title-label')?.getBoundingClientRect();
     return e && { x: e.left + 10, y: e.top + e.height / 2 }; });
   await t.driver.point(title.x, title.y);
   await check('history-folded');

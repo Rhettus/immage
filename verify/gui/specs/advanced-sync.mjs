@@ -6,7 +6,7 @@ import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { panel, textButton, Blocked } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
-import { addCard } from './advanced-exposure.mjs';
+import { addCard, openFold } from './advanced-exposure.mjs';
 import { waitSetting } from '../support/settings.mjs';
 
 const KEY = 'immage.editMode';
@@ -59,9 +59,7 @@ export async function advancedSync(t) {
     // 1. color balance rgb's 4 ways: a click on the global wheel sets its hue
     // and chroma sliders together and tints the photo; undo returns it
     await panel(t, 'colorgrading');
-    await addCard(t, 'colorgrading', 'colorbalancergb', CB);
-    const head = await t.driver.observe(s => !!document.querySelector(`${s} > .collapse.open`), CB);
-    if (!head) await click(t, `${CB} .module-card-head`);
+    await openFold(t, CB, await addCard(t, 'colorgrading', 'colorbalancergb', CB));
     const wheel = `${CB} [data-wheel="global_H"] .wheel`;
     await until(() => t.driver.observe(s => !!document.querySelector(s), wheel), 'global wheel on the 4 ways tab');
     const plain = await settledPhoto(t);

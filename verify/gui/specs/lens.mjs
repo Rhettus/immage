@@ -53,6 +53,18 @@ export async function lensPick(t) {
   }
   const first = await settledPhoto(t);
   const label = async () => (await t.driver.observe(inspect, button)).text;
+  // 120b8b69: the Correction method control is always shown, and an Auto lens
+  // with no Lensfun profile for the camera reads "(no profile for this camera)".
+  // The fixture's camera is in the database, so the message is only checked
+  // for consistency (a raw whose lens Lensfun lists only for other mounts is
+  // needed to see it)
+  const method = await reveal(t, `${root} [data-control-id="lens_method"]`);
+  assert(method.visible, 'the Correction method control is shown');
+  const shownLabel = await label();
+  const noProfile = /\(no profile for this camera\)$/.test(shownLabel);
+  t.measure({ name: 'lens-method-shown', label: shownLabel, noProfile });
+  assert(/^Auto/.test(shownLabel) && (noProfile || /^Auto(: .+)?$/.test(shownLabel)), `Auto label reads sensibly: "${shownLabel}"`);
+  await t.evidence('lens-method-shown');
   assert(/^Auto/.test(await label()), `starts on Auto, shows "${await label()}"`);
   const open = async () => {
     await click(t, button);
@@ -63,7 +75,8 @@ export async function lensPick(t) {
     await until(async () => { const n = await names(); return n.length > 0 && n.every(x => x.toLowerCase().includes(text.toLowerCase())); }, `lenses matching ${text}`);
   };
   await open();
-  const all = await names();
+  // the lens list arrives after the menu opens (the engine's lenses reply)
+  const all = await until(async () => { const n = await names(); return n.length > 5 && n; }, 'the lens list loads').catch(() => names());
   assert(/^Auto/.test(all[0]) && all.length > 5, `the list leads with Auto and holds the camera's lenses: ${all.length}`);
   await typeQuery('12-32');
   const filtered = await names();
@@ -82,6 +95,55 @@ export async function lensPick(t) {
   t.measure({ name: 'lens-pick', chosen: fish, hashes: [first.hash, second.hash] });
   await open();
   await textButton(t, ".lens-list", (await names())[0]);
+  await until(async () => /^Auto/.test(await label()), 'Auto is shown again');
+  const third = await settledPhoto(t, p => p.hash !== second.hash).catch(() => null);
+  assert(third, 'Auto changes the picture back');
+  assert.equal(third.hash, first.hash, 'Auto restores the first picture');
+}
+
+// Lens Corrections > Lens > Other mounts: a lens Lensfun lists only for other
+// mounts (the Meike 35mm f/1.7 for Fujifilm X and Sony E) sits under an
+// "Other mounts" heading on a Micro Four Thirds raw, choosing it changes the
+// picture (it is corrected through a Generic camera of the same crop factor)
+// and Auto restores it. run it with a Panasonic raw as the config's fixture
+// (benchmarking/corpus/P1030105.RW2)
+export async function lensOtherMount(t) {
+  if (!t.fixture.raw) throw new Blocked('Lens other mount needs a Panasonic Micro Four Thirds raw fixture (P1030105.RW2)');
+  await openTool(t, 'adjust');
+  const root = await panel(t, 'lens');
+  await expandSections(t, root);
+  const toggle = `${root} [data-control-id="lens_profile"] input[type=checkbox]`;
+  const button = `${root} .lens-button`, search = ".lens-menu input", options = ".lens-list button[role=option]";
+  const LENS = 'Meike 35mm f/1.7';
+  if (!(await reveal(t, toggle)).checked) {
+    const before = await settledPhoto(t);
+    await click(t, toggle);
+    await settledPhoto(t, p => p.hash !== before.hash).catch(() => null);
+  }
+  const first = await settledPhoto(t);
+  const label = async () => (await t.driver.observe(inspect, button)).text;
+  await click(t, button);
+  await until(() => t.driver.observe(s => !!document.querySelector(s), search), 'lens search opens');
+  await t.driver.keys(...'Meike 35'.split(''));
+  // the options after the Other mounts heading, in document order
+  const afterHeading = () => t.driver.observe((o, h) => {
+    const head = document.querySelector(h);
+    if (!head) return null;
+    return [...document.querySelectorAll(o)].filter(b => b.dataset.lensOther === '1'
+      && (head.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)).map(b => b.textContent.trim());
+  }, options, '[data-lens-other-heading]');
+  const listed = await until(async () => { const a = await afterHeading(); return a && a.length && a; }, 'the Other mounts group lists the Meike lens').catch(() => null);
+  if (!listed || !listed.includes(LENS)) throw new Blocked(`${LENS} is not listed under Other mounts: ${JSON.stringify(listed)} (a different lens database, or not a Micro Four Thirds raw)`);
+  await t.evidence('lens-other-mounts');
+  await textButton(t, ".lens-list", LENS);
+  await until(async () => (await label()).includes(LENS), 'the chosen lens is shown');
+  const second = await settledPhoto(t, p => p.hash !== first.hash).catch(() => null);
+  assert(second, 'choosing a lens listed for another mount changes the picture');
+  t.measure({ name: 'lens-other-mount', chosen: await label(), hashes: [first.hash, second.hash] });
+  await t.evidence('lens-other-chosen');
+  await click(t, button);
+  await until(() => t.driver.observe(s => !!document.querySelector(s), search), 'lens search opens again');
+  await textButton(t, ".lens-list", (await t.driver.observe(s => [...document.querySelectorAll(s)].map(b => b.textContent.trim()), options))[0]);
   await until(async () => /^Auto/.test(await label()), 'Auto is shown again');
   const third = await settledPhoto(t, p => p.hash !== second.hash).catch(() => null);
   assert(third, 'Auto changes the picture back');

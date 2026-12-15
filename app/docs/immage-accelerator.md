@@ -1,31 +1,25 @@
-# Immage Accelerator (Experimental)
+# Immage Accelerator
 
-Immage Accelerator is for browsing large photo libraries and getting to the
-photo you want to edit faster when the originals live on a network share or
-slower disks. It can make a substantial difference on a low-powered NAS such
-as a Raspberry Pi, where repeatedly opening originals over the network to read
-metadata or generate grid thumbnails adds up. Reusing that work can make
-browsing and editing over Wi‑Fi comfortably usable. Opening an original still
-depends on the speed of your connection. Expect a smaller gain when your
-photos already live on fast local NVMe storage.
+Use Immage Accelerator to browse a large library whose originals live on a NAS
+or another network share. It indexes photo details on the server and can cache
+previews, so Immage has less work to do while you browse. Opening and editing
+an original still depends on the network connection. Libraries on fast local
+storage may see less benefit.
 
-Run Immage Accelerator once on the NAS and connect as many Immage clients as you need to
-the same library. The server indexes metadata once and, with thumbnail caching
-enabled, builds a shared cache that every client can reuse. If you clear
-Immage’s local caches, the server still has its metadata index and cached
-previews. Immage can use them again as you browse, without regenerating those
-thumbnails from the originals.
+Install one server on your NAS and connect each Immage computer to it. The
+server indexes photo details once. Its optional thumbnail cache can be shared
+by every client. Clearing a computer's local cache does not remove the server's
+index or previews.
 
-The shared cache covers embedded camera previews for unedited originals.
-Immage still opens originals through the mounted share for editing and
-exporting, and renders thumbnails for edits and virtual copies locally.
-Optional server-side CLIP lets clients share an analysis index for Smart
-Search, too.
+The shared preview cache covers unedited originals. Immage still opens the
+original from the mounted share for editing and export. Edits and virtual
+copies use previews rendered on the computer. Optional server-side CLIP lets
+clients use the server's Smart Search index.
 
 ## Get started
 
-Setup takes three steps: install the server on the NAS, paste its connection
-code into Immage, and choose the matching folder on this computer.
+Set up the NAS server, connect it in Immage, then map the matching folder on
+this computer.
 
 ### 1. Install the server on the NAS
 
@@ -102,7 +96,8 @@ shows them as offline (a red dot on the drive heading) and they can't be
 opened until it is mounted again. Then turn on **Enable Immage Accelerator**
 and add the mounted folder to your [Library](library.md).
 
-## Connect the server
+<a id="connect-the-server"></a>
+## Connect Immage to the server
 
 Paste connection in [Get started](#get-started) fills these in for you. To enter the
 details yourself instead, type the server URL and API key in the fields. For
@@ -129,7 +124,8 @@ disables the integration. To keep the key while using file-based browsing,
 turn off **Enable Immage Accelerator**. Refresh the Library folders to apply the
 change to the current view.
 
-## Offline thumbnail browsing
+<a id="offline-thumbnail-browsing"></a>
+## Browse with offline thumbnails
 
 In **Preferences → Immage Accelerator**, turn on **Sync
 thumbnails for offline browsing** to keep the server's thumbnails for the
@@ -153,7 +149,8 @@ offline photo does not open it. Reconnect the share to open or edit the photo.
 Turning the switch off stops future thumbnail syncing; it does not remove
 thumbnails until the relevant cache is cleared.
 
-## Browse and search
+<a id="browse-and-search"></a>
+## Browse and search the NAS library
 
 Immage requests subfolders from Immage Accelerator as you expand the folder tree.
 The tree shows folders that contain indexed photos or lead to them.
@@ -199,7 +196,8 @@ from Immage's local index; it needs an updated Accelerator server. A photo not
 yet analyzed there, or an older server, leaves the server out of the results, and
 a message says so when no other source could answer.
 
-## Smart Search on the NAS
+<a id="smart-search-on-the-nas"></a>
+## Search photo contents on the NAS
 
 Enable the CLIP Compose override on the Immage Accelerator server and install its pinned
 model on NAS storage. In Immage, open a mapped folder and choose **Smart** with
@@ -228,7 +226,8 @@ not answer, has CLIP disabled, or cannot handle an active filter, Immage falls
 through immediately to the next available provider (Immich if mapped for that
 folder, otherwise local CLIP) and shows a notice.
 
-## Local catalog
+<a id="local-catalog"></a>
+## Browse from a local catalog copy
 
 With Immage Accelerator on, Immage keeps a copy of the server's catalog on
 this computer: each photo and version under the mapped server folder, with the
@@ -326,7 +325,8 @@ reads itself, using darktable's camera names (**Nikon Z 6**, **Canon EOS R5**,
 **Sony ILCE-7M3**). A lens keeps the server's name except for Canon RF and RF-S,
 and Nikkor, Tamron and Viltrox names, which are spelled as darktable spells them.
 
-## Monitor NAS activity
+<a id="monitor-nas-activity"></a>
+## Check NAS indexing activity
 
 With Immage Accelerator enabled and saved, select **Rescan library now** in its
 Preferences tab to ask Immage Accelerator to recheck files and reread metadata across

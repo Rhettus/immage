@@ -13,6 +13,16 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 
 | Case | Checks | Verification status |
 |---|---|---|
+| grid-transform | 0.51.0 Grid Transform submenu: two of three copies rotated twice, flipped and turned back, each step redrawing both thumbnails (successive rotations), the third unchanged | Written, not yet run |
+| batch-metadata | 0.51.0 Caption and Lens applied to two selected Library photos, the third unchanged; a single photo's Lens override kept and cleared | Written, not yet run |
+| collections-menu | 0.51.0 Collections saved-filter right-click menu: Rename, Update from current Find, Move up and down, Delete; the remove button only on hover | Written, not yet run |
+| crop-rating-keys | 0.51.0 Crop no longer blocks the Grid's 1-5 rating keys | Written, not yet run |
+| japanese-screens, portuguese-screens | 0.51.0 languages: the italian-screens walk in Japanese and Portuguese | Written, not yet run |
+| export-dng | 0.51.0 DNG in Export's Format menu and the options it hides; settings only | Written, not yet run |
+| export-caption-fit | 0.51.0 Export caption controls stay inside their card, with a long caption | Written, not yet run |
+| preset-tile-menu | 0.51.0 a preset tile's menu stays inside the Presets panel in each column | Written, not yet run |
+| ai-models-page | 0.51.0 AI models cards, dialog focus trap and Escape, and Auto Cull's Set up link; no download | Written, not yet run |
+| advanced-named-instance | 0.51.0 (#112) B&W Color calibration, Detail Diffuse or sharpen and a mask card deleted, added back and deleted again | Written, not yet run |
 | hsl-custom | Issue #103 Custom Picked Colors in HSL: HSL / Color -> Custom tab, `+ Pick color`, chip and Hue/Saturation/Lightness/Uniformity + Color range controls, slider adjustments, Range overlay eye toggle (yellow non-transparent pixels), adding and removing a second picked color, Masks -> HSL -> Custom picking inside a mask, and reset/cleanup | Passed 2026-12-07T05-16-06.056Z_94b899e0_6eebc6cc (`verify/results/gui/2026-12-07T05-16-06.056Z_94b899e0_6eebc6cc/report.md`) on Linux ARM64 system WebKitGTK 2.54.2, maximized workspace 9 (1675x900) |
 | shooting-sessions | Save and resume across restart, retained destination, filename pattern, sequence and review duration, original fixture byte check, preset reuse and watch stop, card focus, and Film scanning persistence | Original session workflow passed on Linux WebKitGTK in run 2026-12-06T06-50-16.982Z_1228a9cb_83963cdb. The updated sidebar awaits live verification. |
 | advanced-exposure | Advanced mode Basic group's Exposure card: present (initial switch state recorded), +1 EV typed turns it on and brightens the frame, undo restores value and frame, redo reapplies, reset returns darktable's defaults with the module on, switching to Simple leaves the photo unchanged | Passed 2026-11-13T02-18-12.473Z_c42c29f_ae9f4d7f |
@@ -50,6 +60,7 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 | gui-benchmark-screen | Same benchmark with fractional draft on | Passed on Linux ARM64 VM, Wayland 125%, DPR 2, draftScale 0.625 |
 | gui-benchmark-whole | Same benchmark with fractional draft off | Passed on Linux ARM64 VM, Wayland 125%, DPR 2, draftScale 1 |
 | slider-input | Arrow keys, focus retention, double-click numeric editing, Enter, reset/photo | Passed on Linux system WebKit, Wayland, DPR 2 |
+| slider-advanced-jump | Simple-mode Ctrl-click jump to Advanced: untouched inactive slider stays in Simple unchanged; active Adjustments Exposure jumps to open/flashed Basic Exposure card without changing value; untouched mask Exposure stays in Simple, edited mask Exposure jumps to open/flashed mask card without changing value | Live-validated on Linux (system WebKitGTK, run `2026-12-11T16-29-27.227Z_a8f5f5d1_01a1d531`) |
 | shift-range | Five random plain-click then Shift-click ranges in the grid with random delays; selection must be exactly the run | Passed 2026-11-12T23-32-04.094Z_159afeb_bb7dd929 |
 | agx-presets | Profile loader, database filtering, checkbox/Add state, cancel, rendered import, duplicates, profile switching, user-only deletion preserving pixels, restart persistence | Passed on Linux ARM64, system WebKitGTK 2.54.2, maximized, 2026-11-08T23-06-46.100Z_3890fc3_2fe8198f. Default-replacement extension passed in 2026-11-08T23-16-29.185Z_3c1857f_6d3f975a. Native file chooser remains manual |
 | batch-paste | Two selected JPEGs, Kodak look/amount, batch undo/redo, both sidecars, reopening, unselected image, Auto on Paste and undo | Passed on Linux ARM64 with system WebKitGTK in run 2026-11-26T13-37-41.513Z_d2cc36c_9b16f383 |

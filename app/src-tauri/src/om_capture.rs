@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(6);
@@ -39,6 +39,12 @@ impl ConnectionTarget {
     }
 }
 
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn om_usb_tethering_supported() -> bool {
+    cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows"))
+}
+
 pub(super) fn parse_connection(connection: OmConnection) -> Result<ConnectionTarget, &'static str> {
     match connection {
         OmConnection::Wifi { address, name, guid } => {
@@ -46,7 +52,7 @@ pub(super) fn parse_connection(connection: OmConnection) -> Result<ConnectionTar
             Ok(ConnectionTarget::Wifi { address, name, guid })
         }
         OmConnection::Usb => {
-            if cfg!(target_os = "macos") {
+            if om_usb_tethering_supported() {
                 Ok(ConnectionTarget::Usb)
             } else {
                 Err("unsupported")
@@ -144,6 +150,15 @@ impl<W: Write> Write for CaptureTransfer<'_, W> {
         }
         Ok(())
     }
+}
+
+/// The code the page maps for a failed connect: a USB-specific cause, or
+/// plain `connect`.
+fn connect_error(error: &io::Error) -> &'static str {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<usb_ptp::UsbConnectError>())
+        .map_or("connect", |usb| usb.code)
 }
 
 fn protocol() -> io::Error {
@@ -466,7 +481,7 @@ impl WifiTransport {
 
 enum Transport {
     Wifi(WifiTransport),
-    Usb(usb_ptp::UsbTransport),
+    Usb(Box<usb_ptp::UsbTransport>),
 }
 
 struct Camera {
@@ -477,12 +492,20 @@ struct Camera {
 
 impl Camera {
     fn connect(target: &ConnectionTarget, deadline: Instant) -> io::Result<Self> {
-        let transport = match target {
+        let connected = match target {
             ConnectionTarget::Wifi { address, name, guid } => {
-                Transport::Wifi(WifiTransport::connect(*address, name, *guid, deadline)?)
+                WifiTransport::connect(*address, name, *guid, deadline).map(Transport::Wifi)
             }
-            ConnectionTarget::Usb => Transport::Usb(usb_ptp::UsbTransport::connect(deadline)?),
+            ConnectionTarget::Usb => usb_ptp::UsbTransport::connect(deadline)
+                .map(Box::new)
+                .map(Transport::Usb),
         };
+        let kind = if matches!(target, ConnectionTarget::Usb) { "usb" } else { "wifi" };
+        match &connected {
+            Ok(_) => trace::note(&format!("[ptp {kind}] connected")),
+            Err(e) => trace::note(&format!("[ptp {kind}] connect failed: {:?}", e.kind())),
+        }
+        let transport = connected?;
         Ok(Self {
             transport,
             session_open: false,
@@ -529,6 +552,12 @@ impl Camera {
         }
     }
 
+    fn close_on_drop(&mut self) {
+        if let Transport::Usb(usb) = &mut self.transport {
+            usb.close_on_drop();
+        }
+    }
+
     fn deadline(&self) -> Instant {
         self.deadline
     }
@@ -552,9 +581,20 @@ impl Camera {
         limit: u64,
     ) -> io::Result<u16> {
         let deadline = self.deadline;
-        match &mut self.transport {
-            Transport::Wifi(wifi) => wifi.exchange(code, params, outgoing, output, limit, deadline),
-            Transport::Usb(usb) => usb.exchange(code, params, outgoing, output, limit, deadline),
+        let started = Instant::now();
+        let mut output = Counted { inner: output, bytes: 0 };
+        let result = match &mut self.transport {
+            Transport::Wifi(wifi) => wifi.exchange(code, params, outgoing, &mut output, limit, deadline),
+            Transport::Usb(usb) => usb.exchange(code, params, outgoing, &mut output, limit, deadline),
+        };
+        trace::exchange(self.kind(), code, params, outgoing, output.bytes, started.elapsed(), &result);
+        result
+    }
+
+    fn kind(&self) -> &'static str {
+        match self.transport {
+            Transport::Wifi(_) => "wifi",
+            Transport::Usb(_) => "usb",
         }
     }
 
@@ -568,9 +608,19 @@ impl Camera {
 
     fn try_event(&mut self) -> io::Result<Option<PtpEvent>> {
         let deadline = self.deadline;
-        match &mut self.transport {
+        let event = match &mut self.transport {
             Transport::Wifi(wifi) => wifi.try_event(deadline),
             Transport::Usb(usb) => usb.try_event(),
+        };
+        self.trace_event(&event);
+        event
+    }
+
+    fn trace_event(&self, event: &io::Result<Option<PtpEvent>>) {
+        match event {
+            Ok(Some(event)) => trace::note(&format!("[ptp {}] event {:04x}({:x})", self.kind(), event.code, event.param1)),
+            Ok(None) => {}
+            Err(e) => trace::note(&format!("[ptp {}] event error {:?}", self.kind(), e.kind())),
         }
     }
 
@@ -579,10 +629,14 @@ impl Camera {
         deadline: Instant,
         idle_timeout: Duration,
     ) -> io::Result<Option<PtpEvent>> {
-        match &mut self.transport {
+        let event = match &mut self.transport {
             Transport::Wifi(wifi) => wifi.wait_event(deadline, idle_timeout),
             Transport::Usb(usb) => usb.wait_event(deadline, idle_timeout),
+        };
+        if !matches!(event, Err(ref e) if e.kind() == io::ErrorKind::TimedOut) {
+            self.trace_event(&event);
         }
+        event
     }
 
     fn handles(&mut self) -> io::Result<HashSet<u32>> {
@@ -634,6 +688,45 @@ fn ptp_string(data: &mut &[u8]) -> io::Result<String> {
         .to_owned())
 }
 
+/// DeviceInfo's DevicePropertiesSupported, its third u16 array.
+/// DeviceInfo's three code arrays: operations, events and
+/// DevicePropertiesSupported, in that order.
+fn device_arrays(info: &[u8]) -> io::Result<[Vec<u16>; 3]> {
+    let mut remaining = info.get(8..).ok_or_else(protocol)?;
+    ptp_string(&mut remaining)?;
+    remaining = remaining.get(2..).ok_or_else(protocol)?;
+    let mut array = || -> io::Result<Vec<u16>> {
+        let count = le32(remaining, 0)? as usize;
+        if count > (remaining.len() - 4) / 2 {
+            return Err(protocol());
+        }
+        let (items, rest) = remaining[4..].split_at(count * 2);
+        remaining = rest;
+        Ok(items.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes).collect())
+    };
+    Ok([array()?, array()?, array()?])
+}
+
+pub(super) fn device_properties(info: &[u8]) -> io::Result<Vec<u16>> {
+    let [_, _, properties] = device_arrays(info)?;
+    Ok(properties)
+}
+
+/// Traces the camera's operation and event lists once per run, so a
+/// support bundle records what the body advertises.
+fn note_device_info(info: &[u8]) {
+    static NOTED: AtomicBool = AtomicBool::new(false);
+    if NOTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if let Ok([operations, events, properties]) = device_arrays(info) {
+        let hex = |codes: &[u16]| codes.iter().map(|c| format!("{c:04x}")).collect::<Vec<_>>().join(" ");
+        trace::note(&format!("[device] {} operations: {}", operations.len(), hex(&operations)));
+        trace::note(&format!("[device] {} events: {}", events.len(), hex(&events)));
+        trace::note(&format!("[device] {} properties: {}", properties.len(), hex(&properties)));
+    }
+}
+
 fn device_fields(info: &[u8]) -> io::Result<(String, &[u8])> {
     let mut remaining = info.get(8..).ok_or_else(protocol)?;
     ptp_string(&mut remaining)?;
@@ -650,6 +743,7 @@ fn device_fields(info: &[u8]) -> io::Result<(String, &[u8])> {
 }
 
 fn supported_model(info: &[u8]) -> io::Result<bool> {
+    note_device_info(info);
     Ok(matches!(device_fields(info)?.0.as_str(), "OM-1 Mark II" | "OM-1MarkII"))
 }
 
@@ -760,10 +854,50 @@ fn check_shooting_mode(camera: &mut Camera) -> Result<bool, &'static str> {
 
 static CAMERA_IN_USE: AtomicBool = AtomicBool::new(false);
 static CAMERA_CLOSING: AtomicBool = AtomicBool::new(false);
+static RELEASE_EPOCH: AtomicU64 = AtomicU64::new(0);
+static OWNER_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(super) fn is_closing() -> bool {
+    CAMERA_CLOSING.load(Ordering::Acquire)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(super) fn release_epoch() -> u64 {
+    RELEASE_EPOCH.load(Ordering::SeqCst)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(super) fn owner_epoch() -> u64 {
+    OWNER_EPOCH.load(Ordering::Acquire)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+pub(super) fn bump_release_epoch() -> u64 {
+    RELEASE_EPOCH.fetch_add(1, Ordering::SeqCst) + 1
+}
 
 pub(crate) fn begin_shutdown() {
     CAMERA_CLOSING.store(true, Ordering::Release);
+    RELEASE_EPOCH.fetch_add(1, Ordering::SeqCst);
     preview::request_stop();
+}
+
+pub(crate) fn has_parked_usb() -> bool {
+    usb_ptp::has_parked()
+}
+
+pub(crate) fn release_parked() {
+    usb_ptp::release_parked();
+}
+
+pub(crate) async fn release(connection: OmConnection) {
+    match connection {
+        OmConnection::Wifi { .. } => {}
+        OmConnection::Usb => {
+            let _ = tauri::async_runtime::spawn_blocking(release_parked).await;
+        }
+    }
 }
 
 pub(super) struct CameraUse;
@@ -780,6 +914,7 @@ impl CameraUse {
         if CAMERA_CLOSING.load(Ordering::Acquire) {
             return Err("busy");
         }
+        OWNER_EPOCH.store(RELEASE_EPOCH.load(Ordering::SeqCst), Ordering::Release);
         Ok(owner)
     }
 }
@@ -804,9 +939,14 @@ fn capture<W: Write>(
     }
     let deadline = Instant::now() + Duration::from_secs(70);
     let connect = || {
-        let mut camera = Camera::connect(target, deadline).map_err(|_| "connect")?;
+        let mut camera = Camera::connect(target, deadline).map_err(|e| connect_error(&e))?;
         let info = camera.data(0x1001, &[], 64 * 1024).map_err(|_| "connect")?;
-        if !supported_model(&info).map_err(|_| "connect")? {
+        let Ok(supported) = supported_model(&info) else {
+            camera.close_on_drop();
+            return Err("connect");
+        };
+        if !supported {
+            camera.close_on_drop();
             return Err("unsupported");
         }
         camera.open_session(false).map_err(|_| "connect")?;
@@ -815,7 +955,10 @@ fn capture<W: Write>(
     let (mut camera, info) = connect()?;
     let high_res = check_shooting_mode(&mut camera)?;
     if let Some(recovery) = recovery {
-        let serial = preview::camera_serial(&info).map_err(|_| "unsupported")?;
+        let Ok(serial) = preview::camera_serial(&info) else {
+            camera.close_on_drop();
+            return Err("unsupported");
+        };
         let result = preview::with_direct_capture(camera, target, serial, recovery,
             |camera| high_res::capture(camera, high_res, output, report));
         // Settings failures precede the shutter and recovery has already
@@ -932,6 +1075,26 @@ pub(crate) async fn save_om_pairing(pairing: Option<OmPairing>) -> Result<(), St
 
 pub(crate) mod preview;
 pub(crate) mod exposure;
+pub(crate) mod more;
+pub(crate) mod trace;
+
+// counts the bytes a camera sends back, for the trace
+struct Counted<W: Write> {
+    inner: W,
+    bytes: u64,
+}
+
+impl<W: Write> Write for Counted<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.bytes += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
 pub(crate) mod usb_pair;
 
 const MAX_SEQUENCE: u32 = 999_999_999;
@@ -944,7 +1107,7 @@ pub(crate) struct CaptureNaming {
 }
 
 impl CaptureNaming {
-    fn validate(&self) -> Result<(), &'static str> {
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
         let stem = self.pattern.replacen(SEQUENCE_TOKEN, "", 1);
         if !(1..=MAX_SEQUENCE).contains(&self.sequence)
             || self.pattern.len() > 120
@@ -957,10 +1120,10 @@ impl CaptureNaming {
         Ok(())
     }
 
-    fn filenames(&self) -> impl Iterator<Item = (String, Option<u32>)> + '_ {
-        (self.sequence..=MAX_SEQUENCE).take(10_000).map(|sequence| {
+    fn filenames<'a>(&'a self, ext: &'a str) -> impl Iterator<Item = (String, Option<u32>)> + 'a {
+        (self.sequence..=MAX_SEQUENCE).take(10_000).map(move |sequence| {
             let stem = self.pattern.replace(SEQUENCE_TOKEN, &format!("{sequence:04}"));
-            (format!("{stem}.ORF"), Some(sequence + 1))
+            (format!("{stem}.{ext}"), Some(sequence + 1))
         })
     }
 }
@@ -972,8 +1135,6 @@ pub(crate) struct SavedCapture {
     next_sequence: Option<u32>,
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn take_om_photo(
     app: tauri::AppHandle,
     folder: String,
@@ -997,9 +1158,9 @@ pub(crate) async fn take_om_photo(
         {
             return Err("destination");
         }
-        let first = first_destination(&folder, naming.as_ref())?;
+        let first = first_destination(&folder, OM_RAW_EXT, naming.as_ref())?;
         let staged = tempfile::Builder::new()
-            .suffix(".orf.part")
+            .suffix(&staging_suffix(OM_RAW_EXT))
             .tempfile_in(&folder)
             .map_err(|_| "destination")?;
         Ok((folder, staged, (first, naming)))
@@ -1017,7 +1178,7 @@ pub(crate) async fn take_om_photo(
                 let destinations = std::iter::once(first).chain(
                     naming
                         .iter()
-                        .flat_map(CaptureNaming::filenames)
+                        .flat_map(|n| n.filenames(OM_RAW_EXT))
                         .map(|(filename, next_sequence)| {
                             (
                                 folder.join(&filename),
@@ -1028,7 +1189,7 @@ pub(crate) async fn take_om_photo(
                             )
                         }),
                 );
-                crate::capture_orf::publish(staged, u64::from(expected_size), destinations)
+                crate::capture_file::publish(staged, OM_RAW_EXT, u64::from(expected_size), destinations)
                     .map_err(|_| "save")
             })
             .await
@@ -1056,17 +1217,25 @@ pub(crate) async fn take_om_photo(
     }
 }
 
-fn first_destination(
+// The extension of the files an OM camera captures, in the case it names them.
+const OM_RAW_EXT: &str = "ORF";
+
+fn staging_suffix(ext: &str) -> String {
+    format!(".{}.part", ext.to_ascii_lowercase())
+}
+
+pub(crate) fn first_destination(
     folder: &Path,
+    ext: &str,
     naming: Option<&CaptureNaming>,
 ) -> Result<(PathBuf, SavedCapture), &'static str> {
     let mut destinations = naming
         .into_iter()
-        .flat_map(CaptureNaming::filenames)
+        .flat_map(|n| n.filenames(ext))
         .chain(
             naming
                 .is_none()
-                .then(|| (format!("Capture-{}.ORF", uuid::Uuid::new_v4()), None)),
+                .then(|| (format!("Capture-{}.{ext}", uuid::Uuid::new_v4()), None)),
         )
         .map(|(filename, next_sequence)| {
             (
@@ -1107,7 +1276,7 @@ fn shoot_staged(
     let destinations = std::iter::once(first).chain(
         naming
             .into_iter()
-            .flat_map(CaptureNaming::filenames)
+            .flat_map(|n| n.filenames(OM_RAW_EXT))
             .map(|(filename, next_sequence)| {
                 (
                     folder.join(&filename),
@@ -1118,7 +1287,7 @@ fn shoot_staged(
                 )
             }),
     );
-    crate::capture_orf::publish(staged, u64::from(expected_size), destinations).map_err(|_| "save")
+    crate::capture_file::publish(staged, OM_RAW_EXT, u64::from(expected_size), destinations).map_err(|_| "save")
 }
 
 #[cfg(test)]
@@ -1132,9 +1301,9 @@ fn shoot(
     if let Some(naming) = naming {
         naming.validate()?;
     }
-    let first = first_destination(folder, naming)?;
+    let first = first_destination(folder, OM_RAW_EXT, naming)?;
     let staged = tempfile::Builder::new()
-        .suffix(".orf.part")
+        .suffix(&staging_suffix(OM_RAW_EXT))
         .tempfile_in(folder)
         .map_err(|_| "destination")?;
     shoot_staged(target, folder, staged, first, recovery, naming, report)
@@ -1142,6 +1311,11 @@ fn shoot(
 
 #[cfg(test)]
 pub(super) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(super) fn clear_closing_for_test() {
+    CAMERA_CLOSING.store(false, Ordering::Release);
+}
 
 #[cfg(test)]
 mod tests {
@@ -1281,6 +1455,13 @@ mod tests {
             assert_eq!(std::fs::read(existing).unwrap(), b"original RAW");
             assert_eq!(directory.path().read_dir().unwrap().count(), 2);
         }
+    }
+
+    #[test]
+    fn names_follow_the_camera_file_type() {
+        let naming = CaptureNaming { pattern: "Studio-{seq}".into(), sequence: 1 };
+        assert_eq!(naming.filenames("NEF").next().unwrap().0, "Studio-0001.NEF");
+        assert_eq!(staging_suffix("NEF"), ".nef.part");
     }
 
     #[test]

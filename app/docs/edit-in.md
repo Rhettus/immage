@@ -1,14 +1,16 @@
 # Edit In
 
-**Edit In** sends photos to another application. Use **DxO PureRAW** for
+Send photos to another application with **Edit In**. Use **DxO PureRAW** for
 noise reduction and lens sharpening on raw photos, **Macro Studio** for
 [focus stacking](#macro-studio-focus-stacking), **Helicon Focus** for
 [focus stacking on Windows and macOS](#stack-a-focus-bracket-in-helicon-focus), or
 **PhotoCraft** for [layered editing](#open-photos-as-layers-in-photocraft).
 
-**If you've used another editor:** this is the usual Edit In command and
-PureRAW's own plugin in one. The returned file appears beside its original,
-and Immage switches off the corrections PureRAW has already made.
+The returned file appears beside its original. For PureRAW, Immage can switch
+off corrections PureRAW has already made.
+
+<a id="setting-it-up"></a>
+<a id="set-up-an-editor"></a>
 
 ## Add a program
 
@@ -79,8 +81,9 @@ hide modes you never use.
 
 ## Set up a custom RAW preprocessor
 
-Configure the external app to save DNGs in the **DxO** subfolder beside
-each RAW, or set the same destination in the app and under **Results folder**.
+Leave **Results folder** empty if the external app saves DNGs beside each RAW
+or in its **DxO** subfolder. For another destination, set the same folder in
+the external app and under **Results folder**.
 Start each DNG’s filename with the stem of the RAW you sent. Separate any
 suffix with punctuation or a space. For example, a result for `DSC04812.ARW`
 can be `DSC04812-Processed.dng`.
@@ -91,7 +94,9 @@ original and keep the returned DNG under the copy's name. Select RAW photos
 and open the custom program from **Edit In**. Use **Choose what the chooser
 offers** to manage the available actions.
 
-## Setting up DxO PureRAW
+<a id="setting-up-dxo-pureraw"></a>
+
+## Set up DxO PureRAW
 
 1. [Add DxO PureRAW](#add-a-program).
 2. In PureRAW, set it to save **DNG** files.
@@ -111,7 +116,6 @@ Original RAW**, **Process a RAW Copy**, or **Ask every time**. Turn off
 Immage switches the setting to **Ask every time**. Immage saves these settings
 when you change them.
 
-![Preferences, Plugins tab with DxO PureRAW set up](images/edit-in-prefs.png)
 <!-- screenshot: Preferences > Plugins with one DxO PureRAW card, application found -->
 
 ## Customize a preset
@@ -126,7 +130,9 @@ the preset. Click **Reset to preset** to restore the preset’s settings and
 offered modes while keeping the selected application. Changes apply
 immediately and carry over when you quit and reopen Immage.
 
-## Sending photos
+<a id="sending-photos"></a>
+
+## Send photos to an editor
 
 Select one or more RAW photos, right-click, and choose **Edit In › DxO PureRAW…**.
 By default, Immage sends the original RAWs immediately. Hold **⌥ Option**
@@ -173,6 +179,8 @@ They keep that position when you refresh the folder or restart Immage.
 After a PhotoCraft handoff, Immage watches the folder for
 up to three hours and picks up later saves during that time.
 
+<a id="when-edit-in-is-grayed-out"></a>
+
 ## When an Edit In action is unavailable
 
 | Reason shown | Why |
@@ -193,7 +201,9 @@ to back. Immage hands it the bracket and takes back the stack.
 Studio's plugins for other editors use: the stack opens in Macro Studio
 for you to check and retouch, and comes back when you save it there.
 
-### Setting it up
+<span id="setting-it-up-1"></span>
+
+### Set up Macro Studio
 
 1. [Add Macro Studio](#add-a-program).
 2. Use **Name** to change the entry in **Edit In**. The preset uses the

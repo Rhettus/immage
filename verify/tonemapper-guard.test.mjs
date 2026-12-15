@@ -226,6 +226,22 @@ test('Session on LDR remaps Simple controls, blocks tm_mode, and preserves legac
     assert.equal(rawFilmic.modulePending.length, 1);
     assert.equal(rawFilmic.modulePending[0].op, 'filmicrgb');
     assert.equal(rawFilmic.modulePending[0].req.enabled, false);
+
+    // Fresh raw photos route Simple Blacks to Exposure even with AgX active.
+    openReply = { ...openReply, fresh: true, edited: false };
+    historyItems = [];
+    state.agx.enabled = true;
+    const freshRaw = await Session.open('fresh.dng', null, () => ({ width: 128, height: 96 }), () => {}, (e) => { throw Error(e); }, true);
+    assert.equal(M.moduleOpFor('blacks', freshRaw.values), 'exposure');
+
+    // An existing AgX Blacks adjustment still opens on AgX.
+    openReply = { ...openReply, fresh: false, edited: true };
+    const agxBlacks = M.modules.find((m) => m.op === 'agx' && m.controls.includes('blacks'));
+    const agxValues = { ...freshRaw.values, tm_mode: M.TM_AGX, mod_blacks: 0, blacks: 25 };
+    Object.assign(state.agx.params, agxBlacks.write(agxValues, state.agx.defaults));
+    const editedRaw = await Session.open('edited.dng', null, () => ({ width: 128, height: 96 }), () => {}, (e) => { throw Error(e); }, true);
+    assert.equal(M.moduleOpFor('blacks', editedRaw.values), 'agx');
+    assert.equal(editedRaw.values.blacks, 25);
   } finally {
     delete globalThis.tmInvoke;
     Session.prototype.loadMasks = origMasks;

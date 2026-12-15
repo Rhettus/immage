@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFile, readdir, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { reveal } from "../support/controls.mjs";
-import { textButton } from "../support/scenario.mjs";
 import { until } from "../support/webdriver.mjs";
 
 const dialog = ".edit-in-dialog";
@@ -20,7 +19,22 @@ async function openChoice(t, name) {
   const menu = ".context-menu:not(.submenu)";
   const editIn = await reveal(t, `${menu} .has-sub > button`, "Edit In");
   await t.driver.move(editIn.x, editIn.y);
-  await textButton(t, `${menu} .submenu`, "PhotoCraft");
+  // the row's name is "PhotoCraft..." when it opens the chooser, and the row
+  // stays disabled ("Preparing...") until its menu check ends
+  const row = () => t.driver.observe(s => {
+    const b = [...document.querySelectorAll(`${s} button`)].find(x => x.querySelector(".name")?.textContent === "PhotoCraft\u2026");
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { disabled: b.disabled, shown: r.width > 0 && r.height > 0, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, `${menu} .submenu`);
+  // the submenu shows while Edit In is hovered: hover it again until the row is there
+  const { x: rx, y: ry } = await until(async () => {
+    const r = await row();
+    if (r && !r.disabled && r.shown) return r;
+    if (!r?.shown) await t.driver.move(editIn.x, editIn.y);
+    return null;
+  }, "an enabled, visible PhotoCraft\u2026 row");
+  await t.driver.point(rx, ry);
   await until(() => exists(t, dialog), "PhotoCraft choice dialog");
 }
 

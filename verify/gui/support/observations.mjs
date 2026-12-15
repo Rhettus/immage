@@ -17,7 +17,7 @@ export function button(text) {
     ? { x, y } : null;
 }
 export function exposure() {
-  const panel = [...document.querySelectorAll('.panel.adjust')].find(p => p.querySelector('.panel-title > span')?.textContent === 'Basic');
+  const panel = [...document.querySelectorAll('.panel.adjust')].find(p => p.querySelector('.panel-title > .panel-title-label')?.textContent === 'Basic');
   const e = [...(panel?.querySelectorAll('.slider') ?? [])].find(e => e.querySelector('label')?.textContent === 'Exposure');
   const range = e?.querySelector('input[type=range]');
   if (!range) return null;
@@ -48,7 +48,7 @@ export function photo() {
     rgba: Array.from(rgba) };
 }
 export function panelTitle() {
-  const e = [...document.querySelectorAll('.panel.adjust .panel-title')].find(e => e.querySelector('span')?.textContent === 'Basic');
+  const e = [...document.querySelectorAll('.panel.adjust .panel-title')].find(e => e.querySelector('.panel-title-label')?.textContent === 'Basic');
   if (!e) return null;
   const r = e.getBoundingClientRect();
   return { open: e.classList.contains('open'), x: r.x + r.width / 2, y: r.y + r.height / 2 };

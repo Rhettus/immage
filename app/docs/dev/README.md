@@ -9,6 +9,8 @@ the headless darktable engine. The photographer's guide is
 - [Architecture](architecture.md): the detail behind it: each file's job,
   the engine's pipes and commands, how an operation moves through the
   app, and where data is kept.
+- [Faces and the models Auto Cull needs](faces.md): the face, eye and subject models behind Auto Cull's Subject
+  focus and Closed eyes checks, and the model pack system.
 - Diagrams, each an editable [Excalidraw](https://excalidraw.com) scene with an SVG
   beside it:
   - [data flow](diagrams/dataflow.svg) ([.excalidraw](diagrams/dataflow.excalidraw)): the three processes,
@@ -16,6 +18,9 @@ the headless darktable engine. The photographer's guide is
   - [entities](diagrams/entities.svg) ([.excalidraw](diagrams/entities.excalidraw)): the things the code passes
     around (Control, ModuleMap, Session, Mask, Frame, ...) and how they relate,
     down to darktable's develop, pipes and the XMP sidecar
+  - [Auto Cull decision tree](diagrams/auto-cull.svg) ([.excalidraw](diagrams/auto-cull.excalidraw)):
+    shoot-type defaults, model gates, cache reuse and fallbacks from Measuring through review.
+    See [Auto Cull analysis](auto-cull-analysis.md) for timing diagnosis.
   - [one slider move](diagrams/slider-sequence.svg) ([.excalidraw](diagrams/slider-sequence.excalidraw)): the
     sequence from an input event to pixels on screen
   - [one mask in darktable's pipe](diagrams/masks.svg) ([.excalidraw](diagrams/masks.excalidraw)): a

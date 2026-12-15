@@ -24,6 +24,9 @@
 // and so do a title or keywords another program wrote into the EXIF
 
 #include <cstring>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <map>
@@ -50,6 +53,12 @@ public:
   _lock() { dt_pthread_mutex_lock(&darktable.exiv2_threadsafe); }
   ~_lock() { dt_pthread_mutex_unlock(&darktable.exiv2_threadsafe); }
 };
+}
+
+void metadata_register_immage_namespace(void)
+{
+  _lock lock;
+  Exiv2::XmpProperties::registerNs("https://github.com/Rhettus/immage/ns/1.0/", "immage");
 }
 
 static bool _contains(const std::string &s, const char *needle)
@@ -155,14 +164,79 @@ static bool _exif_out(const Exiv2::Exifdatum &d, const strip_t what)
 
 static bool _xmp_out(const Exiv2::Xmpdatum &d, const strip_t what)
 {
-  return ((what & STRIP_SERIALS) && _personal(d.tagName())) || ((what & STRIP_CAMERA) && _camera_xmp(d))
+  return d.key() == IMMAGE_LENS_OVERRIDE_XMP
+         || ((what & STRIP_SERIALS) && _personal(d.tagName())) || ((what & STRIP_CAMERA) && _camera_xmp(d))
          || ((what & STRIP_DESCRIPTION) && _description_xmp(d))
          || ((what & STRIP_KEYWORDS) && _keywords_xmp(d));
 }
 
-char *strip_metadata(const char *path, const strip_t what)
+static bool _usable_lens_name(const char *name)
 {
-  if(!what) return NULL;
+  g_autofree char *clean = g_ascii_strdown(name, -1);
+  g_strstrip(clean);
+  if(!*clean || !strcmp(clean, "n/a") || !strcmp(clean, "none") || !strcmp(clean, "unknown")
+     || !strcmp(clean, "(unknown)") || !strcmp(clean, "other lens") || !strcmp(clean, "manual lens")
+     || g_str_has_prefix(clean, "unknown lens") || g_str_has_prefix(clean, "unknown (")
+     || g_str_has_prefix(clean, "no lens"))
+    return false;
+  if(g_str_has_prefix(clean, "0x") && clean[2] && strspn(clean + 2, "0123456789abcdef") == strlen(clean + 2))
+    return false;
+  return strspn(clean, "0123456789 .-+()/") != strlen(clean);
+}
+
+static bool _jpeg_lens_model(Exiv2::ExifData &exif, const char *detected, const char *override)
+{
+  const Exiv2::ExifKey key("Exif.Photo.LensModel");
+  auto source = exif.findKey(key);
+  if(override && *override)
+  {
+    if(source != exif.end() && source->toString() == override) return false;
+    exif[key.key()] = override;
+    return true;
+  }
+  if(source != exif.end() && _usable_lens_name(source->toString().c_str())) return false;
+  if(_usable_lens_name(detected))
+  {
+    exif[key.key()] = detected;
+    return true;
+  }
+  if(source == exif.end()) return false;
+  exif.erase(source);
+  return true;
+}
+
+static bool _jpeg_subject_distance(Exiv2::ExifData &exif, const double detected_meters)
+{
+  const Exiv2::ExifKey key("Exif.Photo.SubjectDistance");
+  auto source = exif.findKey(key);
+  if(source != exif.end())
+  {
+    try
+    {
+      const auto *rational = dynamic_cast<const Exiv2::URationalValue *>(&source->value());
+      // This also preserves EXIF's explicit infinity value, 0xffffffff/1.
+      if(rational && rational->value_.size() == 1
+         && rational->value_.front().first && rational->value_.front().second) return false;
+    }
+    catch(const std::exception &) { }
+  }
+  if(!std::isfinite(detected_meters) || detected_meters <= 0.0) return false;
+
+  // Millimeter precision is ample for camera focus readings. Bound both
+  // operands before conversion so malformed cached values cannot overflow.
+  constexpr uint32_t denominator = 1000;
+  const double scaled = std::round(detected_meters * denominator);
+  if(!std::isfinite(scaled) || scaled < 1.0 || scaled > std::numeric_limits<uint32_t>::max()) return false;
+  const Exiv2::URationalValue value(Exiv2::URational(static_cast<uint32_t>(scaled), denominator));
+  if(source != exif.end()) exif.erase(source);
+  exif.add(key, &value);
+  return true;
+}
+
+char *strip_metadata(const char *path, const strip_t what, const char *detected_lens, const char *lens_override,
+                     const double detected_distance)
+{
+  if(!what && !detected_lens) return NULL;
   try
   {
     _lock lock;
@@ -186,6 +260,9 @@ char *strip_metadata(const char *path, const strip_t what)
       else
         ++i;
 
+    if(detected_lens && _jpeg_lens_model(exif, detected_lens, lens_override)) changed = true;
+    if(detected_lens && _jpeg_subject_distance(exif, detected_distance)) changed = true;
+
     Exiv2::XmpData &xmp = image->xmpData();
     for(auto i = xmp.begin(); i != xmp.end();)
       if(_xmp_out(*i, what))
@@ -201,7 +278,7 @@ char *strip_metadata(const char *path, const strip_t what)
   }
   catch(const std::exception &e)
   {
-    return g_strdup_printf("could not remove metadata from '%s': %s", path, e.what());
+    return g_strdup_printf("could not update metadata in '%s': %s", path, e.what());
   }
 }
 
@@ -513,7 +590,6 @@ gboolean location_sidecar_mark(const char *path)
   try
   {
     _lock lock;
-    Exiv2::XmpProperties::registerNs("https://github.com/Rhettus/immage/ns/1.0/", "immage");
     auto image = Exiv2::ImageFactory::open(path);
     if(!image.get()) return FALSE;
     image->readMetadata();
@@ -529,7 +605,6 @@ int location_sidecar_missing(const char *path)
   try
   {
     _lock lock;
-    Exiv2::XmpProperties::registerNs("https://github.com/Rhettus/immage/ns/1.0/", "immage");
     auto image = Exiv2::ImageFactory::open(path);
     if(!image.get()) return 0;
     image->readMetadata();

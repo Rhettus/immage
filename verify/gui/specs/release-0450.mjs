@@ -223,7 +223,7 @@ export async function brushDot(t) {
   await openTool(t, 'masks');
   // the photo away from a mask row, whose hover shows that mask in red
   const away = async predicate => {
-    const title = await reveal(t, '.masks-panel .panel-title span');
+    const title = await reveal(t, '.masks-panel .panel-title .panel-title-label');
     await t.driver.move(title.x, title.y);
     return settledPhoto(t, predicate);
   };
@@ -242,7 +242,7 @@ export async function brushDot(t) {
   const near = (x, y) => Math.abs(x - cx) <= 4 && Math.abs(y - cy) <= 4;
   const far = x => Math.abs(x - cx) >= 16;
   const edited = await until(async () => {
-    const title = await reveal(t, '.masks-panel .panel-title span');
+    const title = await reveal(t, '.masks-panel .panel-title .panel-title-label');
     await t.driver.move(title.x, title.y);
     const p = await t.driver.observe(read.photo);
     return p && p.quality === 'final' && !p.working && spread(baseline, p, near) >= 8 && p;

@@ -374,9 +374,9 @@ try {
     catch (e) { throw new Blocked(`pixel-mask-darktable fixture: ${String(e.stderr ?? e.message).trim()}`); }
     report.pixelObjectFixture = 'Sidecars written by verify/gui/support/pixel-object-fixture.py';
   }
-  if (selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste') || pixelMask) {
-    const batch = selectedCases.includes('batch-paste') || selectedCases.includes('ai-mask-paste');
-    if (batch && !/\.jpe?g$/i.test(copiedFixture)) throw Error('batch-paste requires a JPEG fixture');
+  const batchFixtureCase = ['batch-paste', 'ai-mask-paste', 'editing-presets'].find(name => selectedCases.includes(name));
+  if (batchFixtureCase || pixelMask) {
+    if (batchFixtureCase && !/\.jpe?g$/i.test(copiedFixture)) throw Error(`${batchFixtureCase} requires a JPEG fixture`);
     // the pixel-mask cases only switch photos, so another fixture (fur) gets copies of its own kind;
     // pixel-mask-persist switches to batch-untouched.jpg, so it runs on a JPEG fixture
     const ext = /\.jpe?g$/i.test(copiedFixture) ? '.jpg' : extname(copiedFixture);
@@ -412,11 +412,18 @@ try {
     for (const name of gridZoomFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.gridZoomFixtures = gridZoomFixtures.length;
   }
-  // back to the grid from the editor: enough photos for arrows to step well past the first screen
+  // A scrollable library and a real RAW+JPEG pair for re-entering the grid.
   if (selectedCases.includes('grid-return')) {
-    const { gridReturnFixtures } = await import('./specs/grid-return.mjs');
+    const { gridReturnFixtures, gridReturnPair } = await import('./specs/grid-return.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
-    for (const name of gridReturnFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
+    for (const name of gridReturnFixtures) await link(copiedFixture, join(fixtures, name + ext));
+    const corpus = join(root, 'benchmarking/corpus');
+    const names = await readdir(corpus).catch(() => []);
+    const raw = names.includes('P6060404.ORF') ? 'P6060404.ORF' : names.find(name => /\.(orf|arw|cr2|rw2)$/i.test(name));
+    if (!raw) throw new Blocked('grid-return needs a RAW photo in benchmarking/corpus/');
+    await copyFile(join(corpus, raw), join(fixtures, gridReturnPair + raw.match(/\.[^.]+$/)[0]));
+    execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture,
+      '-frames:v', '1', '-q:v', '3', join(fixtures, gridReturnPair + '.JPG')], { stdio: 'pipe', timeout: 60000 });
     report.gridReturnFixtures = gridReturnFixtures.length;
   }
   // Search in must stay on the browsed folder after editing: two subfolders with different photos
@@ -452,6 +459,13 @@ try {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `rate-menu-${i}${ext}`));
   }
+  // 0.51.0 Library cases: copies beside the fixture for the transform, batch metadata and Crop-rating cases
+  {
+    const { release0510Fixtures } = await import('./specs/release-0510.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const [name, stems] of Object.entries(release0510Fixtures))
+      if (selectedCases.includes(name)) for (const stem of stems) await copyFile(copiedFixture, join(fixtures, stem + ext));
+  }
   if (selectedCases.includes('grid-culling') || selectedCases.includes('grid-culling-controls') || selectedCases.includes('culling-panel')) {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (let i = 1; i <= 3; i++) await copyFile(copiedFixture, join(fixtures, `culling-${String(i).padStart(2, '0')}${ext}`));
@@ -460,8 +474,43 @@ try {
   // auto-cull: sharp copies and two blurred copies (ffmpeg's gblur) so a run has something to reject as blurry.
   // Every run also groups look-alikes, and a photo in a set is rejected as a duplicate, never as blurry
   // (cull_plan.rs), so each blurred copy is also turned (flipped, inverted) until it looks like no other photo
-  if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')) {
-    const { SHARP, SOFT } = await import('./specs/auto-cull.mjs');
+  if (selectedCases.includes('auto-cull-learning')) {
+    // Seed an already useful model, then exercise new reviews through the app.
+    const cull = join(profile, 'data', 'app.immage', 'cull');
+    await mkdir(cull, { recursive: true });
+    execFileSync('python3', ['-I', '-c', `
+import json
+import sqlite3
+import sys
+
+with sqlite3.connect(sys.argv[1]) as db:
+    db.executescript("""
+        CREATE TABLE learning_state (id INTEGER PRIMARY KEY, generation INTEGER NOT NULL);
+        INSERT INTO learning_state VALUES (1, 0);
+        CREATE TABLE learning_examples (
+            ordinal INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE,
+            set_key TEXT NOT NULL, active INTEGER NOT NULL, example TEXT NOT NULL
+        );
+        PRAGMA user_version = 1;
+    """)
+    for i in range(48):
+        key = f'{i:032x}'
+        example = dict(key=key, session=1000 + i, at=i, version='learn-v2/culling-v7-immage',
+                       merit=[0.81, 0.8], x=[[0] * 7, [2, 2, 2, 2, 1, 0, 1]], planned=0, chosen=1)
+        db.execute("INSERT INTO learning_examples (token, set_key, active, example) VALUES (?, ?, 1, ?)",
+                   (f'gui:{i}', key, json.dumps(example)))
+`, join(cull, 'learning.sqlite')], { stdio: 'pipe' });
+  }
+  if (selectedCases.includes('auto-cull-grid-position')) {
+    const { gridPositionFillers } = await import('./specs/auto-cull-grid-position.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of gridPositionFillers) await copyFile(copiedFixture, join(fixtures, name + ext));
+    report.gridPositionFillers = gridPositionFillers.length;
+  }
+  if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
+      || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')
+      || selectedCases.includes('auto-cull-leave')) {
+    const { SHARP, SOFT, NEXT } = await import('./specs/auto-cull.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));
     try {
@@ -472,21 +521,31 @@ try {
       throw new Blocked(`auto-cull needs ffmpeg to blur the fixture (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
     }
     report.autoCullFixtures = { sharp: SHARP.length, soft: SOFT.length };
+    if (selectedCases.includes('auto-cull')) {
+      const second = join(fixtures, NEXT[0] + '.jpg');
+      execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+        'testsrc2=size=1600x1000:rate=1', '-frames:v', '1', '-q:v', '3', second], { stdio: 'pipe', timeout: 60000 });
+      await copyFile(second, join(fixtures, NEXT[1] + '.jpg'));
+      report.autoCullFixtures.nextSet = NEXT.length;
+    }
     // auto-cull-apply: two RAW+JPEG pairs, as a camera writes them (PAIRS.ORF with a .JPG of the same name). Both
     // are copies of one corpus RAW, so they form a set and one pair is a duplicate reject: Apply flags both its files
     if (selectedCases.includes('auto-cull-apply')) {
-      const { PAIRS } = await import('./specs/auto-cull-apply.mjs');
+      const { PAIRS, STARRED_PAIRS, STACK_DENOISE } = await import('./specs/auto-cull-apply.mjs');
       const corpus = join(root, 'benchmarking/corpus');
       const names = await readdir(corpus).catch(() => []);
       const raw = names.includes('P6060404.ORF') ? 'P6060404.ORF' : names.find(n => /\.(orf|arw|cr2|rw2)$/i.test(n));
       if (!raw) throw new Blocked('auto-cull-apply needs a RAW (*.ORF, *.ARW, *.CR2 or *.RW2) in the local benchmarking/corpus/ for its RAW+JPEG pairs');
+      const denoise = names.find(n => /\.dng$/i.test(n));
+      if (!denoise) throw new Blocked('auto-cull-apply needs a valid DNG in benchmarking/corpus/ for the denoise-stack selector fixture');
       const ext = raw.match(/\.[^.]+$/)[0].toUpperCase();
-      for (const stem of PAIRS) {
+      for (const stem of [...PAIRS, ...STARRED_PAIRS]) {
         await copyFile(join(corpus, raw), join(fixtures, stem + ext));
         execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', copiedFixture, '-frames:v', '1', '-q:v', '3',
           join(fixtures, stem + '.JPG')], { stdio: 'pipe', timeout: 60000 });
       }
-      report.autoCullApplyPairs = { raw, pairs: PAIRS.map(s => [s + ext, s + '.JPG']) };
+      await copyFile(join(corpus, denoise), join(fixtures, STACK_DENOISE));
+      report.autoCullApplyPairs = { raw, pairs: [...PAIRS, ...STARRED_PAIRS].map(s => [s + ext, s + '.JPG']), denoiseFixture: denoise, denoiseOutput: STACK_DENOISE };
     }
   }
   if (selectedCases.includes('library-video')) {
@@ -724,6 +783,27 @@ try {
     await mkdir(runtime, { recursive: true });
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
   }
+  // jpeg-crop: the configured raw's camera JPEG of the same name, copied beside it
+  if (selectedCases.includes('jpeg-crop')) {
+    const stem = basename(fixture).replace(/\.[^.]+$/, ''), dir = dirname(fixture);
+    const jpeg = (await readdir(dir)).find(n => n.replace(/\.[^.]+$/, '') === stem && /\.jpe?g$/i.test(n));
+    if (!/\.(?:cr2|cr3|nef|arw|raf|dng|orf|rw2)$/i.test(fixture) || !jpeg)
+      throw new Blocked('jpeg-crop needs a raw fixture with its camera JPEG of the same name beside it');
+    await copyFile(join(dir, jpeg), join(fixtures, jpeg));
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+    report.jpegCropPair = { jpeg, sha256: hash(await readFile(join(dir, jpeg))) };
+  }
+  // compare-pan: two more copies of the photo for Compare's candidate
+  if (selectedCases.includes('compare-pan')) {
+    const { COMPARE_COPIES } = await import('./specs/compare-pan.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of COMPARE_COPIES) await copyFile(copiedFixture, join(fixtures, name + ext));
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+  }
   // new-photo-defaults: a second raw, and a profile seeded with Preferences'
   // Profile = Standard and a New photos preset holding profile AgX Default
   if (selectedCases.includes('new-photo-defaults')) {
@@ -745,6 +825,16 @@ try {
       return '{}';
     });
     await writeFile(settings, JSON.stringify({ ...JSON.parse(existing), 'immage.tour.done': '1' }, null, 2));
+  }
+  // italian-screens, japanese-screens, portuguese-screens: the isolated profile starts in that language
+  const screenLanguage = { 'italian-screens': 'it', 'japanese-screens': 'ja', 'portuguese-screens': 'pt' };
+  const screenCase = selectedCases.find(name => screenLanguage[name]);
+  if (screenCase) {
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({
+      'immage.language': screenLanguage[screenCase], 'immage.tour.done': '1',
+    }));
   }
   if (selectedCases.includes('metadata-labels')) {
     if (!/\.jpe?g$/i.test(copiedFixture)) throw Error('The metadata-labels case requires a JPEG fixture.');
@@ -815,7 +905,9 @@ try {
         report.nativeWindowPreparation = nativeWindowPreparation;
       }
       return (!expectedViewport || (actual.width === expectedViewport.width && actual.height === expectedViewport.height))
-        && (!nativeGate || !!nativeWindowPreparation);
+        && (!nativeGate || (!!nativeWindowPreparation
+          && actual.width >= (nativeWindowPreparation.minimumViewport?.[0] ?? 0)
+          && actual.height >= (nativeWindowPreparation.minimumViewport?.[1] ?? 0)));
     }, expectedViewport ? `prepared viewport ${expectedViewport.width}x${expectedViewport.height}` : 'prepared native window', 30000); }
     catch (error) {
       // Retain app-only evidence if the known main URL/handle still match,
@@ -848,7 +940,7 @@ try {
     report.cases.push(c); journal.event('case-start', { name }); journal.checkpoint(report);
     const caseDir = join(out, name); await mkdir(caseDir);
     const t = { driver,
-      restart: async between => {
+      restart: async (between, { restoreLibrary = false } = {}) => {
         // Only this runner's app/session, preserving its isolated profile.
         const viewport = await driver.observe(() => ({ width: innerWidth, height: innerHeight }));
         const closing = (await sampleProcesses(processDriver.pid, '/proc', driverStart)).processes
@@ -869,7 +961,7 @@ try {
         driver.mainHandle = null; driver.mainUrl = null;
         if (between) await between();
         await memoryPreflight('before-restart-launch');
-        await driver.open(binary, copiedFixture);
+        await driver.open(binary, restoreLibrary ? undefined : copiedFixture);
         await driver.command('POST', '/timeouts', { script: 10000, pageLoad: 15000, implicit: 0 });
         await until(async () => {
           try {

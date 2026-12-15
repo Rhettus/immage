@@ -23,6 +23,10 @@
 
 G_BEGIN_DECLS
 
+#define IMMAGE_LENS_OVERRIDE_XMP "Xmp.immage.lensOverride"
+
+void metadata_register_immage_namespace(void);
+
 // what strip_metadata() takes out of an exported file
 typedef enum strip_t
 {
@@ -32,12 +36,18 @@ typedef enum strip_t
   STRIP_KEYWORDS = 1 << 3,    // the source's own keywords
   STRIP_HISTORY = 1 << 4,     // darktable's edit history in XMP; strip_jxl() only
   STRIP_LOCATION = 1 << 5,    // GPS in EXIF and XMP; strip_jxl() only
+  STRIP_LENS_OVERRIDE = 1 << 6, // the sidecar's private lens name; strip_jxl() only
 } strip_t;
 
 // takes out of an exported file what darktable's export flags cannot
 // (src/common/metadata_export.h). the date taken and the orientation
-// stay. NULL when done, else a message to g_free()
-char *strip_metadata(const char *path, strip_t what);
+// stay. A non-NULL detected_lens enables JPEG LensModel normalization,
+// preferring lens_override, then usable source EXIF, then the detected name.
+// detected_distance is in meters; finite positive values may fill a missing
+// or unusable standard SubjectDistance value. NULL when done, else a message
+// to g_free().
+char *strip_metadata(const char *path, strip_t what, const char *detected_lens, const char *lens_override,
+                     double detected_distance);
 
 // the same for a JPEG XL, whose metadata boxes exiv2 cannot rewrite; also
 // takes out the history and location the bits above name. Fails if a box is

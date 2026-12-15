@@ -19,8 +19,6 @@ export type CullState = {
   view: CullView;
   // the keys of the folded rows of By set (set:N, rej:N, sec:blurry), reset when a plan opens
   collapsed: Set<string>;
-  // the set whose frames Compare shows
-  compare: number | null;
   running: boolean;   // a cull is being measured: one at a time
   progress: CullProgress | null;   // while running
   applying: ApplyProgress | null;   // while an Apply or Undo runs
@@ -47,6 +45,12 @@ export type CullState = {
   menu: CullMenu | null;
   // while a run measures: the timeline of its photos by capture time, drawn at once, and which are measured so far
   fill: Fill | null;
+  // the lightbox walks the plan's sets (Start review, a set's segment in the strip) even while the grid is in Folder
+  // order; cleared when the lightbox closes, so a photo opened there afterwards walks the folder again
+  walk: boolean;
+  // the Blurry photos stop (the review's last) is checked. Kept in the page for the session, not on disk: the backend only keeps
+  // the sets' reviewed state
+  blurChecked: boolean;
 };
 export type Fill = {
   ids: ReadonlySet<number>;                      // the photos of the run's scope (imgids)
@@ -70,8 +74,8 @@ export type CullMenu = { kind: "move" | "frame" | "set" | "more"; x: number; y: 
 export type Toast = { id: number; text: string; notes: string[]; undo: boolean; error: boolean };
 export const NO_HISTORY: CullHistory = { entries: [], cursor: 0 };
 
-let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "set", collapsed: new Set(), compare: null, running: false, progress: null, applying: null, notice: null,
-  sets: new Map(), numbers: new Map(), open: null, show: "all", sel: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null };
+let state: CullState = { plan: null, decisions: new Map(), chip: "all", view: "folder", collapsed: new Set(), running: false, progress: null, applying: null, notice: null,
+  sets: new Map(), numbers: new Map(), open: null, show: "all", sel: new Set(), cursor: null, tray: [], history: NO_HISTORY, toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: false };
 const listeners = new Set<() => void>();
 export const cullState = () => state;
 export function setCull(patch: Partial<CullState>) {
@@ -83,7 +87,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 // a plan to review, or none (closing the review)
 export function showPlan(plan: CullPlan | null) {
   clearFillTimer();
-  setCull({ plan, ...derive(plan), chip: "all", compare: null, open: null, show: "all", sel: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null,
+  setCull({ plan, ...derive(plan), chip: "all", open: null, show: "all", sel: new Set(), cursor: null, tray: [], toast: null, live: "", cheat: false, dialog: null, menu: null, fill: null, walk: false, blurChecked: !!plan && blurCheckedSessions.has(plan.session.id),
     view: parseView(readView()), collapsed: defaultCollapsed(plan?.decisions ?? []), ...(plan ? {} : { notice: finishAfter(state.notice, "plan-closed") }) });
 }
 // what the page keeps beside a plan: the decisions by photo, the sets by id, their numbers and the history
@@ -99,7 +103,6 @@ export function setView(view: CullView) {
 }
 export const toggleFold = (key: string) => setCull({ collapsed: toggleCollapsed(state.collapsed, key) });
 export const setFolds = (collapsed: Set<string>) => setCull({ collapsed });
-export const openCompare = (group: number | null) => setCull({ compare: group });
 
 // the same session with a decision or two changed (an override, an apply)
 export function updatePlan(plan: CullPlan) {
@@ -145,9 +148,28 @@ export const clearToast = () => { if (state.toast) setCull({ toast: null }); };
 export const openCheat = (cheat: boolean) => setCull({ cheat });
 export const openDialog = (dialog: CullDialog | null) => setCull({ dialog, menu: null });
 export const openMenu = (menu: CullMenu | null) => setCull({ menu });
+export const setWalk = (walk: boolean) => { if (state.walk !== walk) setCull({ walk }); };
+// the sessions whose Blurry photos stop was checked in this run of the app (a reopened review keeps it)
+const blurCheckedSessions = new Set<number>();
+export const blurCheckedFor = (session: number) => blurCheckedSessions.has(session);
+export function setBlurChecked(checked: boolean) {
+  const id = state.plan?.session.id;
+  if (id === undefined) return;
+  if (checked) blurCheckedSessions.add(id); else blurCheckedSessions.delete(id);
+  if (state.blurChecked !== checked) setCull({ blurChecked: checked });
+}
 
 // applied sessions the user cleared with Reset: kept on disk for Undo, but not shown again when their folder reopens in this run of the app
 export const clearedSessions = new Set<number>();
+
+// Discard review: the shown plan is closed and forgotten, so it is not restored when its folder reopens. An unapplied session is
+// deleted; an applied one stays on disk for Undo (its flags are the user's now) and is only not shown again in this run of the app.
+export function discardReview(session: { id: number; state: string }, deleteSession: (id: number) => Promise<unknown>) {
+  clearedSessions.add(session.id);
+  showPlan(null);
+  setCull({ notice: finishAfter(state.notice, "dismiss") });
+  if (session.state !== "applied") void deleteSession(session.id).catch(() => false);
+}
 
 // dismissing the result, or opening its review
 export function endFinish(event: "dismiss" | "review") {

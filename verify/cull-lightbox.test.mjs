@@ -37,9 +37,15 @@ test('with the best open, the first suggested reject is the right-hand photo; a 
   assert.equal(compareView(e, [a, e, b, c], [a, b, c, e], set).tag, 'keep');
 });
 
-test('a set without rejects has no right-hand photo', () => {
+test('a set without rejects shows another of its frames on the right, tagged keep', () => {
   const only = plan(d('a', { group: 1, best: true }), d('e', { group: 1 }));
   const v = compareView(a, [a, e], [a, e], only);
+  assert.deepEqual([v.right.imgid, v.tag, v.at, v.total], [4, 'keep', 0, 0]);
+});
+
+test('a set of one frame has no right-hand photo', () => {
+  const one = plan(d('a', { group: 1, best: true }));
+  const v = compareView(a, [a], [a], one);
   assert.deepEqual([v.right, v.tag, v.total], [null, null, 0]);
 });
 
@@ -91,4 +97,14 @@ test('paneSize keeps portrait and cropped bitmap aspect ratios even when library
   // Unknown or smaller library dimensions fall back to the bitmap
   assert.deepEqual(paneSize({ width: 400, height: 600 }, null, false), { w: 400, h: 600 });
   assert.deepEqual(paneSize({ width: 600, height: 800 }, { w: 800, h: 600 }, false), { w: 600, h: 800 });
+});
+
+test('a kept blurry photo stays in the Blurry photos stop, a kept single does not', () => {
+  const x = img(10, 'x', '2026:01:01 10:00:10'), y = img(13, 'y', '2026:01:01 10:09:00'), k = img(11, 'k1', '2026:01:01 10:00:00');
+  const p = plan(d('x', { status: 'keep', reason: 'blurry' }), d('y', { status: 'reject', reason: 'blurry' }), d('k1'));
+  const v = compareView(x, [x, y], [x, y, k], p);
+  assert.deepEqual([v.kind, v.left.imgid, v.right.imgid, v.total], ['blur', 10, 11, 2]);
+  assert.deepEqual(v.rejects.map((i) => i.imgid), [10, 13]);
+  assert.equal(rejectStep(v.rejects, x, 1).imgid, 13);
+  assert.equal(compareView(k, [k], [k], p), null);
 });

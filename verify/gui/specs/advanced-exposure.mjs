@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
-import { until } from '../support/webdriver.mjs';
+import { until, pause } from '../support/webdriver.mjs';
 import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
@@ -30,6 +30,53 @@ const card = t => t.driver.observe((sel, slider) => {
   };
 }, CARD, SLIDER);
 
+
+// whether a module card is open, read once its fold has stopped moving: an
+// added card opens by itself, and its body is mounted two frames before the
+// fold takes the open class (and stays mounted 240 ms while folding shut). A
+// card read in between looks folded, and clicking it then folds it shut. The
+// fold element is always there; a folded card's has an empty body
+export async function foldOpen(t, sel) {
+  const settled = () => t.driver.observe(s => {
+    const c = document.querySelector(s);
+    const f = c?.querySelector(':scope > .collapse');
+    if (!c || !f) return null;
+    if (f.classList.contains('open')) return { open: true };
+    return f.firstElementChild?.childElementCount ? null : { open: false };
+  }, sel);
+  try {
+    return (await until(settled, `${sel} fold settled`)).open;
+  } catch (e) {
+    // whether the page still gets animation frames (the fold opens on one)
+    await t.driver.observe(() => { window.__foldFrames = 0; requestAnimationFrame(() => window.__foldFrames++); });
+    await pause(500);
+    const state = await t.driver.observe(s => ({
+      visibility: document.visibilityState, focus: document.hasFocus(), frames: window.__foldFrames,
+      cards: [...document.querySelectorAll(s)].map(c => ({
+        module: c.getAttribute('data-module'), classes: c.className,
+        collapses: [...c.querySelectorAll(':scope > .collapse')].map(f => f.className) })) }), sel);
+    // ten samples a second for two seconds: the chevron (the card's open
+    // state), the fold's class, and whether the fold element was replaced
+    const samples = [];
+    await t.driver.observe(s => { const f = document.querySelector(s)?.querySelector(':scope > .collapse'); if (f) f.dataset.probe = '1'; }, sel);
+    for (let i = 0; i < 20; i++) {
+      samples.push(await t.driver.observe(s => {
+        const c = document.querySelector(s), f = c?.querySelector(':scope > .collapse');
+        return `${c?.querySelector('.module-card-head .chevron')?.classList.contains('open') ? 'C' : 'c'}${f ? (f.classList.contains('open') ? 'O' : 'o') : '-'}${f?.dataset.probe ? '' : '*'}`;
+      }, sel));
+      await pause(100);
+    }
+    throw new Error(`${e.message}: ${JSON.stringify(state)} samples ${samples.join(' ')}`);
+  }
+}
+
+// opens a module card: one just added from Add module opens by itself (it
+// can read folded for a moment first, and a click then would fold it shut),
+// any other is clicked open when it is folded
+export async function openFold(t, sel, added) {
+  if (added) await until(() => foldOpen(t, sel), `${sel} opens once added`);
+  else if (!await foldOpen(t, sel)) await click(t, `${sel} .module-card-head`);
+}
 
 // waits for a module's card in a group, adding it from + Add module when the
 // group settles without it; true when it had to be added
@@ -68,7 +115,7 @@ export async function advancedExposure(t) {
     await t.evidence('card-initial');
 
     // 2. unfold, type +1 EV: the switch comes on and the frame brightens
-    if (!initial.open) await click(t, `${CARD} .module-card-head .module-card-title`);
+    await openFold(t, CARD, added);
     await until(async () => (await card(t))?.open && (await card(t)).value !== null, 'Exposure card unfolded with its slider');
     const neutral = (await card(t)).value;
     await click(t, `${SLIDER} .value`, 2);

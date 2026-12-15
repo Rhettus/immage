@@ -142,6 +142,13 @@ export async function negativeRoll(t) {
   await until(async () => !(await busy(t)), 'roll calibration finished', 60000);
   await settledPhoto(t, p => p.hash !== first.hash);
   await t.evidence('roll-calibrated');
+  // fe459df4: calibrating the roll leaves the Negative tool and its panel open
+  const stays = await t.driver.observe(() => ({
+    button: !!document.querySelector('button[data-tour="negative"]:is(.on,.active)'),
+    panel: !!document.querySelector('.negative .step'),
+  }));
+  assert(stays.button && stays.panel, `the Negative tool stays active after the roll is calibrated: ${JSON.stringify(stays)}`);
+  await t.evidence('roll-negative-still-active');
 
   // every frame has one negadoctor set, identical across the roll
   const after = [];

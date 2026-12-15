@@ -14,6 +14,8 @@ import { PROFILE_GROUPS } from "./manifest";
 import { ThemePrefs } from "./ThemePrefs";
 import { CachePrefs } from "./CachePrefs";
 import { SearchPrefs, ClipPrefs } from "./SearchPrefs";
+import { AiModelsPrefs } from "./AiModelsPrefs";
+import { CullLearnPrefs } from "./CullLearnPrefs";
 import { MapSearchPrefs } from "./MapSearchPrefs";
 import { Chevron, Collapse } from "./Collapse";
 import { ImmichPrefs } from "./ImmichPrefs";
@@ -31,7 +33,7 @@ import { loadSharedFrames, sharedFramesAvailable, storeSharedFrames } from "./sh
 import { loadScreenScale, screenScale, storeScreenScale, loadSettledScale, storeSettledScale } from "./pixelRatio";
 import { checkForUpdate, lastChecked, loadAutoCheck, storeAutoCheck, useUpdate, type UpdateState } from "./updates";
 
-import { loadNewPhotosProfile, storeNewPhotosProfile, loadNewPhotosLensMethod, storeNewPhotosLensMethod } from "./profileDefault";
+import { loadNewPhotosProfile, storeNewPhotosProfile, loadNewPhotosLensMethod, storeNewPhotosLensMethod, loadNewPhotosJpegCrop, storeNewPhotosJpegCrop } from "./profileDefault";
 import { settings } from "./settings";
 import { loadThumbThreads, storeThumbThreads, THUMB_THREADS } from "./library";
 export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
@@ -247,15 +249,6 @@ export function loadSliderScrollStep(): number {
 }
 function storeSliderScrollStep(v: number) {
   try { settings.set(SLIDER_SCROLL_STEP_KEY, String(v)); } catch { /* not kept */ }
-}
-// right-clicking and dragging a slider moves it at a tenth of normal speed,
-// like darktable, alongside Shift-drag; off by default
-const SLIDER_RIGHT_CLICK_KEY = "immage.sliderRightClick";
-export function loadSliderRightClick(): boolean {
-  try { return settings.get(SLIDER_RIGHT_CLICK_KEY) === "1"; } catch { return false; }
-}
-export function storeSliderRightClick(on: boolean) {
-  try { settings.set(SLIDER_RIGHT_CLICK_KEY, on ? "1" : "0"); } catch { /* not kept */ }
 }
 
 // how much the photo gives up while it is being edited, for speed. a profile
@@ -580,6 +573,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   const [showTour, setShowTour] = useState(() => !tourSeen());
   const [profile, setProfile] = useState(loadNewPhotosProfile);
   const [lensMethod, setLensMethod] = useState(loadNewPhotosLensMethod);
+  const [jpegCropOn, setJpegCropOn] = useState(loadNewPhotosJpegCrop);
   const [autoToneNew, setAutoToneNew] = useState(loadAutoToneNew);
   const [presetNonRaw, setPresetNonRaw] = useState(loadNewPhotosNonRaw);
   const [negWarn, setNegWarn] = useState(loadNegWarn);
@@ -613,7 +607,6 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   useEffect(() => { commands.keywords().then(setKnownKeywords).catch(() => {}); }, []);
   const [sliderScroll, setSliderScroll] = useState(loadSliderScroll);
   const [scrollStep, setScrollStep] = useState(loadSliderScrollStep);
-  const [sliderRightClick, setSliderRightClick] = useState(loadSliderRightClick);
   const [preview, setPreview] = useState(loadPreview);
   const [balancedSize, setBalancedSize] = useState(loadBalancedPreviewSize);
   const [sharedFrames, setSharedFrames] = useState(loadSharedFrames);
@@ -749,6 +742,9 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                       <option value={1}>{t("prefs.lensMethod.lensfun")}</option>
                       <option value={0}>{t("prefs.lensMethod.embedded")}</option>
                     </select>
+                  </PrefRow>
+                  <PrefRow id="Crop like the camera JPEG" label={t("prefs.row.jpegCrop")} summary={t("prefs.row.jpegCrop.summary")} hint={t("prefs.row.jpegCrop.hint")}>
+                    <PrefSwitch checked={jpegCropOn} onChange={(on) => { setJpegCropOn(on); storeNewPhotosJpegCrop(on); }} />
                   </PrefRow>
                 </PrefCard>
                 <PrefCard title={t("prefs.card.exposure")}>
@@ -911,10 +907,6 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                            onChange={(e) => { const v = SCROLL_STEPS[Number(e.target.value)]; setScrollStep(v); storeSliderScrollStep(v); }} />
                   </PrefRow>
                 )}
-                <PrefRow id="Right-click slow drag" label={t("prefs.row.rightclickdrag")} summary={t("prefs.row.rightclickdrag.summary")}
-                         hint={keys(t("prefs.row.rightclickdrag.hint"))}>
-                  <PrefSwitch checked={sliderRightClick} onChange={(on) => { setSliderRightClick(on); storeSliderRightClick(on); }} />
-                </PrefRow>
                 <PrefRow id="Open generated photos" label={t("prefs.row.opengen")} summary={t("prefs.row.opengen.summary")} hint={t("prefs.row.opengen.hint")}>
                   <PrefSwitch checked={openGenerated} onChange={onOpenGenerated} />
                 </PrefRow>
@@ -941,6 +933,8 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefRow>
               </PrefCard>
               <ClipPrefs />
+              <AiModelsPrefs />
+              <CullLearnPrefs />
               <PrefCard title={t("prefs.card.startup")}>
                 <PrefRow id="Quick start guide" label={t("prefs.row.tour")} hint={t("prefs.row.tour.hint")}>
                   <PrefSwitch checked={showTour} onChange={(on) => { setShowTour(on); setTourSeen(!on); }} />

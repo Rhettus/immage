@@ -15,6 +15,7 @@ registerHooks({
   resolve(spec, ctx, next) {
     if (spec === '@tauri-apps/api/core') return { url: 'data:text/javascript,export const invoke=async()=>null;', shortCircuit: true };
     if (spec.startsWith('@tauri-apps/')) return { url: 'data:text/javascript,export const listen=async()=>()=>{};export const getCurrentWindow=()=>({});', shortCircuit: true };
+    if (spec === '@immporter/api') return { url: 'data:text/javascript,export const api={};', shortCircuit: true };
     if (spec.startsWith('./') || spec.startsWith('../')) {
       for (const ext of ['.ts', '.tsx']) {
         const url = new URL(spec + ext, ctx.parentURL);

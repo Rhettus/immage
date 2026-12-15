@@ -1,83 +1,156 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Back to the grid from the editor (Filmstrip.tsx): the grid scrolls to the
-// photo open in the editor, not to where it was left. Open the top photo
-// from the grid, step far down the folder with the arrow keys in the editor,
-// then press G: the open photo's cell must be in view
+// Preserve the Library viewport and the session's pair toggle across editing.
 import assert from 'node:assert/strict';
 import { Blocked } from '../support/scenario.mjs';
+import { click } from '../support/controls.mjs';
 import { until, pause } from '../support/webdriver.mjs';
-import { settledPhoto } from './smoke.mjs';
+import { waitSetting } from '../support/settings.mjs';
+import { dismissTour, exposure, settledPhoto } from './smoke.mjs';
 
 export const gridReturnFixtures = Array.from({ length: 150 }, (_, i) => `return-${String(i + 1).padStart(3, '0')}`);
+export const gridReturnPair = 'grid-pair';
 
-const STEPS = 30;
+const grid = '.filmstrip.grid';
+const stackButton = '.tool[aria-label="stack RAW+JPEG pairs in this view"]';
+const layoutButton = '.right > .panel-head [data-library-layout]';
+const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
+const stacking = t => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed'), stackButton);
+const openTitle = () => document.querySelector('.filmstrip:not(.grid) .thumb.active')?.title ?? null;
 
 const state = () => {
   const root = document.querySelector('.filmstrip.grid');
   if (!root) return null;
   const r = root.getBoundingClientRect();
-  const active = root.querySelector('.thumb.active');
-  const a = active?.getBoundingClientRect();
-  const cells = [...root.querySelectorAll('.thumb:not(.ghost)')].filter((c) => {
-    const b = c.getBoundingClientRect();
-    return b.bottom > r.top && b.top < r.bottom;
-  });
-  const first = cells[0]?.getBoundingClientRect();
-  return { scrollTop: root.scrollTop, scrollHeight: root.scrollHeight, clientHeight: root.clientHeight,
-           box: { x: r.x, y: r.y, width: r.width, height: r.height },
-           active: active ? { title: active.title, top: a.top, bottom: a.bottom } : null,
-           first: first ? { title: cells[0].title, x: first.x + first.width / 2, y: first.y + first.height / 2 } : null };
+  const cells = [...root.querySelectorAll(':scope > .thumb[data-imgid]')].map(cell => {
+    const b = cell.getBoundingClientRect();
+    return { title: cell.title, offset: b.top - r.top, bottom: b.bottom, x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }).filter(cell => cell.bottom > r.top && cell.offset < r.height);
+  return { top: root.scrollTop, max: root.scrollHeight - root.clientHeight,
+    x: r.x + r.width / 2, y: r.y + r.height / 2, first: cells[0],
+    visible: cells.map(cell => cell.title),
+    target: cells.find(c => c.title.startsWith('return-') && c.offset >= 10 && c.bottom <= r.bottom - 10) };
 };
-const openTitle = () => document.querySelector('.filmstrip:not(.grid) .thumb.active')?.title ?? null;
+
+async function enterGrid(t) {
+  if (!await present(t, grid)) await t.driver.keys('g');
+  await until(() => present(t, grid), 'Library grid');
+}
 
 export async function gridReturn(t) {
   await settledPhoto(t);
-  if (!await t.driver.observe(() => !!document.querySelector('.filmstrip.grid'))) await t.driver.keys('g');
-  await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid .thumb:not(.ghost)[title^="return-"]')),
-              'a copied photo listed in the grid', 30000);
-  await pause(1500);
-  let s = await t.driver.observe(state);
-  if (s.scrollHeight < s.clientHeight * 3) throw new Blocked(`the grid is too short to test (${s.scrollHeight} vs view ${s.clientHeight})`);
+  await enterGrid(t);
+  await until(() => present(t, `${grid} .thumb[data-imgid][title^="return-"]`), 'copied photos listed', 30000);
+  await pause(1200);
+  const initialStacking = await stacking(t);
+  assert.match(initialStacking, /^(true|false)$/);
+  for (const layout of ['grid', 'justified']) {
+    if (layout === 'justified') {
+      await click(t, layoutButton);
+      await until(() => present(t, `${grid}.justified`), 'Justified layout');
+    }
+    const choice = await stacking(t) === 'true' ? 'false' : 'true';
+    await click(t, stackButton);
+    assert.equal(await stacking(t), choice, 'the icon toggled the stacking choice');
 
-  // to the top, then open the top left photo
-  for (let i = 0; i < 20 && (await t.driver.observe(state)).scrollTop > 0; i++) {
-    await t.driver.wheel(s.box.x + s.box.width / 2, s.box.y + s.box.height / 2, -5000);
-    await pause(200);
+    const start = await t.driver.observe(state);
+    if (start.max < 750) throw new Blocked(`the ${layout} layout has only ${start.max}px of scroll range`);
+    const wheel = delta => t.driver.wheel(start.x, start.y, delta);
+    const pair = () => t.driver.observe(stem => {
+      const raw = document.querySelector(`.filmstrip.grid .thumb[data-imgid][title^="${stem}."]:not([title$=".JPG"])`);
+      return raw ? { grouped: raw.classList.contains('stack-collapsed') } : null;
+    }, gridReturnPair);
+    await wheel(-10000);
+    await pause(350);
+    let badge = await pair();
+    if (!badge) {
+      await wheel(10000);
+      await pause(350);
+      badge = await pair();
+      await wheel(-10000);
+      await pause(350);
+    }
+    assert(badge, 'the RAW member of the fixture pair is rendered');
+    assert.equal(badge.grouped, choice === 'true', 'the pair matches the toolbar choice');
+    await t.driver.wheel(start.x, start.y, 651);
+    await pause(1000);
+    // the scroll and late thumbnails can still move the tiles: a double-click
+    // whose two clicks land on different spots is no double-click
+    let was = null;
+    const before = await until(async () => {
+      await pause(300);
+      const now = await t.driver.observe(state);
+      const still = was && now?.target && now.top === was.top && now.target.title === was.target?.title
+        && Math.abs(now.target.y - was.target.y) < 1;
+      was = now;
+      return still && now;
+    }, `the ${layout} grid settles before the double-click`);
+    t.measure({ name: `${layout}-before`, choice, ...before });
+    assert(before.top > 100 && before.target, 'a fully visible photo partway down the grid');
+
+    await t.driver.point(before.target.x, before.target.y, 2);
+    await until(async () => !await present(t, grid), 'the editor after double-click');
+    await settledPhoto(t);
+    if (layout === 'grid') {
+      await exposure(t);
+      for (let i = 0; i < 30; i++) {
+        const was = await t.driver.observe(openTitle);
+        await t.driver.keys('');
+        await until(async () => (await t.driver.observe(openTitle)) !== was, `editor step ${i + 1}`, 10000);
+      }
+      await settledPhoto(t);
+    }
+
+    await enterGrid(t);
+    await pause(1200);
+    const after = await t.driver.observe(state);
+    t.measure({ name: `${layout}-after`, choice: await stacking(t), ...after });
+    await t.evidence(`${layout}-restored`);
+    assert.equal(await stacking(t), choice, 'the stacking toggle survives returning from editing');
+    assert(Math.abs(after.top - before.top) <= 1, `${layout} scroll position: ${before.top} → ${after.top}`);
+    assert.equal(after.first?.title, before.first.title, 'the same first photo is visible');
   }
-  await pause(600);
-  s = await t.driver.observe(state);
-  t.measure({ name: 'grid-top', ...s });
-  assert.equal(s.scrollTop, 0, 'the grid scrolled to the top');
-  assert(s.first, 'a photo at the top of the grid');
-  await t.driver.point(s.first.x, s.first.y, 2);
-  await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid')), 'the editor after a double-click', 15000);
+
+  const beforeEditorRestart = await t.driver.observe(state);
+  assert(beforeEditorRestart.first && beforeEditorRestart.target, 'a saved grid row and a photo to reopen');
+  await t.driver.point(beforeEditorRestart.target.x, beforeEditorRestart.target.y, 2);
   await settledPhoto(t);
-
-  // step far down the folder in the editor
-  // each press waits for the strip to move on: presses while a photo opens
-  // can be dropped
-  for (let i = 0; i < STEPS; i++) {
-    const was = await t.driver.observe(openTitle);
-    await t.driver.keys('');
-    await until(async () => (await t.driver.observe(openTitle)) !== was, `step ${i + 1} opens the next photo`, 10000);
-  }
+  await waitSetting(t, 'immage.library', value => {
+    const saved = JSON.parse(value ?? '{}');
+    return saved.grid === false && saved.image?.endsWith(beforeEditorRestart.target.title);
+  }, 'saved editor session');
+  await t.restart(undefined, { restoreLibrary: true });
+  await dismissTour(t);
   await settledPhoto(t);
-  const open = await t.driver.observe(openTitle);
-  t.measure({ name: 'editor', open, steps: STEPS });
-  await t.evidence('editor-after-steps');
+  assert.equal(await t.driver.observe(openTitle), beforeEditorRestart.target.title);
+  await enterGrid(t);
+  const afterEditorRestart = await until(async () => {
+    const next = await t.driver.observe(state);
+    return next?.first?.title === beforeEditorRestart.first.title
+      && Math.abs(next.first.offset - beforeEditorRestart.first.offset) <= 1 && next;
+  }, 'the same photo and row offset after returning from the reopened editor');
+  t.measure({ name: 'grid-after-editor-restart', before: beforeEditorRestart, after: afterEditorRestart });
+  await t.evidence('grid-after-editor-restart');
 
-  await t.driver.keys('g');
-  await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'back to the grid');
-  await pause(1500);
-  const back = await t.driver.observe(state);
-  t.measure({ name: 'grid-back', ...back });
-  await t.evidence('grid-back');
-  assert(back.scrollTop > back.clientHeight, `the grid left the top it was opened from (scrollTop ${back.scrollTop})`);
-  assert(back.active, 'the open photo\'s cell is drawn in the grid');
-  if (open) assert.equal(back.active.title, open, 'the grid\'s active cell is the photo open in the editor');
-  assert(back.active.top >= back.box.y - 1 && back.active.bottom <= back.box.y + back.box.height + 1,
-         `the open photo is in view (cell ${back.active.top.toFixed(0)}-${back.active.bottom.toFixed(0)}, grid ${back.box.y.toFixed(0)}-${(back.box.y + back.box.height).toFixed(0)})`);
-
-  await t.driver.keys('g');
-  await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid')), 'back to the editor');
+  await click(t, stackButton);
+  assert.notEqual(await stacking(t), initialStacking, 'a session override is active before restart');
+  await pause(800);
+  const beforeRestart = await t.driver.observe(state);
+  t.measure({ name: 'grid-location-before-restart', ...beforeRestart });
+  await waitSetting(t, 'immage.library.position', value => {
+    const saved = JSON.parse(value ?? 'null');
+    return saved?.top === beforeRestart.top && saved.photo.endsWith(beforeRestart.first.title);
+  }, 'saved grid location');
+  await t.restart(undefined, { restoreLibrary: true });
+  await dismissTour(t);
+  await until(() => present(t, `${grid}.justified`), 'Library opens in Justified');
+  const afterRestart = await until(async () => {
+    const next = await t.driver.observe(state);
+    // Restart resets the temporary stacking choice and can change row geometry.
+    return next?.visible.includes(beforeRestart.first.title) && next.top > 100 && next;
+  }, 'saved photo restored to the viewport after restart');
+  t.measure({ name: 'grid-location-after-restart', before: beforeRestart, after: afterRestart });
+  await t.evidence('grid-location-after-restart');
+  const restoredPreference = await stacking(t);
+  t.measure({ name: 'stacking-after-restart', initialStacking, restoredPreference });
+  assert.equal(restoredPreference, initialStacking, 'a fresh app session uses the saved preference');
 }

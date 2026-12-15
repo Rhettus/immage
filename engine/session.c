@@ -20,6 +20,7 @@
 // the open photo: opening and closing, holds, history, fields, renders, previews, saving and pasting
 
 #include "engine.h"
+#include "strip.h"
 
 // the edit changed: the main pipe follows now, the others before their next
 // frame. synch_top takes only the latest history item, so a second change
@@ -730,8 +731,11 @@ static gboolean _write_details(dt_iop_module_t *mod, const double num, char **er
 // of the Lensfun lens chosen in its place. the params keep the lens's name
 // and its geometry, as the module's own lens menu sets them, and the method
 // is Lensfun's: a raw that carries its own correction defaults to the
-// embedded one, which has no use for a lens of the database. 0 restores the
-// default params' three, unless the lens is already the matched one
+// embedded one, which has no use for a lens of the database. a lens the
+// photo's camera does not take (Lensfun lists it for other mounts) is used
+// with the Generic camera of the photo's crop factor, as the module's menu
+// does: the params' camera and crop are that camera's. 0 restores the default
+// params' lens, camera, crop, geometry and method, unless all are the defaults
 #define LENS_PICK "lens_pick"
 // read-only: 1 when Lensfun has a profile for the camera and the lens the
 // default params name, so the Simple panel prefers the Lensfun method
@@ -747,13 +751,20 @@ static gboolean _write_lens_pick(dt_iop_module_t *mod, const double num, char **
   const int *auto_geom = geom ? session_field_in(mod, mod->default_params, "target_geom", &f, err) : NULL;
   int *method = session_field_in(mod, mod->params, "method", &f, err);
   const int *auto_method = method ? session_field_in(mod, mod->default_params, "method", &f, err) : NULL;
-  if(!lens || !auto_lens || !geom || !auto_geom || !method || !auto_method) return FALSE;
+  char *camera = session_field_in(mod, mod->params, "camera", &f, err);
+  const char *auto_camera = camera ? session_field_in(mod, mod->default_params, "camera", &f, err) : NULL;
+  float *crop = session_field_in(mod, mod->params, "crop", &f, err);
+  const float *auto_crop = crop ? session_field_in(mod, mod->default_params, "crop", &f, err) : NULL;
+  if(!lens || !auto_lens || !geom || !auto_geom || !method || !auto_method
+     || !camera || !auto_camera || !crop || !auto_crop) return FALSE;
   if(num <= 0.0)
   {
     // Auto written over Auto leaves the method as the card or Advanced set it;
     // Simple writes the whole lens map on every edit
-    if(!g_strcmp0(lens, auto_lens)) return TRUE;
+    if(!g_strcmp0(lens, auto_lens) && !g_strcmp0(camera, auto_camera)) return TRUE;
     g_strlcpy(lens, auto_lens, 128);
+    g_strlcpy(camera, auto_camera, 128);
+    *crop = *auto_crop;
     *geom = *auto_geom;
     *method = *auto_method;
     return TRUE;
@@ -764,6 +775,24 @@ static gboolean _write_lens_pick(dt_iop_module_t *mod, const double num, char **
   {
     *err = g_strdup("no such lens in the Lensfun database");
     return FALSE;
+  }
+  const dt_image_t *img = &_s.dev.image_storage;
+  if(lenses_fits(img->exif_maker, img->exif_model, model))
+  {
+    g_strlcpy(camera, auto_camera, 128);
+    *crop = *auto_crop;
+  }
+  else
+  {
+    char generic[128];
+    float gcrop = 0.0f;
+    if(!lenses_generic(img->exif_maker, img->exif_model, img->exif_crop, generic, sizeof generic, &gcrop))
+    {
+      *err = g_strdup("no generic camera for this crop factor");
+      return FALSE;
+    }
+    g_strlcpy(camera, generic, 128);
+    *crop = gcrop;
   }
   g_strlcpy(lens, model, 128);
   *geom = type ? type : *auto_geom;
@@ -938,7 +967,12 @@ gboolean session_read_field(dt_iop_module_t *mod, const char *name,
     dt_introspection_field_t *lf = NULL;
     const char *lens = from_defaults ? NULL : session_field_in(mod, mod->params, "lens", &lf, err);
     const char *auto_lens = from_defaults ? NULL : session_field_in(mod, mod->default_params, "lens", &lf, err);
-    *num = lens && auto_lens && g_strcmp0(lens, auto_lens) ? lenses_hash(lens) : 0.0;
+    // a lens used with a generic camera reads as a pick even when it is the
+    // matched lens's own name
+    const char *camera = from_defaults ? NULL : session_field_in(mod, mod->params, "camera", &lf, err);
+    const char *auto_camera = from_defaults ? NULL : session_field_in(mod, mod->default_params, "camera", &lf, err);
+    *num = lens && auto_lens && (g_strcmp0(lens, auto_lens) || (camera && auto_camera && g_strcmp0(camera, auto_camera)))
+      ? lenses_hash(lens) : 0.0;
     return TRUE;
   }
   dt_introspection_field_t *f = NULL;
@@ -1193,6 +1227,57 @@ static gboolean _preset_has_mask(const dt_develop_blend_params_t *blend)
                    || dt_is_valid_maskid(blend->mask_id));
 }
 
+// The editing-presets panel needs the installed module preset names before a
+// photo is open. Keep this catalog as the same small menu-shaped reply used by
+// session_presets. Per-photo matching and applicability still come from the
+// regular module query when a preset is applied.
+static gboolean _catalog_presets(JsonBuilder *b, char **err)
+{
+  sqlite3_stmt *stmt = NULL;
+  const gboolean hide_default = dt_conf_get_bool("plugins/darkroom/hide_default_presets");
+  const int rc = sqlite3_prepare_v2(dt_database_get(darktable.db),
+                                    "SELECT operation, name, description, writeprotect, op_version "
+                                    "FROM data.presets ORDER BY LOWER(operation), writeprotect, LOWER(name), rowid",
+                                    -1, &stmt, NULL);
+  if(rc != SQLITE_OK)
+  {
+    *err = g_strdup(sqlite3_errmsg(dt_database_get(darktable.db)));
+    return FALSE;
+  }
+  json_builder_set_member_name(b, "presets");
+  json_builder_begin_array(b);
+  int step;
+  while((step = sqlite3_step(stmt)) == SQLITE_ROW)
+  {
+    const char *op = (const char *)sqlite3_column_text(stmt, 0);
+    const dt_iop_module_so_t *so = op ? dt_iop_get_module_so(op) : NULL;
+    if(!so || dt_iop_so_is_hidden(so) || so->version() != sqlite3_column_int(stmt, 4)) continue;
+    const gboolean builtin = sqlite3_column_int(stmt, 3) != 0;
+    if(hide_default && builtin) continue;
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "op");
+    json_builder_add_string_value(b, op);
+    json_builder_set_member_name(b, "name");
+    json_builder_add_string_value(b, (const char *)sqlite3_column_text(stmt, 1));
+    json_builder_set_member_name(b, "description");
+    json_builder_add_string_value(b, (const char *)sqlite3_column_text(stmt, 2));
+    json_builder_set_member_name(b, "builtin");
+    json_builder_add_boolean_value(b, builtin);
+    json_builder_set_member_name(b, "applicable");
+    json_builder_add_boolean_value(b, TRUE);
+    json_builder_set_member_name(b, "version");
+    json_builder_add_int_value(b, sqlite3_column_int(stmt, 4));
+    json_builder_set_member_name(b, "active");
+    json_builder_add_boolean_value(b, FALSE);
+    json_builder_end_object(b);
+  }
+  sqlite3_finalize(stmt);
+  json_builder_end_array(b);
+  if(step == SQLITE_DONE) return TRUE;
+  *err = g_strdup(sqlite3_errmsg(dt_database_get(darktable.db)));
+  return FALSE;
+}
+
 // An INSERT protects existing user and built-in presets via the unique
 // name/operation/version index. Immage's presets are applied manually.
 static gboolean _write_preset(const dt_iop_module_t *mod, const char *name,
@@ -1385,6 +1470,8 @@ gboolean session_presets(const char *op, const int priority, const char *action,
                          const int version, const dt_imgid_t imgid, const char *xml,
                          JsonBuilder *b, char **err)
 {
+  if((!op || !*op) && !action && !dt_is_valid_imgid(imgid)) return _catalog_presets(b, err);
+  if(!_s.open) { *err = g_strdup("no image open"); return FALSE; }
   if(dt_is_valid_imgid(imgid) && imgid != _s.imgid)
   {
     *err = g_strdup("the active photo changed");
@@ -2104,9 +2191,18 @@ gboolean session_instance(const char *action, const char *op, const int priority
   dt_iop_module_t *mod = session_module_at(op, priority, err);
   if(!mod) return FALSE;
   GList *gone = g_list_find(_s.deleted, mod);
-  if((gone != NULL) != restore)
+  // a restore finds the instance live when undo's Simple values reached it
+  // first: a `set` of a named instance revives it (masks_named_instance()),
+  // so the restore has nothing left to do
+  if(restore && !gone)
   {
-    *err = g_strdup_printf("instance %d of '%s' is %s", priority, op, gone ? "deleted" : "not deleted");
+    engine_add_int(b, "priority", mod->multi_priority);
+    session_instances(b);
+    return TRUE;
+  }
+  if(gone && !restore)
+  {
+    *err = g_strdup_printf("instance %d of '%s' is deleted", priority, op);
     return FALSE;
   }
   const char *owner = masks_instance_owner(mod);
@@ -2803,7 +2899,7 @@ gboolean session_module_schema(const char *op, JsonBuilder *b, char **err)
 
 typedef struct { JsonBuilder *b; GHashTable *seen; } _lens_menu_t;
 
-static void _lens_menu_add(const char *maker, const char *model, void *user)
+static void _lens_menu_add(const char *maker, const char *model, gboolean fits, void *user)
 {
   _lens_menu_t *m = user;
   if(!model || !*model || g_hash_table_contains(m->seen, model)) return;
@@ -2813,6 +2909,8 @@ static void _lens_menu_add(const char *maker, const char *model, void *user)
   engine_add_string(m->b, "maker", maker);
   json_builder_set_member_name(m->b, "hash");
   json_builder_add_int_value(m->b, lenses_hash(model));
+  // listed for another mount: used with a generic camera of the same crop factor
+  engine_add_bool(m->b, "other", !fits);
   json_builder_end_object(m->b);
 }
 
@@ -2830,6 +2928,11 @@ gboolean session_lens_menu(JsonBuilder *b, char **err)
   g_strlcpy(matched, auto_lens, sizeof matched);
   lenses_match(img->exif_maker, img->exif_model, auto_lens, matched, sizeof matched);
   engine_add_string(b, "auto", matched);
+  // false when the lens module finds no profile for this camera and lens,
+  // so it corrects nothing: Lensfun may know the lens only for other mounts
+  const gboolean profile = lenses_corrects(img->exif_maker, img->exif_model, auto_lens);
+  json_builder_set_member_name(b, "profile");
+  json_builder_add_boolean_value(b, profile);
   double pick = 0.0;
   if(!session_read_field(mod, LENS_PICK, FALSE, &pick, err)) return FALSE;
   json_builder_set_member_name(b, "pick");
@@ -2837,12 +2940,19 @@ gboolean session_lens_menu(JsonBuilder *b, char **err)
   json_builder_set_member_name(b, "lenses");
   json_builder_begin_array(b);
   _lens_menu_t m = { b, g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL) };
-  lenses_list(img->exif_maker, img->exif_model, _lens_menu_add, &m);
+  lenses_list(img->exif_maker, img->exif_model, img->exif_crop, _lens_menu_add, &m);
   // a lens kept from another camera's edit, or the matched one, is listed
-  if(*lens && g_strcmp0(lens, auto_lens)) _lens_menu_add("", lens, &m);
-  if(*matched) _lens_menu_add("", matched, &m);
+  if(*lens && g_strcmp0(lens, auto_lens))
+    _lens_menu_add("", lens, lenses_fits(img->exif_maker, img->exif_model, lens), &m);
+  // a name that matched no lens for this camera is no lens to pick
+  if(*matched && profile) _lens_menu_add("", matched, TRUE, &m);
   g_hash_table_destroy(m.seen);
   json_builder_end_array(b);
+  // the Generic camera that Other mounts lenses correct through, if any
+  char generic[128] = "";
+  float gcrop = 0.0f;
+  lenses_generic(img->exif_maker, img->exif_model, img->exif_crop, generic, sizeof generic, &gcrop);
+  engine_add_string(b, "generic", generic);
   return TRUE;
 }
 
@@ -3224,7 +3334,14 @@ gboolean session_save(char **err)
     *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
     return FALSE;
   }
-  dt_mipmap_cache_remove(_s.imgid);
+  // A thumbnail already rendering may have read the old history. The
+  // non-blocking lookup in dt_mipmap_cache_remove() skips that cache entry
+  // while it is in use, leaving its old pixels available after the save.
+  // The engine disables darktable's disk cache, so eviction can wait for
+  // that entry to be released and then discard it. Start at the largest
+  // level because a smaller thumbnail can be generated from a larger one.
+  for(int mip = DT_MIPMAP_LDR_MAX; mip >= DT_MIPMAP_0; mip--)
+    dt_mipmap_cache_evict_at_size(_s.imgid, mip);
   _s.unsaved = FALSE;
   // no sweep of the sidecar's pixel-mask entries here: the page's undo stack
   // survives saves and may restore a mask that names an older entry. the page
@@ -3238,11 +3355,12 @@ typedef struct paste_image_t
 {
   dt_imgid_t imgid, before, after;
   dt_history_hash_values_t before_hash, after_hash;
+  JsonObject *before_metadata, *after_metadata;
 } paste_image_t;
 typedef struct paste_batch_t
 {
   GArray *images;
-  gboolean committed;
+  gboolean committed, track_metadata, metadata_only;
 } paste_batch_t;
 GHashTable *session_paste_batches = NULL;
 static guint _paste_serial = 0;
@@ -3257,6 +3375,8 @@ static void _paste_free(gpointer data)
     library_snapshot_remove(i->after);
     dt_history_hash_free(&i->before_hash);
     dt_history_hash_free(&i->after_hash);
+    g_clear_pointer(&i->before_metadata, json_object_unref);
+    g_clear_pointer(&i->after_metadata, json_object_unref);
   }
   g_array_free(batch->images, TRUE);
   g_free(batch);
@@ -3279,13 +3399,51 @@ static gboolean _paste_same_hash(const dt_history_hash_values_t *a,
     && (!a->current_len || !memcmp(a->current, b->current, a->current_len));
 }
 
+// Each key participates only when this batch changed it. Edits to other
+// metadata after the batch should survive Undo and Redo.
+static JsonObject *_paste_metadata_patch(JsonObject *before, JsonObject *after, JsonObject *target)
+{
+  JsonObject *patch = json_object_new();
+  GList *keys = json_object_get_members(before);
+  for(const GList *key = keys; key; key = key->next)
+    if(!json_node_equal(json_object_get_member(before, key->data), json_object_get_member(after, key->data)))
+      json_object_set_member(patch, key->data, json_node_copy(json_object_get_member(target, key->data)));
+  g_list_free(keys);
+  if(json_object_has_member(patch, "rating") || json_object_has_member(patch, "rejected"))
+  {
+    json_object_set_member(patch, "rating", json_node_copy(json_object_get_member(target, "rating")));
+    json_object_set_member(patch, "rejected", json_node_copy(json_object_get_member(target, "rejected")));
+  }
+  return patch;
+}
+
+static gboolean _paste_metadata_matches(const paste_image_t *image)
+{
+  JsonObject *current = library_preset_metadata(image->imgid);
+  JsonObject *changed = _paste_metadata_patch(image->before_metadata, image->after_metadata, image->before_metadata);
+  GList *keys = json_object_get_members(changed);
+  gboolean before = TRUE, after = TRUE;
+  for(const GList *key = keys; key; key = key->next)
+  {
+    JsonNode *value = json_object_get_member(current, key->data);
+    before &= json_node_equal(value, json_object_get_member(image->before_metadata, key->data));
+    after &= json_node_equal(value, json_object_get_member(image->after_metadata, key->data));
+  }
+  g_list_free(keys);
+  json_object_unref(changed);
+  json_object_unref(current);
+  return before || after;
+}
+
 gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *action = json_object_get_string_member_with_default(req, "action", "");
   const guint token = json_object_get_int_member_with_default(req, "token", 0);
   if(!session_paste_batches) session_paste_batches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, _paste_free);
   paste_batch_t *batch = g_hash_table_lookup(session_paste_batches, GUINT_TO_POINTER(token));
-  if(!g_strcmp0(action, "begin"))
+  const gboolean metadata_only = !g_strcmp0(action, "begin-metadata-only") || !g_strcmp0(action, "begin-lens-only");
+  const gboolean track_metadata = metadata_only || !g_strcmp0(action, "begin-metadata") || !g_strcmp0(action, "begin-lens");
+  if(track_metadata || !g_strcmp0(action, "begin"))
   {
     JsonArray *ids = json_object_get_array_member(req, "imgids");
     if(!ids || !json_array_get_length(ids)) { *err = g_strdup("no paste targets"); return FALSE; }
@@ -3303,14 +3461,20 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     }
     if(_s.open && _s.unsaved && !_s.before && !_s.baseline && !session_save(err)) return FALSE;
     batch = g_new0(paste_batch_t, 1);
+    batch->track_metadata = track_metadata;
+    batch->metadata_only = metadata_only;
     batch->images = g_array_new(FALSE, TRUE, sizeof(paste_image_t));
     for(guint k = 0; k < json_array_get_length(ids); k++)
     {
       paste_image_t i = { .imgid = json_array_get_int_element(ids, k) };
-      dt_history_hash_read(i.imgid, &i.before_hash);
-      i.before = _paste_snapshot(i.imgid);
+      if(track_metadata) i.before_metadata = library_preset_metadata(i.imgid);
+      if(!metadata_only)
+      {
+        dt_history_hash_read(i.imgid, &i.before_hash);
+        i.before = _paste_snapshot(i.imgid);
+      }
       g_array_append_val(batch->images, i);
-      if(!dt_is_valid_imgid(i.before))
+      if(!metadata_only && !dt_is_valid_imgid(i.before))
       { _paste_free(batch); *err = g_strdup("could not snapshot paste targets"); return FALSE; }
     }
     const guint made = ++_paste_serial;
@@ -3329,9 +3493,17 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     for(guint k = 0; k < batch->images->len; k++)
     {
       paste_image_t *i = &g_array_index(batch->images, paste_image_t, k);
-      i->after = _paste_snapshot(i->imgid);
-      dt_history_hash_read(i->imgid, &i->after_hash);
-      if(!dt_is_valid_imgid(i->after)) { *err = g_strdup("could not snapshot pasted settings"); return FALSE; }
+      if(batch->track_metadata)
+      {
+        g_clear_pointer(&i->after_metadata, json_object_unref);
+        i->after_metadata = library_preset_metadata(i->imgid);
+      }
+      if(!batch->metadata_only)
+      {
+        i->after = _paste_snapshot(i->imgid);
+        dt_history_hash_read(i->imgid, &i->after_hash);
+        if(!dt_is_valid_imgid(i->after)) { *err = g_strdup("could not snapshot pasted settings"); return FALSE; }
+      }
     }
     batch->committed = TRUE;
     return TRUE;
@@ -3340,7 +3512,7 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   // each target is opened once: its undo point is taken again after them.
   if(!g_strcmp0(action, "rebase"))
   {
-    if(batch->committed) { *err = g_strdup("paste already committed"); return FALSE; }
+    if(batch->committed || batch->metadata_only) { *err = g_strdup("cannot rebase this paste"); return FALSE; }
     JsonArray *ids = json_object_get_array_member(req, "imgids");
     for(guint n = 0; ids && n < json_array_get_length(ids); n++)
     {
@@ -3370,10 +3542,15 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   for(guint k = 0; !aborting && k < batch->images->len; k++)
   {
     paste_image_t *i = &g_array_index(batch->images, paste_image_t, k);
-    dt_history_hash_values_t now = { 0 };
-    dt_history_hash_read(i->imgid, &now);
-    const gboolean same = _paste_same_hash(&now, &i->before_hash) || _paste_same_hash(&now, &i->after_hash);
-    dt_history_hash_free(&now);
+    gboolean same = TRUE;
+    if(!batch->metadata_only)
+    {
+      dt_history_hash_values_t now = { 0 };
+      dt_history_hash_read(i->imgid, &now);
+      same = _paste_same_hash(&now, &i->before_hash) || _paste_same_hash(&now, &i->after_hash);
+      dt_history_hash_free(&now);
+    }
+    if(batch->track_metadata) same &= _paste_metadata_matches(i);
     if(!same) { *err = g_strdup_printf("photo %d changed since the paste; undo stopped", i->imgid); return FALSE; }
   }
   if(_s.open)
@@ -3387,9 +3564,10 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     const dt_imgid_t snap = back ? i->before : i->after;
     const dt_history_hash_values_t *hash = back ? &i->before_hash : &i->after_hash;
     _hold_open(i->imgid);
-    const gboolean copied = dt_history_copy_and_paste_on_image(snap, i->imgid, FALSE, NULL, TRUE, TRUE, FALSE)
-      && dt_dtdata_merge(snap, i->imgid);
-    if(copied)
+    const gboolean copied = batch->metadata_only
+      || (dt_history_copy_and_paste_on_image(snap, i->imgid, FALSE, NULL, TRUE, TRUE, FALSE)
+          && dt_dtdata_merge(snap, i->imgid));
+    if(copied && !batch->metadata_only)
     {
       // dt_history_hash_write consumes its buffers despite its const argument.
       dt_history_hash_values_t owned = *hash;
@@ -3402,7 +3580,7 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       dt_history_hash_write(i->imgid, &owned);
     }
     const gboolean edited = dt_image_altered(i->imgid);
-    if(copied)
+    if(copied && !batch->metadata_only)
     {
       if(edited)
       {
@@ -3412,14 +3590,36 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       }
       else dt_tag_detach_by_string("darktable|changed", i->imgid, FALSE, FALSE);
     }
-    const gboolean failed = !copied || library_write_sidecar(i->imgid);
-    dt_mipmap_cache_remove(i->imgid);
+    JsonObject *patch = NULL;
+    if(copied && batch->track_metadata)
+    {
+      if(!i->after_metadata) i->after_metadata = library_preset_metadata(i->imgid);
+      patch = _paste_metadata_patch(i->before_metadata, i->after_metadata,
+                                   back ? i->before_metadata : i->after_metadata);
+    }
+    const gboolean metadata_changed = patch && json_object_get_size(patch) > 0;
+    g_autofree char *metadata_error = NULL;
+    const gboolean failed = !copied || (metadata_changed
+      ? !library_preset_metadata_restore(i->imgid, patch, &metadata_error)
+      : (!batch->metadata_only && library_write_sidecar(i->imgid)));
+    if(!batch->metadata_only) dt_mipmap_cache_remove(i->imgid);
     json_builder_begin_object(b);
     json_builder_set_member_name(b, "imgid"); json_builder_add_int_value(b, i->imgid);
     json_builder_set_member_name(b, "edited"); json_builder_add_boolean_value(b, edited);
     json_builder_set_member_name(b, "error");
-    if(failed) json_builder_add_string_value(b, copied ? "could not write the XMP sidecar" : "could not restore history");
+    if(failed) json_builder_add_string_value(b, metadata_error
+      ? metadata_error : copied ? "could not write the XMP sidecar" : "could not restore history");
     else json_builder_add_null_value(b);
+    if(metadata_changed)
+    {
+      json_builder_set_member_name(b, "metadata_changed");
+      json_builder_add_boolean_value(b, TRUE);
+      json_builder_set_member_name(b, "metadata");
+      JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+      json_node_set_object(node, patch);
+      json_builder_add_value(b, node);
+    }
+    g_clear_pointer(&patch, json_object_unref);
     json_builder_end_object(b);
   }
   json_builder_end_array(b);

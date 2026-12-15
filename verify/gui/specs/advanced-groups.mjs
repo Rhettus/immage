@@ -6,7 +6,7 @@ import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
-import { addCard } from './advanced-exposure.mjs';
+import { addCard, foldOpen, openFold } from './advanced-exposure.mjs';
 import { waitSetting } from '../support/settings.mjs';
 
 const KEY = 'immage.editMode';
@@ -35,6 +35,8 @@ async function addAndCheck(t, group, op, title, expect, changes) {
   await panel(t, group);
   const before = await settledPhoto(t);
   const added = await addCard(t, group, op, sel);
+  // a module the photo already has keeps its card folded until it is edited
+  await openFold(t, sel, added);
   const c = await until(async () => { const x = await card(t, sel); return x?.open && x.controls.length && x; }, `${title} card open with its controls`);
   assert.match(c.title, new RegExp(`^${title}\\b`), `the card is titled ${title}`);
   for (const id of expect.controls) assert(c.controls.some(x => x.id === id), `${title} shows ${id}: ${JSON.stringify(c.controls)}`);
@@ -121,7 +123,7 @@ export async function advancedGroups(t) {
     // instance, Gray page first, and the photo loses its color; undo returns it
     const bwSel = '[data-panel-id="bw"] [data-module^="channelmixerrgb#"]';
     await panel(t, 'bw');
-    const title = await t.driver.observe(() => document.querySelector('[data-panel-id="bw"] .panel-title span')?.textContent.trim());
+    const title = await t.driver.observe(() => document.querySelector('[data-panel-id="bw"] .panel-title .panel-title-label')?.textContent.trim());
     assert.equal(title, 'B&W', 'the B&W group shows, titled B&W');
     const color = await settledPhoto(t);
     const cal = await addAndCheck(t, 'bw', 'channelmixerrgb', 'Color calibration',
@@ -200,7 +202,7 @@ export async function advancedGroups(t) {
     // toolbar does; a quarter turn swaps the frame's sides, undo turns back
     const fsel = '[data-panel-id="transform"] [data-module^="flip#"]';
     const fc = await until(() => card(t, fsel), 'orientation card');
-    if (!fc.open) await click(t, `${fsel} .module-card-head`);
+    if (!await foldOpen(t, fsel)) await click(t, `${fsel} .module-card-head`);
     await until(() => t.driver.observe(s => !!document.querySelector(s), `${fsel} .module-card-turns button`), 'turn buttons shown');
     const wide = p => p.width > p.height;
     const unturned = await settledPhoto(t);
@@ -228,7 +230,7 @@ export async function advancedGroups(t) {
     // hue waits for the hue precedence
     const isel = await panel(t, 'technical') + ' [data-module^="colorin#"]';
     const ic = await until(() => card(t, isel), 'input color profile card');
-    if (!ic.open) await click(t, `${isel} .module-card-head`);
+    if (!await foldOpen(t, isel)) await click(t, `${isel} .module-card-head`);
     const menus = await until(() => t.driver.observe(s => {
       const pick = id => {
         const e = document.querySelector(`${s} [data-control-id="adv:${id}"]`);

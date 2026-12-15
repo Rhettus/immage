@@ -19,7 +19,7 @@ const apply = (m: Mat, p: Vec): Vec =>
 const DEFAULT_F_LENGTH = 28;
 
 export function homography(angleDeg: number, shiftV: number, shiftH: number,
-                           width: number, height: number, aspect = 1): Mat {
+                           width: number, height: number, aspect = 1, shear = 0): Mat {
   const u = width, v = height;
   const phi = (angleDeg * Math.PI) / 180;
   const cosi = Math.cos(phi), sini = Math.sin(phi);
@@ -43,7 +43,7 @@ export function homography(angleDeg: number, shiftV: number, shiftH: number,
     [[cosi, -sini, -0.5 * v * cosi + 0.5 * u * sini + 0.5 * v],
      [sini, cosi, -0.5 * v * sini - 0.5 * u * cosi + 0.5 * u],
      [0, 0, 1]],
-    [[1, 0, 0], [0, 1, 0], [0, 0, 1]], // shear 0
+    [[1, shear, 0], [shear, 1, 0], [0, 0, 1]],
     [[expV, 0, 0],
      [(0.5 * ((expV - 1) * u)) / v, (2 * expV) / (expV + 1), (-0.5 * ((expV - 1) * u)) / (expV + 1)],
      [(expV - 1) / v, 0, 1]],
@@ -75,9 +75,9 @@ export type Crop = { cl: number; cr: number; ct: number; cb: number };
 // the largest rectangle of the image's own aspect inside the transformed
 // image, as fractions of the output's bounding box (ashift's cl/cr/ct/cb)
 export function autoCrop(angleDeg: number, shiftV: number, shiftH: number,
-                         width: number, height: number, aspectAdjust = 1): Crop {
-  if (angleDeg === 0 && shiftV === 0 && shiftH === 0 && aspectAdjust === 1) return { cl: 0, cr: 1, ct: 0, cb: 1 };
-  const m = homography(angleDeg, shiftV, shiftH, width, height, aspectAdjust);
+                         width: number, height: number, aspectAdjust = 1, shear = 0): Crop {
+  if (angleDeg === 0 && shiftV === 0 && shiftH === 0 && aspectAdjust === 1 && shear === 0) return { cl: 0, cr: 1, ct: 0, cb: 1 };
+  const m = homography(angleDeg, shiftV, shiftH, width, height, aspectAdjust, shear);
   const quad = ([[0, 0], [0, height], [width, height], [width, 0]] as const).map(([x, y]) => {
     const p = apply(m, [x, y, 1]);
     return [p[0] / p[2], p[1] / p[2]] as [number, number];

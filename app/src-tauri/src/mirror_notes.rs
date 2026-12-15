@@ -81,6 +81,7 @@ pub(crate) fn meta_fields(fields: &Map<String, Value>) -> FieldOverride {
     FieldOverride {
         location,
         text: morf_photo::VersionText::from_request(fields),
+        taken_at: fields.get("capture_time").and_then(Value::as_str).map(taken_at),
         rating: rating.filter(|_| rejected != Some(true)),
         rejected: rejected.or_else(|| rating.map(|_| false)),
         labels: fields.get("labels").and_then(Value::as_i64).map(|l| (l & 31) as u32),

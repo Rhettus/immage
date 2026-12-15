@@ -11,8 +11,36 @@ mod search_cache;
 mod search_analysis;
 mod library_ids;
 mod analysis_queue;
+mod analysis_image;
+mod catalog_meta;
+mod catalog_meta_iso;
+mod catalog_meta_tiff;
+mod catalog_meta_xmp;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_cluster;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_cmds;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_culling;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_detect;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_eyes;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_models;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_service;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod people;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_store;
+#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod tags_health;
 mod search_reconcile;
 mod clip_models;
+mod packs;
+mod analysis_settings;
+mod pack_cmds;
 mod clip_providers;
 mod clip_text;
 mod clip_image;
@@ -57,7 +85,8 @@ mod typed_library;
 mod typed_session;
 mod session_cmds;
 mod library_cmds;
-mod capture_orf;
+mod camera;
+mod capture_file;
 mod om_capture;
 mod export_cmds;
 mod move_cmds;
@@ -69,9 +98,14 @@ mod print_cmds;
 mod edit_cmds;
 mod ai_cmds;
 mod cull_measure;
+mod cull_faces;
+mod cull_eyes;
+mod cull_subject;
 mod cull_features;
 mod cull_group;
 mod cull_plan;
+mod cull_learn;
+mod cull_learn_log;
 mod cull_review;
 mod cull_store;
 mod cull_apply;
@@ -357,6 +391,7 @@ fn main() {
             let bin = std::env::var_os("DT_ENGINE_BIN").map(PathBuf::from).unwrap_or(default_bin);
             // one-time move of the old loose files; the engine flags below
             // then read settings.json
+            om_capture::trace::init(&runtime);
             let settings = settings::Settings::load(&runtime);
             if let Err(e) = settings.migrate() {
                 eprintln!("settings: cannot move the old preference files: {e}");
@@ -381,6 +416,34 @@ fn main() {
             let events = app.handle().clone();
             engine_link.set_events(move |event| { let _ = events.emit("engine-state", event); });
             let clip_models = Arc::new(clip_models::Models::new(runtime.join("clip-models")));
+            // model packs (Preferences > General > AI models): Faces, with its optional eye model
+            let faces_models = Arc::new(faces_models::Models::new(runtime.join("faces-models"), runtime.join("faces-eyes")));
+            faces_models.enabled_flag().store(
+                analysis_settings::load_faces(&app.state::<settings::Settings>()) && faces_models.installed(),
+                std::sync::atomic::Ordering::Release);
+            let packs = Arc::new(packs::PackManager::new(vec![faces_models.store()]));
+            {
+                let events = app.handle().clone();
+                packs.set_events(Arc::new(move |event| match event {
+                    packs::PackEvent::State(info) => { let _ = events.emit("pack-state", *info); }
+                    packs::PackEvent::Progress(progress) => { let _ = events.emit("pack-progress", progress); }
+                }));
+            }
+            let faces_emit: faces_service::Emit = {
+                let events = app.handle().clone();
+                Arc::new(move |event| match event {
+                    faces_service::FacesEvent::Progress(p) => { let _ = events.emit("faces-progress", p); }
+                    faces_service::FacesEvent::Changed => { let _ = events.emit("faces-changed", ()); }
+                })
+            };
+            // faces.sqlite and the scan service open on first use, not here (people.rs)
+            let people = people::Lazy::new(runtime.join("faces.sqlite"), {
+                let (cache, models, queue, engine, output, runtime) =
+                    (search_cache.clone(), faces_models.clone(), analysis_queue.clone(), engine.tagged(), frame_output.clone(), runtime.clone());
+                move |store| faces_service::start(cache.clone(), models.clone(), store, queue.clone(), engine.clone(), output.clone(), runtime.clone(), faces_emit.clone())
+            });
+            app.manage(pack_cmds::AiState { packs, faces: faces_models, people,
+                faces_crops: runtime.join("faces-crops"), faces_runtime: runtime.clone(), faces_output: frame_output.clone() });
             let clip_providers = Arc::new(clip_providers::ProbeCache::new());
             // yields to the user's photo work (Tagged::quiet_for); the thread opens the file
             let caches = Caches::new(&app.path().app_cache_dir()?);
@@ -486,24 +549,39 @@ fn main() {
         use std::sync::atomic::Ordering;
         let close_after_preview = || {
             om_capture::begin_shutdown();
-            om_capture::preview::request_stop();
-            if PREVIEW_EXIT.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+            camera::stop_gphoto_preview();
+            if PREVIEW_EXIT
+                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
                 let app = _app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-                    while om_capture::active() && std::time::Instant::now() < deadline {
+                    // A shutter request already fired owns the camera until
+                    // its download is complete. Do not apply the preview's
+                    // shutdown deadline to that capture.
+                    while camera::still_capture_active() {
                         std::thread::sleep(std::time::Duration::from_millis(50));
                     }
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                    while (om_capture::active() || camera::live_view_active())
+                        && std::time::Instant::now() < deadline
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    om_capture::release_parked();
                     PREVIEW_EXIT.store(2, Ordering::Release);
                     app.exit(0);
                 });
             }
         };
         if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
-            if om_capture::preview::active() && PREVIEW_EXIT.load(Ordering::Acquire) != 2 {
+            let exit_state = PREVIEW_EXIT.load(Ordering::Acquire);
+            if (camera::live_view_active() || om_capture::has_parked_usb() || exit_state == 1)
+                && exit_state != 2
+            {
                 api.prevent_exit();
                 close_after_preview();
-            } else if om_capture::active() && PREVIEW_EXIT.load(Ordering::Acquire) != 2 {
+            } else if om_capture::active() && exit_state != 2 {
                 api.prevent_exit();
             }
         }
@@ -511,21 +589,27 @@ fn main() {
             label,
             event: tauri::WindowEvent::CloseRequested { api, .. },
             ..
-        } = &_event {
-            if label == "main" && om_capture::active() {
+        } = &_event
+        {
+            let preview_active = label == "main" && camera::live_view_active();
+            if label == "main" && (om_capture::active() || preview_active) {
                 api.prevent_close();
-                if om_capture::preview::active() {
+                if preview_active {
                     close_after_preview();
                 }
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {
+            om_capture::begin_shutdown();
+            camera::stop_gphoto_preview();
+            om_capture::release_parked();
             _app.state::<AppState>().search_analysis.stop();
             _app.state::<AppState>().mirror.stop();
             _app.state::<AppState>().local_search_requests.cancel_all();
             _app.state::<AppState>().analysis_queue.pause(true);
             _app.state::<AppState>().analysis_queue.cancel();
             _app.state::<AppState>().clip_models.cancel();
+            _app.state::<pack_cmds::AiState>().packs.cancel_all();
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &_event {
@@ -539,6 +623,8 @@ fn main() {
 
 #[cfg(test)]
 mod cull_e2e_tests;
+#[cfg(test)]
+mod catalog_meta_fixtures;
 #[cfg(test)]
 mod tests {
     use super::*;

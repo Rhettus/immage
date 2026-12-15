@@ -20,6 +20,8 @@
 #pragma once
 
 #include <glib.h>
+#include <stddef.h>
+#include <stdint.h>
 
 struct dt_image_t;
 
@@ -50,5 +52,18 @@ int dng_write_rendered_half(const char *filename, const float *rgba, int width, 
 int dng_write_rendered_rgb_half(const char *filename, const float *rgb, int width, int height,
                                 const void *exif, int exif_len, const void *preview, size_t preview_len,
                                 gboolean compress, void (*progress)(int, int, void *), void *data);
+
+// A CFA mosaic (Bayer or X-Trans) in 16-bit floats, deflate-compressed with
+// the floating-point predictor when `compress` is TRUE (else uncompressed).
+// `cfa` is width * height samples, row-major, normalized so 1.0 is white
+// (`whitelevel` is typically 1.0f); finite values beyond binary16 range are
+// clamped to [-65504, 65504]. `filter` is dcraw's 2x2 filter word, or 9u for
+// X-Trans with `xtrans` giving the 6x6 pattern. Does not write Make/Model or
+// merge source EXIF; callers handle those afterwards. 0 when written, else the
+// file is removed.
+int dng_write_cfa_half(const char *filename, const float *cfa, int width, int height,
+                       uint32_t filter, const uint8_t xtrans[6][6], float whitelevel,
+                       const float wb_coeffs[3], const float adobe_XYZ_to_CAM[4][3],
+                       gboolean compress);
 
 G_END_DECLS

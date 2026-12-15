@@ -828,9 +828,9 @@ pub(crate) mod tests {
                             (0..rng.below(4)).map(|_| *rng.pick(KEYWORDS)).collect();
                         let (lat, lon) = [(None, None), (Some(0.0), Some(0.0)),
                             (Some(-90.0), Some(180.0)), (Some(91.0), Some(8.0)),
-                            (Some(8.0), Some(181.0)), (None, Some(2.0))][(n + v as usize) % 6];
-                        let title = ["", "Échelle", "Κόσμος"][(n + v as usize) % 3];
-                        let description = ["", "sun and sea", "100%"][(n + 2 * v as usize) % 3];
+                            (Some(8.0), Some(181.0)), (None, Some(2.0))][(n + v) % 6];
+                        let title = ["", "Échelle", "Κόσμος"][(n + v) % 3];
+                        let description = ["", "sun and sea", "100%"][(n + 2 * v) % 3];
                         json!({
                             "version": v, "copy": v > 0, "rating": rating,
                             "rejected": rng.chance(20), "labels": rng.below(32),

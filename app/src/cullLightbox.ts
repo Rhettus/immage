@@ -4,7 +4,7 @@
 // The lightbox's Compare view while an Auto Cull is under review: which photo goes left and right, the suggested
 // rejects the arrow keys walk, and the nearest kept frame for a blur reject. Pure: GridCulling.tsx draws it.
 import type { CullDecision } from "./commands";
-import { decisionKey, exifSeconds } from "./cullModel";
+import { decisionKey, exifSeconds, inBlurStop } from "./cullModel";
 
 export type Pic = { imgid: number; path: string; version?: number; exif?: { datetime?: string; file_datetime?: string } };
 // `bw`: the width of the bitmap actually drawn, when it is smaller than `w` (a preview of a larger photo)
@@ -73,14 +73,16 @@ export function compareView<T extends Pic>(current: T, list: readonly T[], order
     const best = members.find((i) => decisionOf(decisions, i)?.best && decisionOf(decisions, i)?.status === "keep") ?? members.find((i) => decisionOf(decisions, i)?.status === "keep");
     const rejects = members.filter((i) => decisionOf(decisions, i)?.status === "reject");
     if (!best) return null;
-    // the best itself is open: its first suggested reject goes opposite
-    const right = current.imgid === best.imgid ? rejects[0] ?? null : current;
+    // the best itself is open: its first suggested reject goes opposite, else (nothing left to reject, after a Keep or
+    // a Make best) another frame of the set, so the pair stays side by side
+    const right = current.imgid === best.imgid ? rejects[0] ?? members.find((i) => i.imgid !== best.imgid) ?? null : current;
     const at = right ? rejects.findIndex((i) => i.imgid === right.imgid) + 1 : 0;
     const tag: RightTag | null = !right ? null : at > 0 ? "reject" : "keep";
     return { kind: "set", left: best, right, tag, at, total: rejects.length, strip: members, rejects };
   }
-  if (d.status !== "reject") return null;
-  const strip = list.filter((i) => { const x = decisionOf(decisions, i); return x?.group === null && x.status === "reject"; });
+  // a photo of the Blurry photos stop stays in Compare after Keep: it is still one of them
+  if (d.status !== "reject" && !inBlurStop(d)) return null;
+  const strip = list.filter((i) => { const x = decisionOf(decisions, i); return x?.group === null && (x.status === "reject" || inBlurStop(x)); });
   const right = nearestKept(current, order, (i) => { const x = decisionOf(decisions, i); return x?.status === "keep"; });
   const at = strip.findIndex((i) => i.imgid === current.imgid) + 1;
   return { kind: "blur", left: current, right, tag: right ? "nearest" : null, at, total: strip.length, strip, rejects: strip };

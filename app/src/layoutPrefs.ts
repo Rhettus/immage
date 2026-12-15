@@ -8,7 +8,7 @@ import { settings } from "./settings";
 // last, with its version, whether the grid was showing, and the folders
 // read last, newest first; remembered between launches
 export type Library = { folders: string[]; current: string | null; image: string | null; expanded: string[];
-                 hidden: string[]; sampled?: boolean; version?: number; grid?: boolean; recent?: string[];
+                 hidden: string[]; sampled?: boolean; version?: number; grid?: boolean; searching?: boolean; recent?: string[];
                  volumes?: Record<string, Volume>; foldedVolumes?: string[]; hostNames?: Record<string, string> };
 export function loadLibrary(): Library {
   try {
@@ -22,6 +22,21 @@ export function loadLibrary(): Library {
 export function saveLibrary(change: Partial<Library>) {
   try { settings.set("immage.library", JSON.stringify({ ...loadLibrary(), ...change })); }
   catch { /* not kept */ }
+}
+
+const GRID_POSITION = "immage.library.position";
+export type GridPosition = { key: string; top: number; photo: string; offset: number };
+
+export function loadGridPosition(): GridPosition | null {
+  try {
+    const value = JSON.parse(settings.get(GRID_POSITION) ?? "null");
+    return value && typeof value.key === "string" && typeof value.photo === "string" &&
+      Number.isFinite(value.top) && value.top >= 0 && Number.isFinite(value.offset) ? value : null;
+  } catch { return null; }
+}
+
+export function saveGridPosition(position: GridPosition) {
+  settings.set(GRID_POSITION, JSON.stringify(position));
 }
 
 // which panels show, and how big; remembered between launches. storage can

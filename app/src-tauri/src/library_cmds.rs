@@ -1063,7 +1063,7 @@ pub(crate) async fn register_capture(
             return Err("register_capture: capture volume is not answering".into());
         }
         if check_orf.unwrap_or(false) {
-            let ready = match crate::capture_orf::ready(file) {
+            let ready = match crate::capture_file::ready(file) {
                 Ok(ready) => ready,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
                 Err(e) => return Err(e.to_string()),
@@ -1664,7 +1664,11 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
             known.read(&cache::known_name(Path::new(photo), version.unwrap_or(0), size)).is_some_and(|k| k != n.as_bytes())
         });
         drop(known);
-        let name = name.map(|(photo, name)| (photo, preview_cache_name(name, prefer_source, camera_preview, edited_preview)));
+        let name = name.map(|(photo, name)| {
+            let analysis = ((camera_preview || prefer_source) && size == cache::ANALYSIS_PREVIEW_EDGE)
+                .then(|| cache::analysis_camera_name(&name));
+            (photo, preview_cache_name(name, prefer_source, camera_preview, edited_preview), analysis)
+        });
         let mut req = json!({ "cmd": "thumb", "imgid": imgid, "size": size, "proof": proof, "foreground": foreground.unwrap_or(false), "prefer_source": prefer_source, "camera_preview": camera_preview, "out": out });
         if let Some(file) = file { req["path"] = json!(file); }
         if recheck { req["recheck"] = json!(true); }
@@ -1681,6 +1685,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     // the photo's file changed but its old pixels were in use (open,
     // exporting), or were served unchecked: shown, not kept
     let stale = reply.get("stale").and_then(|v| v.as_bool()).unwrap_or(false);
+    let embedded = reply.get("source").and_then(|v| v.as_str()) == Some("embedded");
     // Native-resolution previews may come from the independent export pipe.
     // Normalize both sources to the same RGBA frame protocol.
     let reply = if reply.get("encoding").and_then(|v| v.as_str()) == Some("jpeg") {
@@ -1700,12 +1705,17 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     out.extend_from_slice(&height.to_le_bytes());
     if !cache_only { out.extend_from_slice(&pixels); }
     // encoded and written after the reply, which need not wait for it
-    if let Some((photo, name)) = name.filter(|_| !stale) {
+    if let Some((photo, name, analysis)) = name.filter(|_| !stale) {
         let thumbs = caches.thumbs.clone();
         tauri::async_runtime::spawn_blocking(move || {
             if let Ok(jpeg) = cache::encode_jpeg(&pixels, width, height) {
                 if thumbs.write(&name, &jpeg).is_ok() && size > 0 && !prefer_source && !camera_preview && !edited_preview {
                     thumbs.set_known(Path::new(&photo), version.unwrap_or(0), size, &name);
+                }
+            }
+            if let Some(name) = analysis.filter(|_| embedded) {
+                if let Some(frame) = cache::analysis_camera_frame(width, height, &pixels) {
+                    let _ = thumbs.store_analysis_preview(&name, &frame);
                 }
             }
         });
@@ -1940,6 +1950,32 @@ pub(crate) fn sample_folder(app: AppHandle) -> Result<String, String> {
 #[specta::specta]
 pub(crate) fn launch_file(launch: State<'_, Launch>) -> Option<String> {
     launch.0.lock().unwrap().take()
+}
+
+
+// the stored pixel size (before EXIF orientation) of the camera JPEG beside a
+// raw, `IMG_1.ORF` and `IMG_1.JPG`, for a raw opened before its folder's
+// listing has arrived (jpegCrop in profileDefault.ts). None when there is
+// none, its folder does not answer, or the file has no readable header
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn paired_jpeg_size(path: String) -> Result<Option<[u32; 2]>, String> {
+    tauri::async_runtime::spawn_blocking(move || paired_jpeg_size_at(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn paired_jpeg_size_at(raw: &Path) -> Option<[u32; 2]> {
+    let (dir, stem) = (raw.parent()?, raw.file_stem()?.to_str()?.to_lowercase());
+    if !volumes::answering(dir) {
+        return None;
+    }
+    let jpeg = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.to_lowercase() == stem)
+            && p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+    })?;
+    let (w, h) = image::ImageReader::open(&jpeg).ok()?.with_guessed_format().ok()?.into_dimensions().ok()?;
+    Some([w, h])
 }
 
 
@@ -2325,7 +2361,7 @@ mod tests {
         args.filters.min_rating = 2;
         args.filters.keywords = vec!["Places|Old".into()];
         let root = dir.path().to_path_buf();
-        let page = crate::local_search::retrieve(&index, &args, &[root.clone()], &[], None, || false).unwrap();
+        let page = crate::local_search::retrieve(&index, &args, std::slice::from_ref(&root), &[], None, || false).unwrap();
         assert_eq!(page.items.len(), 1);
 
         // This mirrors Engine::Link after a successful native sidecar mutation.
@@ -2336,7 +2372,7 @@ mod tests {
             "a reply from before the mutation must not publish");
         args.filters.min_rating = 5;
         args.filters.keywords = vec!["Places|Updated".into()];
-        assert!(crate::local_search::retrieve(&index, &args, &[root.clone()], &[], None, || false)
+        assert!(crate::local_search::retrieve(&index, &args, std::slice::from_ref(&root), &[], None, || false)
             .unwrap().items.is_empty());
 
         image["rating"] = json!(5);
@@ -2394,5 +2430,22 @@ mod tests {
         let known = overlay.known(known);
         assert_eq!(known[1]["rating"], 5);
         assert_eq!(known[0]["rating"], 1);
+    }
+}
+
+#[cfg(test)]
+mod paired_jpeg_tests {
+    use super::paired_jpeg_size_at;
+
+    #[test]
+    fn finds_the_same_name_jpeg_and_reads_its_stored_size() {
+        let dir = std::env::temp_dir().join(format!("immage-pair-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbImage::new(54, 20).save(dir.join("P1.JPG")).unwrap();
+        std::fs::write(dir.join("P1.ORF"), b"raw").unwrap();
+        std::fs::write(dir.join("P2.ORF"), b"raw").unwrap();
+        assert_eq!(paired_jpeg_size_at(&dir.join("P1.ORF")), Some([54, 20]));
+        assert_eq!(paired_jpeg_size_at(&dir.join("P2.ORF")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

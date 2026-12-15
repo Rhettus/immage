@@ -7,7 +7,7 @@
 
 import { boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, localControlById, localFields, localMaps, mapOf, mapsFor,
          mapsWith, MASK_MODULE_CHOICES, MODULE_CHOICES, modules, CONVERSIONS, conversionsOn, forcedChoice, moduleName, NO_TM_CHOICES,
-         TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnRect, type ImageContext,
+         TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnPath, turnRect, type ImageContext,
          MASK_MODULES, type ModuleChoice, type ModuleMap, type Params, type Turn, type Values } from "./manifest";
 import { loadModuleChoice } from "./moduleChoice";
 import { isPixel, isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
@@ -692,10 +692,15 @@ export class Session {
   // carried along, and the controls of modules ahead of flip read again in
   // the new frame, as their params stay
   turned(how: Turn): [string, number][] {
+    const orient = turnOrientation(this.values.orient, how);
+    return this.turnedTo(orient, [how]);
+  }
+
+  turnedTo(orient: number, turns = turnPath(this.ctx.orientation, orient)): [string, number][] {
     const v = this.values;
-    const orient = turnOrientation(v.orient, how);
+    if (!turns.length) return [];
     const next = { ...this.ctx, orientation: orient };
-    const crop = turnRect({ l: v.crop_l, t: v.crop_t, r: v.crop_r, b: v.crop_b }, how);
+    const crop = turns.reduce(turnRect, { l: v.crop_l, t: v.crop_t, r: v.crop_r, b: v.crop_b });
     const out: Values = { orient, crop_l: crop.l, crop_t: crop.t, crop_r: crop.r, crop_b: crop.b };
     for (const m of modules) {
       if (m.frame !== "sensor" || this.foreign.has(m)) continue;
@@ -749,7 +754,9 @@ export class Session {
   }
 
   async refreshMaskStates() {
+    if (this.dead) return;
     await this.settled();
+    if (this.dead) return;
     await this.loadMasks();
   }
 
@@ -1511,8 +1518,25 @@ export class Session {
 
   // once per photo, however many groups ask
   private instancesLoad: Promise<Instance[]> | null = null;
+  private setInstances(list: Instance[]): Instance[] {
+    this.instances = list;
+    this.markNamedAdded();
+    // a deleted named or mask instance revived by the engine at the same
+    // priority is live again, so a later delete must not see a stale tombstone
+    if (this.instancesDeleted.size) {
+      for (const i of list) {
+        const key = `${i.op}#${i.priority}`;
+        if (!this.instancesDeleted.has(key)) continue;
+        if (this.deletingInstance === key
+          || this.instancePending.some((p) => p.action === "delete" && p.op === i.op && p.priority === i.priority))
+          continue;
+        this.instancesDeleted.delete(key);
+      }
+    }
+    return list;
+  }
   loadInstances() {
-    return this.instancesLoad ??= traced("instances", () => commands.instances()).then((list) => this.instances = list);
+    return this.instancesLoad ??= traced("instances", () => commands.instances()).then((list) => this.setInstances(list));
   }
 
   private maskCardEnabled(op: string, priority: number, enabled: boolean) {
@@ -1613,6 +1637,23 @@ export class Session {
     this.setAdvanced(op, 0, {}, true);
   }
 
+  // Add module for a named card (B&W, Sharpening): Simple's controls make
+  // its instance, at a priority known only once the engine lists it, so the
+  // card is marked added when it appears
+  private addingNamed: { op: string; name: string } | null = null;
+  addNamedModule(op: string, name: string) {
+    this.addingNamed = { op, name };
+    this.markNamedAdded();
+  }
+  private markNamedAdded() {
+    const a = this.addingNamed;
+    const i = a && this.instances.find((x) => x.op === a.op && x.hand_edited && x.name === a.name);
+    if (!i) return;
+    this.addingNamed = null;
+    this.cardsShown.add(`${i.op}#${i.priority}`);
+    this.lastAdded = `${i.op}#${i.priority}`;
+  }
+
   // a shared card's module switch (the tone mappers): this instance off,
   // the other module's first instance on; the old one keeps its settings
   switchModule(op: string, priority: number, to: string) {
@@ -1656,12 +1697,14 @@ export class Session {
     const r = await traced("presets", () => commands.presets(
       op, priority, change?.action ?? null, change?.name ?? null,
       change?.action === "delete" ? change.version : null, this.imgid));
+    if (change) globalThis.dispatchEvent?.(new Event("immage:module-presets-changed"));
     return r.presets;
   }
 
   async importModulePreset(op: string, priority: number, xml: string) {
     const r = await traced("module_preset_import", () =>
       commands.modulePresetImport(op, priority, this.imgid, xml));
+    globalThis.dispatchEvent?.(new Event("immage:module-presets-changed"));
     return r.presets;
   }
 
@@ -1680,6 +1723,7 @@ export class Session {
   // undo brings one back with its priority (engine session_instance())
   // (by key, with the name it had)
   private instancesDeleted = new Map<string, string>();
+  private deletingInstance: string | null = null;
 
   instanceAction(a: InstanceAction) {
     const key = `${a.op}#${a.priority}`;
@@ -1776,15 +1820,17 @@ export class Session {
         if (order) {
           const r = await this.pumpTyped("order_set", () =>
             commands.orderSet(order === "reset" ? null : order, order === "reset" ? true : null));
-          this.instances = r.instances;
+          this.setInstances(r.instances);
         }
         a.done?.(null);
       } catch (e) {
-        this.instances = (await commands.instances().catch(() => this.instances));
+        this.setInstances(await commands.instances().catch(() => this.instances));
         if (a.done) a.done(String(e)); else this.onError(String(e));
       }
       return;
     }
+    const key = `${a.op}#${a.priority}`;
+    if (a.action === "delete") this.deletingInstance = key;
     let r: InstanceReply;
     try {
       r = await this.pumpTyped("instance", () =>
@@ -1792,12 +1838,14 @@ export class Session {
     } catch (e) {
       // a refused action (an instance with a drawn mask to duplicate) leaves
       // the photo as it was; the menu's state follows the engine's list again
-      if (a.action === "delete") this.instancesDeleted.delete(`${a.op}#${a.priority}`);
-      this.instances = (await commands.instances().catch(() => this.instances));
+      if (a.action === "delete") this.instancesDeleted.delete(key);
+      this.setInstances(await commands.instances().catch(() => this.instances));
       this.onError(String(e));
       return;
+    } finally {
+      if (a.action === "delete") this.deletingInstance = null;
     }
-    this.instances = r.instances;
+    this.setInstances(r.instances);
     if (a.mask) this.maskCardsStale = true;
     // a deleted instance Simple's sliders drive ("op#name": B&W's Color
     // calibration, Sharpening's diffuse): its tool reads as off again, or
@@ -1833,9 +1881,12 @@ export class Session {
   // Copy Settings' Advanced modules: the whole state of each instance the
   // user changed that Simple's sliders do not show (advancedCopies)
   async copyAdvanced(): Promise<AdvancedCopy[]> {
+    if (this.dead) return [];
     await this.settled();
+    if (this.dead) return [];
     const out: AdvancedCopy[] = [];
     for (const i of advancedCopies(await commands.instances())) {
+      if (this.dead) return [];
       const r = await traced("module_state", () => commands.moduleState(i.op, i.priority, null, null, null, null));
       out.push({ op: i.op, priority: i.priority, name: i.hand_edited ? i.name : "", state: r.now });
     }
@@ -1864,7 +1915,7 @@ export class Session {
       this.cardsShown.add(`${c.op}#${priority}`);
       this.setModuleState({ op: c.op, priority }, { restore: c.state });
     }
-    this.instances = list;
+    this.setInstances(list);
     this.instancesLoad = null;
     await this.settled();
   }
@@ -2328,7 +2379,7 @@ export class Session {
              || this.reshapeDue || this.baselineEnd || this.modulePending.length || this.resetModulesPending
              || this.advancedDirty.size || this.advancedStale.size || this.instancesStale || this.maskCardsStale
              || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
-        if (this.editFrame !== null) break;
+        if (this.editFrame !== null || this.dead) break;
         // before the change that ended it; a save it makes is the one due
         if (this.baselineEnd) {
           this.baselineEnd = false;
@@ -2475,7 +2526,7 @@ export class Session {
         }
         if ((this.maskResetPending.size || this.maskStatesPending.size) && !this.dirty.size) {
           let list = await commands.instances();
-          this.instances = list;
+          this.setInstances(list);
           const mergePlan = planMerge(this.masks, this.values, !!this.before, this.ctx);
           for (const name of this.maskResetPending) {
             const m = this.mask(name);
@@ -2545,7 +2596,7 @@ export class Session {
           }
           this.maskStatesPending.clear();
           this.maskStatesSource.clear();
-          this.instances = list = await commands.instances();
+          this.setInstances(list = await commands.instances());
           this.instancesStale = true;
           this.maskCardsStale = true;
           this.changed();
@@ -2567,7 +2618,7 @@ export class Session {
             await commands.setParams({ op, priority, params: {}, enabled: req.enabled ?? r.now.enabled,
               mask: maskInstance.mask, invert: m?.invert ?? false, opacity: m?.opacity ?? 100,
               refine: m?.refine ?? null });
-            this.instances = await commands.instances();
+            this.setInstances(await commands.instances());
             this.maskCardsStale = true;
           }
           if (maskInstance?.mask && (req.preset !== undefined || restore)) {
@@ -2839,12 +2890,15 @@ export class Session {
     return this.history;
   }
 
+  get abandoned() { return this.dead; }
+
   // the engine restarted: this session's photo is not open in the new one,
   // so nothing more is sent for it, and closing it asks the engine nothing.
   // what was not yet saved is lost
   abandon() {
     this.dead = true;
     window.clearTimeout(this.saveTimer);
+    clearTimeout(this.wbTimer);
     this.unsaved = false;
   }
 

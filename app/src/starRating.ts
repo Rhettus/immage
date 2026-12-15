@@ -8,3 +8,5 @@ export const shownRating = (photo: { rating: number; rejected: boolean }): numbe
 // the change a click on star `n` makes: the star again clears the stars, and any star un-rejects
 export const starMeta = (photo: { rating: number; rejected: boolean }, n: number): { rating: number; rejected: false } =>
   ({ rating: shownRating(photo) === n ? 0 : n, rejected: false });
+
+export const LABEL_COLORS = ["#e5484d", "#f5c518", "#46a758", "#3e7bfa", "#9b5de5"];

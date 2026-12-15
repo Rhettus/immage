@@ -141,7 +141,7 @@ impl Drop for DestinationReservation {
 }
 
 // a dropped thumbnail: a library photo by its id, or an Immich asset by its
-// id and server path
+// id and server path. Both IDs identify an opened Immich cache copy.
 #[derive(Deserialize, Clone, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveSource {
@@ -205,10 +205,18 @@ pub struct MoveFailure {
 
 #[derive(Serialize, Clone, Type)]
 #[serde(rename_all = "camelCase")]
+pub struct MovePlacement {
+    pub path: String,
+    pub imgids: Vec<i64>,
+}
+
+#[derive(Serialize, Clone, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct MoveSummary {
     pub dest: String,
     // the photos now in the destination, moved or copied
     pub done: Vec<String>,
+    pub placed: Vec<MovePlacement>,
     // the library photos whose source is gone, dropped from the library
     pub removed: Vec<i64>,
     pub skipped: Vec<String>,
@@ -236,6 +244,7 @@ struct Unit {
     files: Vec<UnitFile>,
     // an Immich asset to download, and the server's base64 SHA-1 of it
     download: Option<(String, Option<String>)>,
+    cached_checksum: Option<String>,
     keep_source: bool,
     here: bool,
 }
@@ -535,6 +544,7 @@ fn local_unit(path: &Path, imgids: Vec<i64>, sidecars: Vec<PathBuf>, dest: &Path
         versions,
         files,
         download: None,
+        cached_checksum: None,
         keep_source,
         here: canonical(&dir) == canonical(dest),
     }
@@ -584,7 +594,7 @@ fn place(u: &mut Unit, sub: &Path) {
 // page names photos, never files
 async fn units(app: &AppHandle, state: &State<'_, AppState>, req: &MoveRequest) -> Result<Vec<Unit>, String> {
     let dest = PathBuf::from(&req.dest);
-    let mut by_path: Vec<(PathBuf, Vec<i64>, PathBuf)> = Vec::new();
+    let mut by_path: Vec<(PathBuf, Vec<i64>, PathBuf, Option<String>)> = Vec::new();
     let mut assets = Vec::new();
     for s in &req.sources {
         let sub = subfolder(s.subdir.as_deref())?;
@@ -592,23 +602,24 @@ async fn units(app: &AppHandle, state: &State<'_, AppState>, req: &MoveRequest) 
             let reply = state.request("move_plan", json!({ "cmd": "meta", "imgid": id }))?;
             let path = reply["image"]["path"].as_str().unwrap_or_default();
             if path.is_empty() {
+                if s.asset.is_some() { return Err("The downloaded Immich photo is no longer open".into()); }
                 continue;
             }
             let path = PathBuf::from(path);
             // versions of one file go together, into the first one's folder
-            match by_path.iter_mut().find(|(p, _, _)| *p == path) {
-                Some((_, ids, _)) => ids.push(id),
-                None => by_path.push((path, vec![id], sub)),
+            match by_path.iter_mut().find(|(p, _, _, asset)| *p == path && *asset == s.asset) {
+                Some((_, ids, _, _)) => ids.push(id),
+                None => by_path.push((path, vec![id], sub, s.asset.clone())),
             }
         } else if let Some(a) = &s.asset {
             assets.push((a.clone(), s.asset_path.clone().unwrap_or_default(), sub));
         }
     }
     let mut local = Vec::new();
-    for (path, ids, sub) in by_path {
+    for (path, ids, sub, asset) in by_path {
         let reply = state.request("move_plan", json!({ "cmd": "sidecars", "imgid": ids[0] }))?;
         let sidecars: Vec<PathBuf> = reply["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(PathBuf::from).collect();
-        local.push((path, ids, sidecars, sub));
+        local.push((path, ids, sidecars, sub, asset));
     }
     let map = req.map.clone().unwrap_or_default();
     let app = app.clone();
@@ -626,13 +637,38 @@ async fn units(app: &AppHandle, state: &State<'_, AppState>, req: &MoveRequest) 
             }
         };
         let mut v = Vec::new();
-        for (path, ids, sidecars, sub) in local {
+        let mut client = None;
+        for (path, ids, sidecars, sub, asset) in local {
             reach(&path)?;
-            let mut u = local_unit(&path, ids, sidecars, &dest.join(&sub), false);
+            let mut u = local_unit(&path, ids, sidecars, &dest.join(&sub), asset.is_some());
+            if let Some(asset) = asset {
+                let cache = app.state::<crate::cache::Caches>().immich_originals.clone();
+                let cache = canonical(cache.dir());
+                let expected = cache.join(immich_search::safe_id(&asset)?);
+                let placed_in = canonical(&dest.join(&sub));
+                if canonical(&path).parent() != Some(expected.as_path()) || !path.is_file() {
+                    return Err("The downloaded Immich original is no longer available".into());
+                }
+                if placed_in.starts_with(&cache) || canonical(&dest).starts_with(&cache) {
+                    return Err("Choose a folder outside the Immich originals cache".into());
+                }
+                if !u.files.iter().skip(1).any(|f| f.rel.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp"))) {
+                    return Err("The downloaded Immich photo has no saved edit sidecar".into());
+                }
+                let c = immich_client(&app)?;
+                let info = c.original_info(&asset)?;
+                if info.size.is_some_and(|size| u.files[0].size != size) {
+                    return Err("The downloaded original does not match the size reported by Immich".into());
+                }
+                if info.checksum.is_none() && info.size.is_none() {
+                    return Err("Immich did not provide a checksum or size for the downloaded original".into());
+                }
+                u.cached_checksum = info.checksum;
+                client = Some(c);
+            }
             place(&mut u, &sub);
             v.push(u);
         }
-        let mut client = None;
         for (id, server, sub) in assets {
             if let Some(p) = immich_search::local_path(&server, &map) {
                 reach(&p)?;
@@ -656,6 +692,7 @@ async fn units(app: &AppHandle, state: &State<'_, AppState>, req: &MoveRequest) 
                 versions: 1,
                 files: vec![UnitFile { from: None, rel: sub.join(&name), size: info.size.unwrap_or(0) }],
                 download: Some((id, info.checksum)),
+                cached_checksum: None,
                 keep_source: true,
                 here: false,
             });
@@ -952,9 +989,15 @@ fn transfer_unit(u: &Unit, dest: &Path, rel: &[PathBuf], there: &[bool], copy: b
                  open: Opener) -> Result<(bool, Option<String>), String> {
     let mut placed = Placed::default();
     let result = (|| -> Result<(), String> {
-        for ((f, r), same) in u.files.iter().zip(rel).zip(there) {
+        for (i, ((f, r), same)) in u.files.iter().zip(rel).zip(there).enumerate() {
             if ctx.cancelled() { return Err(CANCELLED.into()); }
+            let checksum = if i == 0 { u.cached_checksum.as_deref() } else { None };
             if *same {
+                if let (Some(path), Some(checksum)) = (&f.from, checksum) {
+                    if sums(path, Some(ctx))?.sha1 != checksum {
+                        return Err("The downloaded original does not match Immich's checksum".into());
+                    }
+                }
                 continue;
             }
             let target = dest.join(r);
@@ -978,12 +1021,12 @@ fn transfer_unit(u: &Unit, dest: &Path, rel: &[PathBuf], there: &[bool], copy: b
                     // another drive after all (a bind mount): copied below
                     let mut src = File::open(from).map_err(|e| transfer_io_error("open source", from, e))?;
                     let mtime = src.metadata().and_then(|m| m.modified()).ok();
-                    copy_verified(&mut src, &target, None, mtime, ctx)?;
+                    copy_verified(&mut src, &target, checksum, mtime, ctx)?;
                 }
                 Some(from) => {
                     let mut src = File::open(from).map_err(|e| transfer_io_error("open source", from, e))?;
                     let mtime = src.metadata().and_then(|m| m.modified()).ok();
-                    copy_verified(&mut src, &target, None, mtime, ctx)?;
+                    copy_verified(&mut src, &target, checksum, mtime, ctx)?;
                 }
                 None => {
                     let (id, sum) = u.download.as_ref().ok_or("nothing to copy")?;
@@ -1037,7 +1080,7 @@ fn transfer_unit(u: &Unit, dest: &Path, rel: &[PathBuf], there: &[bool], copy: b
     Ok((gone, warning))
 }
 
-type TransferResult = Result<Option<(bool, Option<String>)>, String>;
+type TransferResult = Result<Option<(bool, Option<String>, Option<PathBuf>)>, String>;
 
 // Reservation precedes checksum comparison: a positive "already there" result
 // must remain valid until a move removes its sources.
@@ -1132,15 +1175,16 @@ fn transfer_photo_indexed(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &C
         .is_some_and(|p| same_drive(p.parent().unwrap_or(Path::new("")), dest));
     let snapshot = index.and_then(|index| search_snapshot(index, u.files.first()?.from.as_ref()?));
     let result = transfer_unit(u, dest, &selected, &there, copy, rename, ctx, open)?;
+    let target = dest.join(&selected[0]);
     if let (Some(placed), Some(from)) = (placed, u.files[0].from.as_deref()) {
-        placed(from, &dest.join(&selected[0]), result.0);
+        placed(from, &target, result.0);
     }
     if let (Some(index), Some(snapshot)) = (index, snapshot) {
-        if let Err(e) = transfer_search_snapshot(index, snapshot, &dest.join(&selected[0]), result.0) {
+        if let Err(e) = transfer_search_snapshot(index, snapshot, &target, result.0) {
             eprintln!("search cache transfer: {e}");
         }
     }
-    Ok(Some(result))
+    Ok(Some((result.0, result.1, Some(target))))
 }
 
 struct Batch {
@@ -1177,7 +1221,7 @@ fn transfer_batch<F>(batch: Batch, run: F, mut progress: impl FnMut(TransferProg
                      mut forget: impl FnMut(&[i64])) -> MoveSummary
 where F: Fn(&Unit, &Ctx) -> TransferResult + Send + Sync + 'static {
     let Batch { units, dest, workers, cancel, stall } = batch;
-    let mut s = MoveSummary { dest: text(&dest), done: vec![], removed: vec![], skipped: vec![],
+    let mut s = MoveSummary { dest: text(&dest), done: vec![], placed: vec![], removed: vec![], skipped: vec![],
                               failed: vec![], warnings: vec![], cancelled: false };
     let total = units.len();
     let bytes_total = units.iter().filter(|u| !u.here).flat_map(|u| &u.files).map(|f| f.size).sum();
@@ -1252,7 +1296,10 @@ where F: Fn(&Unit, &Ctx) -> TransferResult + Send + Sync + 'static {
                     }
                     Err(e) => s.failed.push(MoveFailure { name: a.unit.name, error: e }),
                     Ok(None) => s.skipped.push(a.unit.name),
-                    Ok(Some((gone, warning))) => {
+                    Ok(Some((gone, warning, path))) => {
+                        if let Some(path) = path {
+                            s.placed.push(MovePlacement { path: text(&path), imgids: a.unit.imgids.clone() });
+                        }
                         s.done.push(a.unit.name);
                         s.warnings.extend(warning);
                         if gone { forget(&a.unit.imgids); s.removed.extend(&a.unit.imgids); }
@@ -2087,7 +2134,7 @@ mod tests {
                     started.send(()).unwrap();
                     release_rx.lock().unwrap().recv().unwrap();
                 }
-                transfer_unit(u, &task_dest, &file_names(u), &vec![false; u.files.len()], false, false, ctx, &no_open).map(Some)
+                transfer_unit(u, &task_dest, &file_names(u), &vec![false; u.files.len()], false, false, ctx, &no_open).map(|(gone, warning)| Some((gone, warning, None)))
             }, |_| {}, |ids| forgotten.extend_from_slice(ids));
             (result, forgotten)
         });
@@ -2141,7 +2188,7 @@ mod tests {
             let _reservation = DestinationReservation::try_new(&task_dest, &file_names(u), u).unwrap();
             calls.fetch_add(1, Ordering::SeqCst);
             release_rx.lock().unwrap().recv().unwrap();
-            transfer_unit(u, &task_dest, &file_names(u), &vec![false; u.files.len()], false, false, ctx, &no_open).map(Some)
+            transfer_unit(u, &task_dest, &file_names(u), &vec![false; u.files.len()], false, false, ctx, &no_open).map(|(gone, warning)| Some((gone, warning, None)))
         }, |_| {}, |_| panic!("a timed-out move must not forget its source"));
         assert_eq!(started.load(Ordering::SeqCst), 1);
         assert_eq!(result.failed.len(), 2);
@@ -2194,7 +2241,7 @@ mod tests {
             }
             if u.name == "queued.ORF" { panic!("queued photo must not start after stall"); }
             copy_verified(&mut SlowRead { remaining: 4096 * 300, reads: reads.clone() }, &dest.join("busy.ORF"), None, None, ctx)?;
-            Ok(Some((false, None)))
+            Ok(Some((false, None, None)))
         }, |_| {}, |_| {});
         release.send(()).unwrap();
         assert!(elapsed.elapsed() < Duration::from_secs(2));
@@ -2396,7 +2443,7 @@ mod tests {
         for f in &u.files {
             std::fs::copy(f.from.as_ref().unwrap(), dest.join(&f.rel)).unwrap();
         }
-        let (gone, _) = transfer_photo(&u, &dest, false, false, &ctx(), &no_open).unwrap().unwrap();
+        let (gone, _, _) = transfer_photo(&u, &dest, false, false, &ctx(), &no_open).unwrap().unwrap();
         assert!(gone);
         assert!(u.files.iter().all(|f| !f.from.as_ref().unwrap().exists()));
         assert!(u.files.iter().all(|f| dest.join(&f.rel).is_file()));
@@ -2450,6 +2497,28 @@ mod tests {
     }
 
     #[test]
+    fn cached_immich_copy_checks_source_and_reports_numbered_edit_path() {
+        let d = test_dir("cached-immich");
+        let mut unit = photo(&d.join("src"), "F.ORF");
+        let dest = d.join("dest");
+        let original = unit.files[0].from.as_ref().unwrap();
+        let checksum = sums(original, None).unwrap().sha1;
+        unit.keep_source = true;
+        unit.cached_checksum = Some("wrong checksum".into());
+        std::fs::write(dest.join("F.ORF"), "existing").unwrap();
+        let error = transfer_photo(&unit, &dest, true, true, &ctx(), &no_open).unwrap_err();
+        assert!(error.contains("Immich's checksum"), "{error}");
+        assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
+        unit.cached_checksum = Some(checksum);
+        let (gone, warning, path) = transfer_photo(&unit, &dest, true, true, &ctx(), &no_open).unwrap().unwrap();
+        assert!(!gone && warning.is_none());
+        assert_eq!(path, Some(dest.join("F_1.ORF")));
+        for (file, name) in unit.files.iter().zip(["F_1.ORF", "F_1.ORF.xmp", "F_1_01.ORF.xmp", "F_1.ORF.dtdata"]) {
+            assert_eq!(std::fs::read(file.from.as_ref().unwrap()).unwrap(), std::fs::read(dest.join(name)).unwrap());
+        }
+    }
+
+    #[test]
     fn a_download_is_checked_against_immich() {
         let d = test_dir("download");
         let dest = d.join("dest");
@@ -2460,7 +2529,7 @@ mod tests {
         let unit = |sum: &str| Unit {
             key: "immich:1".into(), name: "G.CR3".into(), imgids: vec![], versions: 1,
             files: vec![UnitFile { from: None, rel: "G.CR3".into(), size: body.len() as u64 }],
-            download: Some(("1".into(), Some(sum.into()))), keep_source: true, here: false,
+            download: Some(("1".into(), Some(sum.into()))), cached_checksum: None, keep_source: true, here: false,
         };
         let b2 = body.clone();
         let open = move |_: &str| -> Result<Box<dyn Read>, String> { Ok(Box::new(std::io::Cursor::new(b2.clone()))) };

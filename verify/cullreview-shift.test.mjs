@@ -56,7 +56,7 @@ async function load(query = '', w = 1440, h = 900) {
 
 // the rect of every band, tile and card block, by element, in the content's own coordinates (a scroll is not a move)
 const SNAP = `(() => {
-  const SEL = '.cg-band, .cg-join, .cg-label, .filmstrip.arranged .thumb, .cg-tile, .cull-progress, .cull-progress-text, .cull-review-row, .cull-yours, .cull-hist-toggle, .cull-card-foot, .cull-result';
+  const SEL = '.cg-band, .cg-join, .cg-label, .filmstrip.arranged .thumb, .cg-tile, .cull-strip, .cull-prog, .cull-prog-text, .cull-bar, .cull-chip';
   window.__n ??= 0;
   const out = {};
   for (const el of document.querySelectorAll(SEL)) {
@@ -106,12 +106,12 @@ for (const [w, h] of [[1440, 900], [2560, 1400]]) {
     };
     // hover
     for (const sel of ['.cg-set.focused .cg-dot', '.cg-set.focused .cg-main', '.cg-join button',
-      '.filmstrip.arranged .thumb', '.cull-row', '.cull-hist-toggle', '.cull-yours .tool']) {
+      '.filmstrip.arranged .thumb', '.cull-chip', '.cull-bar [data-bar="more"]']) {
       await page.locator(sel).first().hover();
       await same(`hover ${sel}`);
     }
     // keyboard focus
-    for (const sel of ['.cg-set.focused .cg-dot', '.cg-join button', '.cull-row', '.cull-hist-toggle']) {
+    for (const sel of ['.cg-set.focused .cg-dot', '.cg-join button', '.cull-chip', '.cull-bar [data-bar="more"]']) {
       await page.locator(sel).first().focus();
       await same(`focus ${sel}`);
     }
@@ -278,9 +278,8 @@ for (const lang of ['en', 'fr', 'de', 'es', 'rtl']) {
         if (el.scrollWidth > el.clientWidth + 1) bad.push(`header overflows ${el.scrollWidth} > ${el.clientWidth}`);
         for (const c of el.querySelectorAll('.cg-text, .cg-tag, .cg-set-name, .cg-counts, .cg-rv')) if (c.getBoundingClientRect().height > 24) bad.push(`wraps ${c.className}`);
       }
-      const card = document.querySelector('.cull-body');
-      if (card.scrollWidth > card.clientWidth + 1) bad.push('card overflows');
-      for (const el of document.querySelectorAll('.cull-row')) if (el.getBoundingClientRect().height !== 36) bad.push(`${el.className} height`);
+      const bar = document.querySelector('.cull-bar');
+      if (bar.scrollWidth > bar.clientWidth + 1) bad.push('bar overflows');
       if (document.documentElement.scrollWidth > innerWidth) bad.push('page scrolls sideways');
       return { bad, dir: document.documentElement.dir, lang: document.documentElement.lang };
     });
@@ -294,7 +293,7 @@ for (const lang of ['en', 'fr', 'de', 'es', 'rtl']) {
 
 // text of at least 12 px and 4.5:1 against what is behind it, in ten states, for what this build added
 const LEGIBLE = `(() => {
-  const NEW = '.cg-tag, .cg-reviewed, .cg-more, .cg-drop, .cg-join, .cg-bar, .cg-toast, .cull-row, .cull-progress-text, .cull-yours, .cull-hist, .cg-you, .cg-menu, .cg-dialog, .cull-carry';
+  const NEW = '.cg-tag, .cg-reviewed, .cg-more, .cg-drop, .cg-join, .cg-bar, .cg-toast, .cull-chip, .cull-prog-text, .cull-hist, .cg-you, .cg-menu, .cg-dialog, .cull-carry';
   const parse = (s) => { const m = s.match(/rgba?\\(([^)]+)\\)/); if (!m) return null; const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 }; };
   const lum = (c) => { const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c.r) + .7152 * f(c.g) + .0722 * f(c.b); };
   const over = (top, bottom) => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
@@ -341,7 +340,8 @@ for (const theme of ['dark', 'light']) {
     await page.keyboard.press('d');
     await page.waitForSelector('.cg-toast');
     await probe('toast and You tags');
-    await page.locator('.cull-hist-toggle').click();
+    await page.locator('.cull-bar [data-bar="more"]').click();
+    await page.getByRole('menuitem', { name: 'History' }).click();
     await probe('history list');
     await page.locator('.filmstrip.arranged .thumb').first().click({ button: 'right' });
     await probe('frame menu');
@@ -350,7 +350,8 @@ for (const theme of ['dark', 'light']) {
     await page.waitForSelector('.cg-pick');
     await probe('merge dialog');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await page.locator('.cull-bar [data-bar-action="apply"]').click();
     await page.waitForSelector('.cg-edits, .cg-dialog');
     await probe('Apply dialog');
     await page.keyboard.press('Escape');

@@ -336,27 +336,6 @@ test('the context key opens the frame menu at the cursor; it moves the frame wit
   await page.close();
 });
 
-test('Compare: A and D decide as Y and N do, B makes best, 1 to 8 pick, Esc closes and returns to the button', { skip }, async () => {
-  const page = await load();
-  await tile(page, 1).click(); await settle(page);
-  await page.keyboard.press('c'); await settle(page);
-  assert.ok(await page.locator('.cc-dialog').isVisible());
-  assert.match(await page.locator('.cc-hint').innerText(), /Y or A keeps, N or D rejects/);
-  await page.keyboard.press('1'); await settle(page);
-  const target = await page.evaluate(() => { const s = window.__h.state(); return s.plan.decisions.filter((d) => d.group === s.compare)[0].id; });
-  void target;
-  const before = (await state(page)).hist;
-  await page.keyboard.press('d'); await settle(page);
-  assert.equal((await state(page)).hist, before + 1);
-  await page.keyboard.press('a'); await settle(page);
-  assert.equal((await state(page)).hist, before + 2);
-  await page.keyboard.press('y'); await settle(page);   // already kept: the same call, nothing to change
-  await page.keyboard.press('Escape'); await settle(page);
-  assert.equal(await page.locator('.cc-dialog').count(), 0);
-  assert.deepEqual(page.errors, []);
-  await page.close();
-});
-
 test('the merge dialog preselects the sharper best, focuses its primary button and returns the focus', { skip }, async () => {
   const page = await load();
   await tile(page, 1).click(); await settle(page);
@@ -372,29 +351,31 @@ test('the merge dialog preselects the sharper best, focuses its primary button a
   await page.close();
 });
 
-test('the history list jumps, the card shows the counts, Undo and Redo buttons step', { skip }, async () => {
+test('the history list jumps, and the More menu\'s Undo and Redo step', { skip }, async () => {
   const page = await load();
   await tile(page, 1).click(); await settle(page);
   await page.keyboard.press('d'); await settle(page);
   await page.keyboard.press('a'); await settle(page);
-  assert.match(await page.locator('.cull-yours').innerText(), /^2 changes by you/);
-  await page.locator('.cull-hist-toggle').click();
+  await page.locator('.cull-bar [data-bar="more"]').click();
+  await page.getByRole('menuitem', { name: 'History' }).click();
   assert.equal(await page.locator('.cull-hist-list button').count(), 3);
   await page.locator('.cull-hist-list button').nth(0).click(); await settle(page);
   assert.equal((await state(page)).hist, 0);
   assert.equal(await page.locator('.cull-hist-list button[aria-current="step"]').count(), 1);
-  await page.getByRole('button', { name: 'Redo' }).click(); await settle(page);
+  await page.getByRole('menuitem', { name: 'Redo' }).click(); await settle(page);
   assert.equal((await state(page)).hist, 1);
-  assert.equal(await page.getByRole('button', { name: /^Undo: / }).count(), 1);
+  await page.locator('.cull-bar [data-bar="more"]').click();
+  assert.equal(await page.getByRole('menuitem', { name: /^Undo: / }).count(), 1);
+  await page.keyboard.press('Escape');
   await page.close();
 });
 
 test('Apply asks first when there are changes or sets to review, and applies after the dialog', { skip }, async () => {
   const page = await load();
-  await page.getByRole('button', { name: 'Apply', exact: true }).click(); await settle(page);
+  await page.locator('.cull-bar [data-bar-action="apply"]').click(); await settle(page);
   assert.ok(await page.locator('.cg-dialog').isVisible());
-  assert.match(await page.locator('.cg-dialog').innerText(), /55 sets are not reviewed yet/);
-  await page.getByRole('button', { name: /^Apply \d+ rejects$/ }).click(); await settle(page);
+  assert.match(await page.locator('.cg-dialog').innerText(), /sets not checked/);
+  await page.locator('.cg-dialog .btn.primary').click(); await settle(page);
   assert.equal(await page.locator('.cg-dialog').count(), 0);
   await page.close();
 });
@@ -434,14 +415,14 @@ test('a rectangle dragged over the empty space selects the photos it touches, in
 test('keys work when a press leaves the focus on a control outside the grid', { skip }, async () => {
   const page = await load();
   await page.evaluate(() => document.addEventListener('mousedown', (e) => e.preventDefault(), true));
-  await page.locator('.cull-row').first().focus();
-  assert.equal(await page.evaluate(() => document.activeElement?.className.includes('cull-row')), true);
+  await page.locator('.cull-chip').first().focus();
+  assert.equal(await page.evaluate(() => document.activeElement?.className.includes('cull-chip')), true);
   await tile(page, 1).click(); await settle(page);
   const id = (await state(page)).cursor;
   await page.keyboard.press('d'); await settle(page);
   assert.equal((await decision(page, id)).status, 'reject', 'D after a click on a tile');
   // the frame's own menu, then a key
-  await page.locator('.cull-row').first().focus();
+  await page.locator('.cull-chip').first().focus();
   await tile(page, 1).click({ button: 'right' });
   await page.getByRole('menuitem', { name: /^Keep/ }).first().click(); await settle(page);
   assert.equal((await decision(page, id)).status, 'keep');

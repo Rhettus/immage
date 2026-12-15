@@ -136,6 +136,11 @@
     target.classList.toggle("open", open); b.setAttribute("aria-expanded", open ? "true" : "false");
     var ch = $(".chevron", b) || $(".chevron", b.parentElement); if (ch) ch.classList.toggle("open", open);
   });
+  /* the whole title row folds, except its icon buttons (PanelHead) */
+  on("click", ".panel-title.foldable", function (e, row) {
+    if (e.target.closest("button, a, input")) return;
+    var label = $(".panel-title-label", row); if (label) label.dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: e.altKey }));
+  });
   on("change", ".module-card .switch", function (e, input) {
     input.closest(".module-card").classList.toggle("off", !input.checked);
   });
@@ -604,6 +609,11 @@
     img.style.transform = "rotate(" + angle + "deg) scale(" + (crop.dataset.flipX || 1) + "," + (crop.dataset.flipY || 1) + ")";
   }
   on("input", "[data-crop] input, [data-crop] select", function (e, input) { updateCrop(input.closest("[data-crop]")); });
+
+  on("change", ".om-exposure-select", function (e, input) {
+    input.closest(".om-exposure-row").querySelector(".om-exposure-value").textContent =
+      input.selectedOptions[0].textContent;
+  });
   on("click", "[data-crop] .segmented button, [data-crop-transform]", function (e, b) {
     var crop = b.closest("[data-crop]"), transform = b.dataset.cropTransform;
     if (transform === "reset") {
@@ -630,7 +640,7 @@
   });
   function showModule(card) {
     var group = card.closest(".panel.adjust");
-    var groupFold = $(".panel-title", group), cardFold = $(".module-card-fold", card);
+    var groupFold = $(".panel-title-label", group), cardFold = $(".module-card-fold", card);
     if (groupFold.getAttribute("aria-expanded") === "false") groupFold.click();
     card.hidden = false;
     if (cardFold.getAttribute("aria-expanded") === "false") cardFold.click();

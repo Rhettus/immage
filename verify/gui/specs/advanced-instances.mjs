@@ -2,11 +2,11 @@
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
-import { click, openTool, undoRedo } from '../support/controls.mjs';
-import { panel } from '../support/scenario.mjs';
+import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
+import { panel, textButton } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
-import { addCard } from './advanced-exposure.mjs';
+import { addCard, foldOpen } from './advanced-exposure.mjs';
 import { waitSetting } from '../support/settings.mjs';
 
 const KEY = 'immage.editMode';
@@ -68,7 +68,7 @@ export async function advancedInstances(t) {
     await pick(t, first, 'new');
     const two = await until(async () => { const c = await cards(t); return c.length === 2 && c; }, 'a second Exposure card');
     assert.equal(two[0].id, first, 'the new card comes after the first');
-    assert(two[1].open, 'the new card is open');
+    await until(() => foldOpen(t, cardSel(two[1].id)), 'the new card is open');
     assert.equal(two[0].tag, 'Simple', 'the first card is tagged Simple');
     const second = two[1].id;
     t.measure({ name: 'new-instance', cards: two });
@@ -125,6 +125,97 @@ export async function advancedInstances(t) {
     assert.equal(err, '', `no error notice: ${err}`);
   } finally {
     try {
+      const now = await t.driver.observe(() => !!document.querySelector('.advanced-search'));
+      if (now !== (original === 'Advanced')) await setMode(t, original);
+    } catch { /* the failure above is the one to report */ }
+  }
+}
+
+// 49d7d444 (#112): Simple's named instances (B&W's Color calibration, Detail's
+// Diffuse or sharpen) and a mask card can be deleted, added back, and deleted
+// again; the second Delete used to leave the card stuck on screen.
+const exists = (t, sel) => t.driver.observe(s => !!document.querySelector(s), sel);
+const settledCard = async (t, sel) => {
+  let was = null;
+  await until(async () => {
+    const top = await t.driver.observe(s => document.querySelector(s)?.getBoundingClientRect().top ?? null, sel);
+    const still = top !== null && top === was;
+    was = top;
+    return still;
+  }, `${sel} settled`);
+};
+async function deleteGlobal(t, group, op, label) {
+  const sel = `[data-panel-id="${group}"] [data-module^="${op}#"]`;
+  await settledCard(t, sel);
+  await click(t, `${sel} .instance-menu .module-card-menu`);
+  await until(() => exists(t, '.context-menu [data-instance-action="delete"]'), `${label} instance menu`);
+  assert.equal(await itemDisabled(t, 'delete'), false, `Delete is enabled on the ${label} card`);
+  await click(t, MENU_ITEM('delete'));
+  await until(async () => !(await exists(t, sel)), `${label} card removed`);
+}
+async function addGlobal(t, group, op, label) {
+  const sel = `[data-panel-id="${group}"] [data-module^="${op}#"]`;
+  await click(t, `[data-panel-id="${group}"] .add-module-button`);
+  await until(() => exists(t, `.context-menu [data-add-module="${op}"]`), `Add module menu in ${group}`);
+  await click(t, `.context-menu [data-add-module="${op}"]`);
+  await until(() => exists(t, sel), `${label} card added back`);
+}
+
+export async function advancedNamedInstance(t) {
+  await settledPhoto(t);
+  await openTool(t, 'adjust');
+  const originalValue = await waitSetting(t, KEY, () => true, 'settings file readable');
+  const original = originalValue === 'advanced' ? 'Advanced' : 'Simple';
+  try {
+    if (original === 'Simple') await setMode(t, 'Advanced');
+    await openTool(t, 'adjust');
+    for (const [group, op, label] of [['bw', 'channelmixerrgb', 'B&W Color calibration'], ['detail', 'diffuse', 'Detail Diffuse or sharpen']]) {
+      const sel = `[data-panel-id="${group}"] [data-module^="${op}#"]`;
+      await panel(t, group);
+      if (!await exists(t, sel)) await addGlobal(t, group, op, label);
+      await deleteGlobal(t, group, op, label);       // first removal
+      await addGlobal(t, group, op, label);          // add back
+      await deleteGlobal(t, group, op, label);       // the removal that used to stick
+      await t.evidence(`named-instance-${op}-deleted-twice`);
+      t.measure({ name: 'named-instance-delete-again', group, op });
+      await undoRedo(t, 'undo');                     // undo the second removal
+      await until(() => exists(t, sel), `undo restores the ${label} card`);
+      const err = await errorText(t);
+      assert.equal(err, '', `no error notice after ${label}: ${err}`);
+    }
+
+    // a mask card: add Exposure to a gradient mask, remove it, add it back, remove again
+    await openTool(t, 'masks');
+    await click(t, '.create-mask');
+    await textButton(t, '.shape-menu-list', 'Linear Gradient');
+    const photo = await reveal(t, 'svg.mask-svg');
+    await t.driver.drag({ x: photo.x, y: photo.y - photo.bounds.height * .2 }, { x: photo.x, y: photo.y + photo.bounds.height * .2 });
+    await until(() => exists(t, '.mask-list > li.on .mask-ops'), 'mask created');
+    await until(() => exists(t, '.mask-advanced-cards'), 'mask Advanced cards');
+    const maskCard = '.mask-advanced-cards [data-module^="exposure#"]';
+    const addMask = async () => {
+      await click(t, '.mask-advanced-cards .add-module-button');
+      await until(() => exists(t, '.context-menu [data-add-module="exposure"]'), 'mask Add module menu');
+      await click(t, '.context-menu [data-add-module="exposure"]');
+      await until(() => exists(t, maskCard), 'mask Exposure card');
+    };
+    const removeMask = async () => {
+      await settledCard(t, maskCard);
+      await click(t, `${maskCard} .instance-menu .module-card-menu`);
+      await until(() => exists(t, '.context-menu [data-instance-action="remove"]'), 'mask card menu');
+      assert.equal(await itemDisabled(t, 'remove'), false, 'Remove from mask is enabled');
+      await click(t, MENU_ITEM('remove'));
+      await until(async () => !(await exists(t, maskCard)), 'mask Exposure card removed');
+    };
+    await addMask(); await removeMask(); await addMask(); await removeMask();
+    await t.evidence('mask-card-removed-twice');
+    await undoRedo(t, 'undo');
+    await until(() => exists(t, maskCard), 'undo restores the mask Exposure card');
+    const err = await errorText(t);
+    assert.equal(err, '', `no error notice after the mask card: ${err}`);
+  } finally {
+    try {
+      await openTool(t, 'adjust');
       const now = await t.driver.observe(() => !!document.querySelector('.advanced-search'));
       if (now !== (original === 'Advanced')) await setMode(t, original);
     } catch { /* the failure above is the one to report */ }

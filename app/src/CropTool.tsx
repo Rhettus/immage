@@ -5,10 +5,14 @@
 // the outside dimmed, a rule-of-thirds grid inside, handles on the corners
 // and edges. the rectangle is in fractions of the uncropped frame, which
 // are crop's own left/top/right/bottom
-import { useRef } from "react";
+import { useRef, type Ref } from "react";
 import { settings } from "./settings";
 import { t } from "./i18n";
 
+export type CropGrid = "thirds" | "fine";
+const CROP_GRID_KEY = "immage.cropGrid";
+export const loadCropGrid = (): CropGrid => (settings.get(CROP_GRID_KEY) === "fine" ? "fine" : "thirds");
+export const storeCropGrid = (g: CropGrid) => settings.set(CROP_GRID_KEY, g);
 export type CropRect = { l: number; t: number; r: number; b: number };
 export const FULL: CropRect = { l: 0, t: 0, r: 1, b: 1 };
 
@@ -94,11 +98,20 @@ type Handle = "move" | "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se";
 // does not flicker at the diagonal
 const FLIP_MARGIN = 1.05;
 
-export function CropOverlay({ rect, box, frame, aspect, onChange, onOrient }: {
+export function cropPixels(rect: CropRect, frame: { w: number; h: number }): { w: number; h: number } {
+  return {
+    w: Math.max(1, Math.round((rect.r - rect.l) * frame.w)),
+    h: Math.max(1, Math.round((rect.b - rect.t) * frame.h)),
+  };
+}
+
+export function CropOverlay({ rect, box, overlayRef, frame, aspect, grid = "thirds", onChange, onOrient }: {
   rect: CropRect;
-  box: { left: number; top: number; width: number; height: number }; // the image on screen
+  box?: { left: number; top: number; width: number; height: number }; // the image on screen, when not placed by ref
+  overlayRef?: Ref<HTMLDivElement>;
   frame: { w: number; h: number };  // its pixel size, for the aspect
   aspect: number | null;
+  grid?: CropGrid;
   onChange: (r: CropRect) => void;
   onOrient: (portrait: boolean) => void;  // a corner dragged across the diagonal turned the aspect
 }) {
@@ -109,7 +122,10 @@ export function CropOverlay({ rect, box, frame, aspect, onChange, onOrient }: {
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
-    const dx = (e.clientX - d.x) / box.width, dy = (e.clientY - d.y) / box.height;
+    const size = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const bw = size.width || box?.width || 0, bh = size.height || box?.height || 0;
+    if (!(bw > 0) || !(bh > 0)) return;
+    const dx = (e.clientX - d.x) / bw, dy = (e.clientY - d.y) / bh;
     const s = d.start;
     if (d.handle === "move") {
       const w = s.r - s.l, h = s.b - s.t;
@@ -136,28 +152,31 @@ export function CropOverlay({ rect, box, frame, aspect, onChange, onOrient }: {
   };
 
   const handles: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
-  const px = (f: number, size: number) => `${f * size}px`;
+  const pct = (f: number) => `${f * 100}%`;
   return (
-    <div className="crop-overlay" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+    <div className="crop-overlay" ref={overlayRef}
+         style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : undefined}
          onPointerMove={move} onPointerUp={() => { drag.current = null; }}>
       {/* the dimmed outside, as four bands */}
-      <div className="crop-shade" style={{ left: 0, top: 0, right: 0, height: px(rect.t, box.height) }} />
-      <div className="crop-shade" style={{ left: 0, bottom: 0, right: 0, height: px(1 - rect.b, box.height) }} />
-      <div className="crop-shade" style={{ left: 0, top: px(rect.t, box.height), width: px(rect.l, box.width),
-                                            height: px(rect.b - rect.t, box.height) }} />
-      <div className="crop-shade" style={{ right: 0, top: px(rect.t, box.height), width: px(1 - rect.r, box.width),
-                                            height: px(rect.b - rect.t, box.height) }} />
+      <div className="crop-shade" style={{ left: 0, top: 0, right: 0, height: pct(rect.t) }} />
+      <div className="crop-shade" style={{ left: 0, bottom: 0, right: 0, height: pct(1 - rect.b) }} />
+      <div className="crop-shade" style={{ left: 0, top: pct(rect.t), width: pct(rect.l),
+                                            height: pct(rect.b - rect.t) }} />
+      <div className="crop-shade" style={{ right: 0, top: pct(rect.t), width: pct(1 - rect.r),
+                                            height: pct(rect.b - rect.t) }} />
       <div className="crop-rect"
-           style={{ left: px(rect.l, box.width), top: px(rect.t, box.height),
-                    width: px(rect.r - rect.l, box.width), height: px(rect.b - rect.t, box.height) }}
+           style={{ left: pct(rect.l), top: pct(rect.t),
+                    width: pct(rect.r - rect.l), height: pct(rect.b - rect.t) }}
            onPointerDown={(e) => {
+             if (e.button !== 0) return;
              (e.currentTarget.parentElement as HTMLElement).setPointerCapture(e.pointerId);
              drag.current = { handle: "move", x: e.clientX, y: e.clientY, start: rect, aspect };
            }}>
-        <div className="crop-grid" />
+        <div className={`crop-grid${grid === "fine" ? " fine" : ""}`} />
         {handles.map((h) => (
           <span key={h} className={`crop-handle ${h}`}
                 onPointerDown={(e) => {
+                  if (e.button !== 0) return;
                   e.stopPropagation();
                   (e.currentTarget.closest(".crop-overlay") as HTMLElement).setPointerCapture(e.pointerId);
                   drag.current = { handle: h, x: e.clientX, y: e.clientY, start: rect, aspect };

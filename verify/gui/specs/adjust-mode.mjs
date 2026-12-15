@@ -86,7 +86,9 @@ export async function adjustMode(t) {
   } finally {
     // leave the mode and the value as they were
     if (await bar(t)) await t.driver.keys(ESC);
-    if (!near(await exposure(t), 0)) {
+    // the slider may be gone (another tool open): the failure above is the one to report
+    const left = await t.driver.observe(inspect, SELECTOR).catch(() => null);
+    if (left && !near(+left.value, 0)) {
       const s = await reveal(t, SELECTOR);
       await t.driver.point(s.label.x, s.label.y, 2);
     }

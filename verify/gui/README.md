@@ -89,6 +89,12 @@ Failed assertions also exit 1. Signals clean up only the run's own process group
 reports and copied fixtures remain available. No automatic retries or reference
 acceptance are provided.
 
+## Editing Presets case
+
+Run `--case editing-presets` with a JPEG fixture. The case opens the module
+preset catalog, saves a Lens-only recipe, applies it to two selected photos
+in the Library grid, and verifies both sidecars before and after Undo.
+
 ## Metadata layout case
 
 Run `--case metadata-labels` on its own with a JPEG fixture and `exiftool`
@@ -96,6 +102,42 @@ available. The runner adds focal length tags to the disposable copy and starts
 the isolated profile in French. It opens Metadata and checks that the French
 35 mm equivalent focal length label wraps and the value has at least as much
 column space as the label.
+
+## Italian screens case
+
+Run `--case startup,italian-screens` with any fixture. The runner starts the
+isolated profile in Italian. The case checks the document language and menu
+titles, then saves a screenshot of the editor, each menu, the Crop, Masks,
+Heal, Presets and Print tools, the Export dialog, every Preferences tab and the
+Library. For each it records English interface text still on screen and labels
+cut off by their box, for review.
+
+Run `--case startup,japanese-screens` or `--case startup,portuguese-screens` for
+the same walk in Japanese (`ja`) or Portuguese (`pt`). Both share
+`specs/language-screens.mjs` with the Italian case; the runner writes the
+language into the isolated profile's settings, so run one language per launch.
+
+## Export format, caption fit, preset menus and AI models
+
+Four cases cover 0.51.0 interface changes. None needs a native chooser, and
+none has been run live yet (`liveValidated: false`).
+
+- `export-dng`: in the Export dialog, Format and size lists DNG, and choosing
+  it hides Quality, Bit depth and Color space and puts `.dng` on the file name
+  example. The other formats show their own options and JPEG gets its own back.
+  Nothing is exported, because a destination needs a native folder chooser.
+- `export-caption-fit`: adds a caption in Frame & Captions and checks that
+  every control stays inside the caption card with More open and with a long
+  caption typed. It removes the caption afterwards.
+- `preset-tile-menu`: opens a Presets tile's ... menu in the first and last
+  tile columns (and a look tile if there is one) and checks the menu lies inside
+  the panel and window. It creates "GUI Menu n" presets when the panel has fewer
+  than four user presets, and deletes them at the end.
+- `ai-models-page`: checks the Faces, Select Subject and Eye state cards in
+  Preferences > General > AI models, opens the Faces card's Download (or Remove)
+  dialog by keyboard, checks that Tab stays inside and that Escape returns focus,
+  then follows Auto Cull's Set up link to the page. It never confirms a
+  download; the Auto Cull part is blocked if the models are installed.
 
 ## Video playback case
 
@@ -173,6 +215,17 @@ copy beside the open photo, finishes the write, and checks that the new
 capture appears once while the original stays open. It checks that another
 ORF arriving after Stop stays outside the filmstrip.
 
+## Library return and pair stacking case
+
+Run `--case grid-return` with a photo fixture, a supported RAW in
+`benchmarking/corpus/`, and `ffmpeg`. The case scrolls down in Grid and
+Justified, opens a photo for editing, and checks that the same photos
+are visible at the same scroll position on return. It also checks that
+the stacked-cards choice lasts through editing. Restarting from the editor must
+reopen the photo and restore the same row and offset on return to the grid.
+Restarting from the grid must reopen the folder at the saved photo and use the
+saved stacking preference.
+
 ## Local search and Find cases
 
 Find exists only in the grid, in the right-hand column (`.find-pop` in `aside.right`,
@@ -194,7 +247,8 @@ and that the choice survives an isolated app restart.
 Folders survives a trip through the editor: with Search in All folders it opens a
 subfolder (`scope-a/`, beside `scope-b/`, three photos each, made by the runner), opens one
 of its photos, presses G, and requires Search in to stay This folder with only that
-folder's photos in the grid. Run it in a launch of its own.
+folder's photos in the grid. It also restarts from the editor and checks the
+same folder and scope again. Run it in a launch of its own.
 
 `--case find-no-clip` (the `find` suite also runs it) checks the grid's Find column in
 the isolated profile, which has no CLIP model: the Smart/Filename switch shown with
@@ -231,6 +285,21 @@ left out of autocomplete; the runner copies `kwsel-a` and `kwsel-b`),
 `heal-range-hover` (Shift+O in Heal) and `advanced-module-order` (a name on
 every row). `morfphoto-mirror` also checks Rescan and NAS activity counts; it
 runs alone.
+
+`grid-transform`, `batch-metadata`, `collections-menu` and `crop-rating-keys`
+(in `specs/release-0510.mjs`, also in suite `release-0510`; written, not yet
+run) cover 0.51.0 Library work. `grid-transform` rotates and flips two selected
+grid photos from the right-click Transform submenu, checks that each thumbnail's
+drawn picture changes after every step and returns to the original on the
+reverse steps, and that the unselected copy never changes (runner copies
+`tf-1` to `tf-3`). `batch-metadata` applies a Caption and a Lens name to two
+selected photos, reads them back one photo at a time, and edits and clears one
+photo's Lens (copies `bm-1` to `bm-3`). `collections-menu` drives the saved
+filter right-click menu: Rename, Update from current Find, Move up and down,
+Delete with its confirmation, and the hover-only delete cross.
+`crop-rating-keys` enters Crop, returns to the grid and presses 1 to 5 and 0 on
+a selected photo (copies `cr-1` and `cr-2`). They right-click, so they keep to
+the usual caveat that later drags in the same launch may lose their press.
 
 `--case photo-marks` checks single-tile and selection marking, Find result
 counts and reset, compact thumbnails, keyboard focus, pointer isolation, and whether
@@ -631,6 +700,9 @@ parameters. One Undo must return `roll-1` to its own conversion and the others t
 unconverted. The box coordinates fit one roll's border position; adjust them in
 `specs/negative-roll.mjs` for another.
 
+0.51.0 addition (fe459df4, not yet run): once the roll is calibrated, the Negative
+tool button stays active and its panel stays open (the bug switched away).
+
 ## Moving photos by drag
 
 `--case move-photos,move-copy` works with any fixture. Before launch the runner
@@ -726,34 +798,58 @@ detection are always-visible option groups (`[data-cull-section]`, not
 `auto-cull` drives the Auto Cull UI in that card. The runner copies the fixture to
 `cull-sharp-01..03` and blurs it with ffmpeg (`gblur=sigma=12`, one copy flipped and one inverted so neither joins a set of look-alikes) into
 `cull-soft-01..02.jpg` (blocked when ffmpeg cannot read the fixture; use a JPEG,
-PNG or TIFF fixture then). The case checks that both option groups are visible
+PNG or TIFF fixture then). Two copies of a generated test pattern form a
+second set so the shortcut can be tested across sets. The case checks that both option groups are visible
 together and stay inside the card unclipped; that
 Very accurate is `aria-disabled` but focusable, the line under the tier control names
 the missing model with a Set up button, and clicking it does not select it (the isolated
-profile has no CLIP model). It uses the card's one Run (blur and duplicates together)
+profile has no CLIP model). It selects the Quick cull preset, then uses the
+card's one Run (blur and duplicates together)
 and requires the blurred copies to be suggested rejects, opens one in the lightbox's Compare view (soft
 reject with the softest-area outline beside the nearest kept frame, both panes
 drawn), and checks that X and P change only the cull decision and never the
 library reject flag. Reset must ask first (changes exist), Escape cancels, and
 confirming clears the plan, the badges and the options. A second Fast run
 must group the sharp copies into one set; Compare shows the best beside a
-suggested reject, B makes the opened photo best and Ctrl+Enter marks the set
-reviewed; a final Reset clears again. Detection waits up to 180 s per run.
+suggested reject. Both panes draw detail-sized images at 100% zoom and have
+separate decision controls. B makes the opened photo best, Ctrl+Enter marks the
+set reviewed and opens the next one, and the drawer opens the same preview. Single view also offers
+the Reviewed button with a forward arrow. A final Reset clears again. Detection waits up to 180 s per run.
 Passed live with culling-panel in run 2026-12-09T04-27-57.484Z_e4e80db9_156cd49f.
 
-`auto-cull-apply` uses the same copies and adds two RAW+JPEG pairs (`cull-pair-01`/`02`: a corpus RAW from
-`benchmarking/corpus/` with a `.JPG` of the same name, blocked without one), which form a set. After a run it makes review changes the way a user does (K in the
-lightbox on a blurred reject and on a frame of the set, X on a kept frame in the By-set grid), applies (the
-dialog asks first and names the rejects), and requires every photo's library reject mark to equal its applied
-decision three times: right after Apply, after the review is closed, and after `t.restart()` relaunches the app
-and reads the folder again. Apply must report every reject and skip no photo. It checks Linux only; the engine
-half of the same write is in `verify/reject-stars.py`.
-Passed live in run 2026-12-09T19-35-21.770Z_5938ecd3_bc8d2373 (with the pairs).
+0.51.0 addition (77963e38, 526edd36, not yet run): in Culling Preview the
+decision buttons use the cull colors when pressed (computed background compared
+with `--cull-keep` green, `--cull-reject` red, `--cull-best` yellow). The case
+checks the Single bottom bar after the bar's Keep, the Compare panes of a blur
+reject, and the Compare panes of a set after Keep, Reject and B (Make best);
+unpressed buttons must not carry a cull fill.
+
+`auto-cull-grid-position` adds 80 filler copies so the grid scrolls. It
+scrolls the grid down, runs Auto Cull and checks that the grid stays where it
+was with the review bar over it and no set open. It then closes the review with
+the bar's X and Keep review for later, and checks that the first photo in view,
+and its offset, match the position before the run.
+
+`auto-cull-apply` adds two unstarred and two starred RAW+JPEG pairs from one
+corpus RAW. The first starred pair also gets a valid corpus DNG named
+`cull-star-01_raw-denoise.dng`, matching Immage's generated filename. The case
+switches files in Single view, checks the selector in Compare, and stars the
+JPEG members before planning. It verifies that the starred stacks stay kept
+and that the DNG shares the RAW's review tile.
+
+The case makes review changes with K in the lightbox and X in the By-set grid,
+then applies the decisions. It checks the library's reject marks after
+Apply, after closing the review, and after relaunching. Apply must report every
+reject and skip no photo. The case requires a RAW and a valid DNG in
+`benchmarking/corpus/`. The engine write is also covered by
+`verify/reject-stars.py`.
+
+Passed in run 2026-12-13T21-35-35.114Z_30df88ae_e636c1e3 on Linux ARM64
+with system WebKitGTK 2.54.2, maximized on workspace 9 at 1706×915.
 
 `slider-right-click` and `slider-right-drag` check that a right-press on a slider
-never leaves the web view's own menu (Reload) unblocked: with Right-click slow
-drag off a right-click leaves Exposure unchanged, with it on a right-drag moves
-Exposure. WebKit's menu is native, so a listener added after the app's reads
+never leaves the web view's own menu (Reload) unblocked: a right-click without
+moving leaves Exposure unchanged, and a right-drag moves it. WebKit's menu is native, so a listener added after the app's reads
 whether each `contextmenu` event ended prevented. Run each in a launch of its
 own: WebKitWebDriver drops later presses after a right-button action.
 
@@ -960,6 +1056,13 @@ another case in the same launch is an ordering effect, so rerun it alone:
 - `panel-scroll` needs a launch of its own (it asserts Presets opens at its
   top the first time); `native-reset` must not follow `module-options`, which
   leaves another Contrast backend selected.
+- `large-folder` (30,000 photos) and `grid-return-reading` (10,000, then
+  20,000 more) each need a launch of their own: their folder slows every later
+  case, and `grid-return-reading` looks for its photos at the end of the grid,
+  where other cases' photos sort instead.
+- `metadata-labels`, `italian-screens`, `japanese-screens` and
+  `portuguese-screens` set the interface language for the whole launch, so
+  give them a launch each.
 - `splash` asserts the window keeps its 640x427 size, which a maximized test
   window on a tiling desktop does not; run it on a floating window.
 - Fixture groups: the default JPEG; `--fixture portrait|negative|endpoints|camera-a|hostile`
@@ -970,3 +1073,23 @@ another case in the same launch is an ordering effect, so rerun it alone:
   and `control-lens-hp_threshold`.
 - Each launch writes about 8 MB per case; clear `fixtures/` and `profile/cache`
   of finished runs when disk is short.
+
+## 0.51.0 additions to existing cases
+
+All of these passed live on Linux on 2026-12-14 (77ace8d3).
+
+- `advanced-named-instance` (49d7d444, new case in `specs/advanced-instances.mjs`,
+  suite `release-0510`): in Advanced mode, delete B&W's Color calibration and
+  Detail's Diffuse or sharpen cards, add each back with Add module and delete it
+  again (Delete must be enabled and the card must go both times), then Undo. The
+  same for a gradient mask's Exposure card with Remove from mask. Whether Delete
+  is enabled on these first named instances is read from the commit message.
+- `lens-pick` (120b8b69, `specs/lens.mjs`): the Correction method control
+  (`lens_method`) is shown, and the Auto label is either `Auto` or `Auto: name`,
+  with an optional "(no profile for this camera)" suffix. The raw fixture's camera
+  has a profile, so the no-profile message itself is not forced.
+- `engine-restart` (fe87f665, `specs/engine-restart.mjs`): after the existing
+  checks, a gradient mask with a raised Exposure is made, saved, and the engine is
+  killed again through the runner's `killEngine`; the photo must reopen with the
+  mask listed, its Exposure kept, the canvas rendered with the masked edit, and no
+  error status.

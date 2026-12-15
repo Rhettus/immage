@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 // The review's dialogs: merge two sets (which frame is the best, the sharper one preselected), how many frames a
-// set keeps, what Apply is about to do with the user's changes, and the keyboard sheet. Each is a modal over a
+// set keeps, what Apply is about to flag and do with the user's changes, and the keyboard sheet. Each is a modal over a
 // backdrop with its primary button focused on open, Escape to cancel, and the focus handed back to the control
 // that opened it (the cursor's tile is not focusable, so a key that opened it leaves focus on the page). They
 // take their numbers and texts from the plan, so none changes size while it is open: lists scroll in boxes of
@@ -11,10 +11,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { FrameImage } from "./FrameImage";
 import { bestOf, labelText, membersOf, merge, reviewBridge, setLimits, setLimitsAll } from "./cullEdits";
 import { KEY_SHEET } from "./cullKeys";
-import { editSummary, limitsPreview, type EditSummary } from "./cullModel";
+import { loadCullDefaults } from "./cullDefaults";
+import { applyBreakdown, editSummary, limitsPreview, type EditSummary } from "./cullModel";
 import { openCheat, openDialog, useCull } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 import { keys } from "./keys";
+import { LABEL_COLORS } from "./library";
+
+const LABEL_KEYS = ["library.culling.red", "library.culling.yellow", "library.culling.green", "library.culling.blue", "library.culling.purple"];
 
 // the shell: a backdrop that cancels on a click outside and on Escape, focus on the primary button, and back
 function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
@@ -117,30 +121,59 @@ function LimitsDialog({ set }: { set: number | null }) {
   </Modal>;
 }
 
-// what Apply is about to do: the counts, the user's changes (the history up to the cursor, newest last), and what
-// is left unreviewed. Neither warning blocks; Apply writes the effective decisions
-export function ApplyDialog({ keep, reject, onConfirm, onClose }: { keep: number; reject: number; onConfirm: () => void; onClose: () => void }) {
+// what Apply is about to do: the flags it sets (rejects by reason, highlights with the rating and color they get, the photos left
+// alone), the user's changes (the history up to the cursor, newest last) and the sets still unchecked. Neither warning blocks;
+// Apply writes the effective decisions. The highlight rating and color are chosen here and remembered for the next Apply.
+export function ApplyDialog({ onConfirm, onClose }: { onConfirm: (rating: number, label: number) => void; onClose: () => void }) {
   const { plan, history } = useCull();
+  const [rating, setRating] = useState(() => loadCullDefaults().highlightRating);
+  const [label, setLabel] = useState(() => loadCullDefaults().highlightLabel);
+  const id = useId();
   if (!plan) return null;
   const sum: EditSummary = editSummary(plan);
+  const n = applyBreakdown(plan.decisions);
   const done = history.entries.slice(0, history.cursor);
   const parts = [sum.photos ? t("cull.apply.photosDiffer", { n: sum.photos }) : "", sum.merges ? t("cull.apply.mergedSets", { n: sum.merges }) : "",
     sum.splits ? t("cull.apply.splitSets", { n: sum.splits }) : ""].filter(Boolean);
+  const row = (key: string, count: number, sub = false) => <div className={`cull-sum-row${sub ? " sub" : ""}`}><span>{t(key)}</span><span>{formatNumber(count)}</span></div>;
   return <Modal title={t("cull.apply.dialogTitle")} onClose={onClose} wide>
     <div className="modal-body">
-      <p>{t("cull.apply.dialogBody", { keep: formatNumber(keep), reject: formatNumber(reject) })}</p>
-      <h3 className="cg-sub">{done.length ? t("cull.apply.includes", { n: done.length }) : t("cull.apply.none")}</h3>
-      {parts.length > 0 && <p className="cull-note">{parts.join(" · ")}</p>}
-      {done.length > 0 && <ol className="cg-edits" tabIndex={0} aria-label={t("cull.edit.title")}>
-        {done.map((e) => <li key={e.seq}>{labelText(e.label)}</li>)}</ol>}
+      <p>{t("cull.apply.intro", { name: plan.session.scopeLabel })}</p>
+      <div className="cull-sum" role="group" aria-label={t("cull.apply.dialogTitle")}>
+        {row("cull.apply.rejectFlag", n.reject)}
+        {n.duplicates > 0 && row("cull.apply.duplicates", n.duplicates, true)}
+        {n.blurry > 0 && row("cull.apply.blurry", n.blurry, true)}
+        {n.closedEyes > 0 && row("cull.apply.closedEyes", n.closedEyes, true)}
+        {row("cull.apply.highlights", n.highlights)}
+        <div className="cull-pair sub">
+          <label htmlFor={`${id}-rating`}>{t("cull.panel.rating")}</label>
+          <select id={`${id}-rating`} value={rating} onChange={(e) => setRating(Number(e.target.value))}>
+            <option value={0}>{t("cull.apply.noRating")}</option>
+            {[1, 2, 3, 4, 5].map((k) => <option key={k} value={k}>{t("library.culling.stars", { count: k })}</option>)}
+          </select>
+        </div>
+        <div className="cull-pair sub">
+          <label htmlFor={`${id}-label`}>{t("cull.panel.label")}</label>
+          <select id={`${id}-label`} value={label} onChange={(e) => setLabel(Number(e.target.value))}>
+            <option value={0}>{t("cull.apply.noLabel")}</option>
+            {LABEL_COLORS.map((c, k) => <option key={c} value={1 << k}>{t(LABEL_KEYS[k])}</option>)}
+          </select>
+        </div>
+        {row("cull.apply.kept", n.kept)}
+      </div>
+      {sum.unreviewed > 0 && <p className="cull-note warn">{t("cull.apply.unchecked", { n: sum.unreviewed, total: formatNumber(plan.sets.length) })}</p>}
+      {done.length > 0 && <>
+        <h3 className="cg-sub">{t("cull.apply.includes", { n: done.length })}</h3>
+        {parts.length > 0 && <p className="cull-note">{parts.join(" · ")}</p>}
+        <ol className="cg-edits" tabIndex={0} aria-label={t("cull.edit.title")}>
+          {done.map((e) => <li key={e.seq}>{labelText(e.label)}</li>)}</ol>
+      </>}
       {history.entries.length >= 500 && <p className="cull-note">{t("cull.edit.capNote")}</p>}
-      {plan.sets.length > 0 && <p className={`cull-note${sum.unreviewed ? " warn" : ""}`}>
-        {sum.unreviewed ? t("cull.apply.unreviewed", { n: sum.unreviewed }) : t("cull.apply.allReviewed")}</p>}
       {sum.noBest > 0 && <p className="cull-note warn">{t("cull.apply.noBest", { n: sum.noBest })}</p>}
     </div>
     <div className="modal-foot">
       <button className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
-      <button className="btn primary" onClick={onConfirm}>{t("cull.apply.confirm", { n: reject })}</button>
+      <button className="btn primary" onClick={() => onConfirm(rating, label)}>{t("cull.panel.apply")}</button>
     </div>
   </Modal>;
 }
@@ -156,7 +189,7 @@ function CheatSheet() {
   </Modal>;
 }
 
-// merge, limits and the sheet: mounted once with the grid; Apply's dialog is the card's
+// merge, limits and the sheet: mounted once with the grid; Apply's dialog is the review bar's
 export function CullDialogs() {
   const { dialog, cheat, plan } = useCull();
   if (!plan) return null;

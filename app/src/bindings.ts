@@ -28,8 +28,35 @@ export const commands = {
 	searchModelProbe: () => __TAURI_INVOKE<ProbeReply>("search_model_probe"),
 	searchModelDownload: (consent: boolean) => __TAURI_INVOKE<null>("search_model_download", { consent }),
 	searchModelCancel: () => __TAURI_INVOKE<void>("search_model_cancel"),
+	packList: () => __TAURI_INVOKE<PackInfo[]>("pack_list"),
+	/**
+	 *  Starts (or resumes, or repairs) a download. `consent` is true only from the
+	 *  consent dialog, which records it; Resume and Repair pass false and are
+	 *  accepted only for a pack the user already consented to.
+	 */
+	packDownload: (id: PackId, consent: boolean) => __TAURI_INVOKE<PackInfo>("pack_download", { id, consent }),
+	packCancel: (id: PackId) => __TAURI_INVOKE<null>("pack_cancel", { id }),
+	packVerify: (id: PackId) => __TAURI_INVOKE<PackCheck>("pack_verify", { id }),
+	/**
+	 *  Removes the installed model and its kept partial files (or only the partial
+	 *  files). Removing an installed model turns its analyses off and keeps
+	 *  existing results.
+	 */
+	packRemove: (id: PackId, partialOnly: boolean) => __TAURI_INVOKE<PackInfo>("pack_remove", { id, partialOnly }),
+	packLicense: (id: PackId) => __TAURI_INVOKE<string>("pack_license", { id }),
+	analysisGet: () => __TAURI_INVOKE<AnalysisSettings[]>("analysis_get"),
+	/**
+	 *  Turns an analysis on or off. Turning one on is refused in Rust unless its
+	 *  pack is installed and its files are whole (the page also disables the switch).
+	 */
+	analysisSet: (setting: AnalysisSettings) => __TAURI_INVOKE<AnalysisSettings[]>("analysis_set", { setting }),
+	/**  A poll feeds the summary strip. The dormant People fallback checks the installed directory on a worker. */
+	analysisStatus: () => __TAURI_INVOKE<AnalysisStatusAll>("analysis_status"),
+	/**  The same pause as `search_pause` and the Find icon. */
+	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
+	pairedJpegSize: (path: string) => __TAURI_INVOKE<[number, number] | null>("paired_jpeg_size", { path }),
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
 	points: (points: Value, to: string) => __TAURI_INVOKE<Value>("points", { points, to }),
 	pathKind: (path: string) => __TAURI_INVOKE<string | null>("path_kind", { path }),
@@ -60,18 +87,27 @@ export const commands = {
 	loadOmPairing: () => __TAURI_INVOKE<OmPairing | null>("load_om_pairing"),
 	saveOmPairing: (pairing: OmPairing | null) => __TAURI_INVOKE<null>("save_om_pairing", { pairing }),
 	omUsbPairingSupported: () => __TAURI_INVOKE<boolean>("om_usb_pairing_supported"),
+	omUsbTetheringSupported: () => __TAURI_INVOKE<boolean>("om_usb_tethering_supported"),
 	omUsbReadSlots: () => __TAURI_INVOKE<OmUsbCamera>("om_usb_read_slots"),
 	omUsbPairSlot: (slot: number, name: string) => __TAURI_INVOKE<OmUsbPairResult>("om_usb_pair_slot", { slot, name }),
 	omUsbClearSlot: (slot: number) => __TAURI_INVOKE<null>("om_usb_clear_slot", { slot }),
-	omExposure: (connection: OmConnection, change: OmExposureChange | null) => __TAURI_INVOKE<OmExposure>("om_exposure", { connection, change }),
-	takeOmPhoto: (folder: string, connection: OmConnection, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("take_om_photo", { folder, connection, naming, onProgress }),
-	omPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("om_preview_recovery_pending"),
-	discardOmPreviewRecovery: (connection: OmConnection) => __TAURI_INVOKE<null>("discard_om_preview_recovery", { connection }),
-	startOmPreview: (connection: OmConnection, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("start_om_preview", { connection, recover, onStatus }),
-	stopOmPreview: (id: number) => __TAURI_INVOKE<void>("stop_om_preview", { id }),
-	omPreviewStatus: (id: number) => __TAURI_INVOKE<PreviewStatus>("om_preview_status", { id }),
-	omPreviewFrame: (id: number, sequence: number) => __TAURI_INVOKE<ArrayBuffer>("om_preview_frame", { id, sequence }),
-	controlOmPreview: (id: number, control: PreviewControl) => __TAURI_INVOKE<PreviewFocusFrame | null>("control_om_preview", { id, control }),
+	cameraDiscover: () => __TAURI_INVOKE<GphotoDevice[]>("camera_discover"),
+	cameraCapabilities: (camera: CameraRef) => __TAURI_INVOKE<Capabilities>("camera_capabilities", { camera }),
+	cameraSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<CameraSettings>("camera_settings", { camera, change }),
+	/**
+	 *  More settings: the camera's further vendor properties, optionally after
+	 *  one change. The key is the property code in hex, as `Other`.
+	 */
+	cameraMoreSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<Setting[]>("camera_more_settings", { camera, change }),
+	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, onProgress }),
+	cameraPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("camera_preview_recovery_pending"),
+	cameraPreviewRecoveryDiscard: (camera: CameraRef) => __TAURI_INVOKE<null>("camera_preview_recovery_discard", { camera }),
+	cameraPreviewStart: (camera: CameraRef, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("camera_preview_start", { camera, recover, onStatus }),
+	cameraPreviewStop: (id: number) => __TAURI_INVOKE<void>("camera_preview_stop", { id }),
+	cameraPreviewFrame: (id: number, sequence: number) => __TAURI_INVOKE<ArrayBuffer>("camera_preview_frame", { id, sequence }),
+	cameraPreviewControl: (id: number, control: CameraControl) => __TAURI_INVOKE<PreviewFocusFrame | null>("camera_preview_control", { id, control }),
+	cameraWait: (ms: number) => __TAURI_INVOKE<void>("camera_wait", { ms }),
+	cameraRelease: (camera: CameraRef) => __TAURI_INVOKE<void>("camera_release", { camera }),
 	listSubfolders: (path: string) => __TAURI_INVOKE<SubFolder[]>("list_subfolders", { path }),
 	createFolder: (parent: string, name: string) => __TAURI_INVOKE<string>("create_folder", { parent, name }),
 	folderVolumes: (paths: string[]) => __TAURI_INVOKE<Volume[]>("folder_volumes", { paths }),
@@ -132,6 +168,15 @@ export const commands = {
 	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
 	aiModelReinstall: (id: string) => __TAURI_INVOKE<null>("ai_model_reinstall", { id }),
+	aiModelStatus: (id: string) => __TAURI_INVOKE<AiModelStatus>("ai_model_status", { id }),
+	/**  Deletes an installed AI model. It is downloaded again, after the user's say, the next time something needs it. */
+	aiModelRemove: (id: string) => __TAURI_INVOKE<null>("ai_model_remove", { id }),
+	eyesModelStatus: () => __TAURI_INVOKE<EyesModelStatus>("eyes_model_status"),
+	/**  Downloads the eye model from its original repository. The page asks the user first. */
+	eyesModelDownload: () => __TAURI_INVOKE<null>("eyes_model_download"),
+	eyesModelRemove: () => __TAURI_INVOKE<null>("eyes_model_remove"),
+	/**  The OCEC license (MIT, with its copyright holder), shown on the card as the packs show theirs. */
+	eyesModelLicense: () => __TAURI_INVOKE<string>("eyes_model_license"),
 	aiMask: (kind: string, range: [number, number] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_mask", { kind, range, inset, backdrop, pixels }),
 	aiDepth: (size: number) => __TAURI_INVOKE<DepthMap>("ai_depth", { size }),
 	dtdataSweep: (imgid: number) => __TAURI_INVOKE<null>("dtdata_sweep", { imgid }),
@@ -212,7 +257,7 @@ export const commands = {
 	 *  `cull_cancel` and the `cull-run-progress` events. A cancelled plan stores
 	 *  nothing and fails with "cancelled".
 	 */
-	cullPlan: (job: number, scope: CullScope, settings: CullSettings) => __TAURI_INVOKE<CullPlan>("cull_plan", { job, scope, settings }),
+	cullPlan: (job: number, scope: CullScope, settings: CullSettings, learnFromReviews: boolean) => __TAURI_INVOKE<CullPlan>("cull_plan", { job, scope, settings, learnFromReviews }),
 	/**
 	 *  Stops a running `cull_plan`: the photo being measured finishes, nothing
 	 *  is recorded.
@@ -235,6 +280,10 @@ export const commands = {
 	 *  them again.
 	 */
 	cullCacheClear: () => __TAURI_INVOKE<null>("cull_cache_clear"),
+	/**  What Auto Cull has learned from the user's reviews: how many sets, and whether the model is in use. */
+	cullLearning: () => __TAURI_INVOKE<Standing>("cull_learning"),
+	/**  Forgets what was learned from the user's reviews. Returns how many reviewed sets were forgotten. */
+	cullLearningClear: () => __TAURI_INVOKE<number>("cull_learning_clear"),
 	/**
 	 *  The user's call on one photo: Keep or Reject, and with `makeBest` the
 	 *  mark of its set's best frame. It is a review edit (`cull_edit`), so it has a
@@ -247,7 +296,7 @@ export const commands = {
 	 *  One review edit of a cull: keep or reject, make best, move, merge, split, review, limits.
 	 *  An edit that changes nothing returns an empty result and records no history.
 	 */
-	cullEdit: (sessionId: number, edit: CullEdit) => __TAURI_INVOKE<CullEditResult>("cull_edit", { sessionId, edit }),
+	cullEdit: (sessionId: number, edit: CullEdit, learnFromReviews: boolean) => __TAURI_INVOKE<CullEditResult>("cull_edit", { sessionId, edit, learnFromReviews }),
 	/**  Takes the newest review edit back; with nothing to undo, an empty result. */
 	cullEditUndo: (sessionId: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_undo", { sessionId }),
 	cullEditRedo: (sessionId: number) => __TAURI_INVOKE<CullEditResult>("cull_edit_redo", { sessionId }),
@@ -365,18 +414,52 @@ export type AgxProfile = {
 	deleted?: boolean | null,
 };
 
+/**
+ *  Whether one of the optional AI models (the ones `ai_model_ensure` downloads on use) is on this computer,
+ *  and what it takes on disk. Preferences > General > AI models shows it; nothing is downloaded by asking.
+ */
+export type AiModelStatus = {
+	installed: boolean,
+	bytes: number,
+	/**  The download size, when it is a model Immage fetches itself (0 otherwise) */
+	download_bytes: number,
+};
+
 export type Album = {
 	id: string,
 	name: string,
 	count: number,
 };
 
+export type AnalysisId = "faces";
+
 export type AnalysisProgress = {
 	installed: boolean,
+	/**  The analysis switch is on; nothing is analysed while it is off (Smart search has no switch: always on). */
+	enabled: boolean,
 	pending: number | null,
 	running: number,
 	active: boolean,
 	paused: boolean,
+};
+
+export type AnalysisRow = {
+	id: AnalysisId,
+	enabled: boolean,
+	installed: boolean,
+	pending: number | null,
+	running: number,
+	active: boolean,
+};
+
+export type AnalysisSettings = {
+	id: AnalysisId,
+	enabled: boolean,
+};
+
+export type AnalysisStatusAll = {
+	paused: boolean,
+	rows: AnalysisRow[],
 };
 
 export type Asset = {
@@ -455,6 +538,31 @@ export type BundleFile = {
 export type BundleView = {
 	files: BundleFile[],
 	counts: { [key in string]: number },
+};
+
+export type CameraControl = { kind: "focus"; x: number | null; y: number | null } | { kind: "magnify"; x: number | null; y: number | null } | { kind: "fit" } | { kind: "af_on" } | { kind: "mf_drive"; far: boolean; step: number };
+
+/**  Which camera a command is for. One variant per driver. */
+export type CameraRef = { driver: "Om"; connection: OmConnection } | { driver: "Gphoto"; model: string; port: string };
+
+export type CameraSettings = {
+	settings: Setting[],
+	capabilities: Capabilities,
+	/**  A change was asked for and the camera read it back. */
+	confirmed: boolean,
+};
+
+/**  What the page may offer for a camera. */
+export type Capabilities = {
+	capture: boolean,
+	live_view: boolean,
+	af_point_click: boolean,
+	half_press: boolean,
+	af_on: boolean,
+	mf_steps: number,
+	magnify: boolean,
+	magnify_pan: boolean,
+	high_res: boolean,
 };
 
 export type CaptureFile = "raw" | "preview" | "reference";
@@ -731,7 +839,11 @@ export type CullReason =
 /**  a single frame less crisp than the blur step's limit */
 "blurry" | 
 /**  a lower-ranked frame of a set (`bestPath` names the frame it lost to) */
-"duplicateOf";
+"duplicateOf" | 
+/**  the main face's eyes are closed; a frame nothing else rejected */
+"closedEyes" | 
+/**  already rated with stars */
+"starred";
 
 export type CullScope = {
 	/**  shown in the History list: a folder's name, "Selection" */
@@ -741,14 +853,12 @@ export type CullScope = {
 	items: CullScopeItem[],
 };
 
-/**
- *  A photo to cull, and the files that take its decision with it (a RAW's
- *  JPEG when the page stacks pairs). Only the first is analyzed.
- */
+/**  A photo to cull and the companions that share its decision. Only the head is analyzed. */
 export type CullScopeItem = {
 	path: string,
 	version?: number,
 	backing?: CullTarget[],
+	starred?: boolean,
 };
 
 /**  One past or current cull run. */
@@ -822,6 +932,18 @@ export type CullSettings = {
 	blurStep?: number,
 	groupLookAlikes?: boolean,
 	rejectBlurry?: boolean,
+	/**  how far the subject's focus is looked at, when blur is */
+	subjectFocus?: SubjectFocus,
+	/**
+	 *  reject a photo whose main face has closed eyes (a separate check, made only on photos that no other
+	 *  criterion has rejected; it needs the Faces and eye models)
+	 */
+	rejectClosedEyes?: boolean,
+	/**
+	 *  with `reject_closed_eyes`: also reject eyes that look shut in one of their crops (someone looking down), on a
+	 *  less frontal face; see `cull_eyes::Sensitivity::LookingDown`
+	 */
+	eyesDown?: boolean,
 	duplicateRatio?: DuplicateRatio,
 	/**  the share of the keepers flagged as highlights, 0-100 */
 	highlightPercent?: number,
@@ -854,6 +976,7 @@ export type DepthMap = {
 };
 
 export type DtPreset = {
+	op: string | null,
 	name: string,
 	version: number,
 	description: string,
@@ -922,6 +1045,14 @@ export type ExportReply = {
 	uploaded?: number | null,
 	duplicates?: number | null,
 	album?: string | null,
+};
+
+/**  The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there. */
+export type EyesModelStatus = {
+	installed: boolean,
+	bytes: number,
+	/**  the Faces model (its face detector) is installed: closed-eye checks need both */
+	detector: boolean,
 };
 
 export type FacetReply = {
@@ -1047,6 +1178,12 @@ export type FrameReading = {
 	crispness?: number | null,
 	/**  the same measure over the middle window of the frame */
 	crispnessCentre?: number | null,
+	/**
+	 *  the same measure over the sharpest tenth of the frame's blocks: a sharp subject on a smooth
+	 *  background has little whole-frame energy but a high peak, a blurred frame has neither; absent
+	 *  (0) in data stored before it existed
+	 */
+	peakCrispness?: number | null,
 	/**  tonal health, 0..1, 1 meaning nothing is clipped */
 	tone?: number | null,
 	/**  one ranking number, 0..1, from `crispness`, `crispness_centre`, `tone` */
@@ -1063,15 +1200,22 @@ export type FrameReading = {
 	/**  height of the image the numbers were taken on */
 	analysedHeight?: number,
 	/**
-	 *  reserved for a later subject detector: crispness of the subject, on
-	 *  the scale of `crispness`. Always absent in this build, unused by merit
+	 *  crispness of the subject the mask model found (`cull_subject`), on the scale of `crispness`; absent
+	 *  until the subject was looked at, and when it was too small or too large to judge
 	 */
 	subjectCrispness?: number | null,
 	/**
-	 *  reserved for a later subject detector: the share of the frame the
-	 *  subject covers, 0..1. Always absent in this build, unused by merit
+	 *  the share of the frame the subject covers, 0..1; present once the subject was looked at, whether
+	 *  or not it could be judged, so a later run does not run the model again
 	 */
 	subjectShare?: number | null,
+	/**  the box round the subject, in the analysed image's normalized coordinates */
+	subjectBox?: Patch | null,
+	/**
+	 *  the merit with the subject's crispness in place of the middle of the frame's; kept apart from `merit` so
+	 *  a stored reading serves every run, and used only by a run that looked at every photo (`ranked`)
+	 */
+	subjectMerit?: number | null,
 	/**  the perceptual fingerprint as text (see `Fingerprint::to_text`) */
 	look?: string,
 };
@@ -1086,12 +1230,24 @@ export type GetReply = {
 	modules: { [key in string]: ModuleInfo },
 };
 
+export type GphotoDevice = {
+	model: string,
+	port: string,
+};
+
 export type GpuEditState = {
 	running: boolean,
 	next: boolean,
 };
 
 export type GridFilter = {
+	/**  Find's People row (faces_store.rs `filter_paths`); ignored while Faces is off. */
+	people?: PeopleFilter | null,
+	/**
+	 *  Keep photos whose main face has closed or half closed eyes (faces_eyes.rs `closed_eye_paths`); ignored while
+	 *  Faces is off or the eye model is missing, and it sees only photos whose eye verdicts are already computed.
+	 */
+	closedEyes?: boolean,
 	unrated?: boolean,
 	noKeywords?: boolean,
 	noMetadataText?: boolean,
@@ -1180,12 +1336,15 @@ export type Lens = {
 	name: string,
 	maker: string,
 	hash: number,
+	other: boolean,
 };
 
 export type LensMenu = {
 	auto: string,
+	profile: boolean,
 	pick: number,
 	lenses: Lens[],
+	generic: string,
 };
 
 export type LibraryImage = {
@@ -1372,6 +1531,7 @@ export type MetaText = {
 	publisher: string,
 	rights: string,
 	notes: string,
+	lens_override?: string,
 };
 
 export type MirrorStatus = {
@@ -1448,6 +1608,11 @@ export type MoveFailure = {
 	error: string,
 };
 
+export type MovePlacement = {
+	path: string,
+	imgids: number[],
+};
+
 export type MovePlan = {
 	dest: string,
 	units: PlanUnit[],
@@ -1473,6 +1638,7 @@ export type MoveSource = {
 export type MoveSummary = {
 	dest: string,
 	done: string[],
+	placed: MovePlacement[],
 	removed: number[],
 	skipped: string[],
 	failed: MoveFailure[],
@@ -1499,32 +1665,6 @@ export type NativeRole = "about" | "services" | "hide" | "hideOthers" | "showAll
 export type NewSpot = { type: "circle"; x: number; y: number; r: number; mode: SpotMode; feather: number; opacity: number } | { type: "brush"; points: ([number, number])[]; size: number; mode: SpotMode; feather: number; opacity: number };
 
 export type OmConnection = { kind: "wifi"; address: string; name: string; guid: string } | { kind: "usb" };
-
-export type OmExposure = {
-	shutter: OmExposureValue | null,
-	aperture: OmExposureValue | null,
-	iso: OmExposureValue | null,
-	white_balance: OmExposureValue | null,
-	high_res: OmExposureValue | null,
-	exposure_comp: OmExposureValue | null,
-	focus_mode: OmExposureValue | null,
-	drive_mode: OmExposureValue | null,
-	metering: OmExposureValue | null,
-	mode: number | null,
-	confirmed: boolean,
-};
-
-export type OmExposureChange = {
-	property: OmExposureProperty,
-	value: number,
-};
-
-export type OmExposureProperty = "Shutter" | "Aperture" | "Iso" | "WhiteBalance" | "HighRes" | "ExposureComp" | "FocusMode" | "DriveMode" | "Metering";
-
-export type OmExposureValue = {
-	current: number,
-	choices: number[],
-};
 
 export type OmPairing = {
 	address: string,
@@ -1602,6 +1742,72 @@ export type OrderReply = {
 	modules: OrderModule[],
 };
 
+export type PackCheck = {
+	files: number,
+	files_ok: number,
+	failed: string[],
+};
+
+export type PackError = {
+	kind: PackErrorKind,
+	detail: string,
+};
+
+export type PackErrorKind = "offline" | "diskFull" | "hashMismatch" | "unsupported" | 
+/**  Not shown to the user: a cancelled download is a Stopped pack with no error. */
+"cancelled" | "other";
+
+export type PackId = "faces";
+
+export type PackInfo = {
+	id: PackId,
+	name: string,
+	license: string,
+	license_url: string,
+	source_host: string,
+	/**  The download size: every file of the pinned package. */
+	bytes: number,
+	bytes_on_disk: number,
+	/**  What a Resume still has to fetch (the whole package when nothing is kept). */
+	bytes_left: number,
+	files: number,
+	files_ok: number,
+	state: PackState,
+	/**
+	 *  Installed, and a check of its files is running (an install made before
+	 *  checks were recorded is checked once in the background).
+	 */
+	checking: boolean,
+	error: PackError | null,
+	version: string,
+	update_version: string | null,
+	update_bytes: number | null,
+	verified_at: number | null,
+	free_bytes: number,
+	unsupported_reason: string | null,
+	analyses: AnalysisId[],
+	progress: PackProgress | null,
+	/**  Filled in by the command layer from the settings store. */
+	download_consent: boolean,
+	analysis_consent: boolean,
+	folder: string,
+};
+
+export type PackPhase = "download" | "verify";
+
+export type PackProgress = {
+	id: PackId,
+	done: number,
+	total: number,
+	bytes_per_sec: number | null,
+	eta_s: number | null,
+	phase: PackPhase,
+};
+
+export type PackState = "notInstalled" | "downloading" | 
+/**  Download stopped (cancelled or offline): partial files are kept. */
+"stopped" | "installed" | "needsRepair" | "updateAvailable" | "unsupported";
+
 export type PageValues = {
 	folders?: string[],
 	photos?: string[],
@@ -1667,6 +1873,9 @@ export type PasteUpdate = {
 	imgid: number,
 	edited: boolean,
 	error: string | null,
+	lens_override?: string | null,
+	metadata_changed?: boolean | null,
+	metadata?: { [key in string]: Value } | null,
 };
 
 /**  a rectangle in normalized coordinates of the analyzed image */
@@ -1686,6 +1895,19 @@ export type PendingCall = {
 	id: number,
 	name: string,
 	ms: number,
+};
+
+/**
+ *  Photos by the people in them. `include` matches photos with any of those people (all of them when
+ *  `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos with a face
+ *  nobody is named for. Only confirmed faces count as a person being in a photo.
+ */
+export type PeopleFilter = {
+	include?: number[],
+	exclude?: number[],
+	together?: boolean,
+	none?: boolean,
+	unnamed?: boolean,
 };
 
 export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
@@ -1800,8 +2022,6 @@ export type PresetsReply = {
 	presets: DtPreset[],
 };
 
-export type PreviewControl = { kind: "focus"; x: number | null; y: number | null } | { kind: "magnify"; x: number | null; y: number | null } | { kind: "fit" } | { kind: "af_on" } | { kind: "mf_drive"; far: boolean; step: number };
-
 export type PreviewFocusFrame = {
 	x: number | null,
 	y: number | null,
@@ -1819,6 +2039,7 @@ export type PreviewKinds = {
 export type PreviewStatus = {
 	status: string,
 	sequence: number,
+	settings: number,
 };
 
 export type PrintProfile = {
@@ -2046,6 +2267,30 @@ export type SearchStatus = {
 /**  How a set came to be. */
 export type SetOrigin = "auto" | "merged" | "split" | "new";
 
+export type Setting = {
+	key: SettingKey,
+	current: SettingValue,
+	choices: SettingValue[],
+	writable: boolean,
+};
+
+export type SettingChange = {
+	key: SettingKey,
+	code: string,
+};
+
+export type SettingKey = "Mode" | "Ev" | "Shutter" | "Aperture" | "Iso" | "Wb" | "HighRes" | "FocusMode" | "Drive" | "Metering" | { Other: string };
+
+/**
+ *  A value as the driver names it. For OM, `code` is a decimal u32 and `text`
+ *  is None (the page formats by key); another driver may use the camera's own
+ *  choice string for both.
+ */
+export type SettingValue = {
+	code: string,
+	text: string | null,
+};
+
 export type SharedImport = {
 	presets: Value[],
 	looks: number,
@@ -2115,6 +2360,20 @@ export type SpotsReply = {
 	layers?: FillSettings[],
 };
 
+/**  The state of the learning, for the page. */
+export type Standing = {
+	/**  reviewed sets the learner could use */
+	sets: number,
+	/**  of those, sets where the user left another frame as best */
+	changed: number,
+	/**  a model passed the gate and ranks the next cull */
+	active: boolean,
+	/**  held-out sets, and how many each of the planner and the model got right (0 until a model was tried) */
+	heldOut: number,
+	plannerRight: number,
+	modelRight: number,
+};
+
 export type Status = {
 	queued: number,
 	active: number,
@@ -2128,6 +2387,20 @@ export type SubFolder = {
 	path: string,
 	has_children: boolean,
 };
+
+/**
+ *  How far the subject's own focus is looked at (`cull_subject`): a bird sharp against a smooth
+ *  background has a low whole-frame crispness and is not blurry, a bird soft against a busy one has a
+ *  high one and is. The mask model takes seconds a photo, so it is asked only where it can change the
+ *  answer, unless the user asks for every photo.
+ */
+export type SubjectFocus = 
+/**  the whole frame decides, as before */
+"off" | 
+/**  a photo the whole frame calls soft is checked, and kept when its subject is sharp */
+"rescue" | 
+/**  every photo is checked: a sharp subject is kept, a soft one rejected, whatever the rest of the frame shows */
+"all";
 
 export type Timing = {
 	label: string,
@@ -2143,6 +2416,7 @@ export type UprightReply = {
 	rotation: number,
 	lensshift_v: number,
 	lensshift_h: number,
+	shear?: number,
 	fit?: string | null,
 };
 

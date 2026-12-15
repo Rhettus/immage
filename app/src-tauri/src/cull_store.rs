@@ -15,7 +15,7 @@
 use crate::cull_features::{Features, LAYOUT_LEN};
 use crate::cull_measure::{FrameReading, Patch};
 use crate::cull_review::{resolve, CullEdit, Light, Manual, ReviewFile};
-use crate::cull_plan::{CullFactor, CullGrouping, CullReason, CullSettings, CullStatus, Planned, FEATURE_SET_VERSION};
+use crate::cull_plan::{CullFactor, CullGrouping, CullReason, CullSettings, CullStatus, LearningCandidate, Planned, FEATURE_SET_VERSION};
 use crate::cache::DiskCache;
 use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
@@ -150,6 +150,10 @@ pub struct CullDecision {
     /// the planner's best mark, `best` being the effective one
     #[serde(default)]
     pub proposed_best: bool,
+    /// Original candidate metadata. Older sessions cannot supply a baseline for learning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(skip)]
+    pub learning: Option<LearningCandidate>,
     /// this frame's status, best mark or set differs from the proposal (the "You" tag)
     #[serde(default)]
     pub edited: bool,
@@ -309,28 +313,42 @@ const RETIRED_KEPT: usize = 4;
 enum Op {
     Write(Vec<u8>),
     Remove,
+    Learning(Box<dyn FnOnce() + Send>),
 }
 
 struct Job {
     path: PathBuf,
     op: Op,
     done: Option<mpsc::Sender<Result<(), String>>>,
+    learning: Vec<crate::cull_learn_log::Delta>,
 }
 
 fn run_job(job: Job) {
-    let result = match &job.op {
+    let result = match job.op {
         Op::Write(bytes) => job
             .path
             .parent()
             .map_or(Ok(()), |dir| std::fs::create_dir_all(dir).map_err(|e| format!("culling store: {e}")))
-            .and_then(|_| write_atomic(&job.path, bytes)),
+            .and_then(|_| write_atomic(&job.path, &bytes)),
         Op::Remove => {
             let _ = std::fs::remove_file(&job.path);
             Ok(())
         }
+        Op::Learning(task) => {
+            task();
+            return;
+        }
     };
+    let written = result.is_ok();
     if let Some(done) = job.done {
         let _ = done.send(result);
+    }
+    if written && !job.learning.is_empty() {
+        if let Some(dir) = job.path.parent() {
+            if let Err(error) = crate::cull_learn_log::apply(dir, job.learning) {
+                eprintln!("[cull] learning update failed: {error}");
+            }
+        }
     }
 }
 
@@ -354,14 +372,20 @@ impl Writer {
     }
 
     fn queue(&self, path: PathBuf, op: Op) {
-        self.send(Job { path, op, done: None });
+        self.send(Job { path, op, done: None, learning: Vec::new() });
     }
 
     /// Queues a job whose outcome the caller waits for.
     fn queue_waited(&self, path: PathBuf, op: Op) -> mpsc::Receiver<Result<(), String>> {
         let (done, rx) = mpsc::channel();
-        self.send(Job { path, op, done: Some(done) });
+        self.send(Job { path, op, done: Some(done), learning: Vec::new() });
         rx
+    }
+
+    /// Learning jobs never fall back to I/O under the Store lock.
+    fn try_queue(&self, job: Job) -> Result<(), String> {
+        self.0.as_ref().ok_or("culling store: no writer")?.send(job)
+            .map_err(|_| "culling store: the writer stopped".into())
     }
 
     fn send(&self, job: Job) {
@@ -528,12 +552,22 @@ impl Shared {
 
     /// Queues the review file (an empty review has none).
     fn save_review(&mut self, id: i64) -> Result<Option<Pending>, String> {
+        self.save_review_with_learning(id, Vec::new())
+    }
+
+    fn save_review_with_learning(&mut self, id: i64, learning: Vec<crate::cull_learn_log::Delta>) -> Result<Option<Pending>, String> {
         let path = self.dir.join(review_name(id));
         let Some(slot) = self.sessions.get_mut(&id) else { return Ok(None) };
         let op = if slot.review.is_empty() { Op::Remove } else { Op::Write(serde_json::to_vec(&slot.review).map_err(|e| e.to_string())?) };
+        let rx = if learning.is_empty() {
+            self.writer.queue_waited(path, op)
+        } else {
+            let (done, rx) = mpsc::channel();
+            self.writer.try_queue(Job { path, op, done: Some(done), learning })?;
+            rx
+        };
         slot.review_dirty = false;
         slot.review_flushed = Instant::now();
-        let rx = self.writer.queue_waited(path, op);
         Ok(Some(Pending { session: id, review: true, rx }))
     }
 
@@ -633,6 +667,34 @@ impl Store {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn learning_examples(&self) -> Result<Vec<crate::cull_learn::Example>, String> {
+        self.learning_task(crate::cull_learn_log::load)
+    }
+
+    pub fn backup_learning(&self) -> Result<Option<Vec<u8>>, String> {
+        self.learning_task(crate::cull_learn_log::backup)
+    }
+
+    pub fn restore_learning_backup(&self, bytes: Vec<u8>, pre: &Path) -> Result<(), String> {
+        let pre = pre.to_path_buf();
+        self.learning_task(move |dir| crate::cull_learn_log::restore_backup(dir, &bytes, &pre))
+    }
+
+    pub fn forget_learning(&self) -> Result<u32, String> {
+        self.learning_task(crate::cull_learn_log::clear)
+    }
+
+    fn learning_task<T: Send + 'static>(&self, work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+        let (done, rx) = mpsc::channel();
+        {
+            let shared = self.lock();
+            let dir = shared.dir.clone();
+            let task = Box::new(move || { let _ = done.send(work(&dir)); });
+            shared.writer.try_queue(Job { path: PathBuf::new(), op: Op::Learning(task), done: None, learning: Vec::new() })?;
+        }
+        rx.recv().map_err(|_| "culling store: the writer stopped".to_string())?
     }
 
     /// Waits for queued writes; call it with the lock released. A write that failed marks its slot
@@ -798,6 +860,7 @@ impl Store {
                         applied: false,
                         proposed_group: p.group,
                         proposed_best: p.reason == CullReason::BestInGroup,
+                        learning: p.learning,
                         edited: false,
                         captured: item.captured,
                     },
@@ -955,8 +1018,8 @@ mod tests {
         let frame = features_of(&sharp_scene(160, 120, 0));
         let other = features_of(&sharp_scene(160, 120, 1));
         let inputs = vec![
-            Input { path: "/p/a.jpg".into(), reading: frame.reading, layout: frame.layout, histogram: frame.histogram, captured: None, embedding: None },
-            Input { path: "/p/b.jpg".into(), reading: other.reading, layout: other.layout, histogram: other.histogram, captured: None, embedding: None },
+            Input { starred: false, path: "/p/a.jpg".into(), reading: frame.reading, layout: frame.layout, histogram: frame.histogram, captured: None, embedding: None },
+            Input { starred: false, path: "/p/b.jpg".into(), reading: other.reading, layout: other.layout, histogram: other.histogram, captured: None, embedding: None },
         ];
         let settings = CullSettings { group_look_alikes: false, ..Default::default() };
         plan(&inputs, &settings)

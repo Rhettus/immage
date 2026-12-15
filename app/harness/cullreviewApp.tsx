@@ -2,14 +2,13 @@
 // Copyright (C) 2026 the Immage authors
 
 // The review by set as the app draws it: the real Filmstrip with its bands, tray and selection bars, menus,
-// dialogs, Compare and the Auto Cull card, over a fixture plan and the stand-in backend (cullBackend.ts), with the
+// dialogs and the Auto Cull card, over a fixture plan and the stand-in backend (cullBackend.ts), with the
 // grid's selection handled the way App.tsx handles it (click, Shift and Ctrl click, the arrows, drag).
 import { createRoot } from "react-dom/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "../src/styles.css";
 import { BUILTIN_THEMES, THEME_TOKENS } from "../src/themes";
-import { CullCard } from "../src/CullCard";
-import { CullCompare } from "../src/CullCompare";
+import { CullReviewBar } from "../src/CullReviewBar";
 import { CullDialogs } from "../src/CullEditDialogs";
 import { CullMenus } from "../src/CullMenus";
 import { ReviewOverlays } from "../src/CullTray";
@@ -17,7 +16,7 @@ import { CullPill } from "../src/CullingPanel";
 import type { Arranged } from "../src/CullGroups";
 import { Filmstrip } from "../src/Filmstrip";
 import { arrange, arrangeProvisional, decisionKey, displayedIds, exifSeconds, setAll, type Row } from "../src/cullModel";
-import { cullState, endFill, markMeasured, openCompare, openMenu, setCull, setFolds, showPlan, startFill, toggleFold, useCull } from "../src/cullStore";
+import { cullState, endFill, markMeasured, openMenu, setCull, setFolds, showPlan, startFill, toggleFold, useCull } from "../src/cullStore";
 import { dropOn } from "../src/cullEdits";
 import { gridActivePhoto } from "../src/gridSelection";
 import { ThumbLoader, type ImageEntry } from "../src/library";
@@ -89,9 +88,9 @@ export function run(q: URLSearchParams) {
       tick: (n = 1) => { for (let k = 0; k < n && done < byTime.length; k++) { const e = byTime[done++]; markMeasured(e.filename, e.path); }; progress(); return done; },
       // one photo's event: with its path, or (legacy) by its file name alone, as the engine's events were before they carried a path
       one: (imgid: number, legacy = false) => { const e = entries.find((x) => x.imgid === imgid)!; markMeasured(e.filename, legacy ? undefined : e.path); },
-      settle: () => { setCull({ running: false, progress: null }); showPlan(backend.plan()); endFill(); },
+      settle: () => { setCull({ running: false, progress: null }); showPlan(backend.plan()); setCull({ view: "set" }); endFill(); },
     };
-  } else showPlan(backend.plan());
+  } else { showPlan(backend.plan()); setCull({ view: "set" }); }  // the harness reviews By set, whatever the app's default arrangement
   const first = Number(q.get("open") ?? 0);
   if (first) setCull({ open: first });
   createRoot(document.getElementById("root")!).render(<Harness entries={entries} q={q} backend={backend} />);
@@ -128,8 +127,13 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
     blocks: blocks as Row[], announce: "", entries: reviewEntries,
     onToggle: (key) => toggleFold(key),
     onFoldAll: (fold) => setFolds(setAll(cullState().collapsed, blocks.flatMap((r) => (r.kind === "header" && r.id === "set" ? [r.set!] : [])), fold)),
-    onCompare: (g) => openCompare(g),
-    onCompareOf: (id) => { const e = byId.get(id), g = e && cullState().decisions.get(decisionKey(e.path, e.version))?.group; if (g != null) openCompare(g); },
+    onCompare: (g) => {
+      const e = entries.find((i) => cullState().decisions.get(decisionKey(i.path, i.version))?.group === g
+        && cullState().decisions.get(decisionKey(i.path, i.version))?.best)
+        ?? entries.find((i) => cullState().decisions.get(decisionKey(i.path, i.version))?.group === g);
+      if (e) window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid: e.imgid, compare: true } }));
+    },
+    onCompareOf: (id) => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid: id, compare: true } })),
     onSelect: (ids, add) => { if (ids.length) pickAnchor.current = ids[0]; setSelection((old) => new Set(add ? [...old, ...ids] : ids)); },
     onFocusPhoto: (id) => { keyboardFocus.current = id; pickAnchor.current = id; setSelection(new Set([id])); },
     onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
@@ -152,7 +156,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (document.querySelector(".modal-backdrop, .cc-backdrop, [role='menu']")) return;
+      if (document.querySelector(".modal-backdrop, [role='menu']")) return;
       if (cmd(e) || e.altKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.code)) return;
       e.preventDefault();
       const list = shownRef.current, focused = keyboardFocus.current;
@@ -177,8 +181,10 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
 
   return <div className="cr-root" style={{ width, height, display: "grid", gridTemplateColumns: "1fr 352px", gap: 8, padding: 8, boxSizing: "border-box" }}>
     <div className="cr-center" style={{ position: "relative", minHeight: 0, display: "flex", flexDirection: "column", background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>
+      <CullReviewBar onChanges={() => {}} onRunAgain={() => {}} onClose={() => {}} />
       <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }} data-cull-area="">
         <Filmstrip images={before ? entries : shown} stackBadges={new Map()} pending={[]} empty="" current={null} loader={loader.current} height={150} grid gridSize={200}
+                   gridViewKey="cull-review" gridFolderKey={null} restoreSavedGrid={false} readingGrid={false}
                    selection={selection} candidate={null} onPick={pick} onDouble={() => {}} onOpenKnown={() => {}}
                    onMenu={(e, id) => {
                      e.preventDefault();
@@ -194,11 +200,8 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
         {filling && <div className="activities"><CullPill onShow={() => {}} onReview={() => {}} /></div>}
       </div>
     </div>
-    <div className="library-right-panels" style={{ display: "flex", flexDirection: "column", minHeight: 0, background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>
-      <CullCard expanded onToggle={() => {}} onChanges={() => {}} onClose={() => {}} />
-    </div>
+    <div className="library-right-panels" style={{ display: "flex", flexDirection: "column", minHeight: 0, background: "var(--panel)", borderRadius: 12, overflow: "hidden" }} />
     <CullMenus />
     <CullDialogs />
-    {cull.plan && cull.compare !== null && <CullCompare group={cull.compare} photos={entries} onChanges={() => {}} onClose={() => openCompare(null)} />}
   </div>;
 }

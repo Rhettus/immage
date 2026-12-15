@@ -78,7 +78,7 @@ async fn ai_outline(state: &AppState, mut req: Value, backdrop: Option<bool>, pi
 // needed: a fresh Linux install can lack either (Arch has no unzip).
 // the pinned checksums and the repository are below, at MODEL_RELEASES
 
-fn sha256_file(path: &Path) -> Result<String, String> {
+pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut hasher = Sha256::new();
@@ -125,10 +125,12 @@ fn fetch_once(http: &reqwest::blocking::Client, url: &str, dest: &Path, limit: O
 // of the body (reqwest's blocking Response::read), not the whole download,
 // so only a stalled one gives up. a body past `limit` bytes is cut off
 // and not tried again
-fn fetch(url: &str, dest: &Path, limit: Option<u64>) -> Result<(), String> {
+pub(crate) fn fetch(url: &str, dest: &Path, limit: Option<u64>) -> Result<(), String> {
     let http = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(60))
+        // models come over https only, redirects included; the tests' local mock server speaks plain http
+        .https_only(!cfg!(test))
         .build()
         .map_err(|e| e.to_string())?;
     let mut last = String::new();
@@ -437,6 +439,65 @@ pub(crate) async fn ai_model_reinstall(app: AppHandle, state: State<'_, AppState
         _ => {}
     }
     ai_model_ensure(app, state, id).await
+}
+
+/// Whether one of the optional AI models (the ones `ai_model_ensure` downloads on use) is on this computer,
+/// and what it takes on disk. Preferences > General > AI models shows it; nothing is downloaded by asking.
+#[derive(serde::Serialize, specta::Type)]
+pub(crate) struct AiModelStatus {
+    pub installed: bool,
+    pub bytes: u64,
+    /// The download size, when it is a model Immage fetches itself (0 otherwise)
+    pub download_bytes: u64,
+}
+
+fn folder_bytes(dir: &Path) -> u64 {
+    let Ok(read) = std::fs::read_dir(dir) else { return 0 };
+    read.filter_map(|e| e.ok()).map(|e| match e.metadata() {
+        Ok(m) if m.is_dir() => folder_bytes(&e.path()),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    }).sum()
+}
+
+fn model_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ai_model_status(state: State<'_, AppState>, id: String) -> Result<AiModelStatus, String> {
+    if !model_id_ok(&id) {
+        return Err(format!("not a model id: {id}"));
+    }
+    let dir = state.models_dir.clone();
+    let download_bytes = EXTRA_MODELS.iter().find(|m| m.id == id).map(|m| m.size).unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || AiModelStatus {
+        installed: installed(&dir, &id),
+        bytes: folder_bytes(&dir.join(&id)),
+        download_bytes,
+    })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Deletes an installed AI model. It is downloaded again, after the user's say, the next time something needs it.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ai_model_remove(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    if !model_id_ok(&id) {
+        return Err(format!("not a model id: {id}"));
+    }
+    let dir = state.models_dir.join(&id);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _one = INSTALLING.lock().unwrap_or_else(|e| e.into_inner());
+        match std::fs::remove_dir_all(&dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    })
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // a one-click AI mask ("subject"): its outline, as ai_object replies, and

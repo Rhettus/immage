@@ -29,6 +29,7 @@ registerHooks({
   },
   resolve(spec, ctx, next) {
     if (spec.startsWith("@tauri-apps/")) return next(shim, ctx);
+    if (spec === "@immporter/api") return { url: "data:text/javascript,export const api={};", shortCircuit: true };
     if (/^\.\.?\//.test(spec) && !/\.[cm]?[jt]sx?$/.test(spec))
       for (const ext of [".ts", ".tsx"]) {
         const u = new URL(spec + ext, ctx.parentURL);

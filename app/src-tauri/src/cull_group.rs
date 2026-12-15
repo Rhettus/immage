@@ -973,7 +973,8 @@ mod tests {
                     quality: shots[i].quality,
                 })
                 .collect();
-            for tier in [Tier::Clip] {
+            {
+                let tier = Tier::Clip;
                 assert_eq!(sets(&moved, tier, DEFAULT_STEP), base, "round {round}");
             }
         }
@@ -1009,7 +1010,7 @@ mod tests {
         let list: Vec<Item> = (0..6).map(|k| Item { quality: 0.5, hash: &hashes[k], layout: &layout, captured: None, embedding: None, histogram: None, path: &paths[k] }).collect();
         let found = group(&list, Tier::Hash, DEFAULT_STEP);
         let biggest = found.iter().map(|g| g.members.len()).max().unwrap_or(0);
-        assert!(biggest >= 2 && biggest < 6, "{found:?}");
+        assert!((2..6).contains(&biggest), "{found:?}");
         // a pair exactly on the step's limit still joins
         let mut edge = vec![0u8; crate::cull_measure::FINGERPRINT_BYTES];
         for bit in 0..limit {
@@ -1032,7 +1033,7 @@ mod tests {
     #[test]
     fn natural_order_and_step_tables() {
         assert_eq!(natural_cmp("img2.jpg", "img10.jpg"), Ordering::Less);
-        assert_eq!(natural_cmp("A.jpg", "a.jpg") == Ordering::Equal, false);
+        assert!(!(natural_cmp("A.jpg", "a.jpg") == Ordering::Equal));
         assert!(HASH_BITS.windows(2).all(|w| w[0] < w[1]) && HASH_BITS[6] < crate::cull_measure::FINGERPRINT_BITS);
         assert!(STEPS.windows(2).all(|w| w[0].tau > w[1].tau && w[0].ceil <= w[1].ceil));
         // the hash score falls with distance and sits on each step's tau at that step's distance
@@ -1096,8 +1097,8 @@ mod tests {
         let hashes = fingerprints(&dir, &names);
         let hb = hashes.len() / n;
         let npy = std::fs::read(format!("{dir}/clip.npy")).unwrap();
-        let mut floats: Vec<f32> = npy[npy.len() - n * 512 * 4..].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-        for row in floats.chunks_exact_mut(512) {
+        let mut floats: Vec<f32> = npy[npy.len() - n * 512 * 4..].as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        for row in floats.as_chunks_mut::<512>().0 {
             let norm = row.iter().map(|v| v * v).sum::<f32>().sqrt();
             row.iter_mut().for_each(|v| *v /= norm);
         }

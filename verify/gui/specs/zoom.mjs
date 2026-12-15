@@ -6,6 +6,7 @@ import { panel, textButton, Blocked } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import * as read from '../support/observations.mjs';
 import { settledPhoto, startup } from './smoke.mjs';
+import { preference } from './find.mjs';
 
 // the viewer, its sharp layer and the 100% copy under it (App.tsx, onCopy)
 function viewState() {
@@ -236,4 +237,129 @@ export async function zoomBelowFit(t) {
   await t.driver.point(fit.viewer.cx, fit.viewer.cy);
   const back = await settledScale(t, s => s.label === fitLabel, 'click back to fit');
   assert(near(back.box.width, fit.box.width, 0.005), 'a click returns to fit');
+}
+
+// the Navigator's title row at one left panel width: the title, the zoom
+// buttons, the split button and the pin each inside the card, none over
+// another, and the buttons on one line
+function navRow() {
+  const nav = document.querySelector('.navigator'), head = nav?.querySelector('.nav-head');
+  if (!head || !nav.getClientRects().length) return null;
+  const box = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+  const card = box(nav), pad = parseFloat(getComputedStyle(nav).paddingInlineEnd) || 0;
+  const parts = [
+    ['title', head.querySelector(':scope > span:first-child')],
+    ...[...head.querySelectorAll('.nav-zooms button')].map(b => [b.textContent, b]),
+    ['face', head.querySelector('.nav-pick')], ['arrow', head.querySelector('.nav-more')],
+    ['pin', head.querySelector('.pin')],
+  ].filter(([, e]) => e).map(([name, e]) => ({ name, ...box(e) }));
+  const title = head.querySelector(':scope > span:first-child'), text = document.createRange();
+  text.selectNodeContents(title);
+  return { width: box(document.querySelector('aside.left')).right - box(document.querySelector('aside.left')).left,
+    title: { natural: text.getBoundingClientRect().width, box: title.getBoundingClientRect().width },
+    inner: { left: card.left, right: card.right - pad + 0.5 }, parts };
+}
+function rowProblems(row) {
+  const out = [];
+  for (const p of row.parts) {
+    if (p.right > row.inner.right || p.left < row.inner.left) out.push(`${p.name} leaves the card (${p.left.toFixed(1)}-${p.right.toFixed(1)} of ${row.inner.left.toFixed(1)}-${row.inner.right.toFixed(1)})`);
+    if (p.right - p.left < 8) out.push(`${p.name} is squeezed to ${(p.right - p.left).toFixed(1)} px`);
+  }
+  for (let i = 0; i < row.parts.length; i++) for (let j = i + 1; j < row.parts.length; j++) {
+    const a = row.parts[i], b = row.parts[j];
+    const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    if (x > 0.5 && y > 0.5) out.push(`${a.name} overlaps ${b.name}`);
+  }
+  if (row.title.natural > row.title.box + 0.5) out.push(`the title is cut to ${row.title.box.toFixed(1)} of ${row.title.natural.toFixed(1)} px`);
+  const zooms = row.parts.filter(p => !['title', 'pin'].includes(p.name));
+  if (new Set(zooms.map(p => Math.round(p.top))).size > 1) out.push('the zoom buttons wrap onto two lines');
+  return out;
+}
+
+// the Navigator's zoom row: it fits the card from the narrowest left panel to
+// the widest; 2:1 zooms to 200%; the split button's face zooms to its level,
+// and its arrow picks another level, which the face then shows
+// drag the left panel through its widths and judge the Navigator row at each
+async function sweepNavRow(t, label) {
+  const splitter = '.left-slot + .splitter.x';
+  const start = (await t.driver.observe(navRow)).width;
+  const problems = [];
+  for (const target of [220, 240, 260, 280, 300, 340, 400, 560]) {
+    // a drag can land a few pixels off: correct it, then judge the row at
+    // the width it reached
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const now = (await t.driver.observe(navRow)).width;
+      if (Math.abs(now - target) <= 4) break;
+      const h = await reveal(t, splitter);
+      await t.driver.drag({ x: h.x, y: h.y }, { x: h.x + (target - now), y: h.y });
+      await pause(300);
+    }
+    const reached = (await t.driver.observe(navRow)).width;
+    assert(Math.abs(reached - target) <= 12, `the left panel reaches about ${target} px (at ${reached})`);
+    const settled = await t.driver.observe(navRow);
+    const found = rowProblems(settled);
+    t.measure({ name: 'navigator-row', label, width: settled.width, title: settled.title, problems: found, parts: settled.parts.map(p => [p.name, Math.round(p.left), Math.round(p.right), Math.round(p.top)]) });
+    if (found.length) { problems.push(`${target} px: ${found.join('; ')}`); await t.evidence(`navigator-row-${label}-${target}`); }
+  }
+  await t.evidence(`navigator-row-${label}-wide`);
+  const h = await reveal(t, splitter);
+  const now = (await t.driver.observe(navRow)).width;
+  await t.driver.drag({ x: h.x, y: h.y }, { x: h.x + (start - now), y: h.y });
+  return problems;
+}
+
+export async function navigatorZoom(t) {
+  await settledPhoto(t);
+  if (!await t.driver.observe(navRow)) throw new Blocked('The Navigator is not shown (left panel hidden)');
+  const problems = await sweepNavRow(t, 'docked');
+  assert.deepEqual(problems, [], 'the Navigator row fits at every left panel width');
+
+  await textButton(t, '.nav-zooms', '2:1');
+  const two = await settledScale(t, s => s.nav === '2:1' && s.zoom === 'in', 'Navigator 2:1');
+  assert.equal(two.label, '200%', 'the zoom bar reads 200% at 2:1');
+
+  const face = () => document.querySelector('.nav-pick')?.textContent ?? null;
+  const active = () => !!document.querySelector('.nav-split.active');
+  const first = await t.driver.observe(face);
+  t.measure({ name: 'split-face', face: first });
+  assert.equal(await t.driver.observe(active), false, 'the split button is not lit at 2:1');
+  await click(t, '.nav-pick');
+  const atFace = await settledScale(t, s => s.label === first, `the face zooms to ${first}`);
+  assert.equal(atFace.nav, null, 'no zoom button is lit at the face level');
+  assert.equal(await t.driver.observe(active), true, 'the split button is lit at its level');
+  await t.evidence('navigator-split-face');
+
+  const other = first === '150%' ? '75%' : '150%';
+  await click(t, '.nav-more');
+  await until(() => t.driver.observe(() => !!document.querySelector('.select-menu')), 'the arrow opens the level list', 3000);
+  const item = await reveal(t, '.select-menu button', other);
+  await t.driver.point(item.x, item.y);
+  await settledScale(t, s => s.label === other, `the list zooms to ${other}`);
+  assert.equal(await t.driver.observe(face), other, 'the face shows the level picked');
+  assert.equal(await t.driver.observe(active), true, 'the split button is lit at the picked level');
+  await t.evidence('navigator-split-picked');
+
+  await textButton(t, '.nav-zooms', 'Fit');
+  await settledScale(t, s => s.zoom === 'fit', 'back to Fit');
+  await click(t, '.nav-pick');
+  await settledScale(t, s => s.label === other, `the face now zooms to ${other}`);
+
+  // with auto-hide on, the pin joins the row: pin the left panel, which
+  // docks it again, and sweep its widths once more
+  await preference(t, 'Auto-hide panels', true);
+  try {
+    await until(() => t.driver.observe(() => !!document.querySelector('.nav-head .pin')), 'the pin in the Navigator row');
+    if (!await t.driver.observe(() => !!document.querySelector('.nav-head .pin.on'))) {
+      const v = await t.driver.observe(() => innerHeight / 2);
+      await t.driver.move(2, v);
+      await click(t, '.nav-head .pin');
+      await until(() => t.driver.observe(() => !!document.querySelector('.nav-head .pin.on')), 'the left panel pinned');
+    }
+    const pinned = await sweepNavRow(t, 'pinned');
+    const pinRows = await t.driver.observe(navRow);
+    assert(pinRows.parts.some(p => p.name === 'pin'), 'the pin is measured in the row');
+    assert.deepEqual(pinned, [], 'with the pin, the Navigator row fits at every left panel width');
+  } finally {
+    await preference(t, 'Auto-hide panels', false);
+  }
 }

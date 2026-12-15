@@ -22,7 +22,8 @@ export async function revealCulling(t) {
 export async function cullingPanel(t) {
   await until(() => t.driver.observe(() => document.querySelectorAll('.filmstrip .thumb[data-imgid]').length >= 3),
     'three photos in the folder', 120000);
-  await t.driver.keys('g');
+  // G toggles the grid: press it only when the case starts outside it
+  if (!await t.driver.observe(() => !!document.querySelector('.filmstrip.grid'))) await t.driver.keys('g');
   await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'grid view');
   const cells = await t.driver.observe(() => [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')].map(c => {
     const r = c.getBoundingClientRect();
@@ -35,18 +36,18 @@ export async function cullingPanel(t) {
   assert(await t.driver.observe(() => !document.querySelector('.rail [data-tour="culling"], .rail button[title="culling"]')),
     'Culling has no dedicated rail button');
   await revealCulling(t);
-  const cullingTitle = await t.driver.observe(inspect, '.culling-card .panel-title-toggle');
+  const cullingTitle = await t.driver.observe(inspect, '.culling-card .panel-title-label');
   await t.driver.pointWithModifier(cullingTitle.x, cullingTitle.y, '\uE00A');
   const panel = await until(() => t.driver.observe(() => {
     const aside = document.querySelector('.right');
-    const title = aside?.querySelector('.culling-card .panel-title-toggle');
+    const title = aside?.querySelector('.culling-card .panel-title-label');
     const action = aside?.querySelector('.culling-action');
     const find = aside?.querySelector('.find-pop');
-    const chevron = find?.querySelector('.panel-title-toggle .chevron');
+    const chevron = find?.querySelector('.panel-title > .chevron');
     const reset = find?.querySelector('.find-clear');
     return aside && title?.textContent === 'Culling' && action && { grid: !!document.querySelector('.filmstrip.grid'),
       find: !!aside.querySelector('[role="search"][aria-label="Find"]'),
-      chevrons: aside.querySelectorAll('.library-right-panels .panel-title-toggle .chevron').length,
+      chevrons: aside.querySelectorAll('.library-right-panels .panel-title > .chevron').length,
       chevronAfterReset: chevron && reset && chevron.getBoundingClientRect().left >= reset.getBoundingClientRect().right,
       findGap: find?.getBoundingClientRect().top - aside.querySelector('.library-right-panels .culling-card').getBoundingClientRect().bottom, preview: !!document.querySelector('.culling-lightbox') };
   }), 'Culling panel opens over the grid');
@@ -63,15 +64,15 @@ export async function cullingPanel(t) {
   if (!await t.driver.observe(s => document.querySelector(s).checked, focus)) await click(t, focus);
   await click(t, '.prefs-foot button');
   await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
-  await click(t, '.culling-card .panel-title-toggle'); // fold Culling, keeping Find open
-  await click(t, '.culling-card .panel-title-toggle'); // opening Culling folds Find
+  await click(t, '.culling-card .panel-title-label'); // fold Culling, keeping Find open
+  await click(t, '.culling-card .panel-title-label'); // opening Culling folds Find
   assert(await t.driver.observe(() => !document.querySelector('.find-pop .find-head')),
     'Focus mode collapses Find when Culling expands');
-  await click(t, '.find-pop .panel-title-toggle');
+  await click(t, '.find-pop .panel-title-label');
   await until(() => t.driver.observe(() => !document.querySelector('.library-right-panels .culling-card .culling-panel')),
     'Focus mode collapses Culling when Find expands');
-  await click(t, '.culling-card .panel-title-toggle');
-  const findTitle = await t.driver.observe(inspect, '.find-pop .panel-title-toggle');
+  await click(t, '.culling-card .panel-title-label');
+  const findTitle = await t.driver.observe(inspect, '.find-pop .panel-title-label');
   await t.driver.pointWithModifier(findTitle.x, findTitle.y, '\uE00A');
   assert(await t.driver.observe(() => !!document.querySelector('.library-right-panels .culling-card .culling-panel')
     && !!document.querySelector('.find-pop .find-head')), 'Alt-click expands Find alongside Culling in Focus mode');
@@ -79,7 +80,7 @@ export async function cullingPanel(t) {
   // the Culling card: Preview and Reset icon buttons in the header, Blur and Duplicate detection
   // as always-visible option groups, and the scope count at the foot
   const rows = await t.driver.observe(() => [...document.querySelectorAll('.library-right-panels .culling-action')].map(b => ({
-    label: b.getAttribute('aria-label'), disabled: b.disabled, inHead: !!b.closest('.panel-head .head-tools'),
+    label: b.getAttribute('aria-label'), disabled: b.disabled, inHead: !!b.closest('.panel-title'),
   })));
   assert.equal(rows.length, 1, 'the panel shows Culling Preview as a header icon button');
   assert.equal(rows[0].disabled, false, 'Culling Preview is enabled');
@@ -88,15 +89,15 @@ export async function cullingPanel(t) {
     id: s.dataset.cullSection, head: s.querySelector('.cull-section-head')?.textContent.trim() ?? '',
     visible: s.getBoundingClientRect().height > 20,
   })));
-  assert.deepEqual(groups.map(g => g.id), ['blur', 'duplicates'], 'Blur and Duplicate detection are the two option groups');
+  assert.deepEqual(groups.map(g => g.id), ['blur', 'duplicates'], 'Quick cull shows Blur and Duplicates');
   assert.deepEqual(groups.map(g => g.head), ['Blur detection', 'Duplicate detection'], 'option groups are labelled');
   assert(groups.every(g => g.visible), `both option groups are visible together: ${JSON.stringify(groups)}`);
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.culling-card [data-cull-preset]').length), 0,
     'no collapsible subcard disclosure buttons remain');
-  const reset = await t.driver.observe(inspect, '.culling-card .head-tools .find-clear');
+  const reset = await t.driver.observe(inspect, '.culling-card .panel-title .find-clear');
   assert(reset?.visible, 'the Culling card header has a Reset button');
   assert(reset.disabled, 'Reset is disabled before any culling');
-  assert.equal(await t.driver.observe(() => document.querySelector('.culling-card .head-tools .find-clear').getAttribute('aria-label')), 'Reset culling', 'Reset is labelled');
+  assert.equal(await t.driver.observe(() => document.querySelector('.culling-card .panel-title .find-clear').getAttribute('aria-label')), 'Reset culling', 'Reset is labelled');
   assert.equal(await t.driver.observe(() => document.querySelector('.culling-card .cull-head-status')?.textContent ?? ''), '', 'Culling header has no status before a run');
   assert(await t.driver.observe(() => !!document.querySelector('.culling-card .cull-foot .cull-scope')), 'scope photo count sits at the foot of the card');
   await t.evidence('culling-panel');
@@ -151,7 +152,7 @@ export async function cullingPanel(t) {
   for (const name of themes) {
     await click(t, `[role="group"][aria-label="Theme"] button[aria-label=${JSON.stringify(name)}]`);
     const appearance = await t.driver.observe(() => {
-      const tray = document.querySelector('.culling-card .cull-tier');
+      const tray = document.querySelector('.culling-card .segmented');  // the preset choice: always shown
       const style = getComputedStyle(tray);
       return { theme: document.documentElement.dataset.theme, color: style.color, background: style.backgroundColor };
     });

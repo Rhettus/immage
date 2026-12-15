@@ -196,7 +196,7 @@ export function disabledViewActions(grid: boolean, hasPhoto: boolean, hasCulling
   if (!grid || !cull.photos || cull.running) disabled.add("auto-cull");
   if (!preview && (grid || !hasPhoto)) disabled.add("fullscreen-preview");
   if (grid || !hasPhoto) {
-    for (const id of ["zoom-toggle", "before-after", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof"] as const) {
+    for (const id of ["zoom-toggle", "before-after", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof", "crop"] as const) {
       disabled.add(id);
     }
   }

@@ -8,26 +8,30 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 |---|---|---|---|---|
 | Button (.btn, primary, danger, small) | Atom | used everywhere; e.g. ResetPhotosDialog.tsx | 1066-1077, 1350, 1655, 2511 | Seen |
 | Icon button (.tool, rail tool) | Atom | App.tsx, Toolbar.tsx, icons.tsx | 805-844, 1238-1240 | Seen |
-| Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx, Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
+| Text field (6 recipes) | Atom | RenameDialog.tsx, MetadataPanel.tsx (including Lens and its selected-photo apply action), Keywording.tsx, ExportDialog.tsx, PrintPanel.tsx, FindPanel.tsx | 892, 920, 1043-1056, 2010, 2191, 2595, 2933 | Seen (Find) |
 | Number field / value edit | Atom | NumberField.tsx, Controls.tsx:162 | 1941-1944 | Inferred |
 | Select (native, styled) and SelectMenu | Atom/Molecule | SelectMenu.tsx, LensPicker.tsx | 2942, 2965-2983 | Seen |
 | Slider + labeled row | Atom/Molecule | Controls.tsx (SliderWidget), PanelView.tsx | 445-531 | Seen |
 | Switch | Atom | PrefsUI.tsx (PrefSwitch) | 543-569 | Seen |
 | Checkbox row | Atom | ResetPhotosDialog.tsx, App.tsx:9064, ExportDialog.tsx:886 | 1039, 1064 | Seen |
 | Radio group (custom) | Atom | FindEditors.tsx:360, HealPanel.tsx:235 | 2290-2299 | Seen |
-| Segmented control | Atom | FindPanel.tsx:196, Preferences.tsx, ColorZonesCurve.tsx:38 | 421-443, 1354 | Seen |
+| Segmented control | Atom | FindPanel.tsx:196, Preferences.tsx, ColorZonesCurve.tsx:38, CullOptions.tsx (Shoot type) | 421-443, 1354 | Seen |
 | Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
 | Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
+| Set card and inline drawer | Molecule | CullGroups.tsx, Filmstrip.tsx | cull-set-card, cull-inline-drawer (Culling Preview puts filenames on the action row, centers zoom, and shows crispness beside the per-photo controls and review progress with the current set number beside Reviewed) | Seen |
+| Culling Preview decisions | Molecule | CullInspector.tsx, LightboxCompare.tsx | cull-decide, culling-set-button | One color per photo for its current decision. Compare has a filename selector in each pane that shows a stack. Previous opens the previous set in Compare. The footer shows the set strip (`CullSetStrip`): each segment opens its set. |
 | Kbd | Atom | Shortcuts.tsx | 1556 | Seen |
 | Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | 3033-3035 | Seen |
 | Edit-mode tooltip, find tip | Atom | App.tsx, FindPanel.tsx | 823, 2317 | Inferred |
 | Spinner / working / progress | Atom | App.tsx, AnalysisStatus.tsx, PanoDialog.tsx | 232-248, 389, 1059, 2313 | Seen |
 | Chevron + Collapse | Atom/Molecule | Collapse.tsx | 331-351, 1566-1575 | Seen |
 | Group label / caption | Atom | App.tsx, PrefsUI.tsx | 110, 1874, 2481 | Seen |
-| Panel head / panel card | Molecule | App.tsx, PanelView.tsx | 89-103, 290-293 | Seen |
+| Panel head / panel card | Molecule | PanelCard.tsx (PanelHead, PanelAction, PanelCard), PanelView.tsx, App.tsx | `.panel-title`, `.panel-title-label`, `.panel-action`, `.chevron` | Seen (every card's title row: label button, 26px icon buttons, chevron last) |
+| Group heading | Molecule | GroupHeading.tsx | `.group-heading`, `.count` | Source (production; start-side chevron, › shut and ⌄ open, optional count) |
+| Row remove button | Atom | RemoveButton.tsx | `.remove-button` | Source (production; X hidden until row hover or focus; chips keep an always-shown X) |
 | Module card | Molecule | ModuleCard.tsx, AdvancedPanel.tsx, InstanceMenu.tsx, ModuleSwitch.tsx | 3134-3168 | Inferred |
-| Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx | 2480-2498 | Seen |
-| Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx | 2099-2123 | Seen |
+| Preferences row / card | Molecule | PrefsUI.tsx, Preferences.tsx, *Prefs.tsx, CullLearnPrefs.tsx | 2480-2498 | Seen (Auto Cull learning reuses the existing card and row pattern; switch, status and Forget action are new) |
+| Context menu / submenu | Molecule | FileMenu.tsx, cardMenu.ts, AddModuleMenu.tsx, FamilySwitch.tsx, SavedFiltersPanel.tsx (Collections row menu: Rename, Update from current Find, Move up, Move down, Delete) | 2099-2123, `.saved-filter-menu` | Seen |
 | Menubar (Windows/Linux) | Organism | MenuBar.tsx, menu.ts | 2077-2098 | Inferred |
 | Keyword chips | Molecule | Keywording.tsx | 908-924 | Inferred |
 | Histogram | Molecule | HistogramView.tsx, histogram.ts | 256-289 | Seen |
@@ -40,18 +44,22 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Folder tree | Molecule | FolderTree.tsx | 133-149, 1325 | Seen |
 | Find panel and filters | Organism | FindPanel.tsx, FindFilters.tsx, FindEditors.tsx, SavedFilterMenus.tsx | 2184-2357 | Seen |
 | App shell (titlebar, 3 panels, rail) | Organism | App.tsx, boot.tsx | 60-105, 1226-1243 | Seen |
-| Bottom toolbar | Organism | App.tsx, PhotoMarkControls.tsx, LibraryLayoutToggle.tsx | 753-805, 1715-1734 | Seen |
+| Bottom toolbar | Organism | App.tsx, Toolbar.tsx, PhotoMarkControls.tsx, LibraryLayoutToggle.tsx | 753-805, 1715-1734 | Seen (Grid pair stacking sits before Before / after with a separator) |
+| Auto Cull review bar | Organism | CullReviewBar.tsx, CullSetStrip.tsx, CullEditDialogs.tsx (`ApplyDialog`) | `.cull-bar`, `.cull-chip`, `.cull-strip` | Source (production; replaces the review card. A bar at the top of the Library grid while a plan is shown: icon, one count line (a warning icon when there are notes; after Apply it carries the reject count, with the full result as its tooltip), Show chips, set strip without text, secondary and primary buttons (Start review, Resume at set N, Apply…, Done, Undo), More and Close menus (`useCardMenu`), and Show chips: Blurry and Duplicates after Reject, Closed eyes in a menu on the Reject chip. Apply always opens a dialog with the flag breakdown and the highlight rating and color.) |
+| Culling drawer | Organism | CullingPanel.tsx, CullOptions.tsx | Culling | Run Auto Cull, Quick cull as the default above the shoot types, and model setup for unavailable options |
 | Filmstrip / grid / floating drawer | Organism | Filmstrip.tsx, GridCulling.tsx | 590, 1398-1470 | Seen (filmstrip and grid culling) |
 | Dialog (modal) | Organism | RenameDialog, ResetPhotosDialog, MoveDialog, FolderMoveDialog, CaptureTimeDialog, BackupDialog, AgxPresetDialog, HdrDialog, PanoDialog, DenoiseDialog, ModuleOrderDialog, SupportBundleDialog, CopySettings, PerformanceTuner, App.tsx:9058-9110 | 1009-1065 | Seen |
+| Editing Presets panel and apply review | Organism | EditingPresets.tsx, PanelCard.tsx, GroupHeading.tsx, App.tsx, Presets.tsx | `.editing-presets-body`, `.editing-preset-row`, `.editing-presets-selection`, `.panel-action`, `.group-heading` | Source (production) |
 | Export dialog | Organism | ExportDialog.tsx, ExportFrame.tsx, ExportFilenamePattern.tsx | 2563-2692 | Seen |
-| Preferences sheet | Organism | Preferences.tsx, PrefsUI.tsx, ThemePrefs, PluginPrefs, CachePrefs, SearchPrefs, ImmichPrefs, MorfPhotoPrefs, ModulePrefs, MapSearchPrefs | 2062-2079, 2462-2518 | Seen (all eight tabs) |
-| Masks / Heal / Crop / Zone / Film / Negative / Print panels | Organism | MasksPanel, MaskOverlay, HealPanel, SpotOverlay, CropTool, ZoneSystem, FilmPanel, NegativePanel, PrintPanel, GuidedSteps | various | Seen (Film Simulation controls inferred beyond loading) |
+| Preferences sheet | Organism | Preferences.tsx, PrefsUI.tsx, ThemePrefs, PluginPrefs, CachePrefs, SearchPrefs, ImmichPrefs, MorfPhotoPrefs, ModulePrefs, MapSearchPrefs | 2062-2079, 2462-2518 | Seen (all eight tabs, including the Modules default description) |
+| Masks / Heal / Crop & Geometry / Zone / Film / Negative / Print panels | Organism | MasksPanel, MaskOverlay, HealPanel, SpotOverlay, CropTool, ZoneSystem, FilmPanel, NegativePanel, PrintPanel, GuidedSteps | various | Seen (Crop & Geometry includes Simple Transform controls; Film Simulation controls inferred beyond loading) |
 | Update banner | Organism | UpdateBanner.tsx | 1078-1100 | Inferred |
 | Tour | Organism | Tour.tsx | 1817-1868 | Seen |
 | Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Seen |
+| Tethering controls | Molecule/Organism | CameraControls.tsx, CaptureOptions.tsx (`CaptureOptionsButton`), ShutterButton.tsx, MoreSettings.tsx (`GroupButton`), OmPreview.tsx (`om-live-tools`, `IconButton`), LiveOverlay.tsx (`OverlayControls`), LiveGrid.tsx, liveViewTransform.ts | `.om-exposure-*`, `.om-opt-*`, `.om-more-*`, `.om-live-*`, `.om-overlay-*`, `.om-session-frames`, `.om-run-status`, `.om-shutter-*` in styles.css | Source (production) |
 | Warning banner | Atom | EditInChoiceDialog.tsx | styles.css, .edit-in-warning | Unavailable defaults and launch refusals have a bold heading. A refusal is announced in the chooser. The blocking variant has a red bar. |
 | Radio card | Molecule | EditInChoiceDialog.tsx | styles.css, .edit-in-option | Disabled titles fade while inline reasons stay readable. Arrows, Home, and End move between enabled options. |
-| DxO PureRAW preset card | Organism | PluginPrefs.tsx, PrefsUI.tsx | design-system/prototypes/edit-in-settings.html#plugin=pureraw | RAW Preprocessor preset with Name, Application, RAW Copy availability, Results folder, return adjustments, a Default action select, and the same row dividers as other program cards. |
+| DxO PureRAW preset card | Organism | PluginPrefs.tsx, PrefsUI.tsx | design-system/prototypes/edit-in-settings.html#plugin=pureraw | RAW Preprocessor preset with Name, Application, RAW Copy availability, Results folder, return adjustments, a Default action select, and the same row dividers as other program cards. The Results folder hint lists the RAW folder and its DxO subfolder when empty. |
 | Edit In submenu | Organism | FileMenu.tsx, plugins.ts | design-system/prototypes/edit-in-settings.html | Each enabled program shows an action or asks hint at the end of its row. A single ellipsis marks chooser entries. Disabled entries show their reason. |
 | Edit In chooser | Organism | EditInChoiceDialog.tsx, editInChoice.ts | design-system/prototypes/edit-in-dialog.html | Single RAW or TIFF and selections in PhotoCraft. Estimated PSB output adds an amber banner and a .psb tag, including when the rendered action is the saved default. A sharing refusal focuses a copy option. When all actions are unavailable, Cancel receives focus and Edit is disabled. Helicon Focus offers RAWs, 16-bit TIFFs, and Auto DNG, with frame and first-folder checks. A saved default runs when eligible. Option opens the chooser, and a banner explains an unavailable default. A read-only destination shows a recovery banner and gray volume chip. Macro Studio offers Raws and 16-bit TIFFs. RAWs need a writable first folder and TIFFs need every source folder writable. The chooser stays open if the job is refused. DxO PureRAW offers Process Original RAW and Process a RAW Copy. Both check the results destination. RAW copies also need a writable source folder. Hidden modes are absent from the chooser. Custom Raster and Generic editors share the chooser. The card settings determine which copy and original modes appear. |
 | Add Program picker | Organism | PluginPrefs.tsx | design-system/prototypes/edit-in-settings.html | Preferences shows discovered apps and opens the system picker. The introduction describes presets for recognized apps and the processing strategy picker for custom apps. Every program card has a header link to preview the chooser with sample photos. Changing the strategy resets options and Default action and shows a notice. |
@@ -73,10 +81,21 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 - **Inferred.** Update banner, Film Simulation controls beyond loading, Reset
   Photos confirmation, expanded Keywording, toasts, toolbar tooltips,
   per-control focus states, individual module cards, Windows menubar, number
-  field, color wheel, keyword chips, curve RGB channels, and preset and film
-  tiles.
+  field, color wheel, keyword chips, curve RGB channels, preset and film
+  tiles, and the Editing Presets panel.
 
 Light and Grey recolor the filmstrip and toolbar through 29 derived
 `--ui-*` aliases. Only `--ui-locked-row` keeps its fallback across themes.
 
 - **Selected day-folder plus (item 22).** Seen-not-sourced in the owner’s Negative panel reference. The demo shows the icon on the selected row and makes it reachable with Tab. Its label and demo action are illustrative.
+
+## Tethering controls
+
+Production patterns in the Camera card (catalog: Tethering controls). Sources are in the table row above.
+
+- **Camera tiles.** `.om-exposure-values` fills a three-column grid with settings reported by the current camera. The remaining tiles keep their order when a setting is absent. Each tile reuses its icon or caption, and shows a readout when the value cannot be changed. Writable tiles use a native select. Controls disable in place while the camera is busy.
+- **Capture options.** A 48px round `.om-opt-button` beside the shutter opens a `.context-menu.om-opt-menu` popover (`useCardMenu`): `.om-opt-row` label plus a small segmented control (self-timer, bracketing, step) or `NumberField` (shots, interval). A `.om-shutter-badge` dot shows a sequence is set. While one runs, `.om-take-photo.om-stop-run` shows a square icon and stops the run. Use for options that change how the shutter fires, not camera settings.
+- **More settings.** `.om-more-row-icons` holds 40px round `.om-more-button` group icons under the Camera tiles. Each opens an `.om-more-menu` popover: heading, `fieldset.om-more-group` of `.om-more-row` (label + select), and `.om-more-note`. The badge dot marks a group that is on; rows disable while the camera is busy.
+- **Live view tools.** `.om-live-tools` holds `.tool` icon buttons (rotate, flip, Layers overlay, Grid) with `.on` and `aria-pressed`. A momentary AF-ON button appears for cameras that expose remote autofocus. It disables while the camera is busy or while cropping. Overlay shows `.om-live-overlay-controls` (opacity slider, blend select, split checkbox) and a keyboard-focusable `.om-live-split` handle over the view. Grid draws `.om-live-grid` (white 0.7-opacity lines, drop-shadow) with a grid type select.
+- **Film reference.** Capture review uses **Prepare reference** as the primary action in `CaptureReview.tsx`. The Film scan card lists the remaining setup steps above **Save reference**, then shows **Reference saved** with the filename.
+- **Status lines.** `.om-session-frames` (frame count) and `.om-run-status` (one line, `flex: none`, never wraps into the shutter) sit above `.om-shutter-pill`.

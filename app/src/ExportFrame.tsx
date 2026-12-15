@@ -185,29 +185,33 @@ function CaptionCard({ t, set, fonts }: { t: TextItem; set: (p: Partial<TextItem
       </div>
       <div className="row">
         <span className="k">{tr("interface.frame.font")}</span>
-        <select value={t.font} disabled={!fonts} onChange={(e) => {
-          const f = fonts?.find((x) => x.name === e.target.value);
-          // the face nearest the weight chosen before
-          const face = f?.faces.filter((x) => x.italic === t.italic)
-            .sort((a, b) => Math.abs(a.weight - t.weight) - Math.abs(b.weight - t.weight))[0];
-          set({ font: e.target.value, ...(face ? { weight: face.weight } : {}) });
-        }}>
-          {!family && <option value={t.font}>{fonts ? tr("interface.frame.notInstalled", { font: t.font }) : t.font}</option>}
-          {fonts?.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
-        </select>
-        <select className="face" value={`${t.weight}:${t.italic}`} onChange={(e) => {
-          const [w, i] = e.target.value.split(":");
-          set({ weight: Number(w), italic: i === "true" });
-        }}>
-          {(family?.faces.length ? family.faces : [{ name: tr("interface.frame.regular"), weight: t.weight, italic: t.italic }])
-            .slice().sort((a, b) => a.weight - b.weight || Number(a.italic) - Number(b.italic))
-            .map((f) => <option key={`${f.weight}:${f.italic}`} value={`${f.weight}:${f.italic}`}>{f.name}</option>)}
-        </select>
+        <div className="row-controls">
+          <select className="font" title={t.font} value={t.font} disabled={!fonts} onChange={(e) => {
+            const f = fonts?.find((x) => x.name === e.target.value);
+            // the face nearest the weight chosen before
+            const face = f?.faces.filter((x) => x.italic === t.italic)
+              .sort((a, b) => Math.abs(a.weight - t.weight) - Math.abs(b.weight - t.weight))[0];
+            set({ font: e.target.value, ...(face ? { weight: face.weight } : {}) });
+          }}>
+            {!family && <option value={t.font}>{fonts ? tr("interface.frame.notInstalled", { font: t.font }) : t.font}</option>}
+            {fonts?.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
+          </select>
+          <select className="face" value={`${t.weight}:${t.italic}`} onChange={(e) => {
+            const [w, i] = e.target.value.split(":");
+            set({ weight: Number(w), italic: i === "true" });
+          }}>
+            {(family?.faces.length ? family.faces : [{ name: tr("interface.frame.regular"), weight: t.weight, italic: t.italic }])
+              .slice().sort((a, b) => a.weight - b.weight || Number(a.italic) - Number(b.italic))
+              .map((f) => <option key={`${f.weight}:${f.italic}`} value={`${f.weight}:${f.italic}`}>{f.name}</option>)}
+          </select>
+        </div>
       </div>
       <div className="row">
         <span className="k">{tr("interface.frame.size")}</span>
-        <Num value={t.size} onChange={(size) => set({ size })} />
-        <UnitPick value={t.sizeUnit} units={["px", "short"]} onChange={(sizeUnit) => set({ sizeUnit })} />
+        <div className="row-controls">
+          <Num value={t.size} onChange={(size) => set({ size })} />
+          <UnitPick value={t.sizeUnit} units={["px", "short"]} onChange={(sizeUnit) => set({ sizeUnit })} />
+        </div>
       </div>
       <div className="row">
         <span className="k">{tr("interface.frame.color")}</span>
@@ -220,9 +224,11 @@ function CaptionCard({ t, set, fonts }: { t: TextItem; set: (p: Partial<TextItem
         <>
           <div className="row">
             <span className="k">{tr("interface.frame.offset")}</span>
-            <label className="check-inline" title={tr("interface.frame.horizontalHint")}>↔ <Num value={t.insetX} min={-10000} onChange={(insetX) => set({ insetX })} /></label>
-            <label className="check-inline" title={tr("interface.frame.verticalHint")}>↕ <Num value={t.insetY} min={-10000} onChange={(insetY) => set({ insetY })} /></label>
-            <UnitPick value={t.insetUnit} units={["px", "short"]} onChange={(insetUnit) => set({ insetUnit })} />
+            <div className="row-controls">
+              <label className="check-inline" title={tr("interface.frame.horizontalHint")}>↔ <Num value={t.insetX} min={-10000} onChange={(insetX) => set({ insetX })} /></label>
+              <label className="check-inline" title={tr("interface.frame.verticalHint")}>↕ <Num value={t.insetY} min={-10000} onChange={(insetY) => set({ insetY })} /></label>
+              <UnitPick value={t.insetUnit} units={["px", "short"]} onChange={(insetUnit) => set({ insetUnit })} />
+            </div>
           </div>
           <div className="row">
             <span className="k">{tr("interface.frame.opacity")}</span>

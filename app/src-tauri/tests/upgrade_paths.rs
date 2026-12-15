@@ -91,7 +91,7 @@ fn the_srgb_thumbnail_names_are_stable() {
                "6ba2d3a13a0f49b7b4d8a3bd4455ed5377043d2dc64ee7cd522d4ab94736c5cf.last");
     assert_ne!(cache::known_name(photo, 0, 240),
                "6e188f8a2fe1a248a4102dfd485672051bc3db0845ee5ec64214feda36c53e2e.last");
-    assert_eq!(cache::known_name(photo, 2, 240), format!("{}.last", hex("/photos/2024/IMG_0001.CR3\02\0240\0srgb")));
+    assert_eq!(cache::known_name(photo, 2, 240), format!("{}.last", hex("/photos/2024/IMG_0001.CR3\x002\x00240\x00srgb")));
 }
 
 #[test]

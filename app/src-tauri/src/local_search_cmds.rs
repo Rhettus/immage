@@ -414,6 +414,23 @@ fn run_local_query(
         return Err("Search cancelled".into());
     }
     let mut provider = ProviderMetadata::default();
+    // Find's People row, only while Faces is on
+    if let (Some(people), Some(ai)) = (args.filters.people.as_ref(), app.try_state::<crate::pack_cmds::AiState>()) {
+        if ai.faces.enabled() {
+            provider.people = Some(ai.people.store()?.filter_paths(people)?);
+        }
+    }
+    // Find's Closed eyes flag: only with the eye model, and it narrows what the People row allows
+    if let (true, Some(ai)) = (args.filters.closed_eyes, app.try_state::<crate::pack_cmds::AiState>()) {
+        if ai.faces.enabled() && ai.faces.eyes().is_some() {
+            let closed = ai.people.store()?.closed_eye_paths(crate::faces_culling::EyeMode::MainSubject)?;
+            let sets = provider.people.get_or_insert_with(Default::default);
+            sets.allow = Some(match sets.allow.take() {
+                Some(allowed) => allowed.intersection(&closed).cloned().collect(),
+                None => closed,
+            });
+        }
+    }
     if !excluded_vector_scopes.is_empty() {
         provider.exclude_vector_scopes(excluded_vector_scopes);
     }
@@ -1193,7 +1210,6 @@ pub async fn local_search(
                         );
                     }
                 }
-
                 // 3. Local CLIP (third precedence) and all metadata/filename/similar queries
                 run_local_query(
                     &app,
@@ -1314,7 +1330,7 @@ mod tests {
 
         assert!(supports_morfphoto_filters(&args));
         assert!(providers.for_path(&root) == ClipProvider::MorfPhoto);
-        let plan = clip_providers::plan_library_scopes(&[root.clone()], &[], &providers, false);
+        let plan = clip_providers::plan_library_scopes(std::slice::from_ref(&root), &[], &providers, false);
         assert_eq!(plan.morfphoto, vec![root]);
         assert!(plan.immich.is_empty());
         assert!(!plan.has_local_scope);

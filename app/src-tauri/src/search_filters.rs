@@ -2,9 +2,29 @@
 // Copyright (C) 2026 the Immage authors
 use crate::{immich_search::SearchArgs, typed_library::LibraryImage};
 use chrono::{NaiveDate, NaiveTime};
+/// Photos by the people in them. `include` matches photos with any of those people (all of them when
+/// `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos with a face
+/// nobody is named for. Only confirmed faces count as a person being in a photo.
+#[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct PeopleFilter {
+    pub include: Vec<i64>,
+    pub exclude: Vec<i64>,
+    pub together: bool,
+    pub none: bool,
+    pub unnamed: bool,
+}
+/// The most people one filter may name (they travel as SQL parameters).
+pub const MAX_FILTER_PEOPLE: usize = 500;
+
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct GridFilter {
+    /// Find's People row (faces_store.rs `filter_paths`); ignored while Faces is off.
+    pub people: Option<PeopleFilter>,
+    /// Keep photos whose main face has closed or half closed eyes (faces_eyes.rs `closed_eye_paths`); ignored while
+    /// Faces is off or the eye model is missing, and it sees only photos whose eye verdicts are already computed.
+    pub closed_eyes: bool,
     pub unrated: bool,
     pub no_keywords: bool,
     pub no_metadata_text: bool,
@@ -192,6 +212,7 @@ pub fn validate(f: &GridFilter, r: &SearchArgs) -> Result<(), String> {
         || !matches!(f.edited.as_str(), "" | "all" | "edited" | "unedited")
         || !matches!(f.gps.as_str(), "" | "any" | "has" | "none")
         || f.labels > 31
+        || f.people.as_ref().is_some_and(|p| p.include.len() > MAX_FILTER_PEOPLE || p.exclude.len() > MAX_FILTER_PEOPLE)
     {
         return Err("Invalid local search filter".into());
     }
@@ -469,5 +490,23 @@ mod tests {
         assert_eq!(decimal(2.25, 1).as_deref(), Some("2.3"));
         assert_eq!(decimal(35.0, 0).as_deref(), Some("35"));
         assert!(decimal(f64::NAN, 1).is_none());
+    }
+
+    #[test]
+    fn the_closed_eyes_flag_defaults_off_and_parses() {
+        assert!(!serde_json::from_str::<GridFilter>("{}").unwrap().closed_eyes);
+        assert!(serde_json::from_str::<GridFilter>(r#"{"closedEyes":true}"#).unwrap().closed_eyes);
+    }
+
+    #[test]
+    fn the_people_filter_parses_with_defaults_and_is_capped() {
+        let f: GridFilter = serde_json::from_str(r#"{"people":{"include":[1,2],"together":true}}"#).unwrap();
+        let p = f.people.clone().unwrap();
+        assert_eq!((p.include, p.exclude, p.together, p.none, p.unnamed), (vec![1, 2], vec![], true, false, false));
+        assert!(serde_json::from_str::<GridFilter>(r#"{"people":{"nobody":1}}"#).is_err(), "unknown fields are refused");
+        assert!(serde_json::from_str::<GridFilter>("{}").unwrap().people.is_none());
+        assert!(validate(&f, &SearchArgs::default()).is_ok());
+        let big = GridFilter { people: Some(PeopleFilter { include: (0..501).collect(), ..Default::default() }), ..Default::default() };
+        assert!(validate(&big, &SearchArgs::default()).is_err());
     }
 }

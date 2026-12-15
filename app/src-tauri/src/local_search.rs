@@ -213,6 +213,8 @@ pub(crate) fn in_scope(path: &Path, args: &LocalSearchArgs, roots: &[PathBuf], h
 /// CLIP providers (morfPhoto / Immich) for the current semantic query.
 #[derive(Default)]
 pub struct ProviderMetadata {
+    /// Find's People filter, resolved against faces.sqlite for this search (None when Faces is off or unused).
+    pub people: Option<crate::faces_store::PathSets>,
     scopes: Vec<(PathBuf, bool)>,
     images: BTreeMap<(String, u32), LibraryImage>,
     excluded_vector_scopes: Vec<PathBuf>,
@@ -256,6 +258,11 @@ impl ProviderMetadata {
 
     fn hash(&self, hash: &mut Sha256, cancelled: &impl Fn() -> bool) -> Result<(), String> {
         hash.update(serde_json::to_vec(&self.scopes).map_err(|e| e.to_string())?);
+        // a page cursor is valid only while the faces it was made from have not changed
+        if let Some(p) = &self.people {
+            hash.update(p.allow.as_ref().map_or(u64::MAX, |a| a.len() as u64).to_le_bytes());
+            hash.update((p.deny.len() as u64).to_le_bytes());
+        }
         hash.update(serde_json::to_vec(&self.excluded_vector_scopes).map_err(|e| e.to_string())?);
         for image in self.images.values() {
             if cancelled() {
@@ -351,6 +358,7 @@ pub fn retrieve_with_provider(
     let filters = args.filters.canonical();
     let matches = |image: &LibraryImage, capture: Option<&str>| {
         search_filters::passes(image, capture, &filters, &args.remote)
+            && provider.people.as_ref().is_none_or(|p| p.passes(&image.path))
             && filename_query
                 .as_ref()
                 .is_none_or(|needle| image.filename.to_lowercase().contains(needle))

@@ -6,7 +6,12 @@
 // the wheel's and the slider's floor; like fit it follows the window. any
 // view smaller than fit is centered and cannot be panned
 export type Zoom = "fit" | "fill" | "half" | number;
-export const ZOOMS: [Zoom, string][] = [[0.5, "1:2"], ["fit", "FIT"], ["fill", "FILL"], [1, "1:1"], [2, "2:1"]];
+// the navigator's buttons, smallest to largest; Fit and Fill are named by
+// the navigator, which translates them
+export const ZOOMS: [Zoom, string | null][] = [["fit", null], ["fill", null], [0.5, "1:2"], [1, "1:1"], [2, "2:1"]];
+// the navigator's split button: the levels no button names; its face
+// zooms to the last one picked
+export const ZOOM_MENU = [0.75, 1.5, 3, 4];
 // the levels ⌘= and ⌘- step through, in order of scale (fit and fill depend
 // on the window): from half of fit up to the wheel's 4:1
 export const KEY_ZOOMS: Zoom[] = ["half", 0.5, "fit", "fill", 1, 2, 3, 4];

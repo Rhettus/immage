@@ -208,12 +208,16 @@ pub struct SpotSource {
     pub sy: Number,
 }
 
+fn zero_number() -> Number { Number::from(0) }
+
 // Upright's fit of rotate and perspective
 #[derive(Serialize, Deserialize, Type)]
 pub struct UprightReply {
     pub rotation: Number,
     pub lensshift_v: Number,
     pub lensshift_h: Number,
+    #[serde(default = "zero_number")]
+    pub shear: Number,
     // the mode the fit settled on, in the engine's words
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<String>,
@@ -290,15 +294,21 @@ pub struct Lens {
     pub name: String,
     pub maker: String,
     pub hash: i64,
+    // listed only for other mounts: used with a generic camera of the same crop factor
+    pub other: bool,
 }
 
 // the lenses Lens Corrections can use, the one matched from EXIF (`auto`,
-// empty for none) and the index picked
+// empty for none), whether the database has a profile for it on this camera
+// (`profile`) and the index picked
 #[derive(Serialize, Deserialize, Type)]
 pub struct LensMenu {
     pub auto: String,
+    pub profile: bool,
     pub pick: i64,
     pub lenses: Vec<Lens>,
+    // the generic camera Other mounts lenses use, empty for none
+    pub generic: String,
 }
 
 // a camera white balance preset: its menu value, and the finetune range
@@ -593,6 +603,7 @@ pub struct PresetsReply {
 
 #[derive(Serialize, Deserialize, Type)]
 pub struct DtPreset {
+    pub op: Option<String>,
     pub name: String,
     pub version: i64,
     pub description: String,

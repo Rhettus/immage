@@ -65,7 +65,7 @@ export function LocationEditor({ image, onSaved }: {
       setLoaded(true);
     }).catch((e) => { if (!stale) setError(String(e)); });
     return () => { stale = true; placeRequest.current++; };
-  }, [image.imgid]);
+  }, [image.imgid, image.location?.latitude, image.location?.longitude]);
 
   const updateBounds = useCallback(() => {
     if (!expanded) { setMapBounds({}); requestAnimationFrame(() => map.current?.invalidateSize()); return; }

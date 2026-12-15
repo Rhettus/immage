@@ -25,7 +25,7 @@ export function CullOverlay({ decision, show }: { decision?: CullDecision; show:
   if (!show || !r) return null;
   return <div className="cull-overlay" aria-hidden="true">
     <div className="cull-region" style={{ left: pct(r.left), top: pct(r.top), width: pct(r.width), height: pct(r.height) }}>
-      <span className="cull-region-label">{t("cull.inspector.softest")}</span>
+      <span className="cull-region-label">{t(decision?.factors.some((f) => f.id === "crispness" && f.variant === "subject") ? "cull.inspector.subject" : "cull.inspector.softest")}</span>
     </div>
   </div>;
 }
@@ -37,7 +37,7 @@ export async function overrideDecision(d: CullDecision, status: CullStatus, make
   await decideOne(d, status, makeBest, onChanges);
 }
 
-// Keep, Reject and Make best for the open photo, in the lightbox's bottom bar (Compare has its own under the panes)
+// Keep, Reject and Make best for each photo displayed in Culling Preview.
 export function CullDecide({ image, onChanges }: { image: ImageEntry; onChanges: (changes: CullChange[]) => void }) {
   const d = useDecision(image.path, image.version);
   const [busy, setBusy] = useState(false);
@@ -50,15 +50,16 @@ export function CullDecide({ image, onChanges }: { image: ImageEntry; onChanges:
     catch (e) { setProblem(String(e)); }
     finally { setBusy(false); }
   }
+  const badge = d ? badgeOf(d) : null;
   // three buttons of one size, all there whatever the photo's state
-  return <div className="cull-override cull-decide" role="group" aria-label={t("cull.inspector.override")}>
-    <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "keep"} disabled={!d || busy || d.status === "keep"}
-            title={t("cull.inspector.keepHint")} onClick={() => void decide("keep", null)}>{t("cull.inspector.keep")}</button>
-    <button type="button" className="cull-btn" aria-pressed={!!d && d.status === "reject"} disabled={!d || busy || d.status === "reject"}
-            title={t("cull.inspector.rejectHint")} onClick={() => void decide("reject", null)}>{t("cull.inspector.reject")}</button>
-    <button type="button" className="cull-btn" aria-pressed={!!d && d.best} disabled={!d || busy || d.best || d.group === null}
+  return <div className="cull-override cull-decide" role="group" aria-label={`${t("cull.inspector.override")} · ${image.filename}`}>
+    <button type="button" className="cull-btn keep" aria-pressed={badge === "keep"} disabled={!d || busy || d.status === "keep"}
+            title={t("cull.inspector.keepHint")} onClick={() => void decide("keep", null)}>{t("cull.inspector.keep")} <kbd aria-hidden="true">K</kbd></button>
+    <button type="button" className="cull-btn reject" aria-pressed={badge === "reject"} disabled={!d || busy || d.status === "reject"}
+            title={t("cull.inspector.rejectHint")} onClick={() => void decide("reject", null)}>{t("cull.inspector.reject")} <kbd aria-hidden="true">X</kbd></button>
+    <button type="button" className="cull-btn best" aria-pressed={badge === "best"} disabled={!d || busy || d.best || d.group === null}
             title={d && d.group === null ? t("cull.inspector.bestNone") : t("cull.inspector.bestHint")}
-            onClick={() => void decide("keep", true)}>{t("cull.inspector.best")}</button>
+            onClick={() => void decide("keep", true)}>{t("cull.inspector.best")} <kbd aria-hidden="true">B</kbd></button>
     {problem && <span role="alert" className="cull-note warn" title={problem}>{t("cull.inspector.failed")}</span>}
   </div>;
 }

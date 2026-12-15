@@ -7,17 +7,63 @@
 // beside them, looks: darktable styles (film emulations) the engine puts on
 // extra module instances, one look at a time. both can be shared as files
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FileDown, Plus, Save, Share, Trash } from "lucide-react";
+import { ChevronDown, FileDown, Plus, Save, Share, Trash } from "lucide-react";
 import { blacksFromLinear, controlById, panels, SF_CHOICES, type Values } from "./manifest";
 import { commands, type Value } from "./commands";
 import type { CustomHslColor } from "./bindings";
 import type { Frame } from "./session";
 import { settings } from "./settings";
-import { t } from "./i18n";
+import { formatDate, formatNumber, t } from "./i18n";
+import { captureMillis, captureStamp } from "./captureTime";
+import { LABEL_COLORS } from "./starRating";
+import { GroupHeading } from "./GroupHeading";
+import type { PresetMetadata, PresetMetadataField } from "./presetMetadata";
+export type { PresetMetadata } from "./presetMetadata";
 
 // rawOnly: applied to raw files only, as Lightroom's import defaults are
 export type Preset = { id: string; name: string; group: string; values: Values; customHsl?: CustomHslColor[]; builtin?: boolean;
-                       rawOnly?: boolean };
+                       rawOnly?: boolean; lensName?: string; modulePresets?: ModulePresetRef[]; metadata?: PresetMetadata };
+
+export type ModulePresetRef = { op: string; name: string; version: number };
+export type ModulePresetChoice = { ref: ModulePresetRef; moduleLabel: string; presetLabel: string };
+
+export function getPresetMetadata(preset: { metadata?: PresetMetadata; lensName?: string }): PresetMetadata {
+  return { ...preset.metadata, ...(preset.metadata?.lens_override === undefined && preset.lensName
+    ? { lens_override: preset.lensName } : {}) };
+}
+
+const METADATA_FIELDS: PresetMetadataField[] = ["title", "description", "creator", "rights", "lens_override",
+  "rating", "labels", "location", "captureTime"];
+const METADATA_LABELS: Record<PresetMetadataField, string> = {
+  title: t("dialogs.metadata.field.title"),
+  description: t("dialogs.metadata.field.caption"),
+  creator: t("dialogs.metadata.field.creator"),
+  rights: t("dialogs.metadata.field.copyright"),
+  lens_override: t("dialogs.metadata.exif.lens"),
+  rating: t("dialogs.metadata.rating"),
+  labels: t("dialogs.metadata.label"),
+  location: t("library.location.title"),
+  captureTime: t("dialogs.captureTime.correctTime"),
+};
+
+export function presetMetadataDetails(metadata: PresetMetadata): { label: string; value: string }[] {
+  const labels: { label: string; value: string }[] = [];
+  for (const field of ["title", "description", "creator", "rights"] as const)
+    if (metadata[field] !== undefined) labels.push({ label: METADATA_LABELS[field], value: metadata[field] || t("dialogs.presets.none") });
+  if (metadata.rating !== undefined) labels.push({ label: METADATA_LABELS.rating,
+    value: metadata.rating ? t("dialogs.metadata.ratingStars", { count: metadata.rating }) : t("dialogs.presets.none") });
+  if (metadata.labels !== undefined) {
+    const colors = ["red", "yellow", "green", "blue", "purple"];
+    const selected = colors.flatMap((color, index) => metadata.labels! & (1 << index) ? [t(`library.menu.label-${color}`)] : []);
+    labels.push({ label: METADATA_LABELS.labels, value: selected.length ? selected.join(", ") : t("dialogs.presets.none") });
+  }
+  if (metadata.location !== undefined) labels.push({ label: t("library.location.coordinates"), value: metadata.location
+    ? `${formatNumber(metadata.location.latitude, { maximumFractionDigits: 6 })}, ${formatNumber(metadata.location.longitude, { maximumFractionDigits: 6 })}`
+    : t("dialogs.presets.none") });
+  if (metadata.captureTime !== undefined) labels.push({ label: METADATA_LABELS.captureTime,
+    value: formatDate(captureMillis(metadata.captureTime), { timeZone: "UTC", dateStyle: "medium", timeStyle: "medium" }) });
+  return labels;
+}
 
 export const presetHasHsl = (p: Pick<Preset, "values" | "customHsl">): boolean =>
   p.customHsl !== undefined || Object.keys(p.values).some((id) => id.startsWith("hsl_"));
@@ -70,6 +116,9 @@ export const sharedPresets = (list: Preset[]) => ({
     name: p.name, group: p.group, values: p.values,
     ...(p.customHsl?.length ? { customHsl: p.customHsl } : {}),
     ...(p.rawOnly ? { rawOnly: true } : {}),
+    ...(p.lensName ? { lensName: p.lensName } : {}),
+    ...(p.modulePresets?.length ? { modulePresets: p.modulePresets } : {}),
+    ...(p.metadata ? { metadata: p.metadata } : {}),
   })),
 });
 
@@ -103,6 +152,32 @@ function sanitizeCustomHsl(raw: unknown): CustomHslColor[] | undefined {
   return out;
 }
 
+function sanitizePresetMetadata(raw: unknown): PresetMetadata | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const value = raw as Record<string, unknown>;
+  const metadata: PresetMetadata = {};
+  for (const field of ["title", "description", "creator", "rights"] as const)
+    if (typeof value[field] === "string") metadata[field] = value[field] as string;
+  if (typeof value.lens_override === "string" && value.lens_override.trim())
+    metadata.lens_override = value.lens_override.trim().slice(0, 255);
+  if (Number.isInteger(value.rating) && (value.rating as number) >= 0 && (value.rating as number) <= 5)
+    metadata.rating = value.rating as number;
+  if (Number.isInteger(value.labels) && (value.labels as number) >= 0 && (value.labels as number) <= 31)
+    metadata.labels = value.labels as number;
+  if (value.location === null) metadata.location = null;
+  else if (value.location && typeof value.location === "object" && !Array.isArray(value.location)) {
+    const point = value.location as Record<string, unknown>;
+    if (typeof point.latitude === "number" && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90
+        && typeof point.longitude === "number" && Number.isFinite(point.longitude) && Math.abs(point.longitude) <= 180)
+      metadata.location = { latitude: point.latitude, longitude: point.longitude };
+  }
+  if (typeof value.captureTime === "string") {
+    const milliseconds = captureMillis(value.captureTime);
+    if (Number.isFinite(milliseconds)) metadata.captureTime = captureStamp(milliseconds);
+  }
+  return Object.keys(metadata).length ? metadata : undefined;
+}
+
 // the presets in a shared file, brought to this version's scale, renamed
 // where their group has the name already. controls this version lacks are
 // dropped, as applying one would find no control to set
@@ -113,20 +188,32 @@ export function readSharedPresets(file: unknown, taken: Preset[]): Preset[] {
   let version = f.version as number;
   if (version > PRESETS_VERSION) throw new Error("this preset is from a newer Immage");
   let list = f.presets.flatMap((raw): Preset[] => {
-    const r = raw as { name?: unknown; group?: unknown; values?: unknown; customHsl?: unknown; rawOnly?: unknown };
+    const r = raw as { name?: unknown; group?: unknown; values?: unknown; customHsl?: unknown; rawOnly?: unknown; lensName?: unknown; modulePresets?: unknown; metadata?: unknown };
     if (typeof r?.name !== "string" || !r.values || typeof r.values !== "object" || Array.isArray(r.values)) return [];
     const values = Object.fromEntries(Object.entries(r.values).filter(([, v]) => typeof v === "number" && Number.isFinite(v)));
     const group = typeof r.group === "string" && r.group.trim() ? r.group.trim() : DEFAULT_GROUP;
     const customHsl = sanitizeCustomHsl(r.customHsl);
+    const metadata = sanitizePresetMetadata(r.metadata);
+    const modulePresets = Array.isArray(r.modulePresets) ? r.modulePresets.flatMap((item): ModulePresetRef[] => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+      const ref = item as Record<string, unknown>;
+      return typeof ref.op === "string" && ref.op.trim() && ref.op.length <= 128
+        && typeof ref.name === "string" && ref.name.trim() && ref.name.length <= 255
+        && Number.isInteger(ref.version) && (ref.version as number) >= 0
+        ? [{ op: ref.op, name: ref.name, version: ref.version as number }] : [];
+    }) : [];
     return [{ id: crypto.randomUUID(), name: r.name.trim() || "Imported preset", group, values,
               ...(customHsl !== undefined ? { customHsl } : {}),
-              ...(r.rawOnly === true ? { rawOnly: true } : {}) }];
+              ...(r.rawOnly === true ? { rawOnly: true } : {}),
+              ...(typeof r.lensName === "string" && r.lensName.trim() ? { lensName: r.lensName.trim().slice(0, 255) } : {}),
+              ...(modulePresets.length ? { modulePresets } : {}),
+              ...(metadata ? { metadata } : {}) }];
   });
   for (; version < PRESETS_VERSION; version++) list = MIGRATIONS[version](list);
   const names = new Set(taken.map((p) => `${p.group}\n${p.name}`));
   return list.flatMap((p) => {
     const values = Object.fromEntries(Object.entries(p.values).filter(([id]) => controlById.has(id)));
-    if (!Object.keys(values).length && !p.customHsl?.length) return [];
+    if (!Object.keys(values).length && !p.customHsl?.length && !p.lensName && !p.modulePresets?.length && !p.metadata) return [];
     let name = p.name;
     for (let n = 2; names.has(`${p.group}\n${name}`); n++) name = `${p.name} (${n})`;
     names.add(`${p.group}\n${name}`);
@@ -271,16 +358,35 @@ const PARTS: Part[] = (() => {
   return parts;
 })();
 
+export const presetPartLabels = (preset: Pick<Preset, "values" | "customHsl" | "lensName">): string[] => [
+  ...PARTS.filter((part) => part.controls.some((id) => preset.values[id] !== undefined)
+    || (part.id === "hsl" && preset.customHsl !== undefined)).map((part) => part.label),
+  ...(preset.lensName ? [t("dialogs.presets.lensMetadata")] : []),
+];
+
+// a tile's menu opens toward the tile's start from its ⋯ button; on a tile
+// near the panel's edge it would run past the panel and be cut off, so it
+// opens the other way there
+function keepMenuInside(menu: HTMLDivElement | null) {
+  if (!menu) return;
+  const panel = menu.closest(".presets-panel")?.getBoundingClientRect();
+  if (!panel) return;
+  const r = menu.getBoundingClientRect();
+  if (r.left < panel.left) { menu.style.right = "auto"; menu.style.left = "3px"; }
+  else if (r.right > panel.right) { menu.style.left = "auto"; menu.style.right = "3px"; }
+}
+
 // the presets and looks in the right-hand panel, by group, each as a
 // preview of the open image; a click applies one
 export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, onApply, onLook, onCreate, onDelete,
                               fold, onAnyOpen, focusMode, onHover, amount, onAmount, onRename, onUpdate,
                               lookAmount, onLookAmount, newPhotos, onNewPhotos, onImport, onExportPreset,
-                              onExportLook, onDeleteLook }: {
+                              onExportLook, onDeleteLook, looksOnly = false }: {
   onImport: () => void;                  // presets or looks from files
   onExportPreset: (p: Preset) => void;
   onExportLook: (l: Look) => void;
   onDeleteLook: (l: Look) => void;
+  looksOnly?: boolean;
   newPhotos: string | null;              // the preset new photos get, by id
   onNewPhotos: (id: string | null) => void;
   lookAmount: number;                    // the look's strength, 0-100
@@ -306,7 +412,7 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
   const groups = useMemo<Group[]>(() => {
     const byName = <T,>(list: T[], name: (t: T) => string) => [...list].sort((a, b) => name(a).localeCompare(name(b)));
     const user = new Map<string, Preset[]>();
-    for (const p of presets) user.set(p.group, [...(user.get(p.group) ?? []), p]);
+    for (const p of looksOnly ? [] : presets) user.set(p.group, [...(user.get(p.group) ?? []), p]);
     const film = new Map<string, Look[]>();
     for (const l of looks) {
       const g = l.user ? MY_LOOKS : l.group;
@@ -318,7 +424,7 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
       ...[...film.entries()].sort(([a], [b]) => (a === MY_LOOKS ? -1 : b === MY_LOOKS ? 1 : a.localeCompare(b)))
         .map(([g, list]) => ({ title: g === MY_LOOKS ? g : `Film · ${g}`, items: byName(list, (l) => l.name).map((l) => ({ kind: "look" as const, l })) })),
     ];
-  }, [presets, looks]);
+  }, [presets, looks, looksOnly]);
   const [shut, setShut] = useState<Set<string>>(() => loadShut(groups.filter((g) => g.title.startsWith("Film")).map((g) => g.title)));
   const [confirming, setConfirming] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);      // the tile whose ⋯ menu is open
@@ -383,12 +489,12 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
         </div>
       )}
       <div className="preset-tools" onMouseLeave={() => setArming(false)}>
-        <button className="tool" disabled={disabled} title={t("dialogs.presets.newFromCurrent")}
-                onClick={onCreate}><Plus className="icon" strokeWidth={1.8} /></button>
-        <button className="tool" disabled={disabled || pick?.kind !== "preset" || pick.p.builtin}
+        {!looksOnly && <button className="tool" disabled={disabled} title={t("dialogs.presets.newFromCurrent")}
+                onClick={onCreate}><Plus className="icon" strokeWidth={1.8} /></button>}
+        {!looksOnly && <button className="tool" disabled={disabled || pick?.kind !== "preset" || pick.p.builtin}
                 title={pick?.kind === "preset" && !pick.p.builtin ? t("dialogs.presets.updateNamed", { name: pickName })
                                                                   : t("dialogs.presets.updateChosen")}
-                onClick={() => pick?.kind === "preset" && onUpdate(pick.p)}><Save className="icon" strokeWidth={1.8} /></button>
+                onClick={() => pick?.kind === "preset" && onUpdate(pick.p)}><Save className="icon" strokeWidth={1.8} /></button>}
         <button className="tool" title={t("dialogs.presets.importHint")}
                 onClick={onImport}><FileDown className="icon" strokeWidth={1.8} /></button>
         <button className="tool" disabled={!pick}
@@ -428,10 +534,7 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
         const open = !shut.has(g.title);
         return (
           <div key={g.title} className="preset-group">
-            <div className="preset-group-title" onClick={(e) => toggleGroup(g.title, e.altKey)}>
-              <span className={`tri${open ? " open" : ""}`}>▸</span>{g.title}
-              <span className="count">{g.items.length}</span>
-            </div>
+            <GroupHeading label={g.title} count={g.items.length} open={open} onToggle={(alt) => toggleGroup(g.title, alt)} />
             {open && (
               <div className="tiles" onPointerLeave={() => onHover(null)}>
                 {g.items.map((it) => {
@@ -479,11 +582,11 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
                                 onClick={(e) => { e.stopPropagation(); setMenu(menu === key ? null : key); setConfirming(null); }}>⋯</button>
                       )}
                       {menu === key && it.kind === "preset" && (
-                        <div className="tile-menu" onClick={(e) => e.stopPropagation()}>
+                        <div className="tile-menu" ref={keepMenuInside} onClick={(e) => e.stopPropagation()}>
                           <button onClick={() => { setMenu(null); setRenaming(key); }}>{t("dialogs.presets.rename")}</button>
-                          <button title={t("dialogs.presets.applyNewPhotoHint")}
+                          {!it.p.lensName && !it.p.modulePresets?.length && <button title={t("dialogs.presets.applyNewPhotoHint")}
                                   onClick={() => { setMenu(null); onNewPhotos(newPhotos === it.p.id ? null : it.p.id); }}>
-                            {newPhotos === it.p.id ? t("dialogs.presets.stopApplyingNewPhotos") : t("dialogs.presets.applyNewPhotos")}</button>
+                            {newPhotos === it.p.id ? t("dialogs.presets.stopApplyingNewPhotos") : t("dialogs.presets.applyNewPhotos")}</button>}
                           <button title={t("dialogs.presets.replaceWithCurrentHint")}
                                   onClick={() => { setMenu(null); onUpdate(it.p); }}>{t("dialogs.presets.updateCurrent")}</button>
                           <button title={t("dialogs.presets.saveToShareHint")}
@@ -496,7 +599,7 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
                         </div>
                       )}
                       {menu === key && it.kind === "look" && (
-                        <div className="tile-menu" onClick={(e) => e.stopPropagation()}>
+                        <div className="tile-menu" ref={keepMenuInside} onClick={(e) => e.stopPropagation()}>
                           <button title={t("dialogs.presets.exportLookHint")}
                                   onClick={() => { setMenu(null); onExportLook(it.l); }}>{t("dialogs.presets.export")}</button>
                           {it.l.user && (
@@ -522,17 +625,44 @@ export function PresetsPanel({ presets, looks, look, disabled, preview, onWant, 
 
 // Lightroom's New Develop Preset dialog: a name, a group, and which
 // settings to take from the open image
-export function NewPresetDialog({ values, customHsl = [], groups, forNewPhotos = false, onSave, onClose }: {
+export function NewPresetDialog({ values, customHsl = [], groups, forNewPhotos = false, lensName, metadata: currentMetadata, moduleChoices = [], startEmpty = false, onSave, onClose }: {
   values: Values; customHsl?: CustomHslColor[]; groups: string[];
   forNewPhotos?: boolean;                // "use for new photos" starts ticked
+  lensName?: string;                     // include editable Lens metadata when supplied
+  metadata?: PresetMetadata;
+  moduleChoices?: ModulePresetChoice[];
+  startEmpty?: boolean;
   onSave: (p: Preset, forNewPhotos: boolean) => void; onClose: () => void;
 }) {
   const [name, setName] = useState("");
   const [forNew, setForNew] = useState(forNewPhotos);
+  const [metadataOpen, setMetadataOpen] = useState(false);
+  const [selectedMetadata, setSelectedMetadata] = useState<Set<PresetMetadataField>>(() => new Set());
+  const [metadata, setMetadata] = useState<PresetMetadata>(() => ({ ...currentMetadata,
+    ...(currentMetadata?.lens_override === undefined && lensName !== undefined ? { lens_override: lensName } : {}) }));
+  const [locationText, setLocationText] = useState(() => currentMetadata?.location
+    ? `${currentMetadata.location.latitude}, ${currentMetadata.location.longitude}` : "");
+  const [selectedModules, setSelectedModules] = useState<Map<string, ModulePresetRef>>(() => new Map());
   const [group, setGroup] = useState(groups[0] ?? DEFAULT_GROUP);
-  const [on, setOn] = useState<Set<string>>(() => new Set(PARTS.filter((p) => p.on).map((p) => p.id)));
+  const [on, setOn] = useState<Set<string>>(() => new Set(startEmpty ? [] : PARTS.filter((p) => p.on).map((p) => p.id)));
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => nameRef.current?.focus(), []);
+
+  const coordinateParts = locationText.trim().split(/[\s,;]+/);
+  const latitude = Number(coordinateParts[0]), longitude = Number(coordinateParts[1]);
+  const validLocation = coordinateParts.length === 2 && coordinateParts.every((part) => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(part))
+    && Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+    ? { latitude, longitude } : null;
+  const invalidMetadata = [...selectedMetadata].some((field) =>
+    field === "lens_override" ? !metadata.lens_override?.trim()
+      : field === "captureTime" ? !Number.isFinite(captureMillis(metadata.captureTime ?? ""))
+      : field === "location" ? !!locationText.trim() && !validLocation : false);
+
+  const toggleMetadata = (field: PresetMetadataField, checked: boolean) => setSelectedMetadata((current) => {
+    const next = new Set(current);
+    if (checked) next.add(field); else next.delete(field);
+    return next;
+  });
 
   const save = () => {
     const picked: Values = {};
@@ -540,15 +670,28 @@ export function NewPresetDialog({ values, customHsl = [], groups, forNewPhotos =
       if (!on.has(part.id)) continue;
       for (const id of part.controls) if (values[id] !== undefined) picked[id] = values[id];
     }
+    const pickedMetadata: PresetMetadata = {};
+    for (const field of selectedMetadata) {
+      if (field === "lens_override") pickedMetadata.lens_override = metadata.lens_override!.trim().slice(0, 255);
+      else if (field === "captureTime") pickedMetadata.captureTime = captureStamp(captureMillis(metadata.captureTime!));
+      else if (field === "location") pickedMetadata.location = locationText.trim() ? validLocation : null;
+      else if (field === "rating" || field === "labels") pickedMetadata[field] = metadata[field] ?? 0;
+      else pickedMetadata[field] = metadata[field] ?? "";
+    }
     onSave({
       id: crypto.randomUUID(),
       name: name.trim(),
       group: group.trim() || DEFAULT_GROUP,
       values: picked,
       ...(on.has("hsl") ? { customHsl: structuredClone(customHsl) } : {}),
-    }, forNew);
+      ...(pickedMetadata.lens_override ? { lensName: pickedMetadata.lens_override } : {}),
+      ...(selectedModules.size ? { modulePresets: [...selectedModules.values()] } : {}),
+      ...(selectedMetadata.size ? { metadata: pickedMetadata } : {}),
+    }, forNew && on.size > 0 && !selectedModules.size && !selectedMetadata.size);
   };
-  const ok = name.trim().length > 0 && on.size > 0;
+  const ok = name.trim().length > 0 && (on.size > 0 || selectedMetadata.size > 0 || selectedModules.size > 0) && !invalidMetadata;
+  const moduleGroups = [...new Map(moduleChoices.map((choice) => [choice.ref.op, choice.moduleLabel])).entries()]
+    .sort(([, a], [, b]) => a.localeCompare(b));
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -567,6 +710,53 @@ export function NewPresetDialog({ values, customHsl = [], groups, forNewPhotos =
             <input className="field" list="preset-groups" value={group} onChange={(e) => setGroup(e.target.value)} />
             <datalist id="preset-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
           </div>
+          <section className="preset-metadata">
+            <button type="button" className="btn preset-metadata-toggle" aria-expanded={metadataOpen}
+                    onClick={() => setMetadataOpen((open) => !open)}>
+              <ChevronDown className={metadataOpen ? "open" : ""} size={14} />{t("dialogs.metadata.title")}
+              {selectedMetadata.size > 0 && <span className="count">{formatNumber(selectedMetadata.size)}</span>}
+            </button>
+            {metadataOpen && <div className="preset-metadata-fields">
+              {METADATA_FIELDS.map((field) => {
+                const selected = selectedMetadata.has(field);
+                const toggle = (checked: boolean) => toggleMetadata(field, checked);
+                const input = field === "title" || field === "description" || field === "creator" || field === "rights" || field === "lens_override"
+                  ? <input className="field" aria-label={METADATA_LABELS[field]} maxLength={field === "lens_override" ? 255 : undefined}
+                      disabled={!selected} value={metadata[field] as string ?? ""}
+                      onChange={(event) => setMetadata((current) => ({ ...current, [field]: event.target.value }))} />
+                  : field === "rating"
+                    ? <select className="field" aria-label={METADATA_LABELS.rating} disabled={!selected}
+                        value={metadata.rating ?? 0} onChange={(event) => setMetadata((current) => ({ ...current, rating: Number(event.target.value) }))}>
+                        {[0, 1, 2, 3, 4, 5].map((rating) => <option key={rating} value={rating}>{rating ? t("dialogs.metadata.ratingStars", { count: rating }) : t("dialogs.presets.none")}</option>)}
+                      </select>
+                    : field === "labels"
+                      ? <span className="preset-metadata-labels">{LABEL_COLORS.map((color, index) => {
+                          const name = ["red", "yellow", "green", "blue", "purple"][index];
+                          const enabled = !!((metadata.labels ?? 0) & (1 << index));
+                          return <button key={color} type="button" className={`swatch${enabled ? " on" : ""}`}
+                            style={{ background: color }} aria-label={t(`library.menu.label-${name}`)} aria-pressed={enabled} disabled={!selected}
+                            onClick={() => setMetadata((current) => ({ ...current, labels: (current.labels ?? 0) ^ (1 << index) }))} />;
+                        })}</span>
+                      : field === "location"
+                        ? <input className="field" aria-label={t("library.location.coordinates")} disabled={!selected}
+                            value={locationText} onChange={(event) => setLocationText(event.target.value)} />
+                        : <input className="field" type="datetime-local" step="0.001" aria-label={METADATA_LABELS.captureTime} disabled={!selected}
+                            min="0001-01-01T00:00:00" max="9999-12-31T23:59:59.999"
+                            value={(metadata.captureTime ?? "").replace(/^(\d{4}):(\d{2}):(\d{2}) /, "$1-$2-$3T")}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setMetadata((current) => ({ ...current, captureTime: value.length === 16 ? `${value}:00` : value }));
+                            }} />;
+                return <div className="row preset-metadata-row" key={field}>
+                  <label className="check"><input type="checkbox" checked={selected} onChange={(event) => toggle(event.target.checked)} />
+                    {METADATA_LABELS[field]}</label>{input}
+                  {selected && field === "location" && locationText.trim() && !validLocation && <span className="error">{t("library.location.invalid")}</span>}
+                  {selected && field === "captureTime" && !Number.isFinite(captureMillis(metadata.captureTime ?? ""))
+                    && <span className="error">{t("dialogs.captureTime.invalidDate")}</span>}
+                </div>;
+              })}
+            </div>}
+          </section>
           <h3>{t("dialogs.presets.settings")}</h3>
           <div className="preset-parts">
             {PARTS.map((p) => (
@@ -580,14 +770,36 @@ export function NewPresetDialog({ values, customHsl = [], groups, forNewPhotos =
               </label>
             ))}
           </div>
+          {moduleGroups.length > 0 && <details className="preset-module-choices">
+            <summary>{t("dialogs.presets.modulePresets")}</summary>
+            {moduleGroups.map(([op, label]) => {
+              const choices = moduleChoices.filter((choice) => choice.ref.op === op);
+              const selected = selectedModules.get(op);
+              const value = selected ? JSON.stringify(selected) : "";
+              return <div className="row" key={op}>
+                <span className="k">{label}</span>
+                <select className="field" aria-label={label} value={value} onChange={(event) => {
+                  const choice = choices.find((item) => JSON.stringify(item.ref) === event.target.value);
+                  setSelectedModules((current) => {
+                    const next = new Map(current);
+                    if (choice) next.set(op, choice.ref); else next.delete(op);
+                    return next;
+                  });
+                }}>
+                  <option value="">{t("dialogs.presets.noModulePreset")}</option>
+                  {choices.map((choice) => <option key={JSON.stringify(choice.ref)} value={JSON.stringify(choice.ref)}>{choice.presetLabel}</option>)}
+                </select>
+              </div>;
+            })}
+          </details>}
           <div className="row">
             <button className="btn small" onClick={() => setOn(new Set(PARTS.map((p) => p.id)))}>{t("dialogs.presets.checkAll")}</button>
             <button className="btn small" onClick={() => setOn(new Set())}>{t("dialogs.presets.checkNone")}</button>
           </div>
-          <label className="row check" title={t("dialogs.presets.applyNewPhotoHint")}>
+          {on.size > 0 && !selectedModules.size && !selectedMetadata.size && <label className="row check" title={t("dialogs.presets.applyNewPhotoHint")}>
             <input type="checkbox" checked={forNew} onChange={(e) => setForNew(e.target.checked)} />
             {t("dialogs.presets.useForNewPhotos")}
-          </label>
+          </label>}
         </div>
         <div className="modal-foot">
           <button className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>

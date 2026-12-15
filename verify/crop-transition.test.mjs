@@ -19,7 +19,7 @@ test('crop transition removes previous pixels and stops zoom before the replacem
     loupeDisplays:ref(new Map()),
     pixelWorker:ref({dispose(){env.workerDisposed=true;}}),
     sharpMeta:ref({}),baseMeta:ref({}),loupeMeta:ref({}),overviewHash:ref('old'),
-    setCropBox(box){env.box=box;},
+    setCropReady(ready){env.cropReady=ready;},
     placementRef:ref({fullWidth:800,fullHeight:600}),
     anim:ref({raf:42,end:{x:0.2},asked:{scale:1}}),
     cancelAnimationFrame(id){canceled.push(id);},
@@ -37,7 +37,7 @@ test('crop transition removes previous pixels and stops zoom before the replacem
   assert.equal(cleared.length,5);
   for(const [, ...rect] of cleared) assert.deepEqual(rect,[0,0,800,600]);
   for(const name of ['sharpMeta','baseMeta','overviewHash']) assert.equal(env[name].current,null);
-  assert.equal(env.box,null);
+  assert.equal(env.cropReady,false);
   assert.equal(env.placementRef.current,null);
   assert.deepEqual(canceled,[42]);
   assert.deepEqual(env.anim.current,{raf:null,end:null,asked:null});
@@ -57,7 +57,7 @@ test('entering crop republishes unchanged placement when the replacement frame a
   const env={
     resetCanvases(){},resetHistogram(){},pixelWorker:ref(null),loupeDisplays:ref(new Map()),
     sharpMeta:ref({}),baseMeta:ref(null),loupeMeta:ref(null),overviewHash:ref(null),
-    setCropBox(){},anim:ref({raf:null,end:null,asked:null}),
+    setCropReady(){},anim:ref({raf:null,end:null,asked:null}),
     zoomRef:ref('fit'),setZoomState(){},center:ref({x:0.5,y:0.5}),
     placementRef:ref(placement),full:ref({w:800,h:600}),viewZ:ref(1),
     viewport(){return {w:800,h:600};},setPlacement(p){updates++;assert.deepEqual(p,placement);},
@@ -86,7 +86,8 @@ test('entering crop preserves displayed orientation before resetting placement',
       const env = {
         session: ref({values: cropped ? {crop_l: 0.1, crop_t: 0.1, crop_r: 0.9, crop_b: 0.9,
           crop_rd: 3, crop_rn: 2} : {}, bypass() {}}),
-        croppingRef: ref(false), placementRef: ref({fullWidth: width, fullHeight: height}),
+        gridRef: ref(false), croppingRef: ref(false),
+        placementRef: ref({fullWidth: width, fullHeight: height}),
         cropCustoms: [], ASPECTS: [{id: '3:2', ratio: [3, 2]}],
         setBaMode() {}, setCompare() {},
         prepareCropView() { env.placementRef.current = null; },

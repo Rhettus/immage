@@ -194,10 +194,13 @@ export async function presetsHoverRelease(t){
  const a=await reveal(t,tile(tiles[0]));await t.driver.move(a.x,a.y);
  await until(on,'hover preview shown for the first tile');await t.evidence('presets-hover-a');
  // shut the group the tile is in, with the pointer ending on its title
- const title=await reveal(t,'.preset-group:has(.tile) .preset-group-title');
- await click(t,'.preset-group:has(.tile) .preset-group-title');
+ // the group holding the first tile, by its heading, to open that same group again
+ const group=await t.driver.observe(n=>[...document.querySelectorAll('.preset-group')].findIndex(g=>[...g.querySelectorAll('.tile')].some(e=>e.title===n))+1,tiles[0]);
+ const heading=`.preset-group:nth-child(${group} of .preset-group) .group-heading > button`;
+ const title=await reveal(t,heading);
+ await click(t,heading);
  await until(async()=>!await on(),'hover preview cleared when the group shuts');
- await click(t,'.preset-group .preset-group-title');
+ await click(t,heading);
  const b=await reveal(t,tile(tiles[1]));await t.driver.move(b.x,b.y);
  await until(on,'hover preview shown for the second tile');await t.evidence('presets-hover-b');
  // off the tiles entirely

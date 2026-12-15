@@ -8,11 +8,12 @@
 // while, or until dismissed when anything went wrong
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import { loadCullLearn } from "./cullLearn";
 import { commands, type CullPlan, type CullScope, type CullSettings, type ExportReply } from "./commands";
 import { formatNumber, t } from "./i18n";
 import { engineText } from "./engineState";
 import { cullState, endFill, markMeasured, setCull, setFillJob } from "./cullStore";
-import { applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
+import { addMark, applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
 import { askNotifyPermission, notifyCullEnded, type NotifyApi } from "./cullNotify";
 import { UserAttentionType, getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -163,6 +164,12 @@ export async function runMove<R>(what: string, total: number, run: (job: number)
 }
 
 let culling: Promise<unknown> | null = null;
+const cullWarnings = new Map<number, string[]>();
+
+const cullWarningStage = (job: number, stage: string | null) => {
+  const warnings = cullWarnings.get(job) ?? [];
+  return [...warnings, stage].filter(Boolean).join(" · ") || null;
+};
 
 // the app's window and notifications for notifyCullEnded; the permissions are in capabilities/default.json
 const notifyApi = (): NotifyApi => {
@@ -187,32 +194,69 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
     (e) => {
       const { job, stage, done, total, file, path } = e.payload;
       if (stage === "analyzing" && file) markMeasured(file, path, job);
-      update(job, { done, total, stage: stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : file || null });
+      const current = stage === "grouping" ? groupingStage : stage === "waiting" ? t("cull.stage.paused") : stage === "eyes" ? t("cull.stage.eyes", { file }) : file || null;
+      update(job, { done, total, stage: cullWarningStage(job, current) });
       const p = cullState().progress;
-      if (p && p.job === job) setCull({ progress: { ...p, done, total, grouping: stage === "grouping" } });
+      if (p && p.job === job) {
+        const now = Date.now();
+        const startsEyes = stage === "eyes" && p.eyes === undefined;
+        const marks = stage === "waiting" || stage === "grouping"
+          ? p.marks
+          : addMark(startsEyes ? undefined : p.marks, now, done);
+        setCull({ progress: { ...p, done, total, grouping: stage === "grouping", eyes: startsEyes ? now : p.eyes, marks } });
+      }
     });
   // the progress line shows the run from this moment, however the rest goes
   void askNotifyPermission();
-  setCull({ running: true, notice: null, progress: { job: 0, done: 0, total: scope.items.length, grouping: false, startedAt: Date.now(), stopping: false } });
+  const startedAt = Date.now();
+  setCull({ running: true, notice: null, progress: { job: 0, done: 0, total: scope.items.length, grouping: false, startedAt, stopping: false, marks: [[startedAt, 0]] } });
   let id = 0;
   let plan: CullPlan | null = null;
   try {
     try { await culling; } catch { /* no live counts; the run still goes */ }
     id = start(what, scope.items.length, "cull");
+    cullWarnings.set(id, []);
     const p = cullState().progress;
     if (p) setCull({ progress: { ...p, job: id } });
     setFillJob(id);
     plan = await track(id, async () => {
-      try { return await commands.cullPlan(id, scope, settings); }
+      // the subject check needs the Faces or the Select Subject model, which Preferences > General > AI models downloads and a
+      // cull never does: without it the run goes on judging the whole frame, and says so
+      let run = settings;
+      if (run.rejectBlurry !== false && run.subjectFocus !== "off") {
+        // faces are asked first and the subject mask second (cull_cmds.rs `subject_reading`), so either model is enough
+        const [mask, faces] = await Promise.all([
+          commands.aiModelStatus("mask-subject-birefnet-lite").then((m) => m.installed, () => false),
+          commands.eyesModelStatus().then((m) => m.detector, () => false),
+        ]);
+        if (!mask && !faces) {
+          run = { ...run, subjectFocus: "off" };
+          cullWarnings.get(id)?.push(t("cull.stage.noModel"));
+          update(id, { stage: cullWarningStage(id, null) });
+        }
+      }
+      // closed eyes need the Faces model and the eye model: without them the run goes on without that check, and says so
+      if (run.rejectClosedEyes) {
+        const have = await commands.eyesModelStatus().then((m) => m.installed && m.detector, () => false);
+        if (!have) {
+          run = { ...run, rejectClosedEyes: false };
+          cullWarnings.get(id)?.push(t("cull.stage.noEyes"));
+          update(id, { stage: cullWarningStage(id, null) });
+        }
+      }
+      try { return await commands.cullPlan(id, scope, run, loadCullLearn()); }
       catch (e) { throw String(e) === "cancelled" ? "stopped" : e; }
     }, summarize, failed, stopped);
     return plan;
   } finally {
     // never left running: a stop, an error or a dropped event all end here
     endFill();
+    const warnings = cullWarnings.get(id) ?? [];
     const j = jobs.find((x) => x.id === id);
+    const summary = warnings.length && j?.summary ? [...warnings, j.summary].join(" · ") : j?.summary;
+    if (summary !== j?.summary) update(id, { summary });
     const kind: FinishKind = plan ? "done" : j?.failed ? "failed" : "stopped";
-    setCull({ running: false, progress: null, notice: j?.summary ? finishOf(kind, j.summary, plan, Date.now()) : null });
+    setCull({ running: false, progress: null, notice: summary ? finishOf(kind, summary, plan, Date.now()) : null });
     // the result stays in the progress line and the card's note; a window in the background is also flashed and notified
     if (j?.summary) {
       const body = kind === "done" && plan
@@ -220,6 +264,7 @@ export async function runCull(what: string, scope: CullScope, settings: CullSett
         : t(`cull.notify.body.${kind}`, { scope: scope.label });
       void notifyCullEnded(notifyApi(), t(`cull.notify.title.${kind}`), body);
     }
+    cullWarnings.delete(id);
   }
 }
 

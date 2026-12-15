@@ -277,7 +277,8 @@ typedef enum _stage_t
 //   5  format_conf     darktable format conf keys around get_params
 //   6  ai_load         AI provider conf while a model loads (slow)
 //   7  ai_cache        segmentation and mask caches
-//   8  pool            the five thread-pool pointers, and the prefetch queue
+//   8  pool            the five thread-pool pointers, the face worker's pool
+//                      and pending count (faces.c), and the prefetch queue
 //   9  probe           quarantine table; a folder probe's finished flag; the
 //                      drive table and import slots (drives.c); the file
 //                      stamps (library.c, library_refresh_changed). each rank-9
@@ -348,6 +349,12 @@ void engine_reply(FILE *out, JsonBuilder *b);
 void clip_start(FILE *out);
 void clip_queue(JsonParser *parser);
 void clip_wait(void);
+void faces_start(FILE *out);
+void faces_queue(JsonParser *parser);
+void faces_wait(void);
+void subject_start(FILE *out);
+void subject_queue(JsonParser *parser);
+void subject_wait(void);
 void engine_add_string(JsonBuilder *b, const char *name, const char *value);
 void engine_add_double(JsonBuilder *b, const char *name, const double value);
 void engine_add_int(JsonBuilder *b, const char *name, const gint64 value);
@@ -559,7 +566,9 @@ dt_imgid_t library_import(const char *path);
 gboolean library_is_snapshot(const dt_imgid_t imgid);
 dt_imgid_t library_snapshot(const dt_imgid_t imgid);
 void library_snapshot_remove(const dt_imgid_t snap);
-extern const char *library_meta_keys[6][2];
+extern const char *library_meta_keys[7][2];
+void library_register_lens_override(void);
+char *library_lens_override(dt_imgid_t imgid);
 void library_all_keywords(JsonBuilder *b);
 gboolean library_data_backup(JsonObject *req, char **err);
 gboolean library_keywords_set(const dt_imgid_t imgid, JsonObject *req, JsonBuilder *b, char **err);
@@ -593,6 +602,8 @@ gint library_thumb_order(gconstpointer a, gconstpointer b, gpointer user_data);
 void library_thumb_wait(void);
 void library_thumb_threads(gint n);
 void library_metadata_threads(gint n);
+JsonObject *library_preset_metadata(const dt_imgid_t imgid);
+gboolean library_preset_metadata_restore(const dt_imgid_t imgid, JsonObject *req, char **err);
 gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err);
 gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err);
 

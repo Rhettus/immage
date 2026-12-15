@@ -1399,14 +1399,14 @@ void upright_lines_counts(const upright_lines_t *l, int *vertical, int *horizont
 // crop factor 1 and no lens dependence) and the given aspect
 upright_result_t upright_fit(const upright_lines_t *l, const upright_fit_t which, const int width,
                              const int height, const gboolean flipped, const float aspect,
-                             float *rotation, float *lensshift_v, float *lensshift_h)
+                             float *rotation, float *lensshift_v, float *lensshift_h, float *shear)
 {
   if(!l || !l->lines) return UPRIGHT_NOT_ENOUGH_LINES;
 
   const dt_iop_ashift_fitaxis_t dir = which == UPRIGHT_LEVEL ? ASHIFT_FIT_ROTATION_BOTH_LINES
                                       : which == UPRIGHT_VERTICAL ? ASHIFT_FIT_VERTICALLY
                                       : which == UPRIGHT_HORIZONTAL ? ASHIFT_FIT_HORIZONTALLY
-                                      : ASHIFT_FIT_BOTH;
+                                      : ASHIFT_FIT_BOTH_SHEAR;
   double params[4];
   int pcount = 0;
   int enough_lines = TRUE;
@@ -1460,6 +1460,12 @@ upright_result_t upright_fit(const upright_lines_t *l, const upright_fit_t which
     params[pcount++] = logit(fit.lensshift_h, -fit.lensshift_h_range, fit.lensshift_h_range);
     fit.lensshift_h = NAN;
   }
+  if(mdir & ASHIFT_FIT_SHEAR)
+  {
+    fit.params_count++;
+    params[pcount++] = logit(fit.shear, -fit.shear_range, fit.shear_range);
+    fit.shear = NAN;
+  }
   if(mdir & ASHIFT_FIT_LINES_VERT)
   {
     fit.linetype |= ASHIFT_LINE_DIRVERT;
@@ -1492,6 +1498,8 @@ upright_result_t upright_fit(const upright_lines_t *l, const upright_fit_t which
     ? ilogit(params[pcount++], -fit.lensshift_v_range, fit.lensshift_v_range) : fit.lensshift_v;
   fit.lensshift_h = dt_isnan(fit.lensshift_h)
     ? ilogit(params[pcount++], -fit.lensshift_h_range, fit.lensshift_h_range) : fit.lensshift_h;
+  fit.shear = dt_isnan(fit.shear)
+    ? ilogit(params[pcount++], -fit.shear_range, fit.shear_range) : fit.shear;
 
   // an image grown to more than four times its area is taken as a failed fit
   float DT_ALIGNED_ARRAY homograph[3][3];
@@ -1514,5 +1522,6 @@ upright_result_t upright_fit(const upright_lines_t *l, const upright_fit_t which
   *rotation = fit.rotation;
   *lensshift_v = fit.lensshift_v;
   *lensshift_h = fit.lensshift_h;
+  if(shear) *shear = fit.shear;
   return UPRIGHT_OK;
 }

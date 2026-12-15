@@ -6,6 +6,7 @@ import { textButton } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
+import { openFold } from './advanced-exposure.mjs';
 import { waitSetting } from '../support/settings.mjs';
 
 const KEY = 'immage.editMode';
@@ -47,9 +48,7 @@ export async function advancedMaskCards(t) {
     const exposureCard = card('exposure');
     await until(() => t.driver.observe(sel => !!document.querySelector(sel), exposureCard), 'mask Exposure card');
     const exposure = `${exposureCard} [data-control-id="adv:exposure"]`;
-    if (!await t.driver.observe(sel => !!document.querySelector(`${sel} > .collapse.open`), exposureCard)) {
-      await click(t, `${exposureCard} .module-card-head`);
-    }
+    await openFold(t, exposureCard, true);
     const neutral = await reveal(t, `${exposure} .value`);
     await t.driver.point(neutral.x, neutral.y, 2);
     await until(() => t.driver.observe(sel => !!document.querySelector(`${sel} .value-edit`), exposure), 'mask Exposure numeric editor');

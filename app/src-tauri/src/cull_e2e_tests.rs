@@ -101,7 +101,7 @@ fn shoot(settings: &CullSettings) -> (Shoot, i64, Vec<CullDecision>) {
                 a
             }
         };
-        inputs.push(Input { path: path.clone(), reading: features.reading, layout: features.layout, histogram: features.histogram, captured: None, embedding: None });
+        inputs.push(Input { starred: false, path: path.clone(), reading: features.reading, layout: features.layout, histogram: features.histogram, captured: None, embedding: None });
         identity.push((size, modified));
     }
     let items: Vec<Item> = plan(&inputs, settings)
@@ -294,7 +294,7 @@ fn real_photos_are_measured_and_planned() {
             let scale = (1024.0 / f64::from(img.width().max(img.height()))).min(1.0);
             let small = imageops::resize(&img, (f64::from(img.width()) * scale).round() as u32, (f64::from(img.height()) * scale).round() as u32, imageops::FilterType::Lanczos3);
             let f = features_of(&small);
-            Input { path: name.clone(), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: None, embedding: None }
+            Input { starred: false, path: name.clone(), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: None, embedding: None }
         })
         .collect();
     let settings = CullSettings::default();
@@ -391,7 +391,7 @@ mod run_events {
                     .zip(paths)
                     .map(|(o, p)| {
                         let f = o.unwrap();
-                        Input { path: p.clone(), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: None, embedding: None }
+                        Input { starred: false, path: p.clone(), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: None, embedding: None }
                     })
                     .collect();
                 Ok(plan(&inputs, &settings()).len())
@@ -453,5 +453,134 @@ mod run_events {
         assert_eq!(planned.unwrap(), paths.len());
         checked(&events, &paths);
         assert!(decoded.load(Ordering::SeqCst) - before < paths.len(), "photos measured before the stop were cached");
+    }
+}
+
+/// The learning from reviews, end to end: sets of real measured frames are planned, a user whose taste differs from the
+/// planner's reviews them (changing the best frame, or confirming it), what they teach is logged, and the next cull ranks
+/// the frames of fresh sets the way the user does.
+mod learning {
+    use super::*;
+    use crate::cull_learn::{features, fit, Model};
+    use crate::cull_plan::plan_ranked;
+    use crate::cull_review::CullEdit;
+
+    /// three frames of one scene: sharp at the edges and soft in the middle, the reverse, and evenly mild
+    fn frames(seed: u32) -> Vec<RgbImage> {
+        let scene = textured_scene(320, 240, seed);
+        let soft = imageops::blur(&scene, 2.5);
+        let mix = |centre_sharp: bool| {
+            RgbImage::from_fn(320, 240, |x, y| {
+                let middle = (80..240).contains(&x) && (60..180).contains(&y);
+                if middle == centre_sharp { *scene.get_pixel(x, y) } else { *soft.get_pixel(x, y) }
+            })
+        };
+        vec![mix(false), mix(true), imageops::blur(&scene, 1.0)]
+    }
+
+    fn inputs(sets: std::ops::Range<u32>) -> Vec<Input> {
+        let mut out = Vec::new();
+        for s in sets {
+            for (k, image) in frames(s).iter().enumerate() {
+                let f = features_of(image);
+                out.push(Input { starred: false, path: format!("/s{s}/f{k}.jpg"), reading: f.reading, layout: f.layout, histogram: f.histogram, captured: Some(i64::from(s) * 1000 + k as i64), embedding: None });
+            }
+        }
+        out
+    }
+
+    fn settings() -> CullSettings {
+        CullSettings { reject_blurry: false, duplicate_ratio: DuplicateRatio::More, similarity_mode: SimilarityMode::Hash, look_alike_step: 4, ..Default::default() }
+    }
+
+    /// the frame the user prefers of a set's frames: the crispest over the whole frame
+    fn taste(x: &[[f32; crate::cull_learn::WIDTH]]) -> usize {
+        (0..x.len()).fold(0, |b, i| if x[i][0] > x[b][0] { i } else { b })
+    }
+
+    fn picks(inputs: &[Input], model: Option<&Model>) -> Vec<(usize, usize)> {
+        let ranks: Vec<f64> = model.map(|m| inputs.iter().map(|i| m.rank(i.reading.merit, &features(&i.reading))).collect()).unwrap_or_default();
+        let planned = plan_ranked(inputs, &settings(), &[], &ranks);
+        let sets = planned.iter().filter_map(|p| p.group).max().unwrap_or(0);
+        (1..=sets)
+            .map(|g| {
+                let members: Vec<usize> = (0..planned.len()).filter(|&i| planned[i].group == Some(g)).collect();
+                let best = members.iter().copied().find(|&i| planned[i].reason == CullReason::BestInGroup).unwrap();
+                let x: Vec<_> = members.iter().map(|&i| features(&inputs[i].reading)).collect();
+                (members.iter().position(|&i| i == best).unwrap(), taste(&x))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reviewing_a_personalized_pick_after_reopen_preserves_the_builtin_comparison() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cull");
+        let mut store = Store::open(&path).unwrap();
+        let st = settings();
+        let inputs = inputs(0..1);
+        let baseline = plan(&inputs, &st);
+        let (baseline_index, baseline_best) = baseline.iter().enumerate().find(|(_, p)| p.reason == CullReason::BestInGroup).unwrap();
+        let group = baseline_best.group.unwrap();
+        let preferred = baseline.iter().enumerate().find(|(i, p)| *i != baseline_index && p.group == Some(group)).unwrap().0;
+        let mut ranks = vec![0.0; inputs.len()];
+        ranks[preferred] = 1.0;
+        let items = plan_ranked(&inputs, &st, &[], &ranks)
+            .into_iter()
+            .map(|planned| Item { target: CullTarget { path: planned.path.clone(), version: 0 }, backing: vec![], size: 10, modified_ms: 20, captured: planned.captured, planned })
+            .collect();
+        let (session, _) = store.create_session_with("trip", "folder:/trip", &st, items, vec![], None).unwrap();
+        drop(store);
+        Store::forget(&path);
+        let mut store = Store::open(&path).unwrap();
+        let decisions = store.decisions(session.id).unwrap();
+        assert!(decisions.iter().any(|d| d.path == inputs[preferred].path && d.best));
+        assert!(decisions.iter().any(|d| d.path == inputs[baseline_index].path && d.learning.is_some_and(|candidate| candidate.baseline_best)));
+        store.edit_learning(session.id, &CullEdit::Review { sets: vec![group], reviewed: true }, Some(0)).unwrap();
+        let examples = store.learning_examples().unwrap();
+        assert_eq!(examples.len(), 1);
+        let example = &examples[0];
+        assert_ne!(example.planned, example.chosen);
+        assert_eq!(example.x[example.planned], features(&inputs[baseline_index].reading));
+        assert_eq!(example.x[example.chosen], features(&inputs[preferred].reading));
+    }
+
+    #[test]
+    fn reviews_teach_the_next_cull_to_pick_the_users_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("cull")).unwrap();
+        let train = inputs(0..60);
+        let items: Vec<Item> = plan(&train, &settings())
+            .into_iter()
+            .map(|planned| Item { target: CullTarget { path: planned.path.clone(), version: 0 }, backing: vec![], size: 10, modified_ms: 20, captured: planned.captured, planned })
+            .collect();
+        let (session, decisions) = store.create_session_with("trip", "folder:/trip", &settings(), items, vec![], None).unwrap();
+        let sets = decisions.iter().filter_map(|d| d.group).max().unwrap();
+        assert!(sets >= 35, "the frames of a scene group together (a few similar scenes join): {sets}");
+        // the user reviews every set: the frame they prefer is made best when the planner chose another
+        let mut changed = 0;
+        for g in 1..=sets {
+            let members: Vec<CullDecision> = store.decisions(session.id).unwrap().into_iter().filter(|d| d.group == Some(g)).collect();
+            let x: Vec<_> = members.iter().map(|d| features(&d.reading)).collect();
+            let want = taste(&x);
+            if !members[want].best {
+                store.edit(session.id, &CullEdit::MakeBest { decision_id: members[want].id }).unwrap();
+                changed += 1;
+            }
+            store.edit_learning(session.id, &CullEdit::Review { sets: vec![g], reviewed: true }, Some(0)).unwrap();
+        }
+        assert!(changed > 20, "the planner and this user differ often enough to teach something: {changed}");
+        let examples = store.learning_examples().unwrap();
+        assert_eq!(examples.len() as u32, sets);
+        let (standing, model) = fit(&examples);
+        let model = model.unwrap_or_else(|| panic!("a clear taste over {sets} sets passes the gate: {standing:?}"));
+        assert!(standing.model_right > standing.planner_right + 10, "{standing:?}");
+        // fresh scenes the model never saw: the plain plan against the learned one
+        let fresh = inputs(100..140);
+        let agree = |p: &[(usize, usize)]| p.iter().filter(|(got, want)| got == want).count();
+        let (plain_picks, learned_picks) = (picks(&fresh, None), picks(&fresh, Some(&model)));
+        let (plain, learned, n) = (agree(&plain_picks), agree(&learned_picks), learned_picks.len());
+        println!("{sets} reviewed sets ({changed} changed): held out the planner {} and the model {}; fresh sets {n}: plain {plain}, learned {learned}", standing.planner_right, standing.model_right);
+        assert!(n >= 30 && learned * 10 >= n * 9 && learned > plain + n / 5, "of {n} fresh sets the learned ranking picks the user's frame {learned} times, the plain one {plain}");
     }
 }

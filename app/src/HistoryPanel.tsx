@@ -11,6 +11,8 @@
 // history, as the reset of darktable's history module. a row of the opened stack can be switched off
 // or deleted, or reset if Immage has sliders for its module (actionOf)
 import { useState } from "react";
+import { Collapse } from "./Collapse";
+import { PanelAction, PanelHead } from "./PanelCard";
 import { controlById, panels } from "./manifest";
 import type { HistoryItem } from "./session";
 import { settings } from "./settings";
@@ -106,42 +108,35 @@ export function HistoryPanel({ base, steps, at, onGo, onCompress, onTruncate, on
   ].map((r, num) => ({ ...r, num })).filter((r) => !(hideOff && r.off)).reverse();
   return (
     <div className="panel history" data-tour="history">
-      <div className={`panel-title${open ? " open" : ""}`} onClick={(e) => onToggle(e.altKey)}>
-        <span>{t("fields.history.title")}</span>
-        <button className="compress" disabled={disabled}
-                onClick={(e) => { e.stopPropagation(); onStartOver(); }}
-                title={t("fields.history.startOverHint")}>
+      <PanelHead title={t("fields.history.title")} open={open} onToggle={onToggle}>
+        <PanelAction label={t("fields.history.startOverHint")} disabled={disabled} onClick={onStartOver}>
           <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
                strokeLinecap="round" strokeLinejoin="round">
             <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />
           </svg>
-        </button>
-        <button className="compress" disabled={disabled || !steps.length}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (e.ctrlKey || e.metaKey) { if (at < steps.length) onTruncate(); }
-                  else onCompress();
-                }}
-                title={t("fields.history.compressHint")}>
+        </PanelAction>
+        <PanelAction label={t("fields.history.compressHint")} disabled={disabled || !steps.length}
+                     onClick={(e) => {
+                       if (e.ctrlKey || e.metaKey) { if (at < steps.length) onTruncate(); }
+                       else onCompress();
+                     }}>
           <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
                strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3-3-3 3M15 5l-3 3-3-3" />
           </svg>
-        </button>
+        </PanelAction>
         {anyOff && (
-          <button className="eye" onClick={(e) => { e.stopPropagation(); toggleHideOff(); }}
-                  title={hideOff ? t("fields.history.showOffHint") : t("fields.history.hideOffHint")}>
+          <PanelAction label={hideOff ? t("fields.history.showOffHint") : t("fields.history.hideOffHint")} on={hideOff}
+                       onClick={toggleHideOff}>
             <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
                  strokeLinecap="round" strokeLinejoin="round">
               <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
               {hideOff && <path d="m3 3 18 18" />}
             </svg>
-          </button>
+          </PanelAction>
         )}
-        <svg className={`chevron${open ? " open" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
-      </div>
-      {open && (
+      </PanelHead>
+      <Collapse open={open}>
         <ol className="history-list">
           {rows.map(({ name, note, off, n, num, item }) => {
             const action = item && !disabled ? actionOf(item) : null;
@@ -189,7 +184,7 @@ export function HistoryPanel({ base, steps, at, onGo, onCompress, onTruncate, on
             );
           })}
         </ol>
-      )}
+      </Collapse>
     </div>
   );
 }

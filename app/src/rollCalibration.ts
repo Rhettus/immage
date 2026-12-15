@@ -5,6 +5,9 @@
 // Negative panel conversion settings (profiles, negadoctor parameters, and
 // post-conversion Adjust sliders) from a reference photo, while remaining
 // compatible with earlier saved calibrations that only stored the film base.
+// A calibration that also holds the reference frame's film border box, photo
+// area box and crop is a reference frame: a tethered session converts every
+// later shot with it (isReference).
 
 import { FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type NegParams, type RGB } from "./negadoctor";
 
@@ -18,6 +21,9 @@ export type RollAdjustId = (typeof ROLL_ADJUST_IDS)[number];
 
 export type RollNegParams = Omit<NegParams, "film" | "dmin">;
 
+export type Box = [number, number, number, number];
+export type FrameCrop = { l: number; t: number; r: number; b: number };
+
 export type RollCalibration = {
   film: number;
   dmin: RGB;
@@ -26,7 +32,33 @@ export type RollCalibration = {
   reference: string;
   params?: RollNegParams;
   adjust?: Partial<Record<RollAdjustId, number>>;
+  // the reference frame's film border and photo area, in the uncropped
+  // frame the pickers show (0..1), and its crop in the crop module's terms
+  border?: Box;
+  area?: Box;
+  crop?: FrameCrop;
 };
+
+// what a reference frame needs besides a conversion
+export type ReferenceFrame = { border: Box | null; area: Box | null; crop: FrameCrop | null };
+
+const inUnit = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+
+export function validBox(value: unknown): value is Box {
+  return Array.isArray(value) && value.length === 4 && value.every(inUnit)
+    && value[0] < value[2] && value[1] < value[3];
+}
+
+export function validCrop(value: unknown): value is FrameCrop {
+  if (!value || typeof value !== "object") return false;
+  const c = value as FrameCrop;
+  return inUnit(c.l) && inUnit(c.t) && inUnit(c.r) && inUnit(c.b) && c.l < c.r && c.t < c.b;
+}
+
+// a crop that leaves the whole frame is no crop
+export function isCropped(crop: FrameCrop | null | undefined): crop is FrameCrop {
+  return validCrop(crop) && (crop.l > 1e-4 || crop.t > 1e-4 || crop.r < 1 - 1e-4 || crop.b < 1 - 1e-4);
+}
 
 function validRgb(value: unknown, min: number, max: number, strictMin = false): value is RGB {
   return Array.isArray(value) && value.length === 3
@@ -66,10 +98,42 @@ export function validCalibration(value: RollCalibration | undefined): value is R
     && (value.adjust === undefined || validRollAdjust(value.adjust));
 }
 
+// a saved calibration as loaded: an unreadable box or crop is dropped and
+// the conversion kept. undefined when the conversion itself is invalid
+export function loadCalibration(value: unknown): RollCalibration | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { border, area, crop, ...rest } = value as RollCalibration;
+  const calibration: RollCalibration = {
+    ...rest,
+    ...(validBox(border) ? { border } : {}),
+    ...(validBox(area) ? { area } : {}),
+    ...(validCrop(crop) ? { crop } : {}),
+  };
+  return validCalibration(calibration) ? calibration : undefined;
+}
+
+// a reference frame converts later shots: full settings, both boxes and a
+// crop. a calibration saved before reference frames existed is not one
+export function isReference(value: RollCalibration | undefined): value is RollCalibration & Required<Pick<RollCalibration, "params" | "border" | "area" | "crop">> {
+  return validCalibration(value) && value.params !== undefined
+    && validBox(value.border) && validBox(value.area) && isCropped(value.crop);
+}
+
+// what the open photo still lacks to become the reference frame
+export function referenceMissing(values: Record<string, number>, frame: ReferenceFrame): ("border" | "area" | "crop")[] {
+  const missing: ("border" | "area" | "crop")[] = [];
+  if (values.neg_on !== 1 || !validBox(frame.border)) missing.push("border");
+  if (!validBox(frame.area)) missing.push("area");
+  if (!isCropped(frame.crop)) missing.push("crop");
+  return missing;
+}
+
 // Snapshot every Negative panel conversion setting from a converted photo's
 // current values. Returns null when the photo is not converted or invalid.
-export function buildRollCalibration(values: Record<string, number>, reference: string): RollCalibration | null {
+export function buildRollCalibration(values: Record<string, number>, reference: string,
+                                     frame?: ReferenceFrame): RollCalibration | null {
   if (values.neg_on !== 1) return null;
+  const f: ReferenceFrame = frame ?? { border: null, area: null, crop: null };
   const p = fromValues(values);
   const adjust: Partial<Record<RollAdjustId, number>> = {};
   for (const id of ROLL_ADJUST_IDS) {
@@ -93,6 +157,9 @@ export function buildRollCalibration(values: Record<string, number>, reference: 
       exposure: p.exposure,
     },
     adjust,
+    ...(validBox(f.border) ? { border: [...f.border] as Box } : {}),
+    ...(validBox(f.area) ? { area: [...f.area] as Box } : {}),
+    ...(validCrop(f.crop) ? { crop: { l: f.crop.l, t: f.crop.t, r: f.crop.r, b: f.crop.b } } : {}),
   };
   return validCalibration(calibration) ? calibration : null;
 }

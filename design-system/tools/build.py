@@ -9,6 +9,8 @@ def comp(id,lvl,name,purpose,meta,demos,do,dont,seen='seen in app'):
     m=''.join(f'<dt>{k}</dt><dd>{v}</dd>' for k,v in meta)
     return f'<article class="ds-comp" id="{id}"><h3>{name}<span class="lvl">{lvl}</span><span class="seen">{seen}</span></h3><p class="purpose">{purpose}</p><dl class="ds-meta">{m}</dl>{"".join(demos)}<div class="ds-dodont"><div class="do"><b>Do</b>{do}</div><div class="dont"><b>Don\'t</b>{dont}</div></div></article>'
 IC={'sliders':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+'stack-pairs':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="12" height="15" rx="1.5"/><path d="M8 2.5h9a2 2 0 0 1 2 2v12M8 8h6m-6 3h6m-6 3h4"/></svg>',
+'before-after':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5h6a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5h-6z" fill="currentColor"/></svg>',
 'reset':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8"/><path d="M4 4v4h4"/></svg>',
 'gear':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
 'crop':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/></svg>',
@@ -16,6 +18,26 @@ IC={'sliders':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="current
 'ban':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></svg>',
 'power':'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v8M7 6a7 7 0 1 0 10 0"/></svg>'}
 CH='<svg class="chevron open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg>'
+
+CH_SHUT=CH.replace("chevron open","chevron")
+def panel_head(title, id, opened=True, actions='', group='', cls=''):
+    """PanelHead (PanelCard.tsx): a .panel-title row, its label button, the icon buttons, the chevron last."""
+    g = f' data-group="{group}"' if group else ''
+    return (f'<div class="panel-title foldable{" open" if opened else ""}{" "+cls if cls else ""}">'
+            f'<button type="button" class="panel-title-label" data-collapse="{id}"{g} aria-controls="{id}" aria-expanded="{str(opened).lower()}">{title}</button>'
+            f'{actions}{CH if opened else CH_SHUT}</div>')
+def panel_action(label, icon, attrs='', disabled=False):
+    """PanelAction: a 26px icon button on a title row."""
+    return f'<button type="button" class="panel-action" aria-label="{label}" title="{label}" {attrs}{" disabled" if disabled else ""}>{icon}</button>'
+def group_heading(label, id, opened=True, count=None, cls=''):
+    """GroupHeading (GroupHeading.tsx): a folding group inside a card, chevron on the start side."""
+    n = f'<span class="count">{count}</span>' if count is not None else ''
+    return (f'<h3 class="group-heading{" "+cls if cls else ""}"><button type="button" data-collapse="{id}" aria-controls="{id}" aria-expanded="{str(opened).lower()}">'
+            f'{CH if opened else CH_SHUT}<span class="group-heading-label">{label}</span>{n}</button></h3>')
+REMOVE_X='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="14" height="14"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+def remove_button(label, cls=''):
+    """RemoveButton: a row's X, hidden until the row is hovered or focused."""
+    return f'<button type="button" class="remove-button{" "+cls if cls else ""}" title="{label}" aria-label="{label}">{REMOVE_X}</button>'
 def sl(lbl,mn,mx,v,neu,f='int',step=1,cls='',compact=False,glyph=''):
     return f'<div class="slider{" compact" if compact else ""}"><label title="{lbl}"><span>{lbl}</span>{glyph}</label><input type="range" class="{cls}" min="{mn}" max="{mx}" step="{step}" value="{v}" data-neutral="{neu}" data-format="{f}" aria-label="{lbl}"><button type="button" class="value"></button></div>'
 
@@ -61,7 +83,9 @@ def accordion(id, title, body, opened=False, actions=''):
 def navigator(id):
     return (
         '<div class="navigator"><div class="nav-head"><span>Navigator</span>'
-        + segments(['1:2','FIT','FILL','1:1','2:1'], 1, f'aria-label="Navigator zoom" data-navigator="{id}"')
+        + '<span class="nav-zoomset">'
+        + segments(['Fit','Fill','1:2','1:1','2:1'], 0, f'aria-label="Navigator zoom" data-navigator="{id}"')
+        + '<span class="nav-split"><button class="nav-pick">300%</button><select class="nav-more" aria-label="Zoom percentage"><option></option><option>75%</option><option>150%</option><option>300%</option><option>400%</option></select></span></span>'
         + f'</div><div class="nav-image" id="{id}"><div class="photo-fake dusk"></div></div></div>'
     )
 
@@ -94,14 +118,13 @@ def folder_items(nodes, depth=0, parents=()):
     return ''.join(rows)
 
 def folders(id):
-    return (f'<section class="panel folders-panel" data-folder-tree><div class="panel-title">'
-            '<span>Folders</span><button type="button" class="folder-refresh" aria-label="Refresh" data-folder-refresh>'
-            + FOLDER_REFRESH + f'</button><button type="button" class="folder-fold" aria-label="Folders" data-collapse="{id}" aria-controls="{id}" aria-expanded="true">'
-            + CH + f'</button></div><div class="collapse open" id="{id}"><div><div class="folders-body">'
+    return (f'<div class="panel folders-panel" data-folder-tree>'
+            + panel_head('Folders', id, True, panel_action('Refresh', FOLDER_REFRESH, 'data-folder-refresh'))
+            + f'<div class="collapse open" id="{id}"><div><div class="folders-body">'
             '<label class="sub-toggle">Include subfolders <input type="checkbox" class="switch"></label>'
             '<ul class="folders" role="tree" aria-label="Folders">' + folder_items(FOLDER_SAMPLE) + '</ul>'
             '<button type="button" class="folder-add" data-folder-add>+ Add folder…</button>'
-            '<p class="folder-status pref-hint" role="status"></p></div></div></div></section>')
+            '<p class="folder-status pref-hint" role="status"></p></div></div></div></div>')
 
 
 def thumb(number, state='', negative=False):
@@ -142,7 +165,6 @@ HISTORY_STEPS = (
 def history(id):
     reset = outline('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>')
     compress = outline('<path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3-3-3 3M15 5l-3 3-3-3"/>')
-    fold = outline('<path d="m6 15 6-6 6 6"/>', 2.2, 'chevron open')
     current_step = len(HISTORY_STEPS) - 1
     rows = ''.join(
         f'<li><button type="button" data-history-step="{step}"'
@@ -154,16 +176,12 @@ def history(id):
         for step in range(current_step, -1, -1)
     )
     return (
-        '<section class="panel history" data-history>'
-        '<div class="history-header">'
-        f'<button type="button" class="panel-title" data-collapse="{id}" aria-controls="{id}" aria-expanded="true">'
-        f'<span>History</span>{fold}</button>'
-        '<div class="history-actions">'
-        f'<button type="button" class="compress" data-history-action="reset" aria-label="Start over" title="Start over">{reset}</button>'
-        f'<button type="button" class="compress" data-history-action="compress" aria-label="Compress history" title="Compress history">{compress}</button>'
-        '</div></div>'
+        '<div class="panel history" data-history>'
+        + panel_head('History', id, True,
+            panel_action('Start over', reset, 'data-history-action="reset"')
+            + panel_action('Compress history', compress, 'data-history-action="compress"')) +
         f'<div id="{id}" class="collapse open"><div><ol class="history-list" aria-label="History">{rows}</ol></div></div>'
-        '</section>'
+        '</div>'
     )
 
 def shell():
@@ -178,7 +196,7 @@ def shell():
     views = segments(['▥','▦','▣','▤'],1,'aria-label="Library view"')
     groups = [
         [('Import','⇩'),('Library','▥')],
-        [('Adjustments','sliders'),('Crop','crop'),('Masks','◇'),('Heal and Clone','✧'),('Zone System','◉'),('Film Simulation','▤'),('Film Negative','◩'),('Presets','▦')],
+        [('Adjustments','sliders'),('Crop &amp; Geometry','crop'),('Masks','◇'),('Heal and Clone','✧'),('Zone System','◉'),('Film Simulation','▤'),('Film Negative','◩'),('Presets','▦')],
         [('Print','▧'),('Export','⇧')]
     ]
     rail = '<span class="rail-sep"></span>'.join(''.join(tool(label,glyph,'data-toggle aria-pressed="true"' if glyph=='sliders' else toggle) for label,glyph in group) for group in groups)
@@ -345,6 +363,7 @@ PREF_COPY = {
     'plugins.row.name': 'Name',
     'plugins.row.name.hint': 'as the Edit In menu shows it',
     'plugins.row.results': 'Results folder',
+    'plugins.pureraw.resultsEmpty': 'When empty, Immage looks for results beside each RAW and in its DxO subfolder.',
     'plugins.row.defaultAction': 'Default action',
     'plugins.defaultAction.ask': 'Ask every time',
     'plugins.helicon.mode.raw': 'RAWs',
@@ -472,7 +491,7 @@ def plugin_prefs():
             body += pref_row(raw_copy, switch(raw_copy).replace('class="switch"', 'class="switch" checked'),
                              'duplicates the RAW first, so the returned DNG has its own name')
             body += pref_row(results, pref_choose(results, 'Usual place'),
-                             'Empty: a DxO folder beside each photo, so that folder must be writable.')
+                             copy_text('plugins.pureraw.resultsEmpty'))
             for setting in ('lens','noise','sharpen'):
                 key = f'plugins.kind.dxo-pureraw.return.{setting}'
                 return_label = copy_text(key+'.label')
@@ -589,8 +608,8 @@ PREF_REVEAL_COPY = {
                  'Existing edits keep their modules, and new choices apply when Preferences closes. '
                  'Global and Masks have separate choices.',
  'modules.title': 'Modules',
- 'modules.row.summary.default': "darktable's AgX workflow defaults",
- 'modules.row.hint.default': "the module darktable's AgX workflow uses for each tool, and contrast & "
+ 'modules.row.summary.default': 'Immage defaults',
+ 'modules.row.hint.default': 'Immage’s default modules, including exposure for Blacks and contrast & '
                              'texture for Clarity and Texture',
  'modules.mode.default': 'Default',
  'modules.mode.custom': 'Custom',
@@ -858,7 +877,7 @@ TOUR_STEPS = [
     ('Welcome','Get to know the tools you use to organize and edit photos.','viewer',''),
     ('Import','Add a folder to start working with your photos.','left',''),
     ('Library','Browse your folders, find photos, and mark your picks.','left',''),
-    ('Edit','Pick a photo in the filmstrip or grid, then edit with the tools in the rail.','rail','Adjustments · Crop'),
+    ('Edit','Pick a photo in the filmstrip or grid, then edit with the tools in the rail.','rail','Adjustments · Crop &amp; Geometry'),
     ('Advanced modules','Choose Advanced in Preferences to use the darktable module stack.','right',''),
     ('Send photos out','Export a photo or send it to an external editor.','rail','Export · Edit In'),
     ('Preferences','Set up Immage for the way you work.','rail',''),
@@ -891,10 +910,11 @@ C.append(comp('c-button','Atom','Button','Text actions in dialogs, panel footers
  [ex('Variants and states','<button class="btn">Cancel</button><button class="btn primary">Done</button><button class="btn danger">Reset</button><button class="btn small">Auto</button><button class="btn small on" data-toggle aria-pressed="true">On</button><button class="btn" disabled>Paste</button><button class="btn primary" aria-busy="true"><span class="spin-inline"></span>Saving…</button>',dcls='on-panel')],
  'One primary per footer, last on the right, after Cancel.','Two primaries, or a destructive action as the primary.'))
 C.append(comp('c-tool','Atom','Icon button (tool)','Icon-only actions in toolbars, panel heads and the right-hand rail.',[('Variants','<code>.tool</code> 28px, rail 34px, toolbar 24px wide, <code>.on</code>, <code>.reject.on</code>'),('States','hover, on, disabled (<code>--text-3</code>), focus (UA)'),('A11y','Needs <code>aria-label</code>; toggles use <code>aria-pressed</code>. 24px toolbar width meets 2.5.8 minimum.'),('Source','styles.css:805-844, 1238-1240; icons.tsx')],
- [ex('Toolbar group (stars, reject, toggle)',f'<div class="tool-group"><button class="tool" aria-label="1 star" data-toggle aria-pressed="false">{IC["star"]}</button><button class="tool" aria-label="2 stars" data-toggle aria-pressed="false">{IC["star"]}</button><span class="sep"></span><button class="tool reject" aria-label="Reject" data-toggle aria-pressed="false">{IC["ban"]}</button><button class="tool" aria-label="Adjustments" disabled>{IC["sliders"]}</button></div><div class="rail" style="flex-direction:row;padding:6px"><button class="tool on" aria-label="Adjustments" aria-pressed="true">{IC["sliders"]}</button><button class="tool" aria-label="Crop">{IC["crop"]}</button><button class="tool" aria-label="Preferences">{IC["gear"]}</button></div>',dcls='on-panel')],
+ [ex('Toolbar group (stars, reject, toggle)',f'<div class="tool-group"><button class="tool" aria-label="1 star" data-toggle aria-pressed="false">{IC["star"]}</button><button class="tool" aria-label="2 stars" data-toggle aria-pressed="false">{IC["star"]}</button><span class="sep"></span><button class="tool reject" aria-label="Reject" data-toggle aria-pressed="false">{IC["ban"]}</button><button class="tool" aria-label="Adjustments" disabled>{IC["sliders"]}</button></div><div class="rail" style="flex-direction:row;padding:6px"><button class="tool on" aria-label="Adjustments" aria-pressed="true">{IC["sliders"]}</button><button class="tool" aria-label="Crop &amp; Geometry">{IC["crop"]}</button><button class="tool" aria-label="Preferences">{IC["gear"]}</button></div><div class="toolbar" style="display:flex"><div class="tool-group view-tools"><button class="tool view on" aria-label="Stack RAW+JPEG pairs" title="Unstack RAW+JPEG pairs" data-toggle aria-pressed="true">{IC["stack-pairs"]}</button><span class="sep"></span><button class="tool view" aria-label="Before / after">{IC["before-after"]}</button></div></div>',dcls='on-panel')],
  'Give every icon button an accessible name and a tooltip.','Rely on color alone for on/off; pair with aria-pressed.'))
-C.append(comp('c-field','Atom','Text field and select','Typed input in dialogs, Preferences, Find and metadata.',[('Variants','dialog field (6px 9px, r7) plus 5 drifting recipes; native select with CSS caret'),('States','default, focus (border <code>--focus</code>), disabled (.4), error (proposed <code>aria-invalid</code>)'),('A11y','Field fill vs card ≈1.14:1, so the boundary is hard to see (1.4.11).'),('Source','styles.css:1043-1056, 892, 920, 2595, 2010, 2933, 2942')],
+C.append(comp('c-field','Atom','Text field and select','Typed input in dialogs, Preferences, Find and metadata. Metadata can pair a field with an explicit selected-photo apply action.',[('Variants','dialog field (6px 9px, r7) plus 5 drifting recipes; native select with CSS caret'),('States','default, focus (border <code>--focus</code>), disabled (.4), error (proposed <code>aria-invalid</code>)'),('A11y','Field fill vs card ≈1.14:1, so the boundary is hard to see (1.4.11).'),('Source','styles.css:1043-1056, 892, 920, 2595, 2010, 2933, 2942')],
  [ex('Field, select, error, disabled','<input class="field" placeholder="file name, such as IMG_0001" aria-label="Search"><select class="select" aria-label="Language"><option>System default</option><option>English</option></select><input class="field" aria-label="Name" aria-invalid="true" value="bad/name"><input class="field" aria-label="Disabled" disabled value="disabled">',dcls='on-card'),
+  ex('Metadata field with selected-photo action','<div class="meta-text-control"><input class="field" aria-label="Caption" value="Mountain light"><button class="btn small">Apply to selected (3)</button></div>',dcls='on-card'),
   ex('The six text-field recipes in use (cleanup #4)','<input class="field" value="dialog 6/9 r7" aria-label="a"><input class="field v-meta" value="meta 4/7 r6" aria-label="b"><input class="field v-kw" value="keyword 5/8 r6" aria-label="c"><input class="field v-preset" value="preset 7/10 r9" aria-label="d"><input class="field v-tile" value="tile 1/4 r4" aria-label="e"><input class="field v-print" value="12" aria-label="f">',dcls='on-card')],
  'Use the dialog recipe everywhere; label every field.','Use a placeholder as the only label.'))
 C.append(comp('c-slider','Atom → Molecule','Slider and labeled slider row','The core editing control: label, value readout, 3px track, 13px ring thumb.',[('Behavior','Drag; wheel moves a notch; double-click label or track resets to neutral; double-click readout to type (Enter commits, Esc cancels).'),('States','default, at-neutral (readout <code>--text-3</code>), disabled, editing, gradient tracks (Temp, Tint)'),('A11y','Arrow keys work natively. Reset and typed entry are pointer-only today (cleanup #7). Here, Enter on the readout edits.'),('Copy','Labels from darktable/Lightroom ("Exposure"); EV shown as +0.00.'),('Source','Controls.tsx:156-183; styles.css:445-531, 1941')],
@@ -920,20 +940,62 @@ def presence_panel():
         return (f'<div class="subcard"><div class="subcard-head">{title}</div>'
                 + sl(label,-100,100,0,0,'signed')+'</div>')
     return (
-        '<div class="panel adjust presence-example"><button type="button" class="panel-title" data-collapse="presence-basic" '
-        'aria-controls="presence-basic" aria-expanded="true">Basic'+CH+'</button>'
+        '<div class="panel adjust presence-example">' + panel_head('Basic','presence-basic') +
         '<div id="presence-basic" class="collapse open"><div><div class="panel-body"><section>'
-        '<h3 class="fold"><button type="button" data-collapse="presence-section" aria-controls="presence-section" '
-        'aria-expanded="true">'+CH+'Presence</button></h3>'
+        + group_heading('Presence','presence-section') +
         '<div id="presence-section" class="collapse open"><div><div class="section-body">'
         + subcard('Texture','Medium details') + subcard('Clarity','Medium details')
         + '</div></div></div></section></div></div></div></div>'
     )
 
-C.append(comp('c-panel','Molecule','Panel head, panel card, fold, collapse','The expand/collapse structure of every side panel.',[('Behavior','Click a title to toggle; ⌥-click opens one alone; body eases 0.22s.'),('A11y','Titles are buttons with aria-expanded here; the app uses clickable divs in places.'),('Source','Collapse.tsx; styles.css:89-103, 290-351, 1566')],
- [ex('Basic · Presence · Texture and Clarity',presence_panel(),'stack')],
+def collections_panel():
+    def row(name, checked=False, hover=False):
+        return ('<li' + (' class="hover"' if hover else '') + '><button type="button" class="saved-filter-name" aria-pressed="' + str(checked).lower() + '">'
+                '<span class="saved-filter-check" aria-hidden="true">' + ('✓' if checked else '') + '</span><span class="saved-filter-label">' + name + '</span></button>'
+                + remove_button('Delete ' + name, 'saved-filter-delete') + '</li>')
+    menu = ('<div class="context-menu saved-filter-menu" role="menu" style="inset-block-start:70px;inset-inline-start:60px">'
+            '<button type="button" role="menuitem">Rename</button><button type="button" role="menuitem">Update from current Find</button>'
+            '<div class="menu-sep"></div><button type="button" role="menuitem" disabled>Move up</button><button type="button" role="menuitem">Move down</button>'
+            '<div class="menu-sep"></div><button type="button" role="menuitem">Delete</button></div>')
+    return ('<div class="panel saved-filters-panel" style="position:relative;max-width:276px;min-height:250px">'
+            + panel_head('Collections','collections-demo')
+            + '<div id="collections-demo" class="collapse open"><div><div class="saved-filter-body"><ul class="saved-filter-rows">'
+            + row('Five stars, 2025', True) + row('Unedited portraits', False, True) + '</ul></div></div></div>' + menu + '</div>')
+
+C.append(comp('c-panel','Molecule','Panel head, panel card, group heading, row remove, collapse','The expand/collapse structure of every side panel: a title row (label button, icon buttons, chevron last), groups that fold under a start-side chevron, and rows whose X shows on hover.',[('Behavior','Click a title row to toggle; ⌥-click opens one alone; body eases 0.22s. Row X buttons show on hover or focus; Collections rows also open a right-click menu.'),('A11y','The title is a button with aria-expanded; icon buttons sit beside it and do not fold the card.'),('Source','PanelCard.tsx (PanelHead, PanelAction), GroupHeading.tsx, RemoveButton.tsx, SavedFiltersPanel.tsx; styles.css "PanelHead:", "GroupHeading:", "RemoveButton:"')],
+ [ex('Basic · Presence · Texture and Clarity',presence_panel(),'stack'),
+  ex('Collections: hovered row shows its X, right-click menu open',collections_panel(),'stack')],
  'Fold Basic and Presence independently. Use button, aria-expanded and aria-controls as a keyboard recommendation.',
  'Texture in Presence is seen in capture 13. Clarity and mask Color Grading are inferred. Section.group is unused. Subcard heads are captions without fold actions.'))
+C.append(comp('c-editing-presets','Organism','Editing Presets panel','Choose an editing recipe, a built-in Immage preset, or a darktable module preset in Edit or the Library.',
+ [('Layout','The title row carries New preset… (+) and Manage presets… as icon buttons, then the chevron. The search field is always shown. Groups fold under a group heading with a count; rows look like Collections rows, with an aperture or tag mark when a preset carries a Lens name or metadata. Below the list: contents, a label and value grid, Amount (dimmed until applied), a full-width Review and apply…, and the target caption.'),
+  ('Behavior','The selected row shows its contents and target. Review shows the photo count, saved metadata opt-in, and separate Lens fill/replace controls before applying.'),
+  ('Source','EditingPresets.tsx, PanelCard.tsx, GroupHeading.tsx; styles.css')],
+ [ex('Compact preset list and selection summary',
+  '<div class="panel editing-presets-demo">'
+  + panel_head('Editing Presets','epd-body',True,
+      panel_action('New preset…', outline('<path d="M12 6v12M6 12h12"/>',2))
+      + panel_action('Manage presets…', outline('<circle cx="12" cy="12" r="3"/><path d="M4 12h5M15 12h5M4 6h9M17 6h3M4 18h3M11 18h9"/>',1.8)))
+  + '<div id="epd-body" class="collapse open"><div><div class="editing-presets-body">'
+  '<input class="field editing-presets-search" type="search" aria-label="Search presets" placeholder="Search presets">'
+  '<div class="editing-presets-group">' + group_heading('User presets','epd-user',True,2) +
+  '<div class="collapse open" id="epd-user"><div>'
+  '<button class="editing-preset-row" aria-pressed="true"><span class="name">M.Zuiko 17mm recipe</span><span class="editing-preset-mark" title="Lens name">'
+  + outline('<circle cx="12" cy="12" r="9"/><path d="m12 3 3.5 6M20 9h-7M18.5 17.5 15 11.5M12 21l-3.5-6M4 15h7M5.5 6.5 9 12.5"/>',1.6) +
+  '</span></button><button class="editing-preset-row" aria-pressed="false"><span class="name">Wedding warm</span><span class="editing-preset-mark" title="Metadata">'
+  + outline('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/>',1.6) + '</span></button></div></div></div>'
+  '<div class="editing-presets-group">' + group_heading('Built-in Immage presets','epd-immage',True,1) +
+  '<div class="collapse open" id="epd-immage"><div><button class="editing-preset-row" aria-pressed="false"><span class="name">Vivid</span></button></div></div></div>'
+  '<div class="editing-presets-group">' + group_heading('Built-in darktable presets','epd-darktable',False,142) +
+  '<div class="collapse" id="epd-darktable"><div><button class="editing-preset-row" aria-pressed="false"><span class="name">Neutral</span></button></div></div></div>'
+  '<div class="editing-presets-selection"><p>Exposure · Lens metadata</p>'
+  '<dl class="meta-grid"><dt class="k">Lens</dt><dd>Olympus M.Zuiko 17mm f/1.8</dd><dt class="k">Metadata</dt><dd>Rating, labels</dd></dl>'
+  '<div class="editing-presets-amount off"><span class="label">Amount</span><span class="value">100%</span><input type="range" min="0" max="100" value="100" disabled aria-label="Amount"></div>'
+  '<button class="btn primary editing-presets-apply">Review and apply…</button>'
+  '<p class="editing-presets-target">3 photos selected</p></div></div></div></div></div>',dcls='on-panel'),
+  ex('Batch review with optional Lens metadata',
+  '<div class="modal-backdrop" style="position:relative;min-height:250px;padding:12px;background:var(--window)"><div class="modal epd-review" role="dialog" aria-modal="true" aria-labelledby="epd-review-title"><div class="modal-head"><h2 id="epd-review-title">Apply M.Zuiko 17mm recipe</h2></div><div class="modal-body"><p>3 photos selected</p><p class="note-plain">Exposure · Rating · Labels · Lens metadata</p><label class="row check"><input type="checkbox"> Apply saved metadata</label><label class="row check"><input type="checkbox"> Apply saved lens name</label><label class="row check"><input type="checkbox" disabled> Replace existing lens names</label><p class="note-plain">Fill missing lens names, including No Lens.</p></div><div class="modal-foot"><button class="btn">Cancel</button><button class="btn primary">Apply preset</button></div></div></div>',dcls='on-panel')],
+  'Keep each preset name on one line and show its contents only after selection.','Put preset contents in a second line on every row or mix the Looks rail into this list.',seen='source (production)'))
 MODULE_COPY = {
     'dialogs.moduleOrder.title': 'Module order',
     'fields.addModule.alreadyOn': "already on this photo; the card's ... menu adds another instance",
@@ -1084,9 +1146,7 @@ def advanced():
                 module_text('fields.addModule.darktableModules'),'add',''.join(choices),'add-module-button')+'</div>'
         else:
             content += f'<div class="advanced-empty">{module_text("fields.advanced.noModules")}</div>'
-        groups.append(f'<section class="panel adjust"><button class="panel-title" type="button" data-collapse="{group_id}" '
-                      f'data-group="advanced-groups" aria-controls="{group_id}" aria-expanded="{str(opened).lower()}">'
-                      f'<span>{safe_group}</span>{CH if opened else CH.replace("chevron open","chevron")}</button>'
+        groups.append('<section class="panel adjust">' + panel_head(safe_group, group_id, opened, group='advanced-groups') +
                       f'<div class="collapse{" open" if opened else ""}" id="{group_id}"><div><div class="panel-body">{content}</div></div></div></section>')
     title = module_text('fields.advanced.search')
     search_icon = outline('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>', 2.2)
@@ -1110,7 +1170,14 @@ C.append(comp('c-module','Molecule','Module card (source only)','A darktable mod
      opened=True,hidden_module=True)+'</div>',dcls='on-card')],
  'Use the Instances menu to change the order of instances.','Add a drag handle or a modified badge.',seen='source only'))
 C.append(comp('c-pref','Molecule','Preferences row and card','Setting name and hint on the left, control on the right.',[('Copy','Label Sentence case; summary one sentence with a period; hint lowercase, no period (two styles, cleanup #10).'),('A11y','Hints use <code>--text-3</code>: 3.09:1 on card (cleanup #2).'),('Source','PrefsUI.tsx PrefRow; styles.css:2480-2498')],
- [ex('Rows','<div class="pref-card" style="width:100%;max-width:560px"><h4>Editing</h4><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Editing mode</span><span class="pref-hint">Simple sliders, or darktable’s modules.</span></div><div class="pref-control"><div class="segmented small" data-single style="width:150px"><button class="active" aria-pressed="true">Simple</button><button aria-pressed="false">Advanced</button></div></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Language</span><span class="pref-hint">interface language; takes effect when Immage next starts</span></div><div class="pref-control"><select class="select" aria-label="Language"><option>System default</option></select></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Include subfolders</span></div><div class="pref-control"><input type="checkbox" class="switch" aria-label="Include subfolders"></div></div></div>','stack','on-panel')],
+ [ex('Rows','<div class="pref-card" style="width:100%;max-width:560px"><h4>Editing</h4><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Editing mode</span><span class="pref-hint">Simple sliders, or darktable’s modules.</span></div><div class="pref-control"><div class="segmented small" data-single style="width:150px"><button class="active" aria-pressed="true">Simple</button><button aria-pressed="false">Advanced</button></div></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Language</span><span class="pref-hint">interface language; takes effect when Immage next starts</span></div><div class="pref-control"><select class="select" aria-label="Language"><option>System default</option></select></div></div><div class="pref-row"><div class="pref-label"><span class="pref-label-heading">Include subfolders</span></div><div class="pref-control"><input type="checkbox" class="switch" aria-label="Include subfolders"></div></div></div>','stack','on-panel'),
+  ex('Switch with a related action',
+     '<div class="pref-card" style="width:100%;max-width:560px"><h4>Auto Cull</h4>'
+     + pref_row('Learn from my reviews (experimental)',
+                '<input type="checkbox" class="switch" aria-label="Learn from my reviews (experimental)">'
+                '<button class="btn small">Forget</button>',
+                'Learning is off.', 'Turn on learning to use your reviewed sets when ranking similar photos.')
+     + '</div>', 'stack', 'on-panel')],
  'One control per row; hint explains the effect.','Put two unrelated controls in one row.'))
 C.append(comp('c-menu','Molecule → Organism','Menu, submenu, select menu','Right-click menus (with Edit In), dropdown picker, menubar menus.',[('Behavior','Opens on click/right-click (Shift+F10 here); arrows move; → opens submenu; Esc closes and returns focus.'),('Copy','Title Case; ellipsis when a dialog follows; shortcut hints right-aligned.'),('A11y','Three visual variants of one thing (cleanup #4).'),('Source','FileMenu.tsx, SelectMenu.tsx, MenuBar.tsx; styles.css:2099-2123, 2965')],
  [ex('Right-click the thumbnail, or focus it and press Shift+F10','<div style="position:relative;min-height:545px;width:100%"><button class="thumb active" data-context="ctx1" aria-haspopup="menu" aria-label="Frame 01.ARW"><div class="thumb-head"><span class="thumb-name">Frame 01</span><span class="thumb-type">ARW</span></div><div class="thumb-image"><div class="pic"></div></div><div class="thumb-foot"></div></button><p class="note-plain">Last action: <span id="ds-ctx-status">none</span></p><div class="context-menu" id="ctx1" role="menu" hidden><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Rating</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="0 stars">0 stars</button><button role="menuitem" data-say="1 stars">1 star</button><button role="menuitem" data-say="2 stars">2 stars</button><button role="menuitem" data-say="3 stars">3 stars</button><button role="menuitem" data-say="4 stars">4 stars</button><button role="menuitem" data-say="5 stars">5 stars</button></div></div><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Color Label</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="Red">Red</button><button role="menuitem" data-say="Yellow">Yellow</button><button role="menuitem" data-say="Green">Green</button><button role="menuitem" data-say="Blue">Blue</button><button role="menuitem" data-say="Purple">Purple</button></div></div><button class="hinted" role="menuitem" data-say="Pick"><span class="name">Pick</span><span class="hint">P</span></button><button class="hinted" role="menuitem" data-say="Reject"><span class="name">Reject</span><span class="hint">X</span></button><button class="hinted" role="menuitem" data-say="Keywords…"><span class="name">Keywords…</span><span class="hint">K</span></button><div class="menu-sep" role="separator"></div><div class="has-sub"><button role="menuitem" aria-haspopup="menu">Edit In</button><div class="context-menu submenu" role="menu"><button role="menuitem" data-say="Set Up Plugins...">Set Up Plugins...</button></div></div><div class="menu-sep" role="separator"></div><button role="menuitem" data-say="Move to Folder...">Move to Folder...</button><button role="menuitem" data-say="Copy to Folder...">Copy to Folder...</button><button role="menuitem" data-say="Rename...">Rename...</button><button role="menuitem" data-say="Adjust Capture Time...">Adjust Capture Time...</button><button role="menuitem" data-say="Create Virtual Copy">Create Virtual Copy</button><div class="menu-sep" role="separator"></div><button role="menuitem" data-say="Show in Finder">Show in Finder</button><div class="menu-sep" role="separator"></div><button role="menuitem" disabled>Delete Rejected Photo...</button></div></div>',dcls='on-panel'),
@@ -1136,6 +1203,73 @@ C.append(comp('c-shell','Organism','App shell: panels, rail, toolbar, filmstrip,
 C.append(comp('c-banner','Organism','Update banner and tour card','Non-blocking corner notice; onboarding spotlight card.',[('Source','UpdateBanner.tsx, Tour.tsx; styles.css:1078, 1833-1847')],
  [ex('Seven-step tour',tour(),'stack'), ex('Update banner (inferred)','<div class="update-banner"><b>Immage 0.50.0 is available</b><p class="note-plain">Restart to update; the current photo is saved first.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn small">Later</button><button class="btn small on">Update</button></div></div>',dcls='')],
  'Let the user dismiss and come back later.','Interrupt an edit with a modal update prompt.',seen='inferred from source'))
+
+OM_SLIDERS = outline('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>')
+OM_CAMERA = outline('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')
+OM_STOP = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>'
+OM_BADGE = '<span class="om-shutter-badge" aria-hidden="true"></span>'
+CAMERA_TILES = ('<fieldset class="om-exposure-values" aria-label="Camera settings" style="inline-size:270px">'
+    '<label class="om-exposure-row">'+outline('<circle cx="12" cy="13" r="8"/><path d="M12 13V9M10 2h4"/>')+
+    '<span class="om-exposure-value" aria-hidden="true">1/125</span>'
+    '<select class="om-exposure-select" aria-label="Shutter speed"><option>1/125</option><option>1/250</option></select></label>'
+    '<label class="om-exposure-row"><span class="om-exposure-caption" aria-hidden="true">ISO</span>'
+    '<span class="om-exposure-value" aria-hidden="true">400</span>'
+    '<select class="om-exposure-select" aria-label="ISO"><option>400</option><option>800</option></select></label>'
+    '<div class="om-exposure-row"><span class="om-exposure-caption">WB</span><span class="om-exposure-value">Auto</span></div>'
+    '</fieldset>')
+def om_shutter(run, badge=''):
+    return ('<div class="om-shutter-pill"><span class="om-opt-box"><button type="button" class="btn om-opt-button" aria-label="Capture options">'+OM_SLIDERS+badge+'</button></span>'
+        + f'<button type="button" class="om-take-photo{" om-stop-run" if run else ""}" aria-label="{"Stop" if run else "Take photo"}">{OM_STOP if run else OM_CAMERA}</button></div>')
+def om_seg(labels, i):
+    return '<div class="segmented small" role="group">'+''.join(f'<button type="button" class="{"active" if k==i else ""}" aria-pressed="{str(k==i).lower()}">{l}</button>' for k,l in enumerate(labels))+'</div>'
+OM_OPTS = ('<div class="context-menu om-opt-menu" role="dialog" aria-label="Capture options">'
+    '<div class="om-opt-row"><span class="om-opt-label">Self-timer</span>'+om_seg(['Off','2 s','10 s'],1)+'</div>'
+    '<div class="om-opt-row"><span class="om-opt-label">Shots</span><input class="field" style="inline-size:72px;text-align:end" value="3" aria-label="Shots"></div>'
+    '<div class="om-opt-row"><span class="om-opt-label">Interval (s)</span><input class="field" style="inline-size:72px;text-align:end" value="5" aria-label="Interval"></div>'
+    '<div class="om-opt-row"><span class="om-opt-label">Bracketing</span>'+om_seg(['Off','3','5'],0)+'</div></div>')
+OM_MORE = ('<div class="om-more-row-icons"><button type="button" class="btn om-more-button on" aria-label="Image quality">'+OM_SLIDERS+OM_BADGE+'</button>'
+    '<button type="button" class="btn om-more-button" aria-label="Focus">'+OM_CAMERA+'</button></div>'
+    '<div class="context-menu om-opt-menu om-more-menu" role="dialog" aria-label="Image quality"><div class="om-more-heading">Image quality</div>'
+    '<fieldset class="om-more-group"><label class="om-more-row"><span class="om-more-name">Quality</span><select class="select" aria-label="Quality"><option>RAW + JPEG</option></select></label>'
+    '<label class="om-more-row"><span class="om-more-name">White balance</span><select class="select" aria-label="White balance"><option>Auto</option></select></label></fieldset>'
+    '<div class="om-more-note">Changes apply to the camera at once.</div></div>')
+def om_tools(on_layers=False, on_grid=False, af_on=False):
+    focus = ('<button type="button" class="tool" aria-label="AF-ON">'+outline('<path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/>')+'</button>') if af_on else ''
+    return ('<div class="om-live-group" role="group" aria-label="Live view"><div class="om-live-caption" aria-hidden="true">Live view</div><div class="om-live-tools">'+focus+
+    '<button type="button" class="tool" aria-label="Rotate view">'+outline('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>')+'</button>'
+    '<button type="button" class="tool" aria-label="Flip view" aria-pressed="false">'+outline('<path d="M12 3v18M8 7 3 17h5zM16 7l5 10h-5z"/>')+'</button>'
+    f'<button type="button" class="tool{" on" if on_layers else ""}" aria-label="Overlay" aria-pressed="{str(on_layers).lower()}">'+outline('<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/>')+'</button>'
+    f'<button type="button" class="tool{" on" if on_grid else ""}" aria-label="Grid" aria-pressed="{str(on_grid).lower()}">'+outline('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>')+'</button>'
+    '</div></div>')
+OM_OVER = ('<div class="om-live-overlay-controls"><label class="om-overlay-row"><span>Opacity</span><input type="range" min="0" max="100" value="50"><output>50%</output></label>'
+    '<label class="om-overlay-row"><span>Blend</span><select class="select"><option>Normal</option><option>Difference</option></select></label>'
+    '<label class="om-overlay-split"><input type="checkbox" checked><span>Split view</span></label></div>')
+OM_VIEW = ('<div class="om-live-view"><div class="photo-fake dusk" style="position:absolute;inset:0"></div>'
+    '<svg class="om-live-grid" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true"><line x1="100" y1="0" x2="100" y2="200"/><line x1="200" y1="0" x2="200" y2="200"/><line x1="0" y1="67" x2="300" y2="67"/><line x1="0" y1="133" x2="300" y2="133"/></svg>'
+    '<div class="om-live-split" role="slider" tabindex="0" aria-label="Split position"><span></span></div></div>')
+C.append(comp('c-tethering','Molecule → Organism','Tethering controls','Camera settings, capture options, and live view tools in the Camera card.',
+ [('Camera tiles','<code>.om-exposure-values</code> shows settings from the camera in a three-column grid. A native select sits over each writable value. Read-only values remain visible. Unsupported settings are omitted and the other tiles keep their order.'),
+  ('Capture options','<code>.om-opt-button</code> (48px round, beside the shutter) opens a <code>.context-menu.om-opt-menu</code> popover via <code>useCardMenu</code>: <code>.om-opt-row</code> label + segmented (self-timer, bracketing) or <code>NumberField</code> (shots, interval). Dot badge <code>.om-shutter-badge</code> (accent) when a sequence is set. While a sequence runs the shutter shows <code>.om-stop-run</code> with a square icon and acts as Stop.'),
+  ('Film reference','Capture review opens Film scan with <strong>Prepare reference</strong>. Film scan lists the remaining steps above <strong>Save reference</strong> and shows the saved filename after saving.'),
+  ('Status lines','<code>.om-session-frames</code> (frame count) and <code>.om-run-status</code> (one line, <code>flex: none</code>) sit above <code>.om-shutter-pill</code>.'),
+  ('More settings','<code>.om-more-row-icons</code> of round 40px <code>.om-more-button</code> group icons; each opens an <code>.om-more-menu</code> popover of <code>.om-more-row</code> (label + select) rows in a <code>fieldset</code>, plus <code>.om-more-note</code>. The <code>.om-shutter-badge</code> dot marks a group that is on.'),
+  ('Live view tools','<code>.om-live-group</code> with <code>.om-live-tools</code>: <code>.tool</code> buttons for rotate, flip, overlay (Layers) and grid; <code>.on</code> + <code>aria-pressed</code> when active. A momentary AF-ON button appears when the camera supports it. Overlay adds <code>.om-live-overlay-controls</code> (opacity slider, blend select, split checkbox) and a draggable <code>.om-live-split</code> handle in the view. Grid draws <code>.om-live-grid</code>: white 0.7-opacity non-scaling lines with a dark drop-shadow, and a grid type select.'),
+  ('Source','CameraControls.tsx, CaptureOptions.tsx (<code>CaptureOptionsButton</code>), ShutterButton.tsx, MoreSettings.tsx (<code>GroupButton</code>), OmPreview.tsx (<code>om-live-tools</code>, <code>IconButton</code>), LiveOverlay.tsx (<code>OverlayControls</code>), LiveGrid.tsx, liveViewTransform.ts; styles.css <code>.om-*</code> blocks')],
+ [ex('Camera tiles with writable shutter speed and ISO and read-only white balance',CAMERA_TILES,'stack','on-panel'),
+  ex('Shutter pill: idle, sequence set, running',
+     '<div class="om-run-status" role="status">Shot 2 of 3</div><div class="om-session-frames">12 frames this session</div>'+om_shutter(False)+om_shutter(False,OM_BADGE)+om_shutter(True),'stack','on-panel'),
+  ex('Film reference actions and saved status',
+     '<button class="btn small primary">Prepare reference</button>'
+     '<div class="note-plain">Complete these steps to enable Save reference.'
+     '<ol><li>In Border &amp; Photo Area, choose Pick Film Border and draw a box on the unexposed film border. This converts the negative.</li>'
+     '<li>In Border &amp; Photo Area, choose Pick Photo Area and draw a box inside the picture.</li>'
+     '<li>Use Crop &amp; Straighten to trim away the film border and apply the crop.</li></ol></div>'
+     '<button class="btn small primary" disabled>Save reference</button>'
+     '<p class="note-plain">Reference saved · Roll-0001.ORF</p>','stack','on-panel'),
+  ex('Capture options popover (production)',OM_OPTS,'stack','on-panel'),
+  ex('More settings: group icons and popover (production)',OM_MORE,'stack','on-panel'),
+  ex('Live view tools, overlay on, with grid and split handle (production)',om_tools(True, True, af_on=True)+OM_OVER+OM_VIEW,'stack','on-panel')],
+ 'Keep options in one popover beside the shutter; show state with the dot badge, not extra rows.','Add a second control row under the shutter or let the status line wrap.',seen='source (production)'))
 def check(label, checked=False):
     return f'<label class="row check"><input type="checkbox"{" checked" if checked else ""}> {label}</label>'
 
@@ -1206,8 +1340,8 @@ def masks(id):
     plus = outline('<path d="M12 6v12M6 12h12"/>',2.2)
     eye = outline('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>'
                   '<circle cx="12" cy="12" r="3"/><path class="mask-eye-slash" d="m3 3 18 18"/>', 1.7)
-    return ('<section class="panel adjust mask-panel"><div class="panel-title"><span>Masks</span>'
-        '<button type="button" class="mask-eye" data-toggle aria-label="Show overlay" aria-pressed="false">'
+    return ('<section class="panel adjust mask-panel"><div class="panel-title"><span class="panel-title-label">Masks</span>'
+        '<button type="button" class="panel-action mask-eye" data-toggle aria-label="Show overlay" aria-pressed="false">'
         + eye + '</button></div><div class="mask-panel-body">'
         f'<div class="mask-picker"><button type="button" class="create-mask" data-menu="{id}" aria-haspopup="menu" aria-expanded="false" aria-controls="{id}">'
         f'<span class="plus">{plus}</span><span>Create New Mask</span></button>'
@@ -1231,9 +1365,10 @@ def find():
 
 def metadata():
     return panel('Metadata','<dl class="meta-example"><dt>File</dt><dd>sample-01.tif</dd><dt>Dimensions</dt><dd>5184 × 2916</dd>'
-        '<dt>Exposure</dt><dd>1/20 s · f/16 · ISO 100</dd><dt>Lens</dt><dd>24 mm</dd></dl>'
+        '<dt>Exposure</dt><dd>1/20 s · f/16 · ISO 100</dd></dl>'
         '<label class="row">Title <input class="field v-meta" value="Mountain trail"></label>'
         '<label class="row">Description <input class="field v-meta"></label>'
+        '<label class="row">Lens <input class="field v-meta" value="24 mm"></label>'
         '<div>'+button('Save','Metadata updated for this example.')+'<output></output></div>')
 
 def zone():
@@ -1310,9 +1445,9 @@ def tone_curve():
         + ''.join(sl(label,-100,100,0,0,'signed') for label in ('Highlights','Lights','Darks','Shadows'))+'</div>')
 
 def crop():
-    return panel('Crop','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
+    return panel('Crop &amp; Geometry','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
         + pref_row('Aspect',select('Aspect',['Original','1:1','4:5','16:9'])+segments(['Landscape','Portrait'],attrs='aria-label="Orientation"'))
-        + sl('Rotate',-45,45,0,0,'deg',0.1)+ '<h4>Rotate &amp; Flip</h4><div class="sample-actions">'
+        + sl('Rotate',-45,45,0,0,'deg',0.1)+ pref_row('Grid',segments(['Thirds','Fine'],attrs='aria-label="Grid"'))+ '<h4>Rotate &amp; Flip</h4><div class="sample-actions">'
         + ''.join(tool(label,glyph,f'data-crop-transform="{value}"') for label,glyph,value in [
             ('Rotate left','↶','-90'),('Rotate right','↷','90'),('Flip horizontally','↔','x'),('Flip vertically','↕','y')])
         + '<button class="btn small" data-crop-transform="reset">Reset</button>'
@@ -1350,10 +1485,39 @@ AUDIT_MOLECULES = [
     ('c-pref-actions','Preferences controls','Open Advanced to see how additional settings align with the profile row.',
         '<div class="pref-reveal-demo">'+performance_prefs()+'</div>')
 ]
+
+def cull_strip(total, done, current=None, label=True):
+    segs = ''.join('<button class="cull-prog-seg%s%s" type="button" aria-label="Set %d%s"%s></button>' % (' done' if n <= done else '', ' current' if n == current else '', n, ', checked' if n <= done else '', ' aria-current="true"' if n == current else '') for n in range(1, total + 1))
+    text = ('Set %d · ' % current if current else '') + '%d of %d sets checked' % (done, total)
+    return '<div class="cull-prog" role="group" aria-label="%s"><div class="cull-prog-segs">%s</div>%s</div>' % (text, segs, '<span class="cull-prog-text">%s</span>' % text if label else '')
+
+def cull_bar(stage):
+    rows = [('All', 214, True, False), ('Sets to review', 13, False, False), ('Keep', 131, False, False), ('Highlights', 18, False, False), ('Reject', 83, False, False), ('Blurry', 21, False, False), ('Duplicates', 58, False, False)]
+    # once applied, nothing is left to review
+    if stage == 'applied': rows = [r for r in rows if r[0] != 'Sets to review']
+    chips = ''.join('<span class="cull-chip-wrap"><button class="cull-chip%s%s" type="button" role="radio" aria-checked="%s"><span class="cull-name">%s</span><span class="cull-count">%s</span></button>%s</span>' % (' on' if on else '', ' has-menu' if menu else '', 'true' if on else 'false', name, count, '<button class="cull-chip-more" type="button" aria-label="Reject reasons"><span class="caret" aria-hidden="true"></span></button>' if menu else '') for name, count, on, menu in rows)
+    states = {
+        'start': ('13 sets · 6 blurry · 83 to reject', '', '<button class="btn primary" type="button" title="Look-alike photos are grouped into sets, with a Best frame picked in each. Check each set, then Apply. Nothing changes on your photos until you Apply.">Start review</button><button class="btn" type="button">Apply…</button>', cull_strip(13, 0, label=False)),
+        'progress': ('5 of 13 checked', '', '<button class="btn primary" type="button">Resume</button><button class="btn" type="button">Apply…</button>', cull_strip(13, 5, label=False)),
+        'applied': ('Auto Cull applied<span class="sep"> · </span>83 rejected', '', '<button class="btn primary" type="button">Done</button><button class="btn" type="button">Undo</button>', ''),
+    }
+    title, sub, buttons, strip = states[stage]
+    warn = '<button class="tool cull-bar-warn" type="button" aria-label="Photos without a capture time were compared by how they look only: 86." title="Photos without a capture time were compared by how they look only: 86.">!</button>' if stage == 'start' else ''
+    return ('<section class="cull-bar" aria-label="Culling review"><div class="cull-bar-main"><svg class="cull-bar-icon" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="4" width="6" height="12" rx="1.5"/><rect x="11.5" y="4" width="6" height="12" rx="1.5"/><path d="M13 10l1.5 1.5L17 8.5"/></svg>'
+        '<span class="cull-bar-title">' + title + '</span>' + warn + ('<span class="cull-bar-sub">' + sub + '</span>' if sub else '')
+        + '<div class="cull-chips" role="radiogroup" aria-label="Show">' + chips + '</div>'
+        '<div class="cull-bar-actions">' + strip + buttons + '<button class="tool" type="button" aria-label="More">⋯</button><button class="tool" type="button" aria-label="Close review">×</button></div></div></section>')
+
 AUDIT_ORGANISMS = [
     ('c-find','Find drawer','Search filenames and refine a photo query.',find()),
-    ('c-culling','Culling drawer','Open and close a preview while reviewing the grid.',accordion('cull-demo','Culling',
-        '<h4>Preview</h4><details><summary>Culling Preview <kbd>F</kbd></summary><div class="edit-preview"><div class="photo-fake dusk"></div></div></details>'+grid(),True)),
+    ('c-cull-bar','Auto Cull review bar','The bar over the grid while an Auto Cull is under review: one count line, the Show chips, the set strip and one next action. Three stages are shown: before the review, part way, and after Apply, where the title carries the reject count (the full result is its tooltip) and Sets to review is gone. Blurry and Duplicates are chips after Reject; Closed eyes, when the run checked eyes, opens from an arrow on the Reject chip; More and Close open small menus.',cull_bar('start')+cull_bar('progress')+cull_bar('applied')),
+    ('c-culling','Culling drawer','Choose a preset and use Run Auto Cull, or open Compare in Culling Preview for per-photo decisions and Reviewed at the bottom right.',accordion('cull-demo','Culling',
+        '<h4>Preset</h4>'+segments(['Quick cull'], attrs='aria-label="Default preset"')+segments(['General', 'Portrait', 'Wildlife', 'Landscape'], attrs='aria-label="Shoot types"')
+        +'<p><label>Subject focus <select aria-describedby="demo-cull-model"><option>Whole photo</option><option disabled>Check likely blur</option><option disabled>Check every photo</option></select></label></p>'
+        +'<p id="demo-cull-model">Install Faces or Select Subject to enable subject focus. <button class="btn" type="button">Set up</button></p>'
+        +'<p><button class="btn primary" type="button">Run Auto Cull</button></p>'
+        +'<h4>By set</h4><div class="cull-card-grid"><button class="cull-set-card" type="button"><div class="photo-fake dusk"></div><span>Set 7 · 1 keep · 3 rejects</span></button><button class="cull-set-card active" type="button"><div class="photo-fake dusk"></div><span>Set 8 · 2 keeps · 4 rejects</span></button></div><div class="cull-inline-drawer"><div class="cull-inline-head"><strong>Set 8</strong><span>Quality · Time</span><button type="button">Show rejects</button><button type="button">Compare</button><button type="button">Reviewed, next</button></div>'+grid()+'</div>'
+        +'<details class="cull-compare-demo"><summary>Culling Preview <kbd>F</kbd></summary><div class="lbc-header"><select class="lbc-name culling-stack-file" aria-label="Stack file for IMG_1280.RAW"><option>IMG_1280.RAW</option><option>IMG_1280.JPG</option><option>IMG_1280_raw-denoise.dng</option></select><div class="lbc-header-end"><bdi class="lbc-name">IMG_1281.RAW</bdi><div class="culling-actions">'+segments(['Single', 'Compare'], selected=1)+'<button class="tool" type="button" aria-label="Show why Auto Cull decided this" title="Show why Auto Cull decided this">'+outline('<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2c-1 .7-2 1.3-2 3m0 3h.01"/>')+'</button></div></div></div><div class="lbc-panes"><figure class="lbc-pane"><div class="photo-fake dusk"></div></figure><figure class="lbc-pane"><div class="photo-fake dusk"></div></figure></div><div class="lbc-pane-decisions"><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="false">Reject</button><button class="btn best" type="button" aria-pressed="true">Make best</button><span class="lbc-meta">Crispness 85</span></div><div class="lbc-pane-controls"><button class="btn keep" type="button" aria-pressed="false">Keep</button><button class="btn reject" type="button" aria-pressed="true">Reject</button><button class="btn best" type="button" aria-pressed="false">Make best</button><span class="lbc-meta">Crispness 59</span></div></div><div class="lbc-actions"><div class="lbc-nav"><button class="culling-set-button" type="button">← Previous</button></div><input type="range" aria-label="Zoom" /><div class="lbc-review">'+cull_strip(27, 21, 8)+'<button class="culling-set-button" type="button">Reviewed →</button></div></div></details>',True)),
     ('c-metadata','Metadata panel','Read file details and edit descriptive fields.',metadata()),
     ('c-history','History list','Choose a numbered edit. The current step is highlighted and newer, undone edits are dimmed. The installed app capture shows no timestamps, snapshots, or section dividers.',history('history-demo')),
     ('c-masks','Masks panel and grouped picker','Choose a mask from AI, Shapes, or Ranges.',masks('mask-menu')),
@@ -1361,7 +1525,7 @@ AUDIT_ORGANISMS = [
     ('c-film','Film Simulation and Film Negative','The Film Simulation loading state and Film Negative workflow were captured. Sample values and border selection in the Negative demo are inferred.',
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
-    ('c-crop','Crop','Change aspect and rotation or flip the preview.',crop()),
+    ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
     ('c-heal','Heal','Place and clear spots on the preview.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
@@ -1556,7 +1720,7 @@ cl = '<ol class="ds-cleanup">' + ''.join(
     f'<dt>Proposed change</dt><dd>{change}</dd><dt>Touches</dt><dd>{touches}</dd></dl></li>'
     for title, problem, change, touches in CL
 ) + '</ol>'
-TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
+TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-editing-presets','Editing Presets'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('c-tethering','Tethering controls'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
 TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
 TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
 TOC.insert(TOC.index(('patterns','Patterns')), ('c-captured-dialogs','Captured dialogs'))

@@ -28,7 +28,7 @@ registerHooks({
 
 const { settings } = await import('../app/src/settings.ts');
 const { expand, expandText, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
-const { bitDepths, exportOptionsFor, loadSettings, DEFAULTS } = await import('../app/src/exportSettings.ts');
+const { bitDepths, exportOptionsFor, hasQuality, loadSettings, DEFAULTS, EXPORT_FORMATS } = await import('../app/src/exportSettings.ts');
 
 test('JPEG XL sends quality and its own bit depth', () => {
   assert.deepEqual(bitDepths('jxl'), [8, 10, 12, 16]);
@@ -51,6 +51,13 @@ test('JPEG and WebP send quality only, and no bit depth', () => {
   assert.deepEqual(exportOptionsFor({ format: 'webp', quality: 70, bpp: 8 }), { quality: 70, bpp: null });
 });
 
+test('DNG sends neither quality nor bit depth, and is accepted in saved settings', () => {
+  assert.ok(EXPORT_FORMATS.includes('dng'));
+  assert.equal(hasQuality('dng'), false);
+  assert.deepEqual(bitDepths('dng'), []);
+  assert.deepEqual(exportOptionsFor({ format: 'dng', quality: 90, bpp: 16 }), { quality: null, bpp: null });
+});
+
 test('saved export settings accept jxl and its bit depths, and fall back on invalid values', () => {
   const saved = (o) => {
     for (const k of settings.keys()) settings.remove(k);
@@ -59,6 +66,7 @@ test('saved export settings accept jxl and its bit depths, and fall back on inva
   };
   assert.equal(saved({ format: 'jxl', bpp: 12, askMigrated: true }).format, 'jxl');
   assert.equal(saved({ format: 'jxl', bpp: 12, askMigrated: true }).bpp, 12);
+  assert.equal(saved({ format: 'dng', bpp: 16, askMigrated: true }).format, 'dng');
   assert.equal(saved({ format: 'bogus', bpp: 9, askMigrated: true }).format, DEFAULTS.format);
   assert.equal(saved({ format: 'bogus', bpp: 9, askMigrated: true }).bpp, DEFAULTS.bpp);
   for (const k of settings.keys()) settings.remove(k);

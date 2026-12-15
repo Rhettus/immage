@@ -41,6 +41,10 @@ export async function locateControl(t, definition) {
   } else if (id === 'negative') {
     if (t.fixture.name !== 'negative') throw new Blocked('Negative controls require --fixture negative');
     const { prepareNegative } = await import('./workflows.mjs'); await prepareNegative(t); p='.negative';
+  } else if (id === 'transform') {
+    // Simple keeps Transform's sliders in the Crop tool (fe38c987), not in Adjustments
+    await openTool(t, 'crop'); p = '.panel.crop-card';
+    await until(() => t.driver.observe(s => !!document.querySelector(s), p), 'Crop card');
   } else {
     // the B&W Mix panel shows only in B&W treatment
     await openTool(t, 'adjust');

@@ -23,6 +23,12 @@ export type Exif = {
   file_height?: number;
 };
 
+export function usableLensLabel(value?: string | null): string {
+  const lens = value?.trim() ?? "";
+  return /^(?:n\/a|none|unknown|\(unknown\)|other lens|manual lens|unknown lens.*|unknown \(.*|no lens.*|0x[0-9a-f]+|[0-9 .+()\/\-]*)$/i.test(lens)
+    ? "" : lens;
+}
+
 // when a photo was taken, for its order and the date filters: its file's
 // modified time when the camera recorded none. "YYYY:MM:DD HH:MM:SS", or ""
 export const takenAt = (i: Known) => i.exif.datetime || i.exif.file_datetime || "";
@@ -44,7 +50,7 @@ export type ImageEntry = {
   height: number;
   exif: Exif;
   keywords?: string[];  // darktable's tags, "|" between levels (absent on Immich results)
-  metadata?: Partial<Record<"title" | "description" | "creator" | "publisher" | "rights" | "notes", string>> | null;
+  metadata?: Partial<Record<"title" | "description" | "creator" | "publisher" | "rights" | "notes" | "lens_override", string>> | null;
   version_name?: string | null;
   // darktable's version of the file: Lightroom's virtual copies are every
   // version but the lowest, which is the original (absent on Immich results)
@@ -66,7 +72,7 @@ export const isPicked = (photo: Pick<ImageEntry, "keywords">) => photo.keywords?
 // a known image's thumbnail in the ThumbLoader, until it has an imgid
 export const knownKey = (i: Known) => `${i.version ?? 0}:${i.path}`;
 
-export const LABEL_COLORS = ["#e5484d", "#f5c518", "#46a758", "#3e7bfa", "#9b5de5"];
+export { LABEL_COLORS } from "./starRating";
 
 // with `recursive`, the photos of its subfolders too, as Lightroom's
 // Include Photos from Subfolders. `onBatch` hears each batch as the engine
@@ -236,6 +242,37 @@ export function pairPartners(images: ImageEntry[]): Map<number, ImageEntry[]> {
     if (raws.length === 1 && g.length > 1) out.set(raws[0].imgid, g.filter((i) => i !== raws[0]));
   }
   return out;
+}
+
+// Auto Cull also treats Immage's numbered AI Denoise outputs as companions.
+export function cullStackPartners(images: ImageEntry[]): Map<number, ImageEntry[]> {
+  const local = images.filter((i) => !i.remote);
+  const partners = pairPartners(local);
+  const raws = new Map<string, ImageEntry[]>();
+  const originals = local.filter((i) => !i.copy && isPrimaryRaw(i.filename));
+  for (const raw of originals) {
+    const key = pairKey(raw.path);
+    raws.set(key, [...(raws.get(key) ?? []), raw]);
+  }
+  const parent = new Map<number, ImageEntry>();
+  for (const raw of originals) {
+    if (!/\.dng$/i.test(raw.filename)) continue;
+    const stem = pairKey(raw.path);
+    const source = stem.replace(/_raw-denoise(?:_[1-9]\d*)?$/, "");
+    if (source === stem) continue;
+    const candidates = raws.get(source);
+    if (candidates?.length === 1) parent.set(raw.imgid, candidates[0]);
+  }
+  for (const raw of originals) {
+    let head = parent.get(raw.imgid);
+    if (!head) continue;
+    // Denoising a DNG made by AI Denoise still belongs to the original stack.
+    while (parent.has(head.imgid)) head = parent.get(head.imgid)!;
+    const members = partners.get(raw.imgid) ?? [];
+    partners.delete(raw.imgid);
+    partners.set(head.imgid, [...(partners.get(head.imgid) ?? []), raw, ...members]);
+  }
+  return partners;
 }
 
 const SUBFOLDERS_KEY = "immage.includeSubfolders";

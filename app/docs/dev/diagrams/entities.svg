@@ -58,7 +58,7 @@
 <text x="1545.0" y="136.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">imgid · path · rating</text>
 <text x="1545.0" y="153.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">labels · exif · remote?</text>
 <rect x="1760" y="90" width="250" height="92" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
-<text x="1885.0" y="118.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">ExportSettings</text>
+<text x="1885.0" y="118.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">export Settings</text>
 <text x="1885.0" y="136.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">format · size · naming</text>
 <text x="1885.0" y="153.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">borders · texts · target</text>
 <rect x="400" y="290" width="250" height="92" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
@@ -88,8 +88,8 @@
 <text x="185.0" y="533.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">refine · values (l_*)</text>
 <rect x="400" y="470" width="250" height="92" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
 <text x="525.0" y="498.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Spot</text>
-<text x="525.0" y="516.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">heal | clone</text>
-<text x="525.0" y="533.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">shape · source sx, sy</text>
+<text x="525.0" y="516.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">circle | brush · mode</text>
+<text x="525.0" y="533.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">heal | clone | fill | blur</text>
 <rect x="740" y="470" width="250" height="92" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
 <text x="865.0" y="498.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">HistoryItem</text>
 <text x="865.0" y="516.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">op · name · label</text>
@@ -105,7 +105,7 @@
 <rect x="60" y="640" width="250" height="92" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
 <text x="185.0" y="668.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">Shape</text>
 <text x="185.0" y="686.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">ellipse | gradient | brush</text>
-<text x="185.0" y="703.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">range | AI object | depth</text>
+<text x="185.0" y="703.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">range | object | pixel</text>
 <rect x="1420" y="640" width="250" height="92" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/>
 <text x="1545.0" y="668.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">PluginConfig</text>
 <text x="1545.0" y="686.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">kind · app · send</text>
@@ -117,7 +117,7 @@
 <rect x="400" y="840" width="270" height="92" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/>
 <text x="535.0" y="868.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">dt_engine_session_t _s</text>
 <text x="535.0" y="886.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">open · imgid · unsaved</text>
-<text x="535.0" y="903.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">pipe · ppipe</text>
+<text x="535.0" y="903.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">pipe · ppipe · drag · base</text>
 <rect x="780" y="840" width="270" height="114" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
 <text x="915.0" y="870.8" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">dt_develop_t</text>
 <text x="915.0" y="888.2" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">iop list (module instances)</text>
@@ -131,7 +131,7 @@
 <rect x="400" y="990" width="270" height="92" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
 <text x="535.0" y="1018.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">dt_dev_pixelpipe_t</text>
 <text x="535.0" y="1036.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">nodes per module · cache</text>
-<text x="535.0" y="1053.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">backbuf (8-bit)</text>
+<text x="535.0" y="1053.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">frame · backbuf</text>
 <rect x="780" y="990" width="270" height="92" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/>
 <text x="915.0" y="1018.5" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="600">mipmap buffer</text>
 <text x="915.0" y="1036.0" font-size="14" fill="#1e1e1e" text-anchor="middle" dominant-baseline="middle" font-weight="normal">FULL raw · F mip</text>
@@ -190,11 +190,11 @@
 <rect x="639.2" y="780.5" width="181.6" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="730.0" y="790.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">own instance per local map</text>
 <rect x="506.9" y="951.5" width="56.2" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
-<text x="535.0" y="961.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">3 pipes</text>
+<text x="535.0" y="961.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">4 pipes</text>
 <rect x="703.5" y="1026.5" width="43.0" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="725.0" y="1036.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">input</text>
 <rect x="1054.0" y="1100.5" width="142.0" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
-<text x="1125.0" y="1110.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">backbuf → frame.rgba</text>
+<text x="1125.0" y="1110.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">frame → frame output</text>
 <rect x="680.4" y="1121.5" width="89.2" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="725.0" y="1131.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">decoded from</text>
 <rect x="1161.2" y="921.6" width="82.6" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>

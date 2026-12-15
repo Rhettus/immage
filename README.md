@@ -40,19 +40,42 @@ and Linux. **All builds are alpha; bugs are expected.**
   conversion, HDR and panorama merges, and [AI Denoise](app/docs/adjustments.md#ai-denoise).
 - **Organize in your own folders**: browse, [import](app/docs/import.md), rate,
   label, pick, keyword, rename, move and [find](app/docs/library.md#find)
-  photos and videos, with optional Smart search. Import supports autocomplete
-  for folder and file name templates and manual marks for photos you already
-  imported. Manual marks reuse current file hashes when available. On Linux,
+  photos and videos, with optional Smart search. Rotate or flip selected
+  photos from the [grid's photo menu](app/docs/library.md). Immage remembers
+  the last folder and grid position between launches. Import supports
+  autocomplete for folder and file name templates and manual marks for photos
+  you already imported. Manual marks reuse current file hashes when available. On Linux,
   supported USB cameras appear automatically as import sources through GVfs. The
   [Metadata panel](app/docs/library.md#metadata) shows camera settings and lets
-  you edit photo details.
+  you edit photo details, including the lens name written to JPEG exports.
+  JPEG exports can also include the subject distance recorded by your camera.
 - **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull): it measures the
   photos in the grid, groups look-alikes, and proposes keepers and rejects to
   review, change by hand (mark sets reviewed, move frames, merge or split sets,
-  with undo and redo), and apply or undo.
-- **Work with your NAS and Immich**: browse [Immich](app/docs/immich.md)
-  albums and search results, and use [Immage Accelerator](app/docs/immage-accelerator.md)
-  for fast browsing of network shares.
+  with undo and redo), and apply or undo. It can judge focus on a photo's
+  faces or subject, so a sharp bird against a smooth sky is kept, and reject
+  closed eyes. Set up beside an unavailable option opens its model settings in
+  Preferences. Choose General, Portrait, Wildlife or Landscape to recall the
+  detection settings for that shoot type.
+  With CLIP installed, look-alike matching starts at Very accurate unless you saved a tier.
+  Quick cull is the initial preset, shown above the shoot types. Click Run
+  Auto Cull to check whole-photo sharpness and group look-alikes with Accurate.
+  You can also opt in to experimental learning from reviewed sets under
+  Preferences > General > Auto Cull.
+  Browse compact set cards and open Compare in Culling Preview to see each
+  filename above its photo, switch between RAW, JPEG and AI Denoise files in a
+  stack, and zoom into detail. A star on any file keeps the whole stack.
+  See each photo's current
+  decision in green for **Keep**, red for **Reject**, or yellow for **Make best**.
+  Use **Previous** in Compare to go back a set. Use **Reviewed →** or
+  **Cmd+Enter** (**Ctrl+Enter** outside macOS) in Single or Compare.
+- **Work with your NAS and Immich**: browse Immich albums and search results.
+  [Mount your Immich external library](app/docs/immich.md#recommended-workflow)
+  to save editable adjustments beside your originals, or
+  [save a local RAW with its edits](app/docs/immich.md#save-an-immich-raw-with-its-edits)
+  from a downloaded Immich photo. Use
+  [Immage Accelerator](app/docs/immage-accelerator.md) for fast browsing of network shares.
+- **Edit metadata together**: [apply a caption or lens name](app/docs/library.md#read-and-change-metadata) to selected local photos in the Library grid.
 - **Share your work**: [export beside originals, to a chosen folder, or to Immich](app/docs/export.md), [print](app/docs/print.md)
   with soft proofing, or hand photos to other editors and focus stackers
   with [Edit In](app/docs/edit-in.md). Preview the chooser on any program card
@@ -62,15 +85,20 @@ and Linux. **All builds are alpha; bugs are expected.**
   Send a focus bracket with the [Helicon Focus chooser or a saved default](app/docs/edit-in.md#stack-a-focus-bracket-in-helicon-focus).
   TIFF and DNG results stay beside their original in the default local folder order.
   Immage picks up saved TIFF changes and new photos from the handoff.
+  With **Results folder** empty, custom RAW preprocessors can return DNGs
+  beside the RAW or in its **DxO** subfolder.
   Choose how to open a RAW, TIFF, or selection in PhotoCraft. Immage asks before
   sending a large render as a .psb, even when you have a default action.
   Edit a TIFF in place when Immage can confirm it is writable and unshared.
   The chooser rechecks sharing and folder writability before launch and
   explains permission changes in place.
-- **Reuse your look** with [presets, looks](app/docs/presets-and-looks.md) and
-  copy-and-paste settings across many photos.
-- **Make it yours** with eight themes, four languages (English, French,
-  German and Spanish) and one-file backup of your settings.
+- **Reuse your edits** with **Editing Presets** in the left panel. Combine
+  adjustments, optional photo metadata, and darktable module presets, or apply
+  [film looks](app/docs/presets-and-looks.md) from the right rail.
+  Apply a preset to selected photos in the grid, then undo the batch as one
+  action.
+- **Make it yours** with eight themes, seven languages (English, French,
+  German, Italian, Japanese, Portuguese and Spanish) and one-file backup of your settings.
 
 Your originals stay untouched. Edits are saved automatically in XMP sidecars
 beside your photos. Simple mode offers a selected set of darktable’s tools in a
@@ -113,7 +141,7 @@ system WebKitGTK dependencies when the system webview is selected.
 ## Learn more
 
 - [User guide](app/docs/README.md) for getting started, editing tools, and settings. Open Culling Preview from the [Library grid](app/docs/library.md#grid-culling-shortcuts).
-- [Experimental tethering](app/docs/tethering.md) with live-view autofocus and magnification, High Res RAW capture with transfer progress, clipping overlays, editable crops from live view, camera white balance, and automatic Negative conversion using a saved session calibration.
+- [Experimental tethering](app/docs/tethering.md) with OM live view, autofocus, High Res RAW capture and guided reference setup for automatic conversion of tethered film scans. The OM-1 Mark II also has an unvalidated Windows 11 USB prototype that requires WinUSB. On macOS and Linux, other USB cameras can use the live view, focus, settings and remote capture controls their camera supports.
 - [darktable compatibility and module reference](app/docs/darktable.md).
 - [Troubleshooting and reporting issues](app/docs/troubleshooting.md): diagnostics, the support bundle and the bug report form.
 - [Design system](design-system/index.html): offline component examples and theme previews.

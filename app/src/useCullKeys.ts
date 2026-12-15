@@ -22,7 +22,7 @@ const AREA = "[data-cull-area]";
 let armed = true;
 
 // a field, a menu, a dialog or the lightbox has the keyboard
-const MODAL = ".modal-backdrop, .cc-backdrop, .context-menu, [role='menu'], [role='dialog'], .culling-lightbox, [data-grid-keywords-dialog]";
+const MODAL = ".modal-backdrop, .context-menu, [role='menu'], [role='dialog'], .culling-lightbox, [data-grid-keywords-dialog]";
 const isField = (el: Element | null) => !!el && (el as HTMLElement).isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName ?? "");
 
 export const inArea = (): boolean => {
@@ -76,7 +76,8 @@ export function useCullKeys(enabled: boolean) {
       const ctx = contextOf(e);
       // Left, Right, Home and End stay inside the open set
       const b = reviewBridge();
-      if (ctx.focus && !ctx.typing && ctx.sets && !ctx.applying && s.open !== null && b && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) {
+      const card = (e.target as Element | null)?.closest?.(".cg-card");
+      if (ctx.focus && !ctx.typing && ctx.sets && !ctx.applying && !card && s.open !== null && b && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.code)) {
         const ids = b.displayed().filter((id) => b.decision(id)?.group === s.open);
         const step = frameStep(e, ids, b.cursor());
         if (step) {

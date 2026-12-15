@@ -28,7 +28,7 @@ const filtersOn = t => t.driver.observe(() => [...document.querySelectorAll('.fi
 const hasFilters = t => t.driver.observe(() => !!document.querySelector('.find-pop .find-active')?.textContent.trim());
 
 // flip a General preference switch by its row (PrefRow's data-pref-label)
-async function preference(t, label, on) {
+export async function preference(t, label, on) {
   // a click landing while an auto-hide column slides can go unanswered: try again
   for (let i = 0; i < 3 && !await present(t, '.prefs'); i++) {
     await click(t, 'button[data-tour="prefs"]');
@@ -48,6 +48,10 @@ export async function openFind(t) {
   await until(() => present(t, pop), 'Find column');
   if (await present(t, '.right-slot.closed')) await click(t, '[data-panel-toggle="find"]');
   await until(async () => !await present(t, '.right-slot.closed'), 'Find column opens');
+  // the Find card folds when another card in the column opens (find-live ends on Culling)
+  const folded = `${pop} .panel-title-label[aria-expanded="false"]`;
+  if (await present(t, folded)) await click(t, folded);
+  await until(async () => !await present(t, folded), 'Find card open');
 }
 // Find lives in the grid only: leaving the grid (the Library button) hides it
 async function closeFind(t) {
@@ -173,7 +177,7 @@ export async function findLive(t) {
   // Smart/Filename mode stay as they were
   const clearButton = () => t.driver.observe(() => {
     const b = document.querySelector('.find-pop .find-clear');
-    return { inTitle: !!b?.closest('.panel-head'), disabled: !!b?.disabled, label: b?.getAttribute('aria-label'), title: b?.title,
+    return { inTitle: !!b?.closest('.panel-title'), disabled: !!b?.disabled, label: b?.getAttribute('aria-label'), title: b?.title,
       inFilters: !!document.querySelector('.find-pop .find-filters-head .find-clear') };
   });
   const before = await clearButton();
@@ -209,7 +213,7 @@ export async function findLive(t) {
   await until(async () => await count(t, cells) === all, 'clearing the words restores the grid');
 
   // With auto-hide, the shared column pin sits in the Library title row (67af85c).
-  assert.equal(await t.driver.observe(s => document.querySelector(`${s} .panel-title-toggle`)?.textContent, pop), 'Find', 'the column is titled Find');
+  assert.equal(await t.driver.observe(s => document.querySelector(`${s} .panel-title-label`)?.textContent, pop), 'Find', 'the column is titled Find');
   await preference(t, 'Auto-hide panels', true);
   try {
     const HEAD = '.panel-head:has(~ .library-right-panels)';
@@ -251,7 +255,7 @@ export async function findLive(t) {
   // the Culling panel action opens the culling lightbox without changing Find's selection
   const lightbox = '.modal-backdrop[aria-label="Culling preview"]';
   // nothing is selected or hovered here: it opens the first photo
-  await click(t, '.library-right-panels .culling-card .panel-title-toggle[aria-expanded="false"]');
+  await click(t, '.library-right-panels .culling-card .panel-title-label[aria-expanded="false"]');
   await until(() => present(t, '.right .culling-action:not(:disabled)'), 'Culling panel action is available');
   await click(t, '.right .culling-action:not(:disabled)');
   await until(() => present(t, lightbox), 'the Culling panel opens the culling preview');
@@ -410,7 +414,7 @@ export async function findPanelMemory(t) {
 
 // Save filter… and its name line, "changed" and Update, Alt+1 on a cleared
 // filter, and shared setup for both management paths.
-async function setupSavedFilters(t, second = false) {
+export async function setupSavedFilters(t, second = false) {
   await until(() => present(t, cells), 'a photo in the library', 120000);
   await openFind(t);
   await settle(t);
@@ -637,6 +641,9 @@ export async function savedFiltersSidebar(t) {
   await click(t, '.saved-list .saved-item:nth-child(2)');
   await expectRows([['Second filter', false], ['Renamed filter', true]], 'Find menu applies and checks a sidebar row after restart');
 
+  // a row's remove button shows only while the pointer is on the row
+  const hoverRow = async (r) => { const n = await reveal(t, `${r} .saved-filter-name`); await t.driver.move(n.x, n.y); };
+  await hoverRow(row(2));
   await click(t, `${row(2)} .saved-filter-delete`);
   await until(() => present(t, confirm), 'delete opens confirmation');
   assert((await t.driver.observe(s => document.querySelector(s).textContent, confirm)).includes('Renamed filter'),
@@ -645,6 +652,7 @@ export async function savedFiltersSidebar(t) {
   await textButton(t, confirm, 'Cancel');
   await until(async () => !await present(t, confirm), 'Cancel dismisses deletion');
   assert.equal((await readRows()).length, 2, 'Cancel leaves both filters');
+  await hoverRow(row(2));
   await click(t, `${row(2)} .saved-filter-delete`);
   await until(() => present(t, confirm), 'delete confirmation reopens');
   await textButton(t, confirm, 'Delete');

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 //! Backup and Restore in Preferences: the user's settings, presets, looks,
-//! plugin list and darktable's keyword data in one .zip, and back again.
+//! plugin list, Auto Cull learning and darktable's keyword data in one .zip, and back again.
 //!
 //! Layout: `manifest.json` at the root, then every file under `<id>/`, where
 //! the id is one of COMPONENTS. API keys live in the OS keychain and are never
@@ -15,6 +15,8 @@
 //! copied with the engine's `data_backup` command and replaced only while the
 //! engine is stopped.
 
+use crate::cull_learn_log;
+use crate::cull_store::Store as CullStore;
 use crate::settings::{self, Settings};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -27,18 +29,21 @@ const FORMAT: u64 = 1;
 const MANIFEST: &str = "manifest.json";
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 const KEEP_PRE_RESTORE: usize = 3;
+const CULL_LEARNING: &str = "cull_learning";
+const CULL_EXAMPLES: &str = "examples.json";
 
 // runs the closure it is given with the engine stopped
 type WithEngineStopped<'a> = &'a dyn Fn(&mut dyn FnMut() -> Result<(), String>) -> Result<(), String>;
 
 // (id, label, the one file it is, or None for a folder of files)
-const COMPONENTS: [(&str, &str, Option<&str>); 6] = [
+const COMPONENTS: [(&str, &str, Option<&str>); 7] = [
     ("settings", "Preferences & library", Some("settings.json")),
     ("presets", "Edit presets", Some("presets.json")),
     ("export_presets", "Export presets", Some("export-presets.json")),
     ("looks", "Looks", None),
     ("plugins", "Edit In plugins", Some("plugins.json")),
     ("darktable", "Keywords & darktable data", Some("data.db")),
+    (CULL_LEARNING, "Auto Cull learning", Some(CULL_EXAMPLES)),
 ];
 
 fn label(id: &str) -> &'static str {
@@ -115,6 +120,10 @@ pub fn components(runtime: &Path, settings: &Settings) -> Vec<ComponentInfo> {
                 "looks" => {
                     let f = looks_files(runtime);
                     (!f.is_empty(), f.iter().map(|x| x.1).sum(), f.len())
+                }
+                CULL_LEARNING => {
+                    let len = cull_learn_log::backup_info(&runtime.join("cull")).ok().flatten();
+                    (len.is_some(), len.unwrap_or(0), 1)
                 }
                 other => {
                     let len = file_source(runtime, other).and_then(|p| std::fs::metadata(p).ok()).filter(|m| m.is_file());
@@ -266,6 +275,12 @@ pub fn create(
                     bytes = add_file(&mut zip, "darktable/data.db", &copy)?;
                     files.push("data.db".into());
                 }
+                CULL_LEARNING => {
+                    let Some(data) = CullStore::open(&runtime.join("cull"))?.backup_learning()? else { continue };
+                    add_bytes(&mut zip, &format!("{CULL_LEARNING}/{CULL_EXAMPLES}"), &data)?;
+                    files.push(CULL_EXAMPLES.into());
+                    bytes = data.len() as u64;
+                }
                 other => {
                     let src = file_source(runtime, other).ok_or_else(|| format!("unknown backup component \"{other}\""))?;
                     if !src.is_file() {
@@ -348,6 +363,9 @@ fn entries(zip: &mut zip::ZipArchive<std::fs::File>, limits: &Limits) -> Result<
             return Err(format!("unsafe entry \"{}\" in the backup", name.escape_debug()));
         }
         let size = f.size();
+        if matches!(&entry, Entry::File { id, .. } if *id == CULL_LEARNING) && size > cull_learn_log::MAX_BACKUP_BYTES {
+            return Err(format!("{}: {CULL_EXAMPLES} is too large", label(CULL_LEARNING)));
+        }
         if size > limits.ratio_from && size / f.compressed_size().max(1) > limits.ratio {
             return Err("the backup expands far more than a real one would, and was not opened".into());
         }
@@ -433,6 +451,7 @@ fn stage(path: &Path, ids: &[String], staging: &Path, limits: &Limits) -> Result
         let mut src = zip.by_index(*i).map_err(|e| e.to_string())?;
         let mut out = std::fs::File::create(&dest).map_err(|e| io(&dest, e))?;
         let mut buf = vec![0u8; 64 << 10];
+        let mut learning_budget = cull_learn_log::MAX_BACKUP_BYTES;
         loop {
             let n = src.read(&mut buf).map_err(|e| format!("the backup is damaged: {e}"))?;
             if n == 0 {
@@ -443,6 +462,10 @@ fn stage(path: &Path, ids: &[String], staging: &Path, limits: &Limits) -> Result
                 return Err("the backup is larger than Immage will unpack".into());
             }
             budget -= n as u64;
+            if *id == CULL_LEARNING {
+                learning_budget = learning_budget.checked_sub(n as u64)
+                    .ok_or_else(|| format!("{}: {CULL_EXAMPLES} is too large", label(CULL_LEARNING)))?;
+            }
             out.write_all(&buf[..n]).map_err(|e| io(&dest, e))?;
         }
     }
@@ -467,6 +490,7 @@ fn validate(id: &str, dir: &Path) -> Result<(), String> {
         "plugins" => serde_json::from_slice::<Vec<crate::plugins::PluginConfig>>(&read("plugins.json")?)
             .map(|_| ())
             .map_err(|_| format!("{name}: plugins.json is damaged")),
+        CULL_LEARNING => cull_learn_log::validate_backup(&read(CULL_EXAMPLES)?),
         "darktable" => {
             let mut head = [0u8; 16];
             let mut f = std::fs::File::open(dir.join("data.db")).map_err(|e| io(&dir.join("data.db"), e))?;
@@ -670,9 +694,16 @@ fn restore_with(
             let mut order: Vec<&String> = chosen.iter().collect();
             order.sort_by_key(|id| id.as_str() != "darktable");
             for id in order {
-                save_current(runtime, settings, id, &pre)?;
-                replace(runtime, settings, id, &staging)
-                    .map_err(|e| format!("{e} (what was there is in {})", pre.display()))?;
+                let applied = if id == CULL_LEARNING {
+                    let staged = staging.join(id).join(CULL_EXAMPLES);
+                    let data = std::fs::read(&staged).map_err(|e| io(&staged, e))?;
+                    CullStore::open(&runtime.join("cull"))?
+                        .restore_learning_backup(data, &pre.join(id).join(CULL_EXAMPLES))
+                } else {
+                    save_current(runtime, settings, id, &pre)?;
+                    replace(runtime, settings, id, &staging)
+                };
+                applied.map_err(|e| format!("{e} (what was there is in {})", pre.display()))?;
             }
             Ok(())
         };
@@ -780,7 +811,7 @@ mod tests {
         v
     }
 
-    // a runtime folder with every component present
+    // A runtime with all components from before Auto Cull learning was added.
     fn runtime(name: &str, tag: &str) -> (PathBuf, Settings) {
         let r = dir(name);
         let s = Settings::load(&r);
@@ -797,8 +828,8 @@ mod tests {
         (r, s)
     }
 
-    fn all() -> Vec<String> {
-        COMPONENTS.iter().map(|c| c.0.to_string()).collect()
+    fn original_components() -> Vec<String> {
+        COMPONENTS.iter().filter(|c| c.0 != CULL_LEARNING).map(|c| c.0.to_string()).collect()
     }
 
     fn make(r: &Path, s: &Settings, ids: &[String], zip: &Path) {
@@ -853,7 +884,7 @@ mod tests {
     fn lists_what_exists() {
         let (r, s) = runtime("list", "one");
         let list = components(&r, &s);
-        assert!(list.iter().all(|c| c.available));
+        assert!(list.iter().all(|c| c.available == (c.id != CULL_LEARNING)));
         assert_eq!(list.iter().find(|c| c.id == "looks").unwrap().files, 2);
         std::fs::remove_file(r.join("plugins.json")).unwrap();
         std::fs::remove_dir_all(r.join("looks")).unwrap();
@@ -865,10 +896,10 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_every_component() {
+    fn round_trip_original_components() {
         let (r, s) = runtime("round", "one");
         let zip = r.join("out.zip");
-        make(&r, &s, &all(), &zip);
+        make(&r, &s, &original_components(), &zip);
         let before = snapshot_of(&r);
         // change everything, then restore
         let (_, _) = (s.set("immage.theme", "changed").unwrap(), 0);
@@ -879,7 +910,7 @@ mod tests {
         std::fs::write(r.join("plugins.json"), "[]").unwrap();
         std::fs::write(r.join("config/data.db"), fake_db("changed")).unwrap();
         std::fs::write(r.join("config/data.db-wal"), "stale").unwrap();
-        let out = restore_all(&r, &s, &zip, &all(), "20261111-000001").unwrap();
+        let out = restore_all(&r, &s, &zip, &original_components(), "20261111-000001").unwrap();
         assert!(out.engine_restarted);
         assert!(!r.join("config/data.db-wal").exists());
         let mut after: Vec<_> = snapshot_of(&r).into_iter().filter(|(n, _)| n != "out.zip").collect();
@@ -904,10 +935,10 @@ mod tests {
     fn restore_into_a_fresh_runtime() {
         let (r, s) = runtime("src", "one");
         let zip = r.join("out.zip");
-        make(&r, &s, &all(), &zip);
+        make(&r, &s, &original_components(), &zip);
         let fresh = dir("fresh");
         let fs = Settings::load(&fresh);
-        restore_all(&fresh, &fs, &zip, &all(), "20261111-000001").unwrap();
+        restore_all(&fresh, &fs, &zip, &original_components(), "20261111-000001").unwrap();
         assert_eq!(fs.get("immage.theme").as_deref(), Some("one"));
         assert_eq!(std::fs::read(fresh.join("looks/B.dtstyle")).unwrap(), b"b-one");
         assert_eq!(std::fs::read(fresh.join("config/data.db")).unwrap(), fake_db("one"));
@@ -943,6 +974,90 @@ mod tests {
         std::fs::remove_dir_all(r).unwrap();
     }
 
+    fn seed_learning(runtime: &Path, id: u64) -> String {
+        use crate::cull_learn::{self, Example};
+        let dir = runtime.join("cull");
+        let key = format!("{id:032x}");
+        cull_learn_log::apply(&dir, vec![cull_learn_log::Delta::Capture {
+            token: key.clone(),
+            generation: cull_learn_log::generation(&dir).unwrap(),
+            example: Example {
+                key: key.clone(),
+                session: id as i64,
+                at: id as i64,
+                version: cull_learn::version(),
+                planned: 0,
+                chosen: 1,
+                merit: vec![0.9, 0.8],
+                x: vec![[0.0; cull_learn::WIDTH]; 2],
+            },
+        }]).unwrap();
+        key
+    }
+
+    #[test]
+    fn learning_backup_restores_examples_and_saves_the_previous_examples() {
+        let (r, s) = runtime("learning", "one");
+        s.set("immage.cullLearn", "true").unwrap();
+        let source_key = seed_learning(&r, 1);
+        let info = components(&r, &s).into_iter().find(|c| c.id == CULL_LEARNING).unwrap();
+        assert!(info.available);
+        assert_eq!((info.files, info.label.as_str()), (1, "Auto Cull learning"));
+        let zip = r.join("out.zip");
+        let selection = vec![CULL_LEARNING.into()];
+        make(&r, &s, &selection, &zip);
+        let archive = inspect(&zip, "0.44.1").unwrap();
+        assert_eq!(archive.components.len(), 1);
+        assert_eq!(archive.components[0].id, CULL_LEARNING);
+        assert_eq!(archive.components[0].bytes, info.bytes);
+        let mut zip_file = open_zip(&zip).unwrap();
+        let archive_entries = entries(&mut zip_file, &LIMITS).unwrap();
+        assert_eq!(archive_entries.len(), 2);
+        assert!(archive_entries.iter().any(|(_, e, _)| *e == Entry::File { id: CULL_LEARNING, rest: CULL_EXAMPLES.into() }));
+
+        let target = dir("learning-target");
+        let settings = Settings::load(&target);
+        settings.set("immage.cullLearn", "false").unwrap();
+        seed_learning(&target, 2);
+        let store = CullStore::open(&target.join("cull")).unwrap();
+        let previous = store.backup_learning().unwrap().unwrap();
+        let out = restore_all(&target, &settings, &zip, &selection, "20261111-000001").unwrap();
+        assert!(!out.engine_restarted);
+        assert_eq!(settings.get("immage.cullLearn").as_deref(), Some("false"));
+        let examples = store.learning_examples().unwrap();
+        assert_eq!(examples.len(), 1);
+        assert_eq!(examples[0].key, source_key);
+        let previous_file = PathBuf::from(out.saved_to).join(CULL_LEARNING).join(CULL_EXAMPLES);
+        assert_eq!(std::fs::read(previous_file).unwrap(), previous);
+        drop(store);
+        CullStore::forget(&target.join("cull"));
+        CullStore::forget(&r.join("cull"));
+        std::fs::remove_dir_all(target).unwrap();
+        std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
+    fn an_empty_learning_store_is_unavailable_and_older_backups_preserve_live_examples() {
+        let (r, s) = runtime("learning-unavailable", "one");
+        let zip = r.join("out.zip");
+        let chosen = vec![CULL_LEARNING.into(), "settings".into()];
+        make(&r, &s, &chosen, &zip);
+        let archive = inspect(&zip, "0.44.1").unwrap();
+        assert_eq!(archive.components.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["settings"]);
+        let source_key = seed_learning(&r, 1);
+        restore_all(&r, &s, &zip, &["settings".into()], "20261111-000001").unwrap();
+        let err = restore_all(&r, &s, &zip, &[CULL_LEARNING.into()], "20261111-000002").unwrap_err();
+        assert!(err.contains("holds no auto cull learning"), "{err}");
+        let store = CullStore::open(&r.join("cull")).unwrap();
+        assert_eq!(store.learning_examples().unwrap()[0].key, source_key);
+        store.forget_learning().unwrap();
+        let info = components(&r, &s).into_iter().find(|c| c.id == CULL_LEARNING).unwrap();
+        assert_eq!((info.available, info.bytes, info.files), (false, 0, 0));
+        drop(store);
+        CullStore::forget(&r.join("cull"));
+        std::fs::remove_dir_all(r).unwrap();
+    }
+
     #[test]
     fn looks_are_replaced_not_merged() {
         let (r, s) = runtime("looks", "one");
@@ -964,7 +1079,7 @@ mod tests {
     fn pre_restore_copy_is_made_and_pruned() {
         let (r, s) = runtime("prune", "one");
         let zip = r.join("out.zip");
-        make(&r, &s, &all(), &zip);
+        make(&r, &s, &original_components(), &zip);
         s.set("immage.theme", "before").unwrap();
         for n in 1..=5 {
             restore_all(&r, &s, &zip, &["settings".into(), "darktable".into()], &format!("20261111-00000{n}")).unwrap();
@@ -977,7 +1092,7 @@ mod tests {
         assert_eq!(first, 3);
         // the first restore saved what was there
         let (r2, s2) = runtime("prune2", "two");
-        make(&r, &s, &all(), &zip);
+        make(&r, &s, &original_components(), &zip);
         restore_all(&r2, &s2, &zip, &["settings".into(), "darktable".into()], "20261111-000009").unwrap();
         let saved = r2.join("backups/pre-restore-20261111-000009");
         assert_eq!(std::fs::read(saved.join("darktable/data.db")).unwrap(), fake_db("two"));
@@ -990,7 +1105,7 @@ mod tests {
     fn engine_is_stopped_around_the_data_swap() {
         let (r, s) = runtime("engine", "one");
         let zip = r.join("out.zip");
-        make(&r, &s, &all(), &zip);
+        make(&r, &s, &original_components(), &zip);
         let stops = Cell::new(0);
         let stop = |run: &mut dyn FnMut() -> Result<(), String>| {
             stops.set(stops.get() + 1);
@@ -1066,13 +1181,15 @@ mod tests {
     #[test]
     fn a_bad_component_replaces_nothing() {
         let (r, s) = runtime("invalid", "one");
-        let cases: [(&str, &str, &[u8]); 6] = [
+        let cases: [(&str, &str, &[u8]); 8] = [
             ("settings", "settings/settings.json", b"{\"a\": 1}"),
             ("settings", "settings/settings.json", b"[\"a\"]"),
             ("presets", "presets/presets.json", b"{not json"),
             ("plugins", "plugins/plugins.json", b"{\"id\":1}"),
             ("darktable", "darktable/data.db", b"not a database at all"),
             ("darktable", "darktable/data.db", b"short"),
+            (CULL_LEARNING, "cull_learning/examples.json", b"{not json"),
+            (CULL_LEARNING, "cull_learning/examples.json", b"[]"),
         ];
         for (id, name, bytes) in cases {
             let zip = r.join("bad.zip");

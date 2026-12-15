@@ -6,14 +6,15 @@
 // grid's cursor and selection where the user expects them, and says what happened in a toast and in the live
 // region. Undo, redo and a jump in the history are here too. The photos on screen are the grid's (App.tsx),
 // reached through `setBridge`, so nothing here knows about React.
+import { loadCullLearn } from "./cullLearn";
 import { commands, type CullChange, type CullDecision, type CullEdit, type CullEditResult, type CullStatus, type MoveTarget } from "./commands";
 import type { CullKey } from "./cullKeys";
 import { errorText } from "./cullError";
 import {
-  alreadyThere, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
-  setsInOrder, undoEntry,
+  alreadyThere, BLUR, blurStopOf, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
+  setsInOrder, undoEntry, type Stop,
 } from "./cullModel";
-import { applyEdit, cullState, updatePlan, openCheat, openCompare, openDialog, openMenu, openSet, pickUp, putBack, say, setCull, showToast } from "./cullStore";
+import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickUp, putBack, say, setCull, setWalk, showToast } from "./cullStore";
 import { t } from "./i18n";
 import type { ImageEntry } from "./library";
 
@@ -90,6 +91,20 @@ export function membersOf(set: number): CullDecision[] {
 }
 export const bestOf = (set: number): CullDecision | undefined => membersOf(set).find((d) => d.best);
 
+// the frame a set's review opens on: its Best, else its first frame
+export const leadOf = (set: number): CullDecision | undefined => bestOf(set) ?? membersOf(set)[0];
+
+// Opens the culling lightbox in Compare on a set, from the review bar. The lightbox then walks the plan's sets even when the grid
+// is in Folder order (`walk`). The open request goes out after the store's re-render: the lightbox looks the photo up in the list
+// it was last given, which only holds every set's frames once `walk` has reached it.
+export function openSetCompare(set: Stop): boolean {
+  const d = set === BLUR ? blurStopOf(cullState().decisions.values()).find((x) => reviewBridge()?.entry?.(x)) : leadOf(set), e = d && reviewBridge()?.entry?.(d);
+  if (!e) return false;
+  setWalk(true);
+  window.setTimeout(() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid: e.imgid, compare: true } })), 0);
+  return true;
+}
+
 // a set's neighbors by display number
 export function neighbor(set: number, dir: 1 | -1): number | null {
   const s = cullState();
@@ -134,14 +149,15 @@ function serial<T>(run: () => Promise<T>): Promise<T> {
 }
 // sends one edit; the toast says what it did, with its notes. `quiet` skips the toast (a review toggle's own words)
 export function runEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean } = {}): Promise<CullEditResult | null> {
-  return serial(() => sendEdit(edit, o));
+  const learnFromReviews = loadCullLearn();
+  return serial(() => sendEdit(edit, o, learnFromReviews && loadCullLearn()));
 }
-async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean }): Promise<CullEditResult | null> {
+async function sendEdit(edit: CullEdit, o: { onChanges?: (c: CullChange[]) => void; quiet?: boolean }, learnFromReviews: boolean): Promise<CullEditResult | null> {
   const s = cullState();
   if (!s.plan || s.applying) return null;
   const before = { cursor: bridge?.cursor() ?? null, order: bridge?.displayed() ?? [], place: placeOf(cursorDecision()) };
   try {
-    const r = await commands.cullEdit(s.plan.session.id, edit);
+    const r = await commands.cullEdit(s.plan.session.id, edit, learnFromReviews);
     if (!changed(r)) return r;
     applyEdit(r);
     settle(edit, before);
@@ -327,8 +343,10 @@ export function runKey(key: CullKey): boolean {
     case "compare": {
       // a photo of a set opens the set's Compare; any other photo leaves C to the editor's own compare
       const set = cursor?.group ?? ds.find((d) => d.group !== null)?.group ?? s.open;
-      if (set === null || set === undefined) return false;
-      openCompare(set);
+      const d = cursor ?? ds.find((x) => x.group !== null);
+      const imgid = d ? bridge?.imgidOf(d) : null;
+      if (set === null || set === undefined || imgid === null || imgid === undefined) return false;
+      window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid, compare: true } }));
       return true;
     }
     case "keep": if (!ds.length) return false; void decide(ds.map((d) => d.id), "keep"); return true;

@@ -7,6 +7,7 @@
 // with folders on more than one drive, each drive is a heading over its
 // folders, so a 2026 on the Mac and a 2026 on a NAS are told apart
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RemoveButton } from "./RemoveButton";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { commands, type SubFolder, type Volume } from "./commands";
 import { cullState } from "./cullStore";
@@ -157,8 +158,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
           </button>
           {icon}<span className="name">{name}</span>
           {holdsPhoto && <span className="photo-dot" title={t("library.folders.openPhoto")} />}
-          <button className="remove" title={t("library.folders.removeFromList")}
-                  onClick={(e) => { e.stopPropagation(); onRemove(path); }}>×</button>
+          <RemoveButton className="remove" label={t("library.folders.removeFromList")} onClick={() => onRemove(path)} />
         </div>
         {(creating === path || (kids && kids.length > 0)) && (
           <ul>
@@ -220,9 +220,8 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
                         onDoubleClick={(e) => { e.stopPropagation(); setEditingHost(mount); }}>{host}</span>)}
               <span className={`drive-dot${v?.online === false ? " off" : ""}`}
                     title={v?.online === false ? t("library.folders.offline") : t("library.folders.connected")} />
-              {mount && <button type="button" className="remove" title={t("library.folders.removeDriveFromList")}
-                      aria-label={t("library.folders.removeDriveFromList")}
-                      onClick={(e) => { e.stopPropagation(); setRemoveDrive({ name: v?.name || mount, roots: list }); }}>×</button>}
+              {mount && <RemoveButton className="remove" label={t("library.folders.removeDriveFromList")}
+                      onClick={() => setRemoveDrive({ name: v?.name || mount, roots: list })} />}
             </div>
             {open && <ul>{list.map((r) => rootRow(r, 1))}</ul>}
           </li>

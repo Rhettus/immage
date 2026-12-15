@@ -462,8 +462,8 @@ pub(crate) mod tests {
         image::imageops::blur(&scene, 1.5).save(&soft).unwrap();
         let (a, b) = (features_of(&scene), features_of(&image::imageops::blur(&scene, 1.5)));
         let inputs = vec![
-            Input { path: sharp.to_string_lossy().into(), reading: a.reading, layout: a.layout, histogram: a.histogram, captured: None, embedding: None },
-            Input { path: soft.to_string_lossy().into(), reading: b.reading, layout: b.layout, histogram: b.histogram, captured: None, embedding: None },
+            Input { starred: false, path: sharp.to_string_lossy().into(), reading: a.reading, layout: a.layout, histogram: a.histogram, captured: None, embedding: None },
+            Input { starred: false, path: soft.to_string_lossy().into(), reading: b.reading, layout: b.layout, histogram: b.histogram, captured: None, embedding: None },
         ];
         let settings = CullSettings { duplicate_ratio: crate::cull_plan::DuplicateRatio::More, highlight_percent: 100, ..Default::default() };
         let items = plan(&inputs, &settings)
@@ -677,7 +677,7 @@ pub(crate) mod tests {
             .into_iter()
             .map(|p| {
                 let a = features_of(&image::open(p).unwrap().to_rgb8());
-                Input { path: p.clone(), reading: a.reading, layout: a.layout, histogram: a.histogram, captured: None, embedding: None }
+                Input { starred: false, path: p.clone(), reading: a.reading, layout: a.layout, histogram: a.histogram, captured: None, embedding: None }
             })
             .collect();
         // the hash tier: these checkerboard scenes have no layout to tell them apart

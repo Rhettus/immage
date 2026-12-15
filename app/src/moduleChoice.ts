@@ -2,9 +2,8 @@
 // Copyright (C) 2026 the Immage authors
 
 // which darktable module a tool runs on for photos that have not used it
-// yet (manifest.ts, MODULE_CHOICES): Default, the one darktable's AgX
-// workflow uses for each, or Custom, each tool's as Preferences' Modules
-// tab sets it
+// yet: the preferred option in MODULE_CHOICES, or the Custom pick in
+// Preferences' Modules tab
 import { MODULE_CHOICES, MASK_MODULE_CHOICES, preferredChoice } from "./manifest";
 import { settings } from "./settings";
 
@@ -28,7 +27,7 @@ function loadCustom(scope: "global" | "masks" = "global"): Record<string, number
 }
 
 // the module value a tool gets: Custom's pick, if it is still one of the
-// tool's options, else the AgX workflow's
+// tool's options, else the preferred option
 export function loadModuleChoice(id: string, scope: "global" | "masks" = "global"): number {
   const c = (scope === "masks" ? MASK_MODULE_CHOICES : MODULE_CHOICES).find((x) => x.id === id);
   if (!c) return 0;

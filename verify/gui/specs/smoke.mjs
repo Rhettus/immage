@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import assert from 'node:assert/strict';
-import { until } from '../support/webdriver.mjs';
+import { until, pause } from '../support/webdriver.mjs';
 import * as read from '../support/observations.mjs';
 import { Blocked, panel } from '../support/scenario.mjs';
 import { reveal, rangeSelector } from '../support/controls.mjs';
@@ -28,6 +28,16 @@ export async function startup(t) {
   launchSplash = await splashSize(t);
   t.measure({ name: 'splash', observed: launchSplash ?? 'not recorded', expected: SPLASH });
   await until(() => t.driver.observe(() => document.fonts.status === 'loaded'), 'fonts');
+  // a window the compositor resizes after launch (tiling or maximizing) reaches
+  // the page late: cases that click right after startup aimed at the 1100x760
+  // layout and missed. Wait until the viewport has held still for 2 s (at most 20 s)
+  let held = null, since = Date.now();
+  const stillUntil = Date.now() + 20000;
+  while (Date.now() < stillUntil && !(held && Date.now() - since >= 2000)) {
+    const v = await t.driver.observe(() => `${innerWidth}x${innerHeight}`);
+    if (v !== held) { held = v; since = Date.now(); }
+    await pause(250);
+  }
   // Dismiss the first-run tour before aiming later interactions.
   await dismissTour(t);
   await t.evidence('opened');

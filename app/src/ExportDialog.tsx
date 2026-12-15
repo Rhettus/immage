@@ -122,6 +122,10 @@ function presetIcon(p: ExportPreset): LucideIcon {
   return Image;
 }
 
+// built-in presets keep their English name in settings and shared files; only the list shows it translated
+const presetName = (p: { id: string; name: string; builtin?: boolean }) =>
+  p.builtin ? t(`dialogs.export.builtin.${p.id.slice("builtin:".length)}`) : p.name;
+
 export function ExportDialog({ current, selected, shown, canUpscale, onClose, onKeywordsChanged }: {
   current: ImageEntry | null;
   selected: ImageEntry[];                 // the filmstrip's selection, in its order
@@ -232,7 +236,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
       if (file === null) return;
       const added = readShared(file,
                                [...BUILTINS, ...presets].map((p) => p.name));
-      if (!added.length) throw new Error("this file has no presets in it");
+      if (!added.length) throw new Error(t("dialogs.export.noPresetsInFile"));
       storePresets([...presets, ...added]);
       applyPreset(added[0]);
       setError(null);
@@ -534,7 +538,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     && (s.naming !== "custom" || !!s.customName.trim()) && (s.naming !== "template" || !!s.template.trim());
 
   const conflictNames = { ask: t("dialogs.export.askMe"), unique: t("dialogs.export.addNumber"), overwrite: t("dialogs.export.replaceIt"), skip: t("dialogs.export.skipIt") };
-  const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL" };
+  const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL", dng: "DNG" };
   const spaceNames = { srgb: "sRGB", adobergb: "Adobe RGB (1998)", displayp3: "Display P3", prophoto: "ProPhoto RGB" };
 
   const presetRow = (p: ExportPreset) => {
@@ -555,7 +559,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                 <Icon className="icon" strokeWidth={1.7} />
               </span>
             )}
-            <span className="name">{p.name}{p.id === presetId && edited && <span className="edited"> ({t("dialogs.export.edited")})</span>}</span>
+            <span className="name">{presetName(p)}{p.id === presetId && edited && <span className="edited"> ({t("dialogs.export.edited")})</span>}</span>
           </button>
         )}
         {iconFor === p.id && (
@@ -601,7 +605,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               <button className="tool" title={t("dialogs.export.importPresetsHint")} onClick={() => void importPresets()}>
                 <FileDown className="icon" strokeWidth={1.8} /></button>
               <button className="tool" disabled={!chosen}
-                      title={chosen ? t("dialogs.export.sharePreset", { name: chosen.name }) : t("dialogs.export.exportChosenPreset")}
+                      title={chosen ? t("dialogs.export.sharePreset", { name: presetName(chosen) }) : t("dialogs.export.exportChosenPreset")}
                       onClick={() => void exportPreset()}><Share className="icon" strokeWidth={1.8} /></button>
               <button className="tool delete" disabled={!chosen || chosen.builtin}
                       title={chosen && !chosen.builtin ? t("dialogs.export.deletePresetNamed", { name: chosen.name }) : t("dialogs.export.deleteChosenPreset")}
@@ -609,8 +613,8 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                 <Trash className="icon" strokeWidth={1.8} /></button>
             </div>
             <div className="presets-scroll">
-              {group("builtin", "Built-in", <ul>{BUILTINS.map(presetRow)}</ul>)}
-              {group("mine", "My Presets", <ul>
+              {group("builtin", t("dialogs.export.builtinGroup"), <ul>{BUILTINS.map(presetRow)}</ul>)}
+              {group("mine", t("dialogs.export.myPresetsGroup"), <ul>
                 {presets.map(presetRow)}
                 {naming && naming.id === null && (
                   <li className="on">
@@ -829,12 +833,14 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                   {t("dialogs.export.upscaleHint", { output: upscale === 2 ? 80 : 320, minutes: upscale === 2 ? 3 : 4 })}
                 </div>
               )}
-              <div className="row">
-                <span className="k">{t("dialogs.export.colorSpace")}</span>
-                <select data-export-field="colorSpace" value={s.colorSpace} onChange={(e) => set("colorSpace", e.target.value as Settings["colorSpace"])}>
-                  {Object.entries(spaceNames).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
+              {s.format !== "dng" && (
+                <div className="row">
+                  <span className="k">{t("dialogs.export.colorSpace")}</span>
+                  <select data-export-field="colorSpace" value={s.colorSpace} onChange={(e) => set("colorSpace", e.target.value as Settings["colorSpace"])}>
+                    {Object.entries(spaceNames).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </div>
+              )}
             </Section>
 
             <Section id="frame" title={t("dialogs.export.frameCaptions")} open={openSections.frame} onToggle={(alt) => toggle("frame", alt)}
@@ -909,7 +915,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
           </div>
           <button className="btn" disabled={busy} onClick={onClose}>{t("dialogs.export.cancel")}</button>
           <button className="btn primary" disabled={!canRun} onClick={run}>
-            {busy ? t("dialogs.common.preparing") : t("dialogs.export.exportCount", { count: items.length })}
+            {busy ? t("dialogs.common.preparing") : t("dialogs.export.exportCount", { n: items.length, count: items.length })}
           </button>
         </div>
       </div>

@@ -33,7 +33,10 @@ const P = await import('../app/src/paths.ts');
 const F = await import('../app/src/filter.ts');
 const L = await import('../app/src/library.ts');
 const K = await import('../app/src/keys.ts');
+const M = await import('../app/src/manifest.ts');
+const AL = await import('../app/src/advancedLayout.ts');
 const PN = await import('../app/src/presetName.ts');
+const TR = await import('../app/src/transform.ts');
 
 const exif = (o = {}) => ({ maker: 'Canon', model: 'EOS R5', lens: 'RF 50mm F1.8', exposure: 1 / 250, aperture: 2.79,
   iso: 400.4, focal_length: 50, exposure_bias: 0, focus_distance: 0, datetime: '2024:03:05 14:07:09', ...o });
@@ -224,6 +227,23 @@ test('pairPartners: two raws, a virtual copy, .ORI, other folder and PNG pair no
   assert.deepEqual(ori.get(1).map((x) => x.imgid), [2]);
   assert.equal(L.pairPartners([e(1, '/p/A.ORI')]).size, 0);
 });
+test('Auto Cull stacks numbered denoise DNGs and JPEGs with the original RAW', async () => {
+  const { scopeFor } = await import('../app/src/cullModel.ts');
+  const raw = e(1, '/p/A.CR3'), jpg = e(2, '/p/a.jpg', { rating: 2 });
+  const dn = e(3, '/p/A_raw-denoise.dng'), numbered = e(4, '/p/A_raw-denoise_1.DNG');
+  const again = e(5, '/p/A_raw-denoise_raw-denoise.dng');
+  const other = e(6, '/q/A_raw-denoise.dng', { rating: 1 });
+  const copy = e(7, dn.path, { version: 1, copy: true });
+  const all = [again, raw, jpg, dn, numbered, other, copy];
+  const stacks = L.cullStackPartners(all);
+  assert.deepEqual([...stacks.keys()], [1]);
+  assert.deepEqual(stacks.get(1).map(i => i.imgid).sort(), [2, 3, 4, 5]);
+  const { items, selected } = scopeFor(all, new Set([4, 6]), stacks, undefined, all);
+  assert.equal(selected, true);
+  assert.deepEqual(items[0], { path: raw.path, version: 0, starred: true,
+    backing: stacks.get(1).map(i => ({ path: i.path, version: 0 })) });
+  assert.deepEqual(items[1], { path: other.path, version: 0, starred: true });
+});
 test('byCaptureTime and withKnown ordering', () => {
   const k = (path, datetime, file_datetime) => ({ ...e(0, path), imgid: undefined, exif: exif({ datetime, file_datetime }) });
   const a = k('/a', '2024:01:02 00:00:00'), b = k('/b', '2024:01:01 00:00:00'), c = k('/c', '', '2023:12:31 00:00:00'),
@@ -403,4 +423,46 @@ test('presetLabel shows darktable preset names for the menu', () => {
   assert.equal(PN.presetLabel('_builtin_film|neutral'), 'film › neutral');
   assert.equal(PN.presetLabel('my look | warm'), 'my look › warm');
   assert.equal(PN.presetLabel('plain'), 'plain');
+});
+
+test('autoCrop returns an interior rectangle when shear is non-zero', () => {
+  assert.deepEqual(TR.autoCrop(0, 0, 0, 1800, 1200, 1, 0), { cl: 0, cr: 1, ct: 0, cb: 1 });
+  const crop = TR.autoCrop(0, 0, 0, 1800, 1200, 1, 0.1);
+  assert.ok(crop.cl > 0 && crop.cr < 1 && crop.cl < crop.cr, JSON.stringify(crop));
+  assert.ok(crop.ct > 0 && crop.cb < 1 && crop.ct < crop.cb, JSON.stringify(crop));
+  for (const v of [crop.cl, crop.cr, crop.ct, crop.cb]) {
+    assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, JSON.stringify(crop));
+  }
+});
+
+test('transformMap Constrain crop toggles ashift auto-cropping and keeps ashift off when idle', () => {
+  const map = M.mapsFor('ashift')[0];
+  const ctx = { orientation: 0, camera: 0, sensorWidth: 1800, sensorHeight: 1200 };
+  const base = {
+    tf_vertical: 0, tf_horizontal: 0, tf_rotate: 0, tf_aspect: 0, tf_constrain: 1,
+    tf_upright: 0, tf_base_r: 0, tf_base_v: 0, tf_base_h: 0, tf_base_s: 0, tf_gn: 0,
+  };
+  assert.equal(map.enabled(base), false);
+  assert.equal(map.enabled({ ...base, tf_constrain: 0 }), false, 'turning Constrain crop off alone does not enable ashift');
+  assert.equal(map.enabled({ ...base, tf_rotate: 5, tf_constrain: 0 }), true);
+
+  const constrained = map.write({ ...base, tf_rotate: 5, tf_horizontal: 30, tf_constrain: 1 }, {}, ctx);
+  assert.equal(constrained.cropmode, 2);
+  assert.ok(constrained.cl > 0 || constrained.cr < 1 || constrained.ct > 0 || constrained.cb < 1);
+
+  const full = map.write({ ...base, tf_rotate: 5, tf_horizontal: 30, tf_constrain: 0 }, {}, ctx);
+  assert.equal(full.cropmode, 0);
+  assert.deepEqual({ cl: full.cl, cr: full.cr, ct: full.ct, cb: full.cb }, { cl: 0, cr: 1, ct: 0, cb: 1 });
+
+  assert.equal(map.read(full, {}, ctx).tf_constrain, 0);
+  assert.equal(map.read(constrained, {}, ctx).tf_constrain, 1);
+  assert.equal(map.read({ ...constrained, cropmode: 1 }, {}, ctx).tf_constrain, 1);
+
+  const adv = AL.layoutFor('ashift', 'transform');
+  assert.deepEqual(
+    adv.derive({ rotation: 5, lensshift_v: 0, lensshift_h: 0.3, aspect: 1, shear: 0, cropmode: 0 }, { width: 1800, height: 1200 }),
+    { cl: 0, cr: 1, ct: 0, cb: 1 },
+  );
+  const advCropped = adv.derive({ rotation: 5, lensshift_v: 0, lensshift_h: 0.3, aspect: 1, shear: 0, cropmode: 2 }, { width: 1800, height: 1200 });
+  assert.ok(advCropped.cl > 0 || advCropped.cr < 1 || advCropped.ct > 0 || advCropped.cb < 1);
 });

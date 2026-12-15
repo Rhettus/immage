@@ -1460,7 +1460,7 @@ static const eng_cmd_t _commands[] =
   { "watermarks", _cmd_watermarks, 0 },
   { "lenses", _cmd_lenses, _CMD_NEEDS_OPEN },
   { "module_state", _cmd_module_state, _CMD_NEEDS_OPEN },
-  { "presets", _cmd_presets, _CMD_NEEDS_OPEN },
+  { "presets", _cmd_presets, 0 },
   { "get", _cmd_get, _CMD_NEEDS_OPEN },
   { "module_schema", _cmd_module_schema, _CMD_NEEDS_OPEN },
   { "instances", _cmd_instances, _CMD_NEEDS_OPEN },
@@ -1750,9 +1750,17 @@ static gpointer _read_requests(gpointer data)
           export_merge_cancel(json_object_get_int_member_with_default(req, "job", 0));
           taken = TRUE;
         }
+        else if(!g_strcmp0(cmd, "subject_mask") && json_object_has_member(req, "tag"))
+        {
+          subject_queue(parser); parser = NULL; taken = TRUE;
+        }
         else if(!g_strcmp0(cmd, "clip_embed") && json_object_has_member(req, "tag"))
         {
           clip_queue(parser); parser = NULL; taken = TRUE;
+        }
+        else if(!g_strcmp0(cmd, "faces_infer") && json_object_has_member(req, "tag"))
+        {
+          faces_queue(parser); parser = NULL; taken = TRUE;
         }
         else if((!g_strcmp0(cmd, "thumb") || !g_strcmp0(cmd, "analysis_preview")
                  || !g_strcmp0(cmd, "meta")) && json_object_has_member(req, "tag"))
@@ -1889,6 +1897,8 @@ int main(int argc, char **argv)
   dt_conf_set_bool("cache_color_managed", FALSE);
   // Lightroom imports unrated; darktable's default gives every image a star
   dt_conf_set_int("ui_last/import_initial_rating", 0);
+  metadata_register_immage_namespace();
+  library_register_lens_override();
   // imports run with sidecar writing muted, and darktable then imports a
   // sidecar's text metadata only for fields flagged to be imported
   // (metadata.c, dt_metadata_set_import()), so flag the ones edited here
@@ -1911,6 +1921,8 @@ int main(int argc, char **argv)
   g_thread_unref(g_thread_new("ai idle", ai_idle_watch, NULL));
 #endif
   clip_start(out);
+  faces_start(out);
+  subject_start(out);
   GAsyncQueue *requests = g_async_queue_new();
   _requests = requests;
   _reply_out = out;
@@ -1978,6 +1990,8 @@ int main(int argc, char **argv)
   if(!quit) session_save_pending();
 
   clip_wait();
+  faces_wait();
+  subject_wait();
   library_thumb_wait();
   library_import_wait();
   export_wait();

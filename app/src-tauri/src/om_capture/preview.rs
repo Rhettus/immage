@@ -18,8 +18,9 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tauri::Manager;
 use tokio::sync::oneshot;
+use crate::camera::types::Setting;
 
-mod controls;
+pub(crate) mod controls;
 use controls::{ControlResult, FocusCache, PreviewControl, PreviewFocusFrame};
 
 const JPEG_LIMIT: u64 = 4 * 1024 * 1024;
@@ -40,6 +41,10 @@ enum SessionCommand {
         change: Option<OmExposureChange>,
         reply: oneshot::Sender<Result<OmExposure, &'static str>>,
     },
+    More {
+        change: Option<(u16, u32)>,
+        reply: oneshot::Sender<Result<Vec<Setting>, &'static str>>,
+    },
     Capture {
         staged: File,
         progress: tauri::ipc::Channel<CaptureProgress>,
@@ -54,6 +59,9 @@ impl SessionCommand {
                 let _ = reply.send(Err(code));
             }
             Self::Exposure { reply, .. } => {
+                let _ = reply.send(Err(code));
+            }
+            Self::More { reply, .. } => {
                 let _ = reply.send(Err(code));
             }
             Self::Capture { reply, .. } => {
@@ -74,16 +82,23 @@ struct Preview {
     status: &'static str,
     sequence: u32,
     jpeg: Option<Arc<[u8]>>,
+    // bumped when the camera reports a change to a setting the page shows
+    settings: u32,
     channel: Option<tauri::ipc::Channel<PreviewStatus>>,
     command: Option<SessionCommand>,
     controlling: bool,
 }
 
+// Lock order: the CameraUse claim (an atomic, taken by whoever opens the
+// camera) comes before PREVIEW. PREVIEW guards in-memory state only and is
+// never held across camera, file or network I/O; no other lock is taken
+// while it is held.
 static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
     id: 0,
     status: "ended",
     sequence: 0,
     jpeg: None,
+    settings: 0,
     channel: None,
     command: None,
     controlling: false,
@@ -138,10 +153,24 @@ fn connect(
 ) -> io::Result<(Camera, String)> {
     let mut camera = Camera::connect(target, deadline)?;
     let info = camera.data(0x1001, &[], 64 * 1024)?;
-    if !supported_model(&info)? {
+    let supported = match supported_model(&info) {
+        Ok(supported) => supported,
+        Err(error) => {
+            camera.close_on_drop();
+            return Err(error);
+        }
+    };
+    if !supported {
+        camera.close_on_drop();
         return Err(protocol());
     }
-    let serial = camera_serial(&info)?;
+    let serial = match camera_serial(&info) {
+        Ok(serial) => serial,
+        Err(error) => {
+            camera.close_on_drop();
+            return Err(error);
+        }
+    };
     // A disconnected preview can leave the camera's logical session open.
     // The vendor-compatible probe recovered by joining and closing it.
     camera.open_session(true)?;
@@ -224,8 +253,10 @@ fn jpeg_length(data: &[u8]) -> Option<usize> {
 }
 
 fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
+    let changed;
     let notification = {
         let mut state = PREVIEW.lock().unwrap();
+        changed = state.status != status;
         state.status = status;
         if let Some(jpeg) = jpeg {
             state.sequence = state.sequence.wrapping_add(1);
@@ -240,10 +271,14 @@ fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
                 PreviewStatus {
                     status: state.status,
                     sequence: state.sequence,
+                    settings: state.settings,
                 },
             )
         })
     };
+    if changed {
+        super::trace::note(&format!("[session] live view {status}"));
+    }
     if let Some((channel, payload)) = notification {
         let _ = channel.send(payload);
     }
@@ -251,6 +286,29 @@ fn update(status: &'static str, jpeg: Option<Arc<[u8]>>) {
 
 fn event(camera: &mut Camera) -> io::Result<Option<PtpEvent>> {
     camera.try_event()
+}
+
+/// Tells the page that a setting it shows changed on the camera, set on
+/// the body or changed by the camera after another write (High Res Shot
+/// narrows the drive modes), so it reads the settings again.
+fn settings_changed() {
+    let notification = {
+        let mut state = PREVIEW.lock().unwrap();
+        state.settings = state.settings.wrapping_add(1);
+        state.channel.clone().map(|channel| {
+            (
+                channel,
+                PreviewStatus {
+                    status: state.status,
+                    sequence: state.sequence,
+                    settings: state.settings,
+                },
+            )
+        })
+    };
+    if let Some((channel, payload)) = notification {
+        let _ = channel.send(payload);
+    }
 }
 
 fn run_session_command(
@@ -268,6 +326,14 @@ fn run_session_command(
                 controls::run(camera, control, magnified, focus_cache)
             };
             PREVIEW.lock().unwrap().controlling = false;
+            super::trace::note(&format!(
+                "[session] control: {}",
+                match &result {
+                    Ok(Ok(_)) => "done".to_owned(),
+                    Ok(Err(code)) => (*code).to_owned(),
+                    Err(e) => format!("error {:?}", e.kind()),
+                }
+            ));
             match result {
                 Ok(outcome) => {
                     let _ = reply.send(outcome);
@@ -281,6 +347,7 @@ fn run_session_command(
         }
         SessionCommand::Exposure { change, reply } => {
             let outcome = if STOP.load(Ordering::Acquire) || reply.is_closed() {
+                super::trace::note("[session] exposure: stopped before it ran");
                 Err("stopped")
             } else {
                 camera.set_deadline(Instant::now() + Duration::from_secs(10));
@@ -289,6 +356,18 @@ fn run_session_command(
                     change,
                     Some(exposure_cache),
                 ))
+            };
+            let _ = reply.send(outcome);
+            PREVIEW.lock().unwrap().controlling = false;
+            Ok(())
+        }
+        SessionCommand::More { change, reply } => {
+            let outcome = if STOP.load(Ordering::Acquire) || reply.is_closed() {
+                super::trace::note("[session] more: stopped before it ran");
+                Err("stopped")
+            } else {
+                camera.set_deadline(Instant::now() + Duration::from_secs(10));
+                Ok(super::more::run_more(camera, change))
             };
             let _ = reply.send(outcome);
             PREVIEW.lock().unwrap().controlling = false;
@@ -320,6 +399,7 @@ fn run_session_command(
                 outcome,
                 Err("uncertain" | "releaseUnconfirmed" | "noRaw")
             );
+            super::trace::note(&format!("[session] capture: {:?}", outcome));
             let _ = reply.send(outcome);
             PREVIEW.lock().unwrap().controlling = false;
             if fatal {
@@ -334,6 +414,9 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
     let mut last_frame = Instant::now();
     let mut focus_cache = FocusCache::default();
     let mut exposure_cache = ExposureCache::default();
+    // the camera stops live view while its menu is open, and settings
+    // changed there cannot be read until frames come back
+    let mut stalled = false;
     while !STOP.load(Ordering::Acquire) {
         let pending = PREVIEW.lock().unwrap().command.take();
         if let Some(command) = pending {
@@ -360,16 +443,24 @@ fn preview_frames(camera: &mut Camera, magnified: &mut bool) -> io::Result<()> {
             data.truncate(length);
             update("live", Some(data.into()));
             last_frame = Instant::now();
+            if std::mem::take(&mut stalled) {
+                settings_changed();
+            }
             true
         } else if !data.is_empty() {
             return Err(protocol());
         } else {
             if last_frame.elapsed() >= FRAME_TIMEOUT {
                 update("stalled", None);
+                stalled = true;
             }
             false
         };
-        event(camera)?;
+        if let Some(PtpEvent { code: 0xc108, param1 }) = event(camera)? {
+            if u16::try_from(param1).is_ok_and(super::exposure::shown) {
+                settings_changed();
+            }
+        }
         let target = if got_frame {
             FRAME_INTERVAL
         } else {
@@ -393,9 +484,13 @@ fn restore(
 ) -> io::Result<()> {
     let deadline = Instant::now() + CLEANUP_TIMEOUT;
     let mut camera = match camera {
-        Some(camera) => camera,
+        Some(mut camera) => {
+            camera.close_on_drop();
+            camera
+        }
         None => {
-            let (camera, serial) = connect(target, deadline)?;
+            let (mut camera, serial) = connect(target, deadline)?;
+            camera.close_on_drop();
             if serial != record.serial {
                 return Err(protocol());
             }
@@ -433,6 +528,7 @@ fn restore(
             if restored {
                 return std::fs::remove_file(path);
             }
+            verifier.close_on_drop();
         }
     }
     Err(protocol())
@@ -478,6 +574,7 @@ pub(super) fn with_direct_capture<T>(
         let restored = if result.is_ok() {
             restore(Some(camera), target, &record, path)
         } else {
+            camera.close_on_drop();
             drop(camera);
             restore(None, target, &record, path)
         };
@@ -561,12 +658,15 @@ fn run(
         }
         Ok(())
     });
+    if result.is_err() {
+        camera.session_open = false;
+        camera.close_on_drop();
+    }
     if record.attempted == 0 {
         std::fs::remove_file(path)?;
         return result;
     }
     if result.is_err() {
-        camera.session_open = false;
         drop(camera);
         restore(None, target, &record, path)?;
     } else {
@@ -575,8 +675,6 @@ fn run(
     result
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn om_preview_recovery_pending(app: tauri::AppHandle) -> Result<bool, String> {
     let path = recovery_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -586,8 +684,6 @@ pub(crate) async fn om_preview_recovery_pending(app: tauri::AppHandle) -> Result
     .map_err(|_| "recovery".to_owned())?
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn discard_om_preview_recovery(
     app: tauri::AppHandle,
     connection: OmConnection,
@@ -604,10 +700,12 @@ pub(crate) async fn discard_om_preview_recovery(
         // Verify the same camera is in its ordinary card-capture state before
         // removing the shutter interlock. Discard never changes its settings.
         if serial != record.serial {
+            camera.close_on_drop();
             return Err("recovery");
         }
         for (prop, expected) in PROPERTIES.into_iter().zip([2, 2, 0]) {
             if current(&mut camera, prop).ok() != Some(expected) {
+                camera.close_on_drop();
                 return Err("recovery");
             }
         }
@@ -618,8 +716,6 @@ pub(crate) async fn discard_om_preview_recovery(
     .map_err(String::from)
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn start_om_preview(
     app: tauri::AppHandle,
     connection: OmConnection,
@@ -645,12 +741,14 @@ pub(crate) async fn start_om_preview(
     tauri::async_runtime::spawn_blocking(move || {
         let result = std::panic::catch_unwind(|| run(&target, &path, recover, id))
             .unwrap_or_else(|_| Err(protocol()));
-        let status = if result.is_ok() {
-            "ended"
-        } else if path.try_exists().unwrap_or(true) {
-            "recovery"
-        } else {
-            "failed"
+        let status = match &result {
+            Ok(_) => "ended",
+            _ if path.try_exists().unwrap_or(true) => "recovery",
+            // a USB cause the page can explain (mode, permission, held)
+            Err(error) => match super::connect_error(error) {
+                "connect" => "failed",
+                code => code,
+            },
         };
         // Publish terminal status under the lock after releasing camera
         // ownership, so exposure can open a session as soon as stop ends.
@@ -667,6 +765,7 @@ pub(crate) async fn start_om_preview(
                     PreviewStatus {
                         status,
                         sequence: state.sequence,
+                        settings: state.settings,
                     },
                 )
             });
@@ -689,14 +788,51 @@ pub(super) async fn try_exposure(
     {
         let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
         match state.status {
-            "live" if !STOP.load(Ordering::Acquire) => {
+            // a read may run while live view is stalled: the camera stops
+            // live view while its menu is open but still answers, so the
+            // settings changed there can follow; a change waits for live view
+            status @ ("live" | "stalled") if !STOP.load(Ordering::Acquire) && (status == "live" || change.is_none()) => {
                 if state.controlling {
+                    drop(state);
+                    super::trace::note_later(format!("[session] {} refused: busy with another command", "exposure"));
                     return SessionDispatch::Completed(Err("busy"));
                 }
                 state.controlling = true;
                 state.command = Some(SessionCommand::Exposure { change, reply: tx });
             }
-            "starting" | "stalled" | "stopping" => {
+            status @ ("starting" | "stalled" | "stopping") => {
+                drop(state);
+                super::trace::note_later(format!("[session] {} refused: live view {status}", "exposure"));
+                return SessionDispatch::Completed(Err("busy"));
+            }
+            _ => return SessionDispatch::Inactive,
+        }
+    }
+    PREVIEW_WAKE.notify_all();
+    match rx.await {
+        Ok(result) => SessionDispatch::Completed(result),
+        Err(_) => SessionDispatch::Completed(Err("connect")),
+    }
+}
+
+pub(super) async fn try_more(change: Option<(u16, u32)>) -> SessionDispatch<Vec<Setting>> {
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut state = PREVIEW.lock().unwrap_or_else(|error| error.into_inner());
+        match state.status {
+            // reads while stalled, as for exposure
+            status @ ("live" | "stalled") if !STOP.load(Ordering::Acquire) && (status == "live" || change.is_none()) => {
+                if state.controlling {
+                    drop(state);
+                    super::trace::note_later(format!("[session] {} refused: busy with another command", "more"));
+                    return SessionDispatch::Completed(Err("busy"));
+                }
+                state.controlling = true;
+                state.command = Some(SessionCommand::More { change, reply: tx });
+            }
+            status @ ("starting" | "stalled" | "stopping") => {
+                drop(state);
+                super::trace::note_later(format!("[session] {} refused: live view {status}", "more"));
                 return SessionDispatch::Completed(Err("busy"));
             }
             _ => return SessionDispatch::Inactive,
@@ -719,6 +855,8 @@ pub(super) async fn try_capture(
         match state.status {
             "live" if !STOP.load(Ordering::Acquire) => {
                 if state.controlling {
+                    drop(state);
+                    super::trace::note_later(format!("[session] {} refused: busy with another command", "capture"));
                     return SessionDispatch::Completed(Err("busy"));
                 }
                 state.controlling = true;
@@ -728,7 +866,9 @@ pub(super) async fn try_capture(
                     reply: tx,
                 });
             }
-            "starting" | "stalled" | "stopping" => {
+            status @ ("starting" | "stalled" | "stopping") => {
+                drop(state);
+                super::trace::note_later(format!("[session] {} refused: live view {status}", "capture"));
                 return SessionDispatch::Completed(Err("busy"));
             }
             _ => return SessionDispatch::Inactive,
@@ -741,8 +881,6 @@ pub(super) async fn try_capture(
     }
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn control_om_preview(
     id: u32,
     control: PreviewControl,
@@ -757,6 +895,8 @@ pub(crate) async fn control_om_preview(
             return Err("stopped".into());
         }
         if state.controlling {
+            drop(state);
+            super::trace::note_later("[session] control refused: busy with another command".into());
             return Err("busy".into());
         }
         state.controlling = true;
@@ -768,8 +908,6 @@ pub(crate) async fn control_om_preview(
     rx.await.map_err(|_| "stopped")?.map_err(str::to_owned)
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) fn stop_om_preview(id: u32) {
     let state = PREVIEW.lock().unwrap();
     if state.id == id {
@@ -781,26 +919,19 @@ pub(crate) fn stop_om_preview(id: u32) {
 pub(crate) struct PreviewStatus {
     status: &'static str,
     sequence: u32,
+    settings: u32,
 }
 
-#[tauri::command]
-#[specta::specta]
-pub(crate) fn om_preview_status(id: u32) -> PreviewStatus {
-    let state = PREVIEW.lock().unwrap();
-    if state.id != id {
-        return PreviewStatus {
-            status: "ended",
-            sequence: 0,
-        };
-    }
-    PreviewStatus {
-        status: state.status,
-        sequence: state.sequence,
+impl PreviewStatus {
+    pub(crate) fn new(status: &'static str, sequence: u32, settings: u32) -> Self {
+        Self {
+            status,
+            sequence,
+            settings,
+        }
     }
 }
 
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn om_preview_frame(id: u32, sequence: u32) -> crate::bindings::Frame {
     let jpeg = {
         let state = PREVIEW.lock().unwrap();

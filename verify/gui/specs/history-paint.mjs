@@ -69,7 +69,7 @@ function stray(png, g) {
 }
 
 function title(name) {
-  const e = document.querySelector(`.panel.${name} > .panel-title`), r = e?.querySelector('span')?.getBoundingClientRect();
+  const e = document.querySelector(`.panel.${name} > .panel-title`), r = e?.querySelector('.panel-title-label')?.getBoundingClientRect();
   return e && r && { open: e.classList.contains('open'), x: r.left + 10, y: r.top + r.height / 2 };
 }
 
@@ -183,7 +183,7 @@ export async function historyPaint(t) {
   if (row) { await t.driver.point(row.x, row.y); await check('row-picked'); }
 
   // compress: the list shrinks to a few rows while scrolled
-  const compress = '.panel.history > .panel-title > button.compress[title^="compress history"]';
+  const compress = '.panel.history > .panel-title > button.panel-action[title^="compress history"]';
   if (await t.driver.observe(s => !!document.querySelector(`${s}:enabled`), compress)) {
     const before = (await t.driver.observe(geometry)).rows;
     await click(t, compress);

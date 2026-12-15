@@ -60,7 +60,7 @@ fn known_with(page: &PageValues) -> Known {
 
 /// Scrubs the log, the system block and the preferences with one scrubber.
 /// Separate from the commands so tests can run it without Tauri.
-pub fn collect(known: Known, page_prefs: &Value, engine_log: &str, system: &Value) -> Bundle {
+pub fn collect(known: Known, page_prefs: &Value, engine_log: &str, tethering_log: &str, system: &Value) -> Bundle {
     let mut scrubber = Scrubber::new(known);
     let mut files = Vec::new();
     let mut add = |name: &str, text: String| {
@@ -69,6 +69,7 @@ pub fn collect(known: Known, page_prefs: &Value, engine_log: &str, system: &Valu
     add("system.json", serde_json::to_string_pretty(system).unwrap_or_default());
     add("preferences.json", serde_json::to_string_pretty(page_prefs).unwrap_or_default());
     add("engine.log", engine_log.to_string());
+    add(crate::om_capture::trace::FILE, tethering_log.to_string());
     Bundle { scrubber, files }
 }
 
@@ -165,7 +166,7 @@ pub async fn support_bundle_preview(
             o.insert("build".into(), json!(crate::app_cmds::build_label()));
             o.insert("darktable".into(), darktable);
         }
-        collect(known_with(&page), &page.prefs, &read_log(&runtime), &machine)
+        collect(known_with(&page), &page.prefs, &read_log(&runtime), &crate::om_capture::trace::read(&runtime), &machine)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -260,19 +261,19 @@ mod tests {
         let (known, log) = planted();
         let prefs = json!({ "immage.recent": "[\"/home/rhett/Pictures/Iceland 2026\"]" });
         let system = json!({ "os": "Linux", "note": "/home/rhett/.config" });
-        let b = collect(known, &prefs, &log, &system);
+        let b = collect(known, &prefs, &log, "", &system);
         let all = serde_json::to_string(&b.view()).unwrap().to_lowercase();
         for planted in ["rhett", "iceland", "dsc01234", "rhetts-box"] {
             assert!(!all.contains(planted), "{planted} survived: {all}");
         }
         assert!(all.contains("2026-11-11t10:00:02z darktable 5.5.0 ready"));
-        assert_eq!(b.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["system.json", "preferences.json", "engine.log"]);
+        assert_eq!(b.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["system.json", "preferences.json", "engine.log", "tethering.log"]);
     }
 
     #[test]
     fn removed_lines_are_dropped() {
         let (known, log) = planted();
-        let b = collect(known, &json!({}), &log, &json!({}));
+        let b = collect(known, &json!({}), &log, "", &json!({}));
         let mut removed = HashMap::new();
         removed.insert("engine.log".to_string(), vec![0, 1]);
         let kept = b.kept(&removed);
@@ -286,7 +287,7 @@ mod tests {
     #[test]
     fn benchmark_is_added_and_replaced_with_the_same_numbering() {
         let (known, log) = planted();
-        let mut b = collect(known, &json!({}), &log, &json!({}));
+        let mut b = collect(known, &json!({}), &log, "", &json!({}));
         b.set_file("benchmark.json", "{\"photo\": \"DSC01234.ARW\", \"user\": \"rhett\"}");
         b.set_file("benchmark.json", "{\"photo\": \"DSC01234.ARW\"}");
         assert_eq!(b.files.iter().filter(|f| f.name == "benchmark.json").count(), 1);

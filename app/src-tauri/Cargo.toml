@@ -1,6 +1,6 @@
 [package]
 name = "immage"
-version = "0.50.1"
+version = "0.51.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
@@ -47,7 +47,7 @@ sysinfo = "0.39.6"
 regex = "1"
 # Tauri's async runtime, built with more workers than cores (async_workers
 # in main.rs); the version Tauri itself uses (already in the tree)
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 serde = { version = "1", features = ["derive"] }
 # typed commands: tauri-specta generates src/bindings.ts from the Rust
 # signatures (bindings.rs). release candidates, so pinned exactly
@@ -88,6 +88,13 @@ wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 # the webview's GTK events, for the touchpad pinch (pinch.rs); the version
 # tauri uses (already in the tree)
 gtk = "0.19"
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+# OM PTP over USB; Windows requires WinUSB, macOS uses ImageCaptureCore.
+nusb = "0.2"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libloading = "0.9"
 
 # WebView2's shared buffers, for frames (main.rs, shared_frame); the versions
 # wry uses (already in the tree, via tauri)

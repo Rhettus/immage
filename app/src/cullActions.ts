@@ -11,7 +11,7 @@ import {
   setReviewed, splitAt, targetDecisions, undoEdit,
 } from "./cullEdits";
 import { canRedoEdit, canUndoEdit } from "./cullModel";
-import { cullState, openCheat, openCompare, openDialog, openMenu } from "./cullStore";
+import { cullState, openCheat, openDialog, openMenu } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
 export type Action = {
@@ -56,7 +56,10 @@ export function actions(cursor: CullDecision | undefined, anchor?: { x: number; 
     a("bestOnly", t("cull.menu.bestOnly"), "only one single", () => sets && void bestOnly(set!), { off: !sets || !bestOf(set!) }),
     a("limits", t("cull.menu.limits"), "rules at most at least how many", () => sets && openDialog({ kind: "limits", set: set! }), { off: !sets }),
     a("rules", t("cull.menu.rulesAll"), "limits at most at least every set all", () => openDialog({ kind: "limits", set: null }), { off: false }),
-    a("compare", t("cull.group.compare"), "side by side", () => sets && openCompare(set!), { key: "C", off: !sets }),
+    a("compare", t("cull.group.compare"), "side by side", () => {
+      const id = d && cullBridgeId(d);
+      if (sets && id !== undefined && id >= 0) window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid: id, compare: true } }));
+    }, { key: "C", off: !sets }),
     a("revert", t("cull.menu.undoMine"), "original proposal reset", () => void revert(ids.filter((_, k) => ds[k].edited)), { off: !ds.some((x) => x.edited) }),
     a("pickUp", t("cull.menu.pickUp"), "cut carry", () => pickUpTargets(), { key: "⌘X", off: none }),
     a("confirm", t("cull.review.confirmNext"), "reviewed done next", () => void confirmNext(), { key: "⌘↩", off: !sets }),

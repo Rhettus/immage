@@ -78,6 +78,24 @@ test('loading keeps a valid active session and discards a bad calibration', asyn
   assert.equal(api.filmScanning, false);
 });
 
+test('loading keeps reference boxes and crop, and drops only bad boxes', async () => {
+  const border = [0.02, 0.02, 0.12, 0.08];
+  const area = [0.15, 0.1, 0.85, 0.9];
+  const crop = { l: 0.1, t: 0.08, r: 0.9, b: 0.92 };
+  const saved = [
+    session({ calibration: { ...calibration(), border, area, crop } }),
+    session({ id: 'b', calibration: { ...calibration(), border: [0.9, 0.1, 0.2, 0.8], area, crop: { l: -1, t: 0, r: 1, b: 1 } } }),
+  ];
+  const { api } = await mount({ [KEY]: JSON.stringify({ active: 'a', saved }) });
+  assert.deepEqual(api.saved[0].calibration.border, border);
+  assert.deepEqual(api.saved[0].calibration.area, area);
+  assert.deepEqual(api.saved[0].calibration.crop, crop);
+  assert.equal(api.saved[1].calibration.reference, 'x.orf');
+  assert.equal(api.saved[1].calibration.border, undefined);
+  assert.deepEqual(api.saved[1].calibration.area, area);
+  assert.equal(api.saved[1].calibration.crop, undefined);
+});
+
 test('unreadable settings give an empty list', async () => {
   for (const bad of ['{not json', 'null', '{"saved":3}']) {
     const { api } = await mount({ [KEY]: bad });
@@ -125,6 +143,21 @@ test('calibration and crop attach only to the active session, and only when vali
   assert.equal(JSON.parse(writes[KEY]).saved[0].crop, undefined);
   api.setCrop(session({ id: 'b' }), crop);
   assert.deepEqual(JSON.parse(writes[KEY]).saved[1].crop, crop);
+});
+
+test('clearCalibration only clears the active session', async () => {
+  const saved = [
+    session({ id: 'a', calibration: { ...calibration(), reference: 'a.orf' } }),
+    session({ id: 'b', calibration: { ...calibration(), reference: 'b.orf' } }),
+  ];
+  const { api, writes } = await mount({ [KEY]: JSON.stringify({ active: 'b', saved }) });
+  api.clearCalibration('a');
+  assert.equal(JSON.parse(writes[KEY] ?? JSON.stringify({ saved })).saved[0].calibration.reference, 'a.orf');
+  assert.equal(JSON.parse(writes[KEY] ?? JSON.stringify({ saved })).saved[1].calibration.reference, 'b.orf');
+  api.clearCalibration('b');
+  const stored = JSON.parse(writes[KEY]);
+  assert.equal(stored.saved[0].calibration.reference, 'a.orf');
+  assert.equal(stored.saved[1].calibration, undefined);
 });
 
 test('film scanning is per session when one is active, a default otherwise', async () => {

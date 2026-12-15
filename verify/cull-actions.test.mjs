@@ -142,7 +142,7 @@ test('running an action sends the same edit as its key', async () => {
   const w = world();
   w.at(2).find((a) => a.id === 'keep').run();
   await turn();
-  assert.deepEqual(w.calls.at(-1), ['cull_edit', { sessionId: 1, edit: { type: 'setStatus', decisionIds: [2], status: 'keep' } }]);
+  assert.deepEqual(w.calls.at(-1), ['cull_edit', { sessionId: 1, learnFromReviews: false, edit: { type: 'setStatus', decisionIds: [2], status: 'keep' } }]);
   w.at(2).find((a) => a.id === 'flip').run();
   await turn();
   assert.deepEqual(w.calls.at(-1)[1].edit, { type: 'flip', decisionIds: [2] });

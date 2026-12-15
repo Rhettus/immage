@@ -1,0 +1,53 @@
+# Faces and the models Auto Cull needs (backend)
+
+Auto Cull's **Subject focus** and **Closed eyes** checks run on a face detector, an eye model and a subject
+mask model. All run on this computer; nothing downloads on its own. The Faces and eye models are installed in
+Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject model is the editor's own
+(`ai_model_ensure`) and is also offered there.
+
+## Pieces
+- `engine/faces.c`: command `faces_infer`, one float tensor file in, all outputs in a file out, on its own serial
+  CPU worker through darktable's AI layer (a model folder needs `config.json` with an `id`). Knows nothing of faces.
+- `engine/subject.c`: command `subject_mask`, the BiRefNet mask of a decoded preview, on its own serial worker.
+- `packs.rs`: the generic model pack pipeline (pinned files with a size and SHA-256, download with Range resume,
+  verify, repair, remove, cancel, `pack-state` / `pack-progress` events); `pack_cmds.rs` its commands and the
+  eye model's. Downloads start only from `pack_download` (consent) or Resume / Repair after consent.
+- `analysis_settings.rs`: the `ai.faces.*` settings (the Faces analysis switch and the consents).
+- `faces_models.rs`: the Faces pack (YuNet 2023mar + SFace 2021dec) and `run`, the call into the engine. The OCEC
+  eye model is not in a pack: its repository is MIT licensed (copyright Katsuya Hyodo), but its weights file carries no
+  separate licence statement, so Immage neither bundles nor redistributes it. It is used only if `ocec_s.onnx` (SHA-256
+  pinned) is in `<data>/faces-eyes/models/`, put there by the user or fetched by the eye model card
+  (`eyes_model_download`, hash checked, discarded on a mismatch).
+- `faces_detect.rs`: pure maths: 640 letterbox, YuNet decode, NMS, validity filters, pose, template alignment,
+  SFace and OCEC inputs.
+- `faces_service.rs`, `faces_store.rs`, `faces_cluster.rs`, `faces_cmds.rs`, `faces_eyes.rs`, `faces_culling.rs`:
+  the face scan, the store (`faces.sqlite`, biometric, kept only in the app's data folder), grouping, the
+  `faces_*` commands and the stored eye verdicts. Auto Cull uses `faces_service::detect_faces`, `faces_eyes`'s
+  eye crops and verdict rule and `faces_cmds::load_picture`. Nothing here runs at start-up: `faces.sqlite` and
+  the scan service open on first use (`people.rs`), the `faces_*` commands are not registered, and this build has no
+  control for the Faces analysis switch (the People view is not part of it), so nothing is scanned or stored.
+- `analysis_image.rs`: a small decoded picture of a photo without the pixel pipeline (the JPEG, or a RAW's
+  embedded preview turned to the displayed orientation). It reads RAW headers with `catalog_meta*.rs`, the
+  bounded, read-only EXIF/TIFF/ISO-BMFF extractor, which has no other user here.
+- `tags_health.rs`: the failure ledger and back-off the face service uses (systemic failures wait and then block,
+  one photo's failure skips that photo).
+
+## Auto Cull
+- `cull_subject.rs` (pure): measures a photo's subject from a mask, `apply` puts the reading in the frame's
+  `FrameReading` (`subject_crispness`, `subject_share`, `subject_box`).
+- `cull_faces.rs`: YuNet through the engine, and the face mask used for a face's crispness. A photo's faces are
+  asked first; one without usable faces goes on to the subject mask (`mask_from_engine` in `cull_cmds.rs`).
+- `cull_eyes.rs`: the closed-eyes verdict of a photo's main face (`main_face_outcome`): the main face is the most
+  frontal and largest, at least 150 px wide; the eye crops and the verdict rule are `faces_eyes`' (closed when
+  the worse eye is under 0.15, `Sensitivity::LookingDown` also takes one crop reading shut).
+- `cull_plan.rs`: `Planned`, `EyeFinding`, `plan_with_eyes`: the eye check applies only to photos the plan keeps; a
+  set whose every keeper is closed gives its place to its best open-eyed duplicate. `cull_cmds.rs` `closed_eyes`
+  asks, one photo at a time, with the `eyes` progress phase.
+- Without the Faces or eye model the kept photos carry `Unchecked` and the run goes on; the page (`background.ts`)
+  also turns the check off for the run and says so.
+
+## Checks
+`cargo test faces_`, `cargo test cull_`, `cargo test packs`. `python3 verify/faces-engine.py` (engine outputs against
+onnxruntime, with `IMMAGE_FACES_ROOT` and `IMMAGE_TEST_PHOTOS`). The engine-backed cull tests
+(`real_engine_subject_mask_matches_the_photo_and_is_measured`, `real_engine_faces_are_found_and_measured`) are
+`#[ignore]`d and need the engine, the models and a photo folder (see their doc comments).
