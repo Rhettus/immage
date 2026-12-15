@@ -6673,6 +6673,7 @@
   "cull.factor.crispness.detail": "Schärfe {numCrisp}; Bilder unter {numLimit} werden bei dieser Einstellung aussortiert",
   "cull.factor.merit.label": "Technische Qualität",
   "cull.factor.merit.detail": "Wert {numMerit} aus Schärfe {numCrisp}, Schärfe in der Bildmitte {numCenter} und Tonwert {numTone} (1 bedeutet keine abgeschnittenen Tiefen oder Lichter)",
+  "cull.factor.merit.detail.subject": "Wert {numMerit} aus Schärfe {numCrisp}, Schärfe des Motivs {numCenter} und Tonwert {numTone} (1 bedeutet keine abgeschnittenen Tiefen oder Lichter)",
   "cull.factor.eyes.label": "Geschlossene Augen",
   "cull.factor.eyes.detail": "Die Augen des Hauptgesichts sind geschlossen (Öffnungswert {numScore}); Fotos mit geschlossenen Augen werden bei dieser Einstellung aussortiert",
   "cull.factor.eyesOpen.label": "Augen offen",

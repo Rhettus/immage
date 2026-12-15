@@ -6400,6 +6400,7 @@
   "cull.factor.crispness.detail": "Nitidezza {numCrisp}; con questa impostazione vengono scartati i fotogrammi sotto {numLimit}",
   "cull.factor.merit.label": "Qualità tecnica",
   "cull.factor.merit.detail": "Punteggio {numMerit} da nitidezza {numCrisp}, nitidezza al centro del fotogramma {numCenter} e tonalità {numTone} (1 significa nessuna ombra o luce alta bruciata)",
+  "cull.factor.merit.detail.subject": "Punteggio {numMerit} da nitidezza {numCrisp}, nitidezza del soggetto {numCenter} e tonalità {numTone} (1 significa nessuna ombra o luce alta bruciata)",
   "cull.factor.eyes.label": "Occhi chiusi",
   "cull.factor.eyes.detail": "Gli occhi del volto principale sono chiusi (punteggio di apertura {numScore}); con questa impostazione i fotogrammi con occhi chiusi vengono scartati",
   "cull.factor.eyesOpen.label": "Occhi aperti",

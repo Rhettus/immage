@@ -611,19 +611,28 @@ pub fn plan_ranked(inputs: &[Input], settings: &CullSettings, eyes: &[Option<Eye
                 None => (CullStatus::Keep, CullReason::Unique, None, None),
             };
             let keep = proposed == CullStatus::Keep;
+            // the score names what it was made from: a run that looked at every photo ranks by the subject (`ranked`)
+            let subject = match (settings.focus(), a.subject_merit, a.subject_crispness) {
+                (SubjectFocus::All, Some(_), Some(c)) => Some(c),
+                _ => None,
+            };
+            let (named, centre) = match subject {
+                Some(c) => ("crispness of the subject", c),
+                None => ("crispness in the middle of the frame", a.crispness_centre),
+            };
             factors.push(CullFactor {
                 id: "merit".into(),
                 label: "Technical merit".into(),
                 detail: format!(
-                    "Score {:.2} from crispness {:.0}, crispness in the middle of the frame {:.0} and tone {:.2} (1 means no clipped shadows or highlights)",
-                    merit[index], a.crispness, a.crispness_centre, a.tone
+                    "Score {:.2} from crispness {:.0}, {} {:.0} and tone {:.2} (1 means no clipped shadows or highlights)",
+                    merit[index], a.crispness, named, centre, a.tone
                 ),
                 impact: if keep { "context" } else { "supporting" }.into(),
-                variant: String::new(),
+                variant: if subject.is_some() { "subject" } else { "" }.into(),
                 args: args(&[
                     ("numMerit", format!("{:.2}", merit[index])),
                     ("numCrisp", format!("{:.0}", a.crispness)),
-                    ("numCenter", format!("{:.0}", a.crispness_centre)),
+                    ("numCenter", format!("{:.0}", centre)),
                     ("numTone", format!("{:.2}", a.tone)),
                 ]),
             });
@@ -1222,6 +1231,25 @@ mod tests {
         r.reading = reading(limit * 0.3, limit * 0.3, Some(limit * 4.0));
         let planned = plan(&[r], &CullSettings { group_look_alikes: false, ..Default::default() });
         assert_eq!((planned[0].proposed, planned[0].reason), (CullStatus::Keep, CullReason::Unique));
+    }
+
+    #[test]
+    fn the_merit_names_the_subject_only_when_the_subject_ranked_the_frame() {
+        let limit = CullSettings::default().blur_limit();
+        let merit = |focus| {
+            let mut r = synthetic("/s/a.jpg", 0.5, 100, None);
+            r.reading = reading(limit * 4.0, limit * 4.0, Some(limit * 3.0));
+            r.reading.crispness_centre = limit * 5.0;
+            r.reading.subject_merit = Some(0.8);
+            let planned = plan(&[r], &CullSettings { group_look_alikes: false, subject_focus: focus, ..Default::default() });
+            planned[0].factors.iter().find(|f| f.id == "merit").unwrap().clone()
+        };
+        let all = merit(SubjectFocus::All);
+        assert_eq!((all.variant.as_str(), all.args["numMerit"].as_str()), ("subject", "0.80"));
+        assert_eq!(all.args["numCenter"], format!("{:.0}", limit * 3.0));
+        let rescue = merit(SubjectFocus::Rescue);
+        assert_eq!(rescue.variant, "");
+        assert_eq!(rescue.args["numCenter"], format!("{:.0}", limit * 5.0));
     }
 
     #[test]
