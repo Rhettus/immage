@@ -11,8 +11,9 @@ continuous slider drag counts as one step.
 
 ## The History card
 
-The **History** card in the Library panel shows this session's edits above
-the history the photo opened with. Click a session step to return to it.
+The **History** card in the left panel shows this session's edits above
+the history the photo opened with. The card appears while you edit a photo,
+not in the Library grid. Click a session step to return to it.
 Later steps turn gray; use redo to restore them. The eye button hides modules
 that are switched off.
 

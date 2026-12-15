@@ -10202,7 +10202,8 @@ export default function App() {
                              setGrid(true);
                              changeFind(immichAlbumFind(id), true);
                            }} />
-        <HistoryPanel base={historyBase.filter((h) => !session.current?.deleted.has(instanceKey(h)))
+        {/* History is the open photo's edits: the Library grid has none to show */}
+        {!grid && <HistoryPanel base={historyBase.filter((h) => !session.current?.deleted.has(instanceKey(h)))
                              .map((h) => {
                                const st = session.current?.moduleStates.get(instanceKey(h));
                                return st ? { ...h, enabled: st.enabled } : h;
@@ -10216,7 +10217,7 @@ export default function App() {
                         if (d) stepHistory(d < 0, Math.abs(d));
                       }}
                       onCompress={() => void compressHistory()} onTruncate={truncateHistory}
-                      onStartOver={() => void startOver()} />
+                      onStartOver={() => void startOver()} />}
         </div>
       </aside>
       </div>

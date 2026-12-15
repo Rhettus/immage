@@ -49,7 +49,8 @@ Improvements
 - **Panels:** Cards share one title row that folds with a click. The
   Navigator's zoom buttons run Fit, Fill, 1:2, 1:1, with a **%** menu from 50%
   to 400%. Right-click a saved filter in Collections to rename, update, move
-  or delete it. Thanks to @cjoliprsf (#127) and @J-GMann (#136).
+  or delete it. The History card shows only while editing, not in the
+  Library grid. Thanks to @cjoliprsf (#127) and @J-GMann (#136).
 - **Grid:** Right-click to rotate or flip selected photos, and group or
   separate RAW+JPEG pairs with the new stacked-cards button.
 - **Simple adjustments:** Cmd+click (Ctrl+click) a Simple slider to jump to its
