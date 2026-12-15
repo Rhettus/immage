@@ -10096,14 +10096,21 @@ export default function App() {
       <div className={`slot left-slot${layout.left ? "" : " closed"}${floating.left ? " floating" : ""}`
                       + `${floating.left && revealed.left ? " revealed" : ""}`}>
       <aside className="left" ref={leftAside} style={{ width: layout.leftWidth }}>
-        <Navigator thumb={navThumb} zoom={zoom} placement={placement} disabled={!current} pin={pinButton("left")}
+        {/* the grid has no photo to zoom: the Navigator gives its room to the
+            cards, and the pin moves to a row of its own. The Navigator stays
+            mounted, hidden, since its canvas is the photo's small copy that
+            renders and the Denoise dialog draw into */}
+        {grid && autoHide && <div className="panel-head left-head"><div className="head-tools">{pinButton("left")}</div></div>}
+        <div style={{ display: grid ? "none" : "contents" }}>
+        <Navigator thumb={navThumb} zoom={zoom} placement={placement} disabled={!current} pin={!grid && pinButton("left")}
                    onZoom={(z) => { if (z !== "fit" && z !== "half") navZoom.current = z; setZoom(z); }}
                    onPan={(x, y, done) => {
                      center.current = { x: clamp01(x), y: clamp01(y) };
                      placeLayers();
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />
-        {/* the Navigator holds the pin, so only the cards below it scroll */}
+        </div>
+        {/* the Navigator, or the grid's pin row, holds the pin, so only the cards below it scroll */}
         <div className="left-scroll" ref={leftScroll}>
         <EditingPresets entries={editingEntries} presetPick={editingPresetPick} targetCount={editingPresetTargets.length}
                         targetLabel={!grid && editingPresetTargets.length ? t("editingPresets.openPhoto") : undefined}

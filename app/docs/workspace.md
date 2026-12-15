@@ -60,7 +60,8 @@ filters. See [Library](library.md).
 - Scroll or pinch over the photo to zoom around that point. The zoom runs
   from half of fit to 400%. It pauses at fit, 50%, and 100%. The toolbar
   slider controls zoom in the editor and thumbnail size in the grid.
-- Use the **Navigator** buttons to change zoom: **Fit**, **Fill**, **1:2**
+- Use the **Navigator** buttons to change zoom (the Navigator shows while you
+  edit a photo, not in the Library grid): **Fit**, **Fill**, **1:2**
   (50%) and **1:1** (100%). The **%** menu next to them picks 50%, 75%, 100%,
   150%, 200%, 300% or 400%. It shows the current zoom when the photo is at a
   level that no button names.

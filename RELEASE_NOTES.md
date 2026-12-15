@@ -49,8 +49,9 @@ Improvements
 - **Panels:** Cards share one title row that folds with a click. The
   Navigator's zoom buttons run Fit, Fill, 1:2, 1:1, with a **%** menu from 50%
   to 400%. Right-click a saved filter in Collections to rename, update, move
-  or delete it. The History card shows only while editing, not in the
-  Library grid. Thanks to @cjoliprsf (#127) and @J-GMann (#136).
+  or delete it. The Library grid gives the left panel's space to its cards:
+  the Navigator and History cards show only while editing. Thanks to
+  @cjoliprsf (#127) and @J-GMann (#136).
 - **Grid:** Right-click to rotate or flip selected photos, and group or
   separate RAW+JPEG pairs with the new stacked-cards button.
 - **Simple adjustments:** Cmd+click (Ctrl+click) a Simple slider to jump to its
@@ -85,8 +86,8 @@ Bug fixes
   speed and ISO apply on an OM-1 Mark II over USB.
 - Panel focus keeps one card open per side in Library and Tethering, and Roll
   calibration keeps the Negative panel open.
-- The Navigator stays at the top of the left panel, so its pin stays in reach
-  when panels auto-hide. Thanks to @cjoliprsf (#127).
+- The left panel's pin stays at the top while its cards scroll, so it stays in
+  reach when panels auto-hide. Thanks to @cjoliprsf (#127).
 - Preset menus near the panel edge are no longer cut off. Thanks to
   @cjoliprsf (#132).
 - Export and Preferences › Modules show translated labels, and Export's
