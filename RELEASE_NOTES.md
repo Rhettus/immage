@@ -38,6 +38,9 @@ Improvements
 
 Bug fixes
 
+- The Navigator now stays at the top of the left panel while the cards below
+  it scroll, so the panel's pin is always in reach when panels auto-hide.
+  Thanks to @cjoliprsf (#127).
 - The **⋯** menu of a preset or look near the edge of the Presets panel now
   opens toward the panel instead of being cut off. Thanks to @cjoliprsf
   (#132).

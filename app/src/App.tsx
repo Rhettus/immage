@@ -706,6 +706,7 @@ export default function App() {
     setRevealed(revealedRef.current);
   };
   const leftAside = useRef<HTMLElement>(null);
+  const leftScroll = useRef<HTMLDivElement>(null);
   const rightAside = useRef<HTMLElement>(null);
   const rail = useRef<HTMLElement>(null);
   const stripSlot = useRef<HTMLDivElement>(null);
@@ -2240,7 +2241,7 @@ export default function App() {
   // panel changes size. The left column has the same flaw (History folded or
   // started over left it blank below its cards, #41)
   useEffect(() => {
-    const stops = [panelsRef.current, leftAside.current].map((el) => {
+    const stops = [panelsRef.current, leftScroll.current].map((el) => {
       if (!el) return () => {};
       const clamp = () => {
         const max = Math.max(0, el.scrollHeight - el.clientHeight);
@@ -10054,6 +10055,8 @@ export default function App() {
                      placeLayers();
                      if (done) { updatePlacement(); session.current?.requestRender(); }
                    }} />
+        {/* the Navigator holds the pin, so only the cards below it scroll */}
+        <div className="left-scroll" ref={leftScroll}>
         <EditingPresets entries={editingEntries} presetPick={editingPresetPick} targetCount={editingPresetTargets.length}
                         targetLabel={!grid && editingPresetTargets.length ? t("editingPresets.openPhoto") : undefined}
                         canCreate={!grid && !!session.current && !cropping}
@@ -10166,6 +10169,7 @@ export default function App() {
                       }}
                       onCompress={() => void compressHistory()} onTruncate={truncateHistory}
                       onStartOver={() => void startOver()} />
+        </div>
       </aside>
       </div>
 

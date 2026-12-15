@@ -181,8 +181,9 @@ include `.DS_Store` and `Thumbs.db`; copies and cross-drive moves skip them.
 Click the layout icon in the right-hand Library panel header above Culling
 to switch between **Grid** and **Justified**. The icon shows the current
 layout, and its tooltip describes the layout you can switch to. The left
-panel starts with the Navigator, with its pin at the top right when panel
-auto-hide is enabled.
+panel starts with the Navigator. The Navigator stays at the top while the
+cards below it scroll, so its pin stays in reach when panel auto-hide is
+enabled.
 Grid uses fixed-size tiles. Justified arranges photos in rows that use the
 available width while preserving each photo's displayed proportions. The last
 row can end before the viewport edge. Panoramas can share a row with nearby

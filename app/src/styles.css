@@ -101,7 +101,7 @@ button { font: inherit; color: inherit; }
 
 /* ------------------------------------------------------------ left */
 
-.left { overflow-y: auto; padding-bottom: 12px; }
+.left-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; }
 
 .group-label {
   margin: 14px 16px 6px;
