@@ -1,6 +1,6 @@
 [package]
 name = "immage"
-version = "0.50.1"
+version = "0.51.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 

@@ -83,8 +83,6 @@ Improvements
 Performance
 
 - Auto Cull reuses previews it already made.
-- USB tethering on Linux keeps one connection open for settings, live view and
-  captures.
 - Edit In prepares photos from the same folder together.
 
 Bug fixes
