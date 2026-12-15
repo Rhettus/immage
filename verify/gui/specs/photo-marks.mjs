@@ -125,6 +125,10 @@ export async function photoMarks(t) {
   await click(t, '.save-filter input[type="text"]');
   await t.driver.keys(...'Rated photos', '\uE007');
   const saved = '.saved-filter-name[title="Rated photos"]';
+  // the Collections card starts folded: open it to see its rows
+  const collections = '.saved-filters-panel .panel-title';
+  await until(() => has(t, collections), 'Collections title');
+  if (!await has(t, '.saved-filter-rows')) await click(t, collections);
   await until(() => has(t, saved), 'the saved filter is listed in the sidebar');
   await click(t, '[data-panel-toggle="find"]');
   await until(() => has(t, '.right-slot.closed'), 'Find hidden');

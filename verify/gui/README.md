@@ -1050,6 +1050,13 @@ another case in the same launch is an ordering effect, so rerun it alone:
 - `panel-scroll` needs a launch of its own (it asserts Presets opens at its
   top the first time); `native-reset` must not follow `module-options`, which
   leaves another Contrast backend selected.
+- `large-folder` (30,000 photos) and `grid-return-reading` (10,000, then
+  20,000 more) each need a launch of their own: their folder slows every later
+  case, and `grid-return-reading` looks for its photos at the end of the grid,
+  where other cases' photos sort instead.
+- `metadata-labels`, `italian-screens`, `japanese-screens` and
+  `portuguese-screens` set the interface language for the whole launch, so
+  give them a launch each.
 - `splash` asserts the window keeps its 640x427 size, which a maximized test
   window on a tiling desktop does not; run it on a floating window.
 - Fixture groups: the default JPEG; `--fixture portrait|negative|endpoints|camera-a|hostile`
@@ -1063,7 +1070,7 @@ another case in the same launch is an ordering effect, so rerun it alone:
 
 ## 0.51.0 additions to existing cases
 
-None of these assertions has run live yet.
+All of these passed live on Linux on 2026-12-14 (77ace8d3).
 
 - `advanced-named-instance` (49d7d444, new case in `specs/advanced-instances.mjs`,
   suite `release-0510`): in Advanced mode, delete B&W's Color calibration and
