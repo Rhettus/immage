@@ -2575,6 +2575,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 :is(.tethering-usb-slots, .tethering-usb-status) + .pref-row {
   border-block-start: 1px solid var(--border, var(--hover, #2a2a2a));
 }
+.tethering-winusb-steps { margin-block: 4px 6px; padding-inline-start: 22px; color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; }
+.tethering-winusb-steps li + li { margin-block-start: 2px; }
+.tethering-winusb-undo { margin-block: 0 10px; color: var(--text-3); font-size: var(--fs-small); line-height: 1.4; }
+.tethering-winusb-undo + .pref-row { border-block-start: 1px solid var(--border, var(--hover, #2a2a2a)); }
 .tethering-session-actions > summary { cursor: pointer; }
 .tethering-session-actions > .tethering-actions { margin-block-start: 8px; }
 .shooting-session-form fieldset { border: 0; padding: 0; margin: 0; }

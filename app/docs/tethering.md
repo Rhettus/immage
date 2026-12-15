@@ -17,8 +17,9 @@ The **Tethering** panel contains:
 | **Camera** | Change exposure and camera settings, take photos, and control live view. |
 
 The OM SYSTEM OM-1 Mark II supports Wi-Fi capture and live view on all
-platforms, and USB on macOS and Linux. Windows 11 USB is an experimental
-prototype that requires WinUSB; it has not been validated with camera hardware.
+platforms, and USB on macOS and Linux. USB on Windows 11 is experimental and
+needs a one-time driver setup: see
+[Connect by USB on Windows](#windows-usb-tethering-experimental).
 Wi-Fi pairing over USB and **Other USB cameras** are available on macOS and
 Linux.
 
@@ -45,8 +46,9 @@ includes the failure details.
 ## Connect a camera
 
 Open **Preferences → Tethering**. Under **OM SYSTEM**, set **Connection** to
-**Wi-Fi** or **USB**. Wi-Fi works on all platforms; USB works on macOS and
-Linux.
+**USB** or **Wi-Fi**. **USB** is the default. Wi-Fi works on all platforms. USB
+works on macOS and Linux, and experimentally on Windows 11 after a one-time
+driver setup.
 
 <a id="usb-tethering-macos-and-linux"></a>
 ### Connect by USB on macOS or Linux
@@ -69,10 +71,30 @@ Linux.
 <a id="windows-usb-tethering-experimental"></a>
 ### Connect by USB on Windows (experimental)
 
-Bind WinUSB to the camera's tether-mode USB interface, then set the camera to
-**PC Remote (RAW/Control)** and choose **USB** in **Preferences → Tethering**.
-Hardware testing on Windows 11 is pending. Changing the driver can affect
-other camera software.
+Set up the WinUSB driver for the camera once, then tether over USB. Windows
+does not let Immage reach the camera through its own camera driver. These steps
+are also shown in **Preferences → Tethering** when **Connection** is **USB**.
+Testing with a camera on Windows 11 is pending.
+
+1. Set the camera's **USB Mode** to **PC Remote (RAW/Control)** and connect the
+   camera. Close OM Capture and OM Workspace.
+2. Download Zadig, a free driver tool, from
+   [zadig.akeo.ie](https://zadig.akeo.ie/). **Preferences → Tethering** has a
+   **Download Zadig** button.
+3. Open Zadig and choose **Options → List All Devices**.
+4. Select the camera in the list. Its USB ID starts with `33A2`. If the list
+   shows interfaces, choose **Interface 0**.
+5. Set the driver to **WinUSB** and select **Replace Driver**.
+6. Unplug the camera and connect it again. In Immage, set **Connection** to
+   **USB** in **Preferences → Tethering**, then open Tethering. The **Camera**
+   card reads the camera's settings.
+
+While WinUSB is set, OM Capture and File Explorer cannot see the camera. To
+undo the change, open Device Manager, uninstall the camera and its driver, and
+connect the camera again. Windows then uses its own camera driver.
+
+If Immage says the camera needs the WinUSB driver, repeat these steps and check
+that you selected the camera in step 4.
 
 <a id="wi-fi-pairing"></a>
 ### Pair the camera over Wi-Fi

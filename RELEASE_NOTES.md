@@ -5,6 +5,12 @@ what Immage's update banner shows under Release Notes.
 
 ## 0.52.0
 
+Improvements
+
+- **Tethering:** USB is now the default connection for OM SYSTEM cameras. On
+  Windows, **Preferences › Tethering** shows how to set up the WinUSB driver
+  the camera needs for USB, with a link to download Zadig.
+
 Bug fixes
 
 - On Windows, the Tethering panel no longer flickers when Immage cannot open

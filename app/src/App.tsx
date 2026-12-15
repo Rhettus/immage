@@ -903,7 +903,7 @@ export default function App() {
   const [editingPresetPick, setEditingPresetPick] = useState<string>();
   const [modulePresets, setModulePresets] = useState<DtPreset[]>([]);
   const [tethering, setTethering] = useState(() => settings.get("immage.tethering") === "1");
-  const [omTransport, setOmTransport] = useState<OmTransport>(() => settings.get("immage.omTransport") === "usb" ? "usb" : "wifi");
+  const [omTransport, setOmTransport] = useState<OmTransport>(() => settings.get("immage.omTransport") === "wifi" ? "wifi" : "usb");
   const omCamera = useOmPairing(tethering);
   const [otherCamerasSupported, setOtherCamerasSupported] = useState(false);
   const [cameraSource, setCameraSource] = useState<"om" | "gphoto">("om");
