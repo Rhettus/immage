@@ -215,11 +215,11 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
             <button type="button" role="radio" data-chip={c} aria-checked={isOn} aria-disabled={empty && !isOn ? true : undefined}
               tabIndex={isOn ? 0 : -1} className={`cull-chip${isOn ? " on" : ""}${empty ? " empty" : ""}${c === "rejected" && reasonRows.length ? " has-menu" : ""}`}
               onClick={() => { if (!empty || isOn) pick(c); }}>
-              <span className={`cull-mark ${c}`} aria-hidden="true">{c === "highlights" ? "★" : ""}</span>
+              {c !== "all" && c !== "todo" && <span className={`cull-mark ${c}`} aria-hidden="true">{c === "highlights" ? "★" : ""}</span>}
               <span className="cull-name">{name}</span>
               <span className="cull-count">{formatNumber(c === "rejected" && REASONS.includes(on) ? rowCounts[on] : n)}</span>
             </button>
-            {c === "rejected" && reasonRows.length > 0 && <span ref={reasons.box}>
+            {c === "rejected" && reasonRows.length > 0 && <span className="cull-chip-menu" ref={reasons.box}>
               <button type="button" className={`cull-chip-more${isOn ? " on" : ""}${reasons.at ? " open" : ""}`} aria-haspopup="menu" aria-expanded={!!reasons.at}
                 aria-label={t("cull.bar.rejectReasons")} title={t("cull.bar.rejectReasons")}
                 onClick={(e) => { reasons.toggle(e, true); more.close(); close.close(); }}><span className="caret" aria-hidden="true" /></button>

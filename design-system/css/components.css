@@ -1040,7 +1040,7 @@ label.om-exposure-row { cursor: pointer; }
 .cull-bar-sub, .cull-prog-text { color: var(--text-2); font-size: 12px; }
 .cull-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 .cull-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.cull-chip-wrap { display: inline-flex; }
+.cull-chip-wrap, .cull-chip-menu { display: inline-flex; align-items: stretch; }
 .cull-chip, .cull-chip-more { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; background: transparent; border: 1px solid var(--track, var(--border)); border-radius: 999px; color: var(--text-2); font: inherit; cursor: pointer; }
 .cull-chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #111); }
 .cull-chip.has-menu { border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end-width: 0; }

@@ -3991,7 +3991,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-bar-prog > div { block-size: 100%; background: var(--accent); }
 @media (prefers-reduced-motion: no-preference) { .cull-bar-prog > div { transition: inline-size 0.2s; } }
 .cull-chips { display: flex; flex-wrap: nowrap; gap: 4px; }
-.cull-chip-wrap { display: inline-flex; }
+.cull-chip-wrap, .cull-chip-menu { display: inline-flex; align-items: stretch; }
 .cull-chip, .cull-chip-more { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; background: transparent; border: 1px solid var(--track); border-radius: 999px; white-space: nowrap;
   color: var(--text-2); font: inherit; font-size: var(--fs-body); cursor: pointer; }
 .cull-chip:hover:not(.on):not(.empty), .cull-chip-more:hover:not(.on) { background: var(--hover); color: var(--text); }
@@ -4016,6 +4016,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-prog { display: flex; flex-direction: column; gap: 4px; inline-size: 240px; max-inline-size: 100%; min-inline-size: 0; }
 .cull-prog-segs { display: flex; gap: 2px; align-self: stretch; }
 .cull-prog-segs.dense { gap: 1px; }
+.cull-prog-segs.dense .cull-prog-seg:not(.blur) { min-inline-size: 1px; }
 .cull-prog-seg { flex: 1 1 0; min-inline-size: 2px; block-size: 12px; padding: 0; border: 0; border-radius: 2px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--track); cursor: pointer; }
 .cull-prog-seg.blur { flex: 3 1 0; min-inline-size: 18px; }
 .cull-prog-seg.done { background: var(--cull-keep); box-shadow: none; }
@@ -4024,7 +4025,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-prog-seg:focus-visible { outline: 2px solid var(--focus, #bfc2c4); outline-offset: 1px; }
 .cull-prog-text { color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lbc-review .cull-prog { inline-size: 18rem; }
-.cull-bar .cull-prog { flex: 1 1 80px; inline-size: auto; max-inline-size: 140px; min-inline-size: 80px; }
+.cull-bar .cull-prog { flex: 1 1 80px; inline-size: auto; max-inline-size: 200px; min-inline-size: 80px; padding: 3px; overflow: hidden; }
 /* the Culling card's row for a review kept for later */
 .cull-saved { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 10px 12px; border-radius: var(--radius-ctl); background: var(--inset); font-size: var(--fs-body); }
 /* Apply's breakdown of the flags it sets */
