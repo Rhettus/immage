@@ -906,6 +906,10 @@ so it does not return when you reopen the folder. Your photos are not changed
 by either choice, and a discarded review that was already applied keeps its
 flags.
 
+Opening the **Find** card or switching to editing also closes the review, as
+**Keep review for later** does. The grid returns to the view you had before
+the review. Open the Culling card and select **Resume review** to continue.
+
 Your changes carry into a later cull of the same folder when the photos still
 match. Apply writes Reject flags and the chosen highlight rating and label. It
 does not move or delete files. A set without a Best frame is allowed, with a

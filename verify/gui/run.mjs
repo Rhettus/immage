@@ -508,7 +508,8 @@ with sqlite3.connect(sys.argv[1]) as db:
     report.gridPositionFillers = gridPositionFillers.length;
   }
   if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
-      || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')) {
+      || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')
+      || selectedCases.includes('auto-cull-leave')) {
     const { SHARP, SOFT, NEXT } = await import('./specs/auto-cull.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));

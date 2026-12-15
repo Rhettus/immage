@@ -119,6 +119,7 @@ import { cullingPanel } from './specs/culling-panel.mjs';
 import { autoCull, autoCullLearning } from './specs/auto-cull.mjs';
 import { autoCullApply } from './specs/auto-cull-apply.mjs';
 import { autoCullGridPosition } from './specs/auto-cull-grid-position.mjs';
+import { autoCullLeave } from './specs/auto-cull-leave.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
@@ -160,6 +161,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-learning': autoCullLearning,
   'auto-cull-apply': autoCullApply,
   'auto-cull-grid-position': autoCullGridPosition,
+  'auto-cull-leave': autoCullLeave,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
   'edited-culling-preview': editedCullingPreview,

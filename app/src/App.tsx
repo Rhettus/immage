@@ -807,12 +807,21 @@ export default function App() {
   const [findPanelExpanded, setFindPanelExpanded] = useState(true);
   // bumped to close GridCulling's lightbox from outside
   const [lightboxClose, setLightboxClose] = useState(0);
+  // leaving the review for Find or editing puts the grid back as it was before it; the review is kept for the
+  // Culling card's Resume, as the bar's Close > Keep for later does (not while an Apply or Undo is writing)
+  const parkReview = () => {
+    const { plan, applying } = cullState();
+    if (!plan || applying) return;
+    setLightboxClose((n) => n + 1);
+    showPlan(null);
+  };
   // Culling and Find share the column: Focus mode keeps one open, and Alt does the reverse, as the editing panels do
   const toggleLibraryPanel = (panel: "culling" | "find", alt: boolean) => {
     const open = { culling: cullingExpanded, find: findPanelExpanded };
     const solo = focusMode ? !alt && !open[panel] : alt;
     const next = solo ? { culling: false, find: false, [panel]: !open[panel] } : { ...open, [panel]: !open[panel] };
     setCullingExpanded(next.culling); setFindPanelExpanded(next.find);
+    if (panel === "find" && next.find) parkReview();
   };
   const [editMode, setEditMode] = useState(loadEditMode);
   // the Adjustments header's mode button and Preferences > General share this
@@ -9488,6 +9497,8 @@ export default function App() {
     cullRestoreTried.current = null;
     if (cullState().plan) showPlan(null);
   }, [folder]);
+  // into editing: the review is put away, so the grid comes back without it
+  useEffect(() => { if (!grid) parkReview(); }, [grid]);
   // a folder that was culled before gets its latest cull back, once, when the grid shows it with
   // the Culling card open (closing the review does not bring it back)
   useEffect(() => {

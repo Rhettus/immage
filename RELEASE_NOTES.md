@@ -23,7 +23,8 @@ Improvements
   blurry** rejects them at once. The grid stays as it was, the editing
   filmstrip shows photos without the review's badges, **Apply…** shows the
   flags it will set, and you can keep a review for later or discard it.
-  Pick a stack's JPEG from its filename. Turn on **Learn from my reviews**
+  Opening Find or switching to editing keeps the review for later and
+  returns the grid to its usual view. Pick a stack's JPEG from its filename. Turn on **Learn from my reviews**
   (experimental) in Preferences › General › Auto Cull to let Auto Cull learn
   which frames you prefer. Thanks to @ssarangi (#130).
 - **Edit In:** Add PhotoCraft, Helicon Focus, Macro Studio, DxO PureRAW, or
