@@ -174,6 +174,11 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const consumedSavedGrid = useRef(false);
   const matchingSavedGrid = restoreSavedGrid && !consumedSavedGrid.current &&
     savedGrid?.key === savedViewKey ? savedGrid : null;
+  // the plain grid's first row in view, kept while By set arranges the grid
+  // (which measures over gridView), so closing the review returns to it
+  const flatView = useRef<{ key: string; photo: number | string; offset: number; top: number } | null>(null);
+  const wasArranged = useRef(!!arranged);
+  const leavingSets = useRef(false);
   const rememberView = (root: HTMLElement) => {
     if (arranged) { reflowAnchor.current = null; return; }
     if (!grid || !count) { reflowAnchor.current = null; return; }
@@ -185,6 +190,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       : Math.min(Math.floor((count - 1) / fixed!.cols), Math.max(0, Math.floor((top - pad) / fixed!.step))) * fixed!.cols;
     const start = (index: number) => justified ? pad + justified.y[index] : cellStart(fixed!, index);
     const firstPhoto = images[first];
+    if (firstPhoto && !leavingSets.current && restoreGrid.current === null) flatView.current = { key: viewKey, photo: knownKey(firstPhoto), offset: start(first) - top, top };
     if (savedViewKey && !readingGrid && firstPhoto && restoreGrid.current === null &&
         (!matchingSavedGrid || consumedSavedGrid.current)) {
       saveGridPosition({ key: savedViewKey, top, photo: knownKey(firstPhoto), offset: start(first) - top });
@@ -236,6 +242,9 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   useLayoutEffect(() => {
     const entering = grid && !wasGrid.current;
     wasGrid.current = grid;
+    if (wasArranged.current && !arranged) leavingSets.current = true;
+    if (arranged) leavingSets.current = false;
+    wasArranged.current = !!arranged;
     restoredGrid.current = false;
     if (!grid) {
       restoreGrid.current = null;
@@ -253,6 +262,15 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (entering) restoreGrid.current = gridView.current?.top ?? null;
     const root = strip.current;
     if (!root || ((arranged || libraryLayout === "justified") && !justified)) return;
+    const flat = flatView.current;
+    if (leavingSets.current && images.length && !readingGrid) {
+      leavingSets.current = false;
+      if (flat?.key === viewKey && restoreGrid.current === null) {
+        const index = images.findIndex(image => knownKey(image) === flat.photo);
+        restoreGrid.current = index < 0 ? flat.top : anchoredTop(root, index, flat.offset);
+        gridView.current = { key: viewKey, top: restoreGrid.current };
+      }
+    }
     if (matchingSavedGrid && !readingGrid && images.length && !consumedSavedGrid.current) {
       consumedSavedGrid.current = true;
       const index = images.findIndex(image => knownKey(image) === matchingSavedGrid.photo);
