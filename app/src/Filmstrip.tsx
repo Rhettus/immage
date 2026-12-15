@@ -185,10 +185,13 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const top = root.scrollTop;
     const pad = padding(root);
     const fixed = justified ? null : geometry(root);
-    const first = justified
-      ? justified.rowStarts[findRowAtY(justified, top - pad)]
-      : Math.min(Math.floor((count - 1) / fixed!.cols), Math.max(0, Math.floor((top - pad) / fixed!.step))) * fixed!.cols;
     const start = (index: number) => justified ? pad + justified.y[index] : cellStart(fixed!, index);
+    const lastLine = justified ? 0 : Math.floor((count - 1) / fixed!.cols);
+    let first = justified
+      ? justified.rowStarts[findRowAtY(justified, top - pad)]
+      : Math.min(lastLine, Math.max(0, Math.floor((top - pad) / fixed!.step))) * fixed!.cols;
+    // a top inside the gap under a row has that row already out of view: the first row in view is the next one
+    if (!justified && start(first) + fixed!.cell <= top && Math.floor(first / fixed!.cols) < lastLine) first += fixed!.cols;
     const firstPhoto = images[first];
     if (firstPhoto && !leavingSets.current && restoreGrid.current === null) flatView.current = { key: viewKey, photo: knownKey(firstPhoto), offset: start(first) - top, top };
     if (savedViewKey && !readingGrid && firstPhoto && restoreGrid.current === null &&
