@@ -3,6 +3,13 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.52.0
+
+Bug fixes
+
+- On Windows, the Tethering panel no longer flickers when Immage cannot open
+  the camera's USB connection.
+
 ## 0.51.0
 
 Improvements

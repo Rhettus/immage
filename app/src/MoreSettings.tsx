@@ -136,9 +136,16 @@ export function MoreSettings({ disabled, refresh = 0, run }: {
     }
   }, [run]);
 
+  // Read once when first shown, or when it first can be. A failed read is not
+  // repeated here: `disabled` flickers whenever the preview rechecks after a
+  // camera action, and re-reading on each flicker looped at USB speed when
+  // every read failed (Windows without the WinUSB driver).
+  const firstRead = useRef(false);
   useEffect(() => {
-    if (!disabled && settings === undefined && !working) void call(null);
-    // read when first shown (or when it first can be); later reads follow `refresh`
+    if (disabled || firstRead.current || settings !== undefined || working) return;
+    firstRead.current = true;
+    void call(null);
+    // later reads follow `refresh`, and the busy retries above
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [disabled]);
 
