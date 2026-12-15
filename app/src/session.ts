@@ -1520,6 +1520,7 @@ export class Session {
   private instancesLoad: Promise<Instance[]> | null = null;
   private setInstances(list: Instance[]): Instance[] {
     this.instances = list;
+    this.markNamedAdded();
     // a deleted named or mask instance revived by the engine at the same
     // priority is live again, so a later delete must not see a stale tombstone
     if (this.instancesDeleted.size) {
@@ -1634,6 +1635,23 @@ export class Session {
     this.cardsShown.add(`${op}#0`);
     this.lastAdded = `${op}#0`;
     this.setAdvanced(op, 0, {}, true);
+  }
+
+  // Add module for a named card (B&W, Sharpening): Simple's controls make
+  // its instance, at a priority known only once the engine lists it, so the
+  // card is marked added when it appears
+  private addingNamed: { op: string; name: string } | null = null;
+  addNamedModule(op: string, name: string) {
+    this.addingNamed = { op, name };
+    this.markNamedAdded();
+  }
+  private markNamedAdded() {
+    const a = this.addingNamed;
+    const i = a && this.instances.find((x) => x.op === a.op && x.hand_edited && x.name === a.name);
+    if (!i) return;
+    this.addingNamed = null;
+    this.cardsShown.add(`${i.op}#${i.priority}`);
+    this.lastAdded = `${i.op}#${i.priority}`;
   }
 
   // a shared card's module switch (the tone mappers): this instance off,

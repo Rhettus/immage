@@ -352,7 +352,11 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   const add = (op: string) => {
     if (!tmAllowed(op)) return;
     const l = layoutFor(op, id)!;
-    if (l.instance) { onSimple!(l.instance.add, `Add module: ${l.title}`); return; }
+    if (l.instance) {
+      session!.addNamedModule(op, l.instance.name);
+      onSimple!(l.instance.add, `Add module: ${l.title}`);
+      return;
+    }
     const doAdd = () => {
       record?.([`adv:${op}#0:add:${performance.now()}`], `Add module: ${l.title}`);
       session!.addModule(op);

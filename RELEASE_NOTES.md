@@ -192,6 +192,10 @@ Bug fixes
 - Advanced B&W Color calibration and Detail Diffuse or sharpen cards, including
   mask cards, can be deleted again after being removed and added back. Thanks
   to @J-GMann for the report (#128, also raised in #112).
+- In Advanced mode, **Add module** now opens the B&W group's Color calibration
+  card and the Detail group's Diffuse or sharpen card, scrolls to it and
+  highlights it, as it does for other modules. Before, the new card stayed
+  folded.
 - Temporary TIFFs from custom focus stacking are cleared after seven days
   when you open Immage or send another stack to a temporary folder.
 - Saving a TIFF in PhotoCraft refreshes its preview, thumbnail, dimensions,
