@@ -53,8 +53,9 @@ Improvements
   include the lens name and subject distance, and you can correct the lens
   name in the Metadata card. Thanks to @cjoliprsf (#132).
 - **Panels:** Cards share one title row that folds with a click. The
-  Navigator's zoom buttons run Fit, Fill, 1:2, 1:1, with a **%** menu from 50%
-  to 400%. Right-click a saved filter in Collections to rename, update, move
+  Navigator's zoom buttons run Fit, Fill, 1:2, 1:1, 2:1, then a button that
+  zooms to 75%, 150%, 300% or 400% and remembers the last one you picked.
+  Right-click a saved filter in Collections to rename, update, move
   or delete it. The Library grid gives the left panel's space to its cards:
   the Navigator and History cards show only while editing. Thanks to
   @cjoliprsf (#127) and @J-GMann (#136).

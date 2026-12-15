@@ -62,9 +62,12 @@ filters. See [Library](library.md).
   slider controls zoom in the editor and thumbnail size in the grid.
 - Use the **Navigator** buttons to change zoom (the Navigator shows while you
   edit a photo, not in the Library grid): **Fit**, **Fill**, **1:2**
-  (50%) and **1:1** (100%). The **%** menu next to them picks 50%, 75%, 100%,
-  150%, 200%, 300% or 400%. It shows the current zoom when the photo is at a
-  level that no button names.
+  (50%), **1:1** (100%) and **2:1** (200%). Use **2:1** to inspect noise
+  and fine detail.
+- For other zoom levels, use the split button after **2:1**. Click its arrow
+  to pick 75%, 150%, 300% or 400%. The button then shows that level, so the
+  next time you can click it to zoom straight there. Immage remembers your
+  choice. It starts at 300%.
 - To pan, drag the zoomed photo. Hold Space while dragging in an editing
   tool to avoid moving a mask or spot. You can also drag the rectangle in
   the **Navigator**. Below fit, the photo stays centered.

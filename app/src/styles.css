@@ -165,15 +165,35 @@ button { font: inherit; color: inherit; }
   font-size: var(--fs-small);
 }
 .nav-zoomset { display: flex; align-items: center; gap: 4px; min-inline-size: 0; }
-.nav-percent {
-  padding: 2px 4px; font-size: var(--fs-micro); font-weight: 500; color: var(--text);
-  background: var(--hover); border: none; border-radius: 7px; cursor: pointer;
+/* a split button: the face zooms to the last level picked, the arrow lists the levels */
+.nav-split {
+  position: relative; display: inline-flex; align-items: stretch;
+  background: var(--hover); border-radius: 7px; color: var(--text);
 }
-.nav-percent.active { background: var(--accent); color: var(--on-accent, #111); }
-.nav-percent:disabled { color: var(--text-3); cursor: default; }
+.nav-split.active { background: var(--accent); color: var(--on-accent, #111); }
+.nav-pick {
+  padding: 2px 4px 2px 6px; font-size: var(--fs-micro); font-weight: 500; color: inherit;
+  background: none; border: none; border-inline-end: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-start-start-radius: 7px; border-end-start-radius: 7px; cursor: pointer;
+}
+.nav-more {
+  inline-size: 16px; padding: 0; color: transparent; background: none; border: none;
+  border-start-end-radius: 7px; border-end-end-radius: 7px; cursor: pointer; appearance: none;
+}
+.nav-split svg { position: absolute; inset-inline-end: 2px; inset-block-start: 50%; translate: 0 -50%; pointer-events: none; }
+.nav-pick:hover:not(:disabled), .nav-more:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.nav-pick:disabled, .nav-split:has(:disabled) { color: var(--text-3); cursor: default; }
 .nav-head .pin { grid-column: 3; grid-row: 1; }
-@container (max-width: 220px) {
+/* narrower than other segmented buttons, so the title, five buttons and the
+   split button share one row at the default panel width */
+.nav-head .nav-zooms.segmented button { padding-inline: 4px; }
+/* the zoom row moves under the title once they no longer fit side by side;
+   sooner when the auto-hide pin also sits in the row */
+@container (max-width: 236px) {
   .nav-head .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+}
+@container (max-width: 264px) {
+  .nav-head:has(> .pin) .nav-zoomset { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
 }
 /* a fixed 3:2 box, the thumbnail fitted inside it, so a portrait photo
    doesn't stretch the navigator down the panel */

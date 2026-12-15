@@ -84,8 +84,8 @@ def navigator(id):
     return (
         '<div class="navigator"><div class="nav-head"><span>Navigator</span>'
         + '<span class="nav-zoomset">'
-        + segments(['Fit','Fill','1:2','1:1'], 0, f'aria-label="Navigator zoom" data-navigator="{id}"')
-        + '<select class="nav-percent" aria-label="Zoom percentage"><option>%</option><option>50%</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option><option>300%</option><option>400%</option></select></span>'
+        + segments(['Fit','Fill','1:2','1:1','2:1'], 0, f'aria-label="Navigator zoom" data-navigator="{id}"')
+        + '<span class="nav-split"><button class="nav-pick">300%</button><select class="nav-more" aria-label="Zoom percentage"><option></option><option>75%</option><option>150%</option><option>300%</option><option>400%</option></select></span></span>'
         + f'</div><div class="nav-image" id="{id}"><div class="photo-fake dusk"></div></div></div>'
     )
 

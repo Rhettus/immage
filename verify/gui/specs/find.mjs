@@ -28,7 +28,7 @@ const filtersOn = t => t.driver.observe(() => [...document.querySelectorAll('.fi
 const hasFilters = t => t.driver.observe(() => !!document.querySelector('.find-pop .find-active')?.textContent.trim());
 
 // flip a General preference switch by its row (PrefRow's data-pref-label)
-async function preference(t, label, on) {
+export async function preference(t, label, on) {
   // a click landing while an auto-hide column slides can go unanswered: try again
   for (let i = 0; i < 3 && !await present(t, '.prefs'); i++) {
     await click(t, 'button[data-tour="prefs"]');
