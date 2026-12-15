@@ -795,6 +795,15 @@ with sqlite3.connect(sys.argv[1]) as db:
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
     report.jpegCropPair = { jpeg, sha256: hash(await readFile(join(dir, jpeg))) };
   }
+  // compare-pan: two more copies of the photo for Compare's candidate
+  if (selectedCases.includes('compare-pan')) {
+    const { COMPARE_COPIES } = await import('./specs/compare-pan.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of COMPARE_COPIES) await copyFile(copiedFixture, join(fixtures, name + ext));
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+  }
   // new-photo-defaults: a second raw, and a profile seeded with Preferences'
   // Profile = Standard and a New photos preset holding profile AgX Default
   if (selectedCases.includes('new-photo-defaults')) {

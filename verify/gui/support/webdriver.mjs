@@ -212,6 +212,42 @@ export class AppDriver {
       ] });
     } finally { await this.command('DELETE', '/actions'); }
   }
+  // a middle-button drag (pans the zoomed photo), with Shift held across it when asked
+  // (Shift + middle-drag pans one Compare pane). The same single-source pattern as keyDrag
+  async middleDrag(from, to, { shift = false } = {}) {
+    await this.guard();
+    this.log({ action: 'middle-drag', from, to, shift });
+    const steps = 8;
+    const moves = Array.from({ length: steps }, (_, i) => ({ type: 'pointerMove', duration: 60, origin: 'viewport',
+      x: Math.round(from.x + (to.x - from.x) * (i + 1) / steps), y: Math.round(from.y + (to.y - from.y) * (i + 1) / steps) }));
+    const pointer = { type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', duration: 120, origin: 'viewport', x: Math.round(from.x), y: Math.round(from.y) },
+      { type: 'pointerDown', button: 1 }, ...moves, { type: 'pointerUp', button: 1 }] };
+    try {
+      await this.command('POST', '/actions', { actions: shift ? [
+        { type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: '\uE008' }, { type: 'pause', duration: 120 },
+          ...Array.from({ length: steps + 2 }, () => ({ type: 'pause', duration: 0 })), { type: 'keyUp', value: '\uE008' }] },
+        { ...pointer, actions: [{ type: 'pause', duration: 0 }, ...pointer.actions] },
+      ] : [pointer] });
+    } finally { await this.command('DELETE', '/actions'); }
+  }
+  // a middle-button press held at `to` (read the page, then middleRelease); Shift is the caller's keyDown
+  async middleHold(from, to) {
+    await this.guard();
+    this.log({ action: 'middle-hold', from, to });
+    const moves = Array.from({ length: 8 }, (_, i) => ({ type: 'pointerMove', duration: 80, origin: 'viewport',
+      x: Math.round(from.x + (to.x - from.x) * (i + 1) / 8), y: Math.round(from.y + (to.y - from.y) * (i + 1) / 8) }));
+    await this.command('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', duration: 120, origin: 'viewport', x: Math.round(from.x), y: Math.round(from.y) },
+      { type: 'pointerDown', button: 1 }, ...moves] }] });
+  }
+  async middleRelease() {
+    this.log({ action: 'middle-release' });
+    try {
+      await this.command('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+        actions: [{ type: 'pointerUp', button: 1 }] }] });
+    } finally { await this.command('DELETE', '/actions'); }
+  }
   async release() {
     this.log({ action: 'release' });
     try {

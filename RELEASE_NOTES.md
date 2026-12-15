@@ -70,6 +70,10 @@ Improvements
   module in Advanced mode. Blacks now uses Exposure for new edits.
 - **AI Denoise for Immich photos:** Save a downloaded RAW with its edits to a
   folder and denoise the copy. Thanks to @lexastrom for the report (#98).
+- **Compare:** Both photos zoom and pan together in the editor's Compare view
+  and in Auto Cull's review. To line up a subject that moved between two shots,
+  hold Shift and drag with the middle mouse button on one photo. The alignment
+  holds until either photo changes.
 - **Italian, Japanese and Portuguese:** Choose them in Preferences › General ›
   Language.
 - **Hold \ for Before:** The Before view now shows only while you hold the

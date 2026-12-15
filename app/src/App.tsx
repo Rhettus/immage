@@ -72,6 +72,8 @@ import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { jpegCrop, loadNewPhotosJpegCrop } from "./profileDefault";
+import { CandPane, type CandGeom } from "./CandPane";
+import { followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
 import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -2639,7 +2641,12 @@ export default function App() {
   const center = useRef({ x: 0.5, y: 0.5 });
   const viewZ = useRef(0); // 0 until the first frame
   const full = useRef<{ w: number; h: number } | null>(null);
-  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean; space?: boolean } | null>(null);
+  // `b`: the drag is on the Compare candidate, with its centre and the pane's own pixels; `solo`: it moves that pane alone
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean; space?: boolean; b?: boolean; bx?: number; by?: number; solo?: boolean } | null>(null);
+  // Compare: B follows A's view. `alignOffset` is B's centre less A's, `candGeom` B as placed, `candPlace` places it
+  const alignOffset = useRef<Pt>(NO_OFFSET);
+  const candGeom = useRef<CandGeom | null>(null);
+  const candPlace = useRef<(() => void) | null>(null);
   // Lightroom's Straighten tool: a line drawn along what should be level
   // (or plumb), with ⇧ held or the crop tool's ruler armed; on release the
   // image turns by the line's angle off the nearest axis
@@ -3223,6 +3230,7 @@ export default function App() {
       placeCanvas(bcv, bm.width, bm.height, { x: sx, y: sy, k: (z * k) / bm.scale }, dpr);
     }
     zoomShow.current?.(z, Math.abs(z / fitScale() - 1) < 0.001);
+    candPlace.current?.();
     const hc = hoverCanvas.current;
     if (hc) {
       layerStyle(hc, "left", `${ox / dpr}px`);
@@ -6403,14 +6411,6 @@ export default function App() {
         s.setMany([["lens_method", lensMethod]]);
         base.push({ op: "lens", name: lensMethod ? "lensfun" : "embedded", label: "lens method", enabled: true });
       }
-      if (back && plugin) {
-        back.applied = true;
-        void commands.pluginReturnApplied(path);
-        if (Object.keys(plugin.values).length) s.commitBaseline();
-        if (plugin.labels.length) {
-          const name = kindOf(back.plugin.split(":")[0])?.label ?? "plugin";
-          base.push({ op: "plugin", name, label: `${name}: ${plugin.labels.join(", ")} off`, enabled: true });
-        }
       // and the crop of its camera JPEG (shot at XPAN, 16:9, 1:1), when the
       // raw has one beside it; the crop tool changes it like any other
       // the folder's listing has its size; a raw opened before the listing
@@ -6433,6 +6433,14 @@ export default function App() {
           : `1 × ${formatNumber(fit.rd / fit.rn, { maximumFractionDigits: 2 })}`;
         base.push({ op: "crop", name: t("app.history.jpegCrop"), label: ratio, enabled: true });
       }
+      if (back && plugin) {
+        back.applied = true;
+        void commands.pluginReturnApplied(path);
+        if (Object.keys(plugin.values).length) s.commitBaseline();
+        if (plugin.labels.length) {
+          const name = kindOf(back.plugin.split(":")[0])?.label ?? "plugin";
+          base.push({ op: "plugin", name, label: `${name}: ${plugin.labels.join(", ")} off`, enabled: true });
+        }
       }
       // and Auto, when Preferences asks for it, once the photo has rendered
       const captureKey = captureEditsKey(parentDir(path), baseName(path));
@@ -7890,12 +7898,10 @@ export default function App() {
 
   // A/B compare (C), as Lightroom's Compare view: the open photo, live and
   // editable, on the left half; a candidate from the filmstrip on the right,
-  // as darktable's thumbnail pipe renders it, so it stays fitted when the
-  // open one zooms
+  // a preview (the full photo once zoomed) that follows the open one's zoom
+  // and, locked, its panning (CandPane.tsx, compareAlign.ts)
   const [compare, setCompareState] = useState<number | null>(null);
   const compareRef = useRef<number | null>(null);
-  const candCanvas = useRef<HTMLCanvasElement>(null);
-  const [candReady, setCandReady] = useState(false);
   // the grid covers the viewer, where the two show side by side
   const setCompare = (imgid: number | null) => {
     if (compareRef.current === imgid) return;
@@ -7975,38 +7981,12 @@ export default function App() {
   useEffect(() => {
     if (compare !== null && !swapping.current && images.find((i) => isOpen(i, current))?.imgid === compare) setCompare(null);
   }, [compare, current, images]);
-  // the candidate at the size of its pane, once the editor is idle; again
-  // when the pane grows
-  useEffect(() => {
-    setCandReady(false);
-    const c = candCanvas.current;
-    if (compare === null || !c) return;
-    const box = c.parentElement!;
-    let gone = false, timer = 0, asked = 0;
-    const load = async () => {
-      const dpr = window.devicePixelRatio || 1;
-      const size = Math.min(MAX_PREVIEW, Math.round(Math.max(box.clientWidth, box.clientHeight) * dpr));
-      if (size <= asked) return;
-      asked = size;
-      while (!gone && !session.current?.idle) await new Promise((r) => setTimeout(r, 60));
-      if (gone) return;
-      try {
-        const bitmap = await fetchThumb(compare, size);
-        if (gone) return;
-        c.width = bitmap.width;
-        c.height = bitmap.height;
-        c.getContext("2d")!.drawImage(bitmap, 0, 0);
-        bitmap.close();
-        setCandReady(true);
-      } catch {
-        if (!gone) setStatus(t("app.status.noPhotoPreview"));
-      }
-    };
-    void load();
-    const ro = new ResizeObserver(() => { window.clearTimeout(timer); timer = window.setTimeout(() => void load(), 300); });
-    ro.observe(box);
-    return () => { gone = true; window.clearTimeout(timer); ro.disconnect(); };
-  }, [compare, current]);
+  // another photo on either side starts the two lined up again
+  useEffect(() => { alignOffset.current = NO_OFFSET; candPlace.current?.(); }, [compare, current]);
+  // the candidate loads once the editor is idle, so it never delays the open photo's render
+  const candGate = async (stale: () => boolean) => {
+    while (!stale() && !session.current?.idle) await new Promise((r) => setTimeout(r, 60));
+  };
 
   // Lightroom's Before view (\): the image at its own defaults, crop kept
   const [before, setBeforeState] = useState(false);
@@ -8273,7 +8253,28 @@ export default function App() {
   // moving the layers, and the new part is rendered on release
   // capture phase, so a straighten line wins over the crop, mask and spot
   // editors above the image
+  // Compare: whether a pointer event is over the candidate, B's centre as placed, and the anchor a zoom at a pointer
+  // gives A (a point on B less the offset). Refs only: the wheel handler keeps its first render's copy
+  const inCand = (e: { target: EventTarget | null }) => compareRef.current !== null && !!(e.target as Element | null)?.closest?.(".cand-pane");
+  const candCenter = (): Pt => {
+    const g = candGeom.current;
+    return g ? { x: g.cx, y: g.cy } : followB(center.current, alignOffset.current);
+  };
+  const zoomAnchorAt = (e: { clientX: number; clientY: number }, onB: boolean): Anchor | null => {
+    const g = candGeom.current, box = viewer.current?.querySelector(".cand-pane");
+    if (!onB) {
+      const { sx, sy } = paneXY(e.clientX, e.clientY);
+      return { ...imageAt(sx, sy), sx, sy };
+    }
+    if (!g || !box) return null;
+    const r = box.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    return mapAnchor({ ix: clamp01(g.cx + ((sx - g.width / 2) * dpr) / (g.w * g.scale)),
+                       iy: clamp01(g.cy + ((sy - g.height / 2) * dpr) / (g.h * g.scale)), sx, sy }, alignOffset.current, "b");
+  };
   const onStraightenDown = (e: React.PointerEvent<HTMLElement>) => {
+    // in Compare, Shift + Space drags pan one pane
+    if (compareRef.current !== null && spaceHeldRef.current) return;
     // the grid covers the photo: ⇧ there belongs to selecting a range
     if (!current || !viewZ.current || pickingRef.current || previewRef.current || gridRef.current || e.button !== 0) return;
     const armed = straighteningRef.current;
@@ -8407,20 +8408,31 @@ export default function App() {
     return true;
   };
   // Space held (or middle mouse button) on a zoomed photo: pan, before any overlay or tool sees the press
+  // a drag's part in Compare: the pane it is on, B's centre, and whether Shift keeps it to that pane
+  const compareDrag = (e: React.PointerEvent<HTMLElement>, onB: boolean) => {
+    if (compareRef.current === null) return {};
+    const b = candCenter();
+    return { b: onB, bx: b.x, by: b.y, solo: e.shiftKey };
+  };
   const onSpacePanDown = (e: React.PointerEvent<HTMLElement>) => {
     const middle = e.button === 1;
     if ((!spaceHeldRef.current && !middle) || !current || centeredZoom(zoomRef.current) || !viewZ.current || (!middle && e.button !== 0)) return false;
-    if ((e.target as Element).closest(".cand-pane")) return false;
+    const onB = inCand(e);
+    if (onB && !candGeom.current) return false;
     e.stopPropagation();
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, cx: center.current.x, cy: center.current.y, moved: false, space: true };
+    drag.current = { x: e.clientX, y: e.clientY, cx: center.current.x, cy: center.current.y, moved: false, space: true,
+                     ...compareDrag(e, onB) };
     setSpaceDragging(true);
     return true;
   };
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (lineRef.current) return;
     if (!current || croppingRef.current || !viewZ.current) return;
+    // the candidate's name and swap button are not the photo
+    if ((e.target as Element).closest(".split-label")) return;
+    if ((wbPickingRef.current || pickingRef.current) && inCand(e)) return;
     if (wbPickingRef.current) {
       const { sx, sy } = paneXY(e.clientX, e.clientY);
       const { ix, iy } = imageAt(sx, sy);
@@ -8437,7 +8449,8 @@ export default function App() {
       return;
     }
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, cx: center.current.x, cy: center.current.y, moved: false };
+    drag.current = { x: e.clientX, y: e.clientY, cx: center.current.x, cy: center.current.y, moved: false,
+                     ...compareDrag(e, inCand(e)) };
     if (baModeRef.current === "overlay" && e.button === 0) { setHolding(true); setHoldHint(false); }
   };
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -8455,12 +8468,31 @@ export default function App() {
       return;
     }
     const d = drag.current, f = full.current;
+    // no button is down, the drag's release lost (outside the window, or a middle button's): end it here, or a
+    // later press would carry on this drag, Compare's pane and Shift included. Only `buttons` 0 counts: WebKitGTK
+    // does not report every button in its own bit
+    if (d && e.pointerType === "mouse" && e.buttons === 0) {
+      drag.current = null; setSpaceDragging(false); setHolding(false);
+      if (d.moved) { updatePlacement(); session.current?.requestRender(); }
+      return;
+    }
     if (!d || !f || centeredZoom(zoomRef.current)) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
     if (!d.moved) return;
     setHolding(false);
     const dpr = window.devicePixelRatio || 1;
+    if (compareRef.current !== null) {
+      // the dragged photo moves by that share of itself: the other follows (locked) or stays (solo)
+      const g = candGeom.current;
+      if (d.b && !g) return;
+      const fx = (dx * dpr) / (d.b ? g!.w * g!.scale : f.w * viewZ.current), fy = (dy * dpr) / (d.b ? g!.h * g!.scale : f.h * viewZ.current);
+      const r = panCenters({ a: { x: d.cx, y: d.cy }, b: { x: d.bx ?? d.cx, y: d.by ?? d.cy } }, d.b ? "b" : "a", { x: fx, y: fy }, !!d.solo, alignOffset.current);
+      center.current = r.a;
+      alignOffset.current = r.offset;
+      placeLayers();
+      return;
+    }
     center.current = { x: clamp01(d.cx - (dx * dpr) / (f.w * viewZ.current)),
                        y: clamp01(d.cy - (dy * dpr) / (f.h * viewZ.current)) };
     placeLayers();
@@ -8495,8 +8527,8 @@ export default function App() {
     // there does not zoom
     if (baModeRef.current === "overlay") return;
     if (zoomRef.current !== "fit") { animateTo("fit"); return; }
-    const { sx, sy } = paneXY(e.clientX, e.clientY);
-    animateTo(1, { ...imageAt(sx, sy), sx, sy });
+    const at = zoomAnchorAt(e, !!d.b);
+    if (at) animateTo(1, at);
   };
 
   // the wheel (and a trackpad pinch, a wheel event with ctrl) zooms from fit
@@ -8509,7 +8541,7 @@ export default function App() {
     const onWheel = (e: WheelEvent) => {
       if (!session.current || !full.current || !viewZ.current) return;
       e.preventDefault();
-      if ((e.target as Element).closest(".cand-pane, .om-viewer-overlay")) return;
+      if ((e.target as Element).closest(".om-viewer-overlay")) return;
       if (adjustWheelRef.current(e)) return;
       if (brushWheelRef.current(e)) return;
       const a = anim.current;
@@ -8528,8 +8560,8 @@ export default function App() {
       if ((from > F * 1.001 && to <= F * 1.001) || (from < F / 1.001 && to >= F / 1.001)
           || (atFit && Math.abs(to - F) <= F * 0.001)) { animateTo("fit", null, 150, false); return; }
       if (to < F) { animateTo(to, null, 150, false); return; }
-      const { sx, sy } = paneXY(e.clientX, e.clientY);
-      animateTo(to, { ...imageAt(sx, sy), sx, sy }, 150, false);
+      const at = zoomAnchorAt(e, inCand(e));
+      if (at) animateTo(to, at, 150, false);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -10261,7 +10293,7 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={grid ? "center library-grid" : "center"}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${aiBusy ? " busy" : ""}${spaceHeld && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 if ((e.target as Element).closest(".om-live-view") || onSpacePanDown(e)) return;
                 if (!(e.target as Element).closest(".checker-corner") && !onLoupePickDown(e)) onStraightenDown(e);
@@ -10501,10 +10533,11 @@ export default function App() {
             const cand = images.find((i) => i.imgid === compare);
             return (
               <>
-                <div className="cand-pane" onPointerDown={(e) => e.stopPropagation()}>
-                  <canvas ref={candCanvas} className={candReady ? "" : "loading"} />
-                  {!candReady && <span className="cand-wait">{t("app.compare.rendering")}</span>}
-                </div>
+                <CandPane entry={cand ?? null} full={!centeredZoom(zoom)} margin={MARGIN} gate={candGate}
+                          thumbnail={id => loader.current?.get(id)}
+                          prepare={async id => { if (session.current?.imgid === id) await session.current.saveForPreview(); }}
+                          view={() => viewZ.current ? { z: viewZ.current, fitA: fitScale(), centered: viewZ.current <= fitScale() * 1.001, center: center.current } : null}
+                          offset={alignOffset} geom={candGeom} placeRef={candPlace} />
                 <div className="side-gap" />
                 <div className="split-label left">A · {fileName}{copyName(currentEntry)}</div>
                 <div className="split-label cand">

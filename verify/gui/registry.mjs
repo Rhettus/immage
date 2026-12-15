@@ -108,6 +108,7 @@ import { localSearch } from './specs/local-search.mjs';
 import { findFolderReturn } from './specs/find-folder-return.mjs';
 import { newPhotoDefaults } from './specs/new-photo-defaults.mjs';
 import { jpegCrop } from './specs/jpeg-crop.mjs';
+import { comparePan } from './specs/compare-pan.mjs';
 import { findLive, findNoClip, findPanelMemory, findSizes, findSaved, pickFlag, savedFiltersSidebar } from './specs/find.mjs';
 import { wheelUndo } from './specs/wheel-undo.mjs';
 import { adjustMode } from './specs/adjust-mode.mjs';
@@ -175,6 +176,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'find-folder-return': findFolderReturn,
   'new-photo-defaults': newPhotoDefaults,
   'jpeg-crop': jpegCrop,
+  'compare-pan': comparePan,
   'find-live': findLive,
   'find-no-clip': findNoClip,
   'find-sizes': findSizes,

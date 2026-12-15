@@ -173,6 +173,7 @@ jobs:
             verify/clip-luminance.test.mjs \
             verify/cull-actions.test.mjs \
             verify/cull-lightbox.test.mjs \
+            verify/compare-align.test.mjs \
             verify/custom-hsl.test.mjs \
             verify/hidden-modules.test.mjs \
             verify/justified-layout.test.mjs \

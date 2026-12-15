@@ -1994,15 +1994,15 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .after-pane.half { left: calc(50% + 1px); }
 .after-pane.half-left { right: calc(50% + 1px); }
 .cand-pane {
-  position: absolute; top: 0; bottom: 0; left: calc(50% + 1px); right: 0; z-index: 2;
-  display: flex; align-items: center; justify-content: center; cursor: default;
+  position: absolute; top: 0; bottom: 0; left: calc(50% + 1px); right: 0; z-index: 2; overflow: hidden;
 }
+/* placed by CandPane.tsx in physical pixels, sized and moved with A's view; A's half is physical too */
 .cand-pane canvas {
-  max-width: calc(100% - 32px); max-height: calc(100% - 32px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  position: absolute; top: 0; left: 0; max-width: none; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
   transition: opacity 0.15s;
 }
 .cand-pane canvas.loading { opacity: 0.4; }
-.cand-wait { position: absolute; color: var(--text-2); font-size: var(--fs-small); }
+.cand-wait { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: var(--text-2); font-size: var(--fs-small); }
 .before-clip { position: absolute; left: 0; top: 0; bottom: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 .before-clip.side { width: calc(50% - 1px); }
 .before-clip.hsplit { right: 0; bottom: auto; }

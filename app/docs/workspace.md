@@ -98,6 +98,33 @@ in its title row.
    photo on the right. Use the swap button to edit that photo instead.
 3. Press Escape to leave Compare.
 
+### Compare two photos up close
+
+Zoom both photos together to check the same detail in each.
+
+1. Open a photo, press C, and choose the photo on the right.
+2. Zoom with the scroll wheel, a click, Z, or the zoom bar. Both photos
+   zoom together, and each stays in its own half of the screen.
+3. Drag a zoomed photo to pan. Both photos move together.
+
+Fit shows each photo in its own half. 100% shows each photo at its own
+100%. The right photo sharpens to full resolution shortly after you zoom in.
+
+### Line up a subject that moved
+
+Move only one photo so its subject sits in the same place as in the other
+photo. Use this when the camera moved a little between the two shots.
+
+1. Zoom in on both photos, as in the task above.
+2. Hold **Shift** and drag with the middle mouse button on the photo you
+   want to move. Without a middle button, hold **Shift** and **Space**, then
+   drag with the left button.
+3. Check that the subject is in the same place in both halves.
+
+After you line up, zooming and panning keep the two photos lined up on that
+subject. The alignment resets when either photo changes. It is kept when you
+return to Fit and zoom in again.
+
 ## Histogram and scopes
 
 Drag across the histogram to adjust the tones under the pointer. The

@@ -861,6 +861,12 @@ The review bar above the grid shows where you are and what to do next.
 6. When every set and the blurry photos are checked, the bar shows the photos to reject and to keep. Select **Apply…**. The dialog lists the flags Apply will set. Choose the
    rating and color for highlights, then select **Apply**.
 
+In Compare, both photos zoom and pan together, as in the editor's Compare
+(see [Compare two photos up close](workspace.md#compare-two-photos-up-close)).
+To line up a subject that moved between the two shots, hold **Shift** and
+drag with the middle mouse button on one photo. See
+[Line up a subject that moved](workspace.md#line-up-a-subject-that-moved).
+
 The segments in the bar, and in the lightbox, show one set each. The wider
 last segment, when there is one, is **Blurry photos**. A filled segment is a
 set or stop you checked. Select a segment to open it in Compare. In the
