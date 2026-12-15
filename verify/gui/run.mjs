@@ -501,8 +501,14 @@ with sqlite3.connect(sys.argv[1]) as db:
                    (f'gui:{i}', key, json.dumps(example)))
 `, join(cull, 'learning.sqlite')], { stdio: 'pipe' });
   }
+  if (selectedCases.includes('auto-cull-grid-position')) {
+    const { gridPositionFillers } = await import('./specs/auto-cull-grid-position.mjs');
+    const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
+    for (const name of gridPositionFillers) await copyFile(copiedFixture, join(fixtures, name + ext));
+    report.gridPositionFillers = gridPositionFillers.length;
+  }
   if (selectedCases.includes('auto-cull') || selectedCases.includes('auto-cull-apply')
-      || selectedCases.includes('auto-cull-learning')) {
+      || selectedCases.includes('auto-cull-learning') || selectedCases.includes('auto-cull-grid-position')) {
     const { SHARP, SOFT, NEXT } = await import('./specs/auto-cull.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SHARP) await copyFile(copiedFixture, join(fixtures, name + ext));
