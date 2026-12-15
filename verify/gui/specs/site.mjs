@@ -250,6 +250,17 @@ export async function siteShots(t) {
       // the set's rejects are folded into one tile: unfold them so every frame shows its verdict
       if (await present('.cg-tile[aria-expanded="false"]')) { await click(t, '.cg-tile[aria-expanded="false"]'); }
       if (await present('.cull-finish-x')) await click(t, '.cull-finish-x');
+      // selecting the burst can leave the grid scrolled part of a row: wheel it back to its top
+      for (let i = 0; ; i++) {
+        const g = await t.driver.observe(s => {
+          const p = document.querySelector(s), r = p?.getBoundingClientRect();
+          return r && { x: r.x + r.width / 2, y: r.y + r.height / 2, top: p.scrollTop };
+        }, grid);
+        if (!g || g.top <= 0) break;
+        if (i === 20) throw Error('the grid did not scroll to its top');
+        await t.driver.wheel(g.x, g.y, -600);
+        await pause(150);
+      }
       await t.driver.move(4, 4);
       await pause(3000); // thumbnails and the set bands
       await shot(t, 'auto-cull');
