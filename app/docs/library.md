@@ -846,7 +846,8 @@ The review bar above the grid shows where you are and what to do next.
    photos until you apply.
 2. Select **Start review**. The culling lightbox opens in **Compare** on the
    first set. The set's Best frame is on the left and a suggested reject is on
-   the right.
+   the right. When the set has no suggested rejects, another photo of the set
+   is on the right, marked **Keep**.
 3. Choose **Keep**, **Reject**, or **Make best** for the photo on the right.
    Press **K**, **X**, or **B** instead if you prefer. Step through the
    suggested rejects with the arrow keys.

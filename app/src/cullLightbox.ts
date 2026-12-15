@@ -73,8 +73,9 @@ export function compareView<T extends Pic>(current: T, list: readonly T[], order
     const best = members.find((i) => decisionOf(decisions, i)?.best && decisionOf(decisions, i)?.status === "keep") ?? members.find((i) => decisionOf(decisions, i)?.status === "keep");
     const rejects = members.filter((i) => decisionOf(decisions, i)?.status === "reject");
     if (!best) return null;
-    // the best itself is open: its first suggested reject goes opposite
-    const right = current.imgid === best.imgid ? rejects[0] ?? null : current;
+    // the best itself is open: its first suggested reject goes opposite, else (nothing left to reject, after a Keep or
+    // a Make best) another frame of the set, so the pair stays side by side
+    const right = current.imgid === best.imgid ? rejects[0] ?? members.find((i) => i.imgid !== best.imgid) ?? null : current;
     const at = right ? rejects.findIndex((i) => i.imgid === right.imgid) + 1 : 0;
     const tag: RightTag | null = !right ? null : at > 0 ? "reject" : "keep";
     return { kind: "set", left: best, right, tag, at, total: rejects.length, strip: members, rejects };

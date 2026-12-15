@@ -37,9 +37,15 @@ test('with the best open, the first suggested reject is the right-hand photo; a 
   assert.equal(compareView(e, [a, e, b, c], [a, b, c, e], set).tag, 'keep');
 });
 
-test('a set without rejects has no right-hand photo', () => {
+test('a set without rejects shows another of its frames on the right, tagged keep', () => {
   const only = plan(d('a', { group: 1, best: true }), d('e', { group: 1 }));
   const v = compareView(a, [a, e], [a, e], only);
+  assert.deepEqual([v.right.imgid, v.tag, v.at, v.total], [4, 'keep', 0, 0]);
+});
+
+test('a set of one frame has no right-hand photo', () => {
+  const one = plan(d('a', { group: 1, best: true }));
+  const v = compareView(a, [a], [a], one);
   assert.deepEqual([v.right, v.tag, v.total], [null, null, 0]);
 });
 

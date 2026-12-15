@@ -93,6 +93,9 @@ Performance
 
 Bug fixes
 
+- In Auto Cull's Compare, keeping the second photo of a set or making it the
+  best no longer leaves the right side empty. The other photo of the set stays
+  beside the best.
 - A photo opened from the file manager, the command line or by dragging opens
   at once, without waiting for a large or network folder to load.
 - The Library grid keeps its scroll position after editing and after a
