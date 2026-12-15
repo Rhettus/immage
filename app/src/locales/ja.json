@@ -6669,6 +6669,7 @@
   "cull.factor.crispness.detail": "シャープネス {numCrisp}; この設定では {numLimit} 未満のフレームが却下されます",
   "cull.factor.merit.label": "技術的メリット",
   "cull.factor.merit.detail": "シャープネス {numCrisp}、中央部のシャープネス {numCenter}、およびトーン {numTone} から算出されたスコア {numMerit}（1は白飛び・黒つぶれがないことを示します）",
+  "cull.factor.merit.detail.subject": "シャープネス {numCrisp}、被写体のシャープネス {numCenter}、およびトーン {numTone} から算出されたスコア {numMerit}（1は白飛び・黒つぶれがないことを示します）",
   "cull.menu.makeBest": "セットのベストにする",
   "cull.menu.undoMine": "変更を元に戻す",
   "cull.menu.remove": "セットから除外",

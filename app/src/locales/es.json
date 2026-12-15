@@ -6679,6 +6679,7 @@
   "cull.factor.crispness.detail": "Nitidez {numCrisp}; las fotos por debajo de {numLimit} se rechazan con este ajuste",
   "cull.factor.merit.label": "Calidad técnica",
   "cull.factor.merit.detail": "Puntuación {numMerit} a partir de la nitidez {numCrisp}, la nitidez en el centro de la foto {numCenter} y el tono {numTone} (1 significa sin sombras ni luces recortadas)",
+  "cull.factor.merit.detail.subject": "Puntuación {numMerit} a partir de la nitidez {numCrisp}, la nitidez del sujeto {numCenter} y el tono {numTone} (1 significa sin sombras ni luces recortadas)",
   "cull.factor.eyes.label": "Ojos cerrados",
   "cull.factor.eyes.detail": "Los ojos del rostro principal están cerrados (valor de apertura {numScore}); las fotos con los ojos cerrados se rechazan con este ajuste",
   "cull.factor.eyesOpen.label": "Ojos abiertos",

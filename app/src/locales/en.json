@@ -6679,6 +6679,7 @@
   "cull.factor.crispness.detail": "Crispness {numCrisp}; frames below {numLimit} are rejected at this setting",
   "cull.factor.merit.label": "Technical merit",
   "cull.factor.merit.detail": "Score {numMerit} from crispness {numCrisp}, crispness in the middle of the frame {numCenter} and tone {numTone} (1 means no clipped shadows or highlights)",
+  "cull.factor.merit.detail.subject": "Score {numMerit} from crispness {numCrisp}, crispness of the subject {numCenter} and tone {numTone} (1 means no clipped shadows or highlights)",
   "cull.factor.eyes.label": "Closed eyes",
   "cull.factor.eyes.detail": "The main face's eyes are closed (open score {numScore}); frames with closed eyes are rejected at this setting",
   "cull.factor.eyesOpen.label": "Eyes open",

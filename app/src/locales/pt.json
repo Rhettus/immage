@@ -6396,6 +6396,7 @@
   "cull.factor.crispness.detail": "Nitidez {numCrisp}; fotogramas abaixo de {numLimit} são rejeitados nesta configuração",
   "cull.factor.merit.label": "Mérito técnico",
   "cull.factor.merit.detail": "Pontuação {numMerit} de nitidez {numCrisp}, nitidez no centro do fotograma {numCenter} e tom {numTone} (1 significa sem sombras ou altas-luzes estouradas)",
+  "cull.factor.merit.detail.subject": "Pontuação {numMerit} de nitidez {numCrisp}, nitidez do motivo {numCenter} e tom {numTone} (1 significa sem sombras ou altas-luzes estouradas)",
   "cull.menu.makeBest": "Tornar melhor do conjunto",
   "cull.menu.undoMine": "Desfazer minha alteração",
   "cull.menu.remove": "Remover do conjunto",

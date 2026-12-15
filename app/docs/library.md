@@ -811,7 +811,7 @@ Immage remembers the selected preset and its adjustments.
 | Option | What it changes |
 | --- | --- |
 | **Strictness** | How much blur is allowed. Seven steps range from **Only the worst** to **Very strict**; **Balanced** is the General default. **Outline the softest area** shows where a rejected photo is soft. |
-| **Subject focus** | **Whole photo** judges the entire frame. **Check likely blur** checks a face or main subject when the frame looks soft. **Check every photo** checks the subject in every frame. Requires **Faces** or **Select Subject** models. |
+| **Subject focus** | **Whole photo** judges the entire frame. **Check likely blur** checks a face or main subject when the frame looks soft. **Check every photo** checks the subject in every frame, and ranks a set's frames by the subject's sharpness; the frame's **Technical merit** line then names the subject. Requires **Faces** or **Select Subject** models. |
 | **Closed eyes** | **Off**, **Reject closed eyes**, or **Reject closed or looking down**. Requires **Faces** and **Eye state** models. A missing, small, turned, or unreadable face is not rejected for eyes. |
 | **Find look-alikes** | **Fast** compares light and dark patterns; **Accurate** compares colors and shapes; **Very accurate** also uses CLIP. The default is Very accurate when CLIP is installed, otherwise Accurate. |
 | **How alike** | How similar frames must be to join a set. Seven steps range from **Loosely alike** to **Nearly identical only**; **Similar** is the default. |

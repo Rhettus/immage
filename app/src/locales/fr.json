@@ -6679,6 +6679,7 @@
   "cull.factor.crispness.detail": "Netteté {numCrisp} ; les vues sous {numLimit} sont rejetées avec ce réglage",
   "cull.factor.merit.label": "Qualité technique",
   "cull.factor.merit.detail": "Score {numMerit} d'après la netteté {numCrisp}, la netteté au centre de la vue {numCenter} et la tonalité {numTone} (1 signifie aucune ombre ni haute lumière écrêtée)",
+  "cull.factor.merit.detail.subject": "Score {numMerit} d'après la netteté {numCrisp}, la netteté du sujet {numCenter} et la tonalité {numTone} (1 signifie aucune ombre ni haute lumière écrêtée)",
   "cull.factor.eyes.label": "Yeux fermés",
   "cull.factor.eyes.detail": "Les yeux du visage principal sont fermés (score d'ouverture {numScore}) ; les photos aux yeux fermés sont rejetées avec ce réglage",
   "cull.factor.eyesOpen.label": "Yeux ouverts",
