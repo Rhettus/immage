@@ -137,7 +137,7 @@ import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, PreviewCache,
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type ModulePresetChoice, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
-         rememberCustomAspect, type Aspect, type CropRect } from "./CropTool";
+         rememberCustomAspect, loadCropGrid, storeCropGrid, type Aspect, type CropGrid, type CropRect } from "./CropTool";
 import { ShortcutsDialog } from "./Shortcuts";
 import { SupportBundleDialog, supportValues, type SupportValues } from "./SupportBundleDialog";
 import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
@@ -2506,6 +2506,7 @@ export default function App() {
   const [cropRect, setCropRect] = useState<CropRect>(FULL);
   const [cropAspect, setCropAspect] = useState("original");
   const [cropPortrait, setCropPortrait] = useState(false);
+  const [cropGrid, setCropGridState] = useState<CropGrid>(loadCropGrid);
   // the customs typed in before, and the photo's own when it is not one of
   // them; the custom entry row, while open
   const [cropCustoms, setCropCustoms] = useState<Aspect[]>(loadCustomAspects);
@@ -10438,7 +10439,8 @@ export default function App() {
           {cropping && cropReady && !preview && !guiding && !tfSliding && !straightening && (
             <CropOverlay rect={cropRect} overlayRef={cropOverlayBox} frame={frameSize()} onChange={setCropRect}
                          onOrient={setCropPortrait}
-                         aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())} />
+                         aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())}
+                         grid={cropGrid} />
           )}
           {(before || holding) && <div className="before-badge">{t("app.beforeAfter.before")}</div>}
           {current && proof.mode !== "off" && !printOpen && (
@@ -11049,6 +11051,14 @@ export default function App() {
                   <button className="tool" title={keys(t("app.action.rotateRight"))} onClick={() => void turn("cw")}><RotateIcon right /></button>
                   <button className="tool" title={t("app.panel.flipHorizontal")} onClick={() => void turn("h")}><FlipIcon /></button>
                   <button className="tool" title={t("app.panel.flipVertical")} onClick={() => void turn("v")}><FlipIcon vertical /></button>
+                </div>
+                <div className="row-label">{t("app.panel.grid")}</div>
+                <div className="segmented choice" role="group" aria-label={t("app.panel.grid")}>
+                  {(["thirds", "fine"] as const).map((g) => (
+                    <button key={g} className={cropGrid === g ? "active" : ""} aria-pressed={cropGrid === g}
+                            onClick={() => { setCropGridState(g); storeCropGrid(g); }}>
+                      {t(g === "thirds" ? "app.panel.gridThirds" : "app.panel.gridFine")}</button>
+                  ))}
                 </div>
                 <div className="crop-transform">
                   <div className="row-label">{t("app.panel.perspective")}</div>

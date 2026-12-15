@@ -19,7 +19,10 @@ R. While cropping, the whole photo shows with the crop frame on top.
 1. Drag a corner or edge to resize the crop. Drag inside the frame to move it.
 2. Choose an **Aspect** if you need a fixed print or screen ratio. Choose
    **Free** to frame without a fixed ratio.
-3. Check the **Cropped** dimensions in the panel, then select **Done**.
+3. Choose a **Grid** to help place the frame. **Thirds** shows
+   rule-of-thirds guides. **Fine** shows a 6×6 grid for precise placement.
+   Immage remembers your choice.
+4. Check the **Cropped** dimensions in the panel, then select **Done**.
 
 Zoom in with the scroll wheel, pinch, `+`/`-`, Navigator or zoom bar. Hold
 Space and drag (or use the middle mouse button) to pan while you place the

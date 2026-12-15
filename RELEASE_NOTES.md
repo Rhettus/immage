@@ -40,8 +40,9 @@ Improvements
   The menu shows the current zoom after you zoom with the wheel. Thanks to
   @cjoliprsf (#127).
 - **Crop & Geometry:** The Crop tool is now called Crop & Geometry, and its
-  Upright buttons sit under a Perspective correction heading. Thanks to
-  @cjoliprsf (#127).
+  Upright buttons sit under a Perspective correction heading. A **Grid**
+  choice switches the crop guides between rule of thirds and a finer 6×6 grid
+  for precise placement. Thanks to @cjoliprsf (#127).
 
 Bug fixes
 

@@ -1202,6 +1202,15 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
                     var(--g) calc(66.67% + 0.5px), var(--d) calc(66.67% + 0.5px),
                     var(--d) calc(66.67% + 1.5px), transparent calc(66.67% + 1.5px));
 }
+.crop-grid.fine {
+  /* a light line with a dark one beside it, as the thirds have, so the
+     grid shows on bright and dark photos alike */
+  --g: rgba(var(--guide), 0.45);
+  --d: rgba(0, 0, 0, 0.25);
+  background:
+    linear-gradient(90deg, var(--g) 0 1px, var(--d) 1px 2px, transparent 2px) 0 0 / calc(100% / 6) 100%,
+    linear-gradient(180deg, var(--g) 0 1px, var(--d) 1px 2px, transparent 2px) 0 0 / 100% calc(100% / 6);
+}
 /* edge handles are short bars, corner handles L-shapes; their hit areas
    are larger than what is drawn */
 .crop-handle { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; }

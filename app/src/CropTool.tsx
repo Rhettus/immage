@@ -9,6 +9,10 @@ import { useRef, type Ref } from "react";
 import { settings } from "./settings";
 import { t } from "./i18n";
 
+export type CropGrid = "thirds" | "fine";
+const CROP_GRID_KEY = "immage.cropGrid";
+export const loadCropGrid = (): CropGrid => (settings.get(CROP_GRID_KEY) === "fine" ? "fine" : "thirds");
+export const storeCropGrid = (g: CropGrid) => settings.set(CROP_GRID_KEY, g);
 export type CropRect = { l: number; t: number; r: number; b: number };
 export const FULL: CropRect = { l: 0, t: 0, r: 1, b: 1 };
 
@@ -101,12 +105,13 @@ export function cropPixels(rect: CropRect, frame: { w: number; h: number }): { w
   };
 }
 
-export function CropOverlay({ rect, box, overlayRef, frame, aspect, onChange, onOrient }: {
+export function CropOverlay({ rect, box, overlayRef, frame, aspect, grid = "thirds", onChange, onOrient }: {
   rect: CropRect;
   box?: { left: number; top: number; width: number; height: number }; // the image on screen, when not placed by ref
   overlayRef?: Ref<HTMLDivElement>;
   frame: { w: number; h: number };  // its pixel size, for the aspect
   aspect: number | null;
+  grid?: CropGrid;
   onChange: (r: CropRect) => void;
   onOrient: (portrait: boolean) => void;  // a corner dragged across the diagonal turned the aspect
 }) {
@@ -167,7 +172,7 @@ export function CropOverlay({ rect, box, overlayRef, frame, aspect, onChange, on
              (e.currentTarget.parentElement as HTMLElement).setPointerCapture(e.pointerId);
              drag.current = { handle: "move", x: e.clientX, y: e.clientY, start: rect, aspect };
            }}>
-        <div className="crop-grid" />
+        <div className={`crop-grid${grid === "fine" ? " fine" : ""}`} />
         {handles.map((h) => (
           <span key={h} className={`crop-handle ${h}`}
                 onPointerDown={(e) => {
