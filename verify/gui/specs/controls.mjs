@@ -164,7 +164,7 @@ export async function panelScroll(t) {
 // (here History folded) its offset must not stay past the new end, or the
 // column is left blank below its cards (#41)
 export async function leftScroll(t) {
-  const left = () => { const p = document.querySelector('aside.left'), r = p?.getBoundingClientRect();
+  const left = () => { const p = document.querySelector('aside.left .left-scroll'), r = p?.getBoundingClientRect();
     return r && { x: r.left + r.width / 2, y: r.top + 40, top: p.scrollTop, room: p.scrollHeight - p.clientHeight,
       rows: document.querySelectorAll('.panel.history .history-list li').length }; };
   // a fresh profile starts with History folded; in focus mode (the default)
