@@ -279,6 +279,8 @@ export const cases = {
   shortcuts:{scope:'shortcut dialog open/read/close',liveValidated:false},
   'clipping-mode': { scope: 'Both histogram clipping menus, RGB and luminance highlight overlays, left-click and J toggles, Escape and saved mode after restart', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true,
     verification: 'Linux ARM64, WebKitGTK 2.54.2, maximized 1788x948 on isolated workspace 9. Run 2026-12-05T01-10-17.595Z_4b615740_2fc919c6.' },
+  'before-hold': { scope: 'Holding \\ shows the before with a Before label like the split views; releasing it returns the after, and a quick press does not leave the before on', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true,
+    verification: 'Linux, system WebKitGTK 2.54.2, maximized on workspace 9. Run 2026-12-15T13-59-09.996Z_5a50da26_d7434d3b (app sha256 45c2c590).' },
   'slider-right-click': { scope: 'A right-click without moving leaves a slider unchanged and the web view menu (Reload) blocked; run in its own launch', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true, verification: 'Linux WebKitGTK, maximized on Hyprland. Run 2026-12-10T15-51-29.885Z_23ff92ae_d9dafc2e.' },
   'slider-right-drag': { scope: 'A right-drag moves Exposure and the web view menu (Reload) stays blocked during and after it; run in its own launch', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true, verification: 'Linux WebKitGTK, maximized on Hyprland. Run 2026-12-10T15-51-41.267Z_23ff92ae_b2dee225.' },
   'histogram-endpoints':{scope:'visible histogram endpoint columns',fixture:'endpoints',commits:['de6adf7'],liveValidated:false},

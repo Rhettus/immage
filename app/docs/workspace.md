@@ -76,9 +76,9 @@ full-resolution view.
 
 ## Before and after
 
-1. Press the backslash key to see the photo before your edits. A **Before**
+1. Press and hold the backslash key to see the photo before your edits. A **Before**
    badge appears. The crop and orientation stay in place.
-2. Press the backslash key again to return to the edit.
+2. Release the backslash key to return to the edit.
 
 Press Y to cycle through side-by-side and split views. Drag the divider
 in a split view. To check one panel's effect, press and hold the eye icon

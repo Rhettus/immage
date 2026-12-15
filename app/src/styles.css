@@ -1704,12 +1704,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .preset-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .preset-parts .row { margin: 3px 0; }
 
-/* the Before view's badge */
-.before-badge {
-  position: absolute; top: 12px; left: 12px; z-index: 4;
-  padding: 3px 10px; border-radius: 6px;
-  background: rgba(0, 0, 0, 0.6); color: var(--accent, #fff); font-size: var(--fs-small); font-weight: 600; pointer-events: none;
-}
 /* the info over the photo (I), as Lightroom writes it */
 .info-overlay {
   position: absolute; top: 12px; left: 14px; z-index: 5; max-width: calc(100% - 28px);

@@ -1,5 +1,6 @@
 import { editInChoice } from './specs/edit-in-choice.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
+import { beforeHold } from './specs/before-hold.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
 import { metadataLabels } from './specs/metadata-labels.mjs';
 import { italianScreens, japaneseScreens, portugueseScreens } from './specs/italian-screens.mjs';
@@ -227,6 +228,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'preferences-matrix':dialogs.preferencesMatrix,'slider-wheel':dialogs.sliderWheel,'export-options':dialogs.exportOptions,'export-destination':dialogs.exportDestination,
   filters:dialogs.filters,presets:dialogs.presets,shortcuts:dialogs.shortcuts,
   'clipping-mode': clippingMode,
+  'before-hold': beforeHold,
   'slider-right-click': sliderRightClick,
   'slider-right-drag': sliderRightDrag,
   'histogram-endpoints':regressions.histogramEndpoints,'preview-alignment':regressions.previewAlignment,

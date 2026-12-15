@@ -8937,6 +8937,13 @@ export default function App() {
       lastKeyActionRef.current = { id, t: performance.now() };
       actions[id]();
     };
+    let backslashHeld = false;
+    const releaseBefore = () => {
+      if (!backslashHeld) return;
+      backslashHeld = false;
+      setBefore(false);
+    };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.code === "Backslash") releaseBefore(); };
     const onKey = (e: KeyboardEvent) => {
       if (pastingRef.current) { e.preventDefault(); return; }
       const t = e.target;
@@ -9006,7 +9013,15 @@ export default function App() {
         leaveGridRef.current();
         return;
       }
-      if (e.key === "\\" && !croppingRef.current) { setBaModeRef.current("off"); setBefore(!beforeRef.current); return; }
+      // hold to show the before; the keyup or a blur restores the after, so it cannot stick
+      if (e.code === "Backslash" && !croppingRef.current) {
+        e.preventDefault();
+        if (e.repeat) return;
+        setBaModeRef.current("off");
+        backslashHeld = true;
+        setBefore(true);
+        return;
+      }
       if ((e.key === "y" || e.key === "Y") && !croppingRef.current) { run("before-after"); return; }
       if ((e.key === "c" || e.key === "C") && !croppingRef.current) { run("compare"); return; }
       if (e.key === "Escape" && compareRef.current !== null) { setCompareRef.current(null); return; }
@@ -9130,7 +9145,13 @@ export default function App() {
       else if (e.key === "x" || e.key === "X") run("reject");
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", releaseBefore);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", releaseBefore);
+    };
   }, []);
 
   // Refit when the editor is revealed, even if the covered pane kept its size.
@@ -10468,7 +10489,7 @@ export default function App() {
                          aspect={pixelAspect(findAspect(cropAspect, cropChoices), cropPortrait, frameSize())}
                          grid={cropGrid} />
           )}
-          {(before || holding) && <div className="before-badge">{t("app.beforeAfter.before")}</div>}
+          {(before || holding) && <div className="split-label left">{t("app.beforeAfter.before")}</div>}
           {current && proof.mode !== "off" && !printOpen && (
             <div className="proof-badge" data-proof-badge>
               {t("app.print.softProof")}: {printProfiles.find((p) => p.file === proof.profile)?.name ?? t("app.print.printerProfile")}

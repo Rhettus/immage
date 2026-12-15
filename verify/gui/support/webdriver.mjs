@@ -246,6 +246,18 @@ export class AppDriver {
       throw Error(`Could not enter private text into ${selector}`);
     }
   }
+  // a key held across separate requests, so a case can look at the app while
+  // it is down; pair every keyDown with a keyUp
+  async keyDown(value) {
+    await this.guard();
+    this.log({ action: 'keyDown', value });
+    await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value }] }] });
+  }
+  async keyUp(value) {
+    await this.guard();
+    this.log({ action: 'keyUp', value });
+    await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions: [{ type: 'keyUp', value }] }] });
+  }
   async keys(...keys) {
     await this.guard();
     this.log({ action: 'keys', keys });

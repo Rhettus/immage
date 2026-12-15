@@ -26,8 +26,8 @@ close it. Select **Don't show on startup** to skip it next time. Select the
    To use the sample photo, go to step 2.
 2. Open **Adjustments › Basic** on the right. Move **Exposure** to brighten
    or darken the photo. Double-click the slider to reset it.
-3. Press the backslash key to see the photo before your edits. Press it again
-   to return to the edited photo.
+3. Press and hold the backslash key to see the photo before your edits.
+   Release it to return to the edited photo.
 4. Select **Export** in the tool rail. Choose **Full Size JPEG** or
    **Web 2048**. Choose a **Destination**, then select **Export**.
 

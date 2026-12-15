@@ -58,6 +58,9 @@ Improvements
   folder and denoise the copy. Thanks to @lexastrom for the report (#98).
 - **Italian, Japanese and Portuguese:** Choose them in Preferences › General ›
   Language.
+- **Hold \ for Before:** The Before view now shows only while you hold the
+  backslash key, so you can no longer get stuck in it. It is labeled like the
+  Before and After views.
 
 Performance
 
