@@ -42,9 +42,15 @@ export async function shootingSessions(t) {
   const openCards = () => t.driver.observe(scope => Array.from(
     document.querySelectorAll(`${scope} .panel-title-label[aria-expanded="true"]`),
     node => node.textContent.trim()), panel);
-  assert.deepEqual(await openCards(), ['Session', 'Camera']);
-  await button('Camera');
-  await until(async () => (await openCards()).join() === 'Session', 'Camera folds independently');
+  // focus mode (the default) opens one card at a time: Session's, and a click on
+  // Camera opens it alone (App.tsx tetheringCard / tetheringOpen)
+  // focus mode can fold Session as another card opens (saving or resuming a
+  // session): open it again before using its controls
+  const sessionOpen = async () => {
+    if (!(await openCards()).includes('Session')) await button('Session');
+    await until(async () => (await openCards()).includes('Session'), 'Session card open');
+  };
+  assert.deepEqual(await openCards(), ['Session']);
   await button('Camera');
   await until(async () => (await openCards()).join() === 'Camera', 'opening Camera focuses it');
   await button('Session');
@@ -64,6 +70,7 @@ export async function shootingSessions(t) {
   assert.deepEqual(await readForm(), expected);
   await button('Save and resume');
   await until(isWatching, 'capture watch ready after saving the session');
+  await sessionOpen();
   await click(t, `${panel} .tethering-check input`);
   await waitSetting(t, key, value => !!value && JSON.parse(value).saved[0]?.filmScanning === true,
     'film scanning is saved on the active session');
@@ -79,6 +86,7 @@ export async function shootingSessions(t) {
   assert.equal(await t.driver.observe(scope =>
     document.querySelector(`${scope} .tethering-check input`).checked, panel), true,
   'Film scanning survived restart');
+  await sessionOpen();
   await click(t, `${panel} .tethering-check input`);
   await click(t, sessionActions);
   await button('Edit session');

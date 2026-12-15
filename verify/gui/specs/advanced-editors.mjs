@@ -6,7 +6,7 @@ import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { panel, choose } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
-import { addCard } from './advanced-exposure.mjs';
+import { addCard, openFold } from './advanced-exposure.mjs';
 import { waitSetting } from '../support/settings.mjs';
 
 const KEY = 'immage.editMode';
@@ -20,7 +20,7 @@ async function openCard(t, group, op) {
   const added = await addCard(t, group, op, sel);
   const open = () => t.driver.observe(s => !!document.querySelector(`${s} > .collapse.open`), sel);
   await until(async () => (await t.driver.observe(s => !!document.querySelector(s), sel)), `${op} card`);
-  if (!await open()) await click(t, `${sel} .module-card-head`);
+  await openFold(t, sel, added);
   await until(open, `${op} card open`);
   return { sel, added };
 }

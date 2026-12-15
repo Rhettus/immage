@@ -6,8 +6,9 @@ import { settledPhoto } from './smoke.mjs';
 import { Blocked } from '../support/scenario.mjs';
 import { click } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
-import { meanError, inAdvanced, openCard, turnOn, exists, choice, pick, type, readoutOf, dragAt } from '../support/cards.mjs';
+import { meanError, inAdvanced, openCard, setFocusMode, turnOn, exists, choice, pick, type, readoutOf, dragAt } from '../support/cards.mjs';
 import { bandsCase } from './advanced-curve-cards.mjs';
+import { foldOpen } from './advanced-exposure.mjs';
 
 // the cards that need a raw photo: Raw denoise's wavelet curves, and white
 // balance's Finetune for a camera preset when the photo's camera has any
@@ -76,7 +77,10 @@ export async function advancedRawCards(t) {
     assert(!labels.includes('As shot to reference'), `the Settings menu no longer lists As shot to reference: ${labels}`);
 
     // 4. color calibration's illuminant: from the white balance module follows
-    // it, and any other illuminant locks the controls it overrides
+    // it, and any other illuminant locks the controls it overrides. Both cards
+    // stay open, so Focus mode is off for this
+    await setFocusMode(t, false);
+    if (!await foldOpen(t, wb.sel)) await click(t, `${wb.sel} .module-card-head`);
     const cc = await openCard(t, 'basic', 'channelmixerrgb');
     await turnOn(t, cc.sel);
     const fromWb = /^From the white balance module$/;
@@ -109,6 +113,7 @@ export async function advancedRawCards(t) {
     await t.evidence('wb-area-pick');
     await pick(t, wb.sel, 'adv:wb_setting', /^Camera reference$/);
     await settledPhoto(t, p => meanError(p, picked) > .2);
+    await setFocusMode(t, true);
   });
 
   // 6. Simple's Temp shows the illuminant taken from the white balance module,

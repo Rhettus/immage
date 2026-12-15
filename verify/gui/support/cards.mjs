@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { until } from './webdriver.mjs';
 import { click, openTool, reveal, undoRedo } from './controls.mjs';
-import { panel, choose } from './scenario.mjs';
+import { panel, choose, textButton } from './scenario.mjs';
 import { settledPhoto } from '../specs/smoke.mjs';
 import { setMode } from '../specs/editing-mode.mjs';
-import { addCard } from '../specs/advanced-exposure.mjs';
+import { addCard, openFold } from '../specs/advanced-exposure.mjs';
 import { waitSetting } from './settings.mjs';
 
 // What the Advanced cards' cases share: opening a card in its group, reading
@@ -38,6 +38,19 @@ export async function inAdvanced(t, body) {
   }
 }
 
+// Focus mode (on by default) keeps one card of a group open; a case that
+// works two cards side by side turns it off in Preferences > General
+export async function setFocusMode(t, on) {
+  const sw = '[data-pref-label="Focus mode"] .switch';
+  await click(t, 'button[data-tour="prefs"]');
+  await textButton(t, '.prefs-tabs', 'General');
+  await until(() => exists(t, sw), 'Focus mode switch');
+  if (await t.driver.observe(s => document.querySelector(s).checked, sw) !== on) await click(t, sw);
+  await until(async () => await t.driver.observe(s => document.querySelector(s).checked, sw) === on, `Focus mode ${on ? 'on' : 'off'}`);
+  await click(t, '.prefs-foot button');
+  await until(async () => !await exists(t, '.prefs'), 'Preferences closed');
+}
+
 // adds the card when the group has none, and opens it
 export async function openCard(t, group, op) {
   const sel = `[data-panel-id="${group}"] [data-module^="${op}#"]`;
@@ -45,7 +58,7 @@ export async function openCard(t, group, op) {
   const added = await addCard(t, group, op, sel);
   const open = () => t.driver.observe(s => !!document.querySelector(`${s} > .collapse.open`), sel);
   await until(() => exists(t, sel), `${op} card`);
-  if (!await open()) await click(t, `${sel} .module-card-head`);
+  await openFold(t, sel, added);
   await until(open, `${op} card open`);
   // the card slides open: let it settle before aiming at its controls
   await until(() => t.driver.observe(() => !document.getAnimations().some(a => a.playState === 'running' && a.effect?.target?.closest?.('.collapse'))), `${op} settled`);

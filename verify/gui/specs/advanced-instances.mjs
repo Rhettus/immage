@@ -6,7 +6,7 @@ import { click, openTool, reveal, undoRedo } from '../support/controls.mjs';
 import { panel, textButton } from '../support/scenario.mjs';
 import { settledPhoto } from './smoke.mjs';
 import { setMode } from './editing-mode.mjs';
-import { addCard } from './advanced-exposure.mjs';
+import { addCard, foldOpen } from './advanced-exposure.mjs';
 import { waitSetting } from '../support/settings.mjs';
 
 const KEY = 'immage.editMode';
@@ -68,7 +68,7 @@ export async function advancedInstances(t) {
     await pick(t, first, 'new');
     const two = await until(async () => { const c = await cards(t); return c.length === 2 && c; }, 'a second Exposure card');
     assert.equal(two[0].id, first, 'the new card comes after the first');
-    assert(two[1].open, 'the new card is open');
+    await until(() => foldOpen(t, cardSel(two[1].id)), 'the new card is open');
     assert.equal(two[0].tag, 'Simple', 'the first card is tagged Simple');
     const second = two[1].id;
     t.measure({ name: 'new-instance', cards: two });
