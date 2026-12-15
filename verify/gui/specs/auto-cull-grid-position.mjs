@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Where the Library grid sits around an Auto Cull review (4651fb4d, c2c1e017): a finished run opens By set at the
-// top with set 1 open and selected; closing the review (Reset) returns the plain grid to the first photo in view.
+// top with set 1 open and selected; closing the review (the review card's X, Find folded) returns the plain grid to
+// the first photo in view, in the folder browsed, even with Find's Search in saved as All folders.
 import assert from 'node:assert/strict';
 import { Blocked } from '../support/scenario.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { click, inspect } from '../support/controls.mjs';
 import { SHARP, SOFT } from './auto-cull.mjs';
 import { openCulling } from './auto-cull.mjs';
+import { choose } from '../support/scenario.mjs';
+import { openFind } from './find.mjs';
 
 export const gridPositionFillers = Array.from({ length: 80 }, (_, i) => `gp-${String(i + 1).padStart(3, '0')}`);
 const RUN_MS = 300000;
 const grid = '.filmstrip.grid';
 const go = '.culling-card .cull-go';
-const resetButton = '.culling-card .panel-title .find-clear';
+const closeButton = '.cull-card .panel-action';
+const searchIn = '.find-pop select[aria-label="Search in"]';
+const findFolded = '.find-pop .panel-title-label[aria-expanded="false"]';
+const row = path => `.folders [data-folder-path=${JSON.stringify(path)}]`;
+const scope = () => document.querySelector('.find-pop select[aria-label="Search in"]')?.value ?? null;
 
 // the grid's scroll position and its first plain tile in view (read-only)
 const view = () => {
@@ -48,6 +55,18 @@ export async function autoCullGridPosition(t) {
   if (!await t.driver.observe(() => !!document.querySelector('.filmstrip.grid'))) await t.driver.keys('g');
   await until(() => t.driver.observe(() => !!document.querySelector('.filmstrip.grid')), 'grid view');
   await until(() => t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .thumb[data-imgid][title^="gp-"]').length > 0 || document.querySelector('.filmstrip.grid')?.scrollHeight > 3000), 'filler photos listed', 60000);
+  await pause(1500);
+
+  // Search in saved as All folders, then the fixture folder chosen in Folders: Search in becomes This folder
+  await openFind(t);
+  await choose(t, searchIn, 'library');
+  await until(() => t.driver.observe(scope).then(v => v === 'library'), 'All folders selected');
+  if (!await t.driver.observe(() => document.querySelector('.folders-panel > .panel-title')?.classList.contains('open')))
+    await click(t, '.folders-panel > .panel-title');
+  await until(() => t.driver.observe(s => !!document.querySelector(s), row(t.fixtureDir)), 'fixture folder row');
+  await click(t, row(t.fixtureDir));
+  await until(() => t.driver.observe(scope).then(v => v === 'folder'), 'This folder after choosing the folder', 30000);
+  await until(() => t.driver.observe(() => document.querySelectorAll('.filmstrip.grid .thumb[data-imgid][title^="gp-"]').length > 0), 'the folder listed again', 60000);
   await pause(1500);
   const start = await t.driver.observe(view);
   if (start.max < 800) throw new Blocked(`the grid has only ${start.max}px of scroll range`);
@@ -100,13 +119,11 @@ export async function autoCullGridPosition(t) {
   assert(open[0].selected || s.active.length > 0, `set 1's photo is selected ${JSON.stringify(result)}`);
   console.log('CHECK-A', JSON.stringify({ scrollTopBefore: before.top, scrollTopAfterRun: after.top, open: open[0].name, selected: open[0].selected, active: s.active }));
 
-  // B. close the review with Reset
-  await click(t, resetButton);
-  const dlg = await until(() => t.driver.observe(() => !!document.querySelector('.modal-backdrop .modal[role="dialog"]') || document.querySelectorAll('.cull-badge, .cg-card').length === 0), 'Reset asks or finishes', 10000);
-  if (await t.driver.observe(() => !!document.querySelector('.modal-backdrop .modal[role="dialog"]'))) {
-    await click(t, '.modal-backdrop .modal button.danger');
-    await until(() => t.driver.observe(() => !document.querySelector('.modal-backdrop .modal[role="dialog"]')), 'dialog closes');
-  }
+  // B. close the review with its card's X while Find is folded: closing unfolds Find, which must not
+  // bring back the saved All folders scope
+  if (!await t.driver.observe(s => !!document.querySelector(s), findFolded)) await click(t, '.find-pop .panel-title-label');
+  await until(() => t.driver.observe(s => !!document.querySelector(s), findFolded), 'Find folded before closing');
+  await click(t, closeButton);
   await until(() => t.driver.observe(() => !document.querySelector('.cg-card, .cg-band.cg-set, .cull-badge')), 'the review is closed');
   let back = null;
   await until(async () => {
@@ -118,6 +135,8 @@ export async function autoCullGridPosition(t) {
   await pause(800);
   back = await t.driver.observe(view);
   await t.evidence('gp-after-close');
+  const scopeBack = await t.driver.observe(scope);
+  assert.equal(scopeBack, 'folder', 'Search in stays This folder after closing the review');
   console.log('CHECK-B', JSON.stringify({ before: before.first, back: back.first, topBefore: before.top, topBack: back.top, max: back.max }));
   assert.equal(back.first?.imgid, before.first.imgid, `the same first photo is in view (${before.first.title} before, ${back.first?.title} after)`);
   assert(Math.abs(back.first.offset - before.first.offset) <= 6, `its offset matches (${before.first.offset} -> ${back.first.offset})`);

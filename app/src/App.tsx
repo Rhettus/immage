@@ -4713,8 +4713,15 @@ export default function App() {
   const findOpen = layout.find && findPanelExpanded;
   const findOpenSeen = useRef(findOpen);
   const findShownSinceOpen = useRef(false);
+  // Find expanded by the app, not the user (closing an Auto Cull review):
+  // the folder being browsed stays, as returning from the editor keeps it
+  const findReopenQuiet = useRef(false);
   useEffect(() => {
-    if (findOpenSeen.current !== findOpen) { findOpenSeen.current = findOpen; findShownSinceOpen.current = false; }
+    if (findOpenSeen.current !== findOpen) {
+      findOpenSeen.current = findOpen;
+      findShownSinceOpen.current = findOpen && findReopenQuiet.current;
+      findReopenQuiet.current = false;
+    }
     if (restoringLibrary || !findVisible) return;
     // an Immich scope waits for the server: this showing still counts as the first
     if ((preferredSearchIn === "immich" || preferredSearchIn === "both") && !immichBase) return;
@@ -9813,6 +9820,8 @@ export default function App() {
           // back to the plain grid with Find open: the review is over
           setLightboxClose((n) => n + 1);
           if (focusMode) { setCullingExpanded(false); setCullCardExpanded(false); }
+          // not a reopening of Find: the grid keeps the folder it showed
+          if (layout.find && !findPanelExpanded) findReopenQuiet.current = true;
           setFindPanelExpanded(true);
           window.setTimeout(() => document.querySelector<HTMLElement>(".culling-card .cull-go")?.focus(), 0);
         }} />}
