@@ -76,6 +76,11 @@ Improvements
   holds until either photo changes.
 - **Italian, Japanese and Portuguese:** Choose them in Preferences › General ›
   Language.
+- **Lens Corrections:** Lenses that Lensfun lists only for other mounts now
+  appear under **Other mounts** in the **Lens** menu. Choose one to correct a
+  lens used on an adapter, or one with no profile for your camera's mount.
+  The profile is used at your camera's crop factor, so it may be less accurate
+  at the corners. Thanks to @cjoliprsf (#116).
 - **Hold \ for Before:** The Before view now shows only while you hold the
   backslash key, so you can no longer get stuck in it. It is labeled like the
   Before and After views.

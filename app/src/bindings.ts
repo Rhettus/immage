@@ -1336,6 +1336,7 @@ export type Lens = {
 	name: string,
 	maker: string,
 	hash: number,
+	other: boolean,
 };
 
 export type LensMenu = {
@@ -1343,6 +1344,7 @@ export type LensMenu = {
 	profile: boolean,
 	pick: number,
 	lenses: Lens[],
+	generic: string,
 };
 
 export type LibraryImage = {

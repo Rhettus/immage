@@ -731,8 +731,11 @@ static gboolean _write_details(dt_iop_module_t *mod, const double num, char **er
 // of the Lensfun lens chosen in its place. the params keep the lens's name
 // and its geometry, as the module's own lens menu sets them, and the method
 // is Lensfun's: a raw that carries its own correction defaults to the
-// embedded one, which has no use for a lens of the database. 0 restores the
-// default params' three, unless the lens is already the matched one
+// embedded one, which has no use for a lens of the database. a lens the
+// photo's camera does not take (Lensfun lists it for other mounts) is used
+// with the Generic camera of the photo's crop factor, as the module's menu
+// does: the params' camera and crop are that camera's. 0 restores the default
+// params' lens, camera, crop, geometry and method, unless all are the defaults
 #define LENS_PICK "lens_pick"
 // read-only: 1 when Lensfun has a profile for the camera and the lens the
 // default params name, so the Simple panel prefers the Lensfun method
@@ -748,13 +751,20 @@ static gboolean _write_lens_pick(dt_iop_module_t *mod, const double num, char **
   const int *auto_geom = geom ? session_field_in(mod, mod->default_params, "target_geom", &f, err) : NULL;
   int *method = session_field_in(mod, mod->params, "method", &f, err);
   const int *auto_method = method ? session_field_in(mod, mod->default_params, "method", &f, err) : NULL;
-  if(!lens || !auto_lens || !geom || !auto_geom || !method || !auto_method) return FALSE;
+  char *camera = session_field_in(mod, mod->params, "camera", &f, err);
+  const char *auto_camera = camera ? session_field_in(mod, mod->default_params, "camera", &f, err) : NULL;
+  float *crop = session_field_in(mod, mod->params, "crop", &f, err);
+  const float *auto_crop = crop ? session_field_in(mod, mod->default_params, "crop", &f, err) : NULL;
+  if(!lens || !auto_lens || !geom || !auto_geom || !method || !auto_method
+     || !camera || !auto_camera || !crop || !auto_crop) return FALSE;
   if(num <= 0.0)
   {
     // Auto written over Auto leaves the method as the card or Advanced set it;
     // Simple writes the whole lens map on every edit
-    if(!g_strcmp0(lens, auto_lens)) return TRUE;
+    if(!g_strcmp0(lens, auto_lens) && !g_strcmp0(camera, auto_camera)) return TRUE;
     g_strlcpy(lens, auto_lens, 128);
+    g_strlcpy(camera, auto_camera, 128);
+    *crop = *auto_crop;
     *geom = *auto_geom;
     *method = *auto_method;
     return TRUE;
@@ -765,6 +775,24 @@ static gboolean _write_lens_pick(dt_iop_module_t *mod, const double num, char **
   {
     *err = g_strdup("no such lens in the Lensfun database");
     return FALSE;
+  }
+  const dt_image_t *img = &_s.dev.image_storage;
+  if(lenses_fits(img->exif_maker, img->exif_model, model))
+  {
+    g_strlcpy(camera, auto_camera, 128);
+    *crop = *auto_crop;
+  }
+  else
+  {
+    char generic[128];
+    float gcrop = 0.0f;
+    if(!lenses_generic(img->exif_maker, img->exif_model, img->exif_crop, generic, sizeof generic, &gcrop))
+    {
+      *err = g_strdup("no generic camera for this crop factor");
+      return FALSE;
+    }
+    g_strlcpy(camera, generic, 128);
+    *crop = gcrop;
   }
   g_strlcpy(lens, model, 128);
   *geom = type ? type : *auto_geom;
@@ -939,7 +967,12 @@ gboolean session_read_field(dt_iop_module_t *mod, const char *name,
     dt_introspection_field_t *lf = NULL;
     const char *lens = from_defaults ? NULL : session_field_in(mod, mod->params, "lens", &lf, err);
     const char *auto_lens = from_defaults ? NULL : session_field_in(mod, mod->default_params, "lens", &lf, err);
-    *num = lens && auto_lens && g_strcmp0(lens, auto_lens) ? lenses_hash(lens) : 0.0;
+    // a lens used with a generic camera reads as a pick even when it is the
+    // matched lens's own name
+    const char *camera = from_defaults ? NULL : session_field_in(mod, mod->params, "camera", &lf, err);
+    const char *auto_camera = from_defaults ? NULL : session_field_in(mod, mod->default_params, "camera", &lf, err);
+    *num = lens && auto_lens && (g_strcmp0(lens, auto_lens) || (camera && auto_camera && g_strcmp0(camera, auto_camera)))
+      ? lenses_hash(lens) : 0.0;
     return TRUE;
   }
   dt_introspection_field_t *f = NULL;
@@ -2866,7 +2899,7 @@ gboolean session_module_schema(const char *op, JsonBuilder *b, char **err)
 
 typedef struct { JsonBuilder *b; GHashTable *seen; } _lens_menu_t;
 
-static void _lens_menu_add(const char *maker, const char *model, void *user)
+static void _lens_menu_add(const char *maker, const char *model, gboolean fits, void *user)
 {
   _lens_menu_t *m = user;
   if(!model || !*model || g_hash_table_contains(m->seen, model)) return;
@@ -2876,6 +2909,8 @@ static void _lens_menu_add(const char *maker, const char *model, void *user)
   engine_add_string(m->b, "maker", maker);
   json_builder_set_member_name(m->b, "hash");
   json_builder_add_int_value(m->b, lenses_hash(model));
+  // listed for another mount: used with a generic camera of the same crop factor
+  engine_add_bool(m->b, "other", !fits);
   json_builder_end_object(m->b);
 }
 
@@ -2905,13 +2940,19 @@ gboolean session_lens_menu(JsonBuilder *b, char **err)
   json_builder_set_member_name(b, "lenses");
   json_builder_begin_array(b);
   _lens_menu_t m = { b, g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL) };
-  lenses_list(img->exif_maker, img->exif_model, _lens_menu_add, &m);
+  lenses_list(img->exif_maker, img->exif_model, img->exif_crop, _lens_menu_add, &m);
   // a lens kept from another camera's edit, or the matched one, is listed
-  if(*lens && g_strcmp0(lens, auto_lens)) _lens_menu_add("", lens, &m);
+  if(*lens && g_strcmp0(lens, auto_lens))
+    _lens_menu_add("", lens, lenses_fits(img->exif_maker, img->exif_model, lens), &m);
   // a name that matched no lens for this camera is no lens to pick
-  if(*matched && profile) _lens_menu_add("", matched, &m);
+  if(*matched && profile) _lens_menu_add("", matched, TRUE, &m);
   g_hash_table_destroy(m.seen);
   json_builder_end_array(b);
+  // the Generic camera that Other mounts lenses correct through, if any
+  char generic[128] = "";
+  float gcrop = 0.0f;
+  lenses_generic(img->exif_maker, img->exif_model, img->exif_crop, generic, sizeof generic, &gcrop);
+  engine_add_string(b, "generic", generic);
   return TRUE;
 }
 

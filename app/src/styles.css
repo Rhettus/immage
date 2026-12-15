@@ -3257,6 +3257,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .lens-list button { position: relative; padding-left: 24px; }
 .lens-list button.chosen::before { content: "\2713"; position: absolute; left: 8px; color: var(--text-3); }
 .lens-list .menu-label { padding: 6px 10px; color: var(--text-3); font-size: var(--fs-small); }
+.lens-list .lens-other-heading { margin-block-start: 4px; padding-block-end: 2px; border-block-start: 1px solid var(--border, #333); font-weight: 600; }
+.lens-list .lens-other-note { display: block; margin-block-start: 2px; font-size: var(--fs-caption); font-weight: 400; }
 
 /* Theme-aware selection and keyboard focus on both light and dark palettes. */
 .pref-swatches .swatch { border-color: var(--border); }

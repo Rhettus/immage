@@ -1,7 +1,7 @@
 // Lens Corrections' lens: Auto, the lens darktable matched from the file,
 // or one of Lensfun's lenses. The list comes from the engine (`lenses`);
 // the choice is the control `lens_pick`, 0 for Auto and else the lens's hash.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { commands, type Lens, type LensMenu as Menu } from "./commands";
 import { t } from "./i18n";
@@ -68,7 +68,12 @@ export function LensPicker({ value, disabled, photo, onChange }: {
   // Auto leads the list, so the matches are indexed from 1
   const matches = useMemo(() => (menu ? matchLenses(menu.lenses, query) : []), [menu, query]);
   const showAuto = !query.trim();
-  const rows: (Lens | null)[] = showAuto ? [null, ...matches] : matches;
+  // lenses that fit the camera first, then those listed for other mounts under
+  // a heading; the heading is no row, so the arrow keys step over it
+  const rows: (Lens | null)[] = showAuto
+    ? [null, ...matches.filter((l) => !l.other), ...matches.filter((l) => l.other)]
+    : [...matches.filter((l) => !l.other), ...matches.filter((l) => l.other)];
+  const firstOther = rows.findIndex((l) => l?.other);
   useEffect(() => setActive(0), [query, open]);
   useEffect(() => {
     list.current?.querySelector(".on")?.scrollIntoView({ block: "nearest" });
@@ -79,7 +84,10 @@ export function LensPicker({ value, disabled, photo, onChange }: {
   // this camera (a lens it knows only for other mounts): then it says so
   const autoLabel = !menu?.auto ? t("fields.lens.auto")
     : menu.profile ? t("fields.lens.autoNamed", { name: menu.auto }) : t("fields.lens.autoNoProfile", { name: menu.auto });
-  const label = value ? (chosen?.name ?? t("fields.lens.chosen")) : autoLabel;
+  const label = value
+    ? (chosen ? (chosen.other ? t("fields.lens.otherNamed", { name: chosen.name }) : chosen.name) : t("fields.lens.chosen"))
+    : autoLabel;
+  const tip = chosen?.other ? `${label}\n${t("fields.lens.otherTip")}` : label;
   const choose = (l: Lens | null) => { setOpen(false); setQuery(""); if ((l?.hash ?? 0) !== value) onChange(l?.hash ?? 0); };
 
   const key = (e: React.KeyboardEvent) => {
@@ -93,7 +101,7 @@ export function LensPicker({ value, disabled, photo, onChange }: {
     <div className="choice-row lens-pick" data-control-id="lens_pick" ref={box}>
       <span>{t("fields.lens.label")}</span>
       <div className="lens-field">
-        <button type="button" className="field lens-button" disabled={disabled} title={label} aria-haspopup="listbox"
+        <button type="button" className="field lens-button" disabled={disabled} title={tip} aria-haspopup="listbox"
                 aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}</button>
       </div>
         {open && createPortal(
@@ -103,11 +111,20 @@ export function LensPicker({ value, disabled, photo, onChange }: {
                    onChange={(e) => setQuery(e.target.value)} onKeyDown={key} />
             <div className="lens-list" ref={list} role="listbox" style={pos ? { maxHeight: pos.maxHeight - 52 } : undefined}>
               {rows.map((l, i) => (
-                <button key={l ? l.hash : "auto"} type="button" role="option" aria-selected={(l?.hash ?? 0) === value}
-                        className={`${(l?.hash ?? 0) === value ? "chosen" : ""}${i === active ? " on" : ""}`}
-                        onMouseEnter={() => setActive(i)} onClick={() => choose(l)}>
-                  {l ? l.name : autoLabel}
-                </button>
+                <Fragment key={l ? l.hash : "auto"}>
+                  {i === firstOther && (
+                    <div className="menu-label lens-other-heading" data-lens-other-heading role="presentation">
+                      {t("fields.lens.otherHeading")}
+                      <span className="lens-other-note">{t("fields.lens.otherNote")}</span>
+                    </div>
+                  )}
+                  <button type="button" role="option" aria-selected={(l?.hash ?? 0) === value}
+                          data-lens-other={l?.other ? "1" : undefined}
+                          className={`${(l?.hash ?? 0) === value ? "chosen" : ""}${i === active ? " on" : ""}`}
+                          onMouseEnter={() => setActive(i)} onClick={() => choose(l)}>
+                    {l ? l.name : autoLabel}
+                  </button>
+                </Fragment>
               ))}
               {!rows.length && <div className="menu-label">{menu ? t("fields.lens.empty") : t("fields.lens.loading")}</div>}
             </div>

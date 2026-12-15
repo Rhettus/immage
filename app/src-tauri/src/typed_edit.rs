@@ -294,6 +294,8 @@ pub struct Lens {
     pub name: String,
     pub maker: String,
     pub hash: i64,
+    // listed only for other mounts: used with a generic camera of the same crop factor
+    pub other: bool,
 }
 
 // the lenses Lens Corrections can use, the one matched from EXIF (`auto`,
@@ -305,6 +307,8 @@ pub struct LensMenu {
     pub profile: bool,
     pub pick: i64,
     pub lenses: Vec<Lens>,
+    // the generic camera Other mounts lenses use, empty for none
+    pub generic: String,
 }
 
 // a camera white balance preset: its menu value, and the finetune range

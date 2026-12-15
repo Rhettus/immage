@@ -11,6 +11,7 @@
 #include <lensfun.h>
 
 #include <ctype.h>
+#include <math.h>
 #include <mutex>
 #include <string.h>
 
@@ -80,10 +81,65 @@ unsigned lenses_hash(const char *model)
   return h ? h : 1;
 }
 
-void lenses_list(const char *cam_maker, const char *cam_model, lenses_cb cb, void *user)
+// the Generic camera nearest the photo's crop factor, within 6%; the caller
+// holds plugin_threadsafe. The photo's factor is its camera's in the
+// database, else the EXIF's. Lensfun's mount "Generic" takes every lens, and
+// darktable's own lens menu stores such a camera the same way (lens.cc)
+static gboolean _generic(lfDatabase *db, const char *cam_maker, const char *cam_model, float exif_crop,
+                         char *model, size_t size, float *crop)
+{
+  float want = 0.0f;
+  if(cam_model && *cam_model)
+  {
+    const lfCamera **cams = db->FindCamerasExt(cam_maker && *cam_maker ? cam_maker : nullptr, cam_model, 0);
+    if(cams)
+    {
+      want = cams[0]->CropFactor;
+      lf_free(cams);
+    }
+  }
+  if(want <= 0.0f) want = exif_crop;
+  if(!(want > 0.0f)) return FALSE;
+  const lfCamera *best = nullptr;
+  double dist = 0.0;
+  const lfCamera *const *all = db->GetCameras();
+  for(int i = 0; all && all[i]; i++)
+  {
+    // a multi-language string's first entry is its default, English name,
+    // which darktable stores; lf_mlstr_get() would give the locale's
+    const char *maker = (const char *)all[i]->Maker;
+    if(!maker || g_strcmp0(maker, "Generic") || all[i]->CropFactor <= 0.0f) continue;
+    const double d = fabs(log((double)all[i]->CropFactor / want));
+    if(!best || d < dist) { best = all[i]; dist = d; }
+  }
+  if(!best || dist > log(1.06)) return FALSE;
+  g_strlcpy(model, (const char *)best->Model, size);
+  *crop = best->CropFactor;
+  return TRUE;
+}
+
+gboolean lenses_generic(const char *cam_maker, const char *cam_model, float exif_crop,
+                        char *model, size_t size, float *crop)
 {
   lfDatabase *db = _db();
   dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
+  const gboolean ok = _generic(db, cam_maker, cam_model, exif_crop, model, size, crop);
+  dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
+  return ok;
+}
+
+gboolean lenses_fits(const char *cam_maker, const char *cam_model, const char *lens_model)
+{
+  return lenses_has_profile(cam_maker, cam_model, lens_model);
+}
+
+void lenses_list(const char *cam_maker, const char *cam_model, float exif_crop, lenses_cb cb, void *user)
+{
+  lfDatabase *db = _db();
+  dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
+  char gmodel[128];
+  float gcrop = 0.0f;
+  const gboolean generic = _generic(db, cam_maker, cam_model, exif_crop, gmodel, sizeof gmodel, &gcrop);
   const lfLens **found = nullptr;
   if(cam_model && *cam_model)
   {
@@ -96,13 +152,18 @@ void lenses_list(const char *cam_maker, const char *cam_model, lenses_cb cb, voi
   }
   if(found)
   {
-    for(int i = 0; found[i]; i++) cb(lf_mlstr_get(found[i]->Maker), found[i]->Model, user);
+    for(int i = 0; found[i]; i++) cb(lf_mlstr_get(found[i]->Maker), found[i]->Model, TRUE, user);
     lf_free(found);
+    // the rest of the database, for the generic camera of the same crop factor
+    const lfLens *const *all = db->GetLenses();
+    for(int i = 0; generic && all && all[i]; i++) cb(lf_mlstr_get(all[i]->Maker), all[i]->Model, FALSE, user);
   }
   else
   {
+    // no known camera: without a generic one nothing is corrected, so every
+    // lens is only offered for it
     const lfLens *const *all = db->GetLenses();
-    for(int i = 0; all && all[i]; i++) cb(lf_mlstr_get(all[i]->Maker), all[i]->Model, user);
+    for(int i = 0; all && all[i]; i++) cb(lf_mlstr_get(all[i]->Maker), all[i]->Model, !generic, user);
   }
   dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
 }

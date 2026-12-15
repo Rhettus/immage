@@ -3,21 +3,25 @@
   "label": "3 open / lenses",
   "reply": {
    "auto": "",
+   "generic": "",
    "lenses": [
     {
      "hash": 16424574,
      "maker": "AEE",
-     "name": "AEE SD19 & compatibles"
+     "name": "AEE SD19 & compatibles",
+     "other": false
     },
     {
      "hash": 2862429,
      "maker": "Apple",
-     "name": "iPhone XS back camera 4.25mm f/1.8 & compatibles"
+     "name": "iPhone XS back camera 4.25mm f/1.8 & compatibles",
+     "other": false
     },
     {
      "hash": 14491775,
      "maker": "Apple",
-     "name": "iPhone XS back camera 6mm f/2.4 & compatibles"
+     "name": "iPhone XS back camera 6mm f/2.4 & compatibles",
+     "other": false
     }
    ],
    "ms": 0.0,

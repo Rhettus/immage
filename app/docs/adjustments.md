@@ -468,7 +468,11 @@ uses the same module.
   beside it. When the database knows that lens only for other mounts or
   cameras, Auto says **no profile for this camera** and no profile
   correction is applied. Open the drop-down to pick another from the lensfun lenses that
-  fit the camera (all of them when the camera is not in the database). Type in
+  fit the camera. Lenses lensfun lists only for other mounts follow under
+  **Other mounts** (see [Use a profile made for another mount](#use-a-profile-made-for-another-mount)).
+  A camera that is not in the database lists every lens under **Other mounts**
+  when Immage has a generic camera of its crop factor, else under the main
+  list. Type in
   the search box at its top to filter; every word you type must appear in
   the lens's maker or name, in any order, so `12-32` finds the Panasonic
   12-32mm and `pana 12-32` narrows it to Panasonic. Up and Down move, Enter
@@ -479,6 +483,24 @@ uses the same module.
 - **Remove Chromatic Aberration**: on by default.
 
 The **Default** preset that new raws get turns profile corrections on.
+
+### Use a profile made for another mount
+
+Correct a lens that lensfun lists only for other mounts, such as a lens
+used on an adapter.
+
+1. Select **Adjust** in the tool rail and open **Lens Corrections**. Turn on
+   **Enable Profile Corrections**.
+2. Open the **Lens** drop-down and type part of the lens name in the search
+   box.
+3. Choose the lens under the **Other mounts** heading. The drop-down shows
+   the lens name with **(other mount)**, and the picture updates.
+4. Choose **Auto** to go back to the lens matched from the file.
+
+Immage uses the profile with a generic camera of your camera's crop factor.
+A profile measured on a smaller sensor may be less accurate at the corners of
+a larger sensor. If lensfun has no generic camera near your crop factor,
+the lens cannot be used this way.
 
 **Hot Pixels** (raws only) replaces pixels much brighter than their
 neighbors, the stuck or hot pixels of long exposures and high ISO, with
