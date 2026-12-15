@@ -51,7 +51,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Editing Presets panel and apply review | Organism | EditingPresets.tsx, PanelCard.tsx, GroupHeading.tsx, App.tsx, Presets.tsx | `.editing-presets-body`, `.editing-preset-row`, `.editing-presets-selection`, `.panel-action`, `.group-heading` | Source (production) |
 | Export dialog | Organism | ExportDialog.tsx, ExportFrame.tsx, ExportFilenamePattern.tsx | 2563-2692 | Seen |
 | Preferences sheet | Organism | Preferences.tsx, PrefsUI.tsx, ThemePrefs, PluginPrefs, CachePrefs, SearchPrefs, ImmichPrefs, MorfPhotoPrefs, ModulePrefs, MapSearchPrefs | 2062-2079, 2462-2518 | Seen (all eight tabs, including the Modules default description) |
-| Masks / Heal / Crop / Zone / Film / Negative / Print panels | Organism | MasksPanel, MaskOverlay, HealPanel, SpotOverlay, CropTool, ZoneSystem, FilmPanel, NegativePanel, PrintPanel, GuidedSteps | various | Seen (Crop includes Simple Transform controls; Film Simulation controls inferred beyond loading) |
+| Masks / Heal / Crop & Geometry / Zone / Film / Negative / Print panels | Organism | MasksPanel, MaskOverlay, HealPanel, SpotOverlay, CropTool, ZoneSystem, FilmPanel, NegativePanel, PrintPanel, GuidedSteps | various | Seen (Crop & Geometry includes Simple Transform controls; Film Simulation controls inferred beyond loading) |
 | Update banner | Organism | UpdateBanner.tsx | 1078-1100 | Inferred |
 | Tour | Organism | Tour.tsx | 1817-1868 | Seen |
 | Keyboard shortcuts dialog | Organism | Shortcuts.tsx | 1543-1556 | Seen |

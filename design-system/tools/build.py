@@ -196,7 +196,7 @@ def shell():
     views = segments(['▥','▦','▣','▤'],1,'aria-label="Library view"')
     groups = [
         [('Import','⇩'),('Library','▥')],
-        [('Adjustments','sliders'),('Crop','crop'),('Masks','◇'),('Heal and Clone','✧'),('Zone System','◉'),('Film Simulation','▤'),('Film Negative','◩'),('Presets','▦')],
+        [('Adjustments','sliders'),('Crop &amp; Geometry','crop'),('Masks','◇'),('Heal and Clone','✧'),('Zone System','◉'),('Film Simulation','▤'),('Film Negative','◩'),('Presets','▦')],
         [('Print','▧'),('Export','⇧')]
     ]
     rail = '<span class="rail-sep"></span>'.join(''.join(tool(label,glyph,'data-toggle aria-pressed="true"' if glyph=='sliders' else toggle) for label,glyph in group) for group in groups)
@@ -877,7 +877,7 @@ TOUR_STEPS = [
     ('Welcome','Get to know the tools you use to organize and edit photos.','viewer',''),
     ('Import','Add a folder to start working with your photos.','left',''),
     ('Library','Browse your folders, find photos, and mark your picks.','left',''),
-    ('Edit','Pick a photo in the filmstrip or grid, then edit with the tools in the rail.','rail','Adjustments · Crop'),
+    ('Edit','Pick a photo in the filmstrip or grid, then edit with the tools in the rail.','rail','Adjustments · Crop &amp; Geometry'),
     ('Advanced modules','Choose Advanced in Preferences to use the darktable module stack.','right',''),
     ('Send photos out','Export a photo or send it to an external editor.','rail','Export · Edit In'),
     ('Preferences','Set up Immage for the way you work.','rail',''),
@@ -910,7 +910,7 @@ C.append(comp('c-button','Atom','Button','Text actions in dialogs, panel footers
  [ex('Variants and states','<button class="btn">Cancel</button><button class="btn primary">Done</button><button class="btn danger">Reset</button><button class="btn small">Auto</button><button class="btn small on" data-toggle aria-pressed="true">On</button><button class="btn" disabled>Paste</button><button class="btn primary" aria-busy="true"><span class="spin-inline"></span>Saving…</button>',dcls='on-panel')],
  'One primary per footer, last on the right, after Cancel.','Two primaries, or a destructive action as the primary.'))
 C.append(comp('c-tool','Atom','Icon button (tool)','Icon-only actions in toolbars, panel heads and the right-hand rail.',[('Variants','<code>.tool</code> 28px, rail 34px, toolbar 24px wide, <code>.on</code>, <code>.reject.on</code>'),('States','hover, on, disabled (<code>--text-3</code>), focus (UA)'),('A11y','Needs <code>aria-label</code>; toggles use <code>aria-pressed</code>. 24px toolbar width meets 2.5.8 minimum.'),('Source','styles.css:805-844, 1238-1240; icons.tsx')],
- [ex('Toolbar group (stars, reject, toggle)',f'<div class="tool-group"><button class="tool" aria-label="1 star" data-toggle aria-pressed="false">{IC["star"]}</button><button class="tool" aria-label="2 stars" data-toggle aria-pressed="false">{IC["star"]}</button><span class="sep"></span><button class="tool reject" aria-label="Reject" data-toggle aria-pressed="false">{IC["ban"]}</button><button class="tool" aria-label="Adjustments" disabled>{IC["sliders"]}</button></div><div class="rail" style="flex-direction:row;padding:6px"><button class="tool on" aria-label="Adjustments" aria-pressed="true">{IC["sliders"]}</button><button class="tool" aria-label="Crop">{IC["crop"]}</button><button class="tool" aria-label="Preferences">{IC["gear"]}</button></div><div class="toolbar" style="display:flex"><div class="tool-group view-tools"><button class="tool view on" aria-label="Stack RAW+JPEG pairs" title="Unstack RAW+JPEG pairs" data-toggle aria-pressed="true">{IC["stack-pairs"]}</button><span class="sep"></span><button class="tool view" aria-label="Before / after">{IC["before-after"]}</button></div></div>',dcls='on-panel')],
+ [ex('Toolbar group (stars, reject, toggle)',f'<div class="tool-group"><button class="tool" aria-label="1 star" data-toggle aria-pressed="false">{IC["star"]}</button><button class="tool" aria-label="2 stars" data-toggle aria-pressed="false">{IC["star"]}</button><span class="sep"></span><button class="tool reject" aria-label="Reject" data-toggle aria-pressed="false">{IC["ban"]}</button><button class="tool" aria-label="Adjustments" disabled>{IC["sliders"]}</button></div><div class="rail" style="flex-direction:row;padding:6px"><button class="tool on" aria-label="Adjustments" aria-pressed="true">{IC["sliders"]}</button><button class="tool" aria-label="Crop &amp; Geometry">{IC["crop"]}</button><button class="tool" aria-label="Preferences">{IC["gear"]}</button></div><div class="toolbar" style="display:flex"><div class="tool-group view-tools"><button class="tool view on" aria-label="Stack RAW+JPEG pairs" title="Unstack RAW+JPEG pairs" data-toggle aria-pressed="true">{IC["stack-pairs"]}</button><span class="sep"></span><button class="tool view" aria-label="Before / after">{IC["before-after"]}</button></div></div>',dcls='on-panel')],
  'Give every icon button an accessible name and a tooltip.','Rely on color alone for on/off; pair with aria-pressed.'))
 C.append(comp('c-field','Atom','Text field and select','Typed input in dialogs, Preferences, Find and metadata. Metadata can pair a field with an explicit selected-photo apply action.',[('Variants','dialog field (6px 9px, r7) plus 5 drifting recipes; native select with CSS caret'),('States','default, focus (border <code>--focus</code>), disabled (.4), error (proposed <code>aria-invalid</code>)'),('A11y','Field fill vs card ≈1.14:1, so the boundary is hard to see (1.4.11).'),('Source','styles.css:1043-1056, 892, 920, 2595, 2010, 2933, 2942')],
  [ex('Field, select, error, disabled','<input class="field" placeholder="file name, such as IMG_0001" aria-label="Search"><select class="select" aria-label="Language"><option>System default</option><option>English</option></select><input class="field" aria-label="Name" aria-invalid="true" value="bad/name"><input class="field" aria-label="Disabled" disabled value="disabled">',dcls='on-card'),
@@ -1445,7 +1445,7 @@ def tone_curve():
         + ''.join(sl(label,-100,100,0,0,'signed') for label in ('Highlights','Lights','Darks','Shadows'))+'</div>')
 
 def crop():
-    return panel('Crop','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
+    return panel('Crop &amp; Geometry','<div data-crop><div class="edit-preview"><div class="photo-fake dusk"></div></div>'
         + pref_row('Aspect',select('Aspect',['Original','1:1','4:5','16:9'])+segments(['Landscape','Portrait'],attrs='aria-label="Orientation"'))
         + sl('Rotate',-45,45,0,0,'deg',0.1)+ '<h4>Rotate &amp; Flip</h4><div class="sample-actions">'
         + ''.join(tool(label,glyph,f'data-crop-transform="{value}"') for label,glyph,value in [
@@ -1501,7 +1501,7 @@ AUDIT_ORGANISMS = [
     ('c-film','Film Simulation and Film Negative','The Film Simulation loading state and Film Negative workflow were captured. Sample values and border selection in the Negative demo are inferred.',
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
-    ('c-crop','Crop','Change aspect and rotation or flip the preview.',crop()),
+    ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
     ('c-heal','Heal','Place and clear spots on the preview.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),

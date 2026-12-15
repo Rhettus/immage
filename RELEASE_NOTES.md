@@ -39,6 +39,9 @@ Improvements
   1:2, 1:1), and a new **%** menu picks other zoom levels from 50% to 400%.
   The menu shows the current zoom after you zoom with the wheel. Thanks to
   @cjoliprsf (#127).
+- **Crop & Geometry:** The Crop tool is now called Crop & Geometry, and its
+  Upright buttons sit under a Perspective correction heading. Thanks to
+  @cjoliprsf (#127).
 
 Bug fixes
 

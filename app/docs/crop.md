@@ -1,4 +1,4 @@
-# Crop
+# Crop & Geometry
 
 Crop, straighten, rotate and flip the photo.
 
@@ -6,8 +6,8 @@ Crop, straighten, rotate and flip the photo.
 the usual keys: R opens it, X swaps landscape and portrait, and holding ⇧ draws a
 straighten line.
 
-Open a photo for editing, then select **Crop** on the rail or press R. While
-cropping, the whole photo shows with the crop frame on top.
+Open a photo for editing, then select **Crop & Geometry** on the rail or press
+R. While cropping, the whole photo shows with the crop frame on top.
 
 ![The crop tool with its rule-of-thirds guides, and the Crop panel with crop and transform controls](images/crop.png)
 <!-- screenshot: Crop tool on a landscape photo, guides showing, the Crop panel with Done -->
@@ -37,9 +37,10 @@ Level a tilted horizon by drawing a line along it.
 If Auto follows a ridge instead of the horizon, draw the line by hand. You can
 also hold ⇧ and drag without selecting the ruler, or adjust **Rotate** directly.
 
-The Crop panel shows both the **Cropped** pixel dimensions (updated as you
-adjust the rectangle) and the **Original** uncropped dimensions. It also holds
-Transform: **Upright**, the **Vertical**, **Horizontal** and **Aspect**
+The **Crop & Geometry** panel shows both the **Cropped** pixel dimensions
+(updated as you adjust the rectangle) and the **Original** uncropped
+dimensions. It also holds Transform: **Perspective correction** (the
+**Upright** buttons), the **Vertical**, **Horizontal** and **Aspect**
 corrections, and **Constrain crop** are below Rotate and Flip. Leave
 **Constrain crop** on to automatically trim empty edges after rotation or
 perspective correction, or turn it off to display the complete transformed
@@ -53,9 +54,9 @@ own if it is unusual. **Enter Custom…** takes any width and height,
 decimals included, such as 1 × 2.35.
 
 **Orientation**: the landscape / portrait button, or X, turns the aspect.
-Dragging a corner across the diagonal turns it too. Opening Crop preserves the
-photo's current orientation; dragging an edge keeps the selected orientation
-and aspect ratio.
+Dragging a corner across the diagonal turns it too. Opening **Crop &
+Geometry** preserves the photo's current orientation; dragging an edge keeps
+the selected orientation and aspect ratio.
 
 ## Straightening
 
@@ -63,16 +64,16 @@ and aspect ratio.
   should be level or upright.
 - Or hold ⇧ and drag anywhere on the photo. While you draw, a signed angle
   beside the line shows the rotation that will be applied when you release.
-- Or click **Auto**, beside the Rotate slider, to level the photo from its
-  own straight lines. It sets Rotate only, using Transform's Upright
-  **Level** fit, and is unavailable while Upright is on, since Upright
-  already sets the angle. A photo without enough straight lines shows a
-  note instead. Auto weighs every straight line it finds, so on a landscape
-  where slopes and ridges outnumber the horizon it can miss; draw a
+- Or click **Auto**, beside the Rotate slider, to level the photo from its own
+  straight lines. It sets Rotate only, using the **Level** fit of
+  **Perspective correction**, and is unavailable while an Upright mode is on,
+  since Upright already sets the angle. A photo without enough straight lines
+  shows a note instead. Auto weighs every straight line it finds, so on a
+  landscape where slopes and ridges outnumber the horizon it can miss; draw a
   straighten line along the horizon instead.
 - Or use the **Rotate** slider. While straightening or dragging the Rotate or
   perspective sliders, the crop guide hides so you can align against the grid
-  clearly. The **Upright** and perspective controls
+  clearly. The **Perspective correction** and manual perspective controls
   are available here too; see [Transform](adjustments.md#transform) for what
   each Upright mode and manual correction does.
 

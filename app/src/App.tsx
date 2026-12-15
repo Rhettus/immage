@@ -11051,7 +11051,7 @@ export default function App() {
                   <button className="tool" title={t("app.panel.flipVertical")} onClick={() => void turn("v")}><FlipIcon vertical /></button>
                 </div>
                 <div className="crop-transform">
-                  <div className="row-label">{fieldText("Upright")}</div>
+                  <div className="row-label">{t("app.panel.perspective")}</div>
                   <div className="upright-tools">
                     <div className="segmented choice upright">
                       {uprightLabels.map((label, m) => {

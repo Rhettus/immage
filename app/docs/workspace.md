@@ -9,7 +9,7 @@ buttons along the right edge is the **tool rail**.
 ## The rail
 
 Select a tool to open its panel. Select it again to close the panel.
-Selecting **Crop** again applies the crop. The editing tools need an
+Selecting **Crop & Geometry** again applies the crop. The editing tools need an
 open photo.
 
 | Button | What it opens |
@@ -17,7 +17,7 @@ open photo.
 | **Import** | the importer (⇧⌘I). See [Import](import.md). |
 | **Library** | the grid view of the folder (G); click again to return to the filmstrip. In the grid, the right sidebar shows Library with Culling and Find. See [Library](library.md). |
 | **Adjustments** | the develop panels. See [Adjustments](adjustments.md). |
-| **Crop** | the crop tool (R); a second click applies it. See [Crop](crop.md). |
+| **Crop & Geometry** | the crop tool (R); a second click applies it. See [Crop & Geometry](crop.md). |
 | **Masks** | local adjustments. See [Masks](masks.md). |
 | **Heal** | heal and clone (Q). See [Heal and clone](heal.md). |
 | **Zone System** | black and white tones as zones. See [Zone System](zone-system.md). |

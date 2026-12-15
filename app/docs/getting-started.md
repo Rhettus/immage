@@ -91,5 +91,5 @@ Photos with an existing edit keep their settings.
 
 - [Copy photos from a card](import.md)
 - [Browse and rate photos](library.md)
-- [Crop and straighten a photo](crop.md)
+- [Crop, straighten and correct perspective](crop.md)
 - [Find your way around the workspace](workspace.md)

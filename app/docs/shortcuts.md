@@ -137,11 +137,12 @@ letters below replace their usual shortcuts; other keys keep working. See
 | Backspace | Reset the picked slider |
 | Esc | Cancel a typed value; again, leave adjust mode |
 
-## Crop
+<a id="crop"></a>
+## Crop & Geometry
 
 | Key | Action |
 | --- | --- |
-| R | Crop tool; R or Enter applies |
+| R | Crop & Geometry tool; R or Enter applies |
 | Esc | Leave the crop tool without applying |
 | X | Swap the aspect between landscape and portrait |
 | ⇧-drag | Straighten: along what should be level or upright |

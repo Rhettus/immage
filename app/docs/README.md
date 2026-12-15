@@ -27,7 +27,7 @@ in an XMP file beside each photo. The original photo stays intact.
 
 - [Adjust tone, color, and detail](adjustments.md)
 - [Use darktable modules in Advanced mode](advanced-mode.md)
-- [Crop and straighten a photo](crop.md)
+- [Crop, straighten and correct perspective](crop.md)
 - [Edit part of a photo with a mask](masks.md)
 - [Remove spots and distractions](heal.md)
 - [Simulate a film stock and paper](film-simulation.md)

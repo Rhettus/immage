@@ -493,9 +493,10 @@ is turned on.
 
 ## Transform
 
-Transform controls are now in the [Crop panel](crop.md), alongside crop,
-rotation and flip. Lens Corrections remains in Adjustments. Open Crop to use
-**Upright**, the manual perspective controls and **Rotate**.
+Transform controls are now in the [Crop & Geometry panel](crop.md), alongside
+crop, rotation and flip. Lens Corrections remains in Adjustments. Open **Crop
+& Geometry** to use **Perspective correction** (Upright), the manual
+perspective controls and **Rotate**.
 
 **Upright** corrects the photo from its own straight lines, using
 darktable's line detection and fit from its rotate and perspective module:
@@ -526,15 +527,16 @@ photo region; a photo without enough straight lines may still need Guided.
   by rotation or perspective correction. Turn it off to see the complete
   transformed image with black borders and crop it manually.
 
-A grid shows over the photo while a Transform slider moves or Guided is
-on, and the crop guide hides while straightening or dragging a slider. Reset in
-the Crop panel restores the camera orientation and clears these corrections and
-guides along with the crop.
+A grid shows over the photo while a Transform slider moves or Guided is on,
+and the crop guide hides while straightening or dragging a slider. Reset in
+the **Crop & Geometry** panel restores the camera orientation and clears these
+corrections and guides along with the crop.
 
-**Straighten**: press its button in Crop, then drag along a line that should
-be level or upright. A signed angle beside the line shows the rotation you will apply
-when you release. Holding ⇧ and dragging on the photo does the same without the button.
-See [Crop](crop.md) for the complete crop workflow.
+**Straighten**: press its button in **Crop & Geometry**, then drag along a
+line that should be level or upright. A signed angle beside the line shows the
+rotation you will apply when you release. Holding ⇧ and dragging on the photo
+does the same without the button. See [Crop](crop.md) for the complete crop
+workflow.
 
 ## Effects
 
