@@ -98,6 +98,11 @@ in its title row.
    photo on the right. Use the swap button to edit that photo instead.
 3. Press Escape to leave Compare.
 
+To start from the Library grid, select two photos and press C, or click
+the Compare button in the toolbar. The first photo opens on the left, and
+the second photo is on the right. Select one photo instead to compare it
+with the next photo.
+
 ### Compare two photos up close
 
 Zoom both photos together to check the same detail in each.

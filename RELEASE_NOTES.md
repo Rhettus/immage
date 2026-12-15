@@ -73,7 +73,8 @@ Improvements
 - **Compare:** Both photos zoom and pan together in the editor's Compare view
   and in Auto Cull's review. To line up a subject that moved between two shots,
   hold Shift and drag with the middle mouse button on one photo. The alignment
-  holds until either photo changes.
+  holds until either photo changes. In the Library grid, select one or two
+  photos and press C or the Compare button to compare them.
 - **Italian, Japanese and Portuguese:** Choose them in Preferences › General ›
   Language.
 - **Lens Corrections:** Lenses that Lensfun lists only for other mounts now

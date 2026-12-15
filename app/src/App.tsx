@@ -7969,7 +7969,10 @@ export default function App() {
       return;
     }
     const at = list.findIndex((i) => isOpen(i));
-    if (at < 0) return;
+    if (at < 0) {
+      if (gridRef.current) setStatus(t("app.status.compareSelectPhoto"));
+      return;
+    }
     const pick = list.find((i, k) => k !== at && sel.has(i.imgid) && local(i))
       ?? list.slice(at + 1).find(local) ?? list.slice(0, at).reverse().find(local);
     if (!pick) { setStatus(t("app.status.compareNeedsPhoto")); return; }
@@ -10725,7 +10728,7 @@ export default function App() {
                    <button className={`tool view${baMode !== "off" || before ? " on" : ""}`} disabled={!current || cropping}
                            title={t("app.beforeAfter.tooltip", { mode: t(`app.beforeAfter.mode.${baMode}`) })}
                            onClick={cycleBaButtonMode}><BeforeAfterIcon /></button>
-                   <button className={`tool view${compare !== null ? " on" : ""}`} disabled={!current || cropping}
+                   <button className={`tool view${compare !== null ? " on" : ""}`} disabled={(!current && !grid) || cropping}
                            title={t("app.compare.hint")}
                            onClick={toggleCompare}><CompareIcon /></button>
                  </>}
