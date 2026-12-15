@@ -56,6 +56,7 @@ export const commands = {
 	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),
 	settingsSet: (changes: { [key in string]: string | null }) => __TAURI_INVOKE<null>("settings_set", { changes }),
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
+	pairedJpegSize: (path: string) => __TAURI_INVOKE<[number, number] | null>("paired_jpeg_size", { path }),
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
 	points: (points: Value, to: string) => __TAURI_INVOKE<Value>("points", { points, to }),
 	pathKind: (path: string) => __TAURI_INVOKE<string | null>("path_kind", { path }),

@@ -267,6 +267,7 @@ already have an edit keep their settings.
 | --- | --- |
 | **Profile** | The starting color look for RAW photos. **AgX Default** is the default. JPEGs and other tone-mapped formats keep their existing look. |
 | **Lens correction method** | Use the **Lensfun database** (default) or **Embedded metadata** when lens corrections are on. Immage falls back to Lensfun when a RAW has no embedded correction data. |
+| **Crop like the camera JPEG** | Crop a new RAW to the aspect ratio of its camera JPEG, such as XPAN or 16:9. Needs a JPEG of the same name beside the RAW. On by default. See [Keep the camera's aspect ratio](crop.md#keep-the-cameras-aspect-ratio). |
 | **Exposure compensation** | Apply a starting exposure to RAW files. Basic **Exposure** adds to it. To remove it from one photo, reset or delete **exposure • compensation** in History. Off by default. |
 | **Apply Auto** | Run Basic **Auto** on a new RAW. Off by default. |
 | **Apply preset** | Apply starting edits. **Default** adds lens corrections to RAW photos. Choose **None** or another preset if you prefer. |

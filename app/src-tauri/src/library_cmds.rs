@@ -1953,6 +1953,32 @@ pub(crate) fn launch_file(launch: State<'_, Launch>) -> Option<String> {
 }
 
 
+// the stored pixel size (before EXIF orientation) of the camera JPEG beside a
+// raw, `IMG_1.ORF` and `IMG_1.JPG`, for a raw opened before its folder's
+// listing has arrived (jpegCrop in profileDefault.ts). None when there is
+// none, its folder does not answer, or the file has no readable header
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn paired_jpeg_size(path: String) -> Result<Option<[u32; 2]>, String> {
+    tauri::async_runtime::spawn_blocking(move || paired_jpeg_size_at(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn paired_jpeg_size_at(raw: &Path) -> Option<[u32; 2]> {
+    let (dir, stem) = (raw.parent()?, raw.file_stem()?.to_str()?.to_lowercase());
+    if !volumes::answering(dir) {
+        return None;
+    }
+    let jpeg = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.to_lowercase() == stem)
+            && p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+    })?;
+    let (w, h) = image::ImageReader::open(&jpeg).ok()?.with_guessed_format().ok()?.into_dimensions().ok()?;
+    Some([w, h])
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2404,5 +2430,22 @@ mod tests {
         let known = overlay.known(known);
         assert_eq!(known[1]["rating"], 5);
         assert_eq!(known[0]["rating"], 1);
+    }
+}
+
+#[cfg(test)]
+mod paired_jpeg_tests {
+    use super::paired_jpeg_size_at;
+
+    #[test]
+    fn finds_the_same_name_jpeg_and_reads_its_stored_size() {
+        let dir = std::env::temp_dir().join(format!("immage-pair-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbImage::new(54, 20).save(dir.join("P1.JPG")).unwrap();
+        std::fs::write(dir.join("P1.ORF"), b"raw").unwrap();
+        std::fs::write(dir.join("P2.ORF"), b"raw").unwrap();
+        assert_eq!(paired_jpeg_size_at(&dir.join("P1.ORF")), Some([54, 20]));
+        assert_eq!(paired_jpeg_size_at(&dir.join("P2.ORF")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

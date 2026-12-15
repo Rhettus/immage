@@ -142,6 +142,7 @@ jobs:
             verify/selection-identity.test.mjs \
             verify/culling-zoom.test.mjs \
             verify/crop-corner.test.mjs \
+            verify/jpeg-crop.test.mjs \
             verify/crop-transition.test.mjs \
             verify/demosaic-options.test.mjs \
             verify/curves.test.mjs \

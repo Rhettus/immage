@@ -61,6 +61,23 @@ Dragging a corner across the diagonal turns it too. Opening **Crop &
 Geometry** preserves the photo's current orientation; dragging an edge keeps
 the selected orientation and aspect ratio.
 
+### Keep the camera's aspect ratio
+
+A RAW shot as RAW+JPEG at an in-camera aspect ratio, such as XPAN, 16:9 or
+1:1, opens with the crop of its JPEG. The camera records the whole sensor in
+the RAW and crops only the JPEG; Immage gives the RAW the same frame.
+
+1. Open the RAW for the first time. The crop matches its JPEG, and History
+   shows **camera JPEG crop**.
+2. To change the frame, open **Crop & Geometry**. The crop starts at the
+   JPEG's aspect, so you can move it or choose another **Aspect**.
+3. To use the whole sensor, select **Reset** in the **Crop & Geometry**
+   panel.
+
+This needs the JPEG in the same folder with the same name, such as
+`P1010001.ORF` and `P1010001.JPG`. Photos you have already edited keep their
+crop. To turn it off, see [New Photos](preferences.md#new-photos).
+
 ## Straightening
 
 - Click the straighten button (the ruler), then drag along something that

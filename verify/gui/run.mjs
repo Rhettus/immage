@@ -783,6 +783,18 @@ with sqlite3.connect(sys.argv[1]) as db:
     await mkdir(runtime, { recursive: true });
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
   }
+  // jpeg-crop: the configured raw's camera JPEG of the same name, copied beside it
+  if (selectedCases.includes('jpeg-crop')) {
+    const stem = basename(fixture).replace(/\.[^.]+$/, ''), dir = dirname(fixture);
+    const jpeg = (await readdir(dir)).find(n => n.replace(/\.[^.]+$/, '') === stem && /\.jpe?g$/i.test(n));
+    if (!/\.(?:cr2|cr3|nef|arw|raf|dng|orf|rw2)$/i.test(fixture) || !jpeg)
+      throw new Blocked('jpeg-crop needs a raw fixture with its camera JPEG of the same name beside it');
+    await copyFile(join(dir, jpeg), join(fixtures, jpeg));
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+    report.jpegCropPair = { jpeg, sha256: hash(await readFile(join(dir, jpeg))) };
+  }
   // new-photo-defaults: a second raw, and a profile seeded with Preferences'
   // Profile = Standard and a New photos preset holding profile AgX Default
   if (selectedCases.includes('new-photo-defaults')) {

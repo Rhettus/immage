@@ -71,6 +71,7 @@ import { AUTO_TONE_IDS, autoExposure, autoTone, type SceneKey } from "./autoTone
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
+import { jpegCrop, loadNewPhotosJpegCrop } from "./profileDefault";
 import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -6410,6 +6411,28 @@ export default function App() {
           const name = kindOf(back.plugin.split(":")[0])?.label ?? "plugin";
           base.push({ op: "plugin", name, label: `${name}: ${plugin.labels.join(", ")} off`, enabled: true });
         }
+      // and the crop of its camera JPEG (shot at XPAN, 16:9, 1:1), when the
+      // raw has one beside it; the crop tool changes it like any other
+      // the folder's listing has its size; a raw opened before the listing
+      // arrives (from a file argument, or clicked early) reads it from disk
+      let jpegSize: [number, number] | null = null;
+      if (!s.wasEdited && s.raw && !("remote" in entry && entry.remote) && loadNewPhotosJpegCrop()) {
+        const listed = imagesRef.current.some((i) => i.imgid === s.imgid);
+        const jpeg = imagesRef.current.find((i) =>
+          i.imgid !== s.imgid && !i.copy && fileKind(i.filename) === "JPEG" && pairKey(i.path) === pairKey(path));
+        jpegSize = jpeg ? [jpeg.exif.file_width ?? 0, jpeg.exif.file_height ?? 0]
+          : listed ? null : await commands.pairedJpegSize(path).catch(() => null);
+      }
+      const fit = jpegSize && jpegCrop(s.context.sensorWidth, s.context.sensorHeight,
+                                       jpegSize[0], jpegSize[1], (s.context.orientation & 4) !== 0);
+      if (fit) {
+        s.setMany([["crop_l", fit.l], ["crop_t", fit.t], ["crop_r", fit.r], ["crop_b", fit.b],
+                   ["crop_rd", fit.rd], ["crop_rn", fit.rn]]);
+        // shown as the crop tool's aspects are: 16 × 9, or 1 × 2.71 when finer
+        const ratio = fit.rd <= 100 ? `${formatNumber(fit.rn)} × ${formatNumber(fit.rd)}`
+          : `1 × ${formatNumber(fit.rd / fit.rn, { maximumFractionDigits: 2 })}`;
+        base.push({ op: "crop", name: t("app.history.jpegCrop"), label: ratio, enabled: true });
+      }
       }
       // and Auto, when Preferences asks for it, once the photo has rendered
       const captureKey = captureEditsKey(parentDir(path), baseName(path));

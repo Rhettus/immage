@@ -38,6 +38,9 @@ Improvements
   rotation. See pixel dimensions and the angle as you work, zoom while
   cropping, turn off **Constrain crop** to crop freely, and switch the guides
   between thirds and a 6×6 grid. Thanks to @cjoliprsf (#127, #131).
+- **RAW+JPEG crop:** A RAW shot at an in-camera aspect ratio, such as XPAN,
+  16:9 or 1:1, now opens with the crop of its JPEG. Change it in Crop &
+  Geometry, or turn it off in Preferences › New Photos.
 - **Editing Presets:** Save adjustments, darktable module presets and metadata
   such as a lens name in one preset. Apply it to the open photo or to selected
   photos, review them first, and undo the batch in one step. Thanks to

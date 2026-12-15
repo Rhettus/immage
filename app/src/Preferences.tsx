@@ -33,7 +33,7 @@ import { loadSharedFrames, sharedFramesAvailable, storeSharedFrames } from "./sh
 import { loadScreenScale, screenScale, storeScreenScale, loadSettledScale, storeSettledScale } from "./pixelRatio";
 import { checkForUpdate, lastChecked, loadAutoCheck, storeAutoCheck, useUpdate, type UpdateState } from "./updates";
 
-import { loadNewPhotosProfile, storeNewPhotosProfile, loadNewPhotosLensMethod, storeNewPhotosLensMethod } from "./profileDefault";
+import { loadNewPhotosProfile, storeNewPhotosProfile, loadNewPhotosLensMethod, storeNewPhotosLensMethod, loadNewPhotosJpegCrop, storeNewPhotosJpegCrop } from "./profileDefault";
 import { settings } from "./settings";
 import { loadThumbThreads, storeThumbThreads, THUMB_THREADS } from "./library";
 export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
@@ -573,6 +573,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   const [showTour, setShowTour] = useState(() => !tourSeen());
   const [profile, setProfile] = useState(loadNewPhotosProfile);
   const [lensMethod, setLensMethod] = useState(loadNewPhotosLensMethod);
+  const [jpegCropOn, setJpegCropOn] = useState(loadNewPhotosJpegCrop);
   const [autoToneNew, setAutoToneNew] = useState(loadAutoToneNew);
   const [presetNonRaw, setPresetNonRaw] = useState(loadNewPhotosNonRaw);
   const [negWarn, setNegWarn] = useState(loadNegWarn);
@@ -741,6 +742,9 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                       <option value={1}>{t("prefs.lensMethod.lensfun")}</option>
                       <option value={0}>{t("prefs.lensMethod.embedded")}</option>
                     </select>
+                  </PrefRow>
+                  <PrefRow id="Crop like the camera JPEG" label={t("prefs.row.jpegCrop")} summary={t("prefs.row.jpegCrop.summary")} hint={t("prefs.row.jpegCrop.hint")}>
+                    <PrefSwitch checked={jpegCropOn} onChange={(on) => { setJpegCropOn(on); storeNewPhotosJpegCrop(on); }} />
                   </PrefRow>
                 </PrefCard>
                 <PrefCard title={t("prefs.card.exposure")}>

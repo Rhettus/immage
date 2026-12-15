@@ -29,3 +29,36 @@ export function loadNewPhotosLensMethod(): number {
 export function storeNewPhotosLensMethod(value: number): void {
   settings.set(LENS_METHOD_KEY, String(value === LENS_METHOD_EMBEDDED ? LENS_METHOD_EMBEDDED : LENS_METHOD_LENSFUN));
 }
+
+// a raw shot RAW+JPEG at an aspect the camera crops to (XPAN, 16:9, 1:1)
+// starts with that crop, as its JPEG shows it; on unless turned off
+const JPEG_CROP_KEY = "immage.newPhotosJpegCrop";
+export function loadNewPhotosJpegCrop(): boolean {
+  try { return settings.get(JPEG_CROP_KEY) !== "0"; } catch { return true; }
+}
+export function storeNewPhotosJpegCrop(on: boolean): void {
+  try { settings.set(JPEG_CROP_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}
+
+// the crop that gives a raw its JPEG's aspect, centered as cameras crop.
+// both sizes are as the files store them, before the orientation both share
+// (the raw's after its own sensor crop), so a 3:4 frame from a landscape
+// sensor stays tall; `swap` is the orientation's transpose, as the crop's
+// fractions are in the photo's shown orientation. null when the aspects
+// already match (within 1%) or a size is unknown. the ratio is darktable's
+// ratio_d:ratio_n, long side first, reduced, as the crop tool stores it
+export function jpegCrop(rawW: number, rawH: number, jpegW: number, jpegH: number, swap: boolean):
+    { l: number; t: number; r: number; b: number; rd: number; rn: number } | null {
+  if (!(rawW > 0 && rawH > 0 && jpegW > 0 && jpegH > 0)) return null;
+  const raw = rawW / rawH, jpeg = jpegW / jpegH;
+  if (Math.abs(jpeg / raw - 1) < 0.01) return null;
+  // the share of the raw's width and height the JPEG keeps
+  const w = jpeg < raw ? jpeg / raw : 1, h = jpeg < raw ? 1 : raw / jpeg;
+  const [sw, sh] = swap ? [h, w] : [w, h];
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  let long = Math.round(Math.max(jpegW, jpegH)), short = Math.round(Math.min(jpegW, jpegH));
+  // beyond what the ratio fields hold (manifest.ts): the nearest in 10000ths
+  if (long / gcd(long, short) > 10000) { short = Math.max(1, Math.round(short * 10000 / long)); long = 10000; }
+  const g = gcd(long, short);
+  return { l: (1 - sw) / 2, t: (1 - sh) / 2, r: (1 + sw) / 2, b: (1 + sh) / 2, rd: long / g, rn: short / g };
+}

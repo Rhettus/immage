@@ -43,6 +43,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::pack_cmds::analysis_pause,
         crate::settings::settings_set,
         crate::library_cmds::meta,
+        crate::library_cmds::paired_jpeg_size,
         crate::library_cmds::meta_set,
         crate::session_cmds::points,
         crate::library_cmds::path_kind,
