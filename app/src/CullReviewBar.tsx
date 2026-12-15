@@ -25,8 +25,8 @@ import { openDialog, setCull, setShow, setView, updatePlan, useCull } from "./cu
 import { CullSetStrip } from "./CullSetStrip";
 import { formatNumber, t } from "./i18n";
 
-// the reasons a photo is rejected for: they live under the Reject chip's menu, not as chips of their own
-const REASONS: readonly ShowRow[] = ["blurry", "closedEyes", "duplicateOf"];
+// Blurry and Duplicates are chips of their own after Reject; the rarer reasons live under the Reject chip's menu
+const REASONS: readonly ShowRow[] = ["closedEyes"];
 
 // the line while an Apply or Undo runs: the stage and count (hidden from screen readers, which hear the stage and the bar's value
 // text), and the time left

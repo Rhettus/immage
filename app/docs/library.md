@@ -877,9 +877,12 @@ the flags the photos had before, or **Done** to close the review. **Undo**
 restores photos that have not been changed since the cull.
 
 **Show** chips in the bar filter the grid to **All**, **Sets to review**
-(when the grid is arranged by set), **Keep**, **Highlights**, or **Reject**.
-Open the arrow on **Reject** to show only photos rejected as **Blurry**,
-**Closed eyes**, or **Duplicates**. Filters in Find continue to apply.
+(when the grid is arranged by set), **Keep**, **Highlights**, **Reject**,
+**Blurry**, or **Duplicates**. **Blurry** and **Duplicates** show only the
+photos rejected for that reason. They appear when the run checked for blur or
+look-alikes. When the run checked for closed eyes, open the arrow on
+**Reject** to show only photos rejected as **Closed eyes**. Filters in Find
+continue to apply.
 
 The **More** menu in the bar has:
 
