@@ -111,6 +111,9 @@ fn an_interrupted_download_resumes_with_a_range_request() {
         .with_chunked_body(move |w| {
             w.write_all(&head)?;
             w.flush()?;
+            // mockito pipes this body to hyper; an error at once can drop the
+            // connection before the headers and head are sent, leaving no .part
+            std::thread::sleep(Duration::from_millis(300));
             Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "dropped"))
         })
         .expect(1)
