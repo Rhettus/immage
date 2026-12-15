@@ -244,6 +244,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     wasGrid.current = grid;
     if (wasArranged.current && !arranged) leavingSets.current = true;
     if (arranged) leavingSets.current = false;
+    // By set starts at the top, with the first set, not at the photo that was open in the plain grid
+    const enteringSets = !wasArranged.current && !!arranged;
     wasArranged.current = !!arranged;
     restoredGrid.current = false;
     if (!grid) {
@@ -260,6 +262,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       restoreGrid.current = null;
     }
     if (entering) restoreGrid.current = gridView.current?.top ?? null;
+    if (enteringSets && grid) {
+      restoreGrid.current = 0;
+      gridView.current = { key: viewKey, top: 0 };
+    }
     const root = strip.current;
     if (!root || ((arranged || libraryLayout === "justified") && !justified)) return;
     const flat = flatView.current;

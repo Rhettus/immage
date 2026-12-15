@@ -840,12 +840,13 @@ Use **Show** to filter the grid to **All**, **Sets to review**, **Keep**, or
 **Reject** and its reasons. Filters in Find continue to apply.
 
 **By set** is the default layout. Sets appear in the order of their first
-photo. When you close the review, the grid returns to where you were. Each card
-shows its Best frame, frame count, time, and review state. Open a card to see
-one drawer with its frames. **Quality** puts the Best frame and other keepers
-first; **Time** follows capture order. Toggle rejects, choose **Compare**, or
-select **Confirm, next set**. Only one drawer is open at a time. **Folder
-order** returns to the normal grid order.
+photo. When a run finishes, the grid starts at the top with set 1 open. When
+you close the review, the grid returns to where you were. Each card shows its
+Best frame, frame count, time, and review state. Open a card to see one drawer
+with its frames. **Quality** puts the Best frame and other keepers first;
+**Time** follows capture order. Toggle rejects, choose **Compare**, or select
+**Confirm, next set**. Only one drawer is open at a time. **Folder order**
+returns to the normal grid order.
 
 Click the hollow dot or press **Ctrl+Enter** (**Cmd+Enter** on Mac) to mark a
 set reviewed and open the next unreviewed set. Changing set membership or its

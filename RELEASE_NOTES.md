@@ -14,13 +14,13 @@ Improvements
   their RAW. Download the Faces, Select Subject and Eye state models from
   Preferences › General; analysis stays on your device. Thanks to @ssarangi
   (#129).
-- **Auto Cull review:** Browse a card for each set, then compare frames side
-  by side with zoom, **Keep**, **Reject** and **Make best**. Closing the
-  review returns the grid to where you were. Choose **Reviewed →** or press
-  Cmd+Enter (Ctrl+Enter) to move to the next set, and pick a stack's JPEG from
-  its filename. Turn on **Learn from my reviews** (experimental) in
-  Preferences › General › Auto Cull to let Auto Cull learn which frames you
-  prefer. Thanks to @ssarangi (#130).
+- **Auto Cull review:** Browse a card for each set, starting at set 1 at the
+  top of the grid, then compare frames side by side with zoom, **Keep**,
+  **Reject** and **Make best**. Closing the review returns the grid to where
+  you were. Choose **Reviewed →** or press Cmd+Enter (Ctrl+Enter) to move to
+  the next set, and pick a stack's JPEG from its filename. Turn on **Learn
+  from my reviews** (experimental) in Preferences › General › Auto Cull to let
+  Auto Cull learn which frames you prefer. Thanks to @ssarangi (#130).
 - **Edit In:** Add PhotoCraft, Helicon Focus, Macro Studio, DxO PureRAW, or
   your own editor, RAW preprocessor or focus stacker in Preferences › Plugins,
   and set a default action. Edit a TIFF in PhotoCraft in place or as a copy,

@@ -85,7 +85,7 @@ import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, 
 import { CullCard } from "./CullCard";
 import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
 import { clearedSessions, cullState, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
-import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revert as revertEdits } from "./cullEdits";
+import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revealSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
@@ -9329,6 +9329,22 @@ export default function App() {
       onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
     };
   }, [bySet, filling, blocks, cullAnnounce, cull.chip, cullSort]);
+  // a run's plan opens at its first set, at the top of the grid, rather than at the photo selected before the run
+  const firstSetOf = useRef<number | null>(null);
+  useEffect(() => {
+    if (firstSetOf.current === null || firstSetOf.current !== cull.plan?.session.id) return;
+    if (!bySet) { firstSetOf.current = null; return; }
+    // set 1 is the earliest by capture time; its card need not be the first drawn
+    const card = (blocks ?? []).flatMap((r) => r.kind === "cards" ? r.cards : [])
+      .sort((a, b) => setNumberOf(a.header.set!) - setNumberOf(b.header.set!))[0];
+    if (!card) return;
+    firstSetOf.current = null;
+    openSet(card.header.set!);
+    keyboardFocus.current = card.image;
+    pickAnchor.current = card.image;
+    setSelection(new Set([card.image]));
+    revealSet(card.header.set!);
+  }, [bySet, blocks, cull.plan]);
   const hasCullingPhotos = grid && shown.length > 0;
   // Auto Cull measures the photos on this computer, one cull at a time
   const canCull = grid && shown.some((i) => !isRemote(i));
@@ -9443,6 +9459,7 @@ export default function App() {
     void runCull(t("cull.job.title"), scopeOf(ask.label, ask.items, ask.key), settings, t("cull.stage.grouping"),
       (plan) => {
         showPlan(plan);
+        firstSetOf.current = plan.session.id;
         // the carried changes, when the folder's last cull had some
         if (keepMine && ask.carryFrom !== null) void carryOver(ask.carryFrom, plan.session.id);
         showCullingRef.current();
