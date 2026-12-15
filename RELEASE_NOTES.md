@@ -3,217 +3,96 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
-## Experimental
-
-Improvements
-
-- **Editing Presets:** Combine adjustment groups, darktable module presets,
-  and selected photo metadata in one recipe. Apply it to the open photo or
-  selected photos in the Library grid. Review the targets before applying, and
-  undo a Library batch as one action. Lens names fill missing values by
-  default when opted in; replacing existing names is a separate choice. Find
-  user and built-in Immage presets in alphabetical groups, or expand the
-  searchable built-in darktable group. **New preset…** and **Manage presets…**
-  sit in the card's title row, the search field is always there, and the
-  chosen preset's Lens name and metadata read as label and value pairs above
-  **Review and apply…**. Thanks to @cjoliprsf (#132).
-
-- **Culling:** Choose the JPEG or another stack file from the filename in
-  Culling Preview, including in Compare. Auto Cull keeps photos that already
-  have stars and gives AI Denoise DNGs the same decision as their original RAW.
-  Stars on any file in a stack keep the whole stack.
-- **Collections:** Right-click a saved filter to rename it, update it from
-  the current Find, move it up or down, or delete it. The delete **×** appears
-  when you hover a filter, and the list grows with the card instead of
-  scrolling inside it. Thanks to @J-GMann (#136).
-- **Side panels:** Every card in the side panels has the same title row. Click
-  anywhere on it to fold the card, find the card's buttons beside the chevron,
-  and watch the Metadata, History, Folders, Keywording and Collections cards
-  ease open and shut like the adjustment panels. Groups inside a card, such
-  as an adjustment panel's sections, Collections' Local and Immich lists and
-  the preset groups, fold under the same gray heading with an arrow, and
-  preset groups show their counts. A row's **×** in Folders, Masks and Heal
-  appears when you hover the row, and every remove button uses the same
-  icon. Screen readers announce whether each card and group is open.
-- **Navigator:** The zoom buttons now run from smallest to largest (Fit, Fill,
-  1:2, 1:1), and a new **%** menu picks other zoom levels from 50% to 400%.
-  The menu shows the current zoom after you zoom with the wheel. Thanks to
-  @cjoliprsf (#127).
-- **Crop & Geometry:** The Crop tool is now called Crop & Geometry, and its
-  Upright buttons sit under a Perspective correction heading. A **Grid**
-  choice switches the crop guides between rule of thirds and a finer 6×6 grid
-  for precise placement. Thanks to @cjoliprsf (#127).
-
-Bug fixes
-
-- The Navigator now stays at the top of the left panel while the cards below
-  it scroll, so the panel's pin is always in reach when panels auto-hide.
-  Thanks to @cjoliprsf (#127).
-- The **⋯** menu of a preset or look near the edge of the Presets panel now
-  opens toward the panel instead of being cut off. Thanks to @cjoliprsf
-  (#132).
-- In Advanced mode, undoing the second delete of B&W's or Detail's card no
-  longer shows an error.
-- The Export settings column no longer scrolls sideways after you add a
-  caption.
-
 ## 0.51.0
 
 Improvements
 
-- **Auto Cull:** Choose General, Portrait, Wildlife or Landscape, with settings
-  remembered for each shoot type. Subject focus checks sharpness on faces or on
-  the detected subject. General checks subject focus when the whole photo looks
-  blurry, and Portrait also rejects shots where the main face has closed eyes.
-  A stricter eye check also catches downward glances. Review explains what
-  the checks found and groups closed-eye rejects separately. With CLIP
-  installed, shoot types without a saved look-alike setting start at
-  **Very accurate**. **Quick cull** is the default preset and appears above the shoot
-  types. Click **Run Auto Cull** for whole-photo sharpness and **Accurate**
-  matching.
-  Thanks to @ssarangi for Subject Focus and Closed Eyes (#129).
-- **Crop and Transform:** Crop brings together Upright, perspective correction
-  and rotation. See the original and cropped pixel dimensions and the angle
-  while straightening, and zoom or pan while cropping. Turn off **Constrain
-  crop** to see the full transformed image and crop it manually. The crop guide
-  hides while straightening or adjusting rotation and perspective. Reset
-  restores the full camera-oriented frame and clears crop and transform edits.
-  Thanks to @cjoliprsf for the crop and Upright feedback (#127, #131).
+- **Auto Cull:** Choose General, Portrait, Wildlife or Landscape, each with its
+  own remembered settings, or the default **Quick cull**. Subject focus checks
+  sharpness on faces or the main subject, and Portrait rejects closed eyes and
+  downward glances. Photos with stars are kept, and AI Denoise DNGs follow
+  their RAW. Download the Faces, Select Subject and Eye state models from
+  Preferences › General; analysis stays on your device. Thanks to @ssarangi
+  (#129).
+- **Auto Cull review:** Browse a card for each set, then compare frames side
+  by side with zoom, **Keep**, **Reject** and **Make best**. Choose
+  **Reviewed →** or press Cmd+Enter (Ctrl+Enter) to move to the next set, and
+  pick a stack's JPEG from its filename. Turn on **Learn from my reviews**
+  (experimental) in Preferences › General › Auto Cull to let Auto Cull learn
+  which frames you prefer. Thanks to @ssarangi (#130).
 - **Edit In:** Add PhotoCraft, Helicon Focus, Macro Studio, DxO PureRAW, or
-  a custom editor, RAW preprocessor, or focus stacker from Preferences ›
-  Plugins. Preview the chooser, hide actions you do not use, or save a
-  default. Hold Option or Alt to open the chooser. If the default cannot
-  run, the chooser explains why.
-  Thanks to @mtomcal for the Edit In overhaul (#111).
-- **PhotoCraft:** Edit a writable, unshared TIFF in place, make a copy with
-  its original layers, or render a copy with your Immage adjustments. Send
-  several photos as layers in one document. The chooser asks before
-  creating a large PSB.
-- **Focus stacking and RAW preprocessing:** Choose RAWs or rendered TIFFs
-  for Macro Studio and Helicon Focus, or use Helicon Focus to create a DNG
-  in the background. Send original RAWs or copies to DxO PureRAW. Returned
-  TIFFs and DNGs appear beside their originals in the default folder order.
-- **Auto Cull review:** Browse compact cards showing the Best frame of each
-  set, then zoom in on frames in Culling Preview's Compare view. The filenames
-  share a row with the toolbar, and the question mark opens decision details.
-  The zoom slider sits in the center, and each crispness score sits beside
-  **Keep**, **Reject** and **Make best**. Single and Compare highlight each
-  photo’s current decision in green for **Keep**, red for **Reject**, or yellow
-  for **Make best**. Use **Previous** in Compare to go back a set. Compare shows
-  the current set number and how many sets you’ve reviewed beside
-  **Reviewed →**. In Single or Compare, choose **Reviewed →** or press
-  Cmd+Enter on Mac (Ctrl+Enter elsewhere) to mark the set reviewed and move on.
-- **Auto Cull learning (experimental):** Turn on **Learn from my reviews**
-  in Preferences › General › Auto Cull to let Immage learn which frame you
-  prefer from the sets you review. Manage, back up, restore or forget your
-  examples in **Your reviews**. Learning is off by default. The **Why** list
-  shows when Auto Cull used your reviews.
-  Thanks to @ssarangi (#130).
-- **Tethering:** The OM-1 Mark II now works over USB on Linux with live view,
-  capture, camera settings and USB Wi-Fi pairing. On macOS and Linux,
-  **Other USB cameras** (experimental) exposes the live view, focus, settings
-  and capture controls your camera offers. Support bundles include camera logs
-  and details of failed USB scans. Windows 11 has an experimental OM-1 Mark II
-  USB prototype that requires WinUSB. Camera hardware validation is pending.
-- **Tethering capture and framing:** Use a self-timer, interval shooting or
-  exposure bracketing, stop a running sequence, and track the session's frame
-  count. Camera menus expose more settings. In live view, use composition
-  grids with rulers, rotate or flip the view, or align a shot to a library photo
-  with adjustable opacity, blend modes and a draggable split line.
-- **Tethered film scanning:** In a named session with **Film scanning** on,
-  choose **Prepare reference** in capture review. **Film scan** shows the
-  remaining steps and enables **Save reference** when the frame is ready. After
-  saving, later RAWs shot with Immage’s shutter arrive converted and cropped.
-  Open or clear the reference from the **Session** card.
-- **Smaller DNGs and DNG export:** AI Denoise and HDR Merge save compressed DNGs
-  that use less disk space. Choose **DNG** in Export to save a compressed DNG
-  with your edits applied.
-- **AI Denoise for Immich uploads:** Save a downloaded RAW and its current
-  edits to a folder from the editor. Immage opens the saved copy and shows
-  AI Denoise. Thanks to @lexastrom for the report (#98).
-- **Italian, Japanese and Portuguese:** Choose Italiano, 日本語 or Português in
-  Preferences › General › Language.
-- **Grid Transform:** Right-click a photo or selection in the Grid and choose
-  **Transform** to rotate or flip the selected photos in one batch.
-- **Grid pair view:** In the Grid, use the new stacked-cards button beside
-  Before / after to group or separate visible RAW+JPEG pairs. The Grid
-  remembers your choice until you quit Immage and starts with your saved
-  preference the next time you open it.
-- **Simple adjustments:** Cmd+click on Mac or Ctrl+click on Windows and Linux
-  on a Simple slider in Adjustments or Masks to open and highlight its active
-  module in Advanced mode. The Simple Blacks slider now defaults to Exposure.
-  Existing Blacks edits keep their module, and AgX remains available in
-  Preferences › Modules.
-- **Optional AI models:** Download Faces, Select Subject and Eye state from
-  Preferences › General, or open those settings from Auto Cull. Downloads
-  start only when you choose them, and photo analysis stays on your device.
-  Auto Cull reports checks skipped because a model is missing.
-  Thanks to @ssarangi (#129).
-- **Batch metadata:** In the Library grid, apply a caption or lens name to all
-  selected local photos. Thanks to @cjoliprsf (#132).
-- **Lens names in JPEGs:** JPEG exports include the detected lens name when
-  the photo has no lens model. Edit **Lens** in the Metadata card to name a
-  manual lens or correct the name written to the JPEG. Thanks to
+  your own editor, RAW preprocessor or focus stacker in Preferences › Plugins,
+  and set a default action. Edit a TIFF in PhotoCraft in place or as a copy,
+  or send several photos as layers. Results come back beside their originals.
+  Thanks to @mtomcal (#111, #135).
+- **Crop & Geometry:** Crop now includes Upright, perspective correction and
+  rotation. See pixel dimensions and the angle as you work, zoom while
+  cropping, turn off **Constrain crop** to crop freely, and switch the guides
+  between thirds and a 6×6 grid. Thanks to @cjoliprsf (#127, #131).
+- **Editing Presets:** Save adjustments, darktable module presets and metadata
+  such as a lens name in one preset. Apply it to the open photo or to selected
+  photos, review them first, and undo the batch in one step. Thanks to
   @cjoliprsf (#132).
-- **Subject distance in JPEGs:** With **Camera and lens** selected, JPEG
-  exports include the subject distance when Immage can read it from the photo.
+- **Tethering:** The OM-1 Mark II works over USB on Linux, and other USB
+  cameras work experimentally on macOS and Linux. Windows 11 has an
+  experimental OM-1 Mark II USB mode. Shoot with a self-timer, intervals or
+  bracketing, and frame with grids, rotation, flipping or a library photo
+  overlay.
+- **Tethered film scanning:** Save a reference frame in a **Film scanning**
+  session, and later scans arrive converted and cropped.
+- **DNG:** Export edited photos as DNG. AI Denoise and HDR Merge save smaller,
+  compressed DNGs.
+- **Metadata:** Apply a caption or lens name to selected photos. JPEG exports
+  include the lens name and subject distance, and you can correct the lens
+  name in the Metadata card. Thanks to @cjoliprsf (#132).
+- **Panels:** Cards share one title row that folds with a click. The
+  Navigator's zoom buttons run Fit, Fill, 1:2, 1:1, with a **%** menu from 50%
+  to 400%. Right-click a saved filter in Collections to rename, update, move
+  or delete it. Thanks to @cjoliprsf (#127) and @J-GMann (#136).
+- **Grid:** Right-click to rotate or flip selected photos, and group or
+  separate RAW+JPEG pairs with the new stacked-cards button.
+- **Simple adjustments:** Cmd+click (Ctrl+click) a Simple slider to jump to its
+  module in Advanced mode. Blacks now uses Exposure for new edits.
+- **AI Denoise for Immich photos:** Save a downloaded RAW with its edits to a
+  folder and denoise the copy. Thanks to @lexastrom for the report (#98).
+- **Italian, Japanese and Portuguese:** Choose them in Preferences › General ›
+  Language.
 
 Performance
 
-- Auto Cull reuses compatible previews when a photo needs another check.
-- On Linux, USB tethering keeps the connection open while you use the
-  Tethering panel, so settings, live view and captures share one connection.
-- Edit In checks photos from the same folder together when preparing a
-  handoff.
+- Auto Cull reuses previews it already made.
+- USB tethering on Linux keeps one connection open for settings, live view and
+  captures.
+- Edit In prepares photos from the same folder together.
 
 Bug fixes
 
-- **Custom RAW preprocessors:** Leave **Results folder** empty to pick up DNGs
-  saved beside the RAW or in its DxO subfolder. Thanks to @mtomcal (#135).
-- A photo opened from the file manager, the command line or by dragging it
-  onto Immage opens at once, while its folder is still being read. Before,
-  it waited for the read to reach it, which in a large folder or on a
-  network share could take minutes.
-- Auto Cull updates the time remaining based on recent progress and hides
-  the estimate until it has enough progress to calculate one.
-- Returning to the Library grid after editing restores your scroll position.
-  Immage also restores the folder and grid position after you quit, including
-  when you return to the grid from a reopened photo.
-- Crop stays in the editor so it can no longer block star-rating shortcuts
-  in the Grid.
-- Photos with masks open for editing again after an engine restart, such as
-  after waking from sleep.
-- Guided and Full Upright now straighten skewed frames into rectangles.
-  Thanks to @cjoliprsf for the report (#131).
-- Grid thumbnails stay current through successive rotations and flips.
-- During tethered live view, camera settings in Immage update when they change
-  on the camera. Shutter speed and ISO changes now take effect on an OM-1
-  Mark II connected via USB.
-- With panel focus on, Library and Tethering keep one card open per side.
-  Tethering opens on Session and switches to Camera when you start or resume a
-  session. Closing Auto Cull review returns to the Grid and opens Find.
-- Roll calibration keeps the Negative panel open.
-- Preferences › Modules and Export show translated labels, including built-in
-  presets and their group names. The Export button uses the singular for one
-  photo, and caption controls fit within their card. Thanks to @J-GMann (#123)
-  for the caption report.
-- Lens Corrections always shows the correction method and tells you when
-  Lensfun has no profile for your lens on that camera mount. Thanks to
-  @cjoliprsf (#116).
-- Advanced B&W Color calibration and Detail Diffuse or sharpen cards, including
-  mask cards, can be deleted again after being removed and added back. Thanks
-  to @J-GMann for the report (#128, also raised in #112).
-- In Advanced mode, **Add module** now opens the B&W group's Color calibration
-  card and the Detail group's Diffuse or sharpen card, scrolls to it and
-  highlights it, as it does for other modules. Before, the new card stayed
-  folded.
-- Temporary TIFFs from custom focus stacking are cleared after seven days
-  when you open Immage or send another stack to a temporary folder.
-- Saving a TIFF in PhotoCraft refreshes its preview, thumbnail, dimensions,
-  and EXIF while Immage stays open.
-- PhotoCraft offers a copy when a TIFF is shared or when Immage cannot
-  verify that it can be edited safely. The chooser explains why an action
-  is unavailable if sharing or write access changes before launch.
+- A photo opened from the file manager, the command line or by dragging opens
+  at once, without waiting for a large or network folder to load.
+- The Library grid keeps its scroll position after editing and after a
+  restart, and its thumbnails stay current through repeated rotations.
+- Star-rating shortcuts in the Grid work again after using Crop.
+- Photos with masks open again after an engine restart, such as after sleep.
+- Guided and Full Upright straighten skewed frames into rectangles. Thanks to
+  @cjoliprsf for the report (#131).
+- Auto Cull's time remaining is more accurate.
+- Tethered live view shows setting changes made on the camera, and shutter
+  speed and ISO apply on an OM-1 Mark II over USB.
+- Panel focus keeps one card open per side in Library and Tethering, and Roll
+  calibration keeps the Negative panel open.
+- The Navigator stays at the top of the left panel, so its pin stays in reach
+  when panels auto-hide. Thanks to @cjoliprsf (#127).
+- Preset menus near the panel edge are no longer cut off. Thanks to
+  @cjoliprsf (#132).
+- Export and Preferences › Modules show translated labels, and Export's
+  caption controls fit their card without sideways scrolling. Thanks to
+  @J-GMann (#123).
+- Lens Corrections always shows the correction method and says when Lensfun
+  has no profile for your lens. Thanks to @cjoliprsf (#116).
+- In Advanced mode, B&W and Detail cards can be deleted again after being
+  re-added, and **Add module** opens them like other cards. Thanks to @J-GMann
+  (#128, #112).
+- PhotoCraft TIFF saves refresh the preview and details while Immage is open.
 
 ## 0.50.1
 
