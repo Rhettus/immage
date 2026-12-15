@@ -8,7 +8,7 @@ import { until } from '../support/webdriver.mjs';
 import { click, inspect } from '../support/controls.mjs';
 import { choose } from '../support/scenario.mjs';
 import { dismissTour } from './smoke.mjs';
-import { SHARP, SOFT, allTiles, clickTile, closeLightbox, openCulling, openLightbox, run, tile } from './auto-cull.mjs';
+import { SHARP, SOFT, allTiles, arrange, clickTile, closeLightbox, openCulling, openLightbox, run, tile } from './auto-cull.mjs';
 
 const NAMES = [...SHARP, ...SOFT];
 // RAW+JPEG pairs (the runner copies a corpus RAW with a .JPG twin): one stack tile each, the RAW its cover
@@ -17,11 +17,10 @@ export const STARRED_PAIRS = ['cull-star-01', 'cull-star-02'];
 export const STACK_DENOISE = 'cull-star-01_raw-denoise.dng';
 const PREVIEW = '.culling-backdrop';
 const STACK_PICKER = `${PREVIEW} select.culling-stack-file`;
-const card = '.cull-card';
-const applyButton = `${card} .cull-actions .btn.primary`;
-const undoButton = `${card} .cull-actions .btn:not(.primary)`;
-const folderView = '.cull-view [data-view="folder"]';
-const setView = '.cull-card .cull-view [data-view="set"]';
+const bar = '.cull-bar';
+const applyButton = `${bar} [data-bar-action="apply"]`;
+const undoButton = `${bar} [data-bar-action="undo"]`;
+const doneButton = `${bar} [data-bar-action="done"]`;
 
 // the five test photos as the grid shows them: their cull verdict and whether the library has them rejected
 async function marks(t, names = NAMES) {
@@ -33,10 +32,6 @@ async function marks(t, names = NAMES) {
     out[n] = { badge: x.badge, rejected: x.rejectedFlag };
   }
   return out;
-}
-async function chooseView(t, sel, label) {
-  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') !== 'true', sel)) await click(t, sel);
-  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', sel), `${label} is chosen`);
 }
 const verdict = (t, n) => tile(t, n).then(x => x?.badge ?? null);
 async function grid(t) {
@@ -116,7 +111,7 @@ export async function autoCullApply(t) {
 
   // a. one run, blur and duplicates together: the blurred copies are rejects, the sharp copies one set
   await run(t, 'blur', 'Run');
-  await chooseView(t, folderView, 'Folder order');
+  await arrange(t, 'folder');
   await compareStackSelector(t);
   const proposed = await marks(t);
   for (const n of SOFT) assert.equal(proposed[n].badge, 'reject', `${n} (blurred) is a suggested reject`);
@@ -140,7 +135,7 @@ export async function autoCullApply(t) {
   assert(bestSharp, `the proposed sharp set has a best frame ${JSON.stringify(proposed)}`);
   const bestSharpRow = await tile(t, bestSharp);
   assert(bestSharpRow?.id, `${bestSharp} has a library image id`);
-  await chooseView(t, setView, 'By set');
+  await arrange(t, 'set');
   // the By-set grid draws its tiles once it has measured the bands
   // (a set's best is titled "Best frame of set N, <file>", so the file name is looked for anywhere in the title)
   const setCard = `.cg-card-image:has([data-card-photo="${bestSharpRow.id}"])`;
@@ -164,7 +159,7 @@ export async function autoCullApply(t) {
   await t.driver.keys('x');
   // a reject folds away in the By-set grid, so its tile goes or shows the reject badge
   await until(async () => ['reject', 'folded'].includes(await setVerdict()) || !(await setTile(`${keptSharp}.jpg`)), `X in the By-set grid rejects ${keptSharp}`);
-  await chooseView(t, folderView, 'Folder order');
+  await arrange(t, 'folder');
   await until(async () => (await verdict(t, keptSharp)) === 'reject', `${keptSharp} shows as a reject in Folder order`);
   // every photo of the folder, the launch photo too (it joins the set of sharp copies)
   const every = (await allTiles(t)).map(x => x.name.replace(/\.[^.]+$/, ''));
@@ -187,30 +182,26 @@ export async function autoCullApply(t) {
   assert(rejects.length >= 2, `the review leaves rejects to apply ${JSON.stringify(decided)}`);
   await t.evidence('auto-cull-apply-b-decided');
 
-  // c. Apply: the card asks first, since there are changes; its button names the rejects
-  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-expanded') !== 'true', `${card} .panel-title-label`))
-    await click(t, `${card} .panel-title-label`);
+  // c. Apply: the bar always asks first and its dialog lists the rejects to flag
   await until(async () => !(await t.driver.observe(inspect, applyButton))?.disabled, 'Apply is enabled');
   await click(t, applyButton);
   const confirm = '.modal-backdrop .modal .modal-foot .btn.primary';
-  const asked = await until(async () => (await t.driver.observe(s => document.querySelector(s)?.textContent ?? null, confirm))
-    || (await t.driver.observe(s => document.querySelector(s)?.textContent, applyButton)) === 'Applied' && 'none', 'Apply asks or applies', 10000);
-  if (asked !== 'none') {
-    assert.equal(asked, `Apply ${rejects.length} rejects`, 'the confirm button names the rejects to apply');
-    await t.evidence('auto-cull-apply-c-confirm');
-    await click(t, confirm);
-  }
-  await until(async () => (await t.driver.observe(s => document.querySelector(s)?.textContent, applyButton)) === 'Applied'
-    && !(await t.driver.observe(inspect, undoButton)).disabled, 'Apply finishes (Applied, Unapply enabled)', 120000);
-  const result = await t.driver.observe(s => document.querySelector(s)?.textContent ?? '', `${card} .cull-result`);
-  const skipped = await t.driver.observe(s => document.querySelector(s)?.textContent ?? null, `${card} .cull-skipped`);
+  await until(() => t.driver.observe(s => !!document.querySelector(s), confirm), 'Apply asks first', 10000);
+  const flagged = await t.driver.observe(() => document.querySelector('.cull-sum .cull-sum-row span:last-child')?.textContent ?? '');
+  assert.equal(flagged, String(rejects.length), 'the dialog counts the rejects to apply');
+  await t.evidence('auto-cull-apply-c-confirm');
+  await click(t, confirm);
+  await until(async () => (await t.driver.observe(s => document.querySelector(s)?.textContent, `${bar} .cull-bar-title`)) === 'Auto Cull applied'
+    && !(await t.driver.observe(inspect, undoButton)).disabled, 'Apply finishes (Auto Cull applied, Undo enabled)', 120000);
+  const result = await t.driver.observe(s => document.querySelector(s)?.textContent ?? '', `${bar} .cull-bar-sub`);
+  const skipped = await t.driver.observe(s => document.querySelector(s)?.textContent ?? null, `${bar} .cull-skipped`);
   assert.equal(skipped, null, `Apply skipped no photo: ${skipped}`);
-  assert(new RegExp(`Applied: ${rejects.length} rejected`).test(result), `the card reports ${rejects.length} rejected: ${result}`);
+  assert(new RegExp(`Applied: ${rejects.length} rejected`).test(result), `the bar reports ${rejects.length} rejected: ${result}`);
   await flagsMatch(t, expected, 'After Apply');
   await t.evidence('auto-cull-apply-c-applied');
 
   // d. closing the review leaves the library's marks
-  await click(t, `${card} .panel-title .panel-action`);
+  await click(t, doneButton);
   await until(() => t.driver.observe(() => !document.querySelector('.filmstrip.grid .cull-badge')), 'closing the review clears the cull badges');
   await flagsMatch(t, expected, 'Review closed');
   await t.evidence('auto-cull-apply-d-closed');

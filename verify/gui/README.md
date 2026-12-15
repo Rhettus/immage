@@ -825,10 +825,10 @@ reject, and the Compare panes of a set after Keep, Reject and B (Make best);
 unpressed buttons must not carry a cull fill.
 
 `auto-cull-grid-position` adds 80 filler copies so the grid scrolls. It
-scrolls the grid down, runs Auto Cull and checks that the By-set grid starts
-at the top with set 1 open and selected. It then closes the review with Reset
-and checks that the first photo in view, and its offset, match the position
-before the run.
+scrolls the grid down, runs Auto Cull and checks that the grid stays where it
+was with the review bar over it and no set open. It then closes the review with
+the bar's X and Keep review for later, and checks that the first photo in view,
+and its offset, match the position before the run.
 
 `auto-cull-apply` adds two unstarred and two starred RAW+JPEG pairs from one
 corpus RAW. The first starred pair also gets a valid corpus DNG named

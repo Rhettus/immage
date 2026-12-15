@@ -19,6 +19,8 @@ import { formatNumber, t } from "./i18n";
 // without it the options are there but Run cannot be used
 export type AutoCullHooks = {
   enabled: boolean; onReview: () => void;
+  saved: { done: number; total: number } | null;   // a review closed with Keep for later, to resume
+  onResume: () => void;
   ask: CullAsk | null;                       // the photos a run would look at, as App last read them
   refresh: () => void;                       // read them again (the panel opened, the selection changed)
   watch: string;                             // changes when the photos a run would look at may have
@@ -219,6 +221,10 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
       <EyesOptions {...common("eyes")} ready={autoCull?.eyesReady ?? null} onSetUp={autoCull?.onSetUpModels} />
     </section>}
     <div className="cull-highlights"><Highlights {...common("blur")} idp="cull" /></div>
+    {autoCull?.saved && !cull.plan && !cull.running && <div className="cull-saved" role="group" aria-label={t("cull.saved.title")}>
+      <span>{autoCull.saved.total > 0 ? t("cull.saved.progress", { done: formatNumber(autoCull.saved.done), n: autoCull.saved.total }) : t("cull.saved.title")}</span>
+      <button type="button" className="btn primary" onClick={autoCull.onResume}>{t("cull.saved.resume")}</button>
+    </div>}
     {carry && <p className="cull-note cull-carry">{t("cull.summary.editsValue")}</p>}
     <button type="button" className="btn primary cull-go" disabled={!usable || !autoCull?.ask || autoCull.ask.items.length === 0}
       title={usable ? undefined : why} onClick={run}>{t("cull.dialog.run")}</button>

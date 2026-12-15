@@ -82,10 +82,10 @@ import { GuideOverlay } from "./GuideOverlay";
 import { autoMix } from "./bwauto";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runInBackground, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
-import { CullCard } from "./CullCard";
-import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, lightboxScopes, planIsOf, restorable, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
-import { clearedSessions, cullState, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
-import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, removeFromSet, revealSet, revert as revertEdits } from "./cullEdits";
+import { CullReviewBar } from "./CullReviewBar";
+import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, blurStopState, firstToReview, lightboxScopes, planIsOf, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, type CullAsk, type Row } from "./cullModel";
+import { blurCheckedFor, clearedSessions, cullState, discardReview, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, toggleFold, useCull } from "./cullStore";
+import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { useCullReview } from "./useCullReview";
 import { CullMenus } from "./CullMenus";
 import { CullDialogs } from "./CullEditDialogs";
@@ -187,7 +187,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type CullChange, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit } from "./commands";
+import { commands, type CaptureProgress, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -807,17 +807,12 @@ export default function App() {
   const [findPanelExpanded, setFindPanelExpanded] = useState(true);
   // bumped to close GridCulling's lightbox from outside
   const [lightboxClose, setLightboxClose] = useState(0);
-  // the Auto Cull review card between Culling and Find
-  // (shown only with a plan; in focus mode it starts folded, so a plan that
-  // appears does not open beside Find)
-  const [cullCardExpanded, setCullCardExpanded] = useState(() => !focusMode);
-  // Culling, the Auto Cull review card and Find share the column: Focus mode keeps one open, and Alt does
-  // the reverse, as the editing panels do
-  const toggleLibraryPanel = (panel: "culling" | "cullCard" | "find", alt: boolean) => {
-    const open = { culling: cullingExpanded, cullCard: cullCardExpanded, find: findPanelExpanded };
+  // Culling and Find share the column: Focus mode keeps one open, and Alt does the reverse, as the editing panels do
+  const toggleLibraryPanel = (panel: "culling" | "find", alt: boolean) => {
+    const open = { culling: cullingExpanded, find: findPanelExpanded };
     const solo = focusMode ? !alt && !open[panel] : alt;
-    const next = solo ? { culling: false, cullCard: false, find: false, [panel]: !open[panel] } : { ...open, [panel]: !open[panel] };
-    setCullingExpanded(next.culling); setCullCardExpanded(next.cullCard); setFindPanelExpanded(next.find);
+    const next = solo ? { culling: false, find: false, [panel]: !open[panel] } : { ...open, [panel]: !open[panel] };
+    setCullingExpanded(next.culling); setFindPanelExpanded(next.find);
   };
   const [editMode, setEditMode] = useState(loadEditMode);
   // the Adjustments header's mode button and Preferences > General share this
@@ -4713,14 +4708,10 @@ export default function App() {
   const findOpen = layout.find && findPanelExpanded;
   const findOpenSeen = useRef(findOpen);
   const findShownSinceOpen = useRef(false);
-  // Find expanded by the app, not the user (closing an Auto Cull review):
-  // the folder being browsed stays, as returning from the editor keeps it
-  const findReopenQuiet = useRef(false);
   useEffect(() => {
     if (findOpenSeen.current !== findOpen) {
       findOpenSeen.current = findOpen;
-      findShownSinceOpen.current = findOpen && findReopenQuiet.current;
-      findReopenQuiet.current = false;
+      findShownSinceOpen.current = false;
     }
     if (restoringLibrary || !findVisible) return;
     // an Immich scope waits for the server: this showing still counts as the first
@@ -9241,7 +9232,8 @@ export default function App() {
         const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
         return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
       }
-      const ordered = reviewOrder(base, cull.decisions, cull.chip);
+      // Folder order keeps the grid as it was; a chip filters it and a set's best frame leads only then
+      const ordered = cull.chip === "all" ? base : reviewOrder(base, cull.decisions, cull.chip);
       return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks: null as Row[] | null, reviewList: base };
     }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
@@ -9282,13 +9274,15 @@ export default function App() {
   reviewListRef.current = reviewList;
   const blocksRef = useRef<Row[] | null>(null);
   blocksRef.current = blocks;
-  const lightboxScope = useMemo(() => (bySet && reviewList ? lightboxScopes(reviewList, cull.decisions) : null), [bySet, reviewList, cull.decisions]);
+  // the lightbox walks the plan's sets in By set, and in Folder order too once the review bar started a walk (cull.walk)
+  const walkSets = bySet || (reviewing && cull.walk);
+  const lightboxScope = useMemo(() => (walkSets && reviewList ? lightboxScopes(reviewList, cull.decisions) : null), [walkSets, reviewList, cull.decisions]);
   // every photo of the arrangement, folded rejects included, so a set's lightbox can open them
   const lightboxList = useMemo(() => {
-    if (!bySet || !reviewList) return null;
+    if (!walkSets || !reviewList) return null;
     const byId = new Map(reviewList.map((i) => [i.imgid, i]));
     return displayedIds(arrange(reviewList, cull.decisions, cull.chip, new Set())).map((id) => byId.get(id)!).filter(Boolean);
-  }, [bySet, reviewList, cull.decisions, cull.chip]);
+  }, [walkSets, reviewList, cull.decisions, cull.chip]);
   // Auto Cull's review by set reaches the grid through one door (useCullReview.ts, cullEdits.ts): the selection and
   // the cursor, the photos of the arrangement, and the library entries an edit on an applied cull rewrote
   const shownRef = useRef<ImageEntry[]>([]);
@@ -9357,22 +9351,6 @@ export default function App() {
       onShowAll: cull.chip === "all" ? undefined : () => setCull({ chip: "all" }),
     };
   }, [bySet, filling, blocks, cullAnnounce, cull.chip, cullSort]);
-  // a run's plan opens at its first set, at the top of the grid, rather than at the photo selected before the run
-  const firstSetOf = useRef<number | null>(null);
-  useEffect(() => {
-    if (firstSetOf.current === null || firstSetOf.current !== cull.plan?.session.id) return;
-    if (!bySet) { firstSetOf.current = null; return; }
-    // set 1 is the earliest by capture time; its card need not be the first drawn
-    const card = (blocks ?? []).flatMap((r) => r.kind === "cards" ? r.cards : [])
-      .sort((a, b) => setNumberOf(a.header.set!) - setNumberOf(b.header.set!))[0];
-    if (!card) return;
-    firstSetOf.current = null;
-    openSet(card.header.set!);
-    keyboardFocus.current = card.image;
-    pickAnchor.current = card.image;
-    setSelection(new Set([card.image]));
-    revealSet(card.header.set!);
-  }, [bySet, blocks, cull.plan]);
   const hasCullingPhotos = grid && shown.length > 0;
   // Auto Cull measures the photos on this computer, one cull at a time
   const canCull = grid && shown.some((i) => !isRemote(i));
@@ -9384,7 +9362,7 @@ export default function App() {
   // the Culling card opens, where the run's options are
   const showCullRun = () => {
     revealRightPanel(); setCullingExpanded(true);
-    if (focusMode) { setFindPanelExpanded(false); setCullCardExpanded(false); }
+    if (focusMode) setFindPanelExpanded(false);
   };
   const showCullRunRef = useRef(showCullRun);
   showCullRunRef.current = showCullRun;
@@ -9468,12 +9446,14 @@ export default function App() {
     window.addEventListener("auto-cull-open", open);
     return () => window.removeEventListener("auto-cull-open", open);
   }, []);
-  // a finished cull opens the review card and folds Culling and Find
+  // the finished run's Review button: starts the review on the first set not checked; a plan with no sets has nothing to step
+  // through, so the bar's Apply is where the user goes next
   const showCullingRef = useRef(() => {});
   showCullingRef.current = () => {
-    revealRightPanel();
-    // the review card opens and the other two fold, as Focus mode folds a neighbor; each can be reopened
-    setCullCardExpanded(true); setCullingExpanded(false); setFindPanelExpanded(false);
+    const plan = cullState().plan;
+    const next = plan ? firstToReview(plan, cullState().blurChecked) : null;
+    if (next !== null) openSetCompare(next);
+    else document.querySelector<HTMLElement>(".cull-bar .btn.primary")?.focus();
   };
   const runCullFor = async (settings: CullSettings, keepMine: boolean) => {
     // the selection may have changed since the options were shown
@@ -9486,11 +9466,11 @@ export default function App() {
     startFill(imagesRef.current.filter((i) => scope.has(i.path)));
     void runCull(t("cull.job.title"), scopeOf(ask.label, ask.items, ask.key), settings, t("cull.stage.grouping"),
       (plan) => {
+        // the grid stays as the user arranged it and the review bar appears over it; the Culling card has done its work and folds
         showPlan(plan);
-        firstSetOf.current = plan.session.id;
         // the carried changes, when the folder's last cull had some
         if (keepMine && ask.carryFrom !== null) void carryOver(ask.carryFrom, plan.session.id);
-        showCullingRef.current();
+        setCullingExpanded(false);
         return { text: t("cull.job.done", { total: formatNumber(plan.session.totalCount), reject: formatNumber(plan.session.rejectCount) }), ok: true };
       }, t("cull.job.failed"), t("cull.job.stopped"));
   };
@@ -9518,10 +9498,34 @@ export default function App() {
       try {
         const earlier = restorable(await commands.cullSessions(), dir);
         const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
-        if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) { showPlan(plan); setCullCardExpanded(!focusMode); }
+        if (folderRef.current === dir && plan && !cullState().plan && !cullState().running && planIsOf(plan, dir)) showPlan(plan);
       } catch { /* no earlier cull to show */ }
     })();
   }, [folder, grid, cullingExpanded]);
+  // a review closed with Keep for later: the Culling card offers it back (the folder's latest cull, not yet shown)
+  const [savedReview, setSavedReview] = useState<{ plan: CullPlan; done: number; total: number } | null>(null);
+  useEffect(() => {
+    const dir = folder;
+    setSavedReview(null);
+    if (!dir || !grid || !cullingExpanded || cull.plan || cull.running || immichRef.current) return;
+    let live = true;
+    void (async () => {
+      try {
+        const earlier = restorable(await commands.cullSessions(), dir);
+        const plan = earlier && !clearedSessions.has(earlier.id) && await commands.cullSession(earlier.id);
+        if (live && plan && planIsOf(plan, dir)) setSavedReview({ plan, ...reviewProgress(plan.sets, blurStopState(plan.decisions, blurCheckedFor(plan.session.id))) });
+      } catch { /* no earlier cull to resume */ }
+    })();
+    return () => { live = false; };
+  }, [folder, grid, cullingExpanded, cull.plan !== null, cull.running]);
+  // the bar's Close: kept for the Culling card's Resume review, or forgotten (never undoing an applied cull's flags)
+  const closeReview = (discard: boolean) => {
+    const session = cullState().plan?.session;
+    // back to the grid: the lightbox, when it is open over the review, closes with it
+    setLightboxClose((n) => n + 1);
+    if (discard && session) discardReview(session, (id) => commands.cullDeleteSession(id));
+    else { showPlan(null); showCullRun(); }
+  };
   const hasPhoto = current !== null;
   const disabledMenuActions = useMemo(
     () => disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }),
@@ -9828,6 +9832,8 @@ export default function App() {
         expanded={cullingExpanded} onToggle={(alt) => toggleLibraryPanel("culling", alt)}
         autoCull={{
           enabled: canCull, onReview: () => showCullingRef.current(),
+          saved: savedReview ? { done: savedReview.done, total: savedReview.total } : null,
+          onResume: () => { if (savedReview) { showPlan(savedReview.plan); setSavedReview(null); } },
           ask: cullAsk, refresh: () => { void refreshCullScopeRef.current(); },
           watch: `${folder ?? ""}|${selection.size}|${shown.length}`,
           clipReady, clipMissing: cullMissing, onSetUpClip: () => { setPrefsCard("local-search"); setPrefsOpen("general"); },
@@ -9835,17 +9841,6 @@ export default function App() {
           onSetUpModels: () => { setPrefsCard("ai-models"); setPrefsOpen("general"); },
           onRun: (st, keep) => { void runCullFor(st, keep); },
         }} />
-      {cull.plan && <CullCard expanded={cullCardExpanded} onToggle={(alt) => toggleLibraryPanel("cullCard", alt)} onChanges={applyCullChanges}
-        onClose={() => {
-          showPlan(null);
-          // back to the plain grid with Find open: the review is over
-          setLightboxClose((n) => n + 1);
-          if (focusMode) { setCullingExpanded(false); setCullCardExpanded(false); }
-          // not a reopening of Find: the grid keeps the folder it showed
-          if (layout.find && !findPanelExpanded) findReopenQuiet.current = true;
-          setFindPanelExpanded(true);
-          window.setTimeout(() => document.querySelector<HTMLElement>(".culling-card .cull-go")?.focus(), 0);
-        }} />}
       <FindPanel state={find} onChange={changeFindFromPanel} images={images} immichAvailable={!!immichBase}
                 smart={smartAvailable(clipReady, !!immichBase, remoteClip)}
                 clipTip={clipTipVisible(clipKnown, clipReady, clipTipGone, allRemoteClip) ? {
@@ -10585,8 +10580,10 @@ export default function App() {
                ...(floating.left && revealed.left ? { marginLeft: layout.leftWidth } : {}),
                ...(floating.right && revealed.right ? { marginRight: rightWidth } : {}),
              } : floating.strip ? { bottom: toolbarSpace } : undefined}
-             className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}`
+             className={`strip-slot${layout.strip || grid ? "" : " closed"}${floating.strip ? " floating" : ""}${grid && cull.plan ? " with-bar" : ""}`
                         + `${floating.strip && revealed.strip ? " revealed" : ""}${grid ? " grid" : ""}`}>
+          {/* the review bar is outside the cull area: its buttons are not the grid's, so the grid's review keys do not reach them */}
+          {grid && cull.plan && <CullReviewBar onChanges={applyCullChanges} onRunAgain={showCullRun} onClose={closeReview} />}
           <div data-cull-area={arranged ? "" : undefined}>
             {(cells.length > 0 || pending.length > 0) && !grid && (
               <Splitter axis="y" value={layout.stripHeight} min={90} max={300} invert hidden={!layout.strip}

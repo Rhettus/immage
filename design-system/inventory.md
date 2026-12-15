@@ -19,7 +19,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Color swatch, label colors | Atom | PhotoMarkControls.tsx, ThemePrefs.tsx, library.ts:68 | 847-872, 1347, 2984-2988 | Seen |
 | Tag / badge / thumb-type | Atom | ModuleCard.tsx, Filmstrip.tsx | 366, 631, 3154 | Seen |
 | Set card and inline drawer | Molecule | CullGroups.tsx, Filmstrip.tsx | cull-set-card, cull-inline-drawer (Culling Preview puts filenames on the action row, centers zoom, and shows crispness beside the per-photo controls and review progress with the current set number beside Reviewed) | Seen |
-| Culling Preview decisions | Molecule | CullInspector.tsx, LightboxCompare.tsx | cull-decide, culling-set-button | One color per photo for its current decision. Compare has a filename selector in each pane that shows a stack. Previous opens the previous set in Compare. |
+| Culling Preview decisions | Molecule | CullInspector.tsx, LightboxCompare.tsx | cull-decide, culling-set-button | One color per photo for its current decision. Compare has a filename selector in each pane that shows a stack. Previous opens the previous set in Compare. The footer shows the set strip (`CullSetStrip`): each segment opens its set. |
 | Kbd | Atom | Shortcuts.tsx | 1556 | Seen |
 | Help "?" and tooltip | Atom | PrefsUI.tsx (PrefHelp) | 3033-3035 | Seen |
 | Edit-mode tooltip, find tip | Atom | App.tsx, FindPanel.tsx | 823, 2317 | Inferred |
@@ -45,6 +45,7 @@ Seen means visible in the Immage 0.49.1 audit captures. Inferred means the captu
 | Find panel and filters | Organism | FindPanel.tsx, FindFilters.tsx, FindEditors.tsx, SavedFilterMenus.tsx | 2184-2357 | Seen |
 | App shell (titlebar, 3 panels, rail) | Organism | App.tsx, boot.tsx | 60-105, 1226-1243 | Seen |
 | Bottom toolbar | Organism | App.tsx, Toolbar.tsx, PhotoMarkControls.tsx, LibraryLayoutToggle.tsx | 753-805, 1715-1734 | Seen (Grid pair stacking sits before Before / after with a separator) |
+| Auto Cull review bar | Organism | CullReviewBar.tsx, CullSetStrip.tsx, CullEditDialogs.tsx (`ApplyDialog`) | `.cull-bar`, `.cull-chip`, `.cull-strip` | Source (production; replaces the review card. A bar at the top of the Library grid while a plan is shown: icon, one count line (a warning icon when there are notes), Show chips, set strip without text, secondary and primary buttons (Start review, Resume at set N, Apply…, Done, Undo), More and Close menus (`useCardMenu`), and Show chips with the reject reasons in a menu on the Reject chip. Apply always opens a dialog with the flag breakdown and the highlight rating and color.) |
 | Culling drawer | Organism | CullingPanel.tsx, CullOptions.tsx | Culling | Run Auto Cull, Quick cull as the default above the shoot types, and model setup for unavailable options |
 | Filmstrip / grid / floating drawer | Organism | Filmstrip.tsx, GridCulling.tsx | 590, 1398-1470 | Seen (filmstrip and grid culling) |
 | Dialog (modal) | Organism | RenameDialog, ResetPhotosDialog, MoveDialog, FolderMoveDialog, CaptureTimeDialog, BackupDialog, AgxPresetDialog, HdrDialog, PanoDialog, DenoiseDialog, ModuleOrderDialog, SupportBundleDialog, CopySettings, PerformanceTuner, App.tsx:9058-9110 | 1009-1065 | Seen |

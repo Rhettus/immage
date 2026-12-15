@@ -770,7 +770,7 @@ keepers and rejects; nothing changes until you apply the result. You can undo
 an applied cull.
 
 ![Auto Cull's result on a burst, arranged by set, with the Culling card open](images/auto-cull.png)
-<!-- screenshot: Auto Cull run on a burst, the grid arranged by set with keep and reject badges, the Culling card open -->
+<!-- screenshot: outdated. Retake it: Auto Cull run on a burst, the review bar over the grid with Start review, and the grid in Folder order with keep and reject badges -->
 
 #### Run a cull
 
@@ -786,15 +786,16 @@ an applied cull.
 3. Wait for the activity line to finish. Select **Stop** to end early; no
    decisions are made from an incomplete run. Measured photos can make a later
    run faster.
-4. Review the proposed sets and decisions. Use **Apply** to write rejected
-   flags and optional highlight ratings/labels to the photos. Use **Unapply**
-   to restore their previous flags. You can undo your review changes before or
-   after applying.
+4. When the run finishes, a review bar appears above the photos and the
+   Culling card folds. The grid stays as it was. Follow [Review sets](#review-sets)
+   to check the proposals, then apply them.
 
 You can also open the card from **Photo > Auto Cull…** or the Folders
 right-click menu. A folder command culls all photos in that folder. The card
 shows the scope and progress. Your review, history, and reviewed-set marks
-return when you reopen the folder with Culling open.
+return when you reopen the folder with Culling open. If you closed the review
+with **Keep review for later**, the Culling card shows **Review saved** with
+**Resume review**.
 
 #### Choose a preset and settings
 
@@ -835,43 +836,81 @@ undone.
 
 #### Review sets
 
-The review card summarizes keepers, rejects, highlights, blur, and duplicates.
-Use **Show** to filter the grid to **All**, **Sets to review**, **Keep**, or
-**Reject** and its reasons. Filters in Find continue to apply.
+Check each set of look-alike photos, then write the result to your photos.
+The review bar above the grid shows where you are and what to do next.
 
-**By set** is the default layout. Sets appear in the order of their first
-photo. When a run finishes, the grid starts at the top with set 1 open. When
-you close the review, the grid returns to where you were. Each card shows its
-Best frame, frame count, time, and review state. Open a card to see one drawer
-with its frames. **Quality** puts the Best frame and other keepers first;
-**Time** follows capture order. Toggle rejects, choose **Compare**, or select
-**Confirm, next set**. Only one drawer is open at a time. **Folder order**
-returns to the normal grid order.
+1. Read the bar. In one line it gives the number of sets of look-alikes, the
+   blurry photos, and the photos Auto Cull suggests to reject. Hover over
+   **Start review** to read how the review works. A warning icon next to the
+   count, when it appears, lists notes about the run. Nothing changes on your
+   photos until you apply.
+2. Select **Start review**. The culling lightbox opens in **Compare** on the
+   first set. The set's Best frame is on the left and a suggested reject is on
+   the right.
+3. Choose **Keep**, **Reject**, or **Make best** for the photo on the right.
+   Press **K**, **X**, or **B** instead if you prefer. Step through the
+   suggested rejects with the arrow keys.
+4. Select **Reviewed →** (**Ctrl+Enter**, or **Cmd+Enter** on Mac) to mark
+   the set as checked and open the next set that is not checked.
+5. If Auto Cull rejected photos for blur that are not in any set, the last
+   stop is **Blurry photos**. Step through them with the arrow keys and
+   choose **Keep** or **Reject** for each. Select **Reject all blurry** to
+   reject every one at once. Select **Checked, back to grid** to mark the stop
+   checked and close the lightbox. Without blurry photos, the lightbox closes
+   after the last set.
+6. When every set and the blurry photos are checked, the bar shows the photos to reject and to keep. Select **Apply…**. The dialog lists the flags Apply will set. Choose the
+   rating and color for highlights, then select **Apply**.
 
-Click the hollow dot or press **Ctrl+Enter** (**Cmd+Enter** on Mac) to mark a
-set reviewed and open the next unreviewed set. Changing set membership or its
-Best frame clears that mark. Use **[** and **]** to move between sets. In a
-set, use **K** to keep, **X** to reject or restore a keeper, and **B** to make
-Best. These change the cull suggestion, not the photo's Pick or Reject flags.
+The segments in the bar, and in the lightbox, show one set each. The wider
+last segment, when there is one, is **Blurry photos**. A filled segment is a
+set or stop you checked. Select a segment to open it in Compare. In the
+lightbox, select **Previous** or press **[** to go back one set. From **Blurry
+photos**, **Previous** goes to the last set.
 
-Select **Compare** or press **C** to inspect a set. The Best frame appears
-beside the selected frame. Zoom and pan together, then choose **Keep**,
-**Reject**, or **Make best**. In Single and Compare, each photo's current
-decision is highlighted in green for **Keep**, red for **Reject**, or yellow
-for **Make best**. In Compare, select **Previous** to open the previous set.
-In Single or Compare, **Reviewed →** marks the set and opens the next
-unreviewed one. Press **Esc** to close the preview.
-Use **F** to open a photo, **P** to pick it, and **/** or **Ctrl+K** to open
-**More**. The menu includes set actions such as move, split, merge, and keep
-limits. **?** lists shortcuts.
+If you stop part way, the bar offers **Resume**, which opens the first set or stop you did not
+check. Hover over it to see which one. The checked state of **Blurry
+photos** is kept until you quit Immage. **Apply…** is always available: sets you did not check keep Auto
+Cull's suggestions, and the dialog says how many.
+
+After you apply, the bar reads **Auto Cull applied**. Select **Undo** to restore
+the flags the photos had before, or **Done** to close the review. **Undo**
+restores photos that have not been changed since the cull.
+
+**Show** chips in the bar filter the grid to **All**, **Sets to review**
+(when the grid is arranged by set), **Keep**, **Highlights**, or **Reject**.
+Open the arrow on **Reject** to show only photos rejected as **Blurry**,
+**Closed eyes**, or **Duplicates**. Filters in Find continue to apply.
+
+The **More** menu in the bar has:
+
+- **Undo** and **Redo** for your review changes, and **History** to return to
+  an earlier state.
+- **Rules for every set** to set how many frames each set keeps.
+- **Arrange**: **Folder order** keeps the grid as it was. **By set** groups
+  the grid into cards in the order of each set's first photo. Open a card to
+  see its frames, then use **Quality** or **Time** order, toggle rejects,
+  or choose **Compare**.
+- **Run Auto Cull again** opens the Culling card.
+
+In a set, **K** keeps, **X** rejects or restores a keeper, and **B** makes
+Best. Press **/** or **Ctrl+K** to open the set's **More** menu: move, split,
+merge, and keep limits. Press **?** for the shortcut list. Press **Esc** to
+close the lightbox. These choices change Auto Cull's suggestion, not the
+photo's Pick or Reject flags. Changing set membership or the Best frame clears
+the checked mark.
+
+Select **X** at the right of the bar to close the review. **Keep review for
+later** closes it and keeps your changes; open the Culling card and select
+**Resume review** to continue. **Discard review** closes it and forgets it,
+so it does not return when you reopen the folder. Your photos are not changed
+by either choice, and a discarded review that was already applied keeps its
+flags.
 
 Your changes carry into a later cull of the same folder when the photos still
-match. Each change can be undone; use **History** to review and restore an
-earlier state. **Apply** writes Reject flags and the chosen highlight rating
-and label. It does not move or delete files. A set without a Best frame is
-allowed, with a warning. **Unapply** restores photos that have not been changed
-since the cull. **Reset** clears the current review and restores the selected
-preset's defaults; it asks before discarding your changes.
+match. Apply writes Reject flags and the chosen highlight rating and label. It
+does not move or delete files. A set without a Best frame is allowed, with a
+warning. **Reset** in the Culling card clears the current review and restores
+the selected preset's defaults; it asks before discarding your changes.
 
 #### Learn from your reviews
 
@@ -891,12 +930,11 @@ The **Culling** card sits above **Find** in the Library sidebar. If the
 sidebar is hidden, open it with the right-panel button in the bottom toolbar.
 Click a card title or its chevron to expand or collapse it. Click the **Culling Preview** icon in the Culling card's header or press **F** to open the single-photo lightbox.
 Expanding the Culling card keeps the grid and current photo selection active.
-With **Focus mode** on, expanding one card collapses the others, including
-the Culling review card between Culling and Find. Alt-click a card title to
-keep the others expanded. Focus mode holds when Immage opens a card for you
+With **Focus mode** on, expanding one card collapses the others. Alt-click a
+card title to keep the others expanded. Focus mode holds when Immage opens a card for you
 too: the Library starts with one card open on each side, and **Show in
 Library** opens Folders alone. When a cull from before comes back as you open
-the Culling card, its review card appears folded below. With Focus mode off,
+the Culling card, its review bar appears over the grid. With Focus mode off,
 cards open and close on their own, and Alt-click leaves only the clicked one
 open. [Auto Cull](#auto-cull) is below.
 

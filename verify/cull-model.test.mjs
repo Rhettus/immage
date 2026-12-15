@@ -8,6 +8,7 @@ import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
   setAll, arrowTarget, nextSet, spotOf, reasonOf, lightboxScopes, lightboxOrder, headerDetail, anchorAt, scrollFor, BAND_HEIGHT,
   arrangeCompact, compactRows } from '../app/src/cullModel.ts';
+import { barStage, firstToReview, applyBreakdown, reviewProgress, reviewStops, stopAfterSet, blurStopOf, BLUR } from '../app/src/cullModel.ts';
 
 const d = (id, path, o = {}) => ({ id, sessionId: 1, path, version: 0, backing: [], proposed: 'keep', finalStatus: null, status: 'keep',
   reason: 'unique', group: null, bestPath: null, best: false, highlight: false, merit: 1, factors: [], softSpot: null,
@@ -672,12 +673,14 @@ test('the lightbox stays inside a set, rejects included even when folded', () =>
   assert.deepEqual(scope(7).list.map((i) => i.imgid), [7, 8]);       // single keepers
   assert.deepEqual([scope(7).group, scope(7).prev, scope(7).next], [null, 10, null]);
   assert.deepEqual(scope(9).list.map((i) => i.imgid), [9]);          // blurry singles
+  assert.deepEqual([scope(9).blur, scope(9).prev, scope(9).next], [true, 10, null]);   // the review's last stop, after the last set
+  assert.equal(scope(7).blur, undefined);
   assert.equal(scope(12), null);                                      // never seen: no scope
   assert.deepEqual(lightboxOrder(photos, dec, 'all').map((i) => i.imgid), [1, 2, 3, 4, 5, 6, 10, 11, 7, 8, 9, 12]);
 });
 
 test('the view: remembered, and By set only for a plan with sets', () => {
-  assert.deepEqual([parseView(null), parseView('folder'), parseView('set'), parseView('junk')], ['set', 'folder', 'set', 'set']);
+  assert.deepEqual([parseView(null), parseView('folder'), parseView('set'), parseView('junk')], ['folder', 'folder', 'set', 'folder']);
   const p = (decisions, groupLookAlikes = true) => ({ session: { settings: { groupLookAlikes } }, decisions });
   assert.equal(hasSets(p(plan)), true);
   assert.equal(hasSets(p([set(1, 'a')])), false);
@@ -894,4 +897,52 @@ test('genres: defaults, visibility, parseDefaults, and runSettings stripping hid
   assert.deepEqual([landscape.rejectClosedEyes, landscape.eyesDown, landscape.subjectFocus], [false, false, 'off']);
   const portrait = runSettings({ ...GENRE_DEFAULTS.portrait, rejectClosedEyes: true, eyesDown: true, subjectFocus: 'all' });
   assert.deepEqual([portrait.rejectClosedEyes, portrait.eyesDown, portrait.subjectFocus], [true, true, 'all']);
+});
+
+test('the review bar: its stage, the set to start on, and what Apply will flag', () => {
+  const ds = [d(1, 'a', { group: 1, best: true, captured: 1 }), d(2, 'b', { group: 1, status: 'reject', reason: 'duplicateOf', captured: 2 }),
+    d(3, 'c', { group: 2, best: true, captured: 5 }), d(4, 'e', { status: 'reject', reason: 'blurry' }), d(5, 'f', { highlight: true }), d(6, 'g')];
+  const sets = (r1, r2) => [{ id: 1, origin: 'run', min: null, max: null, reviewed: r1, edited: 0 }, { id: 2, origin: 'run', min: null, max: null, reviewed: r2, edited: 0 }];
+  const p = (state, ss, grouped = true) => ({ session: { state, settings: { groupLookAlikes: grouped } }, decisions: ds, sets: ss });
+  assert.equal(barStage(p('review', sets(false, false))), 'start');
+  assert.equal(barStage(p('review', sets(true, false))), 'progress');
+  assert.equal(barStage(p('review', sets(true, true))), 'progress');   // the blurry photo in no set is one more stop
+  assert.equal(barStage(p('review', sets(true, true)), true), 'reviewed');
+  assert.equal(barStage(p('applied', sets(true, true))), 'applied');
+  assert.equal(barStage(p('review', sets(false, false), false)), 'plain');
+  assert.equal(barStage(p('review', [])), 'plain');
+  assert.equal(firstToReview(p('review', sets(true, false))), 2);
+  assert.equal(firstToReview(p('review', sets(false, false))), 1);
+  assert.equal(firstToReview(p('review', sets(true, true))), 'blur');
+  assert.equal(firstToReview(p('review', sets(true, true)), true), null);
+  assert.deepEqual(applyBreakdown(ds), { reject: 2, duplicates: 1, blurry: 1, closedEyes: 0, highlights: 1, kept: 3 });
+});
+
+test('the Blurry photos stop: one more step after the sets, only with blurry photos in no set', () => {
+  // 4 is blurry in a set, 5 a blurry single; 6 a single the user kept (still in the stop: the planner rejected it for blur)
+  const ds = [d(1, 'a', { group: 1, best: true, captured: 1 }), d(2, 'b', { group: 1, status: 'reject', reason: 'duplicateOf', captured: 2 }),
+    d(3, 'c', { group: 2, best: true, captured: 5 }), d(4, 'e', { group: 2, status: 'reject', reason: 'blurry', captured: 6 }),
+    d(5, 'f', { status: 'reject', reason: 'blurry' }), d(6, 'g', { status: 'keep', reason: 'blurry' }), d(7, 'h')];
+  const sets = (r1, r2) => [{ id: 1, origin: 'run', min: null, max: null, reviewed: r1, edited: 0 }, { id: 2, origin: 'run', min: null, max: null, reviewed: r2, edited: 0 }];
+  const p = (ss, decisions = ds) => ({ session: { state: 'review', settings: { groupLookAlikes: true } }, decisions, sets: ss });
+  assert.deepEqual(blurStopOf(ds).map((x) => x.id), [5, 6]);
+  assert.deepEqual(reviewStops(p(sets(true, false)), false).map((s) => [s.id, s.reviewed]), [[1, true], [2, false], [BLUR, false]]);
+  assert.deepEqual(reviewStops(p(sets(true, false), ds.slice(0, 4)), false).map((s) => s.id), [1, 2]);   // no blurry single: no stop
+  // the stop counts as a step: every set checked is not the end until Blurry photos is
+  assert.deepEqual(reviewProgress(sets(true, true).values(), false), { done: 2, total: 3 });
+  assert.equal(barStage(p(sets(true, true)), false), 'progress');
+  assert.equal(barStage(p(sets(true, true)), true), 'reviewed');
+  assert.equal(barStage(p(sets(false, false)), true), 'progress');
+  assert.equal(barStage(p(sets(true, true), ds.slice(0, 4)), false), 'reviewed');
+  // Start and Resume
+  assert.equal(firstToReview(p(sets(true, true)), false), BLUR);
+  assert.equal(firstToReview(p(sets(true, true)), true), null);
+  assert.equal(firstToReview(p(sets(true, false)), false), 2);
+  // Reviewed: the next set, from the last set the Blurry photos, then back to an unchecked set, else the end
+  assert.equal(stopAfterSet(p(sets(false, false)), 1, false), 2);
+  assert.equal(stopAfterSet(p(sets(true, false)), 2, false), BLUR);
+  assert.equal(stopAfterSet(p(sets(false, true)), 2, false), BLUR);
+  assert.equal(stopAfterSet(p(sets(false, true)), 2, true), 1);
+  assert.equal(stopAfterSet(p(sets(true, true)), 2, true), null);
+  assert.equal(stopAfterSet(p(sets(true, true), ds.slice(0, 4)), 2, false), null);
 });

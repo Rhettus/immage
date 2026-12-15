@@ -791,8 +791,10 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
   const gridMarks = grid && !readOnly;
   const footerPress = useRef(false);
   const clickGuard = useRef(new SecondaryClickGuard());
-  // an Auto Cull under review: the verdict, in the tile's name and as a badge
-  const cull = useDecision(i.path, i.version);
+  // an Auto Cull under review: the verdict, in the tile's name and as a badge. The review is the Library's:
+  // the editing filmstrip shows the photos as they are, not the cull's proposal
+  const decision = useDecision(i.path, i.version);
+  const cull = grid ? decision : undefined;
   const setNo = useSetNumber(cull?.group);
   const badge = cull && badgeOf(cull);
   const label = cull && badge ? `${i.filename}, ${t("cull.thumb.label", { verdict: t(`cull.verdict.${badge}`), reason: t(`cull.reason.${reasonOf(cull)}`) })}` : i.filename;

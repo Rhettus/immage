@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "../src/styles.css";
 import { BUILTIN_THEMES, THEME_TOKENS } from "../src/themes";
-import { CullCard } from "../src/CullCard";
+import { CullReviewBar } from "../src/CullReviewBar";
 import { CullDialogs } from "../src/CullEditDialogs";
 import { CullMenus } from "../src/CullMenus";
 import { ReviewOverlays } from "../src/CullTray";
@@ -88,9 +88,9 @@ export function run(q: URLSearchParams) {
       tick: (n = 1) => { for (let k = 0; k < n && done < byTime.length; k++) { const e = byTime[done++]; markMeasured(e.filename, e.path); }; progress(); return done; },
       // one photo's event: with its path, or (legacy) by its file name alone, as the engine's events were before they carried a path
       one: (imgid: number, legacy = false) => { const e = entries.find((x) => x.imgid === imgid)!; markMeasured(e.filename, legacy ? undefined : e.path); },
-      settle: () => { setCull({ running: false, progress: null }); showPlan(backend.plan()); endFill(); },
+      settle: () => { setCull({ running: false, progress: null }); showPlan(backend.plan()); setCull({ view: "set" }); endFill(); },
     };
-  } else showPlan(backend.plan());
+  } else { showPlan(backend.plan()); setCull({ view: "set" }); }  // the harness reviews By set, whatever the app's default arrangement
   const first = Number(q.get("open") ?? 0);
   if (first) setCull({ open: first });
   createRoot(document.getElementById("root")!).render(<Harness entries={entries} q={q} backend={backend} />);
@@ -181,6 +181,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
 
   return <div className="cr-root" style={{ width, height, display: "grid", gridTemplateColumns: "1fr 352px", gap: 8, padding: 8, boxSizing: "border-box" }}>
     <div className="cr-center" style={{ position: "relative", minHeight: 0, display: "flex", flexDirection: "column", background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>
+      <CullReviewBar onChanges={() => {}} onRunAgain={() => {}} onClose={() => {}} />
       <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }} data-cull-area="">
         <Filmstrip images={before ? entries : shown} stackBadges={new Map()} pending={[]} empty="" current={null} loader={loader.current} height={150} grid gridSize={200}
                    gridViewKey="cull-review" gridFolderKey={null} restoreSavedGrid={false} readingGrid={false}
@@ -199,9 +200,7 @@ function Harness({ entries: fixed, q, backend }: { entries: ImageEntry[]; q: URL
         {filling && <div className="activities"><CullPill onShow={() => {}} onReview={() => {}} /></div>}
       </div>
     </div>
-    <div className="library-right-panels" style={{ display: "flex", flexDirection: "column", minHeight: 0, background: "var(--panel)", borderRadius: 12, overflow: "hidden" }}>
-      <CullCard expanded onToggle={() => {}} onChanges={() => {}} onClose={() => {}} />
-    </div>
+    <div className="library-right-panels" style={{ display: "flex", flexDirection: "column", minHeight: 0, background: "var(--panel)", borderRadius: 12, overflow: "hidden" }} />
     <CullMenus />
     <CullDialogs />
   </div>;

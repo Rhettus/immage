@@ -496,7 +496,8 @@ export function planIsOf(plan: CullPlan, folder: string): boolean {
 // Folder order is the grid as it always was; By set is the sectioned grid
 export type CullView = "set" | "folder";
 export const CULL_VIEW_KEY = "immage.cullView";
-export const parseView = (raw: string | null | undefined): CullView => (raw === "folder" ? "folder" : "set");
+// Folder order unless By set was chosen: a finished run leaves the grid as it was, and the review bar offers the sets
+export const parseView = (raw: string | null | undefined): CullView => (raw === "set" ? "set" : "folder");
 
 // a plan has sets to show when look-alikes were grouped and at least one was found
 export const hasSets = (plan: CullPlan | null): boolean =>
@@ -966,14 +967,19 @@ export function nextSet(rows: readonly Row[], from: number, dir: 1 | -1, section
 // the set a lightbox browses: its photos in the order it shows them (Best, keepers, then rejects,
 // folded or not); for a photo in no set, its section (the keepers, or the blurry ones). `prev` and
 // `next` are the Best frame of the neighboring sets, for `[` and `]`. Built once for a plan, then asked by photo
-export type LightboxScope<T> = { group: number | null; list: T[]; prev: number | null; next: number | null };
+// `blur`: the list is the review's last stop, the blurry photos in no set
+export type LightboxScope<T> = { group: number | null; list: T[]; prev: number | null; next: number | null; blur?: boolean };
 export function lightboxScopes<T extends Item>(items: readonly T[], decisions: Map<string, CullDecision>): (id: number) => LightboxScope<T> | null {
   const s = setsOf(items, decisions);
   const lists = s.sets.map((x) => [...x.best, ...x.kept, ...x.dups, ...x.blurry, ...x.eyes]);
   const at = new Map<number, number>();
   lists.forEach((l, n) => l.forEach((i) => at.set(i.imgid, n)));
   const leads = lists.map((l) => l[0]?.imgid ?? null);
+  // the Blurry photos stop: stable under Keep and Reject (it holds by the planner's reason, not by the status)
+  const blurry = items.filter((i) => { const d = decisions.get(decisionKey(i.path, i.version)); return !!d && inBlurStop(d); });
+  const inStop = new Set(blurry.map((i) => i.imgid));
   return (id) => {
+    if (inStop.has(id)) return { group: null, list: blurry, prev: leads.at(-1) ?? null, next: null, blur: true };
     const n = at.get(id);
     if (n !== undefined) return { group: s.sets[n].group, list: lists[n], prev: leads[n - 1] ?? null, next: leads[n + 1] ?? null };
     for (const list of [s.singles, s.blurrySingles, s.eyesSingles]) if (list.some((i) => i.imgid === id)) return { group: null, list, prev: leads.at(-1) ?? null, next: null };
@@ -1063,11 +1069,19 @@ export function setsInOrder(decisions: Iterable<CullDecision>, sets: Iterable<Cu
   return [...sets].filter((s) => nums.has(s.id)).sort((a, b) => nums.get(a.id)! - nums.get(b.id)!);
 }
 
-export const reviewProgress = (sets: Iterable<CullSet>): { done: number; total: number } => {
+// `blur`: the Blurry photos stop as one more step (null when there is none): whether it is checked
+export const reviewProgress = (sets: Iterable<CullSet>, blur: boolean | null = null): { done: number; total: number } => {
   let done = 0, total = 0;
   for (const s of sets) { total++; if (s.reviewed) done++; }
+  if (blur !== null) { total++; if (blur) done++; }
   return { done, total };
 };
+// the photos of the Blurry photos stop: not in a set, rejected by Auto Cull for blur. A photo the user then keeps stays in it
+export const inBlurStop = (d: Pick<CullDecision, "group" | "reason">): boolean => d.group === null && d.reason === "blurry";
+export const blurStopOf = (decisions: Iterable<CullDecision>): CullDecision[] => [...decisions].filter(inBlurStop);
+export const hasBlurStop = (decisions: Iterable<CullDecision>): boolean => { for (const d of decisions) if (inBlurStop(d)) return true; return false; };
+// the stop's checked state for reviewProgress: null when there are no blurry photos
+export const blurStopState = (decisions: Iterable<CullDecision>, checked: boolean): boolean | null => hasBlurStop(decisions) ? checked : null;
 // the next set to review after `from` (a set id, or null for the start), wrapping; null when none is left
 export function nextToReview(ordered: readonly CullSet[], from: number | null): number | null {
   if (!ordered.length) return null;
@@ -1077,6 +1091,54 @@ export function nextToReview(ordered: readonly CullSet[], from: number | null): 
     if (!s.reviewed && s.id !== from) return s.id;
   }
   return null;
+}
+// The review bar's stage, from the plan alone: nothing checked yet, some sets checked, every set checked, applied, or a plan
+// with no sets (grouping off, or no look-alikes), which has nothing to step through
+export type BarStage = "start" | "progress" | "reviewed" | "applied" | "plain";
+export function barStage(plan: Pick<CullPlan, "session" | "sets" | "decisions">, blurChecked = false): BarStage {
+  if (plan.session.state === "applied") return "applied";
+  if (!hasSets(plan as CullPlan) || plan.sets.length === 0) return "plain";
+  const p = reviewProgress(plan.sets, blurStopState(plan.decisions, blurChecked));
+  return p.done === 0 ? "start" : p.done < p.total ? "progress" : "reviewed";
+}
+// A stop of the review: a set (by id) or the last one, the blurry photos that are in no set
+export const BLUR = "blur" as const;
+export type Stop = number | typeof BLUR;
+// the stops in the order the review walks them: the sets, then Blurry photos when there are any
+export function reviewStops(plan: Pick<CullPlan, "sets" | "decisions">, blurChecked: boolean): { id: Stop; reviewed: boolean }[] {
+  const out: { id: Stop; reviewed: boolean }[] = setsInOrder(plan.decisions, plan.sets).map((s) => ({ id: s.id, reviewed: s.reviewed }));
+  if (hasBlurStop(plan.decisions)) out.push({ id: BLUR, reviewed: blurChecked });
+  return out;
+}
+// the stop Start review and Resume open: the first one not checked, in walking order
+export function firstToReview(plan: Pick<CullPlan, "sets" | "decisions">, blurChecked = false): Stop | null {
+  const stops = reviewStops(plan, blurChecked);
+  return stops.find((s) => !s.reviewed)?.id ?? null;
+}
+// where "Reviewed" goes from a set: the next stop not checked after it (from the last set, the Blurry photos until they are
+// checked), then any stop left before it (wrapping); else null, the end of the review
+export function stopAfterSet(plan: Pick<CullPlan, "sets" | "decisions">, from: number, blurChecked: boolean): Stop | null {
+  const stops = reviewStops(plan, blurChecked);
+  const at = stops.findIndex((s) => s.id === from);
+  const after = stops.slice(at + 1).find((s) => !s.reviewed);
+  if (after) return after.id;
+  return stops.slice(0, at).find((s) => !s.reviewed)?.id ?? null;
+}
+
+// what Apply is about to flag, from the decisions that count: the rejects by reason, the highlights, and the photos left as they are
+export type ApplyBreakdown = { reject: number; duplicates: number; blurry: number; closedEyes: number; highlights: number; kept: number };
+export function applyBreakdown(ds: Iterable<CullDecision>): ApplyBreakdown {
+  const n: ApplyBreakdown = { reject: 0, duplicates: 0, blurry: 0, closedEyes: 0, highlights: 0, kept: 0 };
+  for (const d of ds) {
+    if (d.status === "reject") {
+      n.reject++;
+      if (d.reason === "duplicateOf") n.duplicates++;
+      else if (d.reason === "blurry") n.blurry++;
+      else if (d.reason === "closedEyes") n.closedEyes++;
+    } else if (d.highlight) n.highlights++;
+    else n.kept++;
+  }
+  return n;
 }
 export const reviewChips = (p: { done: number; total: number }): { id: ReviewShow; n: number }[] =>
   [{ id: "all", n: p.total }, { id: "todo", n: p.total - p.done }, { id: "done", n: p.done }];

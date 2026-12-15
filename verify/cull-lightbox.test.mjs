@@ -92,3 +92,13 @@ test('paneSize keeps portrait and cropped bitmap aspect ratios even when library
   assert.deepEqual(paneSize({ width: 400, height: 600 }, null, false), { w: 400, h: 600 });
   assert.deepEqual(paneSize({ width: 600, height: 800 }, { w: 800, h: 600 }, false), { w: 600, h: 800 });
 });
+
+test('a kept blurry photo stays in the Blurry photos stop, a kept single does not', () => {
+  const x = img(10, 'x', '2026:01:01 10:00:10'), y = img(13, 'y', '2026:01:01 10:09:00'), k = img(11, 'k1', '2026:01:01 10:00:00');
+  const p = plan(d('x', { status: 'keep', reason: 'blurry' }), d('y', { status: 'reject', reason: 'blurry' }), d('k1'));
+  const v = compareView(x, [x, y], [x, y, k], p);
+  assert.deepEqual([v.kind, v.left.imgid, v.right.imgid, v.total], ['blur', 10, 11, 2]);
+  assert.deepEqual(v.rejects.map((i) => i.imgid), [10, 13]);
+  assert.equal(rejectStep(v.rejects, x, 1).imgid, 13);
+  assert.equal(compareView(k, [k], [k], p), null);
+});

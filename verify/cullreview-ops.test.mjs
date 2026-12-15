@@ -182,7 +182,7 @@ test('Mark reviewed: the dot, Ctrl+Enter and Ctrl+Shift+Enter; the dot is hollow
   await page.close();
 });
 
-test('Undo, redo and the history list: keys, the card and More', { skip }, async () => {
+test('Undo, redo and the history list: keys, the bar and More', { skip }, async () => {
   const { page } = await fresh();
   await key(page, 'd'); await key(page, 't');
   await key(page, 'Control+z'); assert.equal((await state(page)).hist, 1);
@@ -191,7 +191,8 @@ test('Undo, redo and the history list: keys, the card and More', { skip }, async
   await page.locator('[role=menuitem]', { hasText: /^Undo/ }).filter({ hasNotText: 'my change' }).click(); await settle(page);
   assert.equal((await state(page)).hist, 1);
   await more(page, 'Redo', 'button'); assert.equal((await state(page)).hist, 2);
-  await page.locator('.cull-hist-toggle').click();
+  await page.locator('.cull-bar [data-bar="more"]').click();
+  await page.getByRole('menuitem', { name: 'History' }).click();
   await page.locator('.cull-hist-list button').nth(0).click(); await settle(page);
   assert.equal((await state(page)).hist, 0);
   await page.close();

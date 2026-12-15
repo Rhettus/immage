@@ -8,11 +8,11 @@ import { commands, type CullChange } from "./commands";
 import { CullDecide, CullOverlay, CullSide, CullStrip, overrideDecision } from "./CullInspector";
 import type { LightboxScope } from "./cullModel";
 import { reviewTakes } from "./useCullKeys";
-import { cullState, openCheat, openMenu, showToast, useCull, useDecisions, useReviewing, useSetNumber } from "./cullStore";
+import { cullState, openCheat, openMenu, showToast, useCull, useDecisions, useReviewing, setBlurChecked, setWalk } from "./cullStore";
 import { comparePreviewSize, LightboxCompare } from "./LightboxCompare";
 import { compareView, INSPECTOR_OPEN_KEY, LIGHTBOX_VIEW_KEY, paneSize, parseLightboxView, rejectStep, type LightboxView } from "./cullLightbox";
-import { bestOf, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
-import { decisionKey, nextToReview, setsInOrder } from "./cullModel";
+import { bestOf, decide, holdTarget, markReviewed, membersOf, runKey } from "./cullEdits";
+import { BLUR, blurStopOf, decisionKey, inBlurStop, stopAfterSet, type Stop } from "./cullModel";
 import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
 import { PAN_SLOP, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, pickCullingTarget, fitLightbox, keywordTargets, PreviewQueue, wheelZoom } from "./culling";
@@ -93,6 +93,12 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const detailed = zoom !== null;
   const cameraFit = cameraPreviews && !detailed;
   const [variants, setVariants] = useState<Record<number, number>>({});
+  // the review bar's Start review walks the plan's sets even in Folder order; that ends with the lightbox
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (photo === null && wasOpen.current) setWalk(false);
+    wasOpen.current = photo !== null;
+  }, [photo]);
   const head = gridImages.find(i => i.imgid === photo);
   const stacks = useMemo(() => cullStackPartners(allImages), [allImages]);
   const entriesByKey = useMemo(() => new Map(allImages.map((i) => [decisionKey(i.path, i.version), i])), [allImages]);
@@ -142,7 +148,6 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   const setLbView = (v: LightboxView) => { setLbViewState(v); try { settings.set(LIGHTBOX_VIEW_KEY, v); } catch { /* not kept */ } };
   const cv = reviewing && head && !video && !remotePhoto ? compareView(head, images, gridImages, decisions) : null;
   const compareOn = !!cv && lbView === "compare";
-  const compareSet = useSetNumber(compareOn && cv.kind === "set" ? decision?.group : null);
   // the photo P, X and B decide: the right-hand one of a set (the left is its best), else the open photo
   const subject = compareOn && cv.kind === "set" ? cv.right ?? head! : head;
   // while the lightbox is open over a review, its photo is what More, its menus and the set keys act on: the
@@ -260,27 +265,60 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
     const id = window.setTimeout(() => setLbNote(""), 5000);
     return () => window.clearTimeout(id);
   }, [lbNote]);
+  // a set's Best frame (else its first) among the photos the lightbox can open
+  const leadEntry = (set: number) => {
+    const byPhoto = new Map(gridImages.map(i => [decisionKey(i.path, i.version), i]));
+    const lead = [bestOf(set), ...membersOf(set)].find(d => d && byPhoto.has(decisionKey(d.path, d.version)));
+    return lead && byPhoto.get(decisionKey(lead.path, lead.version));
+  };
+  // the first of the Blurry photos stop among the photos the lightbox can open
+  const blurEntry = () => gridImages.find(i => { const d = cullState().decisions.get(decisionKey(i.path, i.version)); return !!d && inBlurStop(d); });
+  // the set strip's segments and Reviewed, next set open a stop (a set, or the last one, the Blurry photos) in Compare from
+  // wherever the lightbox is
+  const goToSet = (stop: Stop) => {
+    const entry = stop === BLUR ? blurEntry() : leadEntry(stop);
+    if (!entry) return;
+    direction.current = 1; setPhoto(entry.imgid);
+  };
+  // the Blurry photos stop: Checked, back to grid marks it checked and closes the lightbox
+  const atBlur = !!walk?.blur;
+  const checkBlur = () => {
+    setBlurChecked(true);
+    setPhoto(null);
+    showToast({ text: t("cull.review.blurChecked"), notes: [], undo: false, error: false });
+  };
+  const rejectAllBlurry = () => {
+    const plan = cullState().plan;
+    if (!plan) return;
+    void decide(blurStopOf(plan.decisions).map(d => d.id), "reject");
+  };
+  const allBlurryRejected = !!walk?.blur && blurStopOf(decisions.values()).every(d => d.status === "reject");
   const reviewedNext = async () => {
+    if (atBlur) { checkBlur(); return; }
     const group = reviewGroup;
     if (group === null || !cullState().plan) return;
     try {
       if (!cullState().sets.get(group)?.reviewed && !(await markReviewed([group], true))) return;
       const plan = cullState().plan;
       if (!plan) return;
-      const byPhoto = new Map(gridImages.map(i => [decisionKey(i.path, i.version), i]));
-      const visibleGroups = new Set(gridImages.map(i => cullState().decisions.get(decisionKey(i.path, i.version))?.group));
-      const ordered = setsInOrder(plan.decisions, plan.sets).filter(set => visibleGroups.has(set.id));
-      const next = nextToReview(ordered, group);
-      if (next === null) { setLbNote(t("cull.review.allDone")); showToast({ text: t("cull.review.allDone"), notes: [], undo: true, error: false }); return; }
-      const to = [bestOf(next), ...membersOf(next)].find(lead => lead && byPhoto.has(decisionKey(lead.path, lead.version)));
-      const entry = to && byPhoto.get(decisionKey(to.path, to.version));
-      if (!entry) return;
-      direction.current = 1; setPhoto(entry.imgid);
+      const next = stopAfterSet(plan, group, cullState().blurChecked);
+      // nothing left: back to the grid, where the review bar reads "Every set checked" and offers Apply
+      if (next === null) { setPhoto(null); showToast({ text: t("cull.review.allDone"), notes: [], undo: true, error: false }); return; }
+      if (!(next === BLUR ? blurEntry() : leadEntry(next))) return;
+      goToSet(next);
       setLbNote(t("cull.review.confirmedNext"));
       showToast({ text: t("cull.review.confirmedNext"), notes: [], undo: true, error: false });
     } catch (err) { setError(String(err)); }
   };
-  const nextSet = reviewing && reviewGroup !== null && <button type="button" className="culling-set-button"
+  const rejectAll = atBlur && <button type="button" className="btn" disabled={allBlurryRejected}
+    title={t("cull.lightbox.rejectAllBlurryHint")} onClick={rejectAllBlurry}>{t("cull.lightbox.rejectAllBlurry")}</button>;
+  const nextSet = reviewing && atBlur ? <button type="button" className="culling-set-button" data-blur-checked
+    aria-label={t("cull.lightbox.checkedBack")} aria-keyshortcuts={reviewShortcut}
+    title={`${t("cull.lightbox.checkedBackHint")} (${t(IS_MAC ? "cull.lightbox.reviewedMac" : "cull.lightbox.reviewedCtrl")})`}
+    onClick={checkBlur}>
+    {!compareOn && <span className="culling-next-check"><Check size={13} aria-hidden="true" /></span>}
+    {t("cull.lightbox.checkedBack")}
+  </button> : reviewing && reviewGroup !== null && <button type="button" className="culling-set-button"
     aria-label={t("cull.lightbox.reviewedNext")} aria-keyshortcuts={reviewShortcut}
     title={`${t("cull.lightbox.reviewedHint")} (${t(IS_MAC ? "cull.lightbox.reviewedMac" : "cull.lightbox.reviewedCtrl")})`}
     onClick={() => void reviewedNext()}>
@@ -389,7 +427,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
         return;
       }
       const command = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (lightboxOpen && reviewing && reviewGroup !== null && targets.length === 0
+      if (lightboxOpen && reviewing && (reviewGroup !== null || atBlur) && targets.length === 0
           && command && !e.altKey && !e.shiftKey && !e.repeat && e.code === "Enter"
           && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]),textarea,select,[contenteditable=true]')) {
         e.preventDefault(); e.stopImmediatePropagation(); void reviewedNext(); return;
@@ -737,7 +775,7 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
           onOpen={() => setInspectorOpen(true)} />}
         {compareOn && cv ? <LightboxCompare view={cv} current={head} displayEntry={displayEntry} filePicker={filePicker} subject={subject ?? null} decisions={decisions} thumbnail={thumbnail} prepare={prepare}
             outline={outline} canPrev={walk?.prev != null} busy={false} problem="" note={lbNote}
-            actions={lightboxActions} setNumber={compareSet}
+            actions={lightboxActions} onOpenSet={goToSet} blurStop={atBlur} rejectAll={rejectAll}
             onOpen={id => { setPhoto(id); }}
             onPrevSet={() => { if (walk?.prev != null) { direction.current = -1; setPhoto(walk.prev); } }}
             zoom={zoom} onZoom={setZoom} space={{ held: spaceHeld, current: space }} fitRef={compareFit}

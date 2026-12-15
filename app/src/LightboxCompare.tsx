@@ -6,14 +6,13 @@
 // lightbox's own (Fit, or a scale where 1 is 100%), so Z, the wheel, a click, the zoom bar and Space + drag work
 // as they do on one photo. Each pane loads its preview the way the lightbox loads a photo (the cached preview,
 // else a render at the pane's size) and, zoomed in, the photo at full resolution.
-import { CullReviewProgress } from "./CullCard";
-import { useCull } from "./cullStore";
+import { CullSetStrip } from "./CullSetStrip";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PAN_SLOP, wheelZoom } from "./culling";
 import { easeZoom } from "./zoom";
 import type { CullChange, CullDecision } from "./commands";
-import { badgeOf, decisionKey, reviewProgress } from "./cullModel";
+import { badgeOf, BLUR, decisionKey, type Stop } from "./cullModel";
 import { paneSize, type CompareView, type Size } from "./cullLightbox";
 import { CullDecide, CullOverlay } from "./CullInspector";
 import { fetchCachedThumb, fetchThumb, fileKind, type ImageEntry } from "./library";
@@ -223,14 +222,17 @@ function Pane({ entry, tag, decision, zoom, anchor, onZoom, space, thumbnail, pr
   </figure>;
 }
 
-export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, canPrev, busy, problem, note, actions, setNumber,
+export function LightboxCompare({ view, current, subject, decisions, thumbnail, prepare, outline, canPrev, busy, problem, note, actions, onOpenSet, blurStop, rejectAll,
   zoom, onZoom, space, fitRef, zoomBar, nextSet, onOpen, onPrevSet, onMore, onChanges, displayEntry, filePicker }: {
   displayEntry: (entry: ImageEntry) => ImageEntry;
   filePicker: (entry: ImageEntry, className: string) => React.ReactNode;
   view: CompareView<ImageEntry>; current: ImageEntry; subject: ImageEntry | null; decisions: Map<string, CullDecision>;
   thumbnail: (id: number) => ImageBitmap | undefined; prepare: (id: number) => Promise<void>;
   outline: boolean; canPrev: boolean; busy: boolean; problem: string;
-  actions: React.ReactNode; setNumber: number | null;
+  actions: React.ReactNode;
+  onOpenSet: (stop: Stop) => void;   // a segment of the set strip
+  blurStop: boolean;                  // this is the review's last stop, the Blurry photos
+  rejectAll: React.ReactNode;         // the stop's Reject all blurry
   note: string;               // what the last action did (the review's toast is drawn under the lightbox)
   zoom: number | null; onZoom: (z: number | null) => void;    // the lightbox's zoom: null is Fit, 1 is 100%
   space: { held: boolean; current: React.RefObject<boolean> }; // Space held: a drag pans
@@ -242,8 +244,6 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
   onMore: (at: { x: number; y: number; opener: HTMLElement | null }, id?: number) => void;
   onChanges: (changes: CullChange[]) => void;
 }) {
-  const { sets } = useCull();
-  const progress = reviewProgress(sets.values());
   const panes = useRef<(HTMLDivElement | null)[]>([null, null]);
   const sizes = useRef<(() => Size | null)[]>([() => null, () => null]);
   const anchor = useRef<ZoomAnchor>(null);
@@ -315,16 +315,17 @@ export function LightboxCompare({ view, current, subject, decisions, thumbnail, 
     {problem && <p role="alert" className="lbc-problem">{problem}</p>}
     <div className="lbc-actions">
       <div className="lbc-nav">
-        {isSet && <button type="button" className="culling-set-button" disabled={!canPrev} title={t("cull.lightbox.prevSetHint")}
+        {(isSet || blurStop) && <button type="button" className="culling-set-button" disabled={!canPrev} title={t("cull.lightbox.prevSetHint")}
           onClick={onPrevSet}><ArrowLeft className="culling-set-arrow" size={15} aria-hidden="true" />{t("cull.lightbox.prevSet")}</button>}
         <button type="button" className="btn lbc-more" aria-label={t("cull.viewer.more")} aria-haspopup="menu" aria-keyshortcuts="/" disabled={!sd || busy} title={t("cull.lightbox.moreHint")}
                 onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMore({ x: r.left, y: r.top - 8, opener: e.currentTarget }); }}>
           <MoreHorizontal size={16} aria-hidden="true" /></button>
+        {blurStop && rejectAll}
       </div>
       <span className="sr-only" role="status">{note}</span>
       {zoomBar}
       <div className="lbc-review">
-        <CullReviewProgress {...progress} setNumber={setNumber} />
+        <CullSetStrip current={blurStop ? BLUR : isSet ? d(view.left)?.group ?? null : null} onOpen={onOpenSet} />
         {nextSet}
       </div>
     </div>

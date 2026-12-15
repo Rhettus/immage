@@ -11,10 +11,10 @@ import { commands, type CullChange, type CullDecision, type CullEdit, type CullE
 import type { CullKey } from "./cullKeys";
 import { errorText } from "./cullError";
 import {
-  alreadyThere, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
-  setsInOrder, undoEntry,
+  alreadyThere, BLUR, blurStopOf, canRedoEdit, canUndoEdit, compareFrameKeys, cursorAfterLeave, decisionKey, labelKey, labelVars, nextToReview, redoEntry, reviewProgress,
+  setsInOrder, undoEntry, type Stop,
 } from "./cullModel";
-import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickUp, putBack, say, setCull, showToast } from "./cullStore";
+import { applyEdit, cullState, updatePlan, openCheat, openDialog, openMenu, openSet, pickUp, putBack, say, setCull, setWalk, showToast } from "./cullStore";
 import { t } from "./i18n";
 import type { ImageEntry } from "./library";
 
@@ -90,6 +90,20 @@ export function membersOf(set: number): CullDecision[] {
   return [...cullState().decisions.values()].filter((d) => d.group === set).sort(compareFrameKeys);
 }
 export const bestOf = (set: number): CullDecision | undefined => membersOf(set).find((d) => d.best);
+
+// the frame a set's review opens on: its Best, else its first frame
+export const leadOf = (set: number): CullDecision | undefined => bestOf(set) ?? membersOf(set)[0];
+
+// Opens the culling lightbox in Compare on a set, from the review bar. The lightbox then walks the plan's sets even when the grid
+// is in Folder order (`walk`). The open request goes out after the store's re-render: the lightbox looks the photo up in the list
+// it was last given, which only holds every set's frames once `walk` has reached it.
+export function openSetCompare(set: Stop): boolean {
+  const d = set === BLUR ? blurStopOf(cullState().decisions.values()).find((x) => reviewBridge()?.entry?.(x)) : leadOf(set), e = d && reviewBridge()?.entry?.(d);
+  if (!e) return false;
+  setWalk(true);
+  window.setTimeout(() => window.dispatchEvent(new CustomEvent("grid-culling-open", { detail: { imgid: e.imgid, compare: true } })), 0);
+  return true;
+}
 
 // a set's neighbors by display number
 export function neighbor(set: number, dir: 1 | -1): number | null {

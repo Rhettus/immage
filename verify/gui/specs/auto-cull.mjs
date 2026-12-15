@@ -70,6 +70,22 @@ export const clickTile = async (t, name) => {
 const settled = t => until(() => t.driver.observe(() => !document.getAnimations().some(a =>
   a.playState === 'running' && a.effect?.target?.closest?.('.culling-card'))), 'Culling card animations settle');
 
+// the review bar's More menu: Arrange to Folder order or By set, or one of its other items (data-bar)
+export async function arrange(t, view) {
+  await click(t, '.cull-bar [data-bar="more"]');
+  const item = `.cull-bar-menu [data-bar="view-${view}"]`;
+  await until(() => t.driver.observe(s => !!document.querySelector(s), item), "the review bar's More menu");
+  if (await t.driver.observe(s => document.querySelector(s).getAttribute('aria-checked') === 'true', item)) await t.driver.keys(ESC);
+  else await click(t, item);
+  await until(() => t.driver.observe(() => !document.querySelector('.cull-bar-menu')), "the review bar's More menu closes");
+}
+export async function reviewMore(t, action) {
+  await click(t, '.cull-bar [data-bar="more"]');
+  const item = `.cull-bar-menu [data-bar="${action}"]`;
+  await until(() => t.driver.observe(s => !!document.querySelector(s), item), "the review bar's More menu");
+  await click(t, item);
+}
+
 export async function openCulling(t) {
   await revealCulling(t);
   if (await t.driver.observe(() => document.querySelector('.culling-card .panel-title-label')?.getAttribute('aria-expanded') !== 'true'))
@@ -118,11 +134,7 @@ export async function run(t, id, label) {
   assert(!ended.failed, `${label}: the run did not fail`);
   assert(!extra, `${label}: one progress line (${extra})`);
   // a run that finds sets arranges the grid by set with the rejects folded away: Folder order shows every tile
-  const folder = '.cull-view [data-view="folder"]';
-  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'false', folder)) {
-    await click(t, folder);
-    await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', folder), `${label}: Folder order is chosen`);
-  }
+  await arrange(t, 'folder');
   await until(async () => {
     const tiles = await Promise.all([...SHARP, ...SOFT].map(n => tile(t, n)));
     return tiles.every(x => x?.badge) && 'ok';
@@ -362,8 +374,9 @@ export async function autoCull(t) {
   await until(async () => (await verdict()) === 'keep', 'K keeps the photo (cull decision)');
   await t.evidence('auto-cull-f-k-keep');
 
-  // f2. the inspector folded to one line (Single only); a kept blur photo has no Compare, so Single view shows it with Keep,
-  // Reject and Make best in the bottom bar, not upscaled at Fit
+  // f2. the inspector folded to one line (Single only); a kept photo of the Blurry photos stop stays in Compare, so choose
+  // Single: it shows the photo with Keep, Reject and Make best in the bottom bar, not upscaled at Fit
+  await click(t, '.lbc-switch button:first-child');
   assert(await t.driver.observe(() => !!document.querySelector('.culling-backdrop .cull-strip') && !document.querySelector('.culling-backdrop .cull-side')),
     'the inspector starts folded to one line over the photo');
   await until(() => t.driver.observe(() => !document.querySelector('.lbc-pane') && !!document.querySelector('.culling-bottom-bar .cull-decide')),
@@ -381,7 +394,7 @@ export async function autoCull(t) {
   await t.evidence('auto-cull-f2-single-bar');
   // the kept photo's Keep button is the cull green in Single view
   await assertDecisionColors(t, '.culling-bottom-bar', 'keep', 'Single bar');
-  // the bar's Reject rejects; the reject gets its Compare back, and Single shows the bar again for Keep
+  // the bar's Reject rejects; Compare is chosen again for the reject, and Single shows the bar again for Keep
   await click(t, '.culling-bottom-bar .cull-decide button:nth-child(2)');
   await until(async () => (await verdict()) === 'reject', 'the bottom bar Reject rejects the photo (cull decision)')
     .catch(async e => {
@@ -391,7 +404,9 @@ export async function autoCull(t) {
         name: document.querySelector('.culling-backdrop .culling-filename')?.textContent ?? null }));
       throw Error(`${e.message}; seen ${JSON.stringify(seen)}`);
     });
-  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the reject opens in Compare again');
+  // the view chosen stays: Single until Compare is chosen again
+  await click(t, '.lbc-switch button:last-child');
+  await until(() => t.driver.observe(() => document.querySelectorAll('.lbc-pane').length === 2), 'the reject opens in Compare when chosen');
   await assertDecisionColors(t, '.lbc-pane-decisions', 'reject', 'Compare (blur reject)');
   await t.evidence('auto-cull-f2-compare-reject-colors');
   await click(t, '.lbc-switch button:first-child');
@@ -541,7 +556,7 @@ export async function autoCull(t) {
   await closeLightbox(t, 'Set review');
   assert.equal(await t.driver.observe(() => document.querySelectorAll('.cg-viewer').length), 0, 'the grid has no inline set viewer');
   assert((await allTiles(t)).every(x => !x.rejectedFlag), 'the set review changed no library flags');
-  await click(t, '.cull-view [data-view="set"]');
+  await arrange(t, 'set');
   const card = `.cg-card[data-drop-set="${setId}"] .cg-card-image`;
   await until(() => t.driver.observe(s => !!document.querySelector(s + ' canvas')?.width, card), 'By set shows the set card preview');
   if (await t.driver.observe(s => document.querySelector(s).getAttribute('aria-expanded') === 'false', card)) await click(t, card);
@@ -559,7 +574,7 @@ export async function autoCull(t) {
   await click(t, `${drawer} .cg-rejects`);
   await until(async () => (await rejectCount()) > 0, 'showing rejects restores their drawer frames');
   await t.evidence('auto-cull-compact-drawer');
-  await click(t, '.cull-view [data-view="folder"]');
+  await arrange(t, 'folder');
   await until(() => t.driver.observe(() => !document.querySelector('.cg-card')), 'Folder order hides the set cards');
   // in Folder order, a double-click on a photo of the review opens it in the lightbox, not the editor
   const again = await tile(t, rejectName);
@@ -567,9 +582,7 @@ export async function autoCull(t) {
   await until(() => t.driver.observe(lightboxNames).then(n => n.some(x => x.startsWith(rejectName + '.'))), 'a double-click opens the photo in the lightbox');
   await closeLightbox(t, 'Double-click');
   // The drawer's Compare action opens the set comparison with the best first.
-  const bySet = '.cull-card .cull-view [data-view="set"]';
-  await click(t, bySet);
-  await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') === 'true', bySet), 'By set is chosen');
+  await arrange(t, 'set');
   if (await t.driver.observe(s => document.querySelector(s).getAttribute('aria-expanded') === 'false', card)) await click(t, card);
   await click(t, `${drawer} .cg-compare`);
   await showCompare(t, 'Drawer Compare');
@@ -582,9 +595,15 @@ export async function autoCull(t) {
   await click(t, '.lbc-switch button:first-child');
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-bottom-bar .cull-decide')), 'Single view is visible');
   await click(t, '.culling-bar-end .culling-set-button');
-  await until(() => t.driver.observe(() => [...document.querySelectorAll('.culling-backdrop [role="status"]')]
-    .some(el => el.textContent === "Every set is reviewed.")), 'the visible next-set button works in Single');
-  await closeLightbox(t, 'Drawer Compare');
+  // the last set leads to the Blurry photos stop when photos in no set were rejected for blur (this fixture's soft photos);
+  // otherwise it closes the lightbox back to the grid
+  await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop') || !!document.querySelector('[data-blur-checked]')),
+    'the visible Reviewed button in Single leads to the Blurry photos stop, or back to the grid');
+  if (await t.driver.observe(() => !!document.querySelector('[data-blur-checked]'))) {
+    await t.evidence('auto-cull-h-blurry-stop');
+    await click(t, '.culling-bar-end [data-blur-checked]');
+    await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop')), 'Checked, back to grid closes the lightbox');
+  }
 
   // i. Reset again
   await reset(t, { expectConfirm: false, label: 'Reset 2' });
@@ -601,9 +620,8 @@ export async function autoCullLearning(t) {
   const status = (text) => until(() => t.driver.observe((s, word) =>
     document.querySelector(s + ' .pref-hint')?.textContent.includes(word), preference, text), text);
   const dot = '.cg-card .cg-dot';
-  const history = '.cull-yours';
-  const undo = () => click(t, history + ' button[aria-label^="Undo"]');
-  const redo = () => click(t, history + ' button[aria-label="Redo"]');
+  const undo = () => reviewMore(t, 'undo-edit');
+  const redo = () => reviewMore(t, 'redo-edit');
 
   await click(t, prefs);
   await status('Off');
@@ -629,7 +647,7 @@ export async function autoCullLearning(t) {
   await until(() => t.driver.observe(() => [...document.querySelectorAll('.cull-factors strong')].some(e => e.textContent === 'Your reviews')), 'Your reviews explanation');
   await t.evidence('learning-why');
   await closeLightbox(t, 'Personalized review');
-  await click(t, '.cull-view [data-view="set"]');
+  await arrange(t, 'set');
   await until(() => t.driver.observe(s => !!document.querySelector(s), dot), 'set review control');
   await click(t, dot);
   await until(() => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', dot), 'set marked reviewed');
