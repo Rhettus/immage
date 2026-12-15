@@ -137,10 +137,12 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
   const found = t("cull.panel.sets", { n: setProgress.total, count: formatNumber(setProgress.total) });
   const rejects = formatNumber(session.rejectCount);
   // one short line: the counts; the result of an Apply, a note or the Apply's progress follows it (sub)
-  let title: string, sub = "";
+  // after an Apply the title carries the count; the full result is its tooltip and the screen reader's status, so the
+  // chips start where they always do
+  let title: string, sub = "", titleTip = "";
   if (stage === "applied") {
-    title = t("cull.bar.applied");
-    sub = session.editCount ? t("cull.panel.appliedEdits", { rejected: formatNumber(session.rejectCount), n: session.editCount })
+    title = t("cull.bar.appliedLine", { rejected: formatNumber(session.rejectCount) });
+    sub = titleTip = session.editCount ? t("cull.panel.appliedEdits", { rejected: formatNumber(session.rejectCount), n: session.editCount })
       : t("cull.panel.applied", { rejected: formatNumber(session.rejectCount), highlighted: formatNumber(session.highlightCount) });
   } else if (stage === "start") {
     title = counts.blurry > 0 ? t("cull.bar.summary", { sets: found, blurry: formatNumber(counts.blurry), rejects })
@@ -152,7 +154,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
   } else {
     title = summary;
   }
-  if (!byRun && note && note.kind !== "error") sub = note.text;
+  if (!byRun && note && note.kind !== "error" && !applied) sub = note.text;
   const warns = [
     how?.fellBack && stage !== "plain" ? t("cull.panel.lineFallback", { photos, sets: setsText, used: t(`cull.tier.${how.used}`), asked: t(`cull.tier.${how.requested}`) }) : "",
     how && how.untimed > 0 ? t("cull.panel.groupedUntimed", { n: formatNumber(how.untimed) }) : "",
@@ -168,11 +170,13 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
     if (c !== chip) setCull({ chip: c });
   };
   const bySet = sets && arranged === "set";
-  const rows = showRowsFor(session.settings, bySet);
+  // once applied, nothing is left to review
+  const rows = showRowsFor(session.settings, bySet).filter((c) => !(applied && c === "todo"));
   const top = rows.filter((c) => !REASONS.includes(c));
   const reasonRows = rows.filter((c) => REASONS.includes(c));
   const rowCounts = { ...counts, todo: setProgress.total - setProgress.done } as Record<ShowRow, number>;
-  const on = rowOn(chip, show, bySet);
+  const shown = rowOn(chip, show, bySet);
+  const on: ShowRow = applied && shown === "todo" ? "all" : shown;
   const topOn: ShowRow = REASONS.includes(on) ? "rejected" : on;
   const keys = (e: React.KeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
@@ -196,16 +200,16 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
     : stage === "progress" ? { id: "resume", label: t("cull.bar.resume"), tip: nextNo === BLUR ? t("cull.bar.resumeBlurry") : t("cull.bar.resumeAt", { n: formatNumber(nextNumber ?? 1) }), run: start, off: false }
     : { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply };
   const primaryTip = stage === "start" ? t("cull.bar.hint") : primary.tip;
-  const secondary = stage === "applied" ? { id: "undo", label: t("cull.edit.undo"), run: () => void undo(), off: false }
+  const secondary: { id: string; label: string; tip?: string; run: () => void; off: boolean } | null = stage === "applied" ? { id: "undo", label: t("cull.edit.undo"), tip: t("cull.bar.undoApplyHint"), run: () => void undo(), off: false }
     : stage === "start" ? { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply }
     : stage === "progress" ? { id: "apply", label: t("cull.bar.apply"), run: () => setConfirm(true), off: nothingToApply } : null;
 
   return <section className="cull-bar" aria-label={t("cull.review.title")} aria-busy={busyNow}>
     <div className="cull-bar-main">
       <CopyIcon />
-      <span className="cull-bar-title" title={title}>{title.split(" · ").map((part, i) => <span key={i}>{i > 0 && <span className="sep"> · </span>}{part}</span>)}</span>
+      <span className="cull-bar-title" title={titleTip || title}>{title.split(" · ").map((part, i) => <span key={i}>{i > 0 && <span className="sep"> · </span>}{part}</span>)}</span>
       {warns.length > 0 && <button type="button" className="tool cull-bar-warn" aria-label={warns.join(" ")} title={warns.join("\n")}><TriangleAlert size={16} aria-hidden="true" /></button>}
-      {sub && <span className="cull-bar-sub" role="status" aria-live="polite">
+      {sub && <span className={`cull-bar-sub${applied ? " sr-only" : ""}`} role="status" aria-live="polite">
         {byRun ? <><span aria-hidden="true">{byRun.line}</span><span className="sr-only">{byRun.name}</span></> : sub}</span>}
       <div className="cull-chips" ref={chips} role="radiogroup" aria-label={t("cull.panel.show")} onKeyDown={keys}>
         {top.map((c) => {
@@ -230,7 +234,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose }: {
       <div className="cull-bar-actions">
         {sets && !applied && <CullSetStrip label={false} onOpen={(s) => { if (!busyNow) openSetCompare(s); }} />}
         <button type="button" className="btn primary" data-bar-action={primary.id} title={primaryTip} aria-label={primary.tip} disabled={busyNow || primary.off} onClick={primary.run}>{primary.label}</button>
-        {secondary && <button type="button" className="btn" data-bar-action={secondary.id} disabled={busyNow || secondary.off} onClick={secondary.run}>{secondary.label}</button>}
+        {secondary && <button type="button" className="btn" data-bar-action={secondary.id} title={secondary.tip} disabled={busyNow || secondary.off} onClick={secondary.run}>{secondary.label}</button>}
         <span ref={more.box}>
           <button type="button" className={`tool${more.at ? " on" : ""}`} aria-haspopup="menu" aria-expanded={!!more.at} data-bar="more" aria-label={t("cull.bar.more")} title={t("cull.bar.more")}
             onClick={(e) => { more.toggle(e); close.close(); reasons.close(); }}><Ellipsis size={16} aria-hidden="true" /></button>

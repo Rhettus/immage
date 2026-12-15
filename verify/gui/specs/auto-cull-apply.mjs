@@ -191,7 +191,7 @@ export async function autoCullApply(t) {
   assert.equal(flagged, String(rejects.length), 'the dialog counts the rejects to apply');
   await t.evidence('auto-cull-apply-c-confirm');
   await click(t, confirm);
-  await until(async () => (await t.driver.observe(s => document.querySelector(s)?.textContent, `${bar} .cull-bar-title`)) === 'Auto Cull applied'
+  await until(async () => /^Auto Cull applied · \d+ rejected$/.test(await t.driver.observe(s => document.querySelector(s)?.textContent ?? '', `${bar} .cull-bar-title`))
     && !(await t.driver.observe(inspect, undoButton)).disabled, 'Apply finishes (Auto Cull applied, Undo enabled)', 120000);
   const result = await t.driver.observe(s => document.querySelector(s)?.textContent ?? '', `${bar} .cull-bar-sub`);
   const skipped = await t.driver.observe(s => document.querySelector(s)?.textContent ?? null, `${bar} .cull-skipped`);

@@ -878,7 +878,10 @@ check. Hover over it to see which one. The checked state of **Blurry
 photos** is kept until you quit Immage. **Apply…** is always available: sets you did not check keep Auto
 Cull's suggestions, and the dialog says how many.
 
-After you apply, the bar reads **Auto Cull applied**. Select **Undo** to restore
+After you apply, the bar reads **Auto Cull applied** with the number of
+rejected photos. Hold the pointer over that text to see the full result.
+**Sets to review** leaves the bar, because no set is left to check. Select
+**Undo** to restore
 the flags the photos had before, or **Done** to close the review. **Undo**
 restores photos that have not been changed since the cull.
 

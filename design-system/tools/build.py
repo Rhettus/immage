@@ -1492,11 +1492,14 @@ def cull_strip(total, done, current=None, label=True):
     return '<div class="cull-prog" role="group" aria-label="%s"><div class="cull-prog-segs">%s</div>%s</div>' % (text, segs, '<span class="cull-prog-text">%s</span>' % text if label else '')
 
 def cull_bar(stage):
-    chips = ''.join('<span class="cull-chip-wrap"><button class="cull-chip%s%s" type="button" role="radio" aria-checked="%s"><span class="cull-name">%s</span><span class="cull-count">%s</span></button>%s</span>' % (' on' if on else '', ' has-menu' if menu else '', 'true' if on else 'false', name, count, '<button class="cull-chip-more" type="button" aria-label="Reject reasons"><span class="caret" aria-hidden="true"></span></button>' if menu else '') for name, count, on, menu in [('All', 214, True, False), ('Sets to review', 13, False, False), ('Keep', 131, False, False), ('Highlights', 18, False, False), ('Reject', 83, False, False), ('Blurry', 21, False, False), ('Duplicates', 58, False, False)])
+    rows = [('All', 214, True, False), ('Sets to review', 13, False, False), ('Keep', 131, False, False), ('Highlights', 18, False, False), ('Reject', 83, False, False), ('Blurry', 21, False, False), ('Duplicates', 58, False, False)]
+    # once applied, nothing is left to review
+    if stage == 'applied': rows = [r for r in rows if r[0] != 'Sets to review']
+    chips = ''.join('<span class="cull-chip-wrap"><button class="cull-chip%s%s" type="button" role="radio" aria-checked="%s"><span class="cull-name">%s</span><span class="cull-count">%s</span></button>%s</span>' % (' on' if on else '', ' has-menu' if menu else '', 'true' if on else 'false', name, count, '<button class="cull-chip-more" type="button" aria-label="Reject reasons"><span class="caret" aria-hidden="true"></span></button>' if menu else '') for name, count, on, menu in rows)
     states = {
         'start': ('13 sets · 6 blurry · 83 to reject', '', '<button class="btn primary" type="button" title="Look-alike photos are grouped into sets, with a Best frame picked in each. Check each set, then Apply. Nothing changes on your photos until you Apply.">Start review</button><button class="btn" type="button">Apply…</button>', cull_strip(13, 0, label=False)),
         'progress': ('5 of 13 checked', '', '<button class="btn primary" type="button">Resume</button><button class="btn" type="button">Apply…</button>', cull_strip(13, 5, label=False)),
-        'applied': ('Auto Cull applied', 'Applied: 83 rejected, 18 highlighted.', '<button class="btn primary" type="button">Done</button><button class="btn" type="button">Undo</button>', ''),
+        'applied': ('Auto Cull applied<span class="sep"> · </span>83 rejected', '', '<button class="btn primary" type="button">Done</button><button class="btn" type="button">Undo</button>', ''),
     }
     title, sub, buttons, strip = states[stage]
     warn = '<button class="tool cull-bar-warn" type="button" aria-label="Photos without a capture time were compared by how they look only: 86." title="Photos without a capture time were compared by how they look only: 86.">!</button>' if stage == 'start' else ''
@@ -1507,7 +1510,7 @@ def cull_bar(stage):
 
 AUDIT_ORGANISMS = [
     ('c-find','Find drawer','Search filenames and refine a photo query.',find()),
-    ('c-cull-bar','Auto Cull review bar','The bar over the grid while an Auto Cull is under review: one count line, the Show chips, the set strip and one next action. Three stages are shown: before the review, part way, and after Apply. Blurry and Duplicates are chips after Reject; Closed eyes, when the run checked eyes, opens from an arrow on the Reject chip; More and Close open small menus.',cull_bar('start')+cull_bar('progress')+cull_bar('applied')),
+    ('c-cull-bar','Auto Cull review bar','The bar over the grid while an Auto Cull is under review: one count line, the Show chips, the set strip and one next action. Three stages are shown: before the review, part way, and after Apply, where the title carries the reject count (the full result is its tooltip) and Sets to review is gone. Blurry and Duplicates are chips after Reject; Closed eyes, when the run checked eyes, opens from an arrow on the Reject chip; More and Close open small menus.',cull_bar('start')+cull_bar('progress')+cull_bar('applied')),
     ('c-culling','Culling drawer','Choose a preset and use Run Auto Cull, or open Compare in Culling Preview for per-photo decisions and Reviewed at the bottom right.',accordion('cull-demo','Culling',
         '<h4>Preset</h4>'+segments(['Quick cull'], attrs='aria-label="Default preset"')+segments(['General', 'Portrait', 'Wildlife', 'Landscape'], attrs='aria-label="Shoot types"')
         +'<p><label>Subject focus <select aria-describedby="demo-cull-model"><option>Whole photo</option><option disabled>Check likely blur</option><option disabled>Check every photo</option></select></label></p>'
