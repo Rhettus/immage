@@ -1015,8 +1015,9 @@ works like the editor’s. Fit is in the middle, with smaller sizes to the left
 and up to **400%** to the right. Double-click the zoom control to toggle Fit
 and **100%**.
 Drag to pan while zoomed (holding **Space** works too); a drag does not toggle
-zoom, only a click without moving does. Embedded detail is limited to the camera preview's native
-resolution. Double-click opens the displayed photo in the editor.
+zoom, only a click without moving does. For an unedited RAW, **100%** uses the camera's embedded
+preview only when that preview has the full resolution of the photo. Otherwise Immage renders the
+RAW, which can take a moment. Double-click opens the displayed photo in the editor.
 
 The tag icon opens **Keywords** (also available with **K**), and the sliders
 icon opens the photo in the editor.

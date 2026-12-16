@@ -2006,6 +2006,22 @@ static gboolean _source_preview(const dt_imgid_t imgid, const int size, const gb
     max_width = MIN(max_width, size);
     max_height = MIN(max_height, size);
   }
+  else
+  {
+    // size zero is 100% inspection: compare views scale it as the photo's own
+    // pixels, so a camera preview smaller than the processed photo would be
+    // drawn too small (and soft); render the photo instead, and bring a
+    // larger one down to the processed size
+    int fw = 0, fh = 0;
+    dt_image_get_final_size(imgid, &fw, &fh);
+    if(fw <= 0 || fh <= 0 || MAX(max_width, max_height) < MAX(fw, fh))
+    {
+      dt_free_align(pixels);
+      return FALSE;
+    }
+    max_width = MIN(max_width, fw);
+    max_height = MIN(max_height, fh);
+  }
   uint8_t *oriented = dt_alloc_align_uint8((size_t)4 * max_width * max_height);
   if(!oriented)
   {

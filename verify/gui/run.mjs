@@ -301,6 +301,21 @@ try {
     copiedFixture = join(fixtures, 'ecp-a' + ext);
     report.editedCullingPreviewFixture = { source, copies: ['ecp-a' + ext, 'ecp-b' + ext, 'ecp-c' + ext] };
   }
+  // compare-zoom: two unedited RAWs of one camera, A launches and B is its neighbour
+  if (selectedCases.includes('compare-zoom')) {
+    if (selectedCases.some(n => !['startup', 'compare-zoom'].includes(n)))
+      throw Error('compare-zoom launches with its own RAW copies and must run alone (after startup)');
+    const { COMPARE_ZOOM_RAWS, COMPARE_ZOOM_COPIES } = await import('./specs/compare-zoom.mjs');
+    const corpus = join(root, 'benchmarking/corpus'), have = await readdir(corpus).catch(() => []);
+    if (!COMPARE_ZOOM_RAWS.every(n => have.includes(n))) throw new Blocked('compare-zoom needs ' + COMPARE_ZOOM_RAWS.join(' and ') + ' in the local benchmarking/corpus/');
+    await rm(copiedFixture, { force: true });
+    for (const [i, src] of COMPARE_ZOOM_RAWS.entries()) await copyFile(join(corpus, src), join(fixtures, COMPARE_ZOOM_COPIES[i] + '.ARW'));
+    copiedFixture = join(fixtures, COMPARE_ZOOM_COPIES[0] + '.ARW');
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+    report.compareZoomFixture = { sources: COMPARE_ZOOM_RAWS, copies: COMPARE_ZOOM_COPIES.map(n => n + '.ARW') };
+  }
   // negative-roll: five camera RAWs of one color negative roll, from the folder
   // local.json names under negativeRoll, spread across its sorted list and
   // copied WITHOUT sidecars; the originals are never opened. roll-1 launches.

@@ -13,6 +13,11 @@ Improvements
 
 Bug fixes
 
+- **Compare:** When zoomed in, the right-hand photo now matches the open
+  photo's zoom, including at Fill. An unedited RAW was shown from its camera
+  preview at the wrong size. At **100%**, unedited RAWs in Compare and the
+  culling lightbox now show the full-resolution photo. Thanks to @J-GMann
+  (#143).
 - On Windows, the Tethering panel no longer flickers when Immage cannot open
   the camera's USB connection.
 
