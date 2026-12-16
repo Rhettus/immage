@@ -110,3 +110,15 @@ test('folder patterns make one folder per part and drop the empty ones', () => {
   assert.equal(folderPath('{datecaptured}/{seq}', photo, meta, 7, 20, 'YYYY.MM'), '2026.11/007');
   assert.equal(folderPath('Export', photo, meta), 'Export');
 });
+
+test('AVIF and HEIF send quality and 8, 10 or 12 bit; OpenEXR sends 16 or 32 bit only', () => {
+  for (const format of ['avif', 'heif']) {
+    assert.deepEqual(bitDepths(format), [8, 10, 12], format);
+    assert.deepEqual(exportOptionsFor({ format, quality: 70, bpp: 10 }), { quality: 70, bpp: 10 }, format);
+    assert.deepEqual(exportOptionsFor({ format, quality: 70, bpp: 16 }), { quality: 70, bpp: 8 }, format);
+  }
+  assert.deepEqual(bitDepths('exr'), [16, 32]);
+  assert.deepEqual(exportOptionsFor({ format: 'exr', quality: 90, bpp: 16 }), { quality: null, bpp: 16 });
+  assert.deepEqual(exportOptionsFor({ format: 'exr', quality: 90, bpp: 8 }), { quality: null, bpp: 32 });
+  assert.ok(['avif', 'heif', 'exr'].every((f) => EXPORT_FORMATS.includes(f)));
+});

@@ -1170,8 +1170,9 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   {
     const int value = pass ? bpp : quality;
     if(value <= 0) continue;
+    // the HEIF plugin names its bit depth key "bitdepth", the others "bpp"
     gchar *key = g_strdup_printf("plugins/imageio/format/%s/%s", jxl ? "jxl" : fmt->plugin_name,
-                                 pass ? "bpp" : "quality");
+                                 pass ? (!g_strcmp0(format, "heif") ? "bitdepth" : "bpp") : "quality");
     if(dt_conf_key_exists(key) || dt_confgen_exists(key)) dt_conf_set_int(key, value);
     g_free(key);
   }

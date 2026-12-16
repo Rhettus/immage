@@ -99,7 +99,7 @@ function Section({ id, title, summary, open, onToggle, children }: {
   );
 }
 
-const ext = (format: Settings["format"]) => format === "jpeg" ? "jpg" : format === "tiff" ? "tif" : format;
+const ext = (format: Settings["format"]) => format === "jpeg" ? "jpg" : format === "tiff" ? "tif" : format === "heif" ? "heic" : format;
 
 const GROUPS_KEY = "immage.exportPresetGroups";
 
@@ -539,7 +539,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     && (s.naming !== "custom" || !!s.customName.trim()) && (s.naming !== "template" || !!s.template.trim());
 
   const conflictNames = { ask: t("dialogs.export.askMe"), unique: t("dialogs.export.addNumber"), overwrite: t("dialogs.export.replaceIt"), skip: t("dialogs.export.skipIt") };
-  const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL", dng: "DNG" };
+  const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL", avif: "AVIF", heif: "HEIF", exr: "OpenEXR", dng: "DNG" };
   const spaceNames = { srgb: "sRGB", adobergb: "Adobe RGB (1998)", displayp3: "Display P3", prophoto: "ProPhoto RGB" };
 
   const presetRow = (p: ExportPreset) => {

@@ -98,9 +98,13 @@ be called.
 
 ## Format & Size
 
-- **Format**: **JPEG**, **TIFF**, **PNG**, **WebP**, **JPEG XL** or **DNG**.
-- **Quality**: 10-100 (JPEG, WebP and JPEG XL). For JPEG XL, 100 is lossless.
-- **Bit depth**: 8 or 16 bit (TIFF and PNG), or 8, 10, 12 or 16 bit (JPEG XL).
+- **Format**: **JPEG**, **TIFF**, **PNG**, **WebP**, **JPEG XL**, **AVIF**,
+  **HEIF**, **OpenEXR** or **DNG**. HEIF files use the `.heic` extension.
+- **Quality**: 10-100 (JPEG, WebP, JPEG XL, AVIF and HEIF). For JPEG XL, 100
+  is lossless.
+- **Bit depth**: 8 or 16 bit (TIFF and PNG), 8, 10, 12 or 16 bit (JPEG XL),
+  8, 10 or 12 bit (AVIF and HEIF), or 16 bit half float or 32 bit float
+  (OpenEXR, which has no Quality setting).
 - **Size**: **Original size**, **Fit long edge to…** a number of pixels,
   **Fixed canvas…**, or **AI upscale 2×** / **4×**.
 - **Color space**: **sRGB**, **Adobe RGB (1998)**, **Display P3** or

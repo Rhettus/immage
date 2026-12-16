@@ -190,6 +190,7 @@ fn extension(format: &str) -> &str {
     match format {
         "jpeg" => "jpg",
         "tiff" => "tif",
+        "heif" => "heic",
         other => other,
     }
 }
@@ -707,6 +708,9 @@ mod tests {
         assert_eq!(extension("jpeg"), "jpg");
         assert_eq!(extension("tiff"), "tif");
         assert_eq!(extension("dng"), "dng");
+        assert_eq!(extension("avif"), "avif");
+        assert_eq!(extension("heif"), "heic");
+        assert_eq!(extension("exr"), "exr");
     }
 
     #[test]

@@ -41,10 +41,13 @@ export type TextItem = {
   beforeBorders: boolean;
 };
 
-export type ExportFormat = "jpeg" | "tiff" | "png" | "webp" | "jxl" | "dng";
-export type BitDepth = 8 | 10 | 12 | 16;
-export const EXPORT_FORMATS: readonly ExportFormat[] = ["jpeg", "tiff", "png", "webp", "jxl", "dng"];
-const BIT_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16];
+export type ExportFormat = "jpeg" | "tiff" | "png" | "webp" | "jxl" | "avif" | "heif" | "exr" | "dng";
+export type BitDepth = 8 | 10 | 12 | 16 | 32;
+export const EXPORT_FORMATS: readonly ExportFormat[] = ["jpeg", "tiff", "png", "webp", "jxl", "avif", "heif", "exr", "dng"];
+const BIT_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16, 32];
+const JXL_DEPTHS: readonly BitDepth[] = [8, 10, 12, 16];
+const AV_DEPTHS: readonly BitDepth[] = [8, 10, 12];
+const EXR_DEPTHS: readonly BitDepth[] = [16, 32];
 
 export type Settings = {
   dir: string;
@@ -139,17 +142,21 @@ function migrate(raw: Record<string, unknown>): Partial<Settings> {
   return out as Partial<Settings>;
 }
 
-// the formats that take a quality (JPEG XL's 100 is lossless)
-export const hasQuality = (format: ExportFormat) => format === "jpeg" || format === "webp" || format === "jxl";
+// the formats that take a quality (JPEG XL's 100 is lossless; AVIF and HEIF 100 is still lossy)
+export const hasQuality = (format: ExportFormat) => format === "jpeg" || format === "webp" || format === "jxl"
+  || format === "avif" || format === "heif";
 
 // the bit depths a format offers; none for JPEG and WebP
 export const bitDepths = (format: ExportFormat): readonly BitDepth[] =>
-  format === "jxl" ? BIT_DEPTHS : format === "tiff" || format === "png" ? [8, 16] : [];
+  format === "jxl" ? JXL_DEPTHS : format === "avif" || format === "heif" ? AV_DEPTHS
+    : format === "exr" ? EXR_DEPTHS : format === "tiff" || format === "png" ? [8, 16] : [];
 
 // the bit depth an export of this format is written at: TIFF and PNG take
 // only 8 or 16, so a 10 or 12 chosen for JPEG XL writes 16
 export const depthOf = (format: ExportFormat, bpp: number): BitDepth =>
-  format === "jxl" ? (BIT_DEPTHS.includes(bpp as BitDepth) ? bpp as BitDepth : 8)
+  format === "jxl" || format === "avif" || format === "heif"
+    ? (bitDepths(format).includes(bpp as BitDepth) ? bpp as BitDepth : 8)
+    : format === "exr" ? (bpp === 16 ? 16 : 32)
     : bitDepths(format).length ? (bpp === 8 ? 8 : 16) : 8;
 
 // the quality and bit depth an export request sends for these settings
