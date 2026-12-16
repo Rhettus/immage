@@ -24,6 +24,31 @@
   --radius-panel: 14px;
   --radius-card: 12px;
   --radius-ctl: 9px;
+  --radius-menu: 8px;
+  --radius-7: 7px;
+  --radius-6: 6px;
+  --radius-item: 5px;
+  --radius-pill: 999px;
+  /* spacing scale */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 10px;
+  --sp-6: 12px;
+  --sp-7: 16px;
+  --sp-8: 24px;
+  /* z-index layer scale */
+  --z-overlay: 5;
+  --z-tooltip-local: 10;
+  --z-drawer: 30;
+  --z-chrome: 40;
+  --z-menu: 60;
+  --z-modal: 70;
+  --z-tour: 100;
+  --z-drop: 110;
+  --z-select: 1000;
+  --z-tip: 10000;
   /* the type scale: every text's size is one of these */
   --fs-title: 18px;     /* panel and dialog titles, 700 */
   --fs-card: 15px;      /* card titles, 600 */

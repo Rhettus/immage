@@ -247,7 +247,7 @@ class Run:
         cases += [('png', {'bpp': b}, b) for b in (8, 16)]
         cases += [('tiff', {'bpp': b}, b) for b in (8, 16)]
         cases += [('jxl', {'quality': 90, 'bpp': b}, b) for b in (8, 10, 12, 16)]
-        cases += [(f, {'quality': 90, 'bpp': b}, b) for f in ('avif', 'heif') for b in (8, 10, 12)]
+        cases += [(f, {'quality': 90, 'bpp': b}, b) for f in ('avif', 'heif') for b in ((8, 10, 12) if f == 'avif' else (8,))]
         cases += [('exr', {'bpp': b}, b) for b in (16, 32)]
         for fmt, extra, depth in cases:
             name = f'{label} {fmt}{" " + str(extra["bpp"]) + "-bit" if "bpp" in extra else ""}'

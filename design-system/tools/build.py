@@ -1674,14 +1674,6 @@ CL = [
      'Fields, menus, spinners, tooltips, and dialogs use multiple recipes. Some dialogs lack a role and focus trap.',
      'Share the recurring variants and give dialogs a dialog role, focus trap, and focus return.',
      'Text fields, menus, spinners, tooltips, and dialogs'),
-    ('Make interface copy consistent',
-     'Dialog titles and hints mix capitalization and quotation styles. The preset error string also reads like a status fragment.',
-     'Use sentence case and consistent punctuation. Give preset errors a clear message.',
-     'Dialog titles, Preferences hints, and <code>app.status.presetsSaved</code>'),
-    ('Put repeated dimensions on the scale',
-     'Type sizes, radii, spacing, and stack order include many one-off values.',
-     'Use the existing type and radius scale and name the recurring spacing and layer values.',
-     'Type, radius, spacing, and z-index tokens'),
 ]
 cl = '<ol class="ds-cleanup">' + ''.join(
     f'<li><h3>{title}</h3><dl><dt>Problem</dt><dd>{problem}</dd>'
