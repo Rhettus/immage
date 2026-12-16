@@ -11,7 +11,8 @@ const { transformSync } = await import(require.resolve('rolldown/experimental'))
 const path = fileURLToPath(new URL('../app/src/statsThumbs.tsx', import.meta.url));
 // the hook at the end is React's; the queue needs none of the imports
 const code = transformSync(path, readFileSync(path, 'utf8')).code.replace(/^import .*$/gm, '');
-const load = () => import(`data:text/javascript;base64,${Buffer.from(`${code}\n// ${Math.random()}`).toString('base64')}`);
+let loadId = 0;
+const load = () => import(`data:text/javascript;base64,${Buffer.from(`${code}\n// ${++loadId}`).toString('base64')}`);
 
 const photo = (i) => ({ id: String(i), path: `/p/${i}.jpg` });
 const tick = () => new Promise((r) => setTimeout(r, 0));

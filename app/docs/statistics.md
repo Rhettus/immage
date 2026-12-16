@@ -28,8 +28,9 @@ counted twice:
 - in a folder of the Library Index: what the index already read;
 - anywhere else: Immage's local search index.
 
-All three live on your computer: Statistics never opens a photo,
-lists a folder or checks a drive, and nothing leaves your computer.
+All three live on your computer: counts and charts never open a photo,
+list a folder or check a drive. A photo card only asks the Accelerator or
+reads the photo if its thumbnail is not in the cache yet.
 
 ## Reading the page
 

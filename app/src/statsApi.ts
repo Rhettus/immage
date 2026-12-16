@@ -45,7 +45,9 @@ const CACHED_THUMB_SIZE = 240;
 async function toJpeg(picture: ImageBitmap): Promise<Blob | null> {
   const canvas = document.createElement("canvas");
   canvas.width = picture.width; canvas.height = picture.height;
-  canvas.getContext("2d")?.drawImage(picture, 0, 0);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) { picture.close(); return null; }
+  ctx.drawImage(picture, 0, 0);
   picture.close();
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
 }
