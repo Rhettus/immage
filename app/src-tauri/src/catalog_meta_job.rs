@@ -698,7 +698,13 @@ fn write_batch(c: &mut Connection, batch: Vec<Outcome>) -> Result<Written, Strin
         for o in batch {
             match o {
                 Outcome::Full { w, row, keywords, sidecar, unparsed } => {
-                    let state = if unparsed.is_some() { 3 } else { 1 };
+                    let sidecar_pending = w.xmp_kind != 0 && !sidecar.seen;
+                    let state = match (unparsed.is_some(), sidecar_pending) {
+                        (true, true) => 5,
+                        (true, false) => 3,
+                        (false, true) => 4,
+                        (false, false) => 1,
+                    };
                     let (seen_size, seen_mtime) = if sidecar.seen { (w.xmp_size, w.xmp_mtime_ns) } else { (None, None) };
                     let r = &*row;
                     let n = full
