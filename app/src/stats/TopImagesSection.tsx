@@ -37,7 +37,7 @@ export function TopImagesSection() {
   const feed = useMemo(() => new TopFeed({
     async first(req) {
       const res = await api.query(req);
-      if ("notModified" in res || !res.top) throw new Error("The top images did not come with the answer");
+      if ("notModified" in res || !res.top) throw new Error(t("stats.top.error.missing"));
       return res.top;
     },
     page: (cursor) => api.topPage(cursor),
@@ -90,11 +90,14 @@ export function TopImagesSection() {
   }, [feed]);
   useLayoutEffect(() => { measure(); }, [measure, count, snap.phase, snap.next]);
   useEffect(() => {
-    const sc = grid.current?.closest<HTMLElement>(".st-scroll");
-    const tick = setInterval(measure, 400);
+    const g = grid.current;
+    const sc = g?.closest<HTMLElement>(".st-scroll");
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (ro && sc) ro.observe(sc);
+    if (ro && g) ro.observe(g);
     sc?.addEventListener("scroll", measure, { passive: true });
     window.addEventListener("resize", measure);
-    return () => { clearInterval(tick); sc?.removeEventListener("scroll", measure); window.removeEventListener("resize", measure); };
+    return () => { ro?.disconnect(); sc?.removeEventListener("scroll", measure); window.removeEventListener("resize", measure); };
   }, [measure, snap.phase]);
   useEffect(() => { setActive((a) => Math.min(a, Math.max(0, count - 1))); }, [count]);
 
@@ -120,7 +123,7 @@ export function TopImagesSection() {
   const picked = (kind: StripKind, key: string) => update((s) => setValues(s, kind === "lenses" ? "lenses" : kind === "bodies" ? "bodies" : "place", [key]));
 
   const openGrid = () => {
-    const parts = chips(state).map((c) => { const x = chipText(c); return `${x.kind}: ${x.text}`; });
+    const parts = chips(state).map((c) => { const x = chipText(c, response?.defs); return `${x.kind}: ${x.text}`; });
     v.openGrid({ ...state.filter, onlyTop: true }, [t("stats.top.gridTitle", { threshold }), ...parts].join(", "));
   };
 

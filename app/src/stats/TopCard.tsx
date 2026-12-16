@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { formatDate, t } from "../i18n";
+import { baseName } from "../paths";
 import { LABEL_COLORS } from "../library";
 import { useStatsApi } from "../statsApi";
 import { setupText } from "../statsFormat";
@@ -59,7 +60,7 @@ export function TopCard({ photo, rank, near, tabIndex, onOpen, onFocus, index }:
   const lens = photo.lens ?? "";
   const body = photo.body ?? "";
   const when = day(photo.taken);
-  const name = lens || setupText(photo, false) || body || photo.path.split("/").pop() || "";
+  const name = lens || setupText(photo, false) || body || baseName(photo.path);
   const second = [body && lens ? body : "", when].filter(Boolean).join(" · ") || (lens ? "" : body);
   const label = photo.label ? t(`stats.label.${photo.label}`) : "";
   return (

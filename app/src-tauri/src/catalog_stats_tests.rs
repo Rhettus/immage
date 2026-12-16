@@ -184,7 +184,7 @@ fn the_accelerator_folder_counts_from_its_local_copy() {
     mirror
         .execute_batch(
             "CREATE TABLE photos(id INTEGER PRIMARY KEY, extension TEXT, size INTEGER, exif_taken_at TEXT);
-             INSERT INTO photos(extension,size,exif_taken_at) VALUES('CR2',1000,'2019-01-11 15:11:53'),('CR2',1000,'2019-02-01 10:00:00'),
+             INSERT INTO photos(extension,size,exif_taken_at) VALUES('CR2',1000,'2019-01-11 15:11:53'),('.CR2',1000,'2019-02-01 10:00:00'),
                                                                    ('JPG',50,'2025-06-01 08:00:00'),('JPG',50,NULL);",
         )
         .unwrap();

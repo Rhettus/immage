@@ -818,27 +818,30 @@ impl SearchCache {
             .map_err(|e| e.to_string())?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
-    /// The stored metadata of the original (not a virtual copy) of each path, in the order asked:
-    /// one lock and one prepared statement for the whole list. `None` for a path the cache
-    /// does not know or has not analysed.
+    /// The stored metadata of the original (not a virtual copy) of each path, in the order asked.
+    /// Acquires the DB lock in chunks so large grid opens do not starve the indexer or search.
+    /// `None` for a path the cache does not know or has not analysed.
     pub fn original_metadata(&self, paths: &[&str]) -> Result<Vec<Option<String>>, String> {
-        let db = self.db.lock().map_err(|_| "search cache lock poisoned")?;
-        let mut query = db
-            .prepare_cached(
-                "SELECT v.metadata_json FROM assets a JOIN variants v ON v.asset_id=a.id
-                 WHERE a.path=?1 AND v.copy_key=''",
-            )
-            .map_err(|e| e.to_string())?;
-        paths
-            .iter()
-            .map(|p| {
-                query
+        const CHUNK: usize = 256;
+        let mut out = Vec::with_capacity(paths.len());
+        for chunk in paths.chunks(CHUNK) {
+            let db = self.db.lock().map_err(|_| "search cache lock poisoned")?;
+            let mut query = db
+                .prepare_cached(
+                    "SELECT v.metadata_json FROM assets a JOIN variants v ON v.asset_id=a.id
+                     WHERE a.path=?1 AND v.copy_key=''",
+                )
+                .map_err(|e| e.to_string())?;
+            for p in chunk {
+                let meta = query
                     .query_row([p], |r| r.get::<_, Option<String>>(0))
                     .optional()
                     .map(Option::flatten)
-                    .map_err(|e| e.to_string())
-            })
-            .collect()
+                    .map_err(|e| e.to_string())?;
+                out.push(meta);
+            }
+        }
+        Ok(out)
     }
     pub fn image_query(
         &self,

@@ -147,7 +147,7 @@ pub fn focal_bucket(mm: u32) -> u8 {
 }
 /// Aperture group of an f-number: each group includes its upper edge.
 pub fn aperture_group(f: f32) -> u8 {
-    if f <= 0.0 {
+    if !f.is_finite() || f <= 0.0 {
         UNKNOWN
     } else if f <= 1.8 {
         0
@@ -164,7 +164,7 @@ pub fn aperture_group(f: f32) -> u8 {
 /// Shutter regime of an exposure time in seconds: half-open [from, to).
 pub fn shutter_regime(t: f32) -> u8 {
     let t = f64::from(t);
-    if t <= 0.0 {
+    if !t.is_finite() || t <= 0.0 {
         UNKNOWN
     } else if t < 1.0 / 750.0 {
         0
@@ -182,7 +182,7 @@ pub fn shutter_regime(t: f32) -> u8 {
 }
 /// ISO bin: the nearest stop at or below, 6400 and up pooled.
 pub fn iso_bin(iso: f32) -> u8 {
-    if iso <= 0.0 {
+    if !iso.is_finite() || iso <= 0.0 {
         UNKNOWN
     } else if iso < 150.0 {
         0
@@ -252,7 +252,7 @@ pub fn norm_maker(raw: &str) -> String {
         ("HUAWEI", "Huawei"),
     ];
     for (prefix, name) in known {
-        if upper == prefix || upper.starts_with(&format!("{prefix} ")) {
+        if upper.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')) {
             return name.to_string();
         }
     }
@@ -288,9 +288,32 @@ pub fn file_type(path: &str) -> String {
 fn parent_dir(path: &str) -> &str {
     path.rsplit_once(['/', '\\']).map_or("", |(d, _)| if d.is_empty() { "/" } else { d })
 }
-fn under(dir: &str, root: &str) -> bool {
-    let root = root.trim_end_matches(['/', '\\']);
-    root.is_empty() || dir == root || (dir.starts_with(root) && matches!(dir.as_bytes().get(root.len()), Some(b'/' | b'\\')))
+pub(crate) fn norm_path(path: &str) -> String {
+    let replaced = path.replace('\\', "/");
+    let trimmed = replaced.trim_end_matches('/');
+    let out = if trimmed.is_empty() && replaced.starts_with('/') { "/" } else { trimmed };
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        out.to_lowercase()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        out.to_string()
+    }
+}
+pub(crate) fn under(dir: &str, root: &str) -> bool {
+    if root.is_empty() {
+        return false;
+    }
+    let root = norm_path(root);
+    let dir = norm_path(dir);
+    if root.is_empty() {
+        return false;
+    }
+    if root == "/" {
+        return dir.starts_with('/');
+    }
+    dir == root || (dir.starts_with(&root) && dir.as_bytes().get(root.len()) == Some(&b'/'))
 }
 
 // ---------------------------------------------------------------- dates
@@ -354,6 +377,15 @@ fn civil(t: i64) -> Civil {
         // 1970-01-01 was a Thursday; Monday = 0
         weekday: ((days + 3).rem_euclid(7)) as u8,
     }
+}
+/// Clamp/validate a local-clock epoch second to a sane year range so corrupt
+/// timestamps cannot truncate `i16` years or collide with `NO_TIME`.
+pub(crate) fn valid_taken(t: i64) -> Option<i64> {
+    if t == NO_TIME {
+        return None;
+    }
+    let c = civil(t);
+    (1900..=2200).contains(&c.year).then_some(t)
 }
 /// The week of its year a day is in, 0..51: seven days each from 1 January, the last one holding
 /// the day or two left over, so every year has the same 52 and the same week is the same season.
@@ -461,7 +493,7 @@ pub fn parse_row(raw: &RawRow) -> Option<Parsed> {
         .or_else(|| parse_local(&e.capture_time_raw))
         .or_else(|| {
             let (ns, off) = (raw.capture_time_ns?, raw.timezone_offset_seconds?);
-            Some(ns.div_euclid(1_000_000_000) + i64::from(off))
+            valid_taken(ns.div_euclid(1_000_000_000).saturating_add(i64::from(off)))
         });
     let focal = pos(e.focal_length);
     let crop = e.crop_factor;
@@ -648,7 +680,7 @@ impl Index {
             let serial = if p.serial.is_empty() || body == NONE16 { NONE32 } else { serials.id(&p.serial) };
             let folder = folders.id(parent_dir(&p.path));
             let ftype = ftypes.id(&file_type(&p.path)) as u16;
-            let (year, month, day, hour, weekday, taken) = match p.taken {
+            let (year, month, day, hour, weekday, taken) = match p.taken.and_then(valid_taken) {
                 Some(t) => {
                     let c = civil(t);
                     (c.year as i16, c.month, c.day, c.hour, c.weekday, t)
@@ -755,7 +787,7 @@ pub fn resolve_scope(index: &Index, scope: &StatsScope, library: &Library) -> Re
                     && if *include_subfolders {
                         under(d, folder)
                     } else {
-                        d.trim_end_matches(['/', '\\']) == folder.trim_end_matches(['/', '\\'])
+                        norm_path(d) == norm_path(folder)
                     }
             })
             .collect()
@@ -1748,7 +1780,7 @@ pub fn top_rows(q: &Query, offset: usize, limit: usize) -> (u32, Vec<u32>) {
         .map(|i| i as u32)
         .collect();
     let total = v.len() as u32;
-    let want = (offset + limit).min(v.len());
+    let want = offset.saturating_add(limit).min(v.len());
     if want < v.len() {
         v.select_nth_unstable_by(want, |a, b| top_order(rows, *a, *b));
         v.truncate(want);
@@ -1914,7 +1946,7 @@ pub fn place_detail(q: &Query, p: &Photos, key: &str) -> Result<PlaceDetail, Str
 fn haversine_km(a: f64, b: f64, c: f64, d: f64) -> f64 {
     let (p1, p2) = (a.to_radians(), c.to_radians());
     let h = ((c - a).to_radians() / 2.0).sin().powi(2) + p1.cos() * p2.cos() * ((d - b).to_radians() / 2.0).sin().powi(2);
-    6371.0 * 2.0 * h.sqrt().asin()
+    6371.0 * 2.0 * h.clamp(0.0, 1.0).sqrt().asin()
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 import { useMemo } from "react";
-import { t } from "../i18n";
+import { formatNumber, t } from "../i18n";
 import { clearAll, clearDim, selectedSet, setValues, setYearMode, toggleValue, valuesOf } from "../statsModel";
 import { barWidths, eraChips, groupMakers, isSmallSample, keeperBodyInsight, keeperRate, MIN_SAMPLE, OTHER_ID, rankRows, sameYears, share } from "../statsMath";
 import { bodyName, nf, pct, richParts, starsAtLeast, stars, photosText } from "../statsFormat";
@@ -138,7 +138,7 @@ export function CamerasSection() {
                         ariaFor={(r, i) => t("stats.keeper.aria", { rank: i + 1, name: r.name, rate: r.v1, n: r.v2 })} />}
           <div className="st-insight-slot">
             {insight && !loading && <Insight tone="amber" tag={t("stats.insight")} onClick={() => update((s) => toggleValue(s, "bodies", insight.key))}>
-              <Bold parts={richParts(t("stats.insight.keeperBody", { body: insight.model, rate: pct(insight.rate), ratio: insight.ratio.toFixed(1) }))} />
+              <Bold parts={richParts(t("stats.insight.keeperBody", { body: insight.model, rate: pct(insight.rate), ratio: formatNumber(insight.ratio, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }))} />
             </Insight>}
           </div>
         </div>

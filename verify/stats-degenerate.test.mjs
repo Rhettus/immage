@@ -6,10 +6,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(new URL('../app/package.json', import.meta.url));
 const { transformSync } = await import(require.resolve('rolldown/experimental'));
 const load = async (rel) => {
-  const path = new URL(`../app/${rel}`, import.meta.url).pathname;
+  const path = fileURLToPath(new URL(`../app/${rel}`, import.meta.url));
   return import(`data:text/javascript;base64,${Buffer.from(transformSync(path, readFileSync(path, 'utf8')).code).toString('base64')}`);
 };
 const A = await load('src/statsMath.ts');

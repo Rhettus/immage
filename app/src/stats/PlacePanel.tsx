@@ -6,6 +6,7 @@
 // numbers arriving, moves nothing. The chips are the biggest areas at the map's zoom, named by their position
 // (place names need a geocoder, which Statistics does not call).
 import { formatDate, t } from "../i18n";
+import { baseName } from "../paths";
 import { nf, photosText, richParts, setupText, stars, starsAtLeast } from "../statsFormat";
 import type { PhotoRef, PlaceCell, PlaceDetail } from "../statsTypes";
 import { PhotoCard } from "./PhotoCard";
@@ -107,7 +108,7 @@ export function PlacePanel(p: PlacePanelProps) {
             <div className="st-pl-photos">
               {Array.from({ length: SLOTS }, (_, i) => photos[i]
                 ? <PhotoCard key={photos[i].id + i} photo={photos[i]} pill={stars(photos[i].rating)} pillTone="amber" title={setupText(photos[i], false)} meta="" className="mini"
-                             openLabel={t("stats.open.photo", { name: setupText(photos[i], false) || photos[i].path.split("/").pop() || "" })}
+                             openLabel={t("stats.open.photo", { name: setupText(photos[i], false) || baseName(photos[i].path) })}
                              onOpen={() => p.onOpenPhoto(photos[i], photos)} />
                 : <span key={`s${i}`} className={`st-pl-slot${show && !shown ? " st-sk" : ""}`} aria-hidden="true" />)}
             </div>

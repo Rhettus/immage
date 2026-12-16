@@ -28,7 +28,7 @@ export function polygonPoints(sides: number, r: number, cx: number, cy: number, 
 }
 
 /** "f/1.2-1.8" as "f/1.2–1.8": the contract's labels use a hyphen, the display an en dash. */
-export const dashed = (label: string) => label.replace(/(\d)-(\d)/, "$1–$2");
+export const dashed = (label: string) => label.replaceAll(/(\d)-(\d)/g, "$1–$2");
 
 // ---- bars
 

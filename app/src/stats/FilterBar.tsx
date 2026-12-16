@@ -24,17 +24,30 @@ export function FilterBar({ chips, defs, matches, total, onRemove, onClear, load
 
   // measure with every chip in the row, then hide the ones past the edge (a +N chip takes room)
   useLayoutEffect(() => { setFit(null); }, [sig]);
+  useEffect(() => {
+    const el = host.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setFit(null));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const el = host.current;
     if (!el || fit !== null) return;
     const kids = [...el.querySelectorAll<HTMLElement>("[data-chip]")];
-    const limit = el.clientWidth;
+    const box = el.getBoundingClientRect();
+    const limit = box.width;
     const room = 84;
+    const rtl = getComputedStyle(el).direction === "rtl";
+    const endOf = (k: HTMLElement) => {
+      const r = k.getBoundingClientRect();
+      return rtl ? box.right - r.left : r.right - box.left;
+    };
     let count = kids.length;
-    const lastRight = kids.length ? kids[kids.length - 1].offsetLeft + kids[kids.length - 1].offsetWidth - el.offsetLeft : 0;
-    if (lastRight > limit) {
+    const lastEnd = kids.length ? endOf(kids[kids.length - 1]) : 0;
+    if (lastEnd > limit + 0.5) {
       count = 0;
-      kids.forEach((k, i) => { if (k.offsetLeft - el.offsetLeft + k.offsetWidth <= limit - room) count = i + 1; });
+      kids.forEach((k, i) => { if (endOf(k) <= limit - room) count = i + 1; });
     }
     setFit(count);
   });

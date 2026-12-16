@@ -6,9 +6,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(new URL('../app/package.json', import.meta.url));
 const { transformSync } = await import(require.resolve('rolldown/experimental'));
-const path = new URL('../app/src/statsTop.ts', import.meta.url).pathname;
+const path = fileURLToPath(new URL('../app/src/statsTop.ts', import.meta.url));
 const T = await import(`data:text/javascript;base64,${Buffer.from(transformSync(path, readFileSync(path, 'utf8')).code).toString('base64')}`);
 
 const photo = (i, extra = {}) => ({ id: String(i), path: `/p/${i}.jpg`, thumb: { kind: 'cache', id: String(i) }, rating: 5, rejected: false, label: null, ...extra });
@@ -182,7 +183,7 @@ test('strips: groups with a best frame and a top image, most top first, capped',
     cameras: { bodies: [{ key: 'Sony|A7', n: 9, top: 2, cover: cover(7) }, { key: 'Canon|R5', n: 4, top: 3, cover: cover(8) }] },
   };
   assert.deepEqual(T.stripGroups('lenses', r, (k) => k).map((g) => g.key), ['E', 'B', 'A'], 'C has no top image, D no frame; E beats B on photos');
-  assert.deepEqual(T.stripGroups('bodies', r, (k) => k.replace('|', ' ')).map((g) => g.name), ['Canon R5', 'Sony A7']);
+  assert.deepEqual(T.stripGroups('bodies', r, (k) => k.replaceAll('|', ' ')).map((g) => g.name), ['Canon R5', 'Sony A7']);
   assert.equal(T.stripGroups('lenses', r, (k) => k, 2).length, 2);
   assert.deepEqual(T.stripGroups('lenses', null, (k) => k), []);
 });

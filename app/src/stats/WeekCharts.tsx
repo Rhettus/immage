@@ -72,7 +72,7 @@ export function WeekCharts() {
           <HeatNote max={nf(yearMax)}>{t("stats.weeks.note")}</HeatNote>
         </>}
       </div>
-      <p className="st-credit">{t("stats.week.credit")} <a className="st-link" href={INSIGHTS} onClick={(e) => { e.preventDefault(); void openUrl(INSIGHTS); }}>Immich Insights</a></p>
+      <p className="st-credit">{t("stats.week.credit")} <a className="st-link" href={INSIGHTS} onClick={(e) => { e.preventDefault(); void openUrl(INSIGHTS).catch(() => {}); }}>Immich Insights</a></p>
     </>
   );
 }

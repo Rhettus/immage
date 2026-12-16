@@ -17,9 +17,16 @@ function pump() {
   while (running < MAX_PARALLEL && queue.length) { running++; queue.shift()!(); }
 }
 
+function touch(key: string): string | undefined {
+  const url = kept.get(key);
+  if (url !== undefined) { kept.delete(key); kept.set(key, url); }
+  return url;
+}
+
 export function loadThumb(api: StatsApi, photo: PhotoRef, size = 480): Promise<string | null> {
   const key = `${photo.path}|${size}`;
-  if (kept.has(key)) return Promise.resolve(kept.get(key)!);
+  const hit = touch(key);
+  if (hit !== undefined) return Promise.resolve(hit);
   let p = waiting.get(key);
   if (!p) {
     p = new Promise<string | null>((resolve) => {
@@ -53,7 +60,8 @@ export function useThumb(photo: PhotoRef | null | undefined, size = 480): string
   useEffect(() => {
     if (!photo) { setUrl(null); return; }
     let alive = true;
-    if (kept.has(key)) setUrl(kept.get(key)!);
+    const hit = touch(key);
+    if (hit !== undefined) setUrl(hit);
     else { setUrl(null); void loadThumb(api, photo, size).then((u) => { if (alive) setUrl(u); }); }
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

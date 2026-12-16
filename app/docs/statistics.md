@@ -7,7 +7,7 @@ the Folders list. Open it from:
 
 - the chart button in the **Folders** heading: your whole library;
 - **Statistics for this folder** in a folder's right-click menu;
-- the chart button on the rail, under Library, or **View > Statistics**: what
+- the chart button on the rail, under Library, or **View › Statistics**: what
   you last looked at.
 
 While it is open, click a folder in **Folders** to see only that folder and the
@@ -15,7 +15,7 @@ ones inside it. A folder whose drive is away works too, if it is in the Library
 Index. The x beside **Showing** goes back to the whole library.
 
 **Done**, the rail's chart button or Esc closes it and shows what was there
-before; the Library button and G show the grid. The panels and menu commands that
+before; **Library view** and G show the grid. The panels and menu commands that
 act on photos wait until then, as the grid is not in view.
 
 Your library here is the folders in the Folders list and the folders in the
@@ -25,10 +25,10 @@ counted twice:
 - in the Immage Accelerator's folder: the Accelerator's local copy of its
   index. Until that copy has finished syncing, the folder's photos are left
   out rather than counted in part;
-- in a folder of the Library Index: the index's database;
+- in a folder of the Library Index: what the index already read;
 - anywhere else: Immage's local search index.
 
-All three are databases on your computer: Statistics never opens a photo,
+All three live on your computer: Statistics never opens a photo,
 lists a folder or checks a drive, and nothing leaves your computer.
 
 ## Reading the page
@@ -116,7 +116,7 @@ lists a folder or checks a drive, and nothing leaves your computer.
   only while it is shown): click a frame to open it, or **See all** to filter
   to that lens, camera or place. If nothing qualifies, the section says "No
   photos rated N stars or more in this view" and offers **Lower the threshold
-  to N-1** (and Clear filters). A photo whose thumbnail is not in the cache
+  to N-1** (and **Clear filters**). A photo whose thumbnail is not in the cache
   yet or cannot be read shows "No preview" in the same frame. The arrow keys
   move across the cards (Home, End, Page Up and Page Down too), Enter opens
   the card, and moving past the last loaded card loads the next page.
@@ -132,7 +132,7 @@ headings are amber. The folder, dates, Top images and Label controls do not appl
 are hidden, the filter bar says **Filters do not apply here**, and **Open in grid** is not
 offered. Your filters are kept: they are there when you come back.
 
-It reads only what the index's database, the Immage Accelerator's local
+It reads only what the Library Index, the Immage Accelerator's local
 copy and the search index already hold: the Accelerator's folder is counted
 from its copy, and its photos count as read once the copy has finished
 syncing. It never scans a folder, opens a photo or checks a drive, so it is quick
@@ -173,7 +173,7 @@ says that nothing was checked.
   here starts work.
 
 The page refreshes by itself: when a scan or metadata job reports
-progress, at most every two seconds, and every two seconds while a job runs. Refresh
+progress, at most every two seconds, and every two seconds while a job runs. **Refresh**
 reads it again. With no folder in the Library Index it asks you to add one.
 
 ## Filtering by clicking
@@ -216,7 +216,7 @@ seconds, and the charts refresh once when it finishes; **Pause** and **Resume**
 control the indexing. A section's pill (for example "44,602 / 46,880 photos with
 camera data") shows how many photos had the data that chart needs. With no
 folders added, the page explains what is needed instead of showing empty charts.
-Refresh reads the numbers again; they also update about a second after a rating
+**Refresh** reads the numbers again; they also update about a second after a rating
 changes.
 
 Keyboard: every control is focusable; arrow keys move between the marks of a

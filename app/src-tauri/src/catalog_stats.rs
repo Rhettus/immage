@@ -125,7 +125,7 @@ pub fn aggregate(
             let mut st = acc
                 .mirror
                 .prepare(
-                    "SELECT lower(COALESCE(extension,'')), strftime('%Y-%m', exif_taken_at), COUNT(*), COALESCE(SUM(size),0),
+                    "SELECT ltrim(lower(COALESCE(extension,'')), '.'), strftime('%Y-%m', exif_taken_at), COUNT(*), COALESCE(SUM(size),0),
                             MIN(CAST(strftime('%s', exif_taken_at) AS INTEGER)), MAX(CAST(strftime('%s', exif_taken_at) AS INTEGER))
                      FROM photos GROUP BY 1,2",
                 )

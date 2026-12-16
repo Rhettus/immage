@@ -41,10 +41,26 @@ pub struct Built {
     gen: u64,
 }
 
+// Lock order: `BUILD` -> `SLOT`. `SLOT` is only held to clone or replace the
+// `Arc<Built>` and NEVER across file or SQLite work. `BUILD` serializes index
+// rebuilds off the UI thread (inside `spawn_blocking`).
 static SLOT: Mutex<Option<Arc<Built>>> = Mutex::new(None);
 static BUILD: Mutex<()> = Mutex::new(());
 static GEN: AtomicU64 = AtomicU64::new(0);
 static WATCHING: AtomicBool = AtomicBool::new(false);
+// Unix seconds of the last Statistics query; the watcher idles once Statistics
+// has not been queried for WATCH_IDLE_SECS so it does not poll forever after leaving.
+static LAST_ACTIVITY: AtomicU64 = AtomicU64::new(0);
+const WATCH_IDLE_SECS: u64 = 60;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+fn mark_stats_active() {
+    LAST_ACTIVITY.store(now_secs(), Ordering::Relaxed);
+}
 
 /// Every original photo of the cache that `taken` leaves (the Catalog gave the
 /// rest): pages under a short lock each, parsed by a few worker threads, in id order.
@@ -119,12 +135,14 @@ pub fn load(inputs: &Inputs) -> Result<(Index, Vec<String>), String> {
 /// The index for the current state of every place: the last one while it is fresh enough.
 pub fn current(inputs: &Inputs) -> Result<Arc<Built>, String> {
     let fresh = |b: &Arc<Built>| b.at.elapsed() < MIN_AGE || stats_sources::revision(inputs).is_ok_and(|r| r == b.revision);
-    if let Some(b) = SLOT.lock().map_err(|_| "Statistics lock poisoned")?.as_ref().filter(|b| fresh(b)) {
-        return Ok(b.clone());
+    let cached = SLOT.lock().map_err(|_| "Statistics lock poisoned")?.clone();
+    if let Some(b) = cached.filter(fresh) {
+        return Ok(b);
     }
     let _build = BUILD.lock().map_err(|_| "Statistics lock poisoned")?;
-    if let Some(b) = SLOT.lock().map_err(|_| "Statistics lock poisoned")?.as_ref().filter(|b| fresh(b)) {
-        return Ok(b.clone());
+    let cached = SLOT.lock().map_err(|_| "Statistics lock poisoned")?.clone();
+    if let Some(b) = cached.filter(fresh) {
+        return Ok(b);
     }
     // read the revision first: a write during the build makes the next call rebuild
     let revision = stats_sources::revision(inputs)?;
@@ -160,11 +178,12 @@ fn library(runtime: &Path, built: Option<&Built>) -> Library {
 fn revision_now(app: &AppHandle) -> Result<String, String> {
     let state = app.state::<AppState>();
     let cache = state.search_cache.clone();
-    let inputs = Inputs { runtime: &state.runtime, cache: cache.as_deref(), overrides: state.mirror.snapshot(), hidden: Vec::new() };
+    let inputs = Inputs { runtime: &state.runtime, cache: cache.as_deref(), overrides: state.mirror.snapshot() };
     stats_sources::revision(&inputs)
 }
 
 fn watch(app: &AppHandle) {
+    mark_stats_active();
     if WATCHING.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -173,6 +192,14 @@ fn watch(app: &AppHandle) {
         let mut last = revision_now(&app).unwrap_or_default();
         loop {
             std::thread::sleep(Duration::from_secs(2));
+            // Pause polling when Statistics has been idle, and yield to foreground
+            // photo/folder work while the user is actively interacting.
+            if now_secs().saturating_sub(LAST_ACTIVITY.load(Ordering::Relaxed)) > WATCH_IDLE_SECS {
+                continue;
+            }
+            if app.state::<AppState>().tagged.quiet_for() < Duration::from_secs(2) {
+                continue;
+            }
             if let Ok(now) = revision_now(&app) {
                 if now != last {
                     last = now;
@@ -245,20 +272,21 @@ struct Ctx {
 fn context(app: &AppHandle) -> Result<Ctx, String> {
     let state = app.state::<AppState>();
     let cache = state.search_cache.clone();
-    let hidden = crate::clip_providers::library_roots(&state.runtime).1;
-    let inputs = Inputs { runtime: &state.runtime, cache: cache.as_deref(), overrides: state.mirror.snapshot(), hidden };
+    let inputs = Inputs { runtime: &state.runtime, cache: cache.as_deref(), overrides: state.mirror.snapshot() };
     watch(app);
     let built = current(&inputs)?;
     let lib = library(&state.runtime, Some(&built));
     Ok(Ctx { built, lib, tagged: state.tagged.clone() })
 }
 
-fn hash_request(req: &StatsRequest) -> u64 {
+fn hash_request(req: &StatsRequest, lib: &Library) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut r = req.clone();
     r.etag = None;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(&r).unwrap_or_default().hash(&mut h);
+    lib.roots.hash(&mut h);
+    lib.hidden.hash(&mut h);
     h.finish()
 }
 
@@ -272,7 +300,7 @@ struct Cursor {
 
 fn answer(app: &AppHandle, req: StatsRequest) -> Result<StatsReply, String> {
     let cx = context(app)?;
-    let etag = format!("{}-{:x}", cx.built.gen, hash_request(&req));
+    let etag = format!("{}-{:x}", cx.built.gen, hash_request(&req, &cx.lib));
     if req.etag.as_deref() == Some(etag.as_str()) {
         return Ok(StatsReply::NotModified(NotModified { not_modified: true }));
     }
@@ -283,7 +311,7 @@ fn answer(app: &AppHandle, req: StatsRequest) -> Result<StatsReply, String> {
     let s = stats::snapshot(&q, &photos, &stats::Wanted { sections: &req.sections, places: req.places.clone() });
     let mut top = s.top;
     if let Some(t) = top.as_mut() {
-        if (t.items.len() as u32) < t.total {
+        if t.items.len() < t.total as usize {
             t.page.next = encode(&Cursor { scope: req.scope.clone(), filter: req.filter.clone(), offset: t.items.len(), gen: cx.built.gen })?.into();
         }
     }
@@ -345,8 +373,8 @@ pub async fn stats_top_page(app: AppHandle, cursor: String) -> Result<TopPageRep
         let (total, rows) = stats::top_rows(&q, c.offset, stats::TOP_PAGE);
         let id = |path: &str| cx.tagged.cached_photo(path, 0).to_string();
         let photos = Photos { index: &cx.built.index, id: &id };
-        let offset = c.offset + rows.len();
-        let next = if (offset as u32) < total {
+        let offset = c.offset.saturating_add(rows.len());
+        let next = if offset < total as usize && !rows.is_empty() {
             Some(encode(&Cursor { offset, ..c })?)
         } else {
             None
@@ -424,22 +452,60 @@ pub fn grid_entries(
 /// opening the photo reads the rest from the file and its sidecar, as for any search hit.
 fn index_image(index: &Index, row: &stats::Row) -> Option<LibraryImage> {
     let path = std::path::Path::new(&*row.path);
+    let filename = path.file_name()?.to_str()?.to_string();
     let name = |list: &[String], i: usize| list.get(i).cloned().unwrap_or_default();
+    let num = |v: f32| serde_json::Number::from_f64(f64::from(v)).unwrap_or_else(|| serde_json::Number::from(0));
     let datetime = if row.dated() {
         chrono::DateTime::from_timestamp(row.taken, 0).map(|t| t.format("%Y:%m:%d %H:%M:%S").to_string()).unwrap_or_default()
     } else {
         String::new()
     };
-    serde_json::from_value(serde_json::json!({
-        "imgid": 0, "path": &*row.path, "filename": path.file_name()?.to_str()?,
-        "rating": row.rating, "rejected": row.rejected, "labels": row.labels, "edited": row.edited,
-        "width": row.width, "height": row.height, "location": null,
-        "exif": { "maker": name(&index.makers, row.maker as usize), "model": index.bodies.get(row.body as usize).map(|b| b.model.clone()).unwrap_or_default(),
-                  "lens": name(&index.lenses, row.lens as usize), "exposure": row.shutter, "aperture": row.aperture, "iso": row.iso,
-                  "focal_length": row.focal, "exposure_bias": 0, "focus_distance": 0, "datetime": datetime },
-        "keywords": [], "version": 0, "copy": false
-    }))
-    .ok()
+    Some(LibraryImage {
+        imgid: 0,
+        media_kind: None,
+        video_fingerprint: None,
+        path: row.path.to_string(),
+        filename,
+        derived_from: None,
+        rating: row.rating,
+        rejected: row.rejected,
+        labels: u32::from(row.labels),
+        edited: row.edited,
+        width: row.width,
+        height: row.height,
+        location: None,
+        exif: crate::bindings::MetaExif {
+            maker: name(&index.makers, row.maker as usize),
+            model: index.bodies.get(row.body as usize).map(|b| b.model.clone()).unwrap_or_default(),
+            lens: name(&index.lenses, row.lens as usize),
+            body_serial: String::new(),
+            exposure: num(row.shutter),
+            aperture: num(row.aperture),
+            iso: num(row.iso),
+            focal_length: num(row.focal),
+            exposure_bias: serde_json::Number::from(0),
+            focus_distance: serde_json::Number::from(0),
+            crop_factor: serde_json::Number::from(0),
+            white_balance: String::new(),
+            flash: String::new(),
+            exposure_program: String::new(),
+            metering_mode: String::new(),
+            file_width: 0,
+            file_height: 0,
+            sensor_width: 0,
+            sensor_height: 0,
+            datetime,
+            capture_time_raw: String::new(),
+            capture_offset: String::new(),
+            file_datetime: String::new(),
+        },
+        metadata: None,
+        version_name: None,
+        keywords: Vec::new(),
+        version: 0,
+        copy: false,
+        morfphoto_preview: None,
+    })
 }
 
 /// The grid's entries for handles from `stats_open_in_grid` (at most 20,000).
@@ -461,6 +527,7 @@ pub async fn stats_grid_entries(app: AppHandle, ids: Vec<String>) -> Result<Vec<
 #[tauri::command]
 #[specta::specta]
 pub async fn stats_coverage(app: AppHandle) -> Result<Coverage, String> {
+    mark_stats_active();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let built = SLOT.lock().map_err(|_| "Statistics lock poisoned")?.clone();

@@ -256,10 +256,14 @@ Statistics (user guide [statistics.md](../statistics.md)): Rust [stats.rs](../..
 [stats_sources.rs](../../src-tauri/src/stats_sources.rs) (where the rows come from: the Accelerator's mirror, then catalog.sqlite,
 then the search cache, each path from one only; `revision` for the rebuild), [stats_cmds.rs](../../src-tauri/src/stats_cmds.rs)
 (`stats_*` commands, the in-memory index, the `stats_dirty` event), [typed_stats.rs](../../src-tauri/src/typed_stats.rs); the Library Index
-tab's numbers are [catalog_stats.rs](../../src-tauri/src/catalog_stats.rs) (`aggregate`, one read-only pass over `photos`) behind
+tab's numbers are [catalog_stats.rs](../../src-tauri/src/catalog_stats.rs) (`aggregate`, one read-only pass over `photos`; tests in
+[catalog_stats_tests.rs](../../src-tauri/src/catalog_stats_tests.rs)) behind
 `catalog_stats` in catalog_cmds.rs. Page: [Statistics.tsx](../../src/Statistics.tsx) (lazy, in the grid's place:
 `statsOpen` in App.tsx, set with `grid`; `setGrid` leaves it, `openStats` / `closeStats` / `showStatsResult`),
-sections and charts in [stats/](../../src/stats) (the two heat maps: WeekCharts.tsx over HeatGrid.tsx), [statsModel.ts](../../src/statsModel.ts), [statsMath.ts](../../src/statsMath.ts),
-[statsCatalog.ts](../../src/statsCatalog.ts) and [statsTop.ts](../../src/statsTop.ts) (pure, tested by verify/stats-*.test.mjs),
+sections and charts in [stats/](../../src/stats) (the two heat maps: WeekCharts.tsx over HeatGrid.tsx, plus PlacesMap.tsx and placesGeometry.ts),
+[statsModel.ts](../../src/statsModel.ts), [statsMath.ts](../../src/statsMath.ts), [statsExposure.ts](../../src/statsExposure.ts),
+[statsCatalog.ts](../../src/statsCatalog.ts), [statsTop.ts](../../src/statsTop.ts), [statsGrid.ts](../../src/statsGrid.ts),
+[statsNormalize.ts](../../src/statsNormalize.ts), [statsFormat.ts](../../src/statsFormat.ts), [statsTypes.ts](../../src/statsTypes.ts)
+(pure, tested by verify/stats-*.test.mjs and [statsDegenerate.ts](../../harness/statsDegenerate.ts)),
 [statsStore.ts](../../src/statsStore.ts), [catalogStatsStore.ts](../../src/catalogStatsStore.ts), [statsApi.ts](../../src/statsApi.ts)
-(the one interface to the commands), [statistics.css](../../src/statistics.css).
+(the one interface to the commands), [statsThumbs.tsx](../../src/statsThumbs.tsx), [statistics.css](../../src/statistics.css).

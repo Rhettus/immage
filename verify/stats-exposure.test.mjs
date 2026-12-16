@@ -5,9 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(new URL('../app/package.json', import.meta.url));
 const { transformSync } = await import(require.resolve('rolldown/experimental'));
-const path = new URL('../app/src/statsExposure.ts', import.meta.url).pathname;
+const path = fileURLToPath(new URL('../app/src/statsExposure.ts', import.meta.url));
 const X = await import(`data:text/javascript;base64,${Buffer.from(transformSync(path, readFileSync(path, 'utf8')).code).toString('base64')}`);
 
 test('the iris hole shrinks as the f-number grows and never exceeds the blade ring', () => {

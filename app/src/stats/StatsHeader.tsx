@@ -34,6 +34,11 @@ export function StatsHeader({ state, update, onRefresh, onClose, busy, catalog }
   const dates = scopeDates(state.scope);
   const [from, setFrom] = useState(dates?.[0] ?? presets()[2].from);
   const [to, setTo] = useState(dates?.[1] ?? presets()[2].to);
+  const fromDate = dates?.[0];
+  const toDate = dates?.[1];
+  useEffect(() => {
+    if (fromDate && toDate) { setFrom(fromDate); setTo(toDate); }
+  }, [fromDate, toDate]);
   useEffect(() => {
     if (!range) return;
     pop.current?.querySelector("input")?.focus({ preventScroll: true });   // the keyboard lands in the popover it just opened

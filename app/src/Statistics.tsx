@@ -194,7 +194,7 @@ export default function Statistics({ onClose, onOpenInGrid, onOpenPhoto, onAddFo
   return (
     <StatsApiContext.Provider value={api}>
       <ViewContext.Provider value={ctx}>
-        <div className="stats-view" role="dialog" aria-label={t("stats.title")} ref={root} tabIndex={-1}>
+        <div className="stats-view" role="region" aria-label={t("stats.title")} ref={root} tabIndex={-1}>
           <StatsHeader state={state} update={update} onRefresh={catalog ? cat.reload : data.reload} onClose={onClose} catalog={catalog}
                        busy={catalog ? cat.loading : data.phase === "loading" || stale} />
           {(catalog || !firstRun) && <StatsNav tabs={tabs} active={catalog ? "catalog" : active} onJump={scrollTo} refreshing={catalog ? cat.loading : stale} busy={gridBusy} openCount={matches?.n ?? null} onOpenGrid={() => { void openGrid(); }}
@@ -234,7 +234,7 @@ export default function Statistics({ onClose, onOpenInGrid, onOpenPhoto, onAddFo
                   <PlacesSection />
                   <TopImagesSection />
                   {gridError && <p className="st-grid-error" role="alert">{gridError}</p>}
-                  <div className="st-foot"><span>{overview ? t("stats.foot.computed", { n: nf(overview.photos) }) : " "}</span><span>{t("stats.foot.private")}</span></div>
+                  <div className="st-foot"><span>{overview ? t("stats.foot.computed", { n: overview.photos, count: nf(overview.photos) }) : " "}</span><span>{t("stats.foot.private")}</span></div>
                 </div>)}
               </>}
             </div>

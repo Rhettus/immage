@@ -17,14 +17,13 @@ use crate::{
     catalog_container::KIND as ACCELERATOR,
     catalog_db::{CatalogDb, FILE as CATALOG_FILE},
     catalog_sources::{availability, join_path, list_sources, system_uuid_of, MountTable},
-    clip_providers::path_within,
     immich_search::SearchArgs,
     mirror_overrides::Overrides,
     mirror_query,
     morf_photo::Config,
     search_cache::SearchCache,
     search_filters::GridFilter,
-    stats::{self, Parsed, RawRow},
+    stats::{self, Parsed},
     typed_library::LibraryImage,
 };
 use std::path::{Path, PathBuf};
@@ -37,8 +36,6 @@ pub struct Inputs<'a> {
     pub cache: Option<&'a SearchCache>,
     /// A copy of the mirror's overrides, taken before the load.
     pub overrides: Overrides,
-    /// Folders the user hid in the Folders list: their photos do not count.
-    pub hidden: Vec<PathBuf>,
 }
 
 /// The photos of every place, and the folders the Catalog adds to the library.
@@ -75,17 +72,39 @@ fn catalog_roots(runtime: &Path) -> Vec<CatalogRoot> {
         .collect()
 }
 
-/// A mirror or cache photo as Statistics reads it. Both store the same fields under the same names (the
-/// cache's metadata is a serialized `LibraryImage`), so one parser serves both.
+/// A mirror photo as Statistics reads it: convert directly from `LibraryImage`
+/// without a JSON serialize/deserialize round-trip.
 fn parse_image(image: &LibraryImage) -> Option<Parsed> {
-    let metadata = serde_json::to_string(image).ok()?;
-    stats::parse_row(&RawRow {
-        variant_id: 0,
+    let e = &image.exif;
+    let taken = stats::parse_local(&e.datetime)
+        .or_else(|| stats::parse_local(&e.capture_time_raw))
+        .and_then(stats::valid_taken);
+    let focal = pos(e.focal_length.as_f64());
+    let crop = e.crop_factor.as_f64().unwrap_or(0.0);
+    let focal = if focal > 0.0 && crop.is_finite() && (0.5..=12.0).contains(&crop) { focal * crop as f32 } else { focal };
+    let gps = image
+        .location
+        .as_ref()
+        .and_then(|l| Some((l.latitude.as_f64()?, l.longitude.as_f64()?)))
+        .filter(|&(lat, lon)| lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0 && (lat != 0.0 || lon != 0.0));
+    Some(Parsed {
         path: image.path.clone(),
-        capture_time_ns: None,
-        capture_time_raw: None,
-        timezone_offset_seconds: None,
-        metadata: Some(metadata),
+        maker: stats::norm_maker(&e.maker),
+        model: e.model.trim().to_string(),
+        lens: stats::norm_lens(&e.lens),
+        serial: e.body_serial.trim().to_string(),
+        rating: if image.rejected { 0 } else { image.rating.min(5) },
+        rejected: image.rejected,
+        labels: (image.labels & 31) as u8,
+        edited: image.edited,
+        width: image.width,
+        height: image.height,
+        focal,
+        aperture: pos(e.aperture.as_f64()),
+        shutter: pos(e.exposure.as_f64()),
+        iso: pos(e.iso.as_f64()),
+        taken,
+        gps,
     })
 }
 
@@ -145,7 +164,7 @@ fn parse_catalog(r: CatalogRow) -> Parsed {
         shutter: pos(r.exposure),
         iso: pos(r.iso.map(|v| v as f64)),
         // the wall clock read as UTC, as Statistics files every photo
-        taken: r.taken_at,
+        taken: r.taken_at.and_then(stats::valid_taken),
         gps,
     }
 }
@@ -218,7 +237,9 @@ fn read_mirror(runtime: &Path, config: &Config, root: &Path, inputs: &Inputs, pa
     let (filter, remote) = (GridFilter::default(), SearchArgs::default());
     let mut after = None;
     loop {
-        let page = source.page(&filter, &remote, &inputs.hidden, None, after.as_ref(), PAGE as usize, &|i| i.version == 0 && !i.copy, &|| false)?;
+        // Hidden folders are filtered uniformly in stats::resolve_scope so unhiding a folder
+        // under the Accelerator does not leave its photos missing until the next rebuild.
+        let page = source.page(&filter, &remote, &[], None, after.as_ref(), PAGE as usize, &|i| i.version == 0 && !i.copy, &|| false)?;
         let Some((last, _)) = page.last() else { break };
         after = Some(last.clone());
         let full = page.len() == PAGE as usize;
@@ -260,14 +281,20 @@ pub fn load(inputs: &Inputs, cache_rows: &CacheRows) -> Result<Loaded, String> {
     roots.extend(catalog.iter().map(|r| r.root.clone()));
 
     // 3. the search cache, for every photo neither gave
+    let acc_root = accelerator.as_ref().map(|a| a.to_string_lossy().into_owned());
     let taken = |path: &str| {
-        let p = Path::new(path);
-        accelerator.as_deref().is_some_and(|a| path_within(p, a)) || catalog.iter().any(|r| path_within(p, Path::new(&r.root)))
+        acc_root.as_deref().is_some_and(|a| stats::under(path, a)) || catalog.iter().any(|r| stats::under(path, &r.root))
     };
     if inputs.cache.is_some() {
         let (more, waiting) = cache_rows(&taken)?;
         parsed.extend(more);
         pending.extend(waiting);
+    }
+    for r in &mut roots {
+        let trimmed = r.trim_end_matches(['/', '\\']);
+        if !trimmed.is_empty() && trimmed.len() != r.len() {
+            *r = trimmed.to_string();
+        }
     }
     roots.sort();
     roots.dedup();
@@ -389,7 +416,7 @@ mod tests {
     fn the_catalog_gives_its_photos_and_the_cache_only_the_rest() {
         let dir = tempfile::tempdir().unwrap();
         let _db = catalog(dir.path());
-        let inputs = Inputs { runtime: dir.path(), cache: None, overrides: Overrides::default(), hidden: vec![] };
+        let inputs = Inputs { runtime: dir.path(), cache: None, overrides: Overrides::default() };
         let roots = catalog_roots(dir.path());
         assert_eq!(roots.iter().map(|r| r.root.as_str()).collect::<Vec<_>>(), vec!["/pics"]);
         let (mut parsed, mut pending) = (Vec::new(), Vec::new());

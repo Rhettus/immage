@@ -1466,7 +1466,7 @@ fn dump_harness_fixtures() {
 /// The index of a search cache alone: a runtime folder with no Catalog and no Accelerator.
 fn load_cache(cache: &SearchCache) -> Index {
     let runtime = tempfile::tempdir().unwrap();
-    let inputs = crate::stats_sources::Inputs { runtime: runtime.path(), cache: Some(cache), overrides: Default::default(), hidden: vec![] };
+    let inputs = crate::stats_sources::Inputs { runtime: runtime.path(), cache: Some(cache), overrides: Default::default() };
     crate::stats_cmds::load(&inputs).unwrap().0
 }
 
@@ -1508,4 +1508,42 @@ fn a_folder_scope_takes_dates_too() {
     let n = |scope| run(v.clone(), scope, f()).overview.unwrap().photos;
     assert_eq!(n(folder(None)), 3);
     assert_eq!(n(folder(Some(("2024-03-01".into(), "2024-03-31".into())))), 1);
+}
+
+#[test]
+fn empty_root_matches_nothing_and_mixed_separators_match() {
+    assert!(!under("/lib/2024", ""));
+    assert!(under(r"C:\Photos\2024", "C:/Photos"));
+    assert!(under("C:/Photos/2024", r"C:\Photos\"));
+    assert!(!under("C:/Photos2/2024", "C:/Photos"));
+}
+
+#[test]
+fn extreme_taken_at_and_nan_exposure_are_safely_ignored() {
+    assert_eq!(aperture_group(f32::NAN), UNKNOWN);
+    assert_eq!(shutter_regime(f32::NAN), UNKNOWN);
+    assert_eq!(iso_bin(f32::NAN), UNKNOWN);
+    assert_eq!(valid_taken(NO_TIME), None);
+    assert_eq!(valid_taken(i64::MAX / 2), None);
+    let idx = Index::build(
+        vec![
+            Parsed { taken: Some(NO_TIME), ..photo("/lib/a.jpg") },
+            Parsed { taken: Some(10_000_000_000_000), ..photo("/lib/b.jpg") },
+        ],
+        &[],
+    );
+    assert!(idx.rows.iter().all(|r| !r.dated() && r.year == 0));
+}
+
+#[test]
+fn top_rows_handles_overflowing_offset_and_antipodal_haversine_is_finite() {
+    let idx = Index::build(vec![Parsed { rating: 5, ..photo("/lib/a.jpg") }], &[]);
+    let lib = Library { roots: vec!["/lib".into()], hidden: vec![] };
+    let scoped = resolve_scope(&idx, &StatsScope::Library, &lib).unwrap();
+    let q = Query::new(&idx, &scoped, &f());
+    let (total, rows) = top_rows(&q, usize::MAX - 5, TOP_PAGE);
+    assert_eq!(total, 1);
+    assert!(rows.is_empty());
+    let d = haversine_km(0.0, 0.0, 0.0, 180.0);
+    assert!(d.is_finite() && (d - std::f64::consts::PI * 6371.0).abs() < 1.0);
 }

@@ -673,9 +673,11 @@ pub async fn catalog_stats(app: AppHandle) -> Result<CatalogStats, String> {
         let cat = catalog(&app)?;
         let conn = cat.db.read().map_err(|e| e.to_string())?;
         let state = app.state::<AppState>();
+        let scans = cat.scans.lock().unwrap_or_else(|e| e.into_inner()).len();
+        let metas = cat.metas.lock().unwrap_or_else(|e| e.into_inner()).len();
         let live = crate::catalog_stats::Live {
             search: Some(state.search_analysis.status(state.analysis_queue.status().paused)),
-            jobs_running: (cat.scans.lock().unwrap().len() + cat.metas.lock().unwrap().len()) as i64,
+            jobs_running: (scans + metas) as i64,
             now: crate::catalog_db::now_s(),
             schema: SCHEMA_VERSION,
             db_bytes: std::fs::metadata(&cat.db.path).map(|m| m.len()).unwrap_or(0),

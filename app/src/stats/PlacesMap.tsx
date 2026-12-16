@@ -111,8 +111,8 @@ export function PlacesMap(props: PlacesMapProps) {
         api.mapTile(coords.z, coords.x, coords.y).then((bytes) => {
           if (!alive) return;
           const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
-          tile.onload = () => { URL.revokeObjectURL(url); tileStats.current.ok++; setTilesOk(true); done(undefined, tile); };
-          tile.onerror = () => { URL.revokeObjectURL(url); fail(); done(new Error("tile"), tile); };
+          tile.onload = () => { URL.revokeObjectURL(url); if (!alive) return; tileStats.current.ok++; setTilesOk(true); done(undefined, tile); };
+          tile.onerror = () => { URL.revokeObjectURL(url); if (!alive) return; fail(); done(new Error("tile"), tile); };
           tile.src = url;
         }).catch(() => { if (!alive) return; fail(); done(new Error("tile"), tile); });
         return tile;

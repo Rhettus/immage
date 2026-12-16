@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 import { useMemo } from "react";
-import { t } from "../i18n";
+import { formatNumber, t } from "../i18n";
 import { share } from "../statsMath";
 import { DAYPART_ACCENT, EARLY_HOURS, LATE_HOURS, daypart, monthInsight, peakIndex } from "../statsExposure";
 import { clearAll, selectedSet, toggleValue } from "../statsModel";
@@ -84,7 +84,7 @@ export function TimeSection() {
           <div className="st-insight-slot">
             {ins && !loading && !empty && (
               <Insight tone="amber" tag={t("stats.insight")} onClick={() => update((s) => toggleValue(s, "months", ins.month))}>
-                <Bold parts={richParts(t("stats.season.insight", { month: `**${monthName(ins.month)}**`, ratio: `**${ins.ratio.toFixed(1)}×**`, rate: pct0(ins.topRate), threshold }))} />
+                <Bold parts={richParts(t("stats.season.insight", { month: `**${monthName(ins.month)}**`, ratio: `**${formatNumber(ins.ratio, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×**`, rate: pct0(ins.topRate), threshold }))} />
               </Insight>
             )}
           </div>

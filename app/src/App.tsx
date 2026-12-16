@@ -4592,13 +4592,14 @@ export default function App() {
   // turns the handles into entries (stats_grid_entries); a photo then opens by its handle as a search hit does
   const showStatsResult = async (ids: string[], title: string) => {
     if (!ids.length) return;
+    const gen = ++shownGen.current;
     try {
       const { entries: list } = await gridEntries(ids, (h) => commands.statsGridEntries(h));
+      if (gen !== shownGen.current) return;
       if (!list.length) { setStatus(t("app.status.statsEmpty")); return; }
       combined.current?.cancel();
       window.clearTimeout(immichTimer.current);
       setImmich(null);
-      shownGen.current++;
       loader.current?.clear();
       setReading(null);
       setSelection(new Set());
@@ -4606,11 +4607,11 @@ export default function App() {
       folderRef.current = null;
       setFolder(null);
       setFolderSource(null);
-      setStatsResult({ id: shownGen.current, title, count: list.length });
+      setStatsResult({ id: gen, title, count: list.length });
       setGrid(true);
       updateImages(list);
     } catch (e) {
-      setStatus(t("app.status.error", { error: e }));
+      if (gen === shownGen.current) setStatus(t("app.status.error", { error: e }));
     }
   };
   const showImported = (r: ImportResult) => {
@@ -10880,7 +10881,7 @@ export default function App() {
             {arranged && <ReviewOverlays />}
           </div>
         </div>
-        {statsOpen && <div className="stats-slot" style={floating.left && revealed.left ? { marginLeft: layout.leftWidth } : undefined}>
+        {statsOpen && <div className="stats-slot" style={floating.left && revealed.left ? { marginInlineStart: layout.leftWidth } : undefined}>
           <Suspense fallback={null}>
             <Statistics onAddFolders={() => void addFolder()} onClose={closeStats}
                         onLearnMore={() => menuActionsRef.current["user-guide"]?.()}
