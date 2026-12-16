@@ -6,6 +6,7 @@
 // The real one goes through commands.ts; thumbnails come from the existing thumbnail cache.
 import { createContext, useContext } from "react";
 import { commands } from "./commands";
+import { fetchThumb } from "./library";
 import { normalizePlace, normalizeReply } from "./statsNormalize";
 import type { CatalogStats } from "./bindings";
 import type { Coverage, PhotoRef, PlaceDetail, StatsFilter, StatsRequest, StatsResponse, StatsScope } from "./statsTypes";
@@ -40,6 +41,15 @@ const CATALOG_EVENTS = ["catalog://scan-progress", "catalog://scan-finished", "c
 /** the one size the disk cache holds (the grid's THUMB_SIZE, the catalog thumbnail job's GRID_SIZE) */
 const CACHED_THUMB_SIZE = 240;
 
+/** the picture as a JPEG blob: cards show an <img>, where the engine answers with pixels */
+async function toJpeg(picture: ImageBitmap): Promise<Blob | null> {
+  const canvas = document.createElement("canvas");
+  canvas.width = picture.width; canvas.height = picture.height;
+  canvas.getContext("2d")?.drawImage(picture, 0, 0);
+  picture.close();
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+}
+
 export const commandsApi: StatsApi = {
   async query(req) { return normalizeReply(await commands.statsQuery({ yearMode: null, etag: null, ...req, places: req.places ? { bbox: null, heat: null, ...req.places } : null })); },
   coverage: () => commands.statsCoverage(),
@@ -51,10 +61,17 @@ export const commandsApi: StatsApi = {
     return () => { gone = true; off?.(); };
   },
   async thumb(photo, _size) {
-    // found by its path alone, or in the Accelerator's local copy: the drive is never asked. Only the grid's
+    // found by its path alone, or in the Accelerator's local copy, without asking the drive. Only the grid's
     // size is there (a larger one always misses), so the cards scale that picture to their box.
     const buf = await commands.thumbKnown(photo.path, 0, CACHED_THUMB_SIZE, true);
-    return buf.byteLength ? URL.createObjectURL(new Blob([buf], { type: "image/jpeg" })) : null;
+    if (buf.byteLength) return URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
+    // a photo of the Accelerator's folder: its server has the picture (empty for any other photo)
+    const served = await commands.morfPhotoThumbnail(photo.path, null).catch(() => null);
+    if (served?.byteLength) return URL.createObjectURL(new Blob([served], { type: "image/jpeg" }));
+    // never shown before: the engine draws it, as the grid has it do, and keeps it for both. A drive that is
+    // away makes this fail, and the card says it has no preview.
+    const drawn = await toJpeg(await fetchThumb(Number(photo.id), CACHED_THUMB_SIZE, { path: photo.path, version: 0 }));
+    return drawn && URL.createObjectURL(drawn);
   },
   async setPaused(paused) { await commands.searchPause(paused); },
   async place(key, filter, scope) { return normalizePlace(await commands.statsPlace(key, filter, scope)); },

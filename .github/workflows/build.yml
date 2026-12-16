@@ -125,6 +125,7 @@ jobs:
             verify/stats-exposure.test.mjs \
             verify/stats-model.test.mjs \
             verify/stats-places.test.mjs \
+            verify/stats-thumbs.test.mjs \
             verify/stats-top.test.mjs \
             verify/window-title.test.mjs \
             verify/folder-tree.test.mjs \

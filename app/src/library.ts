@@ -293,7 +293,7 @@ const THUMB_SIZE = 240; // device pixels; the engine picks the next cached size 
 // kept on disk for fetchCachedThumb(). `background`: no one waits on it (off
 // screen, rendered ahead), so a photo it must import first waits behind the
 // imports the user waits on
-export async function fetchThumb(imgid: number, size: number, entry?: ImageEntry, proof = false,
+export async function fetchThumb(imgid: number, size: number, entry?: Pick<ImageEntry, "path" | "version">, proof = false,
   foreground = false, preferSource = false, cameraPreview = false, editedPreview = false,
   background = false): Promise<ImageBitmap> {
   const buf = await commands.thumb(imgid, size, entry?.path ?? null, entry?.version ?? 0, proof, foreground, { preferSource, cameraPreview, editedPreview }, background);
