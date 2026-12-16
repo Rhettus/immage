@@ -20,8 +20,8 @@ Improvements
   it on.
 - **Transform:** A new **Shear** slider in **Manual** slants the photo sideways,
   to fix a skewed scan or a facade that still leans after keystone
-  correction. It is also in Crop's Transform controls. Thanks to @cjoliprsf
-  (#144).
+  correction. It is also in Crop's Transform controls and in Advanced mode's
+  **Rotate and perspective** card. Thanks to @cjoliprsf (#144).
 - **Straighten:** Drag with the right mouse button on the photo to draw a
   straighten line, as holding ⇧ and dragging does.
 - **Tethering:** USB is now the default connection for OM SYSTEM cameras. On
