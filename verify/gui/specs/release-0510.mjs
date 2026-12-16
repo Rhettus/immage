@@ -224,6 +224,7 @@ export async function batchMetadata(t) {
   assert.equal(await valueFor(t, b, 'Creator', 'Creator Both'), 'Creator Both', 'typing in a mixed field writes it to both');
 
   // one photo alone: Lens edits commit on Enter, persist across selections, and clearing restores the first value
+  await valueFor(t, c, 'Lens', lens0);
   await replaceText(t, 'Lens', 'Solo Lens 85mm');
   await t.driver.keys(ENTER);
   await valueFor(t, a, 'Lens', 'Batch Lens 35mm');

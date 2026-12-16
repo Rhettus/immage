@@ -14,7 +14,7 @@ This imports pure manifest/math code using Node >= 22.18, without launching an a
 | Case | Checks | Verification status |
 |---|---|---|
 | grid-transform | 0.51.0 Grid Transform submenu: two of three copies rotated twice, flipped and turned back, each step redrawing both thumbnails (successive rotations), the third unchanged | Written, not yet run |
-| batch-metadata | Several selected photos: Editing N photos line, every text field written to all on Enter or blur, Mixed for differing values, a single photo unchanged | Written, not yet run |
+| batch-metadata | Several selected photos: Editing N photos line, every text field written to all on Enter or blur, Mixed for differing values, a single photo unchanged | Passed live (run 2026-12-16T03-04-03.227Z) |
 | collections-menu | 0.51.0 Collections saved-filter right-click menu: Rename, Update from current Find, Move up and down, Delete; the remove button only on hover | Written, not yet run |
 | crop-rating-keys | 0.51.0 Crop no longer blocks the Grid's 1-5 rating keys | Written, not yet run |
 | japanese-screens, portuguese-screens | 0.51.0 languages: the italian-screens walk in Japanese and Portuguese | Written, not yet run |
