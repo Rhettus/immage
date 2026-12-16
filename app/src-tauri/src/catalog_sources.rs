@@ -105,7 +105,7 @@ impl MountTable {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (source, mount_point, fs_type, local))| MountEntry {
-                    mount_id: i as i64 + 1,
+                    mount_id: i as u32 + 1,
                     parent_id: 0,
                     root: "/".into(),
                     mount_point,
@@ -158,7 +158,7 @@ impl MountTable {
                     (fs_name, src, opt.to_string())
                 };
                 entries.push(MountEntry {
-                    mount_id: idx as i64 + 1,
+                    mount_id: idx as u32 + 1,
                     parent_id: 0,
                     root: "/".into(),
                     mount_point,
