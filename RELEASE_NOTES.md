@@ -15,6 +15,8 @@ Improvements
 - **Export:** **Format** now also offers **AVIF**, **HEIF** and **OpenEXR**.
   AVIF and HEIF take a quality and a bit depth of 8, 10 or 12 bit; HEIF files
   use the `.heic` extension. OpenEXR writes 16 bit half float or 32 bit float.
+- **Editing Presets:** Point at a preset in the **Editing Presets** list to
+  preview it on the open photo. Moving away restores your edit.
 - **Metadata:** With several photos selected in the Library, the **Metadata**
   card now edits all of them. Title, Caption, Copyright, Creator and Lens
   apply to every selected photo on Enter or when you click away, after a

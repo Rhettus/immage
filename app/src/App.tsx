@@ -2509,6 +2509,8 @@ export default function App() {
   }, [values, look, masks, tilesShown]);
   // leaving the presets panel (mode change, crop, hidden) drops its hover
   useEffect(() => { if (!tilesShown && hoverFrom.current === "tiles") hoverTile(null); }, [tilesShown]);
+  // another photo: a pending or shown preview was of the last one
+  useEffect(() => { if (hoverFrom.current === "tiles") hoverTile(null); }, [current]);
   const [cropRect, setCropRect] = useState<CropRect>(FULL);
   const [cropAspect, setCropAspect] = useState("original");
   const [cropPortrait, setCropPortrait] = useState(false);
@@ -10350,6 +10352,14 @@ export default function App() {
                         canCreate={!grid && !!session.current && !cropping}
                         open={editingPresetsOpen} onToggle={(alt) => toggleLeft("editingPresets", alt)}
                         onCreate={() => setNewPreset("plain")} onApply={applyEditingPreset}
+                        onHover={(entry) => {
+                          // only the open photo, never a grid selection; a preset that needs lens
+                          // or module choices is not shown half done
+                          const p = entry && !grid && entry.source === "editing" && !entry.lensName
+                            ? [...BUILTIN_PRESETS, ...presets].find(({ id }) => id === entry.id) : null;
+                          if (p && !p.modulePresets?.length) hoverTile(`p:${p.id}`);
+                          else if (hoverFrom.current === "tiles") hoverTile(null);
+                        }}
                         onPick={() => setEditingPresetPick(undefined)}
                         onManage={grid ? undefined : () => { setManageEditingPresets(true); showRight("presets", true); }}
                         targetIdentity={editingPresetTargets.map(({ imgid }) => imgid).join(",")}
@@ -10557,7 +10567,7 @@ export default function App() {
 
             <canvas ref={clipSharp} className={`layer clip${current && (clipShown.low || clipShown.high) ? "" : " empty"}`} />
             {perfHud && current && <PerfHud onClose={() => { setPerfHud(false); perf.enable(false); }} />}
-            <canvas ref={hoverCanvas} className={`hover-preview${(hoverShown === "tiles" && tilesShown)
+            <canvas ref={hoverCanvas} className={`hover-preview${(hoverShown === "tiles" && (tilesShown || (layout.left && leftOpen.has("editingPresets") && !cropping)))
                       || (hoverShown === "panel" && rightMode === "adjust" && !cropping) ? "" : " off"}`} />
             {masksMode && current && !cropping && !preview && full.current && (
               <div className="mask-box" ref={maskBox}>

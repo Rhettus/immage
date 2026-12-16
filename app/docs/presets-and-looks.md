@@ -71,6 +71,11 @@ checks this for each photo while applying the batch.
 ## Presets
 
 Immage adjustment presets still appear as preview tiles in **Manage presets…**.
+Point at an Immage or user preset in **Editing Presets** for a moment to see
+it on the open photo. Move away, scroll or press Escape to return to your
+edit; nothing changes until you apply it. Presets that include a lens or
+darktable module presets, and darktable's own presets, show no preview.
+
 The compact **Editing Presets** list shows one preset name per row. Type in
 the search field at the top to find presets by name, contents or metadata.
 User presets and
