@@ -53,15 +53,9 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
       const el = ref.current;
       if (!el || !isTopmostModal(el)) return;
-      if (e.key === "Escape" && closeRef.current) {
-        e.preventDefault();
-        e.stopPropagation();
-        closeRef.current();
-        return;
-      }
-      if (e.key !== "Tab") return;
       const items = visibleFocusable(el);
       if (items.length === 0) {
         e.preventDefault();
@@ -81,9 +75,23 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
       }
     };
 
+    // Handle Escape in the bubble phase so inner tooltips, popovers and inputs
+    // (including document-capture handlers like PrefHelp) can dismiss on Escape
+    // without closing the dialog.
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || !closeRef.current) return;
+      const el = ref.current;
+      if (!el || !isTopmostModal(el)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeRef.current();
+    };
+
     window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onEscape);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keydown", onEscape);
       if (prev && prev.isConnected) prev.focus();
     };
   }, [active]);
