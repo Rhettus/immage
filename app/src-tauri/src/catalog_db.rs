@@ -475,6 +475,7 @@ impl CatalogDb {
 
     /// A read-only connection: no lock, no migration, no writer. Works beside
     /// a running app. A database that needs migrating is refused.
+    #[allow(dead_code)]
     pub fn reader(path: &Path) -> Result<Connection, CatalogError> {
         refuse_network(path)?;
         Self::open_readonly(path)
