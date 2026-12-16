@@ -58,7 +58,7 @@ export function captureDate(exif: string): string {
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function MetadataPanel({ image, text, editableLens, batch = [], onBatchText, onBatchMeta, onText, onMeta, onLocationSaved, onCaptureTime, open, onToggle }: {
+export function MetadataPanel({ image, text, editableLens, batch = [], onBatchText, onBatchMeta, onBatchLocation, onText, onMeta, onLocationSaved, onCaptureTime, open, onToggle }: {
   image: ImageEntry | null;
   text: TextFields | null;
   editableLens: boolean;
@@ -67,6 +67,7 @@ export function MetadataPanel({ image, text, editableLens, batch = [], onBatchTe
   batch?: ImageEntry[];
   onBatchText?: (field: keyof TextFields, value: string) => void | Promise<void>;
   onBatchMeta?: (fields: Partial<ImageEntry>) => void;
+  onBatchLocation?: (targets: ImageEntry[], location: NonNullable<ImageEntry["location"]> | null) => void | Promise<void>;
   onText: (field: keyof TextFields, value: string) => void;
   onMeta: (fields: Partial<ImageEntry>) => void;
   onCaptureTime: () => void;
@@ -76,7 +77,7 @@ export function MetadataPanel({ image, text, editableLens, batch = [], onBatchTe
 }) {
   const many = batch.length > 1 && !!onBatchText;
   const batchIdentity = many ? batch.map((photo) => photo.imgid).join(",") : "";
-  const [pendingBatch, setPendingBatch] = useState<{ field: keyof TextFields; label: string; value: string; count: number } | null>(null);
+  const [pendingBatch, setPendingBatch] = useState<{ label: string; value: string; count: number; run: () => void } | null>(null);
   const [revertTick, setRevertTick] = useState(0);
   useEffect(() => { setPendingBatch(null); }, [batchIdentity, many]);
   if (!image) return null;
@@ -87,24 +88,30 @@ export function MetadataPanel({ image, text, editableLens, batch = [], onBatchTe
   const shownText = (field: keyof TextFields): Shown => many ? batchText(batch, field) : { value: text?.[field] ?? "", mixed: false };
   const lens: Shown = many ? batchLens(batch, usableLensLabel) : { value: text?.lens_override || detectedLens, mixed: false };
   const lensValue = lens.value;
+  // a change for several photos asks first, unless the user turned that off
+  const confirmFirst = (label: string, value: string, count: number, run: () => void) => {
+    if (shouldConfirmBatchMetadata(count, settings.get(SKIP_BATCH_METADATA_CONFIRMATION_KEY))) setPendingBatch({ label, value, count, run });
+    else run();
+  };
   const commitText = (field: keyof TextFields, label: string, value: string) => {
     if (!many) { onText(field, value); return; }
-    if (shouldConfirmBatchMetadata(batch.length, settings.get(SKIP_BATCH_METADATA_CONFIRMATION_KEY))) {
-      setPendingBatch({ field, label, value, count: batch.length });
-      return;
-    }
-    void onBatchText!(field, value);
+    confirmFirst(label, value, batch.length, () => void onBatchText!(field, value));
   };
+  // App passes no batch when a video is selected, so every photo here takes a location
+  const located = many && onBatchLocation ? batch : [];
+  const saveLocations = (location: NonNullable<ImageEntry["location"]> | null) =>
+    confirmFirst(t("library.location.title"), location ? `${location.latitude}, ${location.longitude}` : "", located.length,
+      () => void onBatchLocation!(located, location));
   const cancelBatch = () => {
     setPendingBatch(null);
     setRevertTick((n) => n + 1);
   };
   const confirmBatch = (skipConfirmation: boolean) => {
     if (!pendingBatch) return;
-    const { field, value } = pendingBatch;
+    const { run } = pendingBatch;
     setPendingBatch(null);
     if (skipConfirmation) settings.set(SKIP_BATCH_METADATA_CONFIRMATION_KEY, "1");
-    void onBatchText?.(field, value);
+    run();
   };
   const stars = many ? batchRating(batch) : shownRating(image);
   const labels = many ? batchLabels(batch) : image.labels;
@@ -172,7 +179,8 @@ export function MetadataPanel({ image, text, editableLens, batch = [], onBatchTe
             <Row key={k} k={k} v={v} />
           ))}
         </div>
-        {!video && <LocationEditor key={image.imgid} image={image} onSaved={onLocationSaved} />}
+        {!video && <LocationEditor key={image.imgid} image={image} onSaved={onLocationSaved}
+          batch={located.length > 1 ? located : []} onBatchSave={saveLocations} />}
         {pendingBatch && <BatchMetadataDialog fieldLabel={pendingBatch.label} value={pendingBatch.value}
           count={pendingBatch.count} onClose={cancelBatch} onConfirm={confirmBatch} />}
         </>

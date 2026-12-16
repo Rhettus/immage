@@ -3667,6 +3667,8 @@
   "library.location.dark": "Dark",
   "library.location.saving": "Saving…",
   "library.location.apply": "Apply",
+  "library.location.applyMany_one": "Apply to {count} photo",
+  "library.location.applyMany_other": "Apply to {count} photos",
   "library.location.collapseMap": "Collapse map",
   "library.location.expandMap": "Expand map",
   "library.location.collapse": "Collapse",

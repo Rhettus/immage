@@ -3552,6 +3552,8 @@
   "library.location.dark": "Escuro",
   "library.location.saving": "Salvando…",
   "library.location.apply": "Aplicar",
+  "library.location.applyMany_one": "Aplicar a {count} foto",
+  "library.location.applyMany_other": "Aplicar a {count} fotos",
   "library.location.collapseMap": "Recolher mapa",
   "library.location.expandMap": "Expandir mapa",
   "library.location.collapse": "Recolher",

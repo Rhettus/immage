@@ -1364,6 +1364,12 @@ on all unless all have it). App sends one `meta_set` per photo, waits with
 `Promise.allSettled`, and patches only successful results in one image-list
 update. Failures report the number of photos not updated. A single selected
 photo continues through the existing text commit path.
+Location in batch: MetadataPanel passes the batch to `LocationEditor`, which
+shows `batchLocation` (metaBatch.ts: the shared coordinates from the image
+list's `location`, or Mixed) instead of reading `meta`, and hands Apply and
+Remove to MetadataPanel's `confirmFirst`, the same confirmation as the text
+fields, then to `onBatchLocation`; App's `setLocationForSelection` writes
+`location` with one `meta_set` per photo and patches the successful ones.
 
 Rust `positive_export` (`kind` "negative" or "film") exports a converted
 negative or a film simulation as a losslessly compressed 16-bit float DNG or

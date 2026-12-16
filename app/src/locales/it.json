@@ -3552,6 +3552,8 @@
   "library.location.dark": "Scura",
   "library.location.saving": "Salvataggio…",
   "library.location.apply": "Applica",
+  "library.location.applyMany_one": "Applica a {count} foto",
+  "library.location.applyMany_other": "Applica a {count} foto",
   "library.location.collapseMap": "Comprimi la mappa",
   "library.location.expandMap": "Espandi la mappa",
   "library.location.collapse": "Comprimi",

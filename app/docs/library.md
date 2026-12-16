@@ -667,8 +667,8 @@ The **Metadata** card shows the open photo's:
 
 ### Edit metadata for several photos
 
-Set the same title, caption, copyright, creator, lens name, rating or color
-label on several local photos at once.
+Set the same title, caption, copyright, creator, lens name, location, rating
+or color label on several local photos at once.
 
 1. In the Library grid, select local photos and open the **Metadata** card.
    The card shows a highlighted **Editing N photos** notice above **Title**.
@@ -676,16 +676,21 @@ label on several local photos at once.
    back what was there.
 3. Confirm the change in the dialog to save it to every selected photo, or
    select **Cancel** to put back the previous value. Select **Don't ask again**
-   to apply future batch text and lens edits without prompting.
+   to apply future batch text, lens and location edits without prompting.
 4. Click a star or a color label to set it on every selected photo. A star
    that every selected photo already shows clears the rating. A color label
    that every selected photo has is removed from all of them; otherwise it is
    added to all of them.
+5. To set a location, enter coordinates or place the pin under **Location**,
+   then select **Apply to N photos**. **Remove location** clears the location
+   on every selected photo. Both ask for confirmation first, as the text
+   fields do.
 
 If the selected photos have different values in a field, the field is empty
 and shows **Mixed**. Leaving the field unchanged keeps each photo's own value.
 Type in the field to replace every photo's value. The stars and labels show
-only what all selected photos share.
+only what all selected photos share. **Location** shows **Mixed** when the
+photos have different locations, or when only some of them have one.
 
 ### Name a lens for JPEG export
 
@@ -723,7 +728,9 @@ coordinates to the photo's XMP sidecar. Moving a location clears the old altitud
 **Remove location** clears GPS coordinates
 and altitude in Immage without changing the original photo. An Immage XMP marker
 keeps removed camera GPS from returning on reopen; other photo software may
-still show GPS embedded in the original.
+still show GPS embedded in the original. To set or remove the location of
+several photos at once, see
+[Edit metadata for several photos](#edit-metadata-for-several-photos).
 
 Preferences and other dialogs open above the expanded map. Close a dialog
 before using Escape to collapse the map.

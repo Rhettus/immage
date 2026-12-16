@@ -4926,6 +4926,25 @@ export default function App() {
     }));
   };
 
+  // Location for several photos (the Metadata card in the grid): one write per
+  // photo, failures counted as for the text fields
+  const setLocationForSelection = async (targets: ImageEntry[], location: ImageEntry["location"]) => {
+    const snapshot = targets.filter(localPhoto);
+    if (!snapshot.length) return;
+    const saved = Promise.allSettled(snapshot.map((photo) =>
+      Promise.resolve().then(() => commands.metaSet(photo.imgid, { location: location ?? null }))));
+    pendingSearchMetadata.current.add(saved);
+    const results = await saved;
+    pendingSearchMetadata.current.delete(saved);
+    const patches = new Map<number, Partial<ImageEntry>>();
+    results.forEach((result, index) => { if (result.status === "fulfilled") patches.set(snapshot[index].imgid, { location: location ?? null }); });
+    if (patches.size) patchImages(patches);
+    const failed = snapshot.length - patches.size;
+    if (failed) setStatus(t("app.status.metadataBatchPartial", {
+      n: failed, failed: formatNumber(failed), total: formatNumber(snapshot.length),
+    }));
+  };
+
   // Hide confirmed deletions immediately while the Trash job runs. The
   // open photo moves on to the next one first, so the engine is not left
   // writing a sidecar beside a file in the Trash
@@ -10199,6 +10218,7 @@ export default function App() {
                        batch={metadataBatchTargets.length > 1 ? metadataBatchTargets : []}
                        onBatchText={(field, value) => setMetadataForSelection(metadataBatchTargets, field, value)}
                        onBatchMeta={(fields) => inspectedEntry && rateSelection(inspectedEntry, fields)}
+                       onBatchLocation={setLocationForSelection}
                        onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
                        onCaptureTime={() => { if (inspectedEntry && localPhoto(inspectedEntry)) {
                          const sel = selectionRef.current;

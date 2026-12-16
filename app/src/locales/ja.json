@@ -3825,6 +3825,8 @@
   "library.location.dark": "ダーク",
   "library.location.saving": "保存中…",
   "library.location.apply": "適用",
+  "library.location.applyMany_one": "{count} 枚の写真に適用",
+  "library.location.applyMany_other": "{count} 枚の写真に適用",
   "library.location.collapseMap": "マップを折り畳む",
   "library.location.expandMap": "マップを展開",
   "library.location.collapse": "折り畳む",

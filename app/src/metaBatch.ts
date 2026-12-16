@@ -49,3 +49,16 @@ export const SKIP_BATCH_METADATA_CONFIRMATION_KEY = "immage.skipBatchMetadataCon
 // ask for confirmation first
 export const shouldConfirmBatchMetadata = (count: number, skipSetting: string | null | undefined): boolean =>
   count > 1 && skipSetting !== "1";
+
+type Located = { location?: { latitude: number; longitude: number } | null };
+
+// the location every photo shares (null when none has one), or mixed when
+// they differ; `any` says whether some photo has a location to remove
+export function batchLocation(photos: Located[]): { value: { latitude: number; longitude: number } | null; mixed: boolean; any: boolean } {
+  const key = (p: Located) => p.location ? `${p.location.latitude},${p.location.longitude}` : "";
+  const first = photos.length ? key(photos[0]) : "";
+  const any = photos.some((p) => !!p.location);
+  return photos.every((p) => key(p) === first)
+    ? { value: photos[0]?.location ?? null, mixed: false, any }
+    : { value: null, mixed: true, any };
+}

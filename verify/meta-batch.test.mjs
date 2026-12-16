@@ -34,7 +34,7 @@ registerHooks({
 
 const {
   batchText, batchLens, batchRating, batchLabels, batchStarMeta,
-  shouldConfirmBatchMetadata, SKIP_BATCH_METADATA_CONFIRMATION_KEY,
+  shouldConfirmBatchMetadata, SKIP_BATCH_METADATA_CONFIRMATION_KEY, batchLocation,
 } = await import("../app/src/metaBatch.ts");
 
 const photo = (metadata, extra = {}) => ({ rating: 0, rejected: false, labels: 0, metadata, exif: { lens: "" }, ...extra });
@@ -84,4 +84,12 @@ test("batch metadata confirmation asks only for multiple photos unless skipped",
   assert.equal(shouldConfirmBatchMetadata(2, "0"), true);
   assert.equal(shouldConfirmBatchMetadata(2, "1"), false);
   assert.equal(shouldConfirmBatchMetadata(5, "1"), false);
+});
+
+test("a shared location is shown, differing locations are mixed", () => {
+  const at = (latitude, longitude) => ({ location: { latitude, longitude } });
+  assert.deepEqual(batchLocation([at(1, 2), at(1, 2)]), { value: { latitude: 1, longitude: 2 }, mixed: false, any: true });
+  assert.deepEqual(batchLocation([at(1, 2), at(1, 3)]), { value: null, mixed: true, any: true });
+  assert.deepEqual(batchLocation([at(1, 2), { location: null }]), { value: null, mixed: true, any: true });
+  assert.deepEqual(batchLocation([{}, { location: null }]), { value: null, mixed: false, any: false });
 });

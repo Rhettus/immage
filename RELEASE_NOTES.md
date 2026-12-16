@@ -10,11 +10,12 @@ Improvements
 - **Metadata:** With several photos selected in the Library, the **Metadata**
   card now edits all of them. Title, Caption, Copyright, Creator and Lens
   apply to every selected photo on Enter or when you click away, after a
-  confirmation dialog with a **Don't ask again** option, and the star rating
-  and color labels apply to all of them. A highlighted **Editing N photos**
-  banner above **Title** shows how many photos you are editing. A field whose
-  value differs between the photos shows **Mixed**, and stays untouched unless
-  you type in it. **Apply to selected** is gone. Thanks to @cjoliprsf (#144).
+  confirmation dialog with a **Don't ask again** option. **Apply to N photos**
+  and **Remove location** set or clear the location of all of them, and the
+  star rating and color labels apply to all of them. A highlighted
+  **Editing N photos** banner above **Title** shows how many photos you are
+  editing. A field whose value differs between the photos shows **Mixed**,
+  and stays untouched unless you type in it. **Apply to selected** is gone. Thanks to @cjoliprsf (#144).
 - **Culling:** A new **Auto advance** button in the culling preview moves to
   the next photo after a rating, color label, pick or reject key. It follows
   the last arrow direction, stays on the last photo, and is off until you turn
