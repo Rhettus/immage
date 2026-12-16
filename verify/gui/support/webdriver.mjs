@@ -248,6 +248,18 @@ export class AppDriver {
         actions: [{ type: 'pointerUp', button: 1 }] }] });
     } finally { await this.command('DELETE', '/actions'); }
   }
+  // a right-button drag whose release comes `holdMs` after the last move, all in one actions request (WebKitWebDriver
+  // never delivers a right or middle release sent on its own). Returns the promise of the whole gesture: read the
+  // page meanwhile (the line is drawn during the hold), then await it
+  rightDragHold(from, to, holdMs = 1500) {
+    this.log({ action: 'right-drag-hold', from, to, holdMs });
+    const moves = Array.from({ length: 8 }, (_, i) => ({ type: 'pointerMove', duration: 80, origin: 'viewport',
+      x: Math.round(from.x + (to.x - from.x) * (i + 1) / 8), y: Math.round(from.y + (to.y - from.y) * (i + 1) / 8) }));
+    return this.command('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', duration: 120, origin: 'viewport', x: Math.round(from.x), y: Math.round(from.y) },
+      { type: 'pointerDown', button: 2 }, ...moves, { type: 'pause', duration: holdMs }, { type: 'pointerUp', button: 2 }] }] })
+      .finally(() => this.command('DELETE', '/actions'));
+  }
   async release() {
     this.log({ action: 'release' });
     try {

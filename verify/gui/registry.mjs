@@ -2,6 +2,7 @@ import { editInChoice } from './specs/edit-in-choice.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { beforeHold } from './specs/before-hold.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
+import { straightenDrag, straightenRightClick } from './specs/straighten-drag.mjs';
 import { metadataLabels } from './specs/metadata-labels.mjs';
 import { italianScreens, japaneseScreens, portugueseScreens } from './specs/italian-screens.mjs';
 import { exportDng } from './specs/export-dng.mjs';
@@ -241,6 +242,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'before-hold': beforeHold,
   'slider-right-click': sliderRightClick,
   'slider-right-drag': sliderRightDrag,
+  'straighten-drag': straightenDrag,
+  'straighten-right-click': straightenRightClick,
   'histogram-endpoints':regressions.histogramEndpoints,'preview-alignment':regressions.previewAlignment,
   'loupe-grid':regressions.loupeGrid,'mask-loupe':regressions.maskLoupe,'grain-hover':regressions.grainHover,'presets-hover-release':regressions.presetsHoverRelease,'detail-without-loupe':regressions.detailWithoutLoupe,'detail-fit-drag':regressions.detailFitDrag,'camera-body':regressions.cameraBody,
   'rejected-deletion':regressions.rejectedDeletion,'folder-race':regressions.folderRace,panorama,'immich-workflow':immichWorkflow,

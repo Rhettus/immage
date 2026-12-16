@@ -293,6 +293,8 @@ export const cases = {
     verification: 'Linux, system WebKitGTK 2.54.2, maximized on workspace 9. Run 2026-12-15T13-59-09.996Z_5a50da26_d7434d3b (app sha256 45c2c590).' },
   'slider-right-click': { scope: 'A right-click without moving leaves a slider unchanged and the web view menu (Reload) blocked; run in its own launch', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true, verification: 'Linux WebKitGTK, maximized on Hyprland. Run 2026-12-10T15-51-29.885Z_23ff92ae_d9dafc2e.' },
   'slider-right-drag': { scope: 'A right-drag moves Exposure and the web view menu (Reload) stays blocked during and after it; run in its own launch', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true, verification: 'Linux WebKitGTK, maximized on Hyprland. Run 2026-12-10T15-51-41.267Z_23ff92ae_b2dee225.' },
+  'straighten-drag': { scope: 'Straighten on the photo: a Shift + left drag and a right drag draw the line, show the correction, and set Rotate on release (a line falling to the right gives a negative turn); the web view menu stays blocked', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true, verification: 'Linux WebKitGTK, maximized on Hyprland. Run 2026-12-16T02-28-00.000Z_d3fe7cf3_1f3a075f.', limitation: 'Run in its own launch: the right drag comes last because WebKitWebDriver drops presses after a right-button action. WebKitWebDriver never delivers the right release to the page, so the right drag is checked while held (line and correction) and cancelled with Escape; Rotate applying after a right release is a manual check (Shift + left covers the same finish code).' },
+  'straighten-right-click': { scope: 'A right press that barely moves draws no straighten line and leaves Rotate unchanged; the web view menu stays blocked; run in its own launch', fixture: 'configured JPEG (stairs-to-mountain.jpg)', liveValidated: true, verification: 'Linux WebKitGTK, maximized on Hyprland. Run 2026-12-16T02-29-43.519Z_d3fe7cf3_428ee97a.' },
   'histogram-endpoints':{scope:'visible histogram endpoint columns',fixture:'endpoints',commits:['de6adf7'],liveValidated:false},
   'preview-alignment':{scope:'scaled final frame geometry after drag',commits:['630672c'],liveValidated:false},
   'loupe-grid':{scope:'loupe delivered-frame counter remains stable in grid',commits:['29b1591'],liveValidated:false},
@@ -470,7 +472,7 @@ export function resolveCases(name) {
   // initial grid/thumbnail before a full-resolution editor frame exists.
   const startupless = new Set(['startup-restore', 'dng-thumbnail']);
   // launch with their own fixtures or state (RAW copies; the 9p scratch share and a private keychain; the right-button cases, after which WebKitWebDriver loses later presses): left out of 'all', and not mixed with other cases
-  const aloneCases = new Set(['capture-folder-watch', 'edited-culling-preview', 'negative-roll', 'morfphoto-mirror', 'tethering-preferences', 'shooting-sessions', 'slider-right-click', 'slider-right-drag', 'compare-zoom', 'compare-zoom-sizes']);
+  const aloneCases = new Set(['capture-folder-watch', 'edited-culling-preview', 'negative-roll', 'morfphoto-mirror', 'tethering-preferences', 'shooting-sessions', 'slider-right-click', 'slider-right-drag', 'straighten-drag', 'straighten-right-click', 'compare-zoom', 'compare-zoom-sizes']);
   // a comma list runs several cases in one launch: startup,masks,heal
   if (name.includes(',')) {
     const names = name.split(',').map(s => s.trim()).filter(Boolean);
