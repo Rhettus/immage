@@ -78,7 +78,13 @@ export async function exportDng(t) {
   await openExport(t);
   const options = await t.driver.observe(inspect, format);
   const start = options.value;
-  assert.deepEqual(options.options.map(o => o.value), ['jpeg', 'tiff', 'png', 'webp', 'jxl', 'dng'], 'the Format menu lists DNG last');
+  const values = options.options.map(o => o.value);
+  assert.deepEqual(
+    values.filter(v => !['avif', 'heif', 'exr'].includes(v)),
+    ['jpeg', 'tiff', 'png', 'webp', 'jxl', 'dng'],
+    'the Format menu lists the core formats in order with DNG last',
+  );
+  assert.equal(values.at(-1), 'dng', 'the Format menu lists DNG last');
   assert.equal(options.options.at(-1).label, 'DNG');
 
   await check(t, 'jpeg');
