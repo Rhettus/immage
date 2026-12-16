@@ -1006,7 +1006,7 @@ pub fn run_metadata(
         let c = db.read().map_err(|e| e.to_string())?;
         count_pending(&c, sid, cfg).map_err(|e| e.to_string())?
     };
-    let total = pending + cp.done + cp.failed + cp.unparsed;
+    let total = pending + cp.done + cp.unparsed + if cfg.retry_failed { 0 } else { cp.failed };
     let workers = cfg.workers.max(1);
     let run = Run {
         fs,

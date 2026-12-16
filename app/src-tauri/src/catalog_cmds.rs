@@ -21,7 +21,7 @@ use crate::typed_catalog::*;
 use crate::AppState;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -35,12 +35,44 @@ struct Active {
     source_id: i64,
     ctl: Arc<ScanControl>,
     progress: Arc<Mutex<Option<Progress>>>,
+    done: Arc<(Mutex<bool>, Condvar)>,
 }
 
 struct ActiveMeta {
     source_id: i64,
     ctl: Arc<ScanControl>,
     progress: Arc<Mutex<Option<MetaProgress>>>,
+    done: Arc<(Mutex<bool>, Condvar)>,
+}
+
+struct ActiveScanGuard {
+    cat: Arc<Catalog>,
+    source_id: i64,
+    done: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl Drop for ActiveScanGuard {
+    fn drop(&mut self) {
+        self.cat.scans.lock().unwrap_or_else(|e| e.into_inner()).retain(|a| a.source_id != self.source_id);
+        let (lock, cv) = &*self.done;
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        cv.notify_all();
+    }
+}
+
+struct ActiveMetaGuard {
+    cat: Arc<Catalog>,
+    source_id: i64,
+    done: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl Drop for ActiveMetaGuard {
+    fn drop(&mut self) {
+        self.cat.metas.lock().unwrap_or_else(|e| e.into_inner()).retain(|a| a.source_id != self.source_id);
+        let (lock, cv) = &*self.done;
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        cv.notify_all();
+    }
 }
 
 struct Catalog {
@@ -52,7 +84,7 @@ struct Catalog {
     accel_source_id: AtomicI64,
 }
 
-static CATALOG: OnceLock<Result<Arc<Catalog>, String>> = OnceLock::new();
+static CATALOG: Mutex<Option<Arc<Catalog>>> = Mutex::new(None);
 
 fn lookup_accel_source_id(db: &CatalogDb) -> i64 {
     db.read()
@@ -68,23 +100,61 @@ fn lookup_accel_source_id(db: &CatalogDb) -> i64 {
         .unwrap_or(0)
 }
 
+/// Returns the already-opened catalog without touching disk or SQLite.
+fn catalog_if_open() -> Option<Arc<Catalog>> {
+    CATALOG.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Opens `catalog.sqlite` on first use (must be called from a blocking thread).
+/// Unlike `OnceLock<Result<...>>`, transient open errors such as `Locked` are not cached forever.
 fn catalog(app: &AppHandle) -> Result<Arc<Catalog>, String> {
-    CATALOG
-        .get_or_init(|| {
-            let runtime = app.state::<AppState>().runtime.clone();
-            CatalogDb::open(&runtime.join(FILE))
-                .map(|db| {
-                    let accel_id = lookup_accel_source_id(&db);
-                    Arc::new(Catalog {
-                        db: Arc::new(db),
-                        scans: Mutex::new(Vec::new()),
-                        metas: Mutex::new(Vec::new()),
-                        accel_source_id: AtomicI64::new(accel_id),
-                    })
-                })
-                .map_err(|e| e.to_string())
-        })
-        .clone()
+    if let Some(existing) = catalog_if_open() {
+        return Ok(existing);
+    }
+    let runtime = app.state::<AppState>().runtime.clone();
+    let db = CatalogDb::open(&runtime.join(FILE)).map_err(|e| e.to_string())?;
+    let accel_id = lookup_accel_source_id(&db);
+    let created = Arc::new(Catalog {
+        db: Arc::new(db),
+        scans: Mutex::new(Vec::new()),
+        metas: Mutex::new(Vec::new()),
+        accel_source_id: AtomicI64::new(accel_id),
+    });
+    let mut slot = CATALOG.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(slot.get_or_insert(created).clone())
+}
+
+/// Cancels active scan and metadata workers for `ids` and waits (bounded) for them to exit
+/// before their source rows are deleted from SQLite.
+fn cancel_and_drain(cat: &Catalog, ids: &[i64]) {
+    let mut waits: Vec<Arc<(Mutex<bool>, Condvar)>> = Vec::new();
+    {
+        let scans = cat.scans.lock().unwrap_or_else(|e| e.into_inner());
+        for a in scans.iter().filter(|a| ids.contains(&a.source_id)) {
+            a.ctl.cancel();
+            waits.push(a.done.clone());
+        }
+    }
+    {
+        let metas = cat.metas.lock().unwrap_or_else(|e| e.into_inner());
+        for a in metas.iter().filter(|a| ids.contains(&a.source_id)) {
+            a.ctl.cancel();
+            waits.push(a.done.clone());
+        }
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    for w in waits {
+        let (lock, cv) = &*w;
+        let mut finished = lock.lock().unwrap_or_else(|e| e.into_inner());
+        while !*finished {
+            let Some(rem) = deadline.checked_duration_since(std::time::Instant::now()) else { break };
+            let (guard, res) = cv.wait_timeout(finished, rem).unwrap_or_else(|e| e.into_inner());
+            finished = guard;
+            if res.timed_out() {
+                break;
+            }
+        }
+    }
 }
 
 /// The Immage Accelerator's folder, when it is on (catalog_container.rs).
@@ -106,14 +176,17 @@ fn is_accelerator(src: &Source) -> bool {
 /// The finished state of a job refused because the Accelerator indexes the source's folder.
 const COVERED: &str = "accelerator";
 
-fn source_root(src: &Source) -> Option<PathBuf> {
+fn source_root(table: &MountTable, src: &Source) -> Option<PathBuf> {
+    if let Availability::Online { abs_root, .. } = availability(table, src, &system_uuid_of) {
+        return Some(PathBuf::from(abs_root));
+    }
     Some(Path::new(src.mount_path.as_deref()?).join(src.rel_root.trim_start_matches('/')))
 }
 
 /// Why this source is not scanned or read: its folder overlaps the Accelerator's.
-fn covered(app: &AppHandle, src: &Source) -> Option<String> {
+fn covered(app: &AppHandle, table: &MountTable, src: &Source) -> Option<String> {
     let root = accelerator(app)?;
-    crate::catalog_container::accelerator_overlap(Some(&root), &source_root(src)?).map(crate::catalog_container::overlap_message)
+    crate::catalog_container::accelerator_overlap(Some(&root), &source_root(table, src)?).map(crate::catalog_container::overlap_message)
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -162,18 +235,21 @@ pub async fn source_add(app: AppHandle, args: SourceAdd) -> Result<Source, Strin
         if args.replace_inside {
             // the folders it took the place of may still be being read
             let left: Vec<i64> = list_sources(&cat.db.read().map_err(|e| e.to_string())?)?.iter().map(|s| s.id).collect();
-            for a in cat.scans.lock().unwrap().iter().filter(|a| !left.contains(&a.source_id)) {
-                a.ctl.cancel();
-            }
+            let mut gone: Vec<i64> = cat.scans.lock().unwrap().iter().filter(|a| !left.contains(&a.source_id)).map(|a| a.source_id).collect();
             for a in cat.metas.lock().unwrap().iter().filter(|a| !left.contains(&a.source_id)) {
-                a.ctl.cancel();
+                if !gone.contains(&a.source_id) {
+                    gone.push(a.source_id);
+                }
+            }
+            if !gone.is_empty() {
+                cancel_and_drain(&cat, &gone);
             }
         }
         Ok((src, args.index_now))
     })
     .await?;
     if src.1 {
-        start_scans(&handle, vec![src.0.id], false)?;
+        start_scans(handle, vec![src.0.id], false).await?;
     }
     Ok(src.0)
 }
@@ -212,9 +288,7 @@ pub async fn source_remove(app: AppHandle, id: i64, dry_run: bool) -> Result<Rem
         let preview = sources::remove_preview(&conn, id)?;
         drop(conn);
         if !dry_run {
-            for a in cat.scans.lock().unwrap().iter().filter(|a| a.source_id == id) {
-                a.ctl.cancel();
-            }
+            cancel_and_drain(&cat, &[id]);
             sources::remove_source(&cat.db, id)?;
         }
         Ok(preview)
@@ -246,21 +320,23 @@ pub async fn source_relink(app: AppHandle, id: i64, new_path: String, dry_run: b
 #[tauri::command]
 #[specta::specta]
 pub async fn scan_start(app: AppHandle, source_ids: Vec<i64>, light: bool) -> Result<(), String> {
-    start_scans(&app, source_ids, light)
+    start_scans(app, source_ids, light).await
 }
 
-fn start_scans(app: &AppHandle, ids: Vec<i64>, light: bool) -> Result<(), String> {
-    let cat = catalog(app)?;
-    let app = app.clone();
-    std::thread::Builder::new()
-        .name("catalog-scan".into())
-        .spawn(move || {
-            for id in ids {
-                scan_one(&app, &cat, id, light);
-            }
-        })
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+async fn start_scans(app: AppHandle, ids: Vec<i64>, light: bool) -> Result<(), String> {
+    blocking(move || {
+        let cat = catalog(&app)?;
+        std::thread::Builder::new()
+            .name("catalog-scan".into())
+            .spawn(move || {
+                for id in ids {
+                    scan_one(&app, &cat, id, light);
+                }
+            })
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
@@ -271,16 +347,25 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
     let fail = |m: String| {
         let _ = app.emit(EVENT_FINISHED, summary("failed", Some(m)));
     };
-    if cat.scans.lock().unwrap().iter().any(|a| a.source_id == id) {
-        return fail("A scan of this source is already running.".into());
+    let ctl = Arc::new(ScanControl::default());
+    let progress = Arc::new(Mutex::new(None));
+    let done = Arc::new((Mutex::new(false), Condvar::new()));
+    {
+        let mut scans = cat.scans.lock().unwrap();
+        if scans.iter().any(|a| a.source_id == id) {
+            return fail("A scan of this source is already running.".into());
+        }
+        scans.push(Active { source_id: id, ctl: ctl.clone(), progress: progress.clone(), done: done.clone() });
     }
-    let statuses = match sources::reconcile(&cat.db, &MountTable::current(), &system_uuid_of) {
+    let _guard = ActiveScanGuard { cat: cat.clone(), source_id: id, done };
+    let table = MountTable::current();
+    let statuses = match sources::reconcile(&cat.db, &table, &system_uuid_of) {
         Ok(s) => s,
         Err(e) => return fail(e),
     };
     let Some(st) = statuses.into_iter().find(|s| s.source.id == id) else { return fail("No such source.".into()) };
     let (src, avail) = (st.source, st.availability);
-    if let Some(why) = covered(app, &src) {
+    if let Some(why) = covered(app, &table, &src) {
         let _ = app.emit(EVENT_FINISHED, summary(COVERED, Some(why)));
         return;
     }
@@ -294,7 +379,11 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
         other => other,
     };
     let abs_root = match avail {
-        Availability::Online { abs_root, .. } if Path::new(&abs_root).is_dir() => abs_root,
+        Availability::Online { abs_root, .. }
+            if crate::volumes::answering(Path::new(&abs_root)) && Path::new(&abs_root).is_dir() =>
+        {
+            abs_root
+        }
         _ => {
             let _ = app.emit(EVENT_FINISHED, summary("offline", Some("The source is not reachable.".into())));
             return;
@@ -310,15 +399,12 @@ fn scan_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64, light: bool) {
         light,
         fresh: false,
     };
-    let ctl = Arc::new(ScanControl::default());
-    let progress = Arc::new(Mutex::new(None));
-    cat.scans.lock().unwrap().push(Active { source_id: id, ctl: ctl.clone(), progress: progress.clone() });
     let fs = RealFs::new(PathBuf::from(&abs_root));
     let result = run_scan(&cat.db, &fs, &src, &opts, &cfg, &ctl, &mut |p| {
         *progress.lock().unwrap() = Some(p.clone());
         let _ = app.emit(EVENT_PROGRESS, p);
     });
-    cat.scans.lock().unwrap().retain(|a| a.source_id != id);
+    drop(_guard);
     let _ = match result {
         Ok(r) => app.emit(EVENT_FINISHED, ScanSummary::from(&r)),
         Err(e) => app.emit(EVENT_FINISHED, summary("failed", Some(e))),
@@ -347,16 +433,19 @@ fn for_jobs(cat: &Catalog, job_id: Option<i64>, f: impl Fn(&ScanControl)) {
 #[tauri::command]
 #[specta::specta]
 pub async fn metadata_start(app: AppHandle, source_ids: Vec<i64>) -> Result<(), String> {
-    let cat = catalog(&app)?;
-    std::thread::Builder::new()
-        .name("catalog-metadata".into())
-        .spawn(move || {
-            for id in source_ids {
-                meta_one(&app, &cat, id);
-            }
-        })
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    blocking(move || {
+        let cat = catalog(&app)?;
+        std::thread::Builder::new()
+            .name("catalog-metadata".into())
+            .spawn(move || {
+                for id in source_ids {
+                    meta_one(&app, &cat, id);
+                }
+            })
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 fn meta_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64) {
@@ -367,36 +456,54 @@ fn meta_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64) {
     let fail = |m: String| {
         let _ = app.emit(EVENT_META_FINISHED, summary("failed", Some(m)));
     };
-    if cat.metas.lock().unwrap().iter().any(|a| a.source_id == id) {
-        return fail("The metadata of this source is already being read.".into());
+    let ctl = Arc::new(ScanControl::default());
+    let progress = Arc::new(Mutex::new(None));
+    let done = Arc::new((Mutex::new(false), Condvar::new()));
+    {
+        let mut metas = cat.metas.lock().unwrap();
+        if metas.iter().any(|a| a.source_id == id) {
+            return fail("The metadata of this source is already being read.".into());
+        }
+        metas.push(ActiveMeta { source_id: id, ctl: ctl.clone(), progress: progress.clone(), done: done.clone() });
     }
-    let statuses = match sources::reconcile(&cat.db, &MountTable::current(), &system_uuid_of) {
+    let _guard = ActiveMetaGuard { cat: cat.clone(), source_id: id, done };
+    let table = MountTable::current();
+    let statuses = match sources::reconcile(&cat.db, &table, &system_uuid_of) {
         Ok(s) => s,
         Err(e) => return fail(e),
     };
     let Some(st) = statuses.into_iter().find(|s| s.source.id == id) else { return fail("No such source.".into()) };
     let (src, avail) = (st.source, st.availability);
-    if let Some(why) = covered(app, &src) {
+    if let Some(why) = covered(app, &table, &src) {
         let _ = app.emit(EVENT_META_FINISHED, summary(COVERED, Some(why)));
         return;
     }
+    let avail = match avail {
+        Availability::Asleep { mount_point } => {
+            let _ = crate::volumes::answering(Path::new(&mount_point));
+            let table = MountTable::current();
+            availability(&table, &src, &system_uuid_of)
+        }
+        other => other,
+    };
     let abs_root = match avail {
-        Availability::Online { abs_root, .. } if Path::new(&abs_root).is_dir() => abs_root,
+        Availability::Online { abs_root, .. }
+            if crate::volumes::answering(Path::new(&abs_root)) && Path::new(&abs_root).is_dir() =>
+        {
+            abs_root
+        }
         _ => {
             let _ = app.emit(EVENT_META_FINISHED, summary("offline", Some("The source is not reachable.".into())));
             return;
         }
     };
     let network = sources::treats_as_network(&src, crate::volumes::is_network_fs(&src.fs_type));
-    let ctl = Arc::new(ScanControl::default());
-    let progress = Arc::new(Mutex::new(None));
-    cat.metas.lock().unwrap().push(ActiveMeta { source_id: id, ctl: ctl.clone(), progress: progress.clone() });
     let fs = RealFs::new(PathBuf::from(&abs_root));
     let result = run_metadata(&cat.db, &fs, &src, &MetaConfig::for_network(network), &ctl, &mut |p| {
         *progress.lock().unwrap() = Some(p.clone());
         let _ = app.emit(EVENT_META_PROGRESS, p);
     });
-    cat.metas.lock().unwrap().retain(|a| a.source_id != id);
+    drop(_guard);
     let _ = match result {
         Ok(r) => app.emit(EVENT_META_FINISHED, MetaSummary::from(&r)),
         Err(e) => app.emit(EVENT_META_FINISHED, summary("failed", Some(e))),
@@ -406,8 +513,8 @@ fn meta_one(app: &AppHandle, cat: &Arc<Catalog>, id: i64) {
 /// The last progress of every running metadata job.
 #[tauri::command]
 #[specta::specta]
-pub async fn metadata_jobs_active(app: AppHandle) -> Result<Vec<MetaProgress>, String> {
-    let cat = catalog(&app)?;
+pub async fn metadata_jobs_active(_app: AppHandle) -> Result<Vec<MetaProgress>, String> {
+    let Some(cat) = catalog_if_open() else { return Ok(Vec::new()) };
     let v = cat.metas.lock().unwrap().iter().filter_map(|a| a.progress.lock().unwrap().clone()).collect();
     Ok(v)
 }
@@ -415,34 +522,37 @@ pub async fn metadata_jobs_active(app: AppHandle) -> Result<Vec<MetaProgress>, S
 /// `job_id` None means every running scan.
 #[tauri::command]
 #[specta::specta]
-pub async fn job_pause(app: AppHandle, job_id: Option<i64>) -> Result<(), String> {
-    let cat = catalog(&app)?;
-    for_jobs(&cat, job_id, |c| c.pause());
+pub async fn job_pause(_app: AppHandle, job_id: Option<i64>) -> Result<(), String> {
+    if let Some(cat) = catalog_if_open() {
+        for_jobs(&cat, job_id, |c| c.pause());
+    }
     Ok(())
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn job_resume(app: AppHandle, job_id: Option<i64>) -> Result<(), String> {
-    let cat = catalog(&app)?;
-    for_jobs(&cat, job_id, |c| c.resume());
+pub async fn job_resume(_app: AppHandle, job_id: Option<i64>) -> Result<(), String> {
+    if let Some(cat) = catalog_if_open() {
+        for_jobs(&cat, job_id, |c| c.resume());
+    }
     Ok(())
 }
 
 /// Stops for good: the run is closed `cancelled` and a later scan starts afresh.
 #[tauri::command]
 #[specta::specta]
-pub async fn job_cancel(app: AppHandle, job_id: Option<i64>) -> Result<(), String> {
-    let cat = catalog(&app)?;
-    for_jobs(&cat, job_id, |c| c.cancel());
+pub async fn job_cancel(_app: AppHandle, job_id: Option<i64>) -> Result<(), String> {
+    if let Some(cat) = catalog_if_open() {
+        for_jobs(&cat, job_id, |c| c.cancel());
+    }
     Ok(())
 }
 
 /// The last progress of every running scan.
 #[tauri::command]
 #[specta::specta]
-pub async fn jobs_active(app: AppHandle) -> Result<Vec<Progress>, String> {
-    let cat = catalog(&app)?;
+pub async fn jobs_active(_app: AppHandle) -> Result<Vec<Progress>, String> {
+    let Some(cat) = catalog_if_open() else { return Ok(Vec::new()) };
     let v = cat.scans.lock().unwrap().iter().filter_map(|a| a.progress.lock().unwrap().clone()).collect();
     Ok(v)
 }
@@ -465,7 +575,9 @@ pub fn reset_for_rebuild(db: &CatalogDb) -> Result<i64, String> {
 pub async fn catalog_rebuild(app: AppHandle) -> Result<i64, String> {
     blocking(move || {
         let cat = catalog(&app)?;
-        if cat.scans.lock().unwrap().len() + cat.metas.lock().unwrap().len() > 0 {
+        let scans = cat.scans.lock().unwrap().len();
+        let metas = cat.metas.lock().unwrap().len();
+        if scans + metas > 0 {
             return Err("Wait for the running index to finish, or stop it, before rebuilding.".into());
         }
         reset_for_rebuild(&cat.db)
@@ -515,7 +627,9 @@ pub async fn catalog_status(app: AppHandle) -> Result<CatalogStatus, String> {
         let table = MountTable::current();
         let list = list_sources(&conn)?;
         let online = list.iter().filter(|s| matches!(availability(&table, s, &system_uuid_of), Availability::Online { .. })).count() as i64;
-        let running = (cat.scans.lock().unwrap().len() + cat.metas.lock().unwrap().len()) as i64;
+        let scans_n = cat.scans.lock().unwrap().len();
+        let metas_n = cat.metas.lock().unwrap().len();
+        let running = (scans_n + metas_n) as i64;
         Ok(CatalogStatus {
             path: cat.db.path.to_string_lossy().into_owned(),
             schema: SCHEMA_VERSION,
@@ -532,7 +646,7 @@ pub async fn catalog_status(app: AppHandle) -> Result<CatalogStatus, String> {
                 let covered_sources = list
                     .iter()
                     .filter(|s| !is_accelerator(s))
-                    .filter(|s| source_root(s).is_some_and(|at| crate::catalog_container::accelerator_overlap(Some(&root), &at).is_some()))
+                    .filter(|s| source_root(&table, s).is_some_and(|at| crate::catalog_container::accelerator_overlap(Some(&root), &at).is_some()))
                     .map(|s| s.id)
                     .collect();
                 crate::catalog_container::AcceleratorPart {

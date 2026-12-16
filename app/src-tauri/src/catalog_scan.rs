@@ -850,34 +850,39 @@ pub fn run_scan(
         known,
         current: Mutex::new(None),
     };
-    {
-        let mut q = walk.queue.lock().unwrap();
-        if resumed && !cp.frontier.is_empty() {
-            q.items = cp.frontier.iter().map(|(rel, depth)| Item { rel: rel.clone(), depth: *depth, mtime_ns: None, dev: 0 }).collect();
-            // directories that failed before the stop (a mount that went away fails
-            // everything in flight) are tried again; the rest were done
+    let (root_mtime, root_dev) = match fs.stat_dir(&opts.root, cfg.stat_deadline) {
+        Ok((m, d)) => (Some(m), d),
+        Err(_) => (None, 0),
+    };
+    if root_dev != 0 {
+        *walk.root_dev.lock().unwrap() = Some(root_dev);
+    }
+    if resumed && !cp.frontier.is_empty() {
+        // directories that failed before the stop (a mount that went away fails
+        // everything in flight) are tried again; the rest were done
+        let failed: Vec<String> = {
             let c = io(db.read())?;
             let mut st = c
                 .prepare("SELECT rel_path FROM dirs WHERE source_id=?1 AND seen_run=?2 AND status IN ('stalled','denied','error')")
                 .map_err(|e| e.to_string())?;
-            let failed: Vec<String> = st
+            let rows: Vec<String> = st
                 .query_map([sid, run_id], |r| r.get(0))
                 .map_err(|e| e.to_string())?
                 .collect::<Result<_, _>>()
                 .map_err(|e| e.to_string())?;
-            for rel in failed {
-                if !q.items.iter().any(|i| i.rel == rel) {
-                    let depth = rel.split('/').filter(|c| !c.is_empty()).count() as u32;
-                    q.items.push(Item { rel, depth, mtime_ns: None, dev: 0 });
-                }
+            rows
+        };
+        let mut q = walk.queue.lock().unwrap();
+        q.items = cp.frontier.iter().map(|(rel, depth)| Item { rel: rel.clone(), depth: *depth, mtime_ns: None, dev: 0 }).collect();
+        for rel in failed {
+            if !q.items.iter().any(|i| i.rel == rel) {
+                let depth = rel.split('/').filter(|c| !c.is_empty()).count() as u32;
+                q.items.push(Item { rel, depth, mtime_ns: None, dev: 0 });
             }
-        } else {
-            let (mtime, dev) = match fs.stat_dir(&opts.root, cfg.stat_deadline) {
-                Ok((m, d)) => (Some(m), d),
-                Err(_) => (None, 0),
-            };
-            q.items.push(Item { rel: String::new(), depth: 0, mtime_ns: mtime, dev });
         }
+    } else {
+        let mut q = walk.queue.lock().unwrap();
+        q.items.push(Item { rel: String::new(), depth: 0, mtime_ns: root_mtime, dev: root_dev });
     }
     let mut last_progress = Instant::now() - cfg.progress_every;
     let mut last_checkpoint = Instant::now();

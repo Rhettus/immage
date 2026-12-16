@@ -718,6 +718,14 @@ fn apply(conn: &mut Connection, batch: &[Msg]) -> rusqlite::Result<()> {
 }
 
 fn apply_dir(tx: &Transaction, d: &DirBatch) -> rusqlite::Result<()> {
+    // A source removed or replaced while a scan batch was in flight must not fail the
+    // transaction with a foreign-key error and poison `CatalogDb::failure` for other sources.
+    let exists = tx
+        .prepare_cached("SELECT 1 FROM sources WHERE id=?1")?
+        .exists([d.source_id])?;
+    if !exists {
+        return Ok(());
+    }
     let now = now_s();
     let parent_id: Option<i64> = match &d.parent_rel {
         Some(p) => tx

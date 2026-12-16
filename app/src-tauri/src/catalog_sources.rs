@@ -266,6 +266,10 @@ pub fn rel_strip(rel: &str, prefix: &str) -> Option<String> {
     (c.len() >= p.len() && c[..p.len()] == p[..]).then(|| c[p.len()..].join("/"))
 }
 
+fn rel_overlaps(a: &str, a_sub: bool, b: &str, b_sub: bool) -> bool {
+    a == b || (a_sub && rel_within(b, a)) || (b_sub && rel_within(a, b))
+}
+
 pub fn is_network_class(fs: &str) -> bool {
     crate::volumes::is_network_fs(fs)
 }
@@ -772,8 +776,18 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
     let replaced = p.replaces.clone();
     let id = db
         .exec(move |c| {
-            // one transaction: the folders inside leave only if this one takes their place
+            // one transaction: re-verify no concurrent add created an overlap, then
+            // replace subsumed sources and insert the new one atomically
             let tx = c.transaction().map_err(|e| e.to_string())?;
+            let current = list_sources(&tx)?;
+            for s in &current {
+                if p.replaces.contains(&s.id) {
+                    continue;
+                }
+                if s.volume_key == p.volume_key && rel_overlaps(&p.rel_root, opts.include_subfolders, &s.rel_root, s.include_subfolders) {
+                    return Err(format!("Overlaps existing source '{}'.", s.name));
+                }
+            }
             for old in &p.replaces {
                 delete_source(&tx, *old)?;
             }
@@ -933,10 +947,11 @@ pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> O
         let a = availability(table, &s, uuid_of);
         if let Availability::Online { mount_point, .. } = &a {
             if s.mount_path.as_deref() != Some(mount_point.as_str()) {
-                // remounted elsewhere: one UPDATE for the volume
-                let (key, mp) = (s.volume_key.clone(), mount_point.clone());
+                // remounted elsewhere: update this source's mount_path without clobbering
+                // sibling subvolumes/bind-mounts that share the same volume_key
+                let (sid, mp) = (s.id, mount_point.clone());
                 db.exec(move |c| {
-                    c.execute("UPDATE sources SET mount_path=?2 WHERE volume_key=?1 AND mount_path IS NOT ?2", params![key, mp])
+                    c.execute("UPDATE sources SET mount_path=?2 WHERE id=?1 AND mount_path IS NOT ?2", params![sid, mp])
                         .map(|_| ())
                         .map_err(|e| e.to_string())
                 })?;
@@ -967,12 +982,20 @@ pub fn relink(
     exists: &dyn Fn(&Path) -> bool,
 ) -> Result<RelinkCheck, String> {
     let conn = db.read().map_err(|e| e.to_string())?;
-    let _src = get_source(&conn, id)?.ok_or("no such source")?;
+    let src = get_source(&conn, id)?.ok_or("no such source")?;
     let new_path = normalize(new_path);
     let resolved = match resolve(table, &new_path, &system_uuid_of) {
         Resolved::Mounted { entry, id, rel_in_volume } => (entry, id, rel_in_volume),
         _ => return Err("The new folder is not on a mounted volume.".into()),
     };
+    for other in list_sources(&conn)? {
+        if other.id != id
+            && other.volume_key == resolved.1.key
+            && rel_overlaps(&resolved.2, src.include_subfolders, &other.rel_root, other.include_subfolders)
+        {
+            return Err(format!("The new folder overlaps existing source '{}'.", other.name));
+        }
+    }
     let mut st = conn
         .prepare("SELECT rel_path FROM photos WHERE source_id=?1 AND status='present' ORDER BY id LIMIT ?2")
         .map_err(|e| e.to_string())?;
