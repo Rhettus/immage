@@ -14,32 +14,32 @@ them.
 
 ## One list, with an icon
 
-Every folder is in the **Folders** card. The icon at the end of its row says
-what it is; rest the pointer on it for the same in words:
+Every folder is in the **Folders** card. Indexed folders show a database or
+lightning badge on their folder icon; rest the pointer on it for the same in
+words:
 
 | Icon | Meaning |
 |---|---|
-| Solid teal database | In the Library Index, read by Immage |
-| Half-filled teal database | Partly indexed: some folders inside it are in the Library Index |
-| Purple lightning bolt | In the Library Index through [Immage Accelerator](immage-accelerator.md); half filled when only a folder inside is |
-| Ring around a small database | Being indexed; the ring fills as photos are read. Gray: paused |
-| Yellow database | Needs attention; rest the pointer on it for the reason |
-| Gray database with a line through it | The drive or share is not connected |
-| Gray database | Added, but not indexed yet |
-| No icon | You are only browsing this folder |
+| Folder with solid database | In the Library Index, read by Immage |
+| Folder with half-filled database | Partly indexed: some folders inside it are in the Library Index |
+| Folder with lightning bolt | In the Library Index through [Immage Accelerator](immage-accelerator.md); half filled when only a folder inside is |
+| Ring around the folder icon | Being indexed; the ring fills as photos are read. Dimmed: paused |
+| Yellow folder with database | Needs attention; rest the pointer on it for the reason |
+| Dimmed folder with database and a line through it | The drive or share is not connected |
+| Dimmed folder with outlined database | Added, but not indexed yet |
+| Standard folder | You are only browsing this folder |
 
-The icon is on the folder you added; the folders inside it are covered by it.
-Indexed folders also show how many photos they hold, everything inside them
-included. Above 99,999 the number is shortened (136.7K); rest the pointer on it
-for the whole one.
+Subfolders inside an indexed folder inherit its icon. Indexed folders also show
+how many photos they hold, everything inside them included. Above 99,999 the
+number is shortened (136.7K); rest the pointer on it for the whole one.
 
 Above the list is the number of folders and photos in the index. **Index only**
 lists just the indexed folders, and **All folders** goes back to the whole list.
 
 ## Add a folder
 
-Rest the pointer on a folder without an icon and click the database with a plus
-that appears. You can also right-click the folder and choose **Add to Library
+Rest the pointer on an unindexed folder and click its folder icon (with a **+**)
+to add it. You can also right-click the folder and choose **Add to Library
 Index…**. Indexing starts at once, and a small window shows its progress.
 
 The grid of a folder that is not indexed has a line above it with the same

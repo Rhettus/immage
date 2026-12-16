@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// The Library Index in the Folders list: the icon at the end of a row (indexed, indexed by the Immage
-// Accelerator, indexed in part, being indexed with a ring that fills, drive away, or the plus that adds the
-// folder) and the popover an icon opens, with what is known of that folder and what can be done about it.
+// The Library Index in the Folders list: a combined folder + index/Accelerator icon on indexed rows (solid,
+// half-filled when partly indexed, with a progress ring while indexing, or slashed when away; standard folder
+// icon otherwise) and the popover it opens, with what is known of that folder and what can be done about it.
 // Presentational: catalogUi.tsx gives it the state and the actions.
 import { useCallback, useEffect, useRef } from "react";
-import { Database, DatabasePlus, Zap } from "lucide-react";
+import { Database, Zap } from "lucide-react";
 import { catalogSummary, isAccelerator, overallFraction, phases, sourceRoot, sourceState, type Ended, type Jobs, type SourceState } from "./catalogModel";
 import { relUnder, type RowIndex } from "./catalogTree";
 import { IndexCard, type IndexActions } from "./IndexCard";
@@ -64,7 +64,54 @@ function Shape({ accelerator, fill }: { accelerator: boolean; fill: "none" | "ha
   );
 }
 
-// what is drawn for an indexed folder, in a row's button and in the list of a partly indexed one
+// the folder outline with its bottom-right corner opened for the index or Accelerator badge
+function FolderBadge({ accelerator, fill }: { accelerator: boolean; fill: "none" | "half" | "full" }) {
+  return (
+    <svg className="idx-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.5 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1.5" />
+      {accelerator ? (
+        <>
+          <path d="M18.5 11.2 13.5 17.5h4l-.8 5 5-6.3h-4z"
+                fill={fill === "full" ? "currentColor" : "none"}
+                strokeWidth={fill === "full" ? 1.2 : 1.6} />
+          {fill === "half" && <path d="M17.5 17.5h4.2l-5 5z" fill="currentColor" stroke="none" />}
+        </>
+      ) : fill === "full" ? (
+        <>
+          <ellipse cx="17.5" cy="13.5" rx="4.5" ry="1.8" fill="currentColor" stroke="none" />
+          <path d="M13 15.1a4.5 1.8 0 0 0 9 0v2.1a4.5 1.8 0 0 1-9 0Z" fill="currentColor" stroke="none" />
+          <path d="M13 18.6a4.5 1.8 0 0 0 9 0v2.1a4.5 1.8 0 0 1-9 0Z" fill="currentColor" stroke="none" />
+        </>
+      ) : (
+        <>
+          <ellipse cx="17.5" cy="13.5" rx="4.5" ry="1.8" strokeWidth="1.5" />
+          <path d="M13 13.5v7.2a4.5 1.8 0 0 0 9 0v-7.2" strokeWidth="1.5" />
+          {fill === "half"
+            ? <path d="M13 17.1a4.5 1.8 0 0 0 9 0v3.6a4.5 1.8 0 0 1-9 0Z" fill="currentColor" stroke="none" />
+            : <path d="M13 17.1a4.5 1.8 0 0 0 9 0" strokeWidth="1.5" />}
+        </>
+      )}
+    </svg>
+  );
+}
+
+// the standard folder outline, and the folder with a + badge shown on hover to add it to the index
+function FolderAddIcon() {
+  return <>
+    <svg className="idx-folder idx-folder-plain" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </svg>
+    <svg className="idx-folder idx-folder-add" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.5 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1.5" />
+      <path d="M17.5 13v7M14 16.5h7" strokeWidth="2" />
+    </svg>
+  </>;
+}
+
+// what is drawn for an indexed folder in the list of a partly indexed one
 function SourceGlyph({ source, state, jobs }: { source: SourceStatus; state: SourceState; jobs: Jobs | undefined }) {
   return <>
     {(state === "indexing" || state === "paused") && <ProgressRing fraction={overallFraction(phases(jobs, undefined, source.source.photos))} />}
@@ -74,11 +121,13 @@ function SourceGlyph({ source, state, jobs }: { source: SourceStatus; state: Sou
 }
 const glyphClass = (s: SourceStatus, state: SourceState) => `idx-icon ${isAccelerator(s) ? "accelerator" : "indexed"} ${state}`;
 
-export function IndexIcon({ row, path, jobs, accelerator, offline, name, onShow, onAdd, onInside }: {
+export function IndexIcon({ row, path, jobs, accelerator, offline, name, fallback, onShow, onAdd, onInside }: {
   row: RowIndex; path: string; jobs: Record<number, Jobs>; accelerator: AcceleratorPart | null;
   /** the folder's drive does not answer, so it cannot be added */
   offline: boolean;
   name: string;
+  /** standard folder icon shown when the folder is not indexed and cannot be added */
+  fallback: React.ReactNode;
   onShow(source: SourceStatus, at: DOMRect): void; onAdd(at: DOMRect): void;
   /** the icon of a partly indexed folder */
   onInside(at: DOMRect): void;
@@ -86,8 +135,10 @@ export function IndexIcon({ row, path, jobs, accelerator, offline, name, onShow,
   if (row.kind === "add" && !offline) {
     const label = t("catalog.folder.addNamed", { name });
     return (
-      <button type="button" className="idx-icon add" aria-label={label} title={t("catalog.tip.add")}
-              onClick={(e) => { e.stopPropagation(); onAdd(e.currentTarget.getBoundingClientRect()); }}><DatabasePlus aria-hidden="true" /></button>
+      <button type="button" className="idx-icon idx-folder-btn add" aria-label={label} title={t("catalog.tip.add")}
+              onClick={(e) => { e.stopPropagation(); onAdd(e.currentTarget.getBoundingClientRect()); }}>
+        <FolderAddIcon />
+      </button>
     );
   }
   if (row.kind === "holds") {
@@ -95,23 +146,24 @@ export function IndexIcon({ row, path, jobs, accelerator, offline, name, onShow,
     const title = [t("catalog.tip.part"), t("catalog.part.inside", { n, count: formatNumber(n) }),
       row.state === "indexing" ? t("catalog.part.indexing") : row.state === "attention" ? t("catalog.part.attention") : ""].filter(Boolean).join(". ");
     return (
-      <button type="button" className={`idx-icon ${row.accelerator ? "accelerator" : "indexed"} part ${row.state}`} aria-label={`${name}: ${title}`} title={title} aria-haspopup="dialog"
+      <button type="button" className={`idx-icon idx-folder-btn ${row.accelerator ? "accelerator" : "indexed"} part ${row.state}`} aria-label={`${name}: ${title}`} title={title} aria-haspopup="dialog"
               onClick={(e) => { e.stopPropagation(); onInside(e.currentTarget.getBoundingClientRect()); }}>
         {row.state === "indexing" && <ProgressRing fraction={catalogSummary(row.inside, jobs).fraction} />}
-        <Shape accelerator={row.accelerator} fill="half" />
+        <FolderBadge accelerator={row.accelerator} fill="half" />
         {row.state === "attention" && <span className="idx-dot" aria-hidden="true" />}
       </button>
     );
   }
-  // the slot is kept, so every row's count lines up
-  if (row.kind !== "in") return <span className="idx-icon" aria-hidden="true" />;
+  if (row.kind !== "in" && row.kind !== "under") return <>{fallback}</>;
   const { source, state } = row, j = jobs[source.source.id];
   // a folder listed by itself inside an indexed one: the photo count is the whole one's, so it is not given
   const title = state === "online" && relUnder(sourceRoot(source), path) ? t("catalog.tip.within", { name: source.source.name }) : indexTitle(source, state, j, accelerator);
   return (
-    <button type="button" className={glyphClass(source, state)} aria-label={`${name}: ${title}`} title={title} aria-haspopup="dialog"
+    <button type="button" className={`${glyphClass(source, state)} idx-folder-btn`} aria-label={`${name}: ${title}`} title={title} aria-haspopup="dialog"
             onClick={(e) => { e.stopPropagation(); onShow(source, e.currentTarget.getBoundingClientRect()); }}>
-      <SourceGlyph source={source} state={state} jobs={j} />
+      {(state === "indexing" || state === "paused") && <ProgressRing fraction={overallFraction(phases(j, undefined, source.source.photos))} />}
+      <FolderBadge accelerator={isAccelerator(source)} fill={state === "online" ? "full" : "none"} />
+      {(state === "offline" || state === "asleep") && <svg className="slash" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18" /></svg>}
     </button>
   );
 }

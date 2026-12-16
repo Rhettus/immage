@@ -10275,12 +10275,12 @@ export default function App() {
                 }} />
               </label>
               {indexUi.totals && <div className="idx-summary">
+                <div className="segmented idx-view" role="group" aria-label={t("catalog.list.show")}>
+                  <button type="button" className={!indexOnly ? "active" : ""} aria-pressed={!indexOnly} onClick={() => showIndexOnly(false)}>{t("catalog.list.all")}</button>
+                  <button type="button" className={indexOnly ? "active" : ""} aria-pressed={indexOnly} onClick={() => showIndexOnly(true)}>{t("catalog.list.only")}</button>
+                </div>
                 <span className="idx-total">{t("catalog.list.total", { n: indexUi.totals.folders, folders: formatNumber(indexUi.totals.folders),
                   photos: formatNumber(indexUi.totals.photos, indexUi.totals.photos > 99_999 ? { notation: "compact", maximumFractionDigits: 1 } : undefined) })}</span>
-                <span className="idx-view" role="group" aria-label={t("catalog.list.show")}>
-                  <button type="button" aria-pressed={!indexOnly} onClick={() => showIndexOnly(false)}>{t("catalog.list.all")}</button>
-                  <button type="button" aria-pressed={indexOnly} onClick={() => showIndexOnly(true)}>{t("catalog.list.only")}</button>
-                </span>
               </div>}
               {indexUi.roots.length === 0 && <p className="idx-empty">{t("catalog.empty")}</p>}
               <FolderTree roots={indexUi.roots} volumes={volumes} hostNames={hostNames} folded={foldedVolumes}

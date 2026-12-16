@@ -16,7 +16,7 @@ export type FolderIndex = {
   count(path: string): number | null;
   /** the folders in it from the index, for a folder whose drive is away; null leaves them to the disk */
   kids(path: string): SubFolder[] | null;
-  icon(row: RowIndex, name: string, path: string, offline: boolean): React.ReactNode;
+  icon(row: RowIndex, name: string, path: string, offline: boolean, fallback: React.ReactNode): React.ReactNode;
   /** `whole`: the indexed folders inside it become part of it */
   add(path: string, at: DOMRect, whole?: boolean): void;
   /** the indexed folders inside a partly indexed one */

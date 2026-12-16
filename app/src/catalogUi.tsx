@@ -86,8 +86,8 @@ export function useCatalogUi(env: {
       return trees.get(hit.source.source.id)?.kids.get(relUnder(root, path) ?? "")
         ?.map((n) => ({ path: folderPath(root, n.rel), name: n.name, has_children: n.has_children })) ?? null;
     },
-    icon: (row, name, path, offline) => (
-      <IndexIcon row={row} path={path} name={name} offline={offline} accelerator={part} jobs={jobs}
+    icon: (row, name, path, offline, fallback) => (
+      <IndexIcon row={row} path={path} name={name} offline={offline} accelerator={part} jobs={jobs} fallback={fallback}
                  onShow={index.show} onAdd={(at) => index.add(path, at)} onInside={(at) => setPartly({ path, offline, at })} />
     ),
     show: (source, at) => setShown({ id: source.source.id, at }),

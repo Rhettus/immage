@@ -48,12 +48,11 @@ refresh button after adding files outside Immage.
 
 Right-click a folder for **New Folder…**, **Show in Finder** (Explorer on
 Windows, the file manager on Linux), **Add to Library Index…** (see
-[Library Index](library-index.md)), or **Remove from List**. New folders are
-created on disk. Hover a folder and select **×** to remove it from the list;
-files remain on disk. Removing a subfolder also excludes it from
-**Include subfolders**. Remove all listed folders on a drive by hovering its
-heading, selecting **×** and confirming. You can rename a network share's heading by
-double-clicking its name or address.
+[Library Index](library-index.md)), or **Remove from List** (files remain on
+disk). New folders are created on disk. Removing a subfolder also excludes it
+from **Include subfolders**. Remove all listed folders on a drive by hovering
+its heading, selecting **×** and confirming. You can rename a network share's
+heading by double-clicking its name or address.
 
 Drive headings distinguish folders with the same name. Offline folders stay
 listed and dimmed. Folders mapped to Immich or Immage Accelerator count as

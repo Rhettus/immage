@@ -94,8 +94,13 @@ export function keysFor(listed: readonly string[], open: Iterable<string>, sourc
  */
 export function listedFolders(folders: readonly string[], sources: readonly SourceStatus[], indexOnly: boolean): string[] {
   const roots = [...sources].sort((a, b) => Number(isAccelerator(b)) - Number(isAccelerator(a))).map(sourceRoot).filter((r) => r !== "");
-  if (indexOnly) return roots;
-  return [...folders, ...roots.filter((r) => !folders.some((f) => pathWithin(r, f)))];
+  if (!indexOnly) return [...folders, ...roots.filter((r) => !folders.some((f) => pathWithin(r, f)))];
+  // keep the same order as All folders: folders already in the list keep their position, others follow
+  const slot = (r: string) => {
+    const i = folders.findIndex((f) => pathWithin(r, f));
+    return i === -1 ? folders.length : i;
+  };
+  return [...roots].sort((a, b) => slot(a) - slot(b));
 }
 
 /** What a row says about the Library Index: its icon, or that the folder can be added, or nothing. */
@@ -105,15 +110,15 @@ export type RowIndex =
   /** partly indexed: folders inside it are. `state` is what they need said; `accelerator`: the Accelerator has them
    *  all; `whole`: it can be indexed as one folder in their place (not around the Accelerator's) */
   | { kind: "holds"; inside: SourceStatus[]; state: "online" | "indexing" | "attention" | "offline"; accelerator: boolean; whole: boolean }
-  /** inside an indexed folder shown above it, which has the icon */
-  | { kind: "under" };
+  /** inside an indexed folder shown above it: inherits its icon, keeps the parent's menu actions on the root */
+  | { kind: "under"; source: SourceStatus; state: SourceState; accelerator: boolean };
 
 export function rowIndex(path: string, listed: boolean, sources: readonly SourceStatus[], jobs: Record<number, Jobs>): RowIndex {
   const hit = folderCatalog(path, sources);
-  if (hit.kind === "root" || (hit.kind === "inside" && listed)) {
-    return { kind: "in", source: hit.source, state: sourceState(hit.source, jobs[hit.source.source.id]), accelerator: isAccelerator(hit.source) };
+  if (hit.kind === "root" || hit.kind === "inside") {
+    const kind = hit.kind === "root" || listed ? "in" : "under";
+    return { kind, source: hit.source, state: sourceState(hit.source, jobs[hit.source.source.id]), accelerator: isAccelerator(hit.source) };
   }
-  if (hit.kind === "inside") return { kind: "under" };
   const inside = sources.filter((s) => { const r = sourceRoot(s); return r !== "" && pathWithin(r, path); });
   if (!inside.length) return { kind: "add" };
   const states = inside.map((s) => sourceState(s, jobs[s.source.id]));

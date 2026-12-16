@@ -170,11 +170,10 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
                   onClick={(e) => { e.stopPropagation(); if (hasChildren) onToggle(path); }}>
             {chevron}
           </button>
-          {icon}<span className="name">{name}</span>
+          {index.icon(indexed, name, path, offline || !!busy, icon)}
+          <span className="name">{name}</span>
           {holdsPhoto && <span className="photo-dot" title={t("library.folders.openPhoto")} />}
-          <RemoveButton className="remove" label={t("library.folders.removeFromList")} onClick={() => onRemove(path)} />
           {photos !== null && <span className="idx-count" title={t("catalog.tree.photos", { n: photos, count: formatNumber(photos) })}>{countShown(photos)}</span>}
-          {index.icon(indexed, name, path, offline || !!busy)}
         </div>
         {(creating === path || (kids && kids.length > 0)) && (
           <ul>
@@ -277,7 +276,7 @@ function RemoveDriveDialog({ name, indexed, onClose, onConfirm }: {
 }
 
 // a folder's right-click menu: a new subfolder in it, the folder in the
-// file manager, and taking it off the list, as its × does
+// file manager, and taking it off the list
 function FolderMenu({ x, y, path, listed, offline, index, onNew, onCull, onRemove, onClose }: {
   x: number; y: number; path: string; listed: boolean; offline: boolean; index: FolderIndex;
   onNew: () => void; onCull: () => void; onRemove: () => void; onClose: () => void;

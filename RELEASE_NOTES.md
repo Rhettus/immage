@@ -27,13 +27,14 @@ Improvements
 - **Tethering:** USB is now the default connection for OM SYSTEM cameras. On
   Windows, **Preferences › Tethering** shows how to set up the WinUSB driver
   the camera needs for USB, with a link to download Zadig.
-- **Library Index:** Click the database icon beside a folder in the
-  **Folders** card to index it. Immage reads it once and keeps its folders,
-  photo counts and camera details, so you can look through it while its drive
-  or NAS is away. Icons show which folders are indexed whole or in part, being
-  indexed, not connected or indexed by Immage Accelerator, whose folder joins
-  by itself. Your photos are only read. Folders without an icon work as
-  before.
+- **Library Index:** Hover a folder in the **Folders** card and click its
+  folder icon (with a **+**) — or right-click and choose **Add to Library
+  Index…** — to index it. Immage reads it once and keeps its folders, photo
+  counts and camera details, so you can look through it while its drive or NAS
+  is away. Monochrome folder icons show which folders are indexed whole or in
+  part, being indexed, not connected or indexed by Immage Accelerator, whose
+  folder joins by itself. Your photos are only read. Unindexed folders keep
+  the standard folder icon and work as before. Thanks to @ssarangi (#145).
 - **Title bar:** The title strip and the window's title name the open folder or
   photo.
 

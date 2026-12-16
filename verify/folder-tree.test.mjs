@@ -21,7 +21,8 @@ test('the list has the folders added, then the indexed ones not inside them, the
   const sources = [src(1, 'A'), src(2, 'B'), accel()];
   assert.deepEqual(C.listedFolders(['/home/me/x', '/mnt/s/A'], sources, false), ['/home/me/x', '/mnt/s/A', '/mnt/gone/Photos', '/mnt/s/B']);
   assert.deepEqual(C.listedFolders(['/mnt/s'], sources, false), ['/mnt/s', '/mnt/gone/Photos'], 'one inside a listed folder shows in its tree');
-  assert.deepEqual(C.listedFolders(['/home/me/x', '/mnt/s'], sources, true), ['/mnt/gone/Photos', '/mnt/s/A', '/mnt/s/B'], 'Index only');
+  assert.deepEqual(C.listedFolders(['/home/me/x', '/mnt/s'], sources, true), ['/mnt/s/A', '/mnt/s/B', '/mnt/gone/Photos'], 'Index only keeps All folders order');
+  assert.deepEqual(C.listedFolders(['/home/me/x', '/mnt/s/A'], sources, true), ['/mnt/s/A', '/mnt/gone/Photos', '/mnt/s/B'], 'Index only keeps listed root before unlisted Accelerator');
   assert.deepEqual(C.listedFolders(['/home/me/x'], [], false), ['/home/me/x']);
 });
 
