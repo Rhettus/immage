@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { type Zoom, type Placement, ZOOMS, ZOOM_MENU } from "./zoom";
 import { t, formatNumber } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 import { settings } from "./settings";
 
 const percent = (z: number) => formatNumber(z, { style: "percent", maximumFractionDigits: 0 });
@@ -41,12 +42,19 @@ export function Navigator({ thumb, zoom, placement: p, disabled, pin, onZoom, on
       <div className="nav-head">
         <span>{t("library.navigator.title")}</span>
         <span className="nav-zoomset">
-          <span className="segmented small nav-zooms">
-            {ZOOMS.map(([z, label]) => (
-              <button key={String(z)} className={z === zoom ? "active" : ""} disabled={disabled}
-                      onClick={() => onZoom(z)}>{label ?? t(z === "fit" ? "library.toolbar.fit" : "library.navigator.fill")}</button>
-            ))}
-          </span>
+          <SegmentedControl
+            inline
+            role="group"
+            size="small"
+            className="nav-zooms"
+            value={zoom}
+            onChange={(v) => onZoom(v as Zoom)}
+            options={ZOOMS.map(([z, label]) => ({
+              value: z,
+              label: label ?? t(z === "fit" ? "library.toolbar.fit" : "library.navigator.fill"),
+              disabled,
+            }))}
+          />
           <span className={`nav-split${zoom === pick ? " active" : ""}`}>
             <button className="nav-pick" disabled={disabled} onClick={() => onZoom(pick)}>{percent(pick)}</button>
             {/* the value stays empty, so picking the level already on the face still zooms */}

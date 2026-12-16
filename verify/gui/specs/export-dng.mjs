@@ -12,7 +12,7 @@ import { until } from '../support/webdriver.mjs';
 
 const dialog = '.modal.export';
 const section = `${dialog} [data-export-section="format"]`;
-const field = name => `${section} select[data-export-field="${name}"]`;
+const field = name => `${section} [data-export-field="${name}"]`;
 const format = field('format');
 const quality = `${section} input[type="range"]`;
 const has = (t, s) => t.driver.observe(s => !!document.querySelector(s), s);
@@ -27,12 +27,20 @@ async function openExport(t) {
 }
 
 // the options this format shows, read from the page
-const shown = t => t.driver.observe(f => ({
-  quality: !!document.querySelector(f.quality),
-  bpp: [...(document.querySelector(f.bpp)?.options ?? [])].map(o => o.value),
-  colorSpace: !!document.querySelector(f.colorSpace),
-  format: document.querySelector(f.format)?.value,
-}), { quality, bpp: field('bpp'), colorSpace: field('colorSpace'), format });
+const shown = t => t.driver.observe(f => {
+  const bppEl = document.querySelector(f.bpp);
+  const bpp = bppEl
+    ? (bppEl.tagName === 'SELECT'
+      ? [...bppEl.options].map(o => o.value)
+      : [...bppEl.querySelectorAll('button')].map(b => b.dataset.value))
+    : [];
+  return {
+    quality: !!document.querySelector(f.quality),
+    bpp,
+    colorSpace: !!document.querySelector(f.colorSpace),
+    format: document.querySelector(f.format)?.value,
+  };
+}, { quality, bpp: field('bpp'), colorSpace: field('colorSpace'), format });
 
 // what exportSettings.ts hasQuality / bitDepths and the Color space row show
 const EXPECTED = {

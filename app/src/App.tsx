@@ -78,6 +78,7 @@ import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
 import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, isPrimaryRaw, loadIncludeSubfolders, openFolder, pairKey, pairPartners, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
+import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
 import { buildStackView, movedCompanions, selectionAfterCollapse, stackKey, toggleStackKey, type StackBadge } from "./stacking";
 import { MetadataPanel, type TextFields } from "./MetadataPanel";
@@ -10249,12 +10250,17 @@ export default function App() {
       </p>);
   const renderTetheringCards = (camera: React.ReactNode) => <>
     <TetheringCard title={t("app.library.omCamera")} {...tetheringCard("camera")}>
-      {otherCamerasSupported && <select className="select" aria-label={t("app.tethering.cameraSource")}
-        value={cameraSource} disabled={omShooting}
-        onChange={event => setCameraSource(event.target.value === "gphoto" ? "gphoto" : "om")}>
-        <option value="om">{t("app.tethering.omSource")}</option>
-        <option value="gphoto">{t("app.tethering.gphotoSource")}</option>
-      </select>}
+      {otherCamerasSupported && <SegmentedControl
+        wrap
+        label={t("app.tethering.cameraSource")}
+        value={cameraSource}
+        disabled={omShooting}
+        onChange={setCameraSource}
+        options={[
+          { value: "om", label: t("app.tethering.omSource") },
+          { value: "gphoto", label: t("app.tethering.gphotoSource") },
+        ]}
+      />}
       {gphotoActive && <>
         {gphotoDevices.length > 0 && <select className="select" aria-label={t("app.library.omCamera")}
           value={gphotoDevice ? gphotoSelection : ""} disabled={omShooting || gphotoStatus === "scanning"}
@@ -10400,10 +10406,16 @@ export default function App() {
                 }} />
               </label>
               {indexUi.totals && <div className="idx-summary">
-                <div className="segmented idx-view" role="group" aria-label={t("catalog.list.show")}>
-                  <button type="button" className={!indexOnly ? "active" : ""} aria-pressed={!indexOnly} onClick={() => showIndexOnly(false)}>{t("catalog.list.all")}</button>
-                  <button type="button" className={indexOnly ? "active" : ""} aria-pressed={indexOnly} onClick={() => showIndexOnly(true)}>{t("catalog.list.only")}</button>
-                </div>
+                <SegmentedControl
+                  className="idx-view"
+                  label={t("catalog.list.show")}
+                  value={indexOnly ? "only" : "all"}
+                  onChange={(v) => showIndexOnly(v === "only")}
+                  options={[
+                    { value: "all", label: t("catalog.list.all") },
+                    { value: "only", label: t("catalog.list.only") },
+                  ]}
+                />
                 <span className="idx-total">{t("catalog.list.total", { n: indexUi.totals.folders, folders: formatNumber(indexUi.totals.folders),
                   photos: formatNumber(indexUi.totals.photos, indexUi.totals.photos > 99_999 ? { notation: "compact", maximumFractionDigits: 1 } : undefined) })}</span>
               </div>}
@@ -11368,28 +11380,35 @@ export default function App() {
                   <button className="tool" title={t("app.panel.flipVertical")} onClick={() => void turn("v")}><FlipIcon vertical /></button>
                 </div>
                 <div className="row-label">{t("app.panel.grid")}</div>
-                <div className="segmented choice" role="group" aria-label={t("app.panel.grid")}>
-                  {(["thirds", "fine"] as const).map((g) => (
-                    <button key={g} className={cropGrid === g ? "active" : ""} aria-pressed={cropGrid === g}
-                            onClick={() => { setCropGridState(g); storeCropGrid(g); }}>
-                      {t(g === "thirds" ? "app.panel.gridThirds" : "app.panel.gridFine")}</button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  className="choice"
+                  label={t("app.panel.grid")}
+                  value={cropGrid}
+                  onChange={(g) => { setCropGridState(g); storeCropGrid(g); }}
+                  options={(["thirds", "fine"] as const).map((g) => ({
+                    value: g,
+                    label: t(g === "thirds" ? "app.panel.gridThirds" : "app.panel.gridFine"),
+                  }))}
+                />
                 <div className="crop-transform">
                   <div className="row-label">{t("app.panel.perspective")}</div>
                   <div className="upright-tools">
-                    <div className="segmented choice upright">
-                      {uprightLabels.map((label, m) => {
+                    <SegmentedControl
+                      className="choice upright"
+                      label={t("app.panel.perspective")}
+                      disabled={!current || uprightBusy}
+                      value={guiding ? UPRIGHT_GUIDED : (values.tf_upright ?? 0)}
+                      onChange={(m) => void runUpright(m)}
+                      options={uprightLabels.map((label, m) => {
                         const Icon = UPRIGHT_ICONS[m];
-                        const active = guiding ? m === UPRIGHT_GUIDED : (values.tf_upright ?? 0) === m;
-                        return <button key={m} disabled={!current || uprightBusy}
-                                       className={active ? "active" : ""} aria-pressed={active}
-                                       title={t("fields.compositeLabel", { group: label, field: t(UPRIGHT_TITLES[m]) })}
-                                       aria-label={label} onClick={() => void runUpright(m)}>
-                          <Icon size={15} strokeWidth={1.8} />
-                        </button>;
+                        return {
+                          value: m,
+                          label: <Icon size={15} strokeWidth={1.8} />,
+                          title: t("fields.compositeLabel", { group: label, field: t(UPRIGHT_TITLES[m]) }),
+                          ariaLabel: label,
+                        };
                       })}
-                    </div>
+                    />
                     {guiding && (
                       <div className="upright-guided">
                         <span className="note-plain">{t("app.straighten.guideCount", { count: values.tf_gn ?? 0, total: MAX_GUIDES })}</span>

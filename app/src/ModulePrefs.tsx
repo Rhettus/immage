@@ -10,6 +10,7 @@ import { MASK_MODULE_CHOICES, moduleTools, type ModuleChoice } from "./manifest"
 import { loadModuleChoice, loadModuleMode, storeModuleChoice, storeModuleMode, type ModuleMode } from "./moduleChoice";
 import { Chevron, Collapse } from "./Collapse";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
+import { SegmentedControl } from "./SegmentedControl";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { LAYOUTS, groupLayouts } from "./advancedLayout";
@@ -157,11 +158,16 @@ export function ModulePrefs({ focusMode, initialFold }: { focusMode: boolean; in
         <PrefRow id="Modules" label={t("modules.title")}
                  summary={mode === "default" ? t("modules.row.summary.default") : t("modules.row.summary.custom")}
                  hint={mode === "default" ? t("modules.row.hint.default") : t("modules.row.hint.custom")}>
-          <div className="segmented small">
-            {([[t("modules.mode.default"), "default"], [t("modules.mode.custom"), "custom"]] as const).map(([label, v]) => (
-              <button key={v} className={mode === v ? "active" : ""} onClick={() => chooseMode(v)}>{label}</button>
-            ))}
-          </div>
+          <SegmentedControl
+            size="small"
+            label={t("modules.title")}
+            value={mode}
+            onChange={chooseMode}
+            options={[
+              { value: "default", label: t("modules.mode.default") },
+              { value: "custom", label: t("modules.mode.custom") },
+            ]}
+          />
         </PrefRow>
       </PrefCard>
       <button className="module-prefs-fold" aria-expanded={globalOpen} aria-controls="module-prefs-global"

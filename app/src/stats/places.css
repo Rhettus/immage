@@ -52,7 +52,7 @@
 
 /* controls over the map */
 .st-pl-modes { position: absolute; left: 12px; top: 12px; z-index: 1000; }
-.st-pl-modes .st-seg { background: color-mix(in srgb, var(--card) 90%, transparent); border: 1px solid var(--border); backdrop-filter: blur(6px); }
+.st-pl-modes .segmented.st-seg { background: color-mix(in srgb, var(--card) 90%, transparent); border: 1px solid var(--border); backdrop-filter: blur(6px); }
 .st-pl-zoom { position: absolute; right: 12px; top: 12px; z-index: 1000; display: grid; background: color-mix(in srgb, var(--card) 90%, transparent);
   border: 1px solid var(--border); border-radius: var(--radius-ctl); overflow: hidden; backdrop-filter: blur(6px); }
 .st-pl-zoom button { width: 32px; height: 32px; display: grid; place-items: center; font-size: 18px; line-height: 1; color: var(--text-2); }

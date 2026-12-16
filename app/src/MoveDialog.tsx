@@ -9,6 +9,7 @@ import { type MovePlan } from "./commands";
 import { bytesText } from "./background";
 import { baseName } from "./paths";
 import { t, formatNumber } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
@@ -112,14 +113,21 @@ export function MoveDialog({ plan, error, copy: copyAsked, companions, withCompa
               {clashes.map((u) => (
                 <li key={u.key} className="row">
                   <span className="name" title={u.key}>{u.name}</span>
-                  <select value={keep.has(u.key) ? "keep" : "skip"} onChange={(e) => {
-                    const next = new Set(keep);
-                    if (e.target.value === "keep") next.add(u.key); else next.delete(u.key);
-                    setKeep(next);
-                  }}>
-                    <option value="skip">{t("dialogs.move.skip")}</option>
-                    <option value="keep">{t("dialogs.move.keepBothNumbered")}</option>
-                  </select>
+                  <SegmentedControl
+                    size="small"
+                    inline
+                    label={u.name}
+                    value={keep.has(u.key) ? "keep" : "skip"}
+                    onChange={(v) => {
+                      const next = new Set(keep);
+                      if (v === "keep") next.add(u.key); else next.delete(u.key);
+                      setKeep(next);
+                    }}
+                    options={[
+                      { value: "skip", label: t("dialogs.move.skip") },
+                      { value: "keep", label: t("dialogs.move.keepBothNumbered") },
+                    ]}
+                  />
                 </li>
               ))}
             </ul>

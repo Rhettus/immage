@@ -10,6 +10,7 @@ import { CZ_HUE, CZ_MIN_X, CZ_PAGES, CZ_V1, czBandGradient, czCurveFn, czDefault
 import { czPointValues, czPointsOf, type Values } from "./manifest";
 import { INTERPOLATIONS } from "./advancedLayout";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 import { t } from "./i18n";
 import type { Point } from "./tonecurve";
 
@@ -35,12 +36,19 @@ export function ColorZonesCurve({ values, disabled, onChange }: {
   };
   const name = fieldText(CZ_PAGES[page]);
   return <div className="contrast-equalizer color-zones">
-    <div className="segmented small module-card-tabs" role="tablist" aria-label={t("fields.colorZones.pages")}>
-      {CZ_PAGES.map((label, i) => (
-        <button key={label} role="tab" aria-selected={i === page} className={i === page ? "active" : ""}
-                onClick={() => setPage(i as CzPage)}>{fieldText(label)}</button>
-      ))}
-    </div>
+    <SegmentedControl
+      role="tablist"
+      size="small"
+      className="module-card-tabs"
+      label={t("fields.colorZones.pages")}
+      value={page}
+      onChange={(v) => setPage(v as CzPage)}
+      options={CZ_PAGES.map((label, i) => ({
+        value: i,
+        label: fieldText(label),
+        ariaControls: `color-zones-tab-${i}`,
+      }))}
+    />
     <PointCurve key={`${page}-${selectBy}-${version}`} points={points} disabled={disabled} histogram={null} guide="flat"
                 edit={v1 ? "free" : periodic ? "periodic" : "free"} minNodes={czMinNodes(version)} keepEnds={v1} gap={CZ_MIN_X}
                 draw={(pts) => czCurveFn(type, pts, version, periodic)}

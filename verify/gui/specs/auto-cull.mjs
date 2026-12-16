@@ -208,7 +208,7 @@ export async function closeLightbox(t, label) {
   await until(() => t.driver.observe(() => !document.querySelector('.culling-backdrop')), `${label}: Escape closes the lightbox`);
 }
 async function showCompare(t, label) {
-  const active = await t.driver.observe(() => document.querySelector('.lbc-switch button:last-child')?.getAttribute('aria-pressed'));
+  const active = await t.driver.observe(() => document.querySelector('.lbc-switch button:last-child')?.getAttribute('aria-checked'));
   assert(active !== null, `${label}: the lightbox has a Single/Compare switch`);
   // nothing in this case chooses Single, so Compare is what a review opens with
   assert.equal(active, 'true', `${label}: the lightbox opens in Compare`);
@@ -640,7 +640,7 @@ export async function autoCullLearning(t) {
   await clickTile(t, name);
   await t.driver.keys('f');
   await until(() => t.driver.observe(() => !!document.querySelector('.culling-backdrop')), 'personalized review opens');
-  if (await t.driver.observe(() => document.querySelector('.lbc-switch button:first-child')?.getAttribute('aria-pressed') === 'false'))
+  if (await t.driver.observe(() => document.querySelector('.lbc-switch button:first-child')?.getAttribute('aria-checked') === 'false'))
     await click(t, '.lbc-switch button:first-child');
   if (!await t.driver.observe(() => !!document.querySelector('.cull-factors')))
     await click(t, '.cull-why');

@@ -19,6 +19,7 @@ import { Aperture, Archive, BookOpen, Briefcase, Camera, CloudUpload, FileDown, 
 import { ColorPick, FrameEditor } from "./ExportFrame";
 import { ExportFilenamePattern } from "./ExportFilenamePattern";
 import { NumberField } from "./NumberField";
+import { SegmentedControl } from "./SegmentedControl";
 import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
 import { runExport } from "./background";
@@ -634,10 +635,16 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                        : s.sourceFolder ? folderModes[folderMode] : s.dir ? s.dir.split(/[/\\]/).pop() : t("dialogs.export.noFolder")}>
               <div className="row">
                 <span className="k">{t("dialogs.export.saveTo")}</span>
-                <div className="segmented small">
-                  <button className={!toImmich ? "active" : ""} onClick={() => set("target", "folder")}>{t("dialogs.export.folder")}</button>
-                  <button className={toImmich ? "active" : ""} onClick={() => set("target", "immich")}>{t("dialogs.export.immichAlbum")}</button>
-                </div>
+                <SegmentedControl
+                  size="small"
+                  label={t("dialogs.export.saveTo")}
+                  value={toImmich ? "immich" : "folder"}
+                  onChange={(v) => set("target", v)}
+                  options={[
+                    { value: "folder", label: t("dialogs.export.folder") },
+                    { value: "immich", label: t("dialogs.export.immichAlbum") },
+                  ]}
+                />
               </div>
               {!toImmich ? (
                 <>
@@ -664,9 +671,18 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                   </p>}
                   <div className="row">
                     <span className="k">{t("dialogs.export.ifFileExists")}</span>
-                    <select data-export-field="conflict" value={s.conflict} onChange={(e) => set("conflict", e.target.value as Settings["conflict"])}>
-                      {Object.entries(conflictNames).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                    </select>
+                    <SegmentedControl
+                      size="small"
+                      wrap
+                      label={t("dialogs.export.ifFileExists")}
+                      data={{ "data-export-field": "conflict" }}
+                      value={s.conflict}
+                      onChange={(v) => set("conflict", v)}
+                      options={(Object.entries(conflictNames) as [Settings["conflict"], string][]).map(([value, label]) => ({
+                        value,
+                        label,
+                      }))}
+                    />
                   </div>
                   <label className="row check">
                     <input type="checkbox" checked={s.reveal} onChange={(e) => set("reveal", e.target.checked)} />
@@ -774,9 +790,17 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               {bitDepths(s.format).length > 0 && (
                 <div className="row">
                   <span className="k">{t("dialogs.export.bitDepth")}</span>
-                  <select data-export-field="bpp" value={depthOf(s.format, s.bpp)} onChange={(e) => set("bpp", Number(e.target.value) as BitDepth)}>
-                    {bitDepths(s.format).map((b) => <option key={b} value={b}>{t("dialogs.export.bitDepthValue", { count: b })}</option>)}
-                  </select>
+                  <SegmentedControl
+                    size="small"
+                    label={t("dialogs.export.bitDepth")}
+                    data={{ "data-export-field": "bpp" }}
+                    value={depthOf(s.format, s.bpp)}
+                    onChange={(v) => set("bpp", v)}
+                    options={bitDepths(s.format).map((b) => ({
+                      value: b,
+                      label: t("dialogs.export.bitDepthValue", { count: b }),
+                    }))}
+                  />
                 </div>
               )}
               <div className="row">
@@ -836,9 +860,18 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               {s.format !== "dng" && (
                 <div className="row">
                   <span className="k">{t("dialogs.export.colorSpace")}</span>
-                  <select data-export-field="colorSpace" value={s.colorSpace} onChange={(e) => set("colorSpace", e.target.value as Settings["colorSpace"])}>
-                    {Object.entries(spaceNames).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
+                  <SegmentedControl
+                    size="small"
+                    wrap
+                    label={t("dialogs.export.colorSpace")}
+                    data={{ "data-export-field": "colorSpace" }}
+                    value={s.colorSpace}
+                    onChange={(v) => set("colorSpace", v)}
+                    options={(Object.entries(spaceNames) as [Settings["colorSpace"], string][]).map(([value, label]) => ({
+                      value,
+                      label,
+                    }))}
+                  />
                 </div>
               )}
             </Section>
@@ -900,19 +933,19 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
         {error && <div className="summary error">{error}</div>}
 
         <div className="modal-foot">
-          <div className="segmented small scope">
-            <button className={s.scope === "current" ? "active" : ""} onClick={() => set("scope", "current")}>
-              {t("dialogs.export.currentImage")}
-            </button>
-            {selected.length > 1 && (
-              <button className={s.scope === "selected" ? "active" : ""} onClick={() => set("scope", "selected")}>
-                {t("dialogs.export.selectedCount", { count: selected.length })}
-              </button>
-            )}
-            <button className={s.scope === "shown" ? "active" : ""} onClick={() => set("scope", "shown")}>
-              {t("dialogs.export.allShownCount", { count: shown.length })}
-            </button>
-          </div>
+          <SegmentedControl
+            size="small"
+            className="scope"
+            value={s.scope}
+            onChange={(v) => set("scope", v)}
+            options={[
+              { value: "current" as const, label: t("dialogs.export.currentImage") },
+              ...(selected.length > 1
+                ? [{ value: "selected" as const, label: t("dialogs.export.selectedCount", { count: selected.length }) }]
+                : []),
+              { value: "shown" as const, label: t("dialogs.export.allShownCount", { count: shown.length }) },
+            ]}
+          />
           <button className="btn" disabled={busy} onClick={onClose}>{t("dialogs.export.cancel")}</button>
           <button className="btn primary" disabled={!canRun} onClick={run}>
             {busy ? t("dialogs.common.preparing") : t("dialogs.export.exportCount", { n: items.length, count: items.length })}

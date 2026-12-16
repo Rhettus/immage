@@ -173,7 +173,7 @@ export async function saturationCurve(t) {
     return { x: g.bounds.x + x * g.bounds.width, y: g.bounds.y + (1 - y) * g.bounds.height }; };
   const base = tones(baseline);
   for (const [value, name, metric] of [[0, 'Saturation', 'chroma'], [1, 'Brilliance', 'level']]) {
-    await choose(t, 'select[aria-label="Saturation curve channel"]', value);
+    await click(t, `${p} .saturation-curve .segmented button[data-value="${value}"]`);
     await count(2);
     // lift the muted end: more saturation, or brighter colors, across the photo
     await t.driver.drag(await at(.01, .5), await at(.01, .8));

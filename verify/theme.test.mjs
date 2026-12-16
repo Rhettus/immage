@@ -29,7 +29,7 @@ const { settings, ready } = await import('../app/src/settings.ts');
 await ready;
 const { BUILTIN_THEMES, THEME_MAX_BYTES, THEME_TOKENS, parseTheme, validateTheme,
   loadThemes, themeEntries, selectedTheme, selectTheme, importTheme, removeTheme,
-  isCustomTheme, themePayload } = await import('../app/src/themes.ts');
+  isCustomTheme, themePayload, applyTheme } = await import('../app/src/themes.ts');
 const KEY = 'immage.themes.v1';
 const valid = { ...BUILTIN_THEMES[0], id: undefined };
 delete valid.id;
@@ -145,4 +145,60 @@ test('themePayload strips id and round-trips through parseTheme and validateThem
   assert.equal('id' in customPayload, false);
   assert.deepEqual(validateTheme(customPayload), customPayload);
   assert.deepEqual(parseTheme(json(customPayload)), customPayload);
+});
+
+function contrastRatio(hexA, hexB) {
+  const lum = hex => {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => {
+      c /= 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  };
+  const la = lum(hexA), lb = lum(hexB);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+test('applyTheme derives --ui-locked-row from the active theme', () => {
+  settings.remove(KEY);
+  loadThemes();
+  const prevDocument = globalThis.document;
+  const props = new Map();
+  globalThis.document = {
+    documentElement: {
+      style: { colorScheme: '', setProperty: (k, v) => props.set(k, v) },
+      dataset: {},
+    },
+  };
+  try {
+    for (const theme of BUILTIN_THEMES) {
+      props.clear();
+      selectTheme(theme.id);
+      applyTheme();
+      const lockedRow = props.get('--ui-locked-row');
+      assert.match(lockedRow ?? '', /^#[0-9a-f]{6}$/);
+      if (theme.id === 'dark') assert.equal(lockedRow, '#1a1a1a');
+      else assert.notEqual(lockedRow, '#1a1a1a', `${theme.id} must not fall back to dark locked-row color`);
+      if (theme.id === 'light') assert.equal(lockedRow, '#f7f7f7');
+      if (theme.id === 'grey') assert.equal(lockedRow, '#6e6e6e');
+    }
+  } finally {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+});
+
+test('built-in themes meet track and text-3 contrast targets', () => {
+  const midGrey = new Set(['grey', 'classic-grey', 'soft-grey']);
+  for (const theme of BUILTIN_THEMES) {
+    const c = theme.colors;
+    const trackContrast = contrastRatio(c.track, c.card);
+    assert.ok(trackContrast >= 3.0, `${theme.id} track/card contrast ${trackContrast.toFixed(2)} < 3.0`);
+    if (!midGrey.has(theme.id)) {
+      const cardContrast = contrastRatio(c['text-3'], c.card);
+      const insetContrast = contrastRatio(c['text-3'], c.inset);
+      assert.ok(cardContrast >= 4.5, `${theme.id} text-3/card contrast ${cardContrast.toFixed(2)} < 4.5`);
+      assert.ok(insetContrast >= 4.5, `${theme.id} text-3/inset contrast ${insetContrast.toFixed(2)} < 4.5`);
+    }
+  }
 });

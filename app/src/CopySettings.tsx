@@ -19,6 +19,7 @@ import { settings } from "./settings";
 import type { AdvancedCopy } from "./advancedEdits";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 
 export type CopyGroup = { id: string; label: string; ids: string[] };
 
@@ -149,10 +150,20 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
       <div className="modal copy-settings">
         <div className="modal-head">
           <h2>{t("fields.copy.title")}</h2>
-          <div className="segmented small">
-            <button onClick={checkAll}>{t("fields.copy.checkAll")}</button>
-            <button onClick={() => setOn(new Set())}>{t("fields.copy.checkNone")}</button>
-          </div>
+          <SegmentedControl
+            size="small"
+            role="group"
+            label={t("fields.copy.title")}
+            value={"" as "all" | "none" | ""}
+            onChange={(v) => {
+              if (v === "all") checkAll();
+              else if (v === "none") setOn(new Set());
+            }}
+            options={[
+              { value: "all", label: t("fields.copy.checkAll") },
+              { value: "none", label: t("fields.copy.checkNone") },
+            ]}
+          />
         </div>
         <div className="modal-body copy-groups">
           {COPY_GROUPS.map((g) => (

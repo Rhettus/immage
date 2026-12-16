@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
+import { SegmentedControl } from "../SegmentedControl";
+
 export function Seg<T extends string>({ value, options, onChange, label, disabled }: {
   value: T; options: { id: T; label: string; disabled?: boolean }[]; onChange(v: T): void; label: string; disabled?: boolean;
 }) {
   return (
-    <div className="st-seg" role="group" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.id} type="button" aria-pressed={value === o.id} disabled={disabled || o.disabled} onClick={() => onChange(o.id)}>{o.label}</button>
-      ))}
-    </div>
+    <SegmentedControl
+      inline
+      className="st-seg"
+      label={label}
+      value={value}
+      disabled={disabled}
+      onChange={onChange}
+      options={options.map((o) => ({ value: o.id, label: o.label, disabled: o.disabled }))}
+    />
   );
 }

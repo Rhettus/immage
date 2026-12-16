@@ -8,6 +8,7 @@ import { PresetMenu } from "./PresetMenu";
 import { FamilySwitch, type FamilyOption } from "./FamilySwitch";
 import { Chevron, Collapse } from "./Collapse";
 import { Choice, Slider, Toggle } from "./Controls";
+import { SegmentedControl } from "./SegmentedControl";
 import { nameDefaultProfile } from "./negProfiles";
 import { colorProfiles, wbPresets, type AdvancedState, type ColorProfiles, type ModulePresetChange } from "./session";
 import type { DtPreset, Instance, ModuleSchema, SchemaField, WbPreset } from "./commands";
@@ -297,10 +298,14 @@ export function ModuleCard({ folds, hidden, pinned, onTogglePin, maskOwned = fal
             </div>
           )}
           {tabs.length > 1 && (
-            <div className="segmented small module-card-tabs" role="tablist">
-              {tabs.map((t) => <button key={t} role="tab" aria-selected={t === tab} className={t === tab ? "active" : ""}
-                                       onClick={() => setTab(t)}>{fieldText(t)}</button>)}
-            </div>
+            <SegmentedControl
+              role="tablist"
+              size="small"
+              className="module-card-tabs"
+              value={tab}
+              onChange={setTab}
+              options={tabs.map((t) => ({ value: t, label: fieldText(t) }))}
+            />
           )}
           {layout.curves && [layout.curves.count(0), layout.curves.node(0, 0, "x")].every((p) => fields.has(p.replace(/\[.*$/, ""))) && (
             <ModuleCurves op={layout.op} curves={layout.curves} state={state} disabled={fixed && !state.enabled} onFields={onFields} />

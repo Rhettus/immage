@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { bytesText } from "./background";
 import type { FolderConflict, FolderMovePlan } from "./commands";
 import { formatNumber, t } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 export function FolderMoveDialog({ plan, error, copy: copyAsked, onClose, onConfirm }: {
   plan: FolderMovePlan | null;
@@ -52,17 +53,22 @@ export function FolderMoveDialog({ plan, error, copy: copyAsked, onClose, onConf
             <ul className="move-clashes">
               {plan.conflicts.map((f) => <li key={f.path} className="row">
                 <span className="name" title={f.path}>{f.path}</span>
-                <select aria-label={t("dialogs.folderMove.conflictAction", { path: f.path })}
+                <SegmentedControl
+                  size="small"
+                  inline
+                  label={t("dialogs.folderMove.conflictAction", { path: f.path })}
                   value={overwrite.has(f.path) ? "overwrite" : "skip"}
-                  onChange={(e) => {
+                  onChange={(v) => {
                     const next = new Set(overwrite);
-                    if (e.target.value === "overwrite") next.add(f.path);
+                    if (v === "overwrite") next.add(f.path);
                     else next.delete(f.path);
                     setOverwrite(next);
-                  }}>
-                  <option value="skip">{t("dialogs.move.skip")}</option>
-                  <option value="overwrite">{t("dialogs.folderMove.overwrite")}</option>
-                </select>
+                  }}
+                  options={[
+                    { value: "skip", label: t("dialogs.move.skip") },
+                    { value: "overwrite", label: t("dialogs.folderMove.overwrite") },
+                  ]}
+                />
               </li>)}
             </ul>
           </>}

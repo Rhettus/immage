@@ -9,6 +9,7 @@ import { curveFn, MAX_NODES, type Point } from "./tonecurve";
 import { INTERPOLATIONS, type ModuleLayout } from "./advancedLayout";
 import type { AdvancedState } from "./session";
 import { t } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 import { fieldText } from "./fieldText";
 import { moduleName } from "./manifest";
 
@@ -33,12 +34,19 @@ export function ModuleCurves({ op, curves, state, disabled, onFields }: {
   return (
     <div className="module-card-curve" data-curve={op}>
       {tabs && (
-        <div className="segmented small module-card-tabs" role="tablist">
-          {curves.channels.map((label, i) => (
-            <button key={label} role="tab" aria-selected={i === ch} className={i === ch ? "active" : ""}
-                    data-curve-channel={label} onClick={() => setTab(i)}>{fieldText(label)}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          role="tablist"
+          size="small"
+          className="module-card-tabs"
+          value={ch}
+          onChange={(v) => setTab(Number(v))}
+          options={curves.channels.map((label, i) => ({
+            value: i,
+            label: fieldText(label),
+            ariaControls: `module-curve-tab-${label}`,
+            data: { "data-curve-channel": label },
+          }))}
+        />
       )}
       <PointCurve points={points} disabled={off} histogram={null} channel={curves.colored ? (ch as 0 | 1 | 2) : null}
                   draw={(pts) => curveFn(type, pts)} label={t("fields.moduleCurve.graph", { module: fieldText(moduleName(op)), channel: fieldText(curves.channels[ch]) })}

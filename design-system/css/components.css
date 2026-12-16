@@ -122,12 +122,43 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 .fe-radios button[aria-checked="true"] .fe-dot { border-color: var(--accent); }
 .fe-radios button[aria-checked="true"] .fe-dot::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-/* Segmented control (S:421-443, 1354-1356) */
-.segmented { display: flex; gap: 2px; padding: 3px; background: var(--inset); border-radius: var(--radius-ctl); }
-.segmented button { flex: 1; padding: 4px 0; background: transparent; border: none; border-radius: 7px; color: var(--text); font-weight: 500; cursor: pointer; }
-.segmented button:hover:not(.active):not(:disabled) { background: var(--hover); }
-.segmented button.active { background: var(--accent); color: var(--on-accent, #111); }
+/* Segmented control (SegmentedControl.tsx; S:489-537, 1471-1474) */
+.segmented {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--border, #333);
+  border-radius: var(--radius-ctl);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+.segmented.inline { display: inline-flex; }
+.segmented button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 8px;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.segmented button:hover:not(.active):not(:disabled):not(.blocked) { background: var(--hover); }
+.segmented button.active {
+  background: var(--accent);
+  color: var(--on-accent, #111);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+.segmented button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .segmented button:disabled { color: var(--text-3); cursor: default; }
+.segmented button.blocked { opacity: 0.5; cursor: default; }
+.segmented button.blocked:hover { background: none; }
+.segmented.disabled { opacity: 0.5; }
+.segmented.wrap { flex-wrap: wrap; }
+.segmented.wrap button { flex: 1 1 auto; }
 .segmented.small button { padding: 2px 6px; font-size: var(--fs-micro); }
 .segmented.channels .ch-r.active { background: #e5484d; color: var(--accent, #fff); }
 .segmented.channels .ch-g.active { background: #46a758; color: var(--accent, #fff); }

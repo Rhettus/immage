@@ -20,8 +20,8 @@
   --hover: #2a2a2a;       /* hover fill; also pref-row dividers */
   --text: #f0f0f0;        /* primary text */
   --text-2: #a3a3a3;      /* labels, secondary text */
-  --text-3: #6b6b6b;      /* hints, disabled, shortcut hints (fails AA as body text: see cleanup #2) */
-  --track: #2e2e2e;       /* slider track, switch off */
+  --text-3: #8e8e8e;      /* hints, disabled, shortcut hints (meets AA 4.5:1 on card/inset) */
+  --track: #696969;       /* slider track, switch off (meets 3:1 non-text contrast on card) */
   --thumb: #f5f5f5;       /* slider thumb ring */
   --accent: #ffffff;      /* primary button, active segment, switch on, curve line */
   --border: #333333;      /* menu borders, separators */

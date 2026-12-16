@@ -13,6 +13,7 @@ import { useThemes } from "./themes";
 import { settings } from "./settings";
 import { formatNumber, t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 import { SecondaryClickGuard } from "./secondaryClick";
 
 // Lightroom's histogram regions, left to right, and how far a drag across
@@ -229,13 +230,24 @@ export function ScopeMenu({ scope: s, onChange }: {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), box);
-  const seg = <T,>(options: [T, string][], value: T, set: (v: T) => void) => (
-    <div className="segmented small">
-      {options.map(([v, label]) => (
-        <button key={label} className={v === value ? "active" : ""} onClick={() => set(v)}>{fieldText(label)}</button>
-      ))}
-    </div>
-  );
+  const seg = <T extends string | number | boolean>(options: [T, string][], value: T, set: (v: T) => void) => {
+    const key = (v: T): string | number => (typeof v === "boolean" ? String(v) : v);
+    const byKey = new Map(options.map(([v]) => [key(v), v]));
+    return (
+      <SegmentedControl
+        size="small"
+        value={key(value)}
+        onChange={(k) => {
+          const v = byKey.get(k);
+          if (v !== undefined) set(v);
+        }}
+        options={options.map(([v, label]) => ({
+          value: key(v),
+          label: fieldText(label),
+        }))}
+      />
+    );
+  };
   const vector = s.mode === "vectorscope" || s.mode === "split";
   const wave = s.mode === "waveform" || s.mode === "parade" || s.mode === "split";
   return (
@@ -257,16 +269,24 @@ export function ScopeMenu({ scope: s, onChange }: {
           </>}
           {(s.mode === "histogram" || s.mode === "waveform" || s.mode === "split") && <>
             <span className="tool-kind">{t("fields.scope.channels")}</span>
-            <div className="segmented small channels">
-              {(["R", "G", "B"] as const).map((label, k) => (
-                <button key={label} className={`ch-${label.toLowerCase()}${s.channels[k] ? " active" : ""}`}
-                        onClick={() => {
-                          const channels = [...s.channels] as ScopeSettings["channels"];
-                          channels[k] = !channels[k];
-                          onChange({ channels });
-                        }}>{fieldText(label)}</button>
-              ))}
-            </div>
+            <SegmentedControl
+              role="group"
+              size="small"
+              className="channels"
+              label={t("fields.scope.channels")}
+              value={""}
+              onChange={(v) => {
+                const k = v === "r" ? 0 : v === "g" ? 1 : 2;
+                const channels = [...s.channels] as ScopeSettings["channels"];
+                channels[k] = !channels[k];
+                onChange({ channels });
+              }}
+              options={(["R", "G", "B"] as const).map((label, k) => ({
+                value: label.toLowerCase(),
+                label: fieldText(label),
+                className: `ch-${label.toLowerCase()}${s.channels[k] ? " active" : ""}`,
+              }))}
+            />
           </>}
           {wave && <>
             <span className="tool-kind">{t("fields.scope.orientation")}</span>

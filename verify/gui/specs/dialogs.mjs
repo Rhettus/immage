@@ -66,16 +66,31 @@ export async function exportOptions(t) {
     if(!open)await click(t,`${section} > .export-section-head`);
     const seen=new Set();
     for(let pass=0;pass<30;pass++) {
-      const fields=await t.driver.observe(s=>[...document.querySelectorAll(`${s} select[data-export-field]`)].map(e=>e.dataset.exportField),section);
-      const field=fields.find(f=>!seen.has(f));if(!field)break;seen.add(field);
-      const selector=`${section} select[data-export-field="${field}"]`,menu=await reveal(t,selector);
-      if(menu.disabled)continue;
-      for(const option of menu.options.filter(o=>!o.disabled)) {
-        if(option.value.startsWith('ai')){t.measure({name:option.label,status:'blocked',reason:'AI model/hardware prerequisite'});continue;}
-        await choose(t,selector,option.value);
-        await t.evidence(`export-${field}-${option.value.replace(/[^a-z0-9]/gi,'-')}`);
+      const fields=await t.driver.observe(s=>[...document.querySelectorAll(`${s} [data-export-field]`)].map(e=>({name:e.dataset.exportField,tag:e.tagName})),section);
+      const entry=fields.find(f=>!seen.has(f.name));if(!entry)break;seen.add(entry.name);
+      const field=entry.name;
+      if(entry.tag==='SELECT'){
+        const selector=`${section} select[data-export-field="${field}"]`,menu=await reveal(t,selector);
+        if(menu.disabled)continue;
+        for(const option of menu.options.filter(o=>!o.disabled)) {
+          if(option.value.startsWith('ai')){t.measure({name:option.label,status:'blocked',reason:'AI model/hardware prerequisite'});continue;}
+          await choose(t,selector,option.value);
+          await t.evidence(`export-${field}-${option.value.replace(/[^a-z0-9]/gi,'-')}`);
+        }
+        await choose(t,selector,menu.value);
+      } else {
+        const selector=`${section} .segmented[data-export-field="${field}"]`;
+        await reveal(t,selector);
+        const state=await t.driver.observe(s=>({
+          options:[...document.querySelectorAll(`${s} button`)].map(b=>({value:b.dataset.value??b.textContent.trim(),disabled:b.disabled||b.getAttribute('aria-disabled')==='true'})),
+          active:document.querySelector(`${s} button.active`)?.dataset.value??null,
+        }),selector);
+        for(const option of state.options.filter(o=>!o.disabled)) {
+          await click(t,`${selector} button[data-value=${JSON.stringify(option.value)}]`);
+          await t.evidence(`export-${field}-${option.value.replace(/[^a-z0-9]/gi,'-')}`);
+        }
+        if(state.active!==null) await click(t,`${selector} button[data-value=${JSON.stringify(state.active)}]`);
       }
-      await choose(t,selector,menu.value);
     }
   }
   // Settings and preview only: never native destination chooser or external editor.

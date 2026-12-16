@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands, type OmPairing, type OmUsbCamera } from "./commands";
 import { t } from "./i18n";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
+import { SegmentedControl } from "./SegmentedControl";
 
 const emptyPairing = { address: "", name: "", guid: "" };
 const utf8 = new TextEncoder();
@@ -190,16 +191,16 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
         label={t("prefs.tethering.connection")}
         hint={t(transport === "usb" ? usbTetherHint : "prefs.tethering.wifiTetherHint")}
       >
-        <select
-          className="field"
-          aria-label={t("prefs.tethering.connection")}
+        <SegmentedControl
+          label={t("prefs.tethering.connection")}
           value={transport}
           disabled={camera.busy}
-          onChange={event => onTransport(event.target.value === "usb" ? "usb" : "wifi")}
-        >
-          <option value="wifi">{t("prefs.tethering.connectionWifi")}</option>
-          <option value="usb" disabled={usbTetheringSupported !== true}>{t("prefs.tethering.connectionUsb")}</option>
-        </select>
+          onChange={onTransport}
+          options={[
+            { value: "wifi", label: t("prefs.tethering.connectionWifi") },
+            { value: "usb", label: t("prefs.tethering.connectionUsb"), disabled: usbTetheringSupported !== true },
+          ]}
+        />
       </PrefRow>
       {transport === "usb" && isWindows && usbTetheringSupported !== false && <>
         <PrefRow id="WinUSB driver" label={t("prefs.tethering.winusb")} hint={t("prefs.tethering.winusbHint")}>

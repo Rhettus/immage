@@ -25,6 +25,7 @@ import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { PluginPrefs } from "./PluginPrefs";
 import type { PluginConfig } from "./plugins";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
+import { SegmentedControl } from "./SegmentedControl";
 import { BackupDialog, type BackupMode } from "./BackupDialog";
 import { CatalogPrefs } from "./CatalogPrefs";
 import { DEFAULT_PRESET_ID, type Preset } from "./Presets";
@@ -704,11 +705,49 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal prefs">
-        <nav className="prefs-tabs">
+        <nav className="prefs-tabs" aria-label={t("prefs.title")}>
           <h2>{t("prefs.title")}</h2>
-          {TABS.map(([id, label, icon]) => (
-            <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{icon}{label}</button>
-          ))}
+          <div
+            className="prefs-tab-list"
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label={t("prefs.title")}
+            onKeyDown={(e) => {
+              const step =
+                e.code === "ArrowDown" ? 1
+                : e.code === "ArrowUp" ? -1
+                : e.code === "Home" ? "home"
+                : e.code === "End" ? "end"
+                : 0;
+              if (!step) return;
+              const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]:not(:disabled)')];
+              const at = btns.indexOf(document.activeElement as HTMLButtonElement);
+              if (at < 0 || btns.length === 0) return;
+              e.preventDefault();
+              const next =
+                step === "home" ? btns[0]
+                : step === "end" ? btns[btns.length - 1]
+                : btns[(at + step + btns.length) % btns.length];
+              next.focus();
+              next.click();
+            }}
+          >
+            {TABS.map(([id, label, icon]) => (
+              <button
+                key={id}
+                id={`prefs-tab-${id}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                aria-controls="prefs-tabpanel"
+                tabIndex={tab === id ? 0 : -1}
+                className={tab === id ? "on" : ""}
+                onClick={() => setTab(id)}
+              >
+                {icon}{label}
+              </button>
+            ))}
+          </div>
           {about && (
             <div className="prefs-about" title={`darktable ${about.darktable}`}>
               <span>Immage {about.app}</span>
@@ -722,7 +761,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
             </div>
           )}
         </nav>
-        <div className="prefs-pane">
+        <div className="prefs-pane" role="tabpanel" id="prefs-tabpanel" aria-labelledby={`prefs-tab-${tab}`}>
           <div className="prefs-scroll">
             {tab === "photos" && (
               <>
@@ -738,11 +777,16 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                     </select>
                   </PrefRow>
                   <PrefRow id="Lens correction method" label={t("prefs.row.lensMethod")} summary={t("prefs.row.lensMethod.summary")} hint={t("prefs.row.lensMethod.hint")}>
-                    <select className="field" value={lensMethod}
-                            onChange={(e) => { const v = Number(e.target.value); setLensMethod(v); storeNewPhotosLensMethod(v); }}>
-                      <option value={1}>{t("prefs.lensMethod.lensfun")}</option>
-                      <option value={0}>{t("prefs.lensMethod.embedded")}</option>
-                    </select>
+                    <SegmentedControl
+                      size="small"
+                      label={t("prefs.row.lensMethod")}
+                      value={lensMethod}
+                      onChange={(v) => { setLensMethod(v); storeNewPhotosLensMethod(v); }}
+                      options={[
+                        { value: 1, label: t("prefs.lensMethod.lensfun") },
+                        { value: 0, label: t("prefs.lensMethod.embedded") },
+                      ]}
+                    />
                   </PrefRow>
                   <PrefRow id="Crop like the camera JPEG" label={t("prefs.row.jpegCrop")} summary={t("prefs.row.jpegCrop.summary")} hint={t("prefs.row.jpegCrop.hint")}>
                     <PrefSwitch checked={jpegCropOn} onChange={(on) => { setJpegCropOn(on); storeNewPhotosJpegCrop(on); }} />
@@ -822,11 +866,16 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
               <PrefCard title={t("prefs.card.editing")}>
                 <PrefRow id="Editing mode" label={t("prefs.row.editmode")} summary={t("prefs.row.editmode.summary")}
                          hint={t("prefs.row.editmode.hint")}>
-                  <div className="segmented small">
-                    {([[t("prefs.mode.simple"), "simple"], [t("prefs.mode.advanced"), "advanced"]] as const).map(([label, v]) => (
-                      <button key={v} className={editMode === v ? "active" : ""} onClick={() => onEditMode(v)}>{label}</button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.editmode")}
+                    value={editMode}
+                    onChange={onEditMode}
+                    options={[
+                      { value: "simple", label: t("prefs.mode.simple") },
+                      { value: "advanced", label: t("prefs.mode.advanced") },
+                    ]}
+                  />
                 </PrefRow>
               </PrefCard>
               <PrefCard title={t("prefs.card.workspace")}>
@@ -913,13 +962,16 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefRow>
                 <PrefRow id="Generated positive format" label={t("prefs.row.posformat")} summary={t("prefs.row.posformat.summary")}
                          hint={t("prefs.row.posformat.hint")}>
-                  <select className="field" aria-label={t("prefs.row.posformat")} value={negativeExportFormat} onChange={(e) => {
-                    const format = e.target.value as NegativeExportFormat;
-                    setNegativeExportFormat(format); storeNegativeExportFormat(format);
-                  }}>
-                    <option value="dng">{t("prefs.posformat.dng")}</option>
-                    <option value="tiff">{t("prefs.posformat.tiff")}</option>
-                  </select>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.posformat")}
+                    value={negativeExportFormat}
+                    onChange={(format) => { setNegativeExportFormat(format); storeNegativeExportFormat(format); }}
+                    options={[
+                      { value: "dng", label: t("prefs.posformat.dng") },
+                      { value: "tiff", label: t("prefs.posformat.tiff") },
+                    ]}
+                  />
                 </PrefRow>
                 <PrefRow id="Warn before converting a negative" label={t("prefs.row.negwarn")} summary={t("prefs.row.negwarn.summary")}
                          hint={t("prefs.row.negwarn.hint")}>
@@ -988,13 +1040,17 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                              + (renderer.external ? ". " + t("prefs.row.renderer.summary.external") : renderer.next !== renderer.running ? ". " + t("prefs.relaunch") : "")}
                            hint={t("prefs.row.renderer.hint", { name: rendererName(renderer.active) })
                              + (renderer.external ? ". " + t("prefs.row.renderer.hint.external") : renderer.next !== renderer.running ? ". " + t("prefs.row.renderer.hint.relaunch") : "")}>
-                    <div className="segmented small">
-                      {([[t("prefs.renderer.auto"), "auto"], ["Mesa", "mesa"], ["NVIDIA", "nvidia"]] as const).map(([label, mode]) => (
-                        <button key={mode} className={renderer.next === mode ? "active" : ""}
-                                disabled={renderer.external || rendererSaving || (mode !== "auto" && !renderer[mode])}
-                                onClick={() => void chooseRenderer(mode)}>{label}</button>
-                      ))}
-                    </div>
+                    <SegmentedControl<RendererMode>
+                      size="small"
+                      label={t("prefs.row.renderer")}
+                      value={renderer.next as RendererMode}
+                      onChange={(mode) => void chooseRenderer(mode)}
+                      options={[
+                        { value: "auto", label: t("prefs.renderer.auto"), disabled: renderer.external || rendererSaving },
+                        { value: "mesa", label: "Mesa", disabled: renderer.external || rendererSaving || !renderer.mesa },
+                        { value: "nvidia", label: "NVIDIA", disabled: renderer.external || rendererSaving || !renderer.nvidia },
+                      ]}
+                    />
                     {renderer.next !== renderer.running && (
                       <button className="btn small" style={{ marginLeft: 8 }} disabled={rendererSaving}
                               onClick={() => void onRelaunch()}>{t("prefs.relaunchButton")}</button>
@@ -1010,11 +1066,17 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                            balanced: t("prefs.profile.balanced.hint"),
                            performance: t("prefs.profile.performance.hint"),
                          }[preview]}>
-                  <div className="segmented small">
-                    {([[t("prefs.profile.quality"), "quality"], [t("prefs.profile.balanced"), "balanced"], [t("prefs.profile.performance"), "performance"]] as const).map(([label, v]) => (
-                      <button key={v} className={preview === v ? "active" : ""} onClick={() => applyProfile(v)}>{label}</button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.profile.perf")}
+                    value={preview}
+                    onChange={applyProfile}
+                    options={[
+                      { value: "quality", label: t("prefs.profile.quality") },
+                      { value: "balanced", label: t("prefs.profile.balanced") },
+                      { value: "performance", label: t("prefs.profile.performance") },
+                    ]}
+                  />
                   <button className="btn small" style={{ marginLeft: 8 }} disabled={!customized}
                           title={t("prefs.profile.reset", { profile: t(`prefs.profile.${preview}`) })}
                           onClick={() => applyProfile(preview)}>{t("prefs.reset")}</button>
@@ -1027,32 +1089,35 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                   <div id="perf-advanced">
                 <PrefRow id="Preview size while dragging" label={t("prefs.row.dragsize")} summary={t("prefs.row.dragsize.summary")}
                          hint={t("prefs.row.dragsize.hint")}>
-                  <div className="segmented small">
-                    {BALANCED_PREVIEW_SIZES.map((v) => (
-                      <button key={v} className={balancedSize === v ? "active" : ""}
-                              onClick={() => { setBalancedSize(v); storeBalancedPreviewSize(v); }}>{v * 100}%</button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.dragsize")}
+                    value={balancedSize}
+                    onChange={(v) => { setBalancedSize(v); storeBalancedPreviewSize(v); }}
+                    options={BALANCED_PREVIEW_SIZES.map((v) => ({ value: v, label: `${v * 100}%` }))}
+                  />
                 </PrefRow>
                 <PrefRow id="Smaller drafts for slow sliders" label={t("prefs.row.drafts")} summary={t("prefs.row.drafts.summary")}
                          hint={t("prefs.row.drafts.hint")}>
-                  <div className="segmented small">
-                    {DRAFT_SMALLEST.map((v) => (
-                      <button key={v} className={draftSmallest === v ? "active" : ""} disabled={balancedSize === 1}
-                              onClick={() => { setDraftSmallest(v); storeDraftSmallest(v); }}>
-                        {v === 1 ? t("prefs.off") : `${v * 100}%`}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.drafts")}
+                    disabled={balancedSize === 1}
+                    value={draftSmallest}
+                    onChange={(v) => { setDraftSmallest(v); storeDraftSmallest(v); }}
+                    options={DRAFT_SMALLEST.map((v) => ({ value: v, label: v === 1 ? t("prefs.off") : `${v * 100}%` }))}
+                  />
                 </PrefRow>
                 <PrefRow id="Draft time" label={t("prefs.row.drafttime")} summary={t("prefs.row.drafttime.summary")}
                          hint={t("prefs.row.drafttime.hint")}>
-                  <div className="segmented small">
-                    {DRAFT_TARGETS.map((ms) => (
-                      <button key={ms} className={draftTarget === ms ? "active" : ""} disabled={draftSmallest === 1 || balancedSize === 1}
-                              onClick={() => { setDraftTarget(ms); storeDraftTarget(ms); }}>{ms} ms</button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.drafttime")}
+                    disabled={draftSmallest === 1 || balancedSize === 1}
+                    value={draftTarget}
+                    onChange={(ms) => { setDraftTarget(ms); storeDraftTarget(ms); }}
+                    options={DRAFT_TARGETS.map((ms) => ({ value: ms, label: `${ms} ms` }))}
+                  />
                 </PrefRow>
                 <PrefRow id="Detail loupe" label={t("prefs.row.loupe")} summary={t("prefs.row.loupe.summary")} hint={t("prefs.row.loupe.hint")}>
                   <PrefSwitch checked={loupe} onChange={onLoupe} />
@@ -1077,12 +1142,16 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 )}
                 <PrefRow id="Read ahead" label={t("prefs.row.readahead")} summary={t("prefs.row.readahead.summary")}
                          hint={t("prefs.row.readahead.hint")}>
-                  <div className="segmented small">
-                    {Array.from({ length: READ_AHEAD_MAX + 1 }, (_, n) => (
-                      <button key={n} className={readAhead.count === n ? "active" : ""}
-                              onClick={() => chooseReadAhead({ count: n })}>{n ? String(n) : t("prefs.off")}</button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.readahead")}
+                    value={readAhead.count}
+                    onChange={(n) => chooseReadAhead({ count: n })}
+                    options={Array.from({ length: READ_AHEAD_MAX + 1 }, (_, n) => ({
+                      value: n,
+                      label: n ? String(n) : t("prefs.off"),
+                    }))}
+                  />
                 </PrefRow>
                 {readAhead.count > 0 && (
                   <PrefRow id="Read ahead both ways" label={t("prefs.row.readaheadboth")} summary={t("prefs.row.readaheadboth.summary")} hint={t("prefs.row.readaheadboth.hint")}>
@@ -1099,24 +1168,31 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                            default: t("prefs.row.memory.hint.default"),
                            large: t("prefs.row.memory.hint.large"),
                          }[resources?.next ?? "default"] ?? "" })}>
-                  <div className="segmented small">
-                    {([[t("prefs.memory.small"), "small"], [t("prefs.default"), "default"], [t("prefs.memory.large"), "large"]] as const).map(([label, v]) => (
-                      <button key={v} className={resources?.next === v ? "active" : ""} disabled={!resources}
-                              onClick={() => chooseResources(v)}>{label}</button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.memory")}
+                    disabled={!resources}
+                    value={(resources?.next ?? "") as Resources | ""}
+                    onChange={(v) => { if (v) chooseResources(v); }}
+                    options={[
+                      { value: "small", label: t("prefs.memory.small") },
+                      { value: "default", label: t("prefs.default") },
+                      { value: "large", label: t("prefs.memory.large") },
+                    ]}
+                  />
                   {resources && resources.next !== resources.running && (
                     <button className="btn small" style={{ marginLeft: 8 }} onClick={() => void onRelaunch()}>{t("prefs.relaunchButton")}</button>
                   )}
                 </PrefRow>
                 <PrefRow id="Library workers" label={t("prefs.row.workers")} summary={t("prefs.row.workers.summary")}
                          hint={t("prefs.row.workers.hint")}>
-                  <div className="segmented small">
-                    {THUMB_THREADS.map((n) => (
-                      <button key={n} className={thumbThreads === n ? "active" : ""}
-                              onClick={() => { setThumbThreads(n); storeThumbThreads(n); }}>{String(n)}</button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    size="small"
+                    label={t("prefs.row.workers")}
+                    value={thumbThreads}
+                    onChange={(n) => { setThumbThreads(n); storeThumbThreads(n); }}
+                    options={THUMB_THREADS.map((n) => ({ value: n, label: String(n) }))}
+                  />
                 </PrefRow>
               </PrefCard>
               <CachePrefs />
@@ -1200,14 +1276,22 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                   <PrefRow id="Bundled libraries" label={t("prefs.row.libs")} summary={licenses?.libraries ? t("prefs.row.libs.summary") : t("prefs.row.libs.summary.none")}
                            hint={licenses?.libraries ? t("prefs.row.libs.hint")
                              : t("prefs.row.libs.hint.none")}>
-                    <div className="segmented small">
-                      <button disabled={!licenses?.libraries}
-                              onClick={() => licenses?.libraries && setViewing({ title: t("prefs.about.libs.title"), text: licenses.libraries })}
-                      >{t("prefs.about.view")}</button>
-                      <button disabled={!licenses?.librariesPath}
-                              onClick={() => licenses?.librariesPath && void revealItemInDir(licenses.librariesPath)}
-                      >{t("prefs.about.licensetexts")}</button>
-                    </div>
+                    <SegmentedControl
+                      size="small"
+                      role="group"
+                      label={t("prefs.row.libs")}
+                      value={"" as "view" | "texts" | ""}
+                      onChange={(action) => {
+                        if (action === "view" && licenses?.libraries)
+                          setViewing({ title: t("prefs.about.libs.title"), text: licenses.libraries });
+                        else if (action === "texts" && licenses?.librariesPath)
+                          void revealItemInDir(licenses.librariesPath);
+                      }}
+                      options={[
+                        { value: "view", label: t("prefs.about.view"), disabled: !licenses?.libraries },
+                        { value: "texts", label: t("prefs.about.licensetexts"), disabled: !licenses?.librariesPath },
+                      ]}
+                    />
                   </PrefRow>
                   <PrefRow id="App components" label={t("prefs.row.components")} summary={licenses?.notices ? t("prefs.row.components.summary") : t("prefs.row.components.summary.none")}
                            hint={licenses?.notices ? t("prefs.row.components.hint")

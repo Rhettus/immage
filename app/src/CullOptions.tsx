@@ -4,31 +4,17 @@
 // Auto Cull's options, drawn directly inside the Culling card (CullingPanel.tsx) under its
 // Blur detection and Duplicate detection headings. The card's one Run starts the analysis
 // (App.tsx runCullFor), which goes on in the activity line (background.ts runCull).
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { CullDefaults, CullAsk, CullGenre } from "./cullModel";
 import { BLUR_NAMES, clipExtra, clipHintKey, effectiveTier, GENRE_DEFAULTS, genreOf, genreVisibility, SHOOT_TYPES, TIERS, SIMILARITY_DISPLAY_NAMES, flipStep, stepIndex, stepValue, RATIOS, SUBJECT_FOCUS } from "./cullModel";
 import { formatNumber, t } from "./i18n";
+import { SegmentedControl } from "./SegmentedControl";
 
 export type OptionsProps = {
   idp: string;                         // the section's id prefix, so ids differ
   v: CullDefaults; set: (p: Partial<CullDefaults>) => void;
 };
-
-// arrows move through a segmented radiogroup; a blocked option takes focus (so its reason is reachable) but is not chosen
-function radioKeys(e: KeyboardEvent<HTMLDivElement>) {
-  const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
-  const d = e.code === "ArrowDown" ? 1 : e.code === "ArrowUp" ? -1
-    : e.code === "ArrowRight" ? (rtl ? -1 : 1) : e.code === "ArrowLeft" ? (rtl ? 1 : -1) : 0;
-  if (!d) return;
-  const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
-  const at = btns.indexOf(document.activeElement as HTMLButtonElement);
-  if (at < 0) return;
-  e.preventDefault();
-  const next = btns[(at + d + btns.length) % btns.length];
-  next.focus();
-  if (next.getAttribute("aria-disabled") !== "true") next.click();
-}
 
 // the "?" after an option's label: its longer explanation, on hover and on keyboard focus. The text is also
 // always in the page (visually hidden, `id`) and the button is described by it, so a screen reader gets it
@@ -95,13 +81,18 @@ export function GenreOptions({ idp, genre, onSelect }: {
   return <div className="cull-field cull-genre-field">
     <Labeled help={<CullHelp id={`${idp}-hint`} label={t("cull.dialog.genre")}>{hints}</CullHelp>}>
       <span id={`${idp}-label`} className="cull-label">{t("cull.dialog.genre")}</span></Labeled>
-    <div className="segmented cull-genre" role="radiogroup" aria-labelledby={`${idp}-label`} onKeyDown={radioKeys}>
-      {SHOOT_TYPES.map((k) => (
-        <button key={k} type="button" role="radio" data-genre={k} aria-checked={genre === k}
-                tabIndex={genre === k ? 0 : -1} className={genre === k ? "active" : ""}
-                onClick={() => onSelect(k)}>{t(k === "quick" ? "cull.dialog.quick" : `cull.genre.${k}`)}</button>
-      ))}
-    </div>
+    <SegmentedControl
+      className="cull-genre"
+      wrap
+      labelledBy={`${idp}-label`}
+      value={genre}
+      onChange={onSelect}
+      options={SHOOT_TYPES.map((k) => ({
+        value: k,
+        label: t(k === "quick" ? "cull.dialog.quick" : `cull.genre.${k}`),
+        data: { "data-genre": k },
+      }))}
+    />
   </div>;
 }
 
@@ -178,25 +169,38 @@ export function DuplicateOptions(p: OptionsProps & {
       <Labeled help={<CullHelp id={`${idp}-tier-hint`} label={t("cull.dialog.tier")}>{hints}</CullHelp>}>
         <span id={`${idp}-tier-label`} className="cull-label">{t("cull.dialog.tier")}</span></Labeled>
       {quick ? <p className="cull-note">{t("cull.tier.layout")}</p> : <>
-      <div className="segmented cull-tier" role="radiogroup" aria-labelledby={`${idp}-tier-label`} onKeyDown={radioKeys}>
-        {TIERS.map((k) => {
+      <SegmentedControl
+        className="cull-tier"
+        labelledBy={`${idp}-tier-label`}
+        value={tier}
+        onChange={(k) => set({ similarityMode: k })}
+        options={TIERS.map((k) => {
           const blocked = k === "clip" && !clipReady;
-          return <button key={k} type="button" role="radio" data-tier={k} aria-checked={tier === k} aria-disabled={blocked ? true : undefined}
-                         aria-describedby={blocked ? `${idp}-tier-need` : undefined} tabIndex={tier === k ? 0 : -1}
-                         className={`${tier === k ? "active" : ""}${blocked ? " blocked" : ""}`}
-                         onClick={() => { if (!blocked) set({ similarityMode: k }); }}>{t(`cull.tier.${k}`)}</button>;
+          return {
+            value: k,
+            label: t(`cull.tier.${k}`),
+            blocked,
+            ariaDescribedBy: blocked ? `${idp}-tier-need` : undefined,
+            data: { "data-tier": k },
+          };
         })}
-      </div>
+      />
       {!clipReady && <ModelSetup id={`${idp}-tier-need`} message={t("cull.tier.needModel")} onSetUp={onSetUpClip} />}
       </>}
     </div>
     <div className="cull-field">
       <Labeled help={<CullHelp id={`${idp}-ratio-hint`} label={t("cull.dialog.ratio")}>{t(`cull.ratio.${v.duplicateRatio}Hint`)}</CullHelp>}>
         <span id={`${idp}-ratio-label`} className="cull-label">{t("cull.dialog.ratio")}</span></Labeled>
-      <div className="segmented cull-ratio" role="group" aria-labelledby={`${idp}-ratio-label`}>
-        {RATIOS.map((k) => <button key={k} type="button" className={v.duplicateRatio === k ? "active" : ""}
-          aria-pressed={v.duplicateRatio === k} onClick={() => set({ duplicateRatio: k })}>{t(`cull.ratio.${k}`)}</button>)}
-      </div>
+      <SegmentedControl
+        className="cull-ratio"
+        labelledBy={`${idp}-ratio-label`}
+        value={v.duplicateRatio}
+        onChange={(k) => set({ duplicateRatio: k })}
+        options={RATIOS.map((k) => ({
+          value: k,
+          label: t(`cull.ratio.${k}`),
+        }))}
+      />
     </div>
     <StepSlider id={`${idp}-similarity`} label={t("cull.dialog.similarity")} prefix="cull.similarity" names={SIMILARITY_DISPLAY_NAMES}
                 step={flipStep(stepIndex(v.lookAlikeStep))} onChange={(i) => set({ lookAlikeStep: stepValue(flipStep(i)) })}

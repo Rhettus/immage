@@ -47,6 +47,11 @@ Improvements
   [Immich Insights](https://github.com/laurinml/Immich-Insights). Thanks to @ssarangi (#147).
 - **Title bar:** The title strip and the window's title name the open folder or
   photo.
+- **Segmented selectors:** Multi-option selectors in **Preferences**, **Export**,
+  **Print**, **Tethering**, and the editing panels now use a consistent row of
+  segmented buttons, replacing several short dropdown menus.
+- **Themes:** Improved contrast for hint text, slider tracks, off switches, and
+  locked rows across all built-in themes.
 
 Bug fixes
 

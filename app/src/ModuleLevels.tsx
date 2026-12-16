@@ -10,6 +10,7 @@ import { grayShare, moveHandle, nearestHandle, wheelPosition, type Levels } from
 import type { AdvancedState } from "./session";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 import { moduleName } from "./manifest";
 
 const W = 260, H = 70, TRI = 9;
@@ -67,12 +68,19 @@ export function ModuleLevels({ op, state, disabled, onFields }: {
   return (
     <div className="module-card-curve module-card-levels" data-levels={op}>
       {independent && (
-        <div className="segmented small module-card-tabs" role="tablist">
-          {CHANNELS.map((label, i) => (
-            <button key={label} role="tab" aria-selected={i === ch} className={i === ch ? "active" : ""}
-                    data-levels-channel={label} onClick={() => setTab(i)}>{label}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          role="tablist"
+          size="small"
+          className="module-card-tabs"
+          value={ch}
+          onChange={(v) => setTab(Number(v))}
+          options={CHANNELS.map((label, i) => ({
+            value: i,
+            label,
+            ariaControls: `module-levels-tab-${label}`,
+            data: { "data-levels-channel": label },
+          }))}
+        />
       )}
       <svg ref={svg} className={`curve levels-area${disabled ? " disabled" : ""}`} viewBox={`0 0 ${W} ${H + TRI}`}
            preserveAspectRatio="none" aria-label={t("fields.levels.graph", { module: fieldText(moduleName(op)), channel: CHANNELS[ch] })}

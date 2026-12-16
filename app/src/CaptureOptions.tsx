@@ -7,6 +7,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { menuKeys, useCardMenu } from "./cardMenu";
 import { formatNumber, t } from "./i18n";
 import { NumberField } from "./NumberField";
+import { SegmentedControl } from "./SegmentedControl";
 import {
   BRACKETS, MAX_INTERVAL, MAX_SHOTS, STEPS, TIMERS, isSequence, type CaptureOptions as Options,
 } from "./captureSequence";
@@ -21,10 +22,13 @@ function Segments<T extends number>({ label, values, value, text, onPick }: {
 }) {
   return <div className="om-opt-row">
     <span className="om-opt-label">{label}</span>
-    <div className="segmented small" role="group" aria-label={label}>
-      {values.map(v => <button key={v} type="button" className={v === value ? "active" : undefined}
-        aria-pressed={v === value} onClick={() => onPick(v)}>{text(v)}</button>)}
-    </div>
+    <SegmentedControl
+      size="small"
+      label={label}
+      value={value}
+      onChange={onPick}
+      options={values.map(v => ({ value: v, label: text(v) }))}
+    />
   </div>;
 }
 

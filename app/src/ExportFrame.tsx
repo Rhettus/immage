@@ -13,6 +13,7 @@ import {
 } from "./exportSettings";
 import { TEXT_TOKENS } from "./exportTokens";
 import { NumberField } from "./NumberField";
+import { SegmentedControl } from "./SegmentedControl";
 
 
 // the installed fonts, read once from the engine, which draws the text
@@ -77,9 +78,14 @@ type Unit = "short" | "long" | "px";
 const UNIT_NAMES: Record<Unit, string> = { px: "px", short: tr("interface.frame.shortSide"), long: tr("interface.frame.longSide") };
 function UnitPick<U extends Unit>({ value, units, onChange }: { value: U; units: U[]; onChange: (u: U) => void }) {
   return (
-    <select className="unit" value={value} onChange={(e) => onChange(e.target.value as U)}>
-      {units.map((u) => <option key={u} value={u}>{UNIT_NAMES[u]}</option>)}
-    </select>
+    <SegmentedControl
+      size="small"
+      inline
+      className="unit"
+      value={value}
+      onChange={onChange}
+      options={units.map((u) => ({ value: u, label: UNIT_NAMES[u] }))}
+    />
   );
 }
 
@@ -178,10 +184,15 @@ function CaptionCard({ t, set, fonts }: { t: TextItem; set: (p: Partial<TextItem
             </optgroup>
           ))}
         </select>
-        <div className="segmented small">
-          <button className={!t.beforeBorders ? "active" : ""} onClick={() => set({ beforeBorders: false })}>{tr("interface.frame.border")}</button>
-          <button className={t.beforeBorders ? "active" : ""} onClick={() => set({ beforeBorders: true })}>{tr("interface.frame.photo")}</button>
-        </div>
+        <SegmentedControl
+          size="small"
+          value={t.beforeBorders ? "photo" : "border"}
+          onChange={(v) => set({ beforeBorders: v === "photo" })}
+          options={[
+            { value: "border", label: tr("interface.frame.border") },
+            { value: "photo", label: tr("interface.frame.photo") },
+          ]}
+        />
       </div>
       <div className="row">
         <span className="k">{tr("interface.frame.font")}</span>

@@ -19,6 +19,7 @@ import { AUTO_ADVANCE_KEY, PAN_SLOP, autoAdvanceTarget, cullingKey, cullingReadA
 import { LABEL_COLORS, cullStackPartners, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
+import { SegmentedControl } from "./SegmentedControl";
 import { formatNumber, t } from "./i18n";
 import { IS_MAC } from "./keys";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
@@ -738,10 +739,17 @@ export function GridCulling({ images: gridImages, allImages, selection, anchor, 
   }} />;
   const lightboxActions = current && (
     <div className="culling-actions">
-      {cv && <div className="segmented small lbc-switch" role="group" aria-label={t("cull.lightbox.view")}>
-        {(["single", "compare"] as const).map(v => <button key={v} type="button" className={lbView === v ? "active" : ""} aria-pressed={lbView === v}
-          onClick={() => setLbView(v)}>{t(`cull.lightbox.${v}`)}</button>)}
-      </div>}
+      {cv && <SegmentedControl
+        size="small"
+        className="lbc-switch"
+        label={t("cull.lightbox.view")}
+        value={lbView}
+        onChange={(v) => setLbView(v as LightboxView)}
+        options={(["single", "compare"] as const).map((v) => ({
+          value: v,
+          label: t(`cull.lightbox.${v}`),
+        }))}
+      />}
       {!video && !remotePhoto && !compareOn && <button type="button" className="tool" aria-pressed={cameraPreviews}
         aria-label={t("library.culling.cameraPreviews")}
         title={t("library.culling.cameraPreviewsHint")}

@@ -10,6 +10,7 @@ import { useState } from "react";
 import { t } from "./i18n";
 import { cellsLayout, fromUnit, layout, PDF, PDF_DPI, PDF_PAPERS, shown, sourcePpi, toUnit, type Margins,
          type Paper, type PrintLayout, type PrintSettings, type Printer, type PrinterInfo, type Profile, type Proof, type Unit } from "./print";
+import { SegmentedControl } from "./SegmentedControl";
 
 const ADD_PROFILE = "\u0000add";
 
@@ -109,30 +110,45 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
         {pdf && (
           <div className="choice-row">
             <span>{t("dialogs.print.resolution")}</span>
-            <select className="field" value={s.dpi} disabled={busy} onChange={(e) => set({ dpi: Number(e.target.value) })}>
-              {PDF_DPI.map((d) => <option key={d} value={d}>{d} dpi</option>)}
-            </select>
+            <SegmentedControl
+              size="small"
+              label={t("dialogs.print.resolution")}
+              disabled={busy}
+              value={s.dpi}
+              onChange={(dpi) => set({ dpi })}
+              options={PDF_DPI.map((d) => ({ value: d, label: `${d} dpi` }))}
+            />
           </div>
         )}
         <div className="choice-row">
           <span>{t("dialogs.print.orientation")}</span>
-          <div className="segmented small">
-            {(["auto", "portrait", "landscape"] as const).map((o) => (
-              <button key={o} className={s.orientation === o ? "active" : ""} disabled={busy}
-                      onClick={() => set({ orientation: o })}>{t(`dialogs.print.orientation.${o}`)}</button>
-            ))}
-          </div>
+          <SegmentedControl
+            size="small"
+            label={t("dialogs.print.orientation")}
+            disabled={busy}
+            value={s.orientation}
+            onChange={(orientation) => set({ orientation })}
+            options={(["auto", "portrait", "landscape"] as const).map((o) => ({
+              value: o,
+              label: t(`dialogs.print.orientation.${o}`),
+            }))}
+          />
         </div>
       </section>
 
       <section>
         <h3>{t("dialogs.print.layout")}</h3>
-        <div className="segmented print-layout">
-          {([["single", t("dialogs.print.singlePhoto")], ["cells", t("dialogs.print.cells")]] as [PrintLayout, string][]).map(([k, label]) => (
-            <button key={k} className={s.layout === k ? "active" : ""} data-action={`print-layout-${k}`} disabled={busy}
-                    onClick={() => set({ layout: k })}>{label}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          className="print-layout"
+          label={t("dialogs.print.layout")}
+          disabled={busy}
+          value={s.layout}
+          onChange={(layout) => set({ layout })}
+          options={[
+            { value: "single" as PrintLayout, label: t("dialogs.print.singlePhoto"), data: { "data-action": "print-layout-single" } },
+            { value: "cells" as PrintLayout, label: t("dialogs.print.cells"), data: { "data-action": "print-layout-cells" } },
+          ]}
+        />
         {l && (
           <p className="note-plain print-size">
             {l.fits ? <>{t("dialogs.print.printsAt", { width: shown(l.image.width, s.unit), height: shown(l.image.height, s.unit), dpi })}{ppi > 0 && " " + t("dialogs.print.pixelsPerInchFromPhoto", { ppi: Math.round(ppi) })}.</>
@@ -152,11 +168,13 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
         )}
         <div className="choice-row">
           <span>{t("dialogs.print.units")}</span>
-          <div className="segmented small">
-            {(["mm", "in"] as Unit[]).map((u) => (
-              <button key={u} className={s.unit === u ? "active" : ""} onClick={() => set({ unit: u })}>{u}</button>
-            ))}
-          </div>
+          <SegmentedControl
+            size="small"
+            label={t("dialogs.print.units")}
+            value={s.unit}
+            onChange={(unit) => set({ unit })}
+            options={(["mm", "in"] as Unit[]).map((u) => ({ value: u, label: u }))}
+          />
         </div>
         <div className="print-margins">
           {(["top", "bottom", "left", "right"] as (keyof Margins)[]).map((side) => (
@@ -171,11 +189,19 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
           <>
             <div className="choice-row">
               <span>{t("dialogs.print.photoSize")}</span>
-              <div className="segmented small">
-                <button className={s.size === null ? "active" : ""} disabled={busy} onClick={() => set({ size: null })}>{t("dialogs.print.fill")}</button>
-                <button className={s.size !== null ? "active" : ""} disabled={busy || !l}
-                        onClick={() => l && set({ size: Math.round(Math.max(l.image.width, l.image.height)) })}>{t("dialogs.print.custom")}</button>
-              </div>
+              <SegmentedControl
+                size="small"
+                label={t("dialogs.print.photoSize")}
+                value={s.size === null ? "fill" : "custom"}
+                onChange={(v) => {
+                  if (v === "fill") set({ size: null });
+                  else if (l) set({ size: Math.round(Math.max(l.image.width, l.image.height)) });
+                }}
+                options={[
+                  { value: "fill", label: t("dialogs.print.fill"), disabled: busy },
+                  { value: "custom", label: t("dialogs.print.custom"), disabled: busy || !l },
+                ]}
+              />
             </div>
             {s.size !== null && (
               <div className="choice-row">
@@ -190,12 +216,17 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
           <>
             <div className="choice-row">
               <span>{t("dialogs.print.cellsPerPage")}</span>
-              <div className="segmented small">
-                <button className={s.cellCount === 0 ? "active" : ""} disabled={busy} data-action="print-cells-auto"
-                        onClick={() => set({ cellCount: 0 })}>{t("dialogs.print.auto")}</button>
-                <button className={s.cellCount > 0 ? "active" : ""} disabled={busy} data-action="print-cells-custom"
-                        onClick={() => set({ cellCount: cl?.perPage ?? 2 })}>{t("dialogs.print.custom")}</button>
-              </div>
+              <SegmentedControl
+                size="small"
+                label={t("dialogs.print.cellsPerPage")}
+                disabled={busy}
+                value={s.cellCount === 0 ? "auto" : "custom"}
+                onChange={(v) => set({ cellCount: v === "auto" ? 0 : cl?.perPage ?? 2 })}
+                options={[
+                  { value: "auto", label: t("dialogs.print.auto"), data: { "data-action": "print-cells-auto" } },
+                  { value: "custom", label: t("dialogs.print.custom"), data: { "data-action": "print-cells-custom" } },
+                ]}
+              />
             </div>
             {s.cellCount > 0 && (
               <div className="choice-row print-sub">
@@ -206,12 +237,17 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
             )}
             <div className="choice-row">
               <span>{t("dialogs.print.columns")}</span>
-              <div className="segmented small">
-                <button className={s.columns === 0 ? "active" : ""} disabled={busy}
-                        onClick={() => set({ columns: 0 })}>{t("dialogs.print.auto")}</button>
-                <button className={s.columns > 0 ? "active" : ""} disabled={busy}
-                        onClick={() => set({ columns: cl?.columns ?? 2 })}>{t("dialogs.print.custom")}</button>
-              </div>
+              <SegmentedControl
+                size="small"
+                label={t("dialogs.print.columns")}
+                disabled={busy}
+                value={s.columns === 0 ? "auto" : "custom"}
+                onChange={(v) => set({ columns: v === "auto" ? 0 : cl?.columns ?? 2 })}
+                options={[
+                  { value: "auto", label: t("dialogs.print.auto") },
+                  { value: "custom", label: t("dialogs.print.custom") },
+                ]}
+              />
             </div>
             {s.columns > 0 && (
               <div className="choice-row print-sub">
@@ -222,13 +258,19 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
             )}
             <div className="choice-row">
               <span>{t("dialogs.print.cellSize")}</span>
-              <div className="segmented small">
-                <button className={s.cellSize === null ? "active" : ""} disabled={busy} data-action="print-size-auto"
-                        onClick={() => set({ cellSize: null })}>{t("dialogs.print.auto")}</button>
-                <button className={s.cellSize !== null ? "active" : ""} disabled={busy || !cl?.fits}
-                        data-action="print-size-custom"
-                        onClick={() => cl && set({ cellSize: { width: Math.round(cl.cell.width), height: Math.round(cl.cell.height) } })}>{t("dialogs.print.custom")}</button>
-              </div>
+              <SegmentedControl
+                size="small"
+                label={t("dialogs.print.cellSize")}
+                value={s.cellSize === null ? "auto" : "custom"}
+                onChange={(v) => {
+                  if (v === "auto") set({ cellSize: null });
+                  else if (cl) set({ cellSize: { width: Math.round(cl.cell.width), height: Math.round(cl.cell.height) } });
+                }}
+                options={[
+                  { value: "auto", label: t("dialogs.print.auto"), disabled: busy, data: { "data-action": "print-size-auto" } },
+                  { value: "custom", label: t("dialogs.print.custom"), disabled: busy || !cl?.fits, data: { "data-action": "print-size-custom" } },
+                ]}
+              />
             </div>
             {s.cellSize !== null ? (
               <>
@@ -275,10 +317,17 @@ export function PrintPanel({ settings: s, onSettings, available, printers, info,
           <>
             <div className="choice-row">
               <span>{t("dialogs.print.intent")}</span>
-              <div className="segmented small">
-                <button className={s.intent === 0 ? "active" : ""} disabled={busy} onClick={() => set({ intent: 0 })}>{t("dialogs.print.perceptual")}</button>
-                <button className={s.intent === 1 ? "active" : ""} disabled={busy} onClick={() => set({ intent: 1 })}>{t("dialogs.print.relative")}</button>
-              </div>
+              <SegmentedControl
+                size="small"
+                label={t("dialogs.print.intent")}
+                disabled={busy}
+                value={s.intent}
+                onChange={(intent) => set({ intent })}
+                options={[
+                  { value: 0 as const, label: t("dialogs.print.perceptual") },
+                  { value: 1 as const, label: t("dialogs.print.relative") },
+                ]}
+              />
             </div>
             <label className="toggle" title={t("dialogs.print.blackPointHint")}>
               <span>{t("dialogs.print.blackPointCompensation")}</span>

@@ -38,7 +38,7 @@ const {NO_SEARCH,nativeSearchArgs}=await import(files[0]);
 const {localSearch,similarSearch}=await import(files[1]);
 const {FindPanel}=await import(files[2]);
 const {NO_FIND}=await import(new URL('findModel.ts',root).href);
-const nodes=t=>Array.isArray(t)?t.flatMap(nodes):!t||typeof t!=='object'?[]:[t,...nodes(t.props?.children)];
+const nodes=t=>Array.isArray(t)?t.flatMap(nodes):!t||typeof t!=='object'?[]:typeof t.type==='function'&&t.type.name==='SegmentedControl'?nodes(t.type(t.props)):[t,...nodes(t.props?.children)];
 test('native Immich arguments exclude local controls',()=>{
  const args=nativeSearchArgs({...NO_SEARCH,source:'both',scope:'folder',subject:'edited'},'cursor');
  assert.equal(args.next,'cursor');for(const key of ['source','scope','subject'])assert.equal(key in args,false);
@@ -60,10 +60,10 @@ test('Find without the CLIP model or Immich offers file names only',()=>{
  const tree=FindPanel({state:NO_FIND,onChange(){},images:[],immichAvailable:false,smart:false,count:0,busy:false,notes:[],
   onShow(){},onClose(){},anchor:()=>undefined,bounds:()=>({left:0,right:1200,top:0,bottom:700})});
  const all=nodes(tree);
- const smartButton=all.find(n=>n.type==='button'&&n.props['aria-disabled']==='true');
+ const smartButton=all.find(n=>n.type==='button'&&(n.props['aria-disabled']===true||n.props['aria-disabled']==='true'));
  assert.ok(smartButton,'Smart stays, aria-disabled');
  assert.ok(!smartButton.props.disabled,'Smart is not the disabled attribute, so its tooltip works');
- const filenameButton=all.find(n=>n.type==='button'&&n.props.className==='active'&&n.props['aria-pressed']===true);
+ const filenameButton=all.find(n=>n.type==='button'&&n.props.className==='active'&&n.props['aria-checked']===true);
  assert.ok(filenameButton,'Filename shows as active');
  const box=all.find(n=>n.type==='input'&&String(n.props.className).includes('find-text'));
  assert.ok(box&&box.props.placeholder!=='sunset on a beach','the box says it searches file names');

@@ -10,7 +10,7 @@ import softGrey from './themes/soft-grey.json' with { type: 'json' };
 export { parseTheme, THEME_MAX_BYTES, THEME_TOKENS, validateTheme } from './themeValidation';
 export type { Theme } from './themeValidation';
 
-const dark = { window: '#0e0e0e', panel: '#181818', card: '#1f1f1f', inset: '#262626', hover: '#2a2a2a', text: '#f0f0f0', 'text-2': '#a3a3a3', 'text-3': '#6b6b6b', track: '#2e2e2e', thumb: '#f5f5f5', accent: '#ffffff', border: '#333333', 'on-accent': '#111111', focus: '#a3a3a3', error: '#ef7777', success: '#78bb87', 'graph-bg': '#181818', 'graph-grid': '#262626' };
+const dark = { window: '#0e0e0e', panel: '#181818', card: '#1f1f1f', inset: '#262626', hover: '#2a2a2a', text: '#f0f0f0', 'text-2': '#a3a3a3', 'text-3': '#8e8e8e', track: '#696969', thumb: '#f5f5f5', accent: '#ffffff', border: '#333333', 'on-accent': '#111111', focus: '#a3a3a3', error: '#ef7777', success: '#78bb87', 'graph-bg': '#181818', 'graph-grid': '#262626' };
 export type ThemeEntry = Theme & { id: string };
 // Ordered by the luminance of the window background.
 export const BUILTIN_THEMES: ThemeEntry[] = [
@@ -20,10 +20,10 @@ export const BUILTIN_THEMES: ThemeEntry[] = [
   { ...validateTheme(warmAsh), id: 'warm-ash' },
   // darktable-elegant-grey: grey_45 background, grey_95 foreground,
   // grey_55 headers/buttons, grey_40 borders/graphs, grey_80 labels.
-  { id: 'grey', version: 1, name: 'Darktable Grey', colorScheme: 'dark', colors: { ...dark, window: '#6a6a6a', panel: '#656565', card: '#848484', inset: '#6a6a6a', hover: '#ababab', text: '#f1f1f1', 'text-2': '#c6c6c6', 'text-3': '#9e9e9e', track: '#5e5e5e', thumb: '#f1f1f1', accent: '#f1f1f1', border: '#5e5e5e', 'on-accent': '#474747', focus: '#c6c6c6', 'graph-bg': '#5e5e5e', 'graph-grid': '#777777' } },
+  { id: 'grey', version: 1, name: 'Darktable Grey', colorScheme: 'dark', colors: { ...dark, window: '#6a6a6a', panel: '#656565', card: '#848484', inset: '#6a6a6a', hover: '#ababab', text: '#f1f1f1', 'text-2': '#c6c6c6', 'text-3': '#bababa', track: '#3a3a3a', thumb: '#f1f1f1', accent: '#f1f1f1', border: '#5e5e5e', 'on-accent': '#474747', focus: '#c6c6c6', 'graph-bg': '#5e5e5e', 'graph-grid': '#777777' } },
   { ...validateTheme(classicGrey), id: 'classic-grey' },
   { ...validateTheme(softGrey), id: 'soft-grey' },
-  { id: 'light', version: 1, name: 'Light', colorScheme: 'light', colors: { window: '#e5e5e5', panel: '#f4f4f4', card: '#ffffff', inset: '#e8e8e8', hover: '#d8d8d8', text: '#202020', 'text-2': '#505050', 'text-3': '#707070', track: '#cccccc', thumb: '#333333', accent: '#303030', border: '#bcbcbc', 'on-accent': '#ffffff', focus: '#555555', error: '#b32626', success: '#286b37', 'graph-bg': '#eeeeee', 'graph-grid': '#cccccc' } },
+  { id: 'light', version: 1, name: 'Light', colorScheme: 'light', colors: { window: '#e5e5e5', panel: '#f4f4f4', card: '#ffffff', inset: '#e8e8e8', hover: '#d8d8d8', text: '#202020', 'text-2': '#505050', 'text-3': '#666666', track: '#949494', thumb: '#333333', accent: '#303030', border: '#bcbcbc', 'on-accent': '#ffffff', focus: '#555555', error: '#b32626', success: '#286b37', 'graph-bg': '#eeeeee', 'graph-grid': '#cccccc' } },
 ];
 const KEY = 'immage.themes.v1';
 let custom: ThemeEntry[] = [], selected = 'dark', revision = 0;
@@ -37,10 +37,17 @@ export const themePayload = (theme: ThemeEntry): Theme => ({
   colorScheme: theme.colorScheme,
   colors: { ...theme.colors },
 });
+function mixHex(a: string, b: string, weight: number): string {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const ch = (shift: number) => Math.round(((pa >> shift) & 255) * (1 - weight) + ((pb >> shift) & 255) * weight).toString(16).padStart(2, '0');
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}
 export function applyTheme() {
   if (typeof document === 'undefined') return;
   const theme = selectedTheme();
   for (const token of THEME_TOKENS) document.documentElement.style.setProperty(`--${token}`, theme.colors[token]);
+  // Keep locked rows slightly recessed between panel and card (#1a1a1a in Dark) instead of falling back to dark #1a1a1a in all themes.
+  document.documentElement.style.setProperty('--ui-locked-row', mixHex(theme.colors.panel, theme.colors.card, 0.3));
   document.documentElement.style.colorScheme = theme.colorScheme;
   document.documentElement.dataset.theme = theme.id;
   document.documentElement.dataset.scheme = theme.colorScheme;

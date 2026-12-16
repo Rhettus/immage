@@ -67,7 +67,7 @@ async function compareStackSelector(t) {
   await until(() => t.driver.observe(s => !!document.querySelector(s), `${PREVIEW} .lbc-switch`),
     'the starred stack has a Single/Compare switch');
   const compare = `${PREVIEW} .lbc-switch button:last-child`;
-  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') !== 'true', compare)) await click(t, compare);
+  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') !== 'true', compare)) await click(t, compare);
   await until(() => t.driver.observe(s => !!document.querySelector(s), `${PREVIEW} .lbc-pane`),
     'the starred stack opens in Compare');
   const options = await t.driver.observe(s => [...document.querySelectorAll(s)]
@@ -76,7 +76,7 @@ async function compareStackSelector(t) {
     `a Compare pane lists the starred stack JPEG and denoise DNG: ${JSON.stringify(options)}`);
   await t.evidence('auto-cull-apply-compare-stack-selector');
   const single = `${PREVIEW} .lbc-switch button:first-child`;
-  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed') !== 'true', single)) await click(t, single);
+  if (await t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-checked') !== 'true', single)) await click(t, single);
   await until(() => t.driver.observe((pane, filename) => !document.querySelector(pane)
     && !!document.querySelector(filename), `${PREVIEW} .lbc-pane`, `${PREVIEW} .culling-filename`), 'Single view is selected for review keys');
   await closeLightbox(t, 'Compare stack selector');

@@ -7,6 +7,7 @@
 // display hue each angle really produces (colorgrading.ts)
 import { useEffect, useRef } from "react";
 import { displayHue } from "./colorgrading";
+import { SegmentedControl } from "./SegmentedControl";
 
 const RES = 256; // pixels the disc is painted at; CSS scales it
 
@@ -127,11 +128,17 @@ export function GradingWheels({ prefix, mode, onMode, values, disabled, onChange
   };
   return (
     <>
-      <div className="segmented tabs">
-        {([["3way", "3-Way"], ["global", "Global"], ["sliders", "Sliders"]] as const).map(([m, label]) => (
-          <button key={m} className={m === mode ? "active" : ""} onClick={() => onMode(m)}>{label}</button>
-        ))}
-      </div>
+      <SegmentedControl
+        role="tablist"
+        className="tabs"
+        value={mode}
+        onChange={(v) => onMode(v as WheelMode)}
+        options={[
+          { value: "3way", label: "3-Way", ariaControls: "wheel-3way" },
+          { value: "global", label: "Global", ariaControls: "wheel-global" },
+          { value: "sliders", label: "Sliders", ariaControls: "wheel-sliders" },
+        ]}
+      />
       {mode === "3way" && (
         <div className="wheels">
           {/* all three the same size; Midtones takes the top row alone */}

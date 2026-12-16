@@ -15,6 +15,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { perf } from "./perf";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
+import { SegmentedControl } from "./SegmentedControl";
 
 // what ⌥-dragging a slider shows over the photo
 export type OptionPreview = { kind: "mask"; op: string } | { kind: "gray" };
@@ -315,17 +316,36 @@ export function Choice({ control: c, value, disabled, onChange }: ControlProps) 
     </div>
   );
   const options = (
-    <div data-control-id={c.id} className={`${c.inline ? "pills" : "segmented"} choice${disabled ? " disabled" : ""}`}>
-      {(c.options ?? []).map(([label, v]) => {
-        const Icon = c.optionIcons?.[v];
-        return (
-          <button key={label} className={value === v ? "active" : ""} disabled={disabled}
-                  title={c.optionLabels?.[v] ? fieldText(label) : undefined} onClick={() => onChange(v)}>
-            {Icon && <Icon size={15} strokeWidth={1.8} />}{fieldText(c.optionLabels?.[v] ?? label)}
-          </button>
-        );
-      })}
-    </div>
+    c.inline ? (
+      <div data-control-id={c.id} className={`pills choice${disabled ? " disabled" : ""}`}>
+        {(c.options ?? []).map(([label, v]) => {
+          const Icon = c.optionIcons?.[v];
+          return (
+            <button key={label} className={value === v ? "active" : ""} disabled={disabled}
+                    title={c.optionLabels?.[v] ? fieldText(label) : undefined} onClick={() => onChange(v)}>
+              {Icon && <Icon size={15} strokeWidth={1.8} />}{fieldText(c.optionLabels?.[v] ?? label)}
+            </button>
+          );
+        })}
+      </div>
+    ) : (
+      <SegmentedControl
+        className="choice"
+        disabled={disabled}
+        data={{ "data-control-id": c.id }}
+        value={value}
+        onChange={onChange}
+        options={(c.options ?? []).map(([label, v]) => {
+          const Icon = c.optionIcons?.[v];
+          const optLabel = fieldText(c.optionLabels?.[v] ?? label);
+          return {
+            value: v,
+            label: <>{Icon && <Icon size={15} strokeWidth={1.8} />}{optLabel}</>,
+            title: c.optionLabels?.[v] ? fieldText(label) : undefined,
+          };
+        })}
+      />
+    )
   );
   return c.inline ? <div className="choice-row"><span>{fieldText(c.label)}</span>{options}</div> : options;
 }
