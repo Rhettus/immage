@@ -237,7 +237,7 @@ Library Index (`catalog` in the code; user guide [library-index.md](../library-i
 (`catalog.sqlite`), [catalog_sources.rs](../../src-tauri/src/catalog_sources.rs), [catalog_scan.rs](../../src-tauri/src/catalog_scan.rs)
 (tests in `catalog_scan_tests.rs` over the fault-injecting `catalog_fakefs.rs`), the header reader
 [catalog_meta.rs](../../src-tauri/src/catalog_meta.rs) with `catalog_meta_tiff.rs`, `catalog_meta_iso.rs`, `catalog_meta_xmp.rs`
-and the job [catalog_meta_job.rs](../../src-tauri/src/catalog_meta_job.rs), [catalog_relink.rs](../../src-tauri/src/catalog_relink.rs),
+and the job [catalog_meta_job.rs](../../src-tauri/src/catalog_meta_job.rs) (tests in `catalog_meta_job_tests.rs`), [catalog_relink.rs](../../src-tauri/src/catalog_relink.rs),
 [catalog_tree.rs](../../src-tauri/src/catalog_tree.rs), [catalog_cmds.rs](../../src-tauri/src/catalog_cmds.rs) and
 [typed_catalog.rs](../../src-tauri/src/typed_catalog.rs); `volumes::network_refusal` keeps the database off a share.
 Page: [catalogModel.ts](../../src/catalogModel.ts) (pure: a source's one state, phases, time left) and
@@ -247,5 +247,6 @@ listed, icons, counts, popover, dialog), [IndexPopover.tsx](../../src/IndexPopov
 [IndexCard.tsx](../../src/IndexCard.tsx)), [CatalogDialogs.tsx](../../src/CatalogDialogs.tsx) (remove),
 [CatalogPrefs.tsx](../../src/CatalogPrefs.tsx), [FolderMenu.tsx](../../src/FolderMenu.tsx) (`FolderIndex`, what FolderTree.tsx
 asks of the index, and its menu entries), [catalogTree.ts](../../src/catalogTree.ts) (pure: `listedFolders`, `rowIndex`, counts by
-path; verify/folder-tree.test.mjs), [catalogTreeStore.ts](../../src/catalogTreeStore.ts) and
-[SectionStatus.tsx](../../src/SectionStatus.tsx) (the folded card's status).
+path; verify/folder-tree.test.mjs), [catalogTreeStore.ts](../../src/catalogTreeStore.ts),
+[SectionStatus.tsx](../../src/SectionStatus.tsx) (the folded card's status) and
+[windowTitle.ts](../../src/windowTitle.ts) (window title strip; verify/window-title.test.mjs).

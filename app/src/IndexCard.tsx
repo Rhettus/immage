@@ -92,10 +92,13 @@ export function IndexCard({ source, jobs, ended, actions }: {
   else { title = src.name; sub = src.photos > 0 ? t("catalog.card.idleSub", { n: fmt(src.photos) }) : t("catalog.card.notIndexed"); }
 
   const buttons = (() => {
-    if (running) return <>
-      <button className="btn small" onClick={state === "paused" ? actions.onResume : actions.onPause}>{t(state === "paused" ? "catalog.act.resume" : "catalog.act.pause")}</button>
-      <button className="btn small" onClick={actions.onStop} title={t("catalog.act.stopHint")}>{t("catalog.act.stop")}</button>
-    </>;
+    if (running) {
+      const hasJob = Boolean(jobs?.scan || jobs?.meta);
+      return <>
+        <button className="btn small" onClick={state === "paused" ? actions.onResume : actions.onPause}>{t(state === "paused" ? "catalog.act.resume" : "catalog.act.pause")}</button>
+        {hasJob && <button className="btn small" onClick={actions.onStop} title={t("catalog.act.stopHint")}>{t("catalog.act.stop")}</button>}
+      </>;
+    }
     if (variant === "done") return <button className="btn small primary" onClick={actions.onOpen}>{t("catalog.act.open")}</button>;
     if (variant === "problem" || offline) return <button className="btn small" disabled={offline} title={offline ? t("catalog.notConnected") : undefined} onClick={actions.onRetry}>{t("catalog.act.tryAgain")}</button>;
     return <button className="btn small" onClick={actions.onRetry}>{t(src.photos > 0 ? "catalog.act.rescan" : "catalog.act.index")}</button>;

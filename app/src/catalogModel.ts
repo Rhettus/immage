@@ -15,7 +15,7 @@ export interface ScanDone {
   source_id: number; state: RunState; elapsed_s: number; found: number; folders: number; new: number; changed: number;
   unchanged: number; missing: number; unreadable: number; incomplete_dirs: string[]; error: string | null;
 }
-export interface MetaDone { source_id: number; state: RunState; elapsed_s: number; total: number; done: number; failed: number; unparsed: number; skipped?: number; now_failed?: number; now_unparsed?: number; error: string | null }
+export interface MetaDone { source_id: number; state: RunState; elapsed_s: number; total: number; done: number; sidecar_only?: number; failed: number; unparsed: number; skipped?: number; now_failed?: number; now_unparsed?: number; error: string | null }
 
 /** The Immage Accelerator's folder: a source the Library Index keeps by itself while the Accelerator is on, read
  * from the Accelerator's index and never indexed here (catalog_container.rs). */
@@ -98,7 +98,7 @@ export function sourceState(s: SourceStatus, jobs: Jobs | undefined): SourceStat
   if (a === "Asleep") return "asleep";
   const src = s.source;
   if (src.error || src.state === "failed" || src.state === "incomplete") return "attention";
-  if (src.state === "interrupted" || src.state === "cancelled") return "paused";
+  if (src.state === "interrupted") return "paused";
   if (src.last_scan_end === null && src.photos === 0) return "never";
   return "online";
 }

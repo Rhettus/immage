@@ -246,7 +246,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     </ul>
     {folderMenu}
     {removeDrive && <RemoveDriveDialog name={removeDrive.name}
-      indexed={removeDrive.roots.some((r) => { const i = index.row(r, false); return i.kind === "in" && !i.accelerator; })}
+      indexed={removeDrive.roots.some((r) => { const i = index.row(r, false); return (i.kind === "in" || i.kind === "holds") && !i.accelerator; })}
       onClose={() => setRemoveDrive(null)}
       onConfirm={() => { setRemoveDrive(null); onRemoveDrive(removeDrive.roots); }} />}
   </>);

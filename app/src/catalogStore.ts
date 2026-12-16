@@ -24,11 +24,16 @@ export const getCatalog = () => state;
 
 const message = (e: unknown) => String(e instanceof Error ? e.message : e);
 
+let refreshSeq = 0;
+
 export async function refresh(): Promise<void> {
+  const seq = ++refreshSeq;
   try {
     const [sources, status] = await Promise.all([commands.sourcesList(), commands.catalogStatus()]);
+    if (seq !== refreshSeq) return;
     set({ loaded: true, sources, status, error: null });
   } catch (e) {
+    if (seq !== refreshSeq) return;
     set({ loaded: true, error: message(e) });
   }
 }

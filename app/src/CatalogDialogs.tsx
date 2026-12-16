@@ -8,7 +8,9 @@ import { sourceRoot } from "./catalogModel";
 import { baseName } from "./paths";
 import { formatNumber, t } from "./i18n";
 
-export function RemoveSourceDialog({ source, andList, onRemove, onClose, preview = (id) => commands.sourceRemove(id, true) }: {
+const defaultPreview = (id: number) => commands.sourceRemove(id, true);
+
+export function RemoveSourceDialog({ source, andList, onRemove, onClose, preview = defaultPreview }: {
   source: SourceStatus;
   /** the folder also leaves the Folders list */
   andList: boolean; onRemove(id: number): Promise<unknown>; onClose(): void; preview?: (id: number) => Promise<RemovePreview>;
@@ -19,7 +21,11 @@ export function RemoveSourceDialog({ source, andList, onRemove, onClose, preview
   const id = source.source.id;
   useEffect(() => {
     let alive = true;
-    preview(id).then((c) => { if (alive) setCounts(c); }, () => {});
+    setError(null);
+    preview(id).then(
+      (c) => { if (alive) setCounts(c); },
+      (e) => { if (alive) setError(String(e instanceof Error ? e.message : e)); },
+    );
     return () => { alive = false; };
   }, [id, preview]);
   const go = async () => {

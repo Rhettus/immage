@@ -30,6 +30,7 @@ export function useCatalogTreeState(): TreeState {
 
 const flying = new Map<number, boolean>();
 const again = new Set<number>();
+let knownIds: ReadonlySet<number> | null = null;
 
 /** Asks the backend about a source's root and open folders. An unchanged reply costs one lookup. */
 export async function askTree(id: number, force = false): Promise<void> {
@@ -41,6 +42,7 @@ export async function askTree(id: number, force = false): Promise<void> {
     // a folder opened since the last answer has no children held, so the unchanged shortcut would hide them
     const fresh = force || !known || asked.some((p) => !known.kids.has(p));
     const reply = await commands.catalogTreeChildren(id, asked, fresh ? null : known.generation);
+    if (knownIds && !knownIds.has(id)) return;
     const trees = new Map(state.trees);
     trees.set(id, applyReply(state.trees.get(id), asked, reply));
     set({ trees, error: null });
@@ -48,12 +50,13 @@ export async function askTree(id: number, force = false): Promise<void> {
     set({ error: String(e instanceof Error ? e.message : e) });
   } finally {
     flying.set(id, false);
-    if (again.delete(id)) void askTree(id);
+    if (again.delete(id) && (!knownIds || knownIds.has(id))) void askTree(id);
   }
 }
 
 /** Forgets what is held of sources that are gone. */
 export function dropTrees(ids: ReadonlySet<number>) {
+  knownIds = ids;
   if ([...state.trees.keys()].every((id) => ids.has(id))) return;
   set({ trees: new Map([...state.trees].filter(([id]) => ids.has(id))) });
 }
@@ -77,7 +80,17 @@ export function useCatalogTreeSync(open: boolean, sources: readonly SourceStatus
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, shape, opened]);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      for (const t of throttles.current.values()) t.cancel();
+      return;
+    }
+    const ids = new Set(sources.map((s) => s.source.id));
+    for (const [id, t] of throttles.current) {
+      if (!ids.has(id)) {
+        t.cancel();
+        throttles.current.delete(id);
+      }
+    }
     const now = new Set<number>();
     for (const s of sources) {
       const id = s.source.id;

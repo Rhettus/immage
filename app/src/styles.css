@@ -4506,7 +4506,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .idx-empty { margin: 2px 14px 8px; color: var(--text-3); font-size: var(--fs-small); line-height: 1.45; }
 .idx-count { flex: none; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 /* every row keeps the icon's place, so names and counts line up and nothing moves as a folder is indexed */
-.idx-icon { position: relative; flex: none; width: 22px; height: 22px; margin: -2px -4px -2px 0; padding: 0; display: grid; place-items: center; border: none; border-radius: 5px; background: none; color: var(--text-3); }
+.idx-icon { position: relative; flex: none; width: 22px; height: 22px; margin-block: -2px; margin-inline: 0 -4px; padding: 0; display: grid; place-items: center; border: none; border-radius: 5px; background: none; color: var(--text-3); }
 button.idx-icon { cursor: pointer; }
 button.idx-icon:hover { background: var(--hover); }
 .idx-icon > svg { grid-area: 1 / 1; width: 15px; height: 15px; stroke-width: 2; }
@@ -4543,7 +4543,7 @@ button.idx-icon:hover { background: var(--hover); }
 /* the indexed folders inside a partly indexed one */
 .idx-popover .idx-part-head { gap: 2px; }
 .idx-parts { list-style: none; margin: 0 0 6px; padding: 0; max-height: 240px; overflow-y: auto; }
-.idx-parts button { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px 0 8px; border: none; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.idx-parts button { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 30px; padding-block: 0; padding-inline: 8px 10px; border: none; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .idx-parts button:hover, .idx-parts button:focus-visible { background: var(--hover); }
 .idx-parts .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the line over the grid of a folder that is only browsed */
@@ -4552,7 +4552,7 @@ button.idx-icon:hover { background: var(--hover); }
 .browse-note b { color: var(--text); font-weight: 600; }
 .browse-note .remove-button { visibility: visible; opacity: 1; }
 /* the Accelerator's card: read rather than glanced at, so its lines wrap */
-.cat-card.cat-accel-card { gap: 4px; padding-right: 26px; }
+.cat-card.cat-accel-card { gap: 4px; padding-inline-end: 26px; }
 .cat-accel-card .cat-title, .cat-accel-card .cat-sub { white-space: normal; }
 .cat-glyph, .cat-ring { width: 16px; height: 16px; display: block; }
 .cat-glyph.ok { color: var(--cat-ok); }
@@ -4566,7 +4566,7 @@ button.idx-icon:hover { background: var(--hover); }
 /* nothing in this one changes in place, so it is as tall as its text */
 .cat-card.short { height: auto; }
 .cat-card.short .cat-phases { display: none; }
-.cat-head { flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding-right: 18px; }
+.cat-head { flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding-inline-end: 18px; }
 .cat-head-ring { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--text-2); }
 .cat-head-ring .cat-ring { width: 22px; height: 22px; }
 .cat-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -4586,7 +4586,7 @@ button.idx-icon:hover { background: var(--hover); }
 .cat-phase.done .cat-badge { background: color-mix(in srgb, var(--cat-ok) 25%, var(--track)); color: var(--cat-ok); }
 .cat-phase-name { font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat-phase.waiting .cat-phase-name { color: var(--text-3); }
-.cat-phase-num { font-size: var(--fs-small); color: var(--text-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cat-phase-num { font-size: var(--fs-small); color: var(--text-2); text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cat-bar { grid-column: 2 / 4; height: 4px; align-self: center; background: var(--track); border-radius: 2px; overflow: hidden; }
 .cat-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 .cat-bar i.finding { width: 100% !important; background: repeating-linear-gradient(135deg, var(--accent) 0 6px, var(--track) 6px 12px); background-size: 17px 17px; animation: cat-hatch 1.2s linear infinite; }
@@ -4600,7 +4600,7 @@ button.idx-icon:hover { background: var(--hover); }
 .cat-foot-b { color: var(--text-3); }
 .cat-card[data-variant="problem"] .cat-foot-a { color: var(--cat-warn); }
 .cat-x {
-  position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: none;
+  position: absolute; top: 6px; inset-inline-end: 6px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: none;
   border-radius: 5px; background: none; color: var(--text-3); font-size: 16px; line-height: 1; cursor: pointer; opacity: 0.6;
 }
 .cat-x:hover, .cat-x:focus-visible { opacity: 1; background: var(--hover); color: var(--text); }
@@ -4613,7 +4613,7 @@ button.idx-icon:hover { background: var(--hover); }
 .cat-card .btn:hover:not(:disabled) { background: var(--track); }
 .cat-card .btn.primary { background: var(--accent); }
 .section-status {
-  flex: 1 1 0; min-width: 0; height: 26px; margin: 0 6px 0 10px; display: flex; align-items: center; justify-content: flex-end; gap: 6px;
+  flex: 1 1 0; min-width: 0; height: 26px; margin-block: 0; margin-inline: 10px 6px; display: flex; align-items: center; justify-content: flex-end; gap: 6px;
   container-type: inline-size; overflow: hidden; color: var(--text-3); font-size: var(--fs-small); font-weight: 400;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }

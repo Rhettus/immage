@@ -25,7 +25,7 @@ export function CatalogPrefsView({ status, sources, confirming, busy, message, e
   return (
     <PrefCard title={t("catalog.prefs.title")} card="catalog">
       <PrefRow id="Catalog sources" label={t("catalog.prefs.sources")}
-               summary={sources.length ? t("catalog.prefs.sourcesSummary", { n: sources.length, photos: formatNumber(photos), online }) : t("catalog.prefs.sourcesNone")}
+               summary={sources.length ? t("catalog.prefs.sourcesSummary", { n: sources.length, photos: formatNumber(photos), online: formatNumber(online) }) : t("catalog.prefs.sourcesNone")}
                hint={t("catalog.prefs.sourcesHint")} children={null} />
       <PrefRow id="Catalog disk" label={t("catalog.prefs.disk")}
                summary={status ? t("catalog.prefs.diskSummary", { catalog: size(status.bytes) }) : " "}
@@ -41,7 +41,7 @@ export function CatalogPrefsView({ status, sources, confirming, busy, message, e
           <button className="btn small danger" disabled={busy || !sources.some((s) => !isAccelerator(s))} onClick={onAskRebuild}>{t("catalog.prefs.rebuildGo")}</button>
         )}
       </PrefRow>
-      <p className="cat-reassure" style={{ margin: "4px 0 8px", textAlign: "left" }}>{t("catalog.prefs.cache")}</p>
+      <p className="cat-reassure" style={{ margin: "4px 0 8px", textAlign: "start" }}>{t("catalog.prefs.cache")}</p>
       {message && <p role="status" className="pref-hint" style={{ margin: "0 16px 8px" }}>{message}</p>}
       {error && <p role="alert" className="prefs-error">{error}</p>}
     </PrefCard>
