@@ -136,6 +136,9 @@ struct Cursor {
 /// Ids of rows read from the local morfPhoto copy, below every provider and
 /// cache id, so they rank first and keep their server path order.
 const MIRROR_BASE: i64 = -(1 << 40);
+/// Ids of the Library Index's rows, above every cache id, so they follow the
+/// photos the cache has read; the index's own row id is the rest.
+const INDEX_BASE: i64 = 1 << 40;
 struct Ranked {
     score: f64,
     id: i64,
@@ -221,6 +224,8 @@ pub struct ProviderMetadata {
     /// The local copy of a mapped catalog, read by SQL rather than loaded:
     /// metadata queries only (a vector query needs its images by path).
     mirror: Option<crate::mirror_query::Source>,
+    /// The Library Index: the photos the cache has not read, metadata queries only.
+    pub(crate) index: Option<crate::index_query::Source>,
 }
 impl ProviderMetadata {
     pub fn add_mirror(&mut self, source: crate::mirror_query::Source) {
@@ -537,6 +542,33 @@ pub fn retrieve_with_provider(
                 heap.pop();
             }
         }
+    }
+    // The Library Index has the photos the cache never read. They come after
+    // its rows, so a page that ended there resumes without them.
+    if let (None, Some(index), true) = (&vector, &provider.index, heap.len() < needed) {
+        let after = cursor.as_ref().map_or(0, |c| (c.variant_id - INDEX_BASE).max(0));
+        let narrow = Some((&filters, filename_query.as_deref()));
+        index.rows(args, narrow, after, Some(cache), &cancelled, &mut |row| {
+            let path = Path::new(&row.image.path);
+            if in_scope(path, args, roots, hidden)
+                && !provider.covers(path)
+                && row.passes(&filters, &args.remote)
+                && matches(&row.image, None)
+            {
+                heap.push(Ranked {
+                    score: 0.0,
+                    id: INDEX_BASE + row.id,
+                    hit: LocalHit {
+                        asset_id: None,
+                        variant_id: None,
+                        subject: args.subject.clone(),
+                        score: 0.0,
+                        image: row.image,
+                    },
+                });
+            }
+            heap.len() < needed
+        })?;
     }
     if cancelled() {
         return Err("Search cancelled".into());

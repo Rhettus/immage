@@ -843,6 +843,18 @@ impl SearchCache {
         }
         Ok(out)
     }
+    /// Whether the cache has read each original's metadata, for a reader that
+    /// fills in what it has not (index_query.rs).
+    pub fn read_originals(&self, paths: &[String]) -> Result<Vec<bool>, String> {
+        let db = self.db.lock().map_err(|_| "search cache lock poisoned")?;
+        let mut query = db
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM assets a JOIN variants v ON v.asset_id=a.id
+                 WHERE a.path=?1 AND v.copy_key='' AND v.metadata_json IS NOT NULL)",
+            )
+            .map_err(|e| e.to_string())?;
+        paths.iter().map(|p| query.query_row([p], |r| r.get(0)).map_err(|e| e.to_string())).collect()
+    }
     pub fn image_query(
         &self,
         variant: i64,

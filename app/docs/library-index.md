@@ -106,7 +106,7 @@ that holds it, cannot be added as well. Other folders, on the same NAS or
 elsewhere, can.
 
 [Immich](immich.md) is not part of the Library Index. Its photos are found
-through Find, as before.
+through Find with **Search in** set to **Immich** or **Both**.
 
 ## Preferences
 
@@ -115,8 +115,25 @@ indexed, the disk space used, and **Rebuild the Library Index…**, which reads
 every indexed photo's file information again after asking. It is refused while
 indexing is running.
 
-The **Local photo cache** under **Preferences › Performance**, which Find reads,
-is separate from the Library Index.
+The **Local photo cache** under **Preferences › Performance**, which Find also
+reads, is separate from the Library Index.
+
+## Find
+
+With **Search in** set to **All folders**, [Find](library.md) also searches the
+Library Index, so it finds photos in folders you have never opened, and while
+their drive is away. File names work, and so do the filters for rating, labels,
+keywords, file type, camera, lens, exposure, size, date and GPS. The lists in
+Find count these photos too. An indexed folder is searched even when it is not
+in your **Folders** list.
+
+- A photo you have opened in Immage is found by what Immage knows of it, so a
+  new rating or edit counts at once, before the next **Check for changes**.
+- A photo whose file information is not read yet is found by its name and type.
+- The index does not hold titles and captions. The filters for them match only
+  photos whose folder you have opened.
+- A result on a drive that is away is listed, but cannot be opened until the
+  drive is back.
 
 ## Statistics
 
@@ -126,6 +143,7 @@ what the index holds and how much of it is read.
 
 ## Not in this version
 
-- Find over the Library Index, and thumbnails made by it.
+- **Smart** search of photos that Immage has not analyzed: the index holds file
+  information, not what is in the picture.
 - Showing the photos of a folder whose drive is away in the grid.
 - Checking for changes automatically.

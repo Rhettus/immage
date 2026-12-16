@@ -51,6 +51,7 @@ mod search_filters;
 mod local_search;
 mod local_search_cmds;
 mod find_facets;
+mod index_query;
 mod mirror_notes;
 mod mirror_overrides;
 mod mirror_query;
