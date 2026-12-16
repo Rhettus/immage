@@ -682,7 +682,8 @@ fn write_batch(c: &mut Connection, batch: Vec<Outcome>) -> Result<Written, Strin
             .map_err(e)?;
         let mut side = tx
             .prepare_cached(
-                "UPDATE photos SET rating=COALESCE(?2,rating), label=COALESCE(?3,label), rejected=COALESCE(?4,rejected), edited=COALESCE(?5,edited),
+                "UPDATE photos SET meta_state=CASE WHEN meta_state=5 THEN 3 ELSE 1 END,
+                   rating=COALESCE(?2,rating), label=COALESCE(?3,label), rejected=COALESCE(?4,rejected), edited=COALESCE(?5,edited),
                    xmp_seen_size=?6, xmp_seen_mtime_ns=?7, meta_at=?8 WHERE id=?1 AND size=?9 AND mtime_ns=?10",
             )
             .map_err(e)?;
@@ -867,20 +868,21 @@ impl Run<'_> {
     }
 }
 
-fn pending_sql(retry_failed: bool, sidecars: bool) -> String {
-    let side = if sidecars {
-        " OR (meta_state IN (1,3) AND ((xmp_kind<>0 AND (xmp_seen_size IS NOT xmp_size OR xmp_seen_mtime_ns IS NOT xmp_mtime_ns))))"
-    } else {
-        ""
-    };
-    let gone = if sidecars { " OR (meta_state=1 AND xmp_kind=0 AND xmp_seen_size IS NOT NULL)" } else { "" };
-    format!("(meta_state=0{}{side}{gone})", if retry_failed { " OR meta_state=2" } else { "" })
+fn pending_sql(retry_failed: bool, sidecars: bool) -> &'static str {
+    match (retry_failed, sidecars) {
+        (true, true) => "meta_state IN (0, 2, 4, 5)",
+        (false, true) => "meta_state IN (0, 4, 5)",
+        (true, false) => "meta_state IN (0, 2)",
+        (false, false) => "meta_state = 0",
+    }
 }
 
-/// The source's present photos that failed (2) and that have nothing to read (3).
+/// The source's present photos that failed (2) and that have nothing to read (3/5).
 fn unread_counts(c: &Connection, sid: i64) -> rusqlite::Result<(u64, u64)> {
     c.query_row(
-        "SELECT COALESCE(SUM(meta_state=2),0), COALESCE(SUM(meta_state=3),0) FROM photos WHERE source_id=?1 AND status='present'",
+        "SELECT
+           (SELECT COUNT(*) FROM photos WHERE source_id=?1 AND status='present' AND meta_state=2),
+           (SELECT COUNT(*) FROM photos WHERE source_id=?1 AND status='present' AND meta_state IN (3, 5))",
         [sid],
         |r| Ok((r.get::<_, i64>(0)?.max(0) as u64, r.get::<_, i64>(1)?.max(0) as u64)),
     )
@@ -1278,9 +1280,9 @@ pub fn coverage(c: &Connection, source_id: Option<i64>) -> rusqlite::Result<Meta
     for row in rows {
         let (s, n) = row?;
         match s {
-            0 => pending = n,
-            1 => done = n,
-            2 => failed = n,
+            0 => pending += n,
+            1 | 4 => done += n,
+            2 => failed += n,
             _ => unparsed += n,
         }
     }

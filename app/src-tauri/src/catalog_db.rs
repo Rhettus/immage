@@ -154,7 +154,8 @@ fn v1(tx: &Transaction) -> rusqlite::Result<()> {
           UNIQUE(source_id, rel_path)
         );
         CREATE INDEX photos_dir ON photos(dir_id, name);
-        CREATE INDEX photos_status ON photos(source_id, status);
+        CREATE INDEX photos_status ON photos(source_id, status, dir_id);
+        CREATE INDEX photos_missing ON photos(source_id) WHERE status='missing';
 
         CREATE TABLE scan_runs(
           id INTEGER PRIMARY KEY,
@@ -211,7 +212,8 @@ fn v1(tx: &Transaction) -> rusqlite::Result<()> {
 /// alone), the keywords, and the indexes the metadata job and the relink step
 /// query. `meta_state` is now 0 pending, 1 done, 2 failed (retried by the next
 /// run), 3 unparsed (the extractor cannot read the file; a later engine fallback
-/// picks these up). `taken_at` is the written wall-clock time read as UTC, with
+/// picks these up), 4 done with a changed/removed sidecar, 5 unparsed with a
+/// changed sidecar. `taken_at` is the written wall-clock time read as UTC, with
 /// `tz_offset` (seconds east of UTC) when the file said it.
 fn v2_metadata(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch(
@@ -784,7 +786,15 @@ fn apply_dir(tx: &Transaction, d: &DirBatch) -> rusqlite::Result<()> {
     let mut update = tx.prepare_cached(
         "UPDATE photos SET size=?2, mtime_ns=?3, status='present', seen_at=?4, changed_run=?5,
                 xmp_kind=?6, xmp_size=?7, xmp_mtime_ns=?8,
-                meta_state=CASE WHEN size<>?2 OR mtime_ns<>?3 THEN 0 ELSE meta_state END
+                meta_state=CASE
+                  WHEN size<>?2 OR mtime_ns<>?3 THEN 0
+                  WHEN meta_state IN (1, 4) AND (
+                    (?6<>0 AND (xmp_seen_size IS NOT ?7 OR xmp_seen_mtime_ns IS NOT ?8))
+                    OR (?6=0 AND xmp_seen_size IS NOT NULL)
+                  ) THEN 4
+                  WHEN meta_state IN (3, 5) AND ?6<>0 AND (xmp_seen_size IS NOT ?7 OR xmp_seen_mtime_ns IS NOT ?8) THEN 5
+                  ELSE meta_state
+                END
          WHERE id=?1",
     )?;
     let mut gone = tx.prepare_cached("INSERT OR IGNORE INTO scan_gone(run_id,photo_id) VALUES(?1,?2)")?;
