@@ -838,6 +838,21 @@ camera orientation and adding the `Xmp.darktable.neural_restore` marker,
 preserving DNG tags and previews while preventing automatic denoise presets.
 Either metadata failure deletes the output.
 
+`denoised_metadata` also carries the source's embedded lens correction
+(`_lens_opcodes`). exiv2 does not write a RAW's makernote into a DNG, so the
+Olympus and Fuji data darktable reads there would be lost, and
+`dt_exif_read_blob` drops a source DNG's `OpcodeList3`; Sony and Panasonic
+survive through darktable's own numeric IFD0 copies. The rest are written
+as an `OpcodeList3` of WarpRectilinear (and, for Fuji and DNG sources,
+VignetteRadial), which darktable's lens module applies as
+`CORRECTION_TYPE_DNG`. A DNG source's terms are copied exactly; Olympus and
+Fuji are least-squares fits (weighted by r², over r ≤ 1) of the curves
+lens.cc's `_init_coeffs_md_v2` builds. Olympus distortion is exactly a
+polynomial of that form; Fuji's linear splines fit to about 1.2 px at a
+3000 px half-diagonal. The list goes in IFD0, not the raw SubIFD: exiv2
+cannot add a tag to an existing SubIFD, and darktable falls back to IFD0
+(exif.cc, `_check_dng_opcodes`). Other programs may not read it there.
+
 [`engine/pano.cc`](../../../engine/pano.cc) is Panorama Merge, which
 darktable doesn't have: OpenCV's stitching pipeline (`cv::detail`, as
 its `stitching_detailed.cpp` sample runs it), kept linear, with the

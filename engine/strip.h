@@ -20,6 +20,7 @@
 #pragma once
 
 #include <glib.h>
+#include "common/image.h"
 
 G_BEGIN_DECLS
 
@@ -68,7 +69,9 @@ gboolean rendered_metadata(const char *path, const void *blob, int size, gboolea
 
 // Stamp the source orientation and raw denoise marker without replacing the
 // generated DNG's existing metadata. orientation is darktable's flip bits.
-gboolean denoised_metadata(const char *path, int orientation);
+// `src`, the raw denoised, gives its embedded lens correction where the
+// source's own tags cannot follow into a DNG.
+gboolean denoised_metadata(const char *path, int orientation, const dt_image_t *src);
 
 // Stamp a source orientation on a generated DNG while preserving its metadata.
 gboolean dng_orientation_metadata(const char *path, int orientation);

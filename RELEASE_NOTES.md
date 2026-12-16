@@ -26,6 +26,10 @@ Improvements
 
 Bug fixes
 
+- **AI Denoise:** The denoised DNG of an Olympus, OM System or Fujifilm RAW,
+  or of a DNG, now keeps the lens correction recorded in the file. Before,
+  **Embedded metadata** in **Lens Corrections** found no data in the DNG,
+  and its distortion was left uncorrected.
 - **Compare:** When zoomed in, the right-hand photo now matches the open
   photo's zoom, including at Fill. An unedited RAW was shown from its camera
   preview at the wrong size. At **100%**, unedited RAWs in Compare and the

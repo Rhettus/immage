@@ -394,6 +394,11 @@ background. You can keep editing; progress appears at the lower left. Select
 started, with Profiled Denoise Luminance and Color set to 0. The RAW is not
 changed. Run it again on the RAW to create `<name>_raw-denoise_1.dng`.
 
+The DNG keeps the lens correction data the camera recorded in the RAW, so
+**Embedded metadata** in **Lens Corrections** corrects it as it corrects the
+RAW. For Fujifilm RAWs, the DNG's correction can differ from the RAW's by
+about one pixel near the edges.
+
 To denoise a selection, select RAWs in the Library grid, right-click and
 choose **AI Denoise…**. Set one Amount for the selection. Immage processes
 photos one at a time and reports progress and failures; each DNG keeps its
